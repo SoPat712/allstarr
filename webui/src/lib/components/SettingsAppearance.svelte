@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import { onMount } from "svelte";
   import { readThemeMode, saveThemeMode, onThemeModeChange, type ThemeMode } from "$lib/theme";
   import { toast } from "$lib/toasts";
@@ -25,7 +26,7 @@
 
 <PageStatus items={[{ label: "Saved on this device" }]} />
 <section class="settings-card">
-  <header><h3>Theme</h3></header>
+  <PageHeader level={3} title="Theme" />
   <div class="settings-row" data-control="wide">
     <div><strong>Colors</strong> <small>Follows your device unless you pick one.</small></div>
     <ThreeDetentSwitch

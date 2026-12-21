@@ -25,6 +25,10 @@
   import AudioQualityField from "$lib/components/AudioQualityField.svelte";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
   import SavedMark from "$lib/components/patterns/SavedMark.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
+  import { Input } from "$lib/components/ui/input";
 
   // sourceQuality replaces the per-service quality fold, for pages that show it another way.
   let {
@@ -262,28 +266,27 @@
   aria-label={`${section.label} settings`}
   onsubmit={(event: SubmitEvent) => event.preventDefault()}
 >
-  <header>
-    <div>
-      {#if embedded || !scope}<h3>{section.label}</h3>{:else}<div class="settings-card-title">
-          <h3>{section.label}</h3>
-          <span class="scope-tag" data-scope="everyone">Everyone</span>
-        </div>{/if}{#if sectionDescriptions[section.id]}<p>{sectionDescriptions[section.id]}</p>{/if}
-    </div>
-  </header>
-  {#if externallyChanged}<div class="degraded-banner" role="status">
-      <p><strong>Someone else changed these settings.</strong> Your unsaved edits are kept.</p>
-      <Button
-        variant="outline"
-        type="button"
-        onclick={() => {
-          edits = {};
-          drafts = {};
-          staged = {};
-          error = "";
-        }}
-      >
-        Reload server values
-      </Button>
+  <PageHeader level={3} title={section.label} description={sectionDescriptions[section.id]}>
+    {#snippet status()}{#if !embedded && scope}<span class="scope-tag" data-scope="everyone">
+          Everyone
+        </span>{/if}{/snippet}
+  </PageHeader>
+  {#if externallyChanged}<div class="card-notice">
+      <Notice tone="warn" title="Someone else changed these settings.">
+        Your unsaved edits are kept.
+        {#snippet action()}<Button
+            variant="outline"
+            type="button"
+            onclick={() => {
+              edits = {};
+              drafts = {};
+              staged = {};
+              error = "";
+            }}
+          >
+            Reload server values
+          </Button>{/snippet}
+      </Notice>
     </div>{/if}
   <div class="settings-fields">
     {#each section.fields as field (field.key)}
@@ -362,7 +365,7 @@
               </div>{/if}
           </fieldset>
         {:else if field.key === "BACKEND_MUSIC_LIBRARY_IDS" && librariesLoading}
-          <p role="status">Loading music libraries…</p>
+          <InlineLoading label="Loading music libraries" />
         {:else if field.type === "audio-quality"}
           <fieldset disabled={busy} id={`${id}-${field.key}-quality`} class="quality-control">
             <AudioQualityField
@@ -434,7 +437,7 @@
                 {libraryError}
               </small><small>Enter library IDs separated by commas. Leave empty for all libraries.</small>{/if}
             <div class="setting-input">
-              <input
+              <Input
                 id={`${id}-${field.key}`}
                 name={field.key}
                 aria-label={label(field)}
@@ -479,7 +482,7 @@
           data-setting={`${field.key}-points`}
         >
           <div><strong>Points</strong> <small>From 1 to {field.max ?? 20}.</small></div>
-          <input
+          <Input
             type="number"
             aria-label="Points"
             value={value(field)}
@@ -503,7 +506,7 @@
         {#each requestedQualities as quality}<li>{quality}</li>{/each}
       </ul>
     </AdvancedFold>{/if}
-  {#if error}<p role="alert" class="settings-impact notice-error">{error}</p>{/if}
+  {#if error}<div class="card-notice"><Notice tone="error" urgent>{error}</Notice></div>{/if}
   {@render footer?.()}
 </svelte:element>
 
@@ -532,12 +535,6 @@
 />
 
 <style>
-  header p {
-    margin: var(--space-1) 0 0;
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
-    line-height: 1.5;
-  }
   .requested-qualities {
     margin: 0;
     padding: var(--space-3) var(--space-6);
@@ -599,7 +596,7 @@
     gap: var(--space-2);
     align-items: center;
   }
-  .setting-input input {
+  .setting-input :global(.ui-input) {
     min-width: 0;
     flex: 1;
   }

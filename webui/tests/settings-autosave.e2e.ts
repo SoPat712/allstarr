@@ -441,7 +441,7 @@ for (const [width, theme] of [
         await capture("alert-channel-dialog");
         await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
       } else if (section === "backups") {
-        await page.getByRole("button", { name: /More actions for/ }).click();
+        await page.getByRole("button", { name: /^Actions for / }).click();
         await page.getByRole("menuitem", { name: "Restore…", exact: true }).click();
         const dialog = page.getByRole("dialog");
         await expect(dialog).toBeVisible();
@@ -684,7 +684,7 @@ test("Restore waits for a verified safety backup before staging state", async ({
     return route.fulfill({ json: { restartRequired: true, message: "Restore staged for the next restart." } });
   });
   await page.goto("/#/settings/backups");
-  await page.getByRole("button", { name: /More actions for/ }).click();
+  await page.getByRole("button", { name: /^Actions for / }).click();
   await page.getByRole("menuitem", { name: "Restore…", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("checkbox", { name: "Back up the current state first", exact: true })).toBeChecked();
@@ -763,7 +763,7 @@ test("A failed safety backup prevents restore staging", async ({ page }) => {
     return route.fulfill({ json: {} });
   });
   await page.goto("/#/settings/backups");
-  await page.getByRole("button", { name: /More actions for/ }).click();
+  await page.getByRole("button", { name: /^Actions for / }).click();
   await page.getByRole("menuitem", { name: "Restore…", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Type RESTORE to confirm", { exact: true }).fill("RESTORE");

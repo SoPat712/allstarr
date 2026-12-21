@@ -10,6 +10,10 @@
   import SelectField from "$lib/components/SelectField.svelte";
   import ProblemContextCard from "$lib/components/ProblemContextCard.svelte";
   import { Checkbox } from "$lib/components/ui/checkbox";
+  import { Textarea } from "$lib/components/ui/input";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import Field from "$lib/components/patterns/Field.svelte";
   import {
     listenerSupport,
     newReportRequestId,
@@ -143,19 +147,14 @@
 </script>
 
 <section class="settings-content report-view" aria-label="Report a problem">
-  <header class="panel-heading">
-    <div>
-      <h2>{receipt ? "Report saved" : "Tell us what went wrong"}</h2>
-      <p>
-        {administrator
-          ? "Reports appear in Activity → Reports."
-          : "Reports stay inside Allstarr for your administrator to review."}
-      </p>
-    </div>
-    <div class="panel-heading-actions">
-      <Button variant="text" href={back}>{receipt ? "Back to music" : "Cancel"}</Button>
-    </div>
-  </header>
+  <PageHeader
+    title={receipt ? "Report saved" : "Tell us what went wrong"}
+    description={administrator
+      ? "Reports appear in Activity → Reports."
+      : "Reports stay inside Allstarr for your administrator to review."}
+  >
+    {#snippet actions()}<Button variant="text" href={back}>{receipt ? "Back to music" : "Cancel"}</Button>{/snippet}
+  </PageHeader>
   <PageStatus
     label="Report status"
     items={[
@@ -184,11 +183,10 @@
     ]}
   />
   {#if receipt}
-    <article class="settings-card">
-      <header><h3>Your report was saved.</h3></header>
-      <p class="settings-impact" role="status">
+    <article class="settings-card report-receipt">
+      <Notice tone="ok" title="Your report was saved.">
         {administrator ? "It's waiting in Activity → Reports." : "Your administrator can review it."}
-      </p>
+      </Notice>
       <footer>
         {#if administrator}<Button variant="text" href="#/activity?view=reports">Open Reports</Button>{/if}<Button
           href="#/"
@@ -199,26 +197,26 @@
     </article>
   {:else}
     {#if selectionError || contextError}
-      <div class="degraded-banner" role="alert">
-        <p>{selectionError || contextError}</p>
-        <div class="panel-heading-actions">
-          {#if !selectionError}<RefreshButton
-              disabled={loading || busy}
-              onrefresh={() => preview()}
-              label="Refresh details"
-            />{/if}
-          {#if selector?.playback}<Button
-              variant="secondary"
-              disabled={loading || busy}
-              onclick={() => void withoutPlayback()}
-            >
-              Continue without playback details
-            </Button>{/if}
-          <Button variant="secondary" disabled={loading || busy} onclick={() => void general()}>
-            Continue without song details
-          </Button>
-        </div>
-      </div>
+      <Notice tone="warn" urgent>
+        {selectionError || contextError}
+        {#snippet action()}<div class="report-recovery">
+            {#if !selectionError}<RefreshButton
+                disabled={loading || busy}
+                onrefresh={() => preview()}
+                label="Refresh details"
+              />{/if}
+            {#if selector?.playback}<Button
+                variant="secondary"
+                disabled={loading || busy}
+                onclick={() => void withoutPlayback()}
+              >
+                Continue without playback details
+              </Button>{/if}
+            <Button variant="secondary" disabled={loading || busy} onclick={() => void general()}>
+              Continue without song details
+            </Button>
+          </div>{/snippet}
+      </Notice>
     {/if}
     {#if loading}<RowsSkeleton count={2} />
     {:else if context && !selectionError && !contextError}<ProblemContextCard {context} {providers} />{/if}
@@ -249,20 +247,20 @@
             />
           </div>
         {/if}
-        <label class="report-note">
-          <strong>What's wrong?</strong><textarea
-            aria-label="What's wrong?"
-            required
-            maxlength="2000"
-            rows="5"
-            bind:value={note}></textarea><span class="report-note-help">
-            <small>Include the app and what you tried. Leave out passwords, tokens and private links.</small><small
-              class="report-note-count"
-            >
-              {note.length}/2000
-            </small>
-          </span>
-        </label>
+        <Field
+          class="report-note-field"
+          label="What's wrong?"
+          help="Include the app and what you tried. Leave out passwords, tokens and private links."
+        >
+          {#snippet children({ id, describedby })}<Textarea
+              {id}
+              aria-describedby={describedby}
+              required
+              maxlength={2000}
+              rows={5}
+              bind:value={note}
+            /><small class="report-note-count" aria-hidden="true">{note.length}/2000</small>{/snippet}
+        </Field>
         <!-- Only offered when there's playback to attach; the tip below covers how to attach a song. -->
         {#if attachedSelector?.playback}<label class="report-include">
             <Checkbox
@@ -287,45 +285,26 @@
   .report-view {
     min-width: 0;
   }
-  .report-view > :global(.panel-heading) {
-    padding-inline: 0;
-    border: 0;
-  }
   .report-view form {
     min-width: 0;
   }
-  /* Each row starts where the settings rows above it do. */
-  .report-note {
-    display: grid;
-    gap: var(--space-2);
-    padding: var(--space-4) var(--space-6);
-    font-size: var(--text-sm);
+  .report-receipt > :global(.notice) {
+    margin: var(--space-4) var(--space-6) 0;
   }
-  .report-note-help {
+  .report-recovery {
     display: flex;
-    justify-content: space-between;
-    gap: var(--space-4);
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  /* Each row starts where the settings rows above it do. */
+  .report-view :global(.report-note-field) {
+    padding: var(--space-4) var(--space-6);
   }
   .report-note-count {
-    flex: none;
-    font-variant-numeric: tabular-nums;
-  }
-  .report-note textarea {
-    width: 100%;
-    min-width: 0;
-    min-height: 8rem;
-    padding: var(--space-3);
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-md);
-    background: transparent;
-    color: var(--color-ink);
-    font: inherit;
-    resize: vertical;
-  }
-  .report-note small {
-    display: block;
+    justify-self: end;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
   }
   .report-include {
     display: flex;

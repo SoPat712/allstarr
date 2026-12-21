@@ -211,7 +211,9 @@ for (const width of [1280, 390])
       ]) {
         await page.goto(`/#/${path}`);
         await expect(page.locator(".workspace-header h1")).toBeVisible();
-        await expect(page.locator(".skeleton-panel")).toHaveCount(0);
+        // The view has replaced the route's loading rows, which are named after the page.
+        const title = await page.locator(".workspace-header h1").innerText();
+        await expect(page.getByRole("status", { name: `Loading ${title}`, exact: true })).toHaveCount(0);
         await expect(page.getByLabel("Loading items", { exact: true })).toHaveCount(0);
         if (path === "sources/services/qobuz") {
           await expect(page.locator("[data-side-panel]")).toBeVisible();

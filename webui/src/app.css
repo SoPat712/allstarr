@@ -332,18 +332,6 @@
     padding-inline: var(--space-4);
   }
 
-  .brand-mark {
-    display: grid;
-    width: 2.75rem;
-    height: 2.75rem;
-    place-items: center;
-    border-radius: var(--radius-lg);
-    background: var(--color-signal);
-    color: var(--color-on-signal);
-    font-family: var(--font-display);
-    font-weight: 800;
-  }
-
   .eyebrow {
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
@@ -389,38 +377,6 @@
     font-size: var(--text-xs);
     font-weight: 400;
     line-height: 1.45;
-  }
-
-  .auth-submit {
-    min-height: var(--control-md);
-    border: 0;
-    border-radius: 999px;
-    background: var(--color-signal);
-    color: var(--color-on-signal);
-    cursor: pointer;
-    padding-inline: var(--space-4);
-    font-size: var(--text-sm);
-    font-weight: 750;
-  }
-
-  .auth-submit:hover {
-    filter: brightness(1.06);
-  }
-
-  .route-error-retry {
-    display: inline-flex;
-    min-height: var(--control-md);
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-md);
-    background: var(--color-panel-raised);
-    color: var(--color-ink);
-    cursor: pointer;
-    padding: 0 var(--space-4);
-    font-size: var(--text-sm);
-    font-weight: 700;
-    text-decoration: none;
   }
 
   .notice-error {
@@ -548,7 +504,7 @@
     text-decoration: none;
   }
 
-  .brand-mark {
+  .brand .app-mark {
     justify-self: center;
   }
 
@@ -556,15 +512,6 @@
     grid-template-columns: 32px minmax(0, 1fr);
     gap: 10px;
     padding-right: 34px;
-  }
-  .sidebar .brand-mark {
-    width: 32px;
-    height: 32px;
-    border-radius: 10px;
-    background: var(--color-secondary);
-    color: var(--color-secondary-foreground);
-    font-size: 0.9rem;
-    font-weight: 700;
   }
   .sidebar .brand strong {
     font-size: 0.95rem;
@@ -890,46 +837,6 @@
     background: var(--color-danger);
   }
 
-  .empty-state {
-    display: grid;
-    min-height: min(32rem, 62vh);
-    place-items: center;
-    align-content: center;
-    padding: 2rem;
-    text-align: center;
-  }
-
-  .empty-state h2 {
-    margin: 0.65rem 0;
-    font-family: var(--font-display);
-    font-size: clamp(1.4rem, 3vw, 2rem);
-  }
-
-  .empty-state > p:last-child {
-    max-width: 38rem;
-    color: var(--color-ink-muted);
-    line-height: 1.7;
-  }
-
-  .empty-orbit {
-    display: grid;
-    width: 4rem;
-    height: 4rem;
-    place-items: center;
-    margin-bottom: 1.3rem;
-    border: 1px solid var(--color-edge);
-    border-radius: 50%;
-    background: var(--color-panel-raised);
-    color: var(--color-signal-text);
-    font-size: 1.4rem;
-  }
-
-  .route-error h2 {
-    margin: 0.25rem 0 0;
-    font-family: var(--font-display);
-    font-size: 1.1rem;
-  }
-
   .compact-empty a {
     color: var(--color-signal-text);
     font-size: var(--text-sm);
@@ -974,30 +881,6 @@
 
   .degraded-banner p {
     margin: 0;
-  }
-
-  .route-error {
-    display: grid;
-    min-height: 20rem;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    place-items: center start;
-    gap: 1rem;
-    padding: 2rem;
-  }
-
-  .route-error > span {
-    display: grid;
-    width: 2.5rem;
-    height: 2.5rem;
-    place-items: center;
-    border-radius: 50%;
-    background: var(--md-sys-color-error-container);
-    color: var(--color-danger);
-    font-weight: 800;
-  }
-
-  .route-error p:last-child {
-    color: var(--color-ink-muted);
   }
 
   .skeleton-panel {
@@ -1123,15 +1006,6 @@
 
   .workspace-header {
     align-items: center;
-  }
-
-  .route-error {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .route-error .route-error-retry {
-    grid-column: 1 / -1;
-    width: 100%;
   }
 
   .degraded-banner {
@@ -2587,7 +2461,7 @@
     text-align: left;
   }
 
-  :is(.settings-row, .field) .select-trigger {
+  :is(.settings-row, .field, .ui-field) .select-trigger {
     background: var(--color-panel-raised);
   }
 
@@ -5029,21 +4903,6 @@
     margin: 0;
   }
 
-  .settings-page-head h2 {
-    margin: 0;
-    color: var(--color-ink);
-    font-size: 1.375rem;
-    line-height: 1.75rem;
-    font-weight: 600;
-  }
-
-  .settings-page-head p {
-    margin: var(--space-1) 0 0;
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
-    line-height: 1.25rem;
-  }
-
   .settings-card,
   .settings-content > .maintenance-card {
     display: block;
@@ -5407,55 +5266,6 @@
     background: var(--color-signal);
   }
 
-  .cache-details {
-    border-top: 1px solid var(--color-edge);
-  }
-
-  .cache-details > summary {
-    display: flex;
-    min-height: 3.5rem;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
-    padding: var(--space-3) var(--space-6);
-    cursor: pointer;
-    list-style: none;
-  }
-
-  .cache-details > summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .cache-details > summary:hover {
-    background: color-mix(in srgb, var(--color-ink) 4%, transparent);
-  }
-
-  .cache-details > summary > span {
-    display: grid;
-    gap: 0.125rem;
-  }
-
-  .cache-details > summary strong {
-    color: var(--color-ink);
-    font-size: var(--text-sm);
-    font-weight: 500;
-  }
-
-  .cache-details > summary small {
-    color: var(--color-ink-muted);
-    font-size: 0.8125rem;
-  }
-
-  .cache-details > summary > svg {
-    flex: none;
-    color: var(--color-ink-muted);
-    transition: transform var(--motion-standard);
-  }
-
-  .cache-details[open] > summary > svg {
-    transform: rotate(180deg);
-  }
-
   .cache-category-list {
     display: grid;
     padding: 0 var(--space-6) var(--space-3);
@@ -5468,6 +5278,11 @@
     gap: var(--space-4);
     border-top: 1px solid var(--color-edge);
     padding: var(--space-3) 0;
+  }
+
+  /* The fold above already draws the rule over the first budget. */
+  .cache-category-list article:first-child {
+    border-top: 0;
   }
 
   .cache-category-list article > span {
@@ -5517,13 +5332,6 @@
     padding: 0 var(--space-6) var(--space-4);
   }
 
-  .migration-details > summary {
-    color: var(--color-signal-text);
-    font-size: var(--text-sm);
-    font-weight: 500;
-    cursor: pointer;
-  }
-
   .migration-feedback {
     margin: 0 var(--space-6) var(--space-4);
   }
@@ -5537,7 +5345,6 @@
     padding: var(--space-4);
   }
 
-  .cache-details > summary,
   .cache-category-list {
     padding-inline: var(--space-4);
   }
@@ -6316,29 +6123,6 @@
     font-size: var(--text-sm);
     line-height: 1.25rem;
   }
-
-  .route-error h2 {
-    margin: 0;
-    font-size: 1.125rem;
-    line-height: 1.5rem;
-    font-weight: 600;
-  }
-
-  .route-error p {
-    margin: var(--space-1) 0 0;
-    font-size: var(--text-sm);
-  }
-
-  .empty-state h2 {
-    margin: var(--space-3) 0 var(--space-2);
-    font-size: 1.375rem;
-    line-height: 1.75rem;
-    font-weight: 600;
-  }
-
-  .empty-state > p {
-    font-size: var(--text-sm);
-  }
 }
 
 @layer components {
@@ -6803,13 +6587,6 @@
 @media (max-width: 650px) {
   .mapping-page .mapping-row > * {
     min-width: 0;
-  }
-}
-
-@layer components {
-  .login-brand {
-    justify-self: start;
-    margin-inline: 0;
   }
 }
 
@@ -7526,7 +7303,7 @@
 }
 
 /* State layers: hover and press tint every control the same way, on any fill color. */
-:is([data-slot="button"], .icon-button, .auth-submit, .filter-chip, .add-chip) {
+:is([data-slot="button"], .icon-button, .filter-chip, .add-chip) {
   position: relative;
   overflow: clip;
   transition:
@@ -7537,7 +7314,7 @@
     scale 160ms var(--ease-standard);
 }
 
-:is([data-slot="button"], .icon-button, .auth-submit, .filter-chip, .add-chip)::before {
+:is([data-slot="button"], .icon-button, .filter-chip, .add-chip)::before {
   position: absolute;
   inset: 0;
   border-radius: inherit;
@@ -7549,7 +7326,7 @@
 }
 
 @media (hover: hover) {
-  :is([data-slot="button"], .icon-button, .auth-submit, .filter-chip, .add-chip):not(:disabled):hover::before {
+  :is([data-slot="button"], .icon-button, .filter-chip, .add-chip):not(:disabled):hover::before {
     opacity: 0.08;
   }
 
@@ -7558,11 +7335,11 @@
   }
 }
 
-:is([data-slot="button"], .icon-button, .auth-submit, .filter-chip, .add-chip):not(:disabled):active {
+:is([data-slot="button"], .icon-button, .filter-chip, .add-chip):not(:disabled):active {
   scale: 0.97;
 }
 
-:is([data-slot="button"], .icon-button, .auth-submit, .filter-chip, .add-chip):not(:disabled):active::before {
+:is([data-slot="button"], .icon-button, .filter-chip, .add-chip):not(:disabled):active::before {
   opacity: 0.14;
 }
 
@@ -7940,7 +7717,7 @@ summary > svg:last-child {
 }
 
 /* Loading shimmer */
-:is([data-slot="skeleton"], .skeleton-line, .skeleton-card) {
+[data-slot="skeleton"] {
   background-image: linear-gradient(
     100deg,
     transparent 30%,

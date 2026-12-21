@@ -161,7 +161,9 @@ for (const width of [1280, 390])
         for (const path of group.paths) {
           await page.goto(`/#/${path}`);
           await expect(page.locator(".workspace-header h1")).toBeVisible();
-          await expect(page.locator(".skeleton-panel")).toHaveCount(0);
+          // The view has replaced the route's loading rows, which are named after the page.
+          const title = await page.locator(".workspace-header h1").innerText();
+          await expect(page.getByRole("status", { name: `Loading ${title}`, exact: true })).toHaveCount(0);
           await expect(page.locator('.workspace [aria-busy="true"]:not(.live-state)')).toHaveCount(0);
           await page.evaluate(async () => {
             await document.fonts.ready;
@@ -677,7 +679,8 @@ for (const [width, theme] of themeVariants) {
     expect(await css(banner, "background-color")).toBe(
       await page.evaluate(() => {
         const probe = document.createElement("div");
-        probe.style.background = "var(--warning-container)";
+        // The shared warning notice's surface.
+        probe.style.background = "color-mix(in srgb, var(--color-warning) 12%, var(--color-panel))";
         document.body.append(probe);
         const value = getComputedStyle(probe).backgroundColor;
         probe.remove();

@@ -233,7 +233,7 @@ test("Channels save without reading destinations and tests queue only on explici
   await page.getByRole("switch", { name: "Enable My alerts", exact: true }).click();
   await expect.poll(() => writes.length).toBe(2);
   expect(writes[1].body).toMatchObject({ enabled: false, expectedRevision: 3 });
-  await page.getByRole("button", { name: "More actions for My alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Actions for My alerts", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "Send test to My alerts", exact: true })).toHaveAttribute(
     "data-disabled",
   );
@@ -246,14 +246,14 @@ test("Channels save without reading destinations and tests queue only on explici
   await expect(page.getByText("Alert settings changed. Reload before retrying.", { exact: true })).toBeVisible();
   state.fail = "";
   expect(state.tests).toBe(0);
-  await page.getByRole("button", { name: "More actions for My alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Actions for My alerts", exact: true }).click();
   await page.getByRole("menuitem", { name: "Send test to My alerts", exact: true }).click();
   await expect(
     page.getByText("Test notification queued. Check last delivery for the result.", { exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("region", { name: "Your alert channels", exact: true })).toContainText("Waiting to send");
   state.fail = "test";
-  await page.getByRole("button", { name: "More actions for My alerts", exact: true }).click();
+  await page.getByRole("button", { name: "Actions for My alerts", exact: true }).click();
   await page.getByRole("menuitem", { name: "Send test to My alerts", exact: true }).click();
   await expect(page.getByText("Wait one minute before sending another test.", { exact: true })).toBeVisible();
   const dismiss = page.getByRole("button", { name: "Dismiss notification", exact: true });

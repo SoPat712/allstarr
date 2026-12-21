@@ -6,12 +6,14 @@
     label,
     placeholder,
     hiddenLabel = false,
+    onkeydown,
     class: className = "",
   }: {
     value: string;
     label: string;
     placeholder: string;
     hiddenLabel?: boolean;
+    onkeydown?: (event: KeyboardEvent) => void;
     class?: string;
   } = $props();
 </script>
@@ -20,7 +22,7 @@
   <span class:sr-only={hiddenLabel}>{label}</span>
   <span class="search-input">
     <Search size={16} aria-hidden="true" />
-    <input bind:value type="search" {placeholder} />
+    <input bind:value type="search" {placeholder} {onkeydown} />
   </span>
 </label>
 

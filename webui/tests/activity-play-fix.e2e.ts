@@ -238,7 +238,7 @@ async function openPlay(page: Page) {
 }
 
 async function playAction(page: Page, name: string) {
-  await page.getByRole("button", { name: "More play actions" }).click();
+  await page.getByRole("button", { name: /^Actions for / }).click();
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
 
@@ -440,7 +440,7 @@ test("A library play explains why there is nothing to change", async ({ page }) 
   await row.locator(".row-action").click();
   const panel = page.locator("[data-side-panel]");
   await expect(panel).toContainText("This played from your library, so there is nothing to change here.");
-  await page.getByRole("button", { name: "More play actions" }).click();
+  await page.getByRole("button", { name: /^Actions for / }).click();
   await expect(page.getByRole("menuitem", { name: "Copy diagnostics", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(panel.getByRole("button", { name: "Wrong song?", exact: true })).toHaveCount(0);
@@ -488,7 +488,7 @@ for (const width of [390, 1280])
       const stepBox = await panel.getByRole("list", { name: "Start steps" }).locator("li").first().boundingBox();
       expect(Math.abs(comparisonBox!.x - stepBox!.x)).toBeLessThanOrEqual(1);
       await expect(panel.getByRole("button", { name: "Wrong song?", exact: true })).toBeVisible();
-      await panel.getByRole("button", { name: "More play actions" }).click();
+      await panel.getByRole("button", { name: /^Actions for / }).click();
       for (const name of ["Look for it again", "Report a problem"])
         await expect(page.getByRole("menuitem", { name, exact: true })).toBeVisible();
       await page.keyboard.press("Escape");

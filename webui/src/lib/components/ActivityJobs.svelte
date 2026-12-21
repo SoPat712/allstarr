@@ -16,6 +16,9 @@
     jobResultLabel,
     jobSummary,
     clockRange,
+    clockTime,
+    jobNextTry,
+    jobWaitsUntil,
     groupAttempts,
     activityRecovery,
     internalActivityLink,
@@ -39,6 +42,9 @@
   import ActivityStatusIcon from "$lib/components/ActivityStatusIcon.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
 
   let {
     administrator = false,
@@ -132,10 +138,6 @@
   }
   function time(value?: string | null) {
     return formatLocalDateTime(value, "Not recorded");
-  }
-  function clock(value?: string | null) {
-    if (!value || Number.isNaN(Date.parse(value))) return "";
-    return new Date(value).toLocaleTimeString(undefined, { timeStyle: "short" });
   }
   function kind(type: string) {
     const prefix = type.split(".")[0];
@@ -373,7 +375,7 @@
           </strong>
           <p>
             {time(attempts.at(-1)!.startedAt)}{attempts.length > 1
-              ? "–" + clock(latest.completedAt || latest.startedAt)
+              ? "–" + clockTime(latest.completedAt || latest.startedAt)
               : ""}
           </p>
           {#if latest.errorMessage}<p>{activityText(latest.errorMessage)}</p>{/if}
@@ -386,9 +388,9 @@
 {#snippet attemptHistory(job: Job)}
   {@const groups = groupAttempts(detail?.attempts ?? [])}
   <section class="job-attempts" id={`job-${job.id}-attempts`} aria-label="Attempt history" aria-busy={detailBusy}>
-    <h3>Attempts</h3>
+    <PageHeader level={3} title="Attempts" />
     {#if detailError}<ErrorState title={detailError} onretry={() => attempts(job)} />{/if}
-    {#if !detail && detailBusy}<p role="status">Loading attempts…</p>{/if}
+    {#if !detail && detailBusy}<InlineLoading label="Loading attempts" />{/if}
     {@render attemptTimeline(groups.slice(0, 4))}
     {#if groups.length > 4}
       <AdvancedFold
@@ -416,7 +418,6 @@
   {@const info = latest ? progressDetails(latest) : {}}
   {@const matching = historyMatching(info)}
   {@const percent = progressPercent(info.completed, info.total)}
-  {@const waiting = ["RetryScheduled", "Deferred", "Pending"].includes(job.state) && job.availableAt}
   <article class="job-row" data-job-id={job.id} id={"job-" + job.id} tabindex="-1">
     <ItemRow
       title={jobName(job.type, job.displayName) + (runs.length > 1 ? " · " + runs.length + " runs" : "")}
@@ -434,7 +435,7 @@
               : job.lastErrorMessage
                 ? activityText(job.lastErrorMessage)
                 : "",
-        waiting ? "Next try " + clock(job.availableAt) : "",
+        jobNextTry(job),
       ]
         .filter(Boolean)
         .join(" · ")}
@@ -522,7 +523,7 @@
       />
     </div>
   </AdvancedFold>
-  {#if linkedLoading}<p role="status">Opening related work…</p>{/if}
+  {#if linkedLoading}<InlineLoading label="Opening related work" />{/if}
   {#if linkedError}<ErrorState title={linkedError} onretry={() => openLinkedJob(initialJobId)} />{/if}
   {#if linkedJob}
     <div class="job-days">
@@ -537,10 +538,10 @@
   {:else if error && !queue.length && !finished.length}
     <ErrorState title={error} label="Jobs unavailable" onretry={() => load("replace")} />
   {:else}
-    {#if error}<p class="notice-error" role="alert">
+    {#if error}<Notice tone="error">
         {error}
-        <Button variant="secondary" onclick={() => void load()}>Retry jobs</Button>
-      </p>{/if}
+        {#snippet action()}<Button variant="secondary" onclick={() => void load()}>Retry jobs</Button>{/snippet}
+      </Notice>{/if}
     <p class="sr-only" role="status" aria-live="polite">
       {queue.length} running or waiting, {countLabel(finished.length, "finished job")}.
     </p>
@@ -597,10 +598,13 @@
     {@const percent = progressPercent(info.completed, info.total)}
     <div class="job-panel">
       <ActivityOutcome state={resultState(selectedJob)} label={statusLabel(selectedJob)} />
-      {#if ["Deferred", "RetryScheduled", "Pending"].includes(selectedJob.state)}<p class="waiting-note">
-          <strong>Waiting until {time(selectedJob.availableAt)}.</strong>
+      {#if ["Deferred", "RetryScheduled", "Pending"].includes(selectedJob.state)}<Notice
+          title={jobWaitsUntil(selectedJob)
+            ? "Waiting until " + time(selectedJob.availableAt) + "."
+            : "Waiting for its turn."}
+        >
           {selectedJob.summary ? jobSummary(selectedJob.summary) : "Saved work will continue at the next attempt."}
-        </p>{/if}
+        </Notice>{/if}
       {#if percent !== null}<Progress value={percent} aria-label={percent + "% complete"} />
         <p>{info.completed} of {info.total} · {percent}%</p>{/if}
       {#if matching}
@@ -615,7 +619,7 @@
         </p>
         {#if matching.recent.length}
           <section class="history-latest" aria-labelledby="history-latest-heading">
-            <h3 id="history-latest-heading">Latest songs</h3>
+            <PageHeader level={3} id="history-latest-heading" title="Latest songs" />
             <ul>
               {#each matching.recent as song, index (index)}<li>
                   <div>
@@ -804,12 +808,6 @@
   :global(.cancel-job) {
     color: var(--danger);
   }
-  .waiting-note {
-    border-radius: var(--radius-md);
-    padding: var(--space-3);
-    background: var(--md-sys-color-primary-container);
-    color: var(--md-sys-color-on-primary-container);
-  }
   .more-filter-fields {
     display: flex;
     padding: var(--space-3) var(--space-4);
@@ -836,10 +834,6 @@
   .history-latest {
     display: grid;
     gap: var(--space-2);
-  }
-  .history-latest h3 {
-    font-size: var(--text-sm);
-    margin: 0;
   }
   .history-latest ul {
     list-style: none;
@@ -886,10 +880,6 @@
   }
   .attempt-timeline li > div {
     min-width: 0;
-  }
-  .job-attempts h3 {
-    font-size: var(--text-sm);
-    margin: 0;
   }
   .job-attempts strong {
     font-size: var(--text-sm);

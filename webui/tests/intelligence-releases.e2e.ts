@@ -314,7 +314,7 @@ test("Live refresh keeps the inbox visible and preserves an open artist dialog",
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect.poll(() => state.reads).toBeGreaterThan(reads);
   await expect(page.getByRole("dialog", { name: "Followed artists (4)", exact: true })).toBeVisible();
-  await expect(page.locator(".skeleton-panel")).toHaveCount(0);
+  await expect(page.getByRole("status", { name: "Loading For you", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await expect(page.getByRole("article", { name: "Fresh arrival by Willow", exact: true })).toBeVisible();
 });

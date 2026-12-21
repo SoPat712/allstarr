@@ -12,6 +12,7 @@
     type ArtistLinkService,
   } from "$lib/artist-links";
   import { countLabel } from "$lib/count-label";
+  import { formatCount } from "$lib/intelligence";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { findProviderDefinition } from "$lib/sources";
   import { toast } from "$lib/toasts";
@@ -205,12 +206,12 @@
         label="Artist links"
         items={[
           { label: countLabel(counts.all, "library artist"), emphasis: true },
-          { label: `${counts.linked.toLocaleString()} linked by shared songs` },
+          { label: `${formatCount(counts.linked)} linked by shared songs` },
           {
-            label: `${counts.needsLook.toLocaleString()} ${counts.needsLook === 1 ? "needs" : "need"} a look`,
+            label: `${formatCount(counts.needsLook)} ${counts.needsLook === 1 ? "needs" : "need"} a look`,
             tone: counts.needsLook ? "warn" : "neutral",
           },
-          { label: `${counts.decided.toLocaleString()} decided by you`, hideOnPhone: true },
+          { label: `${formatCount(counts.decided)} decided by you`, hideOnPhone: true },
         ]}
       />{/if}
   </header>

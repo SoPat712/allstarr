@@ -6,6 +6,9 @@
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
+  import { Input } from "$lib/components/ui/input";
   import { Switch } from "$lib/components/ui/switch";
   import { setupAccess, sources, type OidcAccess, type BackendAccess } from "$lib/api";
   import { consumeAccessRestored, markAccessRestored, savedBeforeRestart, waitForRestart } from "$lib/restart";
@@ -210,7 +213,7 @@
 
 {#if kind === "backend" && !connected}<ServiceAccessRestore />{/if}
 <article class="settings-card access-card" aria-label={kind === "oidc" ? "Single sign-on" : "Media-server access"}>
-  <header><h3>{kind === "oidc" ? "Single sign-on" : "Media server"}</h3></header>
+  <PageHeader level={3} title={kind === "oidc" ? "Single sign-on" : "Media server"} />
   {#if !snapshot && !error}<RowsSkeleton count={1} />
   {:else if backend && (!backend.supported || !backend.connectionSaved)}
     <p class="settings-impact">
@@ -273,9 +276,9 @@
         </span>
       </div>
       {#if kind === "oidc" && (enabled || Object.keys(fieldErrors).length)}
-        {#if snapshot.needsReview}<p class="settings-impact notice-error">
-            The saved connection needs attention. Enter fresh credentials or turn it off.
-          </p>{/if}
+        {#if snapshot.needsReview}<div class="card-notice">
+            <Notice tone="error">The saved connection needs attention. Enter fresh credentials or turn it off.</Notice>
+          </div>{/if}
         <label class="settings-row">
           <div>
             <strong>Issuer address</strong>{#if fieldErrors.authority}<small
@@ -286,10 +289,10 @@
                 {fieldErrors.authority}
               </small>{/if}
           </div>
-          <input
+          <Input
             type="url"
             aria-label="Issuer address"
-            aria-invalid={!!fieldErrors.authority}
+            invalid={!!fieldErrors.authority}
             aria-describedby={fieldErrors.authority ? "oidc-authority-error" : undefined}
             bind:value={authority}
             disabled={busy}
@@ -306,9 +309,9 @@
                 {fieldErrors.clientId}
               </small>{/if}
           </div>
-          <input
+          <Input
             aria-label="Client ID"
-            aria-invalid={!!fieldErrors.clientId}
+            invalid={!!fieldErrors.clientId}
             aria-describedby={fieldErrors.clientId ? "oidc-client-error" : undefined}
             bind:value={clientId}
             disabled={busy}
@@ -324,10 +327,10 @@
                 {fieldErrors.publicUrl}
               </small>{/if}
           </div>
-          <input
+          <Input
             type="url"
             aria-label="Public Allstarr address"
-            aria-invalid={!!fieldErrors.publicUrl}
+            invalid={!!fieldErrors.publicUrl}
             aria-describedby={fieldErrors.publicUrl ? "oidc-address-error" : undefined}
             bind:value={publicUrl}
             disabled={busy}
@@ -362,9 +365,9 @@
                 {fieldErrors.displayName}
               </small>{/if}
           </div>
-          <input
+          <Input
             aria-label="Sign-in button name"
-            aria-invalid={!!fieldErrors.displayName}
+            invalid={!!fieldErrors.displayName}
             aria-describedby={fieldErrors.displayName ? "oidc-name-error" : undefined}
             bind:value={displayName}
             disabled={busy}
@@ -381,10 +384,10 @@
                 {fieldErrors.clientSecret}
               </small>{/if}
           </div>
-          <input
+          <Input
             type="password"
             aria-label="Client secret"
-            aria-invalid={!!fieldErrors.clientSecret}
+            invalid={!!fieldErrors.clientSecret}
             aria-describedby={fieldErrors.clientSecret ? "oidc-secret-error" : undefined}
             autocomplete="new-password"
             bind:value={secret}
@@ -400,7 +403,7 @@
       {:else if kind === "backend" && enabled}
         <label class="settings-row">
           <div><strong>Jellyfin administrator username</strong></div>
-          <input
+          <Input
             aria-label="Jellyfin administrator username"
             autocomplete="username"
             bind:value={username}
@@ -410,7 +413,7 @@
         </label>
         <label class="settings-row">
           <div><strong>Jellyfin administrator password</strong></div>
-          <input
+          <Input
             aria-label="Jellyfin administrator password"
             type="password"
             autocomplete="current-password"
@@ -419,9 +422,9 @@
             disabled={busy}
           />
         </label>
-      {:else if kind === "backend" && connected}<p class="settings-impact notice-error">
-          Turning this off stops playlist sync and library scans until access is restored.
-        </p>{/if}
+      {:else if kind === "backend" && connected}<div class="card-notice">
+          <Notice tone="warn">Turning this off stops playlist sync and library scans until access is restored.</Notice>
+        </div>{/if}
       {#if kind === "oidc" && dirty}<footer>
           <Button type="submit" disabled={busy}>Save and restart</Button><Button
             variant="text"
@@ -456,12 +459,11 @@
 </article>
 {#if kind === "backend"}
   <section class="settings-card" aria-label="Playlist editing">
-    <header>
-      <div>
-        <h3>Playlist editing</h3>
-        <small>Keeps media-server playlists in the same order as their source.</small>
-      </div>
-    </header>
+    <PageHeader
+      level={3}
+      title="Playlist editing"
+      description="Keeps media-server playlists in the same order as their source."
+    />
     <div class="settings-row">
       <div><strong>Per listener</strong> <small>{playlistEditingNote}</small></div>
       <Button variant="text" href="#/settings/people">See who</Button>

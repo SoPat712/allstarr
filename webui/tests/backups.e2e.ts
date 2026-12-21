@@ -381,7 +381,7 @@ for (const width of [1280, 390])
     const mock = await mockBackups(page);
     mock.state.mode = "complete";
     await page.goto("/#/settings/backups");
-    await page.getByRole("button", { name: /^More actions for / }).click();
+    await page.getByRole("button", { name: /^Actions for / }).click();
     const menu = page.getByRole("menu");
     await expect(menu.getByRole("menuitem")).toHaveText(["Restore…", "Remove…"]);
     // The menu is a raised surface with room around its items, not loose text under the button.

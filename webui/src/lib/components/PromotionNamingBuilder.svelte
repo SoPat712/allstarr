@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { GripVertical, MoreHorizontal, X } from "@lucide/svelte";
-  import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
+  import { GripVertical, X } from "@lucide/svelte";
+  import { Input } from "$lib/components/ui/input";
+  import OverflowMenu from "$lib/components/patterns/OverflowMenu.svelte";
   import { compileTokens, namingFields, parseScript, tokenLabel, type NamingToken } from "$lib/promotion-naming";
 
   let { script, onchange }: { script: string; onchange: (script: string) => void } = $props();
@@ -119,7 +120,7 @@
         >
           <GripVertical size={13} aria-hidden="true" />{entry.kind === "field" ? tokenLabel(entry) : "Text"}
         </button>
-        {#if entry.kind === "literal"}<input
+        {#if entry.kind === "literal"}<Input
             aria-label={`Text for token ${index + 1}`}
             value={entry.value}
             size={Math.max(1, Math.min(entry.value.length, 18))}
@@ -128,38 +129,19 @@
               changed();
             }}
           />{/if}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger class="token-action" aria-label={`Move token ${index + 1}`}>
-            <MoreHorizontal size={14} aria-hidden="true" />
-          </DropdownMenu.Trigger><DropdownMenu.Portal>
-            <DropdownMenu.Content preventScroll={false} class="bits-menu" align="start">
-              <DropdownMenu.Item
-                class="bits-menu-item"
-                disabled={index === 0}
-                onSelect={() => move(entry.id, index - 1)}
-              >
-                Move left
-              </DropdownMenu.Item>
-              <DropdownMenu.Item
-                class="bits-menu-item"
-                disabled={index === entries.length - 1}
-                onSelect={() => move(entry.id, index + 1)}
-              >
-                Move right
-              </DropdownMenu.Item>
-              <DropdownMenu.Item class="bits-menu-item" disabled={index === 0} onSelect={() => move(entry.id, 0)}>
-                Move to start
-              </DropdownMenu.Item>
-              <DropdownMenu.Item
-                class="bits-menu-item"
-                disabled={index === entries.length - 1}
-                onSelect={() => move(entry.id, entries.length - 1)}
-              >
-                Move to end
-              </DropdownMenu.Item>
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
-        </DropdownMenu.Root>
+        <OverflowMenu
+          name={`token ${index + 1}`}
+          items={[
+            { label: "Move left", disabled: index === 0, onSelect: () => move(entry.id, index - 1) },
+            { label: "Move right", disabled: index === entries.length - 1, onSelect: () => move(entry.id, index + 1) },
+            { label: "Move to start", disabled: index === 0, onSelect: () => move(entry.id, 0) },
+            {
+              label: "Move to end",
+              disabled: index === entries.length - 1,
+              onSelect: () => move(entry.id, entries.length - 1),
+            },
+          ]}
+        />
         <button
           class="token-action"
           type="button"
@@ -229,7 +211,8 @@
     color: var(--color-ink);
   }
   .token-handle,
-  .naming-builder :global(.token-action) {
+  .token-action,
+  .naming-builder :global(.overflow-trigger) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -248,16 +231,27 @@
     padding-left: var(--space-2);
     cursor: grab;
   }
-  .naming-builder :global(.token-action) {
+  .token-action,
+  .naming-builder :global(.overflow-trigger) {
     min-width: 26px;
   }
-  li input {
+  /* The shared menu button is a 44px square; inside a token it is as compact as the other token buttons. */
+  .naming-builder :global(.overflow-trigger) {
+    width: auto;
+    height: auto;
+  }
+  .naming-builder :global(.overflow-trigger svg) {
+    width: 14px;
+    height: 14px;
+  }
+  li :global(.ui-input) {
     min-width: 2ch;
     max-width: 13rem;
     width: auto;
     min-height: 28px;
     padding: 0 var(--space-1);
     border: 0;
+    border-radius: 0;
     background: transparent;
     font-size: var(--text-xs);
   }
@@ -294,15 +288,17 @@
   }
   @media (max-width: 650px) {
     .token-handle,
-    .naming-builder :global(.token-action),
+    .token-action,
+    .naming-builder :global(.overflow-trigger),
     .naming-palette button,
-    li input {
+    li :global(.ui-input) {
       min-height: 44px;
     }
-    .naming-builder :global(.token-action) {
+    .token-action,
+    .naming-builder :global(.overflow-trigger) {
       min-width: 44px;
     }
-    li input {
+    li :global(.ui-input) {
       max-width: 8rem;
     }
   }

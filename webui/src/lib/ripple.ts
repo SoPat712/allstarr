@@ -1,7 +1,6 @@
 const targets = [
   '[data-slot="button"]',
   ".icon-button",
-  ".auth-submit",
   ".filter-chip",
   ".add-chip",
   ".desktop-navigation a",

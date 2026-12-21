@@ -55,61 +55,6 @@
 .settings-fold > * + .settings-card {
   border-top: 1px solid var(--color-edge);
 }
-.settings-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-sm);
-}
-.settings-table th {
-  color: var(--color-ink-muted);
-  text-align: left;
-  font-size: var(--text-xs);
-  font-weight: 500;
-}
-.settings-table :is(td, th) {
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-edge);
-}
-.settings-table tbody tr:last-child td {
-  border-bottom: 0;
-}
-.settings-table td {
-  overflow-wrap: normal;
-}
-.settings-table small {
-  display: block;
-  color: var(--color-ink-muted);
-  font-size: var(--text-xs);
-}
-.settings-table .row-button {
-  border: 0;
-  padding: 0;
-  min-width: 44px;
-  min-height: 44px;
-  background: transparent;
-  color: var(--color-ink);
-  text-align: left;
-  cursor: pointer;
-  font-weight: 600;
-}
-.settings-table .row-button::after {
-  position: absolute;
-  inset: 0;
-  content: "";
-}
-.settings-table .table-control {
-  position: relative;
-  z-index: 1;
-}
-.settings-table tr {
-  position: relative;
-}
-.settings-table tr:has(.row-button):hover {
-  background: var(--color-panel-raised);
-}
-.settings-table .number {
-  font-variant-numeric: tabular-nums;
-}
 .settings-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -128,17 +73,9 @@
 .settings-muted {
   color: var(--color-ink-muted);
 }
-.settings-dialog-content {
-  display: grid;
-  gap: var(--space-4);
-  padding: var(--space-4);
-}
-.settings-dialog-content .field {
-  margin: 0;
-}
-.settings-dialog-content .field :is(input, textarea) {
-  width: 100%;
-  min-width: 0;
+/* A notice inside a settings card keeps the rows' inset and the card's own surface around it. */
+.card-notice {
+  padding: var(--space-3) var(--space-4);
 }
 .settings-surface .settings-card footer {
   padding: var(--space-3) var(--space-4);
@@ -152,12 +89,6 @@
   }
   .settings-surface .settings-row output {
     text-align: left;
-  }
-  .settings-table :is(td, th) {
-    padding: var(--space-2) var(--space-3);
-  }
-  .settings-table .desktop-column {
-    display: none;
   }
   .settings-surface
     :is(

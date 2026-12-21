@@ -62,6 +62,8 @@
   const tabCounts = $derived(filterCounts(groups ?? [], held ?? []));
   const plan = $derived(confirming ? quarantinePlan(confirming) : null);
   const status = $derived(statusItems({ groups: groups?.length ?? 0, ...counts }));
+  // Totals and filters wait for the duplicate list itself: until then "0 songs" would be a guess, not a count.
+  const showTotals = $derived(!(loading && !groups) && Boolean(groups?.length || held?.length));
 
   async function loadGroups() {
     const current = ++revision;
@@ -222,8 +224,8 @@
     </div>
     <RefreshButton label="Check again" onrefresh={refresh} />
   </div>
-  {#if groups?.length || held?.length}<PageStatus label="Duplicate totals" items={status} />{/if}
-  {#if groups?.length || held?.length}<FilterSegments
+  {#if showTotals}<PageStatus label="Duplicate totals" items={status} />{/if}
+  {#if showTotals}<FilterSegments
       bind:value={filter}
       label="Duplicate filters"
       options={filterLabels.map(item => ({ id: item.id, label: item.label, count: tabCounts[item.id] }))}
@@ -278,7 +280,7 @@
         detail={error}
         onretry={loadGroups}
       />{/if}
-    {#if loading && !groups}<RowsSkeleton count={5} label="Loading duplicate songs" />
+    {#if loading && !groups}<RowsSkeleton count={5} artwork={false} label="Loading duplicate songs" />
     {:else if visible.length}
       <div class="dupe-list" role="list" aria-label="Songs with more than one copy">
         {#each visible as group (group.key)}{@const chip = groupChip(group)}

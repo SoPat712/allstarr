@@ -512,7 +512,7 @@ for (const variant of variants)
         await expect(page.locator(".play-result")).toHaveText("Played · Stopped");
       }
       if (screen.view === "tasks") {
-        await expect(page.locator(".cadence")).toHaveText("Daily 4:00 AM");
+        await expect(page.locator("td.cadence")).toHaveText("Daily 4:00 AM");
         await expect(page.locator(".activity-task .activity-outcome")).toHaveCount(0);
         await expect(page.locator(".last-result")).toHaveText("Result not recorded");
         await expect(page.locator(".activity-task").getByRole("button", { name: "Run now", exact: true })).toHaveClass(
@@ -616,7 +616,7 @@ test("Activity report marks fixed from its row menu and keeps captured details",
   // The panel has one status control, which saves as it changes; the quick fix lives in the row menu.
   await expect(panel.getByRole("button", { name: /Mark fixed|Save status/ })).toHaveCount(0);
   await expect(panel).not.toContainText("Opening a report leaves its status unchanged.");
-  await page.getByRole("button", { name: /^More actions for the report about/ }).click();
+  await page.getByRole("button", { name: /^Actions for the report about/ }).click();
   await page.getByRole("menuitem", { name: "Mark fixed", exact: true }).click();
   await expect.poll(() => state.writes.at(-1)?.body).toEqual({ status: "fixed", expectedRevision: 1 });
   await expect(panel.getByRole("button", { name: "Report status", exact: true })).toContainText("Fixed");

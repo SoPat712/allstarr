@@ -17,17 +17,31 @@
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import FilePicker from "$lib/components/FilePicker.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
-  import { Button, buttonVariants } from "$lib/components/ui/button";
+  import { Button } from "$lib/components/ui/button";
   import { Switch } from "$lib/components/ui/switch";
   import { Checkbox } from "$lib/components/ui/checkbox";
-  import { Dialog } from "$lib/components/ui/dialog";
-  import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
-  import { Archive, MoreHorizontal, X } from "@lucide/svelte";
+  import { Input } from "$lib/components/ui/input";
+  import { Archive } from "@lucide/svelte";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import DataTable, { type DataColumn } from "$lib/components/patterns/DataTable.svelte";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import OverflowMenu from "$lib/components/patterns/OverflowMenu.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
+  const backupColumns: DataColumn[] = [
+    { key: "select", label: "", srLabel: "Select", width: "3.5rem" },
+    { key: "made", label: "Made" },
+    { key: "size", label: "Size", wide: true },
+    { key: "state", label: "State" },
+    { key: "actions", label: "", srLabel: "Actions", align: "end" },
+  ];
+  const uid = $props.id();
+  const restoreFormId = `restore-${uid}`;
   let pickerRevision = $state(0);
   let selectedBackup = $state<StorageBackup | null>(null),
     restoreText = $state(""),
@@ -393,9 +407,9 @@
           </Button>
         </div>
       </div>
-      {#if pending}<p class="notice-info" role="status">
+      {#if pending}<Notice>
           A restore is staged. Restart Allstarr to finish replacing saved state and credentials.
-        </p>{/if}
+        </Notice>{/if}
       {#if failed && status?.lastFailure}<ErrorState
           title="Last backup failed"
           detail={`${status.lastFailure.message} · ${date(status.lastFailure.at)}`}
@@ -405,12 +419,16 @@
           The backup is still running. Refresh its status to check again.
         </p>{/if}
       {#if draft && saved}
-        {#if changed}<div class="degraded-banner" role="status">
-            <p><strong>Backup settings changed.</strong> Your unsaved edits are kept.</p>
-            <Button variant="outline" disabled={Boolean(action) || refreshing} onclick={() => refresh(true)}>
-              Reload server values
-            </Button>
-          </div>{/if}
+        {#if changed}<Notice tone="warn" title="Backup settings changed.">
+            Your unsaved edits are kept.
+            {#snippet action()}<Button
+                variant="outline"
+                disabled={Boolean(action) || refreshing}
+                onclick={() => refresh(true)}
+              >
+                Reload server values
+              </Button>{/snippet}
+          </Notice>{/if}
         <form
           bind:this={form}
           class="settings-card"
@@ -421,7 +439,7 @@
             scheduleSave();
           }}
         >
-          <header><h3>Backup schedule</h3></header>
+          <PageHeader level={3} title="Backup schedule" />
           <fieldset class="settings-fields" disabled={Boolean(action) || pending || !ready}>
             <label class="setting-field settings-row">
               <div><strong>Daily backups</strong> <small>Keep an automatic snapshot each day.</small></div>
@@ -432,7 +450,7 @@
                 <strong>Backup time (your time)</strong>
                 <small>Saved as {draft.timeUtc} UTC, so daylight saving can move it by an hour.</small>
               </div>
-              <input
+              <Input
                 type="time"
                 required
                 aria-label="Backup time (your time)"
@@ -445,7 +463,7 @@
             </label>
             <label class="setting-field settings-row">
               <div><strong>Daily copies</strong></div>
-              <input
+              <Input
                 type="number"
                 aria-label="Daily copies"
                 required
@@ -456,7 +474,7 @@
             </label>
             <label class="setting-field settings-row">
               <div><strong>Weekly copies</strong> <small>One file can count as both daily and weekly.</small></div>
-              <input
+              <Input
                 type="number"
                 aria-label="Weekly copies"
                 required
@@ -474,10 +492,10 @@
                     before choosing it.
                   </small>
                 </div>
-                <input
+                <Input
                   type="text"
                   aria-label="Backup folder"
-                  maxlength="2000"
+                  maxlength={2000}
                   placeholder="Default backup folder"
                   bind:value={draft.directory}
                 />
@@ -487,7 +505,7 @@
                   <strong>Manual copies</strong>
                   <small>Newest snapshots created with Back up now. Backups from earlier versions are preserved.</small>
                 </div>
-                <input
+                <Input
                   type="number"
                   aria-label="Manual copies"
                   required
@@ -501,10 +519,9 @@
         </form>
       {/if}
       <article class="settings-card" aria-label="Saved backups">
-        <header class="saved-backups-head">
-          <h3>Saved backups</h3>
-          {#if ready && data.backups.length > 1}<div class="backup-actions">
-              {#if data.backups.length > 3}<Button
+        <PageHeader level={3} title="Saved backups">
+          {#snippet actions()}{#if ready && data!.backups.length > 1}
+              {#if data!.backups.length > 3}<Button
                   variant="text"
                   size="sm"
                   disabled={Boolean(action)}
@@ -530,26 +547,30 @@
                 >
                   Remove {picked.length} selected…
                 </Button>{/if}
-            </div>{/if}
-        </header>
+            {/if}{/snippet}
+        </PageHeader>
         {#if !ready}<p class="settings-impact" role="status">
             The backup list is unavailable until durable storage is ready.
           </p>
         {:else if data.backups.length}
-          <table class="settings-table backups-table">
-            <thead>
-              <tr>
-                <th>
+          <DataTable label="Saved backups" columns={backupColumns}>
+            {#snippet head()}<tr>
+                <th scope="col">
                   <Checkbox
                     aria-label="Select every backup"
-                    checked={picked.length === data.backups.length}
-                    indeterminate={picked.length > 0 && picked.length < data.backups.length}
+                    checked={picked.length === data!.backups.length}
+                    indeterminate={picked.length > 0 && picked.length < data!.backups.length}
                     disabled={Boolean(action)}
                     onCheckedChange={on => (picked = on ? data!.backups.map(backup => backup.id) : [])}
                   />
-                </th><th>Made</th><th>Size</th><th>State</th><th></th>
-              </tr>
-            </thead><tbody>
+                </th><th scope="col">Made</th><th scope="col" class="wide">Size</th><th scope="col">State</th><th
+                  scope="col"
+                  class="end"
+                >
+                  <span class="sr-only">Actions</span>
+                </th>
+              </tr>{/snippet}
+            <tbody>
               {#each data.backups as backup (backup.id)}<tr title={backup.fileName}>
                   <td>
                     <Checkbox
@@ -568,7 +589,7 @@
                         ? ` · ${backup.retentionBuckets.join(", ")}`
                         : ""}{#if backup.bytes != null}<span class="phone-backup-size">{size(backup.bytes)}</span>{/if}
                     </small>
-                  </td><td class="number">{size(backup.bytes)}</td><td>
+                  </td><td class="number wide">{size(backup.bytes)}</td><td>
                     <StatePill
                       tone={backup.status === "verified"
                         ? "ok"
@@ -583,7 +604,7 @@
                             ? "Verification failed"
                             : "Verify on download"}
                     />
-                  </td><td>
+                  </td><td class="end">
                     <div class="backup-actions">
                       <Button
                         variant="text"
@@ -593,42 +614,35 @@
                         download={backup.fileName}
                       >
                         Download
-                      </Button><DropdownMenu.Root>
-                        <DropdownMenu.Trigger
-                          class="icon-button"
-                          aria-label={`More actions for ${date(backup.createdAt)}`}
-                        >
-                          <MoreHorizontal size={18} />
-                        </DropdownMenu.Trigger><DropdownMenu.Portal>
-                          <DropdownMenu.Content preventScroll={false} align="end" class="bits-menu">
-                            <DropdownMenu.Item
-                              class="bits-menu-item"
-                              disabled={Boolean(action) ||
-                                pending ||
-                                active ||
-                                backup.status === "changed" ||
-                                backup.status === "invalid"}
-                              onSelect={() => openRestore(backup)}
-                            >
-                              Restore…
-                            </DropdownMenu.Item><DropdownMenu.Item
-                              class="bits-menu-item danger-item"
-                              disabled={Boolean(action) || active}
-                              onSelect={() => {
-                                removeError = "";
-                                removing = [backup];
-                              }}
-                            >
-                              Remove…
-                            </DropdownMenu.Item>
-                          </DropdownMenu.Content>
-                        </DropdownMenu.Portal>
-                      </DropdownMenu.Root>
+                      </Button><OverflowMenu
+                        name={`the ${date(backup.createdAt)} backup`}
+                        items={[
+                          {
+                            label: "Restore…",
+                            disabled:
+                              Boolean(action) ||
+                              pending ||
+                              active ||
+                              backup.status === "changed" ||
+                              backup.status === "invalid",
+                            onSelect: () => openRestore(backup),
+                          },
+                          {
+                            label: "Remove…",
+                            destructive: true,
+                            disabled: Boolean(action) || active,
+                            onSelect: () => {
+                              removeError = "";
+                              removing = [backup];
+                            },
+                          },
+                        ]}
+                      />
                     </div>
                   </td>
                 </tr>{/each}
             </tbody>
-          </table>
+          </DataTable>
         {:else}<EmptyState
             title="No backups yet"
             description="Back up now to save your settings, accounts and history."
@@ -656,10 +670,16 @@
       </article>
     {/if}
   </div>
-  <Dialog.Root
+  <AppDialog
     bind:open={restoreOpen}
-    onOpenChange={open => {
-      if (!open && action !== "restore") {
+    title={selectedBackup ? `Restore the ${date(selectedBackup.createdAt)} backup?` : "Restore a backup?"}
+    description={`${selectedBackup ? `${size(selectedBackup.bytes)} · ${selectedBackup.status}.` : (restoreFile?.name ?? "")} Allstarr goes back to how it was when this backup was made.`}
+    closeLabel="Close restore"
+    class="settings-flow-dialog"
+    busy={action === "restore"}
+    dismissible={action !== "restore"}
+    onclose={() => {
+      if (action !== "restore") {
         restoreFile = null;
         selectedBackup = null;
         restoreText = "";
@@ -667,91 +687,68 @@
       }
     }}
   >
-    <Dialog.Portal>
-      <Dialog.Overlay class="dialog-overlay" /><Dialog.Content
-        class="source-dialog settings-flow-dialog"
-        onEscapeKeydown={event => {
-          if (action === "restore") event.preventDefault();
-        }}
-        onInteractOutside={event => {
-          if (action === "restore") event.preventDefault();
-        }}
+    <form
+      id={restoreFormId}
+      class="restore-form"
+      onsubmit={event => {
+        event.preventDefault();
+        void restore();
+      }}
+    >
+      <div class="restore-columns">
+        <div>
+          <h3>Replaced</h3>
+          <ul>
+            <li>Accounts and sign-ins</li>
+            <li>Playlists, matches and your choices</li>
+            <li>Listening history and mixes</li>
+            <li>Settings</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Kept as they are</h3>
+          <ul>
+            <li>Audio files and kept songs</li>
+            <li>The track cache</li>
+            <li>Installed extensions</li>
+          </ul>
+        </div>
+      </div>
+      <Notice>
+        Changes since this backup are lost when the restore takes effect. The backup is staged for the next restart.
+        Allstarr does not restart automatically.
+      </Notice>
+      <label class="backup-first">
+        <Checkbox
+          aria-label="Back up the current state first"
+          bind:checked={backupFirst}
+          disabled={action === "restore"}
+        /><span>Back up the current state first</span>
+      </label>
+      <Field label="Type RESTORE to confirm">
+        {#snippet children({ id, describedby, invalid })}<Input
+            {id}
+            aria-describedby={describedby}
+            {invalid}
+            bind:value={restoreText}
+            autocomplete="off"
+            spellcheck="false"
+            disabled={action === "restore"}
+          />{/snippet}
+      </Field>
+      {#if restoreError}<Notice tone="error" urgent>{restoreError}</Notice>{/if}
+    </form>
+    {#snippet footer()}<Button variant="text" disabled={action === "restore"} onclick={() => (restoreOpen = false)}>
+        Cancel
+      </Button><Button
+        variant="destructive"
+        type="submit"
+        form={restoreFormId}
+        disabled={restoreText !== "RESTORE" || Boolean(action) || (!restoreFile && !selectedBackup)}
       >
-        <header>
-          <div>
-            <Dialog.Title>
-              {selectedBackup ? `Restore the ${date(selectedBackup.createdAt)} backup?` : "Restore a backup?"}
-            </Dialog.Title><Dialog.Description>
-              {selectedBackup ? `${size(selectedBackup.bytes)} · ${selectedBackup.status}.` : restoreFile?.name} Allstarr
-              goes back to how it was when this backup was made.
-            </Dialog.Description>
-          </div>
-          <Dialog.Close class="icon-button" aria-label="Close restore" disabled={action === "restore"}>
-            <X size={18} />
-          </Dialog.Close>
-        </header>
-        <form
-          class="settings-dialog-content"
-          onsubmit={event => {
-            event.preventDefault();
-            void restore();
-          }}
-        >
-          <div class="restore-columns">
-            <div>
-              <h3>Replaced</h3>
-              <ul>
-                <li>Accounts and sign-ins</li>
-                <li>Playlists, matches and your choices</li>
-                <li>Listening history and mixes</li>
-                <li>Settings</li>
-              </ul>
-            </div>
-            <div>
-              <h3>Kept as they are</h3>
-              <ul>
-                <li>Audio files and kept songs</li>
-                <li>The track cache</li>
-                <li>Installed extensions</li>
-              </ul>
-            </div>
-          </div>
-          <p class="notice-info">
-            Changes since this backup are lost when the restore takes effect. The backup is staged for the next restart.
-            Allstarr does not restart automatically.
-          </p>
-          <label class="backup-first">
-            <Checkbox
-              aria-label="Back up the current state first"
-              bind:checked={backupFirst}
-              disabled={action === "restore"}
-            /><span>Back up the current state first</span>
-          </label>
-          <label class="field">
-            <span>Type RESTORE to confirm</span><input
-              aria-label="Type RESTORE to confirm"
-              bind:value={restoreText}
-              autocomplete="off"
-              spellcheck="false"
-              disabled={action === "restore"}
-            />
-          </label>
-          {#if restoreError}<p class="notice-error" role="alert">{restoreError}</p>{/if}
-          <footer class="dialog-actions">
-            <Dialog.Close type="button" class={buttonVariants({ variant: "text" })} disabled={action === "restore"}>
-              Cancel
-            </Dialog.Close><Button
-              variant="destructive"
-              type="submit"
-              disabled={restoreText !== "RESTORE" || Boolean(action) || (!restoreFile && !selectedBackup)}
-            >
-              {action === "restore" ? (backupFirst ? "Backing up and staging…" : "Staging…") : "Restore on restart"}
-            </Button>
-          </footer>
-        </form>
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>
+        {action === "restore" ? (backupFirst ? "Backing up and staging…" : "Staging…") : "Restore on restart"}
+      </Button>{/snippet}
+  </AppDialog>
   <ConfirmDialog
     bind:open={
       () => removing.length > 0,
@@ -782,17 +779,6 @@
   .phone-backup-size {
     display: none;
   }
-  .saved-backups-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-  }
-  .backups-table :is(td, th):first-child {
-    width: 1%;
-    padding-right: 0;
-  }
   .restore-upload .settings-row {
     padding: 0;
     width: 100%;
@@ -817,6 +803,10 @@
   .restore-upload small {
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
+  }
+  .restore-form {
+    display: grid;
+    gap: var(--space-4);
   }
   .restore-columns {
     display: grid;
@@ -848,9 +838,6 @@
     }
     .restore-columns {
       grid-template-columns: minmax(0, 1fr);
-    }
-    .settings-table :is(td, th):nth-child(3) {
-      display: none;
     }
     .backup-actions {
       gap: var(--space-1);

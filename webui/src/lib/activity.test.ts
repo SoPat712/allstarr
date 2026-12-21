@@ -12,6 +12,9 @@ import {
   jobResultLabel,
   jobSummary,
   clockRange,
+  clockTime,
+  jobNextTry,
+  jobWaitsUntil,
   taskCadence,
   taskLastResult,
   groupAttempts,
@@ -564,6 +567,26 @@ describe("activity labels and retry times", () => {
     expect(activityRecovery("Review your source connection.")).toBe("Review your source connection.");
     expect(activityRecovery("Retry scheduled for an unknown time.")).toBe("Retry scheduled for an unknown time.");
   });
+
+  it("shows a waiting job's next try only while it is ahead", () => {
+    const now = new Date("2026-12-21T05:06:00Z");
+    const later = "2026-12-21T10:47:49Z";
+    const clock = new Date(later).toLocaleTimeString(undefined, { timeStyle: "short" });
+    for (const state of ["Pending", "RetryScheduled", "Deferred"]) {
+      expect(jobNextTry({ state, availableAt: later }, now)).toBe(`Next try ${clock}`);
+      expect(jobWaitsUntil({ state, availableAt: later }, now)?.toISOString()).toBe("2026-12-21T10:47:49.000Z");
+      // Due since before now: it waits behind running work, not for a time that has gone by.
+      expect(jobNextTry({ state, availableAt: "2026-12-21T04:49:50Z" }, now)).toBe("Waiting for its turn");
+      expect(jobNextTry({ state, availableAt: now.toISOString() }, now)).toBe("Waiting for its turn");
+      expect(jobWaitsUntil({ state, availableAt: "2026-12-21T04:49:50Z" }, now)).toBeNull();
+      expect(jobNextTry({ state }, now)).toBe("Waiting for its turn");
+      expect(jobNextTry({ state, availableAt: "not a date" }, now)).toBe("Waiting for its turn");
+    }
+    for (const state of ["Running", "Succeeded", "Failed", "Cancelled"]) {
+      expect(jobNextTry({ state, availableAt: later }, now)).toBe("");
+      expect(jobWaitsUntil({ state, availableAt: later }, now)).toBeNull();
+    }
+  });
 });
 
 it("uses sentence case while preserving acronyms and service names", () => {
@@ -676,6 +699,9 @@ describe("activity overview details", () => {
     const stamp = "2026-11-04T23:19:00Z";
     expect(clockRange(stamp, "2026-11-04T23:19:20Z")).not.toContain("–");
     expect(clockRange(stamp, "2026-11-04T23:21:00Z")).toContain("–");
+    expect(clockTime(stamp)).toBe(clockRange(stamp, stamp));
+    expect(clockTime("not a time", "Not recorded")).toBe("Not recorded");
+    expect(clockTime(null)).toBe("");
   });
 
   it("formats daily schedules locally and never presents a schedule as a last-run result", () => {

@@ -51,6 +51,8 @@
   import { tick } from "svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
+  import SearchField from "$lib/components/SearchField.svelte";
   import "$lib/components/settings-surface.css";
 
   let {
@@ -521,10 +523,10 @@
 
 {#snippet findSetting()}
   <div class="settings-find" role="search">
-    <input
-      type="search"
+    <SearchField
+      label="Find a setting"
+      hiddenLabel
       placeholder="Find a setting"
-      aria-label="Find a setting"
       bind:value={findQuery}
       onkeydown={event => {
         if (event.key === "Escape") findQuery = "";
@@ -615,17 +617,17 @@
   </nav>
   {#key active}<div class="settings-content settings-page-enter">
       <a class="settings-back" href="#/settings"><ArrowLeft size={20} aria-hidden="true" />Settings</a>
-      <header class="settings-page-head">
-        <div>
-          <h2>{activePage.label}</h2>
-          <span class="settings-scope" data-scope={activePage.scope}>{scopeLabels[activePage.scope]}</span>
-        </div>
-        <p>
-          {active === "setup" && !onboardingState?.completed && !onboardingState?.reopenedAt
-            ? "Set up Allstarr one step at a time. Optional steps can be skipped and done later; progress is saved for your account."
-            : activePage.description}
-        </p>
-      </header>
+      <PageHeader
+        class="settings-page-head"
+        title={activePage.label}
+        description={active === "setup" && !onboardingState?.completed && !onboardingState?.reopenedAt
+          ? "Set up Allstarr one step at a time. Optional steps can be skipped and done later; progress is saved for your account."
+          : activePage.description}
+      >
+        {#snippet status()}<span class="settings-scope" data-scope={activePage.scope}>
+            {scopeLabels[activePage.scope]}
+          </span>{/snippet}
+      </PageHeader>
       {#if loading}<RowsSkeleton count={5} />
       {:else if !schema || error}<ErrorState
           title="Some settings could not be loaded"
@@ -741,7 +743,7 @@
             </SettingsFields>{/if}
         {:else if active === "history"}
           <section class="settings-card" aria-label="Scrobbling accounts">
-            <header><h3>Scrobbling</h3></header>
+            <PageHeader level={3} title="Scrobbling" />
             {@render linkRow(
               "Last.fm and ListenBrainz",
               "Each listener connects their own accounts. Songs streamed through Allstarr are always sent.",
@@ -841,7 +843,7 @@
               onretry={() => window.location.reload()}
             />{/await}
           <section class="settings-card" aria-label="Tests">
-            <header><h3>Tests</h3></header>
+            <PageHeader level={3} title="Tests" />
             <div class="settings-row">
               <div><strong>Media pipeline</strong> <small>Checks song details, artwork and playback.</small></div>
               <Button
@@ -996,20 +998,23 @@
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
-  .settings-page-head {
-    display: grid;
-    gap: var(--space-2);
-  }
-  .settings-page-head > div {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
-  }
-  .settings-page-head :global(h2) {
+  /* The settings page title is the larger Material 3 headline, not a page tab's section title. */
+  :global(.settings-page-head.page-header h2) {
     font: 400 1.75rem / 2.25rem var(--font-display, inherit);
   }
+  /* The scope chip sits beside the page title, the description under both. */
+  :global(.settings-page-head .page-header-text) {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--space-3);
+  }
+  :global(.settings-page-head .page-header-text > p) {
+    grid-column: 1 / -1;
+  }
   .settings-scope {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: start;
     display: inline-flex;
     align-items: center;
     height: 32px;
@@ -1139,20 +1144,6 @@
   .settings-find {
     position: relative;
     margin-bottom: var(--space-3);
-  }
-  .settings-find input {
-    width: 100%;
-    min-height: 48px;
-    border: 0;
-    border-radius: var(--radius-2xl);
-    padding: 0 var(--space-5);
-    background: var(--color-panel-raised);
-    color: var(--color-ink);
-    font-size: var(--text-md, 1rem);
-  }
-  .settings-find input:focus-visible {
-    outline: 2px solid var(--color-signal);
-    outline-offset: 0;
   }
   .settings-find-results {
     position: absolute;

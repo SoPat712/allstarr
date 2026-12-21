@@ -101,7 +101,7 @@ for (const [width, theme] of [
     expect(writes).toHaveLength(0);
     await capture("validation");
     await card.getByLabel("Public Allstarr address", { exact: true }).fill("http://music.home.arpa");
-    await expect(card.getByLabel("Public Allstarr address", { exact: true })).toHaveAttribute("aria-invalid", "false");
+    await expect(card.getByLabel("Public Allstarr address", { exact: true })).not.toHaveAttribute("aria-invalid");
     await expect(card.getByLabel("Client secret", { exact: true })).toHaveAttribute("type", "password");
     await capture("draft");
     await save.click();

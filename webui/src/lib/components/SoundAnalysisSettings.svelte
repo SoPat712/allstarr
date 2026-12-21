@@ -12,6 +12,11 @@
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import RefreshButton from "$lib/components/RefreshButton.svelte";
+  import { Input } from "$lib/components/ui/input";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
 
   let status = $state<AudioMuseStatus | null>(null),
     connection = $state<AudioMuseConnection | null>(null);
@@ -240,30 +245,35 @@
           void configure();
         }}
       >
-        <header><h3>AudioMuse connection</h3></header>
+        <PageHeader level={3} title="AudioMuse connection" />
         <div class="connection-fields">
-          {#if connectionLoading}<p role="status">Loading connection…</p>{/if}
-          <label class="field">
-            <span>AudioMuse address</span><input
-              type="url"
-              bind:value={address}
-              maxlength="2048"
-              disabled={connectionLoading || Boolean(action)}
-            />
-          </label>
-          <label class="field">
-            <span>API key</span><input
-              type="password"
-              aria-label="API key"
-              aria-describedby="sound-key-help"
-              bind:value={key}
-              autocomplete="new-password"
-              maxlength="4096"
-              disabled={connectionLoading || Boolean(action)}
-            /><small id="sound-key-help">
-              {connection?.keyConfigured ? "Key saved. Leave blank to keep it." : "Enter your AudioMuse key."}
-            </small>
-          </label>
+          {#if connectionLoading}<div class="connection-loading"><InlineLoading label="Loading connection" /></div>{/if}
+          <Field label="AudioMuse address">
+            {#snippet children({ id, describedby, invalid })}<Input
+                {id}
+                aria-describedby={describedby}
+                {invalid}
+                type="url"
+                bind:value={address}
+                maxlength={2048}
+                disabled={connectionLoading || Boolean(action)}
+              />{/snippet}
+          </Field>
+          <Field
+            label="API key"
+            help={connection?.keyConfigured ? "Key saved. Leave blank to keep it." : "Enter your AudioMuse key."}
+          >
+            {#snippet children({ id, describedby, invalid })}<Input
+                {id}
+                aria-describedby={describedby}
+                {invalid}
+                type="password"
+                bind:value={key}
+                autocomplete="new-password"
+                maxlength={4096}
+                disabled={connectionLoading || Boolean(action)}
+              />{/snippet}
+          </Field>
           <div class="connection-buttons">
             <Button type="button" variant="text" disabled={Boolean(action)} onclick={closeConnection}>
               Cancel
@@ -272,11 +282,11 @@
             </Button>
           </div>
         </div>
-        {#if connectionError}<p class="notice-error settings-impact" role="alert">{connectionError}</p>{/if}
+        {#if connectionError}<div class="card-notice"><Notice tone="error" urgent>{connectionError}</Notice></div>{/if}
       </form>
     {/if}
     <section class="settings-card" aria-label="Mixes from sound">
-      <header><h3>Mixes from sound</h3></header>
+      <PageHeader level={3} title="Mixes from sound" />
       <label class="settings-row">
         <div>
           <strong>Let listeners add mixes to their apps</strong>
@@ -291,7 +301,7 @@
           />
         </span>
       </label>
-      {#if publishError}<p class="notice-error settings-impact" role="alert">{publishError}</p>{/if}
+      {#if publishError}<div class="card-notice"><Notice tone="error" urgent>{publishError}</Notice></div>{/if}
     </section>
   {/if}
 </div>
@@ -406,6 +416,9 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
     align-items: end;
     padding: var(--space-4);
+  }
+  .connection-loading {
+    grid-column: 1 / -1;
   }
   .connection-buttons {
     display: flex;

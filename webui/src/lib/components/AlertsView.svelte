@@ -2,9 +2,14 @@
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
   import { countLabel } from "$lib/count-label";
   import { onMount } from "svelte";
-  import { X, Bell, CircleCheck, MoreHorizontal } from "@lucide/svelte";
+  import { Bell, CircleCheck } from "@lucide/svelte";
   import { Switch } from "$lib/components/ui/switch";
-  import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
+  import { Input, Textarea } from "$lib/components/ui/input";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import OverflowMenu from "$lib/components/patterns/OverflowMenu.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
   import GroupedRow from "$lib/components/patterns/GroupedRow.svelte";
   import ItemRow from "$lib/components/patterns/ItemRow.svelte";
@@ -38,12 +43,13 @@
   } from "$lib/alerts";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { toast } from "$lib/toasts";
-  import { Button, buttonVariants } from "$lib/components/ui/button";
-  import { Dialog } from "$lib/components/ui/dialog";
+  import { Button } from "$lib/components/ui/button";
   import RefreshButton from "$lib/components/RefreshButton.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
 
   let { administrator }: { administrator: boolean } = $props();
+  const uid = $props.id();
+  const editorFormId = `alert-channel-${uid}`;
   let data = $state<AlertSettings | null>(null),
     incidents = $state<AlertIncident[]>([]),
     notifications = $state<NotificationSettings | null>(null);
@@ -406,10 +412,13 @@
     />{/if}
   {#if !data && !error}<RowsSkeleton count={3} />{/if}
   <section class="settings-stack" aria-label="Open problems">
-    <div class="settings-toolbar">
-      <h3>Open problems</h3>
-      <RefreshButton label="Refresh alerts" disabled={Boolean(action)} onrefresh={() => load()} />
-    </div>
+    <PageHeader level={3} title="Open problems">
+      {#snippet actions()}<RefreshButton
+          label="Refresh alerts"
+          disabled={Boolean(action)}
+          onrefresh={() => load()}
+        />{/snippet}
+    </PageHeader>
     {#if data && !openIncidents.length}<section class="settings-card">
         <EmptyState
           title="No open problems"
@@ -455,12 +464,15 @@
           aria-label={forHousehold ? "Household alerts" : "Your alert channels"}
         >
           {#if channels.length}
-            <header>
-              <h3>{forHousehold ? "Household alerts" : "Your alert channels"}</h3>
-              <Button variant="text" disabled={Boolean(action)} onclick={() => edit(null, forHousehold)}>
-                {forHousehold ? "Add household channel" : "Add personal channel"}
-              </Button>
-            </header>
+            <PageHeader level={3} title={forHousehold ? "Household alerts" : "Your alert channels"}>
+              {#snippet actions()}<Button
+                  variant="text"
+                  disabled={Boolean(action)}
+                  onclick={() => edit(null, forHousehold)}
+                >
+                  {forHousehold ? "Add household channel" : "Add personal channel"}
+                </Button>{/snippet}
+            </PageHeader>
             {#each channels as channel (channel.id)}
               {@const delivery = lastDelivery(channel.id)}
               {@const summary = channelSummary(channel)}
@@ -505,21 +517,16 @@
                   >
                     Edit
                   </Button>
-                  <DropdownMenu.Root>
-                    <DropdownMenu.Trigger class="icon-button" aria-label={`More actions for ${channel.displayName}`}>
-                      <MoreHorizontal size={18} />
-                    </DropdownMenu.Trigger><DropdownMenu.Portal>
-                      <DropdownMenu.Content preventScroll={false} align="end" class="bits-menu">
-                        <DropdownMenu.Item
-                          class="bits-menu-item"
-                          disabled={Boolean(action) || !channel.enabled}
-                          onSelect={() => testChannel(channel)}
-                        >
-                          Send test to {channel.displayName}
-                        </DropdownMenu.Item>
-                      </DropdownMenu.Content>
-                    </DropdownMenu.Portal>
-                  </DropdownMenu.Root>
+                  <OverflowMenu
+                    name={channel.displayName}
+                    items={[
+                      {
+                        label: `Send test to ${channel.displayName}`,
+                        disabled: Boolean(action) || !channel.enabled,
+                        onSelect: () => testChannel(channel),
+                      },
+                    ]}
+                  />
                 </div>
               </div>
             {/each}
@@ -558,7 +565,7 @@
           onretry={() => load(true)}
         />{/if}
       <article class="settings-card" role="region" aria-label="Disk alert thresholds">
-        <header><h3>Low disk space</h3></header>
+        <PageHeader level={3} title="Low disk space" />
         <form
           aria-label="Disk alert thresholds"
           onsubmit={event => event.preventDefault()}
@@ -578,7 +585,7 @@
                       : "Must be no higher than the warning."}
                   </small>
                 </div>
-                <input
+                <Input
                   type="number"
                   aria-label={field.label}
                   required
@@ -593,7 +600,7 @@
                   class="setting-field settings-row"
                 >
                   <div><strong>{field.label}</strong></div>
-                  <input
+                  <Input
                     type="number"
                     aria-label={field.label}
                     required
@@ -604,9 +611,11 @@
                   />
                 </label>{/each}
             </AdvancedFold>
-            {#if !thresholds}<p class="notice-error alert-notice" role="alert">
-                Check the limits and recovery margins. Warning limits must be at least the critical limits.
-              </p>{/if}
+            {#if !thresholds}<div class="card-notice">
+                <Notice tone="error" urgent>
+                  Check the limits and recovery margins. Warning limits must be at least the critical limits.
+                </Notice>
+              </div>{/if}
           </fieldset>
         </form>
         <AdvancedFold description="hosts listeners may send alerts to">
@@ -626,15 +635,18 @@
                   listener destinations.
                 </small>
               </div>
-              <textarea
+              <Textarea
                 aria-label="Allowed hosts"
-                rows="4"
+                rows={4}
                 bind:value={hosts}
                 spellcheck="false"
-                disabled={Boolean(action)}></textarea>
-            </label>{#if !permittedHosts}<p class="notice-error alert-notice" role="alert">
-                Enter host names with optional ports, without a scheme, path or username.
-              </p>{/if}
+                disabled={Boolean(action)}
+              />
+            </label>{#if !permittedHosts}<div class="card-notice">
+                <Notice tone="error" urgent>
+                  Enter host names with optional ports, without a scheme, path or username.
+                </Notice>
+              </div>{/if}
           </form>
         </AdvancedFold>
       </article>
@@ -651,187 +663,191 @@
   ontest={(channel, example) => testChannel(channel, example)}
 />
 
-<Dialog.Root
+<AppDialog
   bind:open
-  onOpenChange={value => {
-    if (!value) {
-      clearSecrets();
-      editorError = "";
-    }
+  title={editing ? "Edit alert channel" : "Add an alert channel"}
+  description="Get a message when something needs attention or good news arrives."
+  closeLabel="Close channel editor"
+  class="settings-flow-dialog"
+  busy={action === "channel"}
+  onclose={() => {
+    clearSecrets();
+    editorError = "";
   }}
 >
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay" /><Dialog.Content class="source-dialog settings-flow-dialog">
-      <header>
-        <div>
-          <Dialog.Title>{editing ? "Edit alert channel" : "Add an alert channel"}</Dialog.Title><Dialog.Description>
-            Get a message when something needs attention or good news arrives.
-          </Dialog.Description>
-        </div>
-        <Dialog.Close class="icon-button" aria-label="Close channel editor"><X size={18} /></Dialog.Close>
-      </header>
-      <form
-        class="settings-dialog-content"
-        onsubmit={event => {
-          event.preventDefault();
-          void saveChannel();
-        }}
+  <form
+    id={editorFormId}
+    class="channel-form"
+    onsubmit={event => {
+      event.preventDefault();
+      void saveChannel();
+    }}
+  >
+    <Field label="Channel type">
+      {#snippet children({ id })}<SelectField
+          {id}
+          label="Channel type"
+          value={kind}
+          options={channelKinds}
+          onchange={value => (kind = value as AlertChannelKind)}
+          disabled={Boolean(action)}
+        />{/snippet}
+    </Field>
+    <Field label="Channel name">
+      {#snippet children({ id, describedby, invalid })}<Input
+          {id}
+          aria-describedby={describedby}
+          {invalid}
+          required
+          maxlength={80}
+          bind:value={name}
+          disabled={Boolean(action)}
+        />{/snippet}
+    </Field>
+    {#if kind === "telegram"}
+      <Field
+        label="Bot token"
+        help={`From BotFather. ${keepsSaved ? "Saved. Leave the bot token and chat blank to keep them." : "Kept private and never shown after saving."}`}
       >
-        <label class="field">
-          <span>Channel type</span><SelectField
-            label="Channel type"
-            value={kind}
-            options={channelKinds}
-            onchange={value => (kind = value as AlertChannelKind)}
+        {#snippet children({ id, describedby, invalid })}<Input
+            {id}
+            aria-describedby={describedby}
+            {invalid}
+            type="password"
+            autocomplete="new-password"
+            spellcheck="false"
+            maxlength={130}
+            bind:value={token}
             disabled={Boolean(action)}
-          />
-        </label>
-        <label class="field">
-          <span>Channel name</span><input
-            aria-label="Channel name"
-            required
-            maxlength="80"
-            bind:value={name}
+          />{/snippet}
+      </Field>
+      <Field label="Chat id" help="A number such as -1001234567890, or a public channel name starting with @.">
+        {#snippet children({ id, describedby, invalid })}<Input
+            {id}
+            aria-describedby={describedby}
+            {invalid}
+            autocomplete="off"
+            spellcheck="false"
+            maxlength={70}
+            bind:value={chatId}
             disabled={Boolean(action)}
-          />
-        </label>
-        {#if kind === "telegram"}
-          <label class="field">
-            <span>Bot token</span><input
-              type="password"
-              aria-label="Bot token"
-              autocomplete="new-password"
-              spellcheck="false"
-              maxlength="130"
-              bind:value={token}
-              disabled={Boolean(action)}
-            /><small>
-              From BotFather. {keepsSaved
-                ? "Saved. Leave the bot token and chat blank to keep them."
-                : "Kept private and never shown after saving."}
-            </small>
-          </label>
-          <label class="field">
-            <span>Chat id</span><input
-              aria-label="Chat id"
-              autocomplete="off"
-              spellcheck="false"
-              maxlength="70"
-              bind:value={chatId}
-              disabled={Boolean(action)}
-            /><small>A number such as -1001234567890, or a public channel name starting with @.</small>
-          </label>
-          <label class="field">
-            <span>Bot API server (optional)</span><input
-              type="url"
-              inputmode="url"
-              aria-label="Bot API server"
-              placeholder="https://api.telegram.org"
-              autocomplete="off"
-              maxlength="2048"
-              bind:value={destination}
-              disabled={Boolean(action)}
-            /><small>Only for a self-hosted Bot API server.</small>
-          </label>
-        {:else if kind === "gotify"}
-          <label class="field">
-            <span>Gotify server</span><input
-              type="url"
-              inputmode="url"
-              aria-label="Gotify server"
-              placeholder="https://gotify.example.com"
-              autocomplete="off"
-              maxlength="2048"
-              bind:value={destination}
-              disabled={Boolean(action)}
-            />
-          </label>
-          <label class="field">
-            <span>Application token</span><input
-              type="password"
-              aria-label="Application token"
-              autocomplete="new-password"
-              spellcheck="false"
-              maxlength="128"
-              bind:value={token}
-              disabled={Boolean(action)}
-            /><small>
-              {keepsSaved
-                ? "Saved. Leave the server and token blank to keep them."
-                : "Create an application in Gotify and paste its token. Kept private and never shown after saving."}
-            </small>
-          </label>
-        {:else}
-          <label class="field">
-            <span>
-              {kind === "ntfy" ? "Topic URL" : kind === "discord" ? "Discord webhook URL" : "Destination URL"}
-            </span><input
-              type="password"
-              inputmode="url"
-              aria-label="Destination URL"
-              autocomplete="new-password"
-              required={!keepsSaved}
-              maxlength="2048"
-              bind:value={destination}
-              disabled={Boolean(action)}
-            /><small>
-              {keepsSaved
-                ? "Saved. Leave blank to keep this destination."
-                : "Kept private. The destination is never shown after saving."}
-            </small>
-          </label>
-        {/if}
-        {#if editing?.hasDestination && !keepsSaved}<p class="settings-muted channel-note">
-            {channelKindLabel(kind)} needs its own details, so enter them again to change the type.
-          </p>{/if}
-        {#if administrator}<label class="field">
-            <span>Alerts for</span><SelectField
-              label="Alerts for"
-              value={household ? "household" : "personal"}
-              options={[
-                { value: "personal", label: "Your source connections" },
-                { value: "household", label: "Household: disk space and health" },
-              ]}
-              onchange={value => (household = value === "household")}
-              disabled={Boolean(action)}
-            />
-          </label>{/if}
-        <label class="channel-enabled">
-          <Switch aria-label="Channel enabled" bind:checked={enabled} disabled={Boolean(action)} /><span>
-            Channel enabled
-          </span>
-        </label>
-        <div class="channel-preview">
-          <strong>What you'll receive</strong>
-          <p>
-            {household
-              ? "Warnings about low disk space and health checks, followed by recovery messages, and household news such as additions that need a look."
-              : "Warnings when your source connections need attention, followed by recovery messages, and news about your requests, playlists and new releases."}
-          </p>
-          <small>
-            {editing
-              ? "Choose its events with Events, or send a test from the channel's menu."
-              : "Save the channel to choose events and send a test."}
-          </small>
-        </div>
-        {#if !administrator && data?.permittedDestinations?.length}<p class="settings-muted">
-            Allowed hosts: {data.permittedDestinations.join(", ")}
-          </p>{/if}
-        {#if entered && destinationResult.problem}<p class="notice-error" role="alert">
-            {destinationResult.problem}
-          </p>{/if}
-        {#if editorError}<p class="notice-error" role="alert">{editorError}</p>{/if}
-        <footer class="dialog-actions">
-          <Dialog.Close type="button" class={buttonVariants({ variant: "text" })} disabled={Boolean(action)}>
-            Cancel
-          </Dialog.Close><Button type="submit" disabled={Boolean(action) || !validChannel}>
-            {action === "channel" ? "Saving…" : "Save channel"}
-          </Button>
-        </footer>
-      </form>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+          />{/snippet}
+      </Field>
+      <Field label="Bot API server (optional)" help="Only for a self-hosted Bot API server.">
+        {#snippet children({ id, describedby, invalid })}<Input
+            {id}
+            aria-describedby={describedby}
+            {invalid}
+            aria-label="Bot API server"
+            type="url"
+            inputmode="url"
+            placeholder="https://api.telegram.org"
+            autocomplete="off"
+            maxlength={2048}
+            bind:value={destination}
+            disabled={Boolean(action)}
+          />{/snippet}
+      </Field>
+    {:else if kind === "gotify"}
+      <Field label="Gotify server">
+        {#snippet children({ id, describedby, invalid })}<Input
+            {id}
+            aria-describedby={describedby}
+            {invalid}
+            type="url"
+            inputmode="url"
+            placeholder="https://gotify.example.com"
+            autocomplete="off"
+            maxlength={2048}
+            bind:value={destination}
+            disabled={Boolean(action)}
+          />{/snippet}
+      </Field>
+      <Field
+        label="Application token"
+        help={keepsSaved
+          ? "Saved. Leave the server and token blank to keep them."
+          : "Create an application in Gotify and paste its token. Kept private and never shown after saving."}
+      >
+        {#snippet children({ id, describedby, invalid })}<Input
+            {id}
+            aria-describedby={describedby}
+            {invalid}
+            type="password"
+            autocomplete="new-password"
+            spellcheck="false"
+            maxlength={128}
+            bind:value={token}
+            disabled={Boolean(action)}
+          />{/snippet}
+      </Field>
+    {:else}
+      <Field
+        label={kind === "ntfy" ? "Topic URL" : kind === "discord" ? "Discord webhook URL" : "Destination URL"}
+        help={keepsSaved
+          ? "Saved. Leave blank to keep this destination."
+          : "Kept private. The destination is never shown after saving."}
+      >
+        {#snippet children({ id, describedby, invalid })}<Input
+            {id}
+            aria-describedby={describedby}
+            {invalid}
+            aria-label="Destination URL"
+            type="password"
+            inputmode="url"
+            autocomplete="new-password"
+            required={!keepsSaved}
+            maxlength={2048}
+            bind:value={destination}
+            disabled={Boolean(action)}
+          />{/snippet}
+      </Field>
+    {/if}
+    {#if editing?.hasDestination && !keepsSaved}<p class="settings-muted channel-note">
+        {channelKindLabel(kind)} needs its own details, so enter them again to change the type.
+      </p>{/if}
+    {#if administrator}<Field label="Alerts for">
+        {#snippet children({ id })}<SelectField
+            {id}
+            label="Alerts for"
+            value={household ? "household" : "personal"}
+            options={[
+              { value: "personal", label: "Your source connections" },
+              { value: "household", label: "Household: disk space and health" },
+            ]}
+            onchange={value => (household = value === "household")}
+            disabled={Boolean(action)}
+          />{/snippet}
+      </Field>{/if}
+    <label class="channel-enabled">
+      <Switch aria-label="Channel enabled" bind:checked={enabled} disabled={Boolean(action)} /><span>
+        Channel enabled
+      </span>
+    </label>
+    <Notice title="What you'll receive">
+      <p>
+        {household
+          ? "Warnings about low disk space and health checks, followed by recovery messages, and household news such as additions that need a look."
+          : "Warnings when your source connections need attention, followed by recovery messages, and news about your requests, playlists and new releases."}
+      </p>
+      <small class="channel-preview-hint">
+        {editing
+          ? "Choose its events with Events, or send a test from the channel's menu."
+          : "Save the channel to choose events and send a test."}
+      </small>
+    </Notice>
+    {#if !administrator && data?.permittedDestinations?.length}<p class="settings-muted">
+        Allowed hosts: {data.permittedDestinations.join(", ")}
+      </p>{/if}
+    {#if entered && destinationResult.problem}<Notice tone="error" urgent>{destinationResult.problem}</Notice>{/if}
+    {#if editorError}<Notice tone="error" urgent>{editorError}</Notice>{/if}
+  </form>
+  {#snippet footer()}<Button variant="text" disabled={Boolean(action)} onclick={() => (open = false)}>
+      Cancel
+    </Button><Button type="submit" form={editorFormId} disabled={Boolean(action) || !validChannel}>
+      {action === "channel" ? "Saving…" : "Save channel"}
+    </Button>{/snippet}
+</AppDialog>
 
 <style>
   .channel-empty {
@@ -850,10 +866,6 @@
     display: grid;
     gap: var(--space-4);
     min-width: 0;
-  }
-  .settings-toolbar h3 {
-    margin: 0;
-    font-size: var(--text-sm);
   }
   .channel-grid {
     display: grid;
@@ -876,9 +888,13 @@
     font-size: var(--text-sm);
   }
   .channel-row small,
-  .channel-preview small {
+  .channel-preview-hint {
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
+  }
+  .channel-form {
+    display: grid;
+    gap: var(--space-4);
   }
   .channel-actions {
     display: flex;
@@ -896,22 +912,9 @@
     min-height: 44px;
     font-size: var(--text-sm);
   }
-  .channel-preview {
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-md);
-    padding: var(--space-3);
-    background: var(--color-panel-raised);
-    font-size: var(--text-sm);
-  }
-  .channel-preview p {
-    margin: var(--space-2) 0;
-  }
   .channel-note {
     margin: 0;
     font-size: var(--text-sm);
-  }
-  .alert-notice {
-    padding: var(--space-3) var(--space-4);
   }
   @media (max-width: 760px) {
     .channel-grid {

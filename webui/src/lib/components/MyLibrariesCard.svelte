@@ -3,6 +3,7 @@
   import { listeningPreferences, type MyLibraries } from "$lib/api";
   import { toast } from "$lib/toasts";
   import { Switch } from "$lib/components/ui/switch";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
 
   let { administrator = false }: { administrator?: boolean } = $props();
   let libraries = $state<MyLibraries | null>(null);
@@ -39,14 +40,13 @@
 <!-- One library leaves nothing to choose, so the card only appears when there are several. -->
 {#if libraries && libraries.available.length > 1}
   <section class="settings-card preferences-panel" aria-label="Your music libraries" aria-busy={saving}>
-    <header>
-      {#if administrator}<div class="settings-card-title">
-          <h3>Your music libraries</h3>
-          <span class="scope-tag" data-scope="you">Just you</span>
-        </div>
-      {:else}<h3>Your music libraries</h3>{/if}
-      <p>Mixes, Made for you and autoplay pick your songs from these. Everyone else keeps their own choice.</p>
-    </header>
+    <PageHeader
+      level={3}
+      title="Your music libraries"
+      description="Mixes, Made for you and autoplay pick your songs from these. Everyone else keeps their own choice."
+    >
+      {#snippet status()}{#if administrator}<span class="scope-tag" data-scope="you">Just you</span>{/if}{/snippet}
+    </PageHeader>
     {#each libraries.available as library (library.id)}
       <div class="settings-row">
         <div><strong>{library.name}</strong></div>
@@ -68,17 +68,7 @@
     min-width: 0;
     overflow: hidden;
   }
-  header {
+  .preferences-panel > :global(header) {
     padding: var(--space-3) var(--space-4);
-  }
-  h3 {
-    margin: 0;
-    font-size: var(--text-sm);
-    font-weight: 600;
-  }
-  header p {
-    margin: var(--space-1) 0 0;
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
   }
 </style>

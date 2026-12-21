@@ -101,7 +101,7 @@ for (const width of [390, 1280])
       await expect(steps.first()).toContainText("Choosing where to play");
       await expect(steps.last()).toContainText("Opening the source · Apple Music");
       await expect(steps.last()).toContainText("1 second");
-      await page.getByRole("button", { name: "More play actions" }).click();
+      await page.getByRole("button", { name: /^Actions for / }).click();
       await page.getByRole("menuitem", { name: "Copy diagnostics", exact: true }).click();
       await expect(page.getByText("Copied — paste it to your admin.", { exact: true })).toBeVisible();
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(redacted);
@@ -148,7 +148,7 @@ test("Diagnostics can be copied when the clipboard service is unavailable", asyn
   await page.getByRole("button", { name: /Evening song/ }).click();
   await page.evaluate(() => navigator.clipboard.writeText("Earlier clipboard contents"));
   await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }));
-  await page.getByRole("button", { name: "More play actions" }).click();
+  await page.getByRole("button", { name: /^Actions for / }).click();
   await page.getByRole("menuitem", { name: "Copy diagnostics", exact: true }).click();
   await expect(page.getByText("Copied — paste it to your admin.", { exact: true })).toBeVisible();
   expect(
@@ -157,5 +157,5 @@ test("Diagnostics can be copied when the clipboard service is unavailable", asyn
       return navigator.clipboard.readText();
     }),
   ).toBe(redacted);
-  await expect(page.getByRole("button", { name: "More play actions" })).toBeFocused();
+  await expect(page.getByRole("button", { name: /^Actions for / })).toBeFocused();
 });

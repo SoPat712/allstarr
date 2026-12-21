@@ -14,14 +14,17 @@
     type ProviderDefinition,
   } from "$lib/api";
   import { expectedAuthorityForScope } from "$lib/matching-api";
-  import { dayLabel, playArtwork } from "$lib/activity";
+  import { clockTime, dayLabel, playArtwork } from "$lib/activity";
   import { playDuration, playOutcome, playPhase, playSource, playComparison, playActionError } from "$lib/play-traces";
   import { createActivityRefreshScheduler } from "$lib/activity-requests";
   import { toast } from "$lib/toasts";
   import { Button } from "$lib/components/ui/button";
-  import { MoreHorizontal, Headphones } from "@lucide/svelte";
-  import { buttonVariants } from "$lib/components/ui/button";
-  import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
+  import { Headphones } from "@lucide/svelte";
+  import { Textarea } from "$lib/components/ui/input";
+  import OverflowMenu from "$lib/components/patterns/OverflowMenu.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
   import FilterSegments from "$lib/components/patterns/FilterSegments.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
@@ -95,10 +98,7 @@
   function time(value: string) {
     return formatLocalDateTime(value, "Time not recorded");
   }
-  const clock = (value: string) =>
-    Number.isFinite(Date.parse(value))
-      ? new Date(value).toLocaleTimeString(undefined, { timeStyle: "short" })
-      : "Not recorded";
+  const clock = (value: string) => clockTime(value, "Not recorded");
   function startRange(runs: PlayTrace[]) {
     const starts = runs
       .map(run => run.timing.firstByteMs)
@@ -410,7 +410,7 @@
   {:else if error && !plays.length}
     <ErrorState title={error} onretry={() => load()} />
   {:else}
-    {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
+    {#if error}<Notice tone="error">{error}</Notice>{/if}
     <div class="plays-list">
       {#if days.length}<div class="play-headings table-heading" aria-hidden="true">
           <span>Song</span>
@@ -495,32 +495,23 @@
     }}
   >
     {#snippet menu()}
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger class={buttonVariants({ variant: "text", size: "icon" })} aria-label="More play actions">
-          <MoreHorizontal size={18} />
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content preventScroll={false} class="bits-menu" align="end">
-            <DropdownMenu.Item
-              class="bits-menu-item play-forget"
-              disabled={!detail?.resolution.externalSnapshotId || actionBusy}
-              onSelect={() => (forgetOpen = true)}
-            >
-              Look for it again
-            </DropdownMenu.Item>
-            <DropdownMenu.Item
-              class="bits-menu-item"
-              disabled={!detail?.resolution.externalSnapshotId || actionBusy}
-              onSelect={openReport}
-            >
-              Report a problem
-            </DropdownMenu.Item>
-            <DropdownMenu.Item class="bits-menu-item" disabled={copying} onSelect={() => void copy(expanded)}>
-              Copy diagnostics
-            </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu.Root>
+      <OverflowMenu
+        name={detail?.request.presented.title || selectedRuns[0]?.request.presented.title || "this play"}
+        items={[
+          {
+            label: "Report a problem",
+            disabled: !detail?.resolution.externalSnapshotId || actionBusy,
+            onSelect: openReport,
+          },
+          { label: "Copy diagnostics", disabled: copying, onSelect: () => void copy(expanded) },
+          {
+            label: "Look for it again",
+            destructive: true,
+            disabled: !detail?.resolution.externalSnapshotId || actionBusy,
+            onSelect: () => (forgetOpen = true),
+          },
+        ]}
+      />
     {/snippet}
     {#if selectedRuns.length > 1}
       <nav class="play-runs" aria-label="Plays of this song">
@@ -533,7 +524,7 @@
       </nav>
     {/if}
     <div class="play-detail" id={`play-${expanded}`} aria-busy={detailBusy}>
-      {#if detailBusy && !detail}<p role="status">Loading start steps…</p>{/if}
+      {#if detailBusy && !detail}<InlineLoading label="Loading start steps" />{/if}
       {#if detailError}<ErrorState title={detailError} onretry={() => loadDetail(expanded)} />{/if}
       {#if detail}
         <div class="play-comparison" role="region" aria-label="What played">
@@ -580,14 +571,16 @@
           </div>
           {#if reportOpen}
             <form class="play-report" aria-label="Report a problem" onsubmit={event => void report(event)}>
-              <label class="field">
-                <span>Note (optional)</span><textarea
-                  bind:value={reportNote}
-                  maxlength="500"
-                  rows="3"
-                  disabled={actionBusy}></textarea>
-              </label>
-              {#if reportNote.length >= 450}<small>{reportNote.length}/500</small>{/if}
+              <Field label="Note (optional)" help={reportNote.length >= 450 ? reportNote.length + "/500" : undefined}>
+                {#snippet children({ id, describedby })}<Textarea
+                    {id}
+                    aria-describedby={describedby}
+                    bind:value={reportNote}
+                    maxlength={500}
+                    rows={3}
+                    disabled={actionBusy}
+                  />{/snippet}
+              </Field>
               <div class="play-actions">
                 <Button variant="secondary" size="sm" type="submit" disabled={actionBusy}>Send report</Button>
                 <Button variant="text" size="sm" disabled={actionBusy} onclick={() => (reportOpen = false)}>
@@ -717,16 +710,12 @@
     display: grid;
     gap: var(--space-4);
   }
-  :global(.play-forget) {
-    color: var(--danger);
-  }
   .play-runs {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
     margin-bottom: var(--space-4);
   }
-  small,
   time,
   p,
   li {
@@ -774,10 +763,6 @@
     display: grid;
     gap: var(--space-3);
     max-width: 32rem;
-  }
-  .play-report textarea {
-    width: 100%;
-    resize: vertical;
   }
   .play-start {
     display: grid;

@@ -7,6 +7,7 @@
   import AccessSettingsCard from "$lib/components/AccessSettingsCard.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   let config = $state<Record<string, unknown> | null>(null),
     error = $state(""),
     message = $state(""),
@@ -51,7 +52,7 @@
     />{/if}
   {#if !config && !error}<RowsSkeleton count={2} />{:else if config}
     <section class="settings-card" aria-label="Media-server connection">
-      <header><h3>{backend}</h3></header>
+      <PageHeader level={3} title={backend} />
       <div class="settings-row">
         <div><strong>Server address</strong> <small>The address Allstarr uses inside your network.</small></div>
         <div class="server-address">

@@ -5,6 +5,12 @@
   import { waitForRestart } from "$lib/restart";
   import { Button } from "$lib/components/ui/button";
   import { Checkbox } from "$lib/components/ui/checkbox";
+  import { Input } from "$lib/components/ui/input";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import SelectField from "$lib/components/SelectField.svelte";
+  import AppMark from "$lib/components/patterns/AppMark.svelte";
   let { onReady }: { onReady: () => Promise<void> } = $props();
   let status = $state<Awaited<ReturnType<typeof setupAccess.initial>> | null>(null);
   let backend = $state("Jellyfin"),
@@ -94,7 +100,7 @@
 
 <main class="grid min-h-svh place-items-center p-4">
   <section class="panel w-full max-w-lg p-6 sm:p-8" aria-labelledby="connect-title">
-    <div class="brand-mark login-brand mb-6" aria-hidden="true">A</div>
+    <AppMark class="mb-6" />
     <h1 id="connect-title" class="text-2xl font-semibold">Connect your media server</h1>
     <p class="mt-3 text-ink">
       Allstarr sits in front of your media server: your music apps keep using your library as before, and gain search,
@@ -105,13 +111,13 @@
       connection.
     </p>
     {#if saved}<p class="mt-4" role="status">Your connection is saved. Waiting for Allstarr to restart…</p>{/if}
-    {#if status && !status.storageReady}<p class="notice-error mt-4">
+    {#if status && !status.storageReady}<Notice tone="error" class="mt-4">
         The data folder is not ready. Check its persistent mount and permissions, then restart Allstarr.
-      </p>{/if}
-    {#if loadError}<p role="alert" class="notice-error mt-4">{loadError}</p>{/if}
-    {#if error}<p role="alert" class="notice-error mt-4">{error}</p>{/if}
+      </Notice>{/if}
+    {#if loadError}<Notice tone="error" class="mt-4">{loadError}</Notice>{/if}
+    {#if error}<Notice tone="error" urgent class="mt-4">{error}</Notice>{/if}
     {#if !saved}
-      {#if looking}<p class="mt-6 text-sm text-ink-muted" role="status">Looking for media servers…</p>
+      {#if looking}<div class="mt-6"><InlineLoading label="Looking for media servers" /></div>
       {:else if found.length}
         <section class="mt-6 grid gap-2" aria-labelledby="found-title">
           <h2 id="found-title" class="text-sm font-semibold text-ink">
@@ -144,37 +150,50 @@
           void save();
         }}
       >
-        <label class="field">
-          <span>Media server type</span><select bind:value={backend} disabled={busy}>
-            <option>Jellyfin</option><option>Subsonic</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>Media server address</span><input
-            type="url"
-            placeholder="http://media-server:8096"
-            required
-            bind:value={url}
-            disabled={busy}
-          />
-        </label>
-        <label class="field">
-          <span>Administrator username</span><input
-            autocomplete="username"
-            required
-            bind:value={username}
-            disabled={busy}
-          />
-        </label>
-        <label class="field">
-          <span>Administrator password</span><input
-            type="password"
-            autocomplete="current-password"
-            required
-            bind:value={password}
-            disabled={busy}
-          />
-        </label>
+        <Field label="Media server type">
+          {#snippet children({ id })}<SelectField
+              {id}
+              label="Media server type"
+              bind:value={backend}
+              options={["Jellyfin", "Subsonic"]}
+              disabled={busy}
+            />{/snippet}
+        </Field>
+        <Field label="Media server address">
+          {#snippet children({ id, describedby, invalid })}<Input
+              {id}
+              aria-describedby={describedby}
+              {invalid}
+              type="url"
+              placeholder="http://media-server:8096"
+              required
+              bind:value={url}
+              disabled={busy}
+            />{/snippet}
+        </Field>
+        <Field label="Administrator username">
+          {#snippet children({ id, describedby, invalid })}<Input
+              {id}
+              aria-describedby={describedby}
+              {invalid}
+              autocomplete="username"
+              required
+              bind:value={username}
+              disabled={busy}
+            />{/snippet}
+        </Field>
+        <Field label="Administrator password">
+          {#snippet children({ id, describedby, invalid })}<Input
+              {id}
+              aria-describedby={describedby}
+              {invalid}
+              type="password"
+              autocomplete="current-password"
+              required
+              bind:value={password}
+              disabled={busy}
+            />{/snippet}
+        </Field>
         {#if backend === "Jellyfin"}<label class="flex items-start gap-3">
             <Checkbox bind:checked={scans} disabled={busy} /><span class="grid gap-1">
               <span>Let Allstarr tell Jellyfin when it adds songs</span><small class="text-sm text-ink-muted">

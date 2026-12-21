@@ -18,7 +18,9 @@
     eyebrow,
     preventScroll = true,
     busy = false,
+    dismissible = true,
     onclose,
+    onCloseAutoFocus,
     children,
     footer,
     class: className = "",
@@ -35,7 +37,11 @@
     eyebrow?: string;
     preventScroll?: boolean;
     busy?: boolean;
+    /** False while work that must finish is running: Escape, a click outside and the close button do nothing. */
+    dismissible?: boolean;
     onclose?: () => void;
+    /** Where focus goes when the dialog closes; call event.preventDefault() to move it yourself. */
+    onCloseAutoFocus?: (event: Event) => void;
     children: Snippet;
     footer?: Snippet;
     class?: string;
@@ -56,7 +62,14 @@
       class={`source-dialog app-dialog ${nested ? "match-dialog" : ""} ${className}`}
       style={`--dialog-width:${widths[size]}`}
       {preventScroll}
+      {onCloseAutoFocus}
       aria-busy={busy}
+      onEscapeKeydown={event => {
+        if (!dismissible) event.preventDefault();
+      }}
+      onInteractOutside={event => {
+        if (!dismissible) event.preventDefault();
+      }}
     >
       <header>
         <div>
@@ -64,7 +77,7 @@
           <Dialog.Title>{title}</Dialog.Title>
           {#if description}<Dialog.Description>{description}</Dialog.Description>{/if}
         </div>
-        <Dialog.Close class="icon-button" aria-label={closeLabel ?? `Close ${title}`}>
+        <Dialog.Close class="icon-button" aria-label={closeLabel ?? `Close ${title}`} disabled={!dismissible}>
           <X size={18} aria-hidden="true" />
         </Dialog.Close>
       </header>

@@ -4,6 +4,8 @@
   import { musicAppName } from "$lib/home";
   import { reportSourceName, supportDate, type ProblemContext } from "$lib/support";
   import { Button } from "$lib/components/ui/button";
+  import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
   let {
     context,
     providers = [],
@@ -54,7 +56,7 @@
         {provider(context.playback?.sourceConfirmed ? context.playback.providerId : context.song.catalogProviderId)}
       </output>
     </div>
-  {:else}<p class="settings-impact">No song is attached. Describe the app, action and problem in your note.</p>{/if}
+  {:else}<Notice>No song is attached. Describe the app, action and problem in your note.</Notice>{/if}
   <div class="settings-row">
     <div>
       <strong>Music app</strong>
@@ -85,8 +87,7 @@
           : ""}
       </output>
     </div>{/if}
-  <details class="settings-disclosure">
-    <summary>Included diagnostics</summary>
+  <AdvancedFold label="Included diagnostics">
     {#if context.playback}
       <div class="settings-row">
         <div>
@@ -114,7 +115,7 @@
         <output>{humanize(check.state)}{check.reasonCode ? ` · ${humanize(check.reasonCode)}` : ""}</output>
       </div>
     {:else}<p class="settings-impact">No recent source checks were captured.</p>{/each}
-  </details>
+  </AdvancedFold>
   {#if review && (context.song?.externalSnapshotId || (context.song?.canonicalRecordingId && onReviewLyrics))}
     <footer class="panel-heading-actions">
       {#if context.song?.externalSnapshotId}
@@ -140,5 +141,11 @@
         </Button>{/if}
     </footer>
   {/if}
-  {#if review && matchReviewNote}<p class="settings-impact">{matchReviewNote}</p>{/if}
+  {#if review && matchReviewNote}<Notice>{matchReviewNote}</Notice>{/if}
 </article>
+
+<style>
+  .settings-card > :global(.notice) {
+    margin: var(--space-3) var(--space-6);
+  }
+</style>

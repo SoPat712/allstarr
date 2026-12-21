@@ -20,6 +20,10 @@
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import SavedMark from "$lib/components/patterns/SavedMark.svelte";
+  import { Input } from "$lib/components/ui/input";
   import ActivityOutcome from "./ActivityOutcome.svelte";
   import { scheduleParts } from "./activity-rows";
 
@@ -218,57 +222,77 @@
   {:else if task.runPlaylistLinkId}
     {#if schedule}
       <section class="settings-group" aria-label="Schedule">
-        <h3>Schedule</h3>
-        <p>Changes save as you make them.</p>
+        <PageHeader level={3} title="Schedule" description="Changes save as you make them." />
         <fieldset disabled={saving}>
-          <div class="schedule-field">
-            <span>Repeat</span><SelectField
-              label="Repeat"
-              value={repeat}
-              disabled={saving}
-              onchange={next => {
-                repeat = next;
-                void saveSchedule();
-              }}
-              options={[
-                { value: "daily", label: "Daily" },
-                { value: "weekly", label: "Weekly" },
-                { value: "manual", label: "Only when I ask" },
-                { value: "custom", label: "Custom" },
-              ]}
-            />
-          </div>
-          {#if repeat === "weekly"}<div class="schedule-field">
-              <span>Day</span><SelectField
-                label="Day"
-                value={day}
+          <Field label="Repeat">
+            {#snippet children({ id })}<SelectField
+                {id}
+                label="Repeat"
+                value={repeat}
                 disabled={saving}
                 onchange={next => {
-                  day = next;
+                  repeat = next;
                   void saveSchedule();
                 }}
-                options={["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map(
-                  (label, index) => ({ value: String(index), label }),
-                )}
-              />
-            </div>{/if}
-          {#if repeat === "custom"}<label class="schedule-field">
-              Schedule expression<input bind:value={custom} onblur={() => void saveSchedule()} />
-            </label>{:else if repeat !== "manual"}<label class="schedule-field">
-              Time<input type="time" bind:value={at} onchange={() => void saveSchedule()} />
-            </label>{/if}
-          <label class="schedule-field">Time zone<input bind:value={zone} onblur={() => void saveSchedule()} /></label>
+                options={[
+                  { value: "daily", label: "Daily" },
+                  { value: "weekly", label: "Weekly" },
+                  { value: "manual", label: "Only when I ask" },
+                  { value: "custom", label: "Custom" },
+                ]}
+              />{/snippet}
+          </Field>
+          {#if repeat === "weekly"}<Field label="Day">
+              {#snippet children({ id })}<SelectField
+                  {id}
+                  label="Day"
+                  value={day}
+                  disabled={saving}
+                  onchange={next => {
+                    day = next;
+                    void saveSchedule();
+                  }}
+                  options={["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map(
+                    (label, index) => ({ value: String(index), label }),
+                  )}
+                />{/snippet}
+            </Field>{/if}
+          {#if repeat === "custom"}<Field label="Schedule expression">
+              {#snippet children({ id, describedby })}<Input
+                  {id}
+                  aria-describedby={describedby}
+                  bind:value={custom}
+                  onblur={() => void saveSchedule()}
+                />{/snippet}
+            </Field>{:else if repeat !== "manual"}<Field label="Time">
+              {#snippet children({ id, describedby })}<Input
+                  {id}
+                  aria-describedby={describedby}
+                  type="time"
+                  bind:value={at}
+                  onchange={() => void saveSchedule()}
+                />{/snippet}
+            </Field>{/if}
+          <Field label="Time zone">
+            {#snippet children({ id, describedby })}<Input
+                {id}
+                aria-describedby={describedby}
+                bind:value={zone}
+                onblur={() => void saveSchedule()}
+              />{/snippet}
+          </Field>
         </fieldset>
       </section>
     {:else}<p>No editable schedule is attached. Open the playlist to add one.</p>{/if}
     {#if link}
       <section class="settings-group" aria-label="Update rules">
-        <h3>Update rules</h3>
-        <p>
-          {link.materializationMode === "reconcile"
+        <PageHeader
+          level={3}
+          title="Update rules"
+          description={link.materializationMode === "reconcile"
             ? "Follows the source’s order when updating your music app."
             : "Recreates the playlist when updating your music app."}
-        </p>
+        />
         <div class="rule">
           <div>
             <strong>Drop songs the source drops</strong>
@@ -292,16 +316,15 @@
         </div>
       </section>
     {/if}
-    {#if saved}<p class="saved" role="status">Saved</p>{/if}
+    <SavedMark show={saved} />
     <section class="settings-group" aria-label="Recent runs">
-      <h3>Recent runs</h3>
+      <PageHeader level={3} title="Recent runs" />
       {#if task.lastRunAt}<p>{time(task.lastRunAt)}</p>
         <span>{taskLastResult(task.state, task.lastRunAt)}</span>{:else}<p>No runs recorded yet.</p>{/if}
       <Button variant="text" size="sm" href="#/activity?view=events">Open in Events</Button>
     </section>
   {:else}<section class="settings-group">
-      <h3>About this task</h3>
-      <p>{task.cadence}</p>
+      <PageHeader level={3} title="About this task" description={task.cadence} />
       <p>{task.detail || "Runs automatically when needed."}</p>
       <ActivityOutcome state={task.state} label={task.state} />
     </section>{/if}
@@ -339,18 +362,16 @@
 
 <style>
   .settings-group {
+    display: grid;
+    gap: var(--space-2);
     margin-top: var(--space-5);
     border: 1px solid var(--color-edge);
     border-radius: var(--radius-lg);
     padding: var(--space-4);
   }
-  h3 {
-    margin: 0 0 var(--space-2);
-    color: var(--color-ink);
-    font-size: var(--text-sm);
-  }
   p,
   small {
+    margin: 0;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
     line-height: 1.5;
@@ -362,30 +383,7 @@
     min-width: 0;
     border: 0;
     padding: 0;
-    margin: var(--space-4) 0 0;
-  }
-  /* One label column keeps every schedule control the same width. */
-  .schedule-field {
-    display: grid;
-    grid-template-columns: 7.5rem minmax(0, 1fr);
-    align-items: center;
-    gap: var(--space-3);
-    color: var(--color-ink);
-    font-size: var(--text-sm);
-  }
-  input,
-  .schedule-field :global(.select-trigger) {
-    min-width: 0;
-    min-height: 44px;
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-md);
-    background: transparent;
-    color: var(--color-ink);
-    font: inherit;
-  }
-  input {
-    width: 100%;
-    padding: 0 var(--space-3);
+    margin: var(--space-2) 0 0;
   }
   .rule {
     display: flex;
@@ -405,9 +403,6 @@
   small {
     display: block;
     margin-top: var(--space-1);
-  }
-  .saved {
-    color: var(--success);
   }
   .task-footer {
     display: flex;

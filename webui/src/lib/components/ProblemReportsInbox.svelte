@@ -3,8 +3,11 @@
   import { toast } from "$lib/toasts";
   import { onMount, tick } from "svelte";
   import { home, matchReview, type MatchReviewItem, type ProviderDefinition } from "$lib/api";
-  import { Button, buttonVariants } from "$lib/components/ui/button";
-  import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
+  import { Button } from "$lib/components/ui/button";
+  import OverflowMenu from "$lib/components/patterns/OverflowMenu.svelte";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
   import RefreshButton from "$lib/components/RefreshButton.svelte";
   import { Badge } from "$lib/components/ui/badge";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
@@ -14,10 +17,8 @@
   import SidePanel from "$lib/components/patterns/SidePanel.svelte";
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
-  import { MessageSquareWarning, MoreHorizontal } from "@lucide/svelte";
+  import { MessageSquareWarning } from "@lucide/svelte";
   import SelectField from "$lib/components/SelectField.svelte";
-  import { Dialog } from "$lib/components/ui/dialog";
-  import { X } from "@lucide/svelte";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import {
     listenerSupport,
@@ -292,27 +293,15 @@
               >
                 {reportStatusLabel(row.status)}
               </Badge>{/snippet}
-            {#snippet menu()}{#if row.status !== "fixed"}<DropdownMenu.Root>
-                  <DropdownMenu.Trigger
-                    class={buttonVariants({ variant: "text", size: "icon" })}
-                    aria-label={"More actions for the report about " + (row.songTitle ?? "a general problem")}
-                  >
-                    <MoreHorizontal size={18} aria-hidden="true" />
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Portal>
-                    <DropdownMenu.Content preventScroll={false} class="bits-menu" align="end">
-                      <DropdownMenu.Item class="bits-menu-item" disabled={saving} onSelect={() => void markFixed(row)}>
-                        Mark fixed
-                      </DropdownMenu.Item>
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Portal>
-                </DropdownMenu.Root>{/if}{/snippet}
+            {#snippet menu()}{#if row.status !== "fixed"}<OverflowMenu
+                  name={"the report about " + (row.songTitle ?? "a general problem")}
+                  items={[{ label: "Mark fixed", disabled: saving, onSelect: () => void markFixed(row) }]}
+                />{/if}{/snippet}
           </ItemRow>
         {/each}
         {#if cursor}<footer>
-            <Button variant="outline" disabled={busy} onclick={() => void load(true)}>
-              {busy ? "Loading…" : "Show more"}
-            </Button>
+            {#if busy}<InlineLoading label="Loading more reports" />{/if}
+            <Button variant="outline" disabled={busy} onclick={() => void load(true)}>Show more</Button>
           </footer>{/if}
       </article>
     {:else if !error}<EmptyState
@@ -345,7 +334,7 @@
           {#if detail}
             <!-- The panel's title and line above already name the problem, who sent it and when. -->
             <article class="settings-card" aria-label="Report note">
-              <p class="settings-impact break-words whitespace-pre-wrap">{detail.note}</p>
+              <p class="report-note">{detail.note}</p>
               <div class="settings-row">
                 <div><strong>Status</strong></div>
                 <SelectField
@@ -359,7 +348,7 @@
                   disabled={saving || conflict}
                 />
               </div>
-              {#if savedMessage}<p class="settings-impact" role="status">{savedMessage}</p>{/if}
+              {#if savedMessage}<Notice tone="ok">{savedMessage}</Notice>{/if}
             </article>
             {#if matchError}<ErrorState
                 title={matchError}
@@ -400,49 +389,34 @@
       />
     {/await}{/if}
 
-  <Dialog.Root bind:open={lyricsOpen}>
-    <Dialog.Portal>
-      <Dialog.Overlay class="dialog-overlay report-lyrics-overlay" />
-      <Dialog.Content
-        class="source-dialog report-lyrics-dialog"
-        onCloseAutoFocus={event => {
-          if (lyricsTrigger?.isConnected) {
-            event.preventDefault();
-            lyricsTrigger.focus();
-          }
-        }}
-      >
-        <header>
-          <div>
-            <Dialog.Title>Review lyrics</Dialog.Title><Dialog.Description>
-              {detail?.context.song?.title ?? "Reported recording"}{detail?.context.song?.artist
-                ? ` · ${detail.context.song.artist}`
-                : ""}
-            </Dialog.Description>
-          </div>
-          <Dialog.Close class="icon-button" aria-label="Close lyrics review">
-            <X size={18} aria-hidden="true" />
-          </Dialog.Close>
-        </header>
-        <p class="settings-impact" style="margin: 0; padding: var(--space-3) var(--surface-gutter);">
-          Personal choices apply to your signed-in account. Household choices set a shared default.
-        </p>
-        {#if lyricsOpen && lyricsRecordingId}
-          {#await import("./RecordingLyricsPicker.svelte") then module}
-            {@const RecordingLyricsPicker = module.default}
-            {#key lyricsRecordingId}<RecordingLyricsPicker
-                recordingId={lyricsRecordingId}
-                {providers}
-                allowHousehold
-              />{/key}
-          {/await}
-        {/if}
-        <footer class="dialog-actions" style="position: sticky; bottom: 0; z-index: 1;">
-          <Button onclick={() => (lyricsOpen = false)}>Done</Button>
-        </footer>
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>
+  <AppDialog
+    bind:open={lyricsOpen}
+    nested
+    size="lg"
+    title="Review lyrics"
+    closeLabel="Close lyrics review"
+    description={(detail?.context.song?.title ?? "Reported recording") +
+      (detail?.context.song?.artist ? ` · ${detail.context.song.artist}` : "")}
+    onCloseAutoFocus={event => {
+      if (lyricsTrigger?.isConnected) {
+        event.preventDefault();
+        lyricsTrigger.focus();
+      }
+    }}
+  >
+    <Notice>Personal choices apply to your signed-in account. Household choices set a shared default.</Notice>
+    {#if lyricsOpen && lyricsRecordingId}
+      {#await import("./RecordingLyricsPicker.svelte") then module}
+        {@const RecordingLyricsPicker = module.default}
+        {#key lyricsRecordingId}<RecordingLyricsPicker
+            recordingId={lyricsRecordingId}
+            {providers}
+            allowHousehold
+          />{/key}
+      {/await}
+    {/if}
+    {#snippet footer()}<Button onclick={() => (lyricsOpen = false)}>Done</Button>{/snippet}
+  </AppDialog>
 {/if}
 
 <style>
@@ -468,8 +442,19 @@
     border-radius: var(--radius-lg);
   }
   .report-list footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3);
     padding: var(--space-3);
-    text-align: center;
+  }
+  .report-note {
+    margin: 0;
+    font-size: var(--text-sm);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
   }
   .report-panel-content :global(.settings-card) {
     box-shadow: none;
@@ -478,11 +463,5 @@
   }
   .report-panel-content :global(.settings-row) {
     flex-wrap: wrap;
-  }
-  :global(.report-lyrics-overlay) {
-    z-index: var(--layer-nested-overlay);
-  }
-  :global(.report-lyrics-dialog) {
-    z-index: var(--layer-nested-dialog);
   }
 </style>

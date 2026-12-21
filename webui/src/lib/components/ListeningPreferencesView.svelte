@@ -12,6 +12,8 @@
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import { Button } from "$lib/components/ui/button";
   import { Switch } from "$lib/components/ui/switch";
   import ThreeDetentSwitch from "$lib/components/ThreeDetentSwitch.svelte";
@@ -262,22 +264,22 @@
       ]}
     />
     {#if error}
-      <div class="degraded-banner" role="alert">
-        <span aria-hidden="true">!</span>
-        <p><strong>Preferences were not changed.</strong> {error}</p>
-        {#if conflict}
-          <Button variant="secondary" disabled={reloading || saving} onclick={() => void load()}>Reload latest</Button>
-        {/if}
-      </div>
+      <Notice tone="error" urgent title="Preferences were not changed.">
+        {error}
+        {#snippet action()}{#if conflict}<Button
+              variant="secondary"
+              disabled={reloading || saving}
+              onclick={() => void load()}
+            >
+              Reload latest
+            </Button>{/if}{/snippet}
+      </Notice>
     {/if}
 
     <section class="settings-card preferences-panel" aria-label="What you hear">
-      <header>
-        {#if administrator}<div class="settings-card-title">
-            <h3>What you hear</h3>
-            <span class="scope-tag" data-scope="you">Just you</span>
-          </div>{:else}<h3>What you hear</h3>{/if}
-      </header>
+      <PageHeader level={3} title="What you hear">
+        {#snippet status()}{#if administrator}<span class="scope-tag" data-scope="you">Just you</span>{/if}{/snippet}
+      </PageHeader>
       <div class="settings-row">
         <div>
           <strong>Explicit songs</strong>
@@ -354,7 +356,7 @@
     <StartingArtistsCard {administrator} />
 
     <div class="settings-card preferences-panel elsewhere-panel">
-      <header class="panel-heading"><h3>Elsewhere</h3></header>
+      <PageHeader level={3} title="Elsewhere" />
       <section class="preference-options" aria-labelledby="library-profile-title">
         <div class="preference-link-row">
           <div>
@@ -404,7 +406,7 @@
     min-width: 0;
     overflow: hidden;
   }
-  .preferences-panel > header {
+  .preferences-panel > :global(header) {
     padding: var(--space-3) var(--space-4);
   }
   .preferences-panel h3 {

@@ -20,6 +20,8 @@
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import DataTable, { type DataColumn } from "$lib/components/patterns/DataTable.svelte";
   import MediaArtwork from "./MediaArtwork.svelte";
   import { providerDisplayName } from "$lib/sources";
   import { taskCadence, taskLastResult } from "$lib/activity";
@@ -43,6 +45,14 @@
   let selected = $state<ActivityTask | null>(null);
   let panelModule = $state<typeof import("./ActivityTaskPanel.svelte")>();
   const isPlaylist = (task: ActivityTask) => Boolean(task.runPlaylistLinkId);
+  // On phones the task, its next run and its action stay; the schedule and last run open with the task.
+  const taskColumns: DataColumn[] = [
+    { key: "task", label: "Task" },
+    { key: "when", label: "When", wide: true, class: "cadence" },
+    { key: "last", label: "Last run", wide: true },
+    { key: "next", label: "Next" },
+    { key: "actions", label: "", srLabel: "Actions", align: "end" },
+  ];
   const filtered = $derived(
     items.filter(task => filter === "all" || (filter === "paused" ? !task.enabled : task.enabled)),
   );
@@ -193,12 +203,7 @@
     {#if error}<ErrorState title={error} label="Tasks unavailable" onretry={load} />{/if}
     {#if filtered.length}
       <div class="tasks-table">
-        <table>
-          <thead>
-            <tr>
-              <th>Task</th><th>When</th><th>Last run</th><th>Next</th><th><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
+        <DataTable label="Scheduled tasks" columns={taskColumns}>
           <tbody>
             {#each [{ name: "Playlist syncs", tasks: playlists }, { name: "Upkeep", tasks: upkeep }] as group}
               {#if group.tasks.length}
@@ -207,7 +212,7 @@
                   {@const playlist = links.find(link => link.id === task.runPlaylistLinkId)}
                   <tr class="activity-task" class:selected={selected?.id === task.id}>
                     <td>
-                      <button class="task-open" type="button" onclick={() => void open(task)}>
+                      <button class="row-button task-open" type="button" onclick={() => void open(task)}>
                         <MediaArtwork url={playlist?.artworkUrl} fallback="↻" /><span>
                           <strong>{plainTaskName(task.name, isPlaylist(task) ? "playlist" : task.kind)}</strong>
                           <small>
@@ -225,15 +230,15 @@
                         </span>
                       </button>
                     </td>
-                    <td class="cadence">{taskCadence(task.cadence)}</td>
-                    <td>
-                      {#if task.lastRunAt}<span class="last-run">{time(task.lastRunAt)}</span>{/if}<span
+                    <td class="cadence wide">{taskCadence(task.cadence)}</td>
+                    <td class="wide">
+                      {#if task.lastRunAt}<span class="last-run number">{time(task.lastRunAt)}</span>{/if}<small
                         class="last-result"
                       >
                         {taskLastResult(task.state, task.lastRunAt)}
-                      </span>
+                      </small>
                     </td>
-                    <td>
+                    <td class="number">
                       {task.enabled
                         ? task.nextRunAt
                           ? time(task.nextRunAt)
@@ -242,15 +247,21 @@
                             : "When needed"
                         : "Paused"}
                     </td>
-                    <td>
+                    <td class="end task-action">
                       {#if task.runPlaylistLinkId || task.runEndpoint}<Button
                           variant="text"
                           size="sm"
+                          class="table-control"
                           disabled={Boolean(running) || queued.has(task.id)}
                           onclick={() => void run(task)}
                         >
                           {queued.has(task.id) ? "Queued" : running === task.id ? "Queuing…" : "Run now"}
-                        </Button>{:else}<Button variant="text" size="sm" onclick={() => void open(task)}>
+                        </Button>{:else}<Button
+                          variant="text"
+                          size="sm"
+                          class="table-control"
+                          onclick={() => void open(task)}
+                        >
                           Details
                         </Button>{/if}
                     </td>
@@ -268,7 +279,7 @@
               {/if}
             {/each}
           </tbody>
-        </table>
+        </DataTable>
       </div>
     {:else}<EmptyState
         title={items.length ? "No tasks match this filter" : "No scheduled tasks"}
@@ -276,7 +287,7 @@
       >
         {#snippet icon()}<CalendarClock size={24} />{/snippet}
       </EmptyState>{/if}
-    {#if hasMore}<p role="status">Showing the first 500 schedules. Open Library to manage additional playlists.</p>{/if}
+    {#if hasMore}<Notice>Showing the first 500 schedules. Open Library to manage additional playlists.</Notice>{/if}
   {/if}
 </section>
 {#if panelModule && selected}
@@ -299,7 +310,6 @@
 
 <style>
   .activity-tasks {
-    container-type: inline-size;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
@@ -316,167 +326,48 @@
     overflow: hidden;
     border: 1px solid var(--color-edge);
     border-radius: var(--radius-lg);
+    container-type: inline-size;
   }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    table-layout: fixed;
-    font-size: var(--text-sm);
-  }
-  th {
-    text-align: left;
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-    font-weight: 500;
-  }
-  th,
-  td {
-    padding: var(--space-2) var(--space-3);
-    border-bottom: 1px solid var(--color-edge);
-    overflow-wrap: anywhere;
-  }
-  thead th:first-child {
-    width: 34%;
-  }
-  thead th:nth-child(2) {
-    width: 20%;
-  }
-  thead th:last-child {
-    width: 100px;
-  }
-  td {
-    background: var(--color-panel);
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
+  /* Beside an open task panel the list is narrow; the schedule is in the panel, so its column steps aside. */
+  @container (max-width: 44rem) {
+    .tasks-table :global(.cadence) {
+      display: none;
+    }
   }
   .kind-row th {
     background: var(--color-panel-raised);
+    color: var(--color-ink-muted);
+    font-size: var(--text-xs);
     font-weight: 600;
+    text-align: left;
   }
   .task-open {
     display: flex;
-    gap: var(--space-3);
     width: 100%;
-    min-height: 44px;
     align-items: center;
-    border: 0;
-    background: none;
-    color: var(--color-ink);
-    text-align: left;
-    cursor: pointer;
-    padding: 0;
+    gap: var(--space-3);
   }
   .task-open :global(.media-art) {
     width: 32px;
     height: 32px;
     flex: none;
   }
-  .task-open :global(svg) {
-    flex: none;
-    color: var(--color-ink-muted);
+  .task-open strong {
+    font-weight: inherit;
+  }
+  .task-open small {
+    font-weight: 400;
   }
   .task-open span {
     min-width: 0;
   }
-  strong,
-  small,
   .last-run {
     display: block;
   }
-  strong {
-    font-size: var(--text-sm);
-    font-weight: 600;
+  .task-action {
+    white-space: nowrap;
   }
-  small {
-    margin-top: var(--space-1);
-    color: var(--color-ink-muted);
-  }
-  .last-run {
-    margin-bottom: var(--space-1);
-    font-variant-numeric: tabular-nums;
-  }
-  tr.activity-task {
-    position: relative;
-  }
-  .task-open::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-  }
-  .task-open:focus-visible {
-    outline: none;
-  }
-  .activity-task:has(.task-open:focus-visible) {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: -2px;
-  }
-  td:last-child :global(button) {
-    position: relative;
-    z-index: 1;
-  }
-  .selected td,
-  .activity-task:hover td {
+  tr.selected {
     background: var(--color-panel-raised);
-  }
-  /* Beside a docked panel the table stays a table and drops its schedule column; only phones get stacked rows. */
-  @container (min-width: 600px) and (max-width: 700px) {
-    thead th:nth-child(2),
-    td.cadence {
-      display: none;
-    }
-    thead th:first-child {
-      width: 44%;
-    }
-  }
-  @container (max-width: 599px) {
-    thead {
-      display: none;
-    }
-    table,
-    tbody {
-      display: block;
-    }
-    tr {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-    }
-    .kind-row {
-      display: block;
-    }
-    th {
-      display: block;
-    }
-    td {
-      border: 0;
-    }
-    tr.activity-task {
-      padding: var(--space-2);
-      border-bottom: 1px solid var(--color-edge);
-      background: var(--color-panel);
-    }
-    td:first-child {
-      grid-column: 1 / -1;
-    }
-    td.cadence {
-      grid-column: 1 / -1;
-      padding-top: 0;
-    }
-    td:nth-child(3) {
-      grid-column: 1;
-    }
-    td:nth-child(4) {
-      grid-column: 1;
-    }
-    td:nth-child(4)::before {
-      content: "Next: ";
-    }
-    td:last-child {
-      grid-column: 2;
-      grid-row: 3 / 5;
-      align-self: center;
-    }
-    td[colspan] {
-      grid-column: 1 / -1;
-    }
   }
 </style>

@@ -27,6 +27,10 @@
   import EmptyState from "./patterns/EmptyState.svelte";
   import StatePill from "./patterns/StatePill.svelte";
   import { Button } from "./ui/button";
+  import { Input } from "./ui/input";
+  import Field from "./patterns/Field.svelte";
+  import Notice from "./patterns/Notice.svelte";
+  import PageHeader from "./patterns/PageHeader.svelte";
 
   let pacing = $state<DownloadPacing | null>(null),
     accounts = $state<ProviderAccount[]>([]);
@@ -155,13 +159,12 @@
 </script>
 
 <section class="settings-card pacing-card" aria-labelledby="download-pacing-heading">
-  <header>
-    <h3 id="download-pacing-heading">Download pacing</h3>
-    <p>
-      How often kept and added songs may start downloading on each account of a service, so a big keep does not get an
-      account flagged. Playback is never paced. 0 switches a limit off.
-    </p>
-  </header>
+  <PageHeader
+    level={3}
+    id="download-pacing-heading"
+    title="Download pacing"
+    description="How often kept and added songs may start downloading on each account of a service, so a big keep does not get an account flagged. Playback is never paced. 0 switches a limit off."
+  />
   {#if loading}<div class="pacing-body"><RowsSkeleton count={2} label="Loading download pacing" /></div>
   {:else if error && !pacing}<div class="pacing-body">
       <ErrorState administrator title="Download pacing is unavailable" detail={error} onretry={load} />
@@ -209,36 +212,40 @@
             </ul>{/if}
         </div>
         <div class="pacing-fields">
-          <label>
-            <span>Seconds between starts</span><input
-              type="number"
-              inputmode="numeric"
-              min="0"
-              max={pacingLimits.gapSeconds}
-              step="1"
-              aria-label={`Seconds between starts on ${service.name}`}
-              aria-invalid={errors[service.providerId] ? true : undefined}
-              disabled={busy.has(service.providerId)}
-              value={values.gap}
-              oninput={event => edit(service, "gap", event.currentTarget.value)}
-              onchange={() => commit(service)}
-            />
-          </label>
-          <label>
-            <span>Starts a day</span><input
-              type="number"
-              inputmode="numeric"
-              min="0"
-              max={pacingLimits.dailyLimit}
-              step="1"
-              aria-label={`Starts a day on ${service.name}`}
-              aria-invalid={errors[service.providerId] ? true : undefined}
-              disabled={busy.has(service.providerId)}
-              value={values.daily}
-              oninput={event => edit(service, "daily", event.currentTarget.value)}
-              onchange={() => commit(service)}
-            />
-          </label>
+          <Field label="Seconds between starts">
+            {#snippet children({ id: fieldId })}<Input
+                id={fieldId}
+                type="number"
+                inputmode="numeric"
+                min="0"
+                max={pacingLimits.gapSeconds}
+                step="1"
+                aria-label={`Seconds between starts on ${service.name}`}
+                aria-describedby={errors[service.providerId] ? `${id}-error` : undefined}
+                invalid={Boolean(errors[service.providerId])}
+                disabled={busy.has(service.providerId)}
+                value={values.gap}
+                oninput={event => edit(service, "gap", event.currentTarget.value)}
+                onchange={() => commit(service)}
+              />{/snippet}
+          </Field>
+          <Field label="Starts a day">
+            {#snippet children({ id: fieldId })}<Input
+                id={fieldId}
+                type="number"
+                inputmode="numeric"
+                min="0"
+                max={pacingLimits.dailyLimit}
+                step="1"
+                aria-label={`Starts a day on ${service.name}`}
+                aria-describedby={errors[service.providerId] ? `${id}-error` : undefined}
+                invalid={Boolean(errors[service.providerId])}
+                disabled={busy.has(service.providerId)}
+                value={values.daily}
+                oninput={event => edit(service, "daily", event.currentTarget.value)}
+                onchange={() => commit(service)}
+              />{/snippet}
+          </Field>
           {#if !service.isDefault}<Button
               variant="text"
               size="sm"
@@ -250,7 +257,9 @@
               Use default
             </Button>{/if}
         </div>
-        {#if errors[service.providerId]}<p class="pacing-error" role="alert">{errors[service.providerId]}</p>{/if}
+        {#if errors[service.providerId]}<div class="pacing-error" id={`${id}-error`}>
+            <Notice tone="error" urgent>{errors[service.providerId]}</Notice>
+          </div>{/if}
       </div>
     {:else}
       <div class="pacing-body">
@@ -266,14 +275,6 @@
 </section>
 
 <style>
-  .pacing-card header p {
-    margin: var(--space-2) 0 0;
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-  }
-  .pacing-card header:has(p) {
-    display: block;
-  }
   .pacing-body {
     padding: var(--space-4);
   }
@@ -311,18 +312,7 @@
     gap: var(--space-2);
     min-width: 0;
   }
-  .pacing-fields label {
-    display: grid;
-    min-width: 0;
-    gap: var(--space-1);
-  }
-  .pacing-fields label span {
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
-    line-height: 1.3;
-  }
-  .pacing-fields input {
-    min-width: 0;
+  .pacing-fields :global(.ui-input) {
     font-variant-numeric: tabular-nums;
   }
   .pacing-fields :global(.pacing-default) {
@@ -331,9 +321,6 @@
   }
   .pacing-error {
     grid-column: 1 / -1;
-    margin: 0;
-    color: var(--danger);
-    font-size: var(--text-sm);
   }
   .pacing-stopped {
     border-bottom: 1px solid var(--color-edge);

@@ -691,13 +691,32 @@ export function jobSummary(value?: string | null) {
   return /^Completed \(succeeded\)\.?$/i.test(value?.trim() ?? "") ? "" : activityText(value);
 }
 
+/** The time of day, such as "4:05 PM", or the fallback when the value isn't a time. */
+export function clockTime(value?: string | null, fallback = "") {
+  return value && Number.isFinite(Date.parse(value))
+    ? new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(new Date(value))
+    : fallback;
+}
+
+const waitingStates = ["RetryScheduled", "Deferred", "Pending"];
+
+/** When a waiting job is set to run, or null once that time has passed and it only waits for a free worker. */
+export function jobWaitsUntil(job: Pick<Job, "state" | "availableAt">, now = new Date()) {
+  if (!waitingStates.includes(job.state) || !job.availableAt) return null;
+  const due = Date.parse(job.availableAt);
+  return Number.isFinite(due) && due > now.getTime() ? new Date(due) : null;
+}
+
+/** A waiting job's next try, shown only while it is ahead; a job already due is waiting for its turn. */
+export function jobNextTry(job: Pick<Job, "state" | "availableAt">, now = new Date()) {
+  if (!waitingStates.includes(job.state)) return "";
+  const until = jobWaitsUntil(job, now);
+  return until ? "Next try " + until.toLocaleTimeString(undefined, { timeStyle: "short" }) : "Waiting for its turn";
+}
+
 export function clockRange(start?: string | null, end?: string | null) {
-  const clock = (value?: string | null) =>
-    value && Number.isFinite(Date.parse(value))
-      ? new Date(value).toLocaleTimeString(undefined, { timeStyle: "short" })
-      : "";
-  const first = clock(start),
-    last = clock(end);
+  const first = clockTime(start),
+    last = clockTime(end);
   return !first || first === last ? last : !last ? first : first + "–" + last;
 }
 

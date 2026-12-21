@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { KeyRound, X } from "@lucide/svelte";
   import { auth, playlistLinks, type MediaTarget } from "$lib/api";
-  import { Button, buttonVariants } from "$lib/components/ui/button";
-  import { Dialog } from "$lib/components/ui/dialog";
+  import { Button } from "$lib/components/ui/button";
+  import { Input } from "$lib/components/ui/input";
+  import AppDialog from "$lib/components/patterns/AppDialog.svelte";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
 
   let {
     open = $bindable(false),
@@ -14,6 +16,8 @@
     onConnected: (message: string, targetId: string) => void | Promise<void>;
   } = $props();
 
+  const uid = $props.id();
+  const formId = `library-access-${uid}`;
   let password = $state("");
   let saving = $state(false);
   let prepared = $state(false);
@@ -65,97 +69,54 @@
   }
 </script>
 
-<Dialog.Root bind:open>
-  <Dialog.Portal>
-    <Dialog.Overlay class="dialog-overlay" />
-    <Dialog.Content class="source-dialog library-access-dialog">
-      <header>
-        <div>
-          <Dialog.Title>Allow Subsonic access?</Dialog.Title>
-          <Dialog.Description>
-            Lets Allstarr read your Subsonic library in the background and keep your playlists in order.
-          </Dialog.Description>
-        </div>
-        <Dialog.Close class="icon-button" aria-label="Close library access">
-          <X size={18} aria-hidden="true" />
-        </Dialog.Close>
-      </header>
-      <form
-        class="library-access-form"
-        onsubmit={event => {
-          event.preventDefault();
-          void save();
-        }}
-      >
-        <div class="library-access-copy">
-          <span aria-hidden="true"><KeyRound size={20} /></span>
-          <p>
-            <strong>Only your Allstarr account can use this credential.</strong>
-            <small>
-              It is encrypted, bound to this exact Subsonic identity, and never included in job payloads or logs.
-            </small>
-          </p>
-        </div>
-        <p class="identity-summary">
-          <span>Signed-in listener</span><strong>{target?.displayName ?? "Current listener"}</strong>
-        </p>
-        <label class="field">
-          <span>Subsonic password</span><input
-            bind:value={password}
-            type="password"
-            autocomplete="current-password"
-            required
-            maxlength="2000"
-          />
-        </label>
-        {#if error}<p class="notice-error" role="alert">{error}</p>{/if}
-        <footer class="library-access-actions">
-          <Dialog.Close type="button" class={buttonVariants({ variant: "text" })}>Cancel</Dialog.Close>
-          <Button type="submit" disabled={saving || !password}>
-            {saving ? "Connecting…" : target?.credentialReferenceId ? "Update access" : "Allow and index"}
-          </Button>
-        </footer>
-      </form>
-    </Dialog.Content>
-  </Dialog.Portal>
-</Dialog.Root>
+<AppDialog
+  bind:open
+  title="Allow Subsonic access?"
+  description="Lets Allstarr read your Subsonic library in the background and keep your playlists in order."
+  closeLabel="Close library access"
+  busy={saving}
+>
+  <form
+    id={formId}
+    class="library-access-form"
+    onsubmit={event => {
+      event.preventDefault();
+      void save();
+    }}
+  >
+    <Notice title="Only your Allstarr account can use this credential.">
+      It is encrypted, bound to this exact Subsonic identity, and never included in job payloads or logs.
+    </Notice>
+    <p class="identity-summary">
+      <span>Signed-in listener</span><strong>{target?.displayName ?? "Current listener"}</strong>
+    </p>
+    <Field label="Subsonic password">
+      {#snippet children({ id, describedby, invalid })}<Input
+          {id}
+          aria-describedby={describedby}
+          {invalid}
+          bind:value={password}
+          type="password"
+          autocomplete="current-password"
+          required
+          maxlength={2000}
+        />{/snippet}
+    </Field>
+    {#if error}<Notice tone="error" urgent>{error}</Notice>{/if}
+  </form>
+  {#snippet footer()}<Button variant="text" onclick={() => (open = false)}>Cancel</Button><Button
+      type="submit"
+      form={formId}
+      disabled={saving || !password}
+    >
+      {saving ? "Connecting…" : target?.credentialReferenceId ? "Update access" : "Allow and index"}
+    </Button>{/snippet}
+</AppDialog>
 
 <style>
-  :global(.library-access-dialog) {
-    --dialog-width: 34rem;
-  }
   .library-access-form {
     display: grid;
-    gap: 1rem;
-    padding: 1rem;
-  }
-  .library-access-copy {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: start;
-    gap: 0.75rem;
-    border-radius: var(--radius-md);
-    background: var(--color-panel-raised);
-    padding: 0.8rem;
-  }
-  .library-access-copy > span {
-    display: grid;
-    place-items: center;
-    width: 2.5rem;
-    height: 2.5rem;
-    border-radius: 50%;
-    background: var(--color-signal-muted);
-    color: var(--color-signal-text);
-  }
-  .library-access-copy p,
-  .library-access-copy strong,
-  .library-access-copy small {
-    display: block;
-    margin: 0;
-  }
-  .library-access-copy small {
-    margin-top: 0.2rem;
-    color: var(--color-ink-muted);
+    gap: var(--space-4);
   }
   .identity-summary {
     display: grid;
@@ -165,21 +126,5 @@
   .identity-summary span {
     color: var(--color-ink-muted);
     font-size: 0.82rem;
-  }
-  .library-access-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
-    border-top: 1px solid var(--color-edge);
-    padding-top: 1rem;
-  }
-  @media (max-width: 620px) {
-    .library-access-actions,
-    .library-access-actions > :global([data-slot="button"]) {
-      width: 100%;
-    }
-    .library-access-actions {
-      display: grid;
-    }
   }
 </style>

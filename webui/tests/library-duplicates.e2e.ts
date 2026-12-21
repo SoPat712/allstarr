@@ -422,6 +422,69 @@ test("An empty library explains what would show here", async ({ page }) => {
   await page.screenshot({ path: `${shots}/duplicates-empty-360.png`, fullPage: true });
 });
 
+for (const width of [390, 1280])
+  test(`While the list loads, its placeholder rows span the page like the list at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await mockDuplicates(page);
+    // Hold the list request open so the placeholder stays up; the later route takes precedence over the mock.
+    let release!: () => void;
+    const released = new Promise<void>(resolve => (release = resolve));
+    await page.route("**/api/admin/library/duplicates", async route => {
+      await released;
+      await route.fallback();
+    });
+    await page.goto("/#/library/duplicates");
+    const skeleton = page.getByRole("status", { name: "Loading duplicate songs" });
+    await expect(skeleton).toBeVisible();
+    // No totals or filter counts until the list is in: "0 songs" would be a guess.
+    await expect(page.getByRole("region", { name: "Duplicate totals", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("radiogroup", { name: "Duplicate filters" })).toHaveCount(0);
+    const section = page.getByRole("region", { name: "Duplicate songs" });
+    const [area, box] = [await section.boundingBox(), await skeleton.boundingBox()];
+    expect(area && box).toBeTruthy();
+    expect(Math.abs(box!.x - area!.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(box!.width - area!.width)).toBeLessThanOrEqual(1);
+    const placeholders = skeleton.locator(".skeleton-row");
+    await expect(placeholders).toHaveCount(5);
+    for (const row of await placeholders.all()) {
+      const rowBox = (await row.boundingBox())!;
+      expect(Math.abs(rowBox.width - box!.width)).toBeLessThanOrEqual(2);
+      // A title bar of real length and a status pill at the far end, as the rows that replace it have.
+      const title = (await row.locator(".row-title").boundingBox())!;
+      expect(title.width).toBeGreaterThan(width > 600 ? 200 : 100);
+      const pill = (await row.locator(".row-pill").boundingBox())!;
+      expect(rowBox.x + rowBox.width - (pill.x + pill.width)).toBeLessThanOrEqual(24);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: `${shots}/duplicates-loading-${width}.png` });
+    release();
+    await expect(rows(page)).toHaveCount(3);
+    await expect(skeleton).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Duplicate totals", exact: true })).toContainText(
+      "2 copies Allstarr can move aside",
+    );
+    await expect(
+      page.getByRole("radiogroup", { name: "Duplicate filters" }).getByRole("radio", { name: "All 3", exact: true }),
+    ).toBeVisible();
+  });
+
+test("A list that can't be loaded says so and loads again from Try again", async ({ page }) => {
+  await mockDuplicates(page);
+  let failures = 1;
+  await page.route("**/api/admin/library/duplicates", async route => {
+    if (failures-- > 0) return route.fulfill({ status: 503, json: { error: "The library index is busy. Try again." } });
+    await route.fallback();
+  });
+  await page.goto("/#/library/duplicates");
+  const error = page.getByRole("alert").filter({ hasText: "The duplicate list is unavailable" });
+  await expect(error).toBeVisible();
+  await expect(page.getByRole("status", { name: "Loading duplicate songs" })).toHaveCount(0);
+  await error.getByRole("button", { name: "Try again" }).click();
+  await expect(rows(page)).toHaveCount(3);
+  await expect(page.getByText("The duplicate list is unavailable")).toHaveCount(0);
+});
+
 for (const width of [360, 768, 1280])
   for (const theme of ["light", "dark"] as const) {
     test(`Duplicate list, panel, confirmation and held copies fit at ${width}px ${theme}`, async ({ page }) => {

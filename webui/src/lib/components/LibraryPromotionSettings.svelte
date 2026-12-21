@@ -39,6 +39,11 @@
   import StatePill from "$lib/components/patterns/StatePill.svelte";
   import { formatSize } from "$lib/format-size";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
+  import Field from "$lib/components/patterns/Field.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
+  import { Input, Textarea } from "$lib/components/ui/input";
 
   // inline: shown inside Settings › Library, where the page already explains what these are for.
   let { administrator, inline = false }: { administrator: boolean; inline?: boolean } = $props();
@@ -61,7 +66,7 @@
     scriptOpen = $state(false);
   let statuses = $state<Record<ProfileScope, string>>({ me: "Saved", household: "Saved" });
   let saveErrors = $state<Record<ProfileScope, string>>({ me: "", household: "" });
-  let scriptInput = $state<HTMLTextAreaElement>();
+  let scriptInput = $state<HTMLTextAreaElement | null>(null);
   const profile = $derived(scope === "me" ? mine?.values : household?.values);
   const dirty = new Set<ProfileScope>(),
     validScripts = new Set<string>();
@@ -519,15 +524,17 @@
         </div>{/if}
     </div>
     <div class="save-status" role="status" aria-live="polite">{statuses[scope]}</div>
-    {#if saveErrors[scope]}<div class="save-error" role="alert">
-        <p>{saveErrors[scope]}</p>
-        <Button variant="outline" onclick={scheduleSave}>Retry saving</Button>
-      </div>{/if}
+    {#if saveErrors[scope]}<Notice tone="error" urgent>
+        {saveErrors[scope]}
+        {#snippet action()}<Button variant="outline" onclick={scheduleSave}>Retry saving</Button>{/snippet}
+      </Notice>{/if}
     <section class="settings-card" aria-labelledby="promotion-where">
-      <header>
-        <h3 id="promotion-where">Where added songs go</h3>
-        {#if !inline}<p>One of the folders Jellyfin reads.</p>{/if}
-      </header>
+      <PageHeader
+        level={3}
+        id="promotion-where"
+        title="Where added songs go"
+        description={inline ? undefined : "One of the folders Jellyfin reads."}
+      />
       {#if !usableFolder}<div class="folder-setup">
           <EmptyState
             title="No library folder yet"
@@ -539,13 +546,12 @@
           </EmptyState>
         </div>{/if}
       {#if folderRows.length || administrator}<div class="folder-setup">
-          {#if !chosenRootId && folderRows.some(row => row.action === "choose" || row.action === "link")}<p
-              class="folder-hint"
-              role="status"
+          {#if !chosenRootId && folderRows.some(row => row.action === "choose" || row.action === "link")}<Notice
+              tone="warn"
+              title="No destination selected."
             >
-              <strong>No destination selected.</strong> Choose Add songs here on the folder you want to use. Available folders
-              are not selected destinations.
-            </p>{/if}
+              Choose Add songs here on the folder you want to use. Available folders are not selected destinations.
+            </Notice>{/if}
           {#if folderRows.length}<ul class="folder-list" aria-label="Library folders">
               {#each folderRows as row (row.key)}
                 <li class="folder-row" class:chosen={row.chosen}>
@@ -591,7 +597,16 @@
                 void approveFolder();
               }}
             >
-              <label>Path inside Allstarr<input bind:value={folderPath} required placeholder="/music" /></label>
+              <Field label="Path inside Allstarr">
+                {#snippet children({ id, describedby, invalid })}<Input
+                    {id}
+                    aria-describedby={describedby}
+                    {invalid}
+                    bind:value={folderPath}
+                    required
+                    placeholder="/music"
+                  />{/snippet}
+              </Field>
               <p class="muted">
                 Where {selectedFolder.name} (<code>{selectedFolder.backendPath}</code>) is mounted in the Allstarr
                 container. Must be an existing writable folder. {setup?.allowedBaseConfigured
@@ -647,13 +662,12 @@
         </div>{/if}
     </section>
     {#if administrator && scope === "household"}<section class="settings-card" aria-labelledby="promotion-allowance">
-        <header>
-          <h3 id="promotion-allowance">Each listener's allowance</h3>
-          <p>
-            How much one listener may add in a rolling window. Additions past it wait and start by themselves when room
-            frees up. Administrators have no allowance.
-          </p>
-        </header>
+        <PageHeader
+          level={3}
+          id="promotion-allowance"
+          title="Each listener's allowance"
+          description="How much one listener may add in a rolling window. Additions past it wait and start by themselves when room frees up. Administrators have no allowance."
+        />
         <div class="settings-row">
           <div><strong>Limit what listeners add</strong> <small>{allowanceSummary(household.allowance)}</small></div>
           <span class="settings-toggle">
@@ -669,7 +683,7 @@
             <div>
               <strong>Additions</strong> <small>An album counts as one. Leave blank for no limit on the count.</small>
             </div>
-            <input
+            <Input
               type="number"
               inputmode="numeric"
               min="1"
@@ -677,7 +691,7 @@
               step="1"
               placeholder="No limit"
               aria-label="Additions per listener"
-              aria-invalid={allowanceError ? true : undefined}
+              invalid={Boolean(allowanceError)}
               aria-describedby={allowanceError ? "allowance-error" : undefined}
               value={allowanceText}
               oninput={event => {
@@ -687,9 +701,9 @@
               onchange={event => commitAllowanceRequests(event.currentTarget.value)}
             />
           </label>
-          {#if allowanceError}<p id="allowance-error" class="settings-impact allowance-error" role="alert">
-              {allowanceError}
-            </p>{/if}
+          {#if allowanceError}<div id="allowance-error" class="card-notice">
+              <Notice tone="error" urgent>{allowanceError}</Notice>
+            </div>{/if}
           <div class="settings-row">
             <div><strong>Storage</strong> <small>Total size of the files one listener's additions placed</small></div>
             <SelectField
@@ -716,64 +730,58 @@
         {/if}
       </section>{/if}
     <section class="settings-card" aria-labelledby="naming-heading">
-      <header class="naming-header">
-        <div>
-          <h3 id="naming-heading">How added files are named</h3>
-          <p>
-            Drag fields to build the name, or edit the naming script directly (Picard syntax). Autodetect resets folders
-            and filenames to the pattern found in this folder.
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={detecting}
-          onclick={() => detectPattern(chosenRootId, scope, true)}
-        >
-          {detecting ? "Detecting…" : "Autodetect"}
-        </Button>
-      </header>
+      <PageHeader
+        level={3}
+        id="naming-heading"
+        title="How added files are named"
+        description="Drag fields to build the name, or edit the naming script directly (Picard syntax). Autodetect resets folders and filenames to the pattern found in this folder."
+      >
+        {#snippet actions()}<Button
+            variant="outline"
+            size="sm"
+            disabled={detecting}
+            onclick={() => detectPattern(chosenRootId, scope, true)}
+          >
+            {detecting ? "Detecting…" : "Autodetect"}
+          </Button>{/snippet}
+      </PageHeader>
       <div class="naming-content">
         {#if detectionMessage}<p class="naming-match" role="status">{detectionMessage}</p>{/if}
         {#if detected?.script && detected.script !== profile.namingScript}
-          <div class="naming-detected" role="status">
-            <div>
-              <strong>Your library already names files like this</strong>
-              {#if detectedExample}<code title={detectedExample}>{detectedExample}</code>{/if}
-              <small>{detected.matched} of {detected.sampled} songs in this folder follow the same pattern</small>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onclick={() =>
-                update({ namingScript: detected!.script!, libraryRootId: chosenRootId, namingConfirmed: true })}
-            >
-              Use this pattern
-            </Button>
-          </div>
+          <Notice class="naming-detected" title="Your library already names files like this">
+            {#if detectedExample}<code title={detectedExample}>{detectedExample}</code>{/if}
+            <small>{detected.matched} of {detected.sampled} songs in this folder follow the same pattern</small>
+            {#snippet action()}<Button
+                variant="outline"
+                size="sm"
+                onclick={() =>
+                  update({ namingScript: detected!.script!, libraryRootId: chosenRootId, namingConfirmed: true })}
+              >
+                Use this pattern
+              </Button>{/snippet}
+          </Notice>
         {:else if detected?.script}<p class="naming-match">
             This pattern matches {detected.matched} of {detected.sampled} sampled songs.
           </p>{/if}
-        {#if !profile.namingConfirmed}<div class="naming-detected" role="status">
-            <div>
-              <strong>Choose a naming pattern before adding songs</strong>
-              <small>
-                Review the folders and filenames below, then confirm your choice. Missing song metadata will still block
-                an addition.
-              </small>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={previewPending ||
-                !!previewError ||
-                !validScripts.has(profile.namingScript) ||
-                errors.length > 0}
-              onclick={() => update({ libraryRootId: chosenRootId, namingConfirmed: true })}
-            >
-              Use this naming pattern
-            </Button>
-          </div>{/if}
+        {#if !profile.namingConfirmed}<Notice
+            tone="warn"
+            class="naming-detected"
+            title="Choose a naming pattern before adding songs"
+          >
+            Review the folders and filenames below, then confirm your choice. Missing song metadata will still block an
+            addition.
+            {#snippet action()}<Button
+                variant="outline"
+                size="sm"
+                disabled={previewPending ||
+                  !!previewError ||
+                  !validScripts.has(profile.namingScript) ||
+                  errors.length > 0}
+                onclick={() => update({ libraryRootId: chosenRootId, namingConfirmed: true })}
+              >
+                Use this naming pattern
+              </Button>{/snippet}
+          </Notice>{/if}
         <PromotionNamingBuilder script={profile.namingScript} onchange={namingScript => update({ namingScript })} />
         <div
           class="naming-examples"
@@ -781,11 +789,11 @@
           aria-label="Live naming examples"
           aria-busy={previewPending}
         >
-          {#if previewPending && !preview}<p class="muted">Loading examples…</p>
-          {:else if previewError}<div role="alert">
-              <p>{previewError}</p>
-              <Button variant="outline" onclick={requestPreview}>Retry examples</Button>
-            </div>
+          {#if previewPending && !preview}<InlineLoading label="Loading examples" />
+          {:else if previewError}<Notice tone="error" urgent>
+              {previewError}
+              {#snippet action()}<Button variant="outline" onclick={requestPreview}>Retry examples</Button>{/snippet}
+            </Notice>
           {:else if preview && !preview.errors.length && !preview.examples.length}<p class="muted">
               No library examples are available yet. Examples will appear when songs are in your library or kept.
             </p>
@@ -801,26 +809,31 @@
       </div>
       <AdvancedFold label="Naming script" bind:open={scriptOpen}>
         <div class="script-body">
-          <label class="sr-only" for="promotion-script">Naming script</label><textarea
-            bind:this={scriptInput}
+          <Field
+            label="Naming script"
+            hideLabel
             id="promotion-script"
-            rows="4"
-            value={profile.namingScript}
-            aria-invalid={errors.length > 0}
-            aria-describedby={errors.length ? "naming-validation" : "script-help"}
-            spellcheck="false"
-            oninput={event => update({ namingScript: event.currentTarget.value })}></textarea>
-          <p id="script-help" class="muted">
-            Use / between folders and include .%_extension% for the file extension. Escape literal punctuation with a
-            backslash.
-          </p>
+            help="Use / between folders and include .%_extension% for the file extension. Escape literal punctuation with a backslash."
+          >
+            {#snippet children({ id, describedby })}<Textarea
+                bind:ref={scriptInput}
+                {id}
+                class="naming-script"
+                rows={4}
+                value={profile!.namingScript}
+                invalid={errors.length > 0}
+                aria-describedby={errors.length ? "naming-validation" : describedby}
+                spellcheck="false"
+                oninput={event => update({ namingScript: event.currentTarget.value })}
+              />{/snippet}
+          </Field>
           {#if errors.length}<div id="naming-validation" role="alert">{@render errorList(errors)}</div>{/if}
         </div>
       </AdvancedFold>
     </section>
     <div class="promotion-columns">
       <section class="settings-card" aria-labelledby="promotion-quality">
-        <header><h3 id="promotion-quality">Quality of added songs</h3></header>
+        <PageHeader level={3} id="promotion-quality" title="Quality of added songs" />
         <div class="settings-row">
           <div><strong>Lowest quality to add</strong> <small>Copies below this are never added</small></div>
           <SelectField label="Lowest quality to add" value={floorValue} options={floorOptions} onchange={chooseFloor} />
@@ -855,7 +868,7 @@
         </div>
       </section>
       <section class="settings-card" aria-labelledby="promotion-extras">
-        <header><h3 id="promotion-extras">Tags and extras</h3></header>
+        <PageHeader level={3} id="promotion-extras" title="Tags and extras" />
         {@render toggle("musicBrainzTags", "MusicBrainz tags", "Release, recording and artist IDs, like Picard")}
         <div class="settings-row">
           <div><strong>Cover art</strong></div>
@@ -974,11 +987,6 @@
   .folder-row.chosen {
     background: color-mix(in srgb, var(--color-signal) 8%, transparent);
   }
-  .folder-hint {
-    margin: 0;
-    color: var(--color-ink);
-    font-size: var(--text-sm);
-  }
   .folder-reset {
     justify-self: start;
     padding: var(--space-1) 0;
@@ -992,26 +1000,8 @@
   .folder-reset:hover {
     text-decoration: underline;
   }
-  .naming-detected {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    border-radius: var(--radius-md);
-    background: var(--color-secondary);
-    color: var(--color-secondary-foreground);
-  }
-  .naming-detected > div {
-    display: grid;
-    min-width: 0;
-    gap: var(--space-1);
-  }
-  .naming-detected strong {
-    font-size: var(--text-sm);
-    font-weight: 500;
-  }
-  .naming-detected code {
+  .naming-content :global(.naming-detected code) {
+    display: block;
     overflow: hidden;
     font:
       0.76rem/1.5 ui-monospace,
@@ -1021,7 +1011,8 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .naming-detected small {
+  .naming-content :global(.naming-detected small) {
+    display: block;
     font-size: var(--text-xs);
     opacity: 0.85;
   }
@@ -1029,21 +1020,6 @@
     margin: 0;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
-  }
-  .folder-form label {
-    display: grid;
-    gap: var(--space-2);
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
-  }
-  .folder-form input {
-    width: 100%;
-    min-width: 0;
-    padding: var(--space-3);
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-md);
-    background: var(--color-panel-raised);
-    color: var(--color-ink);
   }
   .promotion-settings {
     display: grid;
@@ -1077,25 +1053,6 @@
     gap: var(--space-3);
     padding: var(--space-1) var(--space-4) var(--space-4);
   }
-  header p {
-    margin: var(--space-2) 0 0;
-    font-size: var(--text-xs);
-    color: var(--color-ink-muted);
-  }
-  header:has(p) {
-    display: block;
-  }
-  header.naming-header {
-    display: flex;
-    align-items: start;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-  }
-  .naming-header > div {
-    flex: 1 1 18rem;
-    min-width: 0;
-  }
   .naming-examples {
     display: grid;
     gap: var(--space-2);
@@ -1116,7 +1073,7 @@
     color: var(--color-ink-muted);
   }
   .example-path,
-  textarea {
+  .script-body :global(.naming-script) {
     display: block;
     width: 100%;
     min-width: 0;
@@ -1132,15 +1089,9 @@
       monospace;
     overflow-wrap: anywhere;
   }
-  textarea {
-    resize: vertical;
-  }
   .script-body {
     padding: var(--space-3) var(--space-4) var(--space-4);
     font-size: var(--text-sm);
-  }
-  .script-body p {
-    margin-top: var(--space-2);
   }
   .naming-errors {
     margin: var(--space-2) 0;
@@ -1169,14 +1120,6 @@
     color: var(--md-sys-color-on-error-container);
     text-decoration: underline wavy;
   }
-  .save-error {
-    color: var(--danger);
-    font-size: var(--text-sm);
-  }
-  .allowance-error {
-    margin: 0;
-    color: var(--danger);
-  }
   @media (max-width: 650px) {
     .naming-example {
       grid-template-columns: minmax(0, 1fr);
@@ -1195,16 +1138,6 @@
     }
     .folder-row > span:empty {
       display: none;
-    }
-    .naming-detected {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .naming-detected > :global(button) {
-      justify-self: start;
-      min-height: 44px;
-    }
-    .naming-header > :global(button) {
-      min-height: 44px;
     }
   }
 </style>

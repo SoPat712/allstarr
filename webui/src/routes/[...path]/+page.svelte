@@ -13,8 +13,14 @@
   import { BETTER_COPIES_OFFERED } from "$lib/library-better-copies";
   import { slideIndicator } from "$lib/slide-indicator";
   import RouteError from "$lib/components/RouteError.svelte";
+  import AppMark from "$lib/components/patterns/AppMark.svelte";
   import UiIcon from "$lib/components/UiIcon.svelte";
   import { Dialog } from "$lib/components/ui/dialog";
+  import type NoticePiece from "$lib/components/patterns/Notice.svelte";
+  import type EmptyStatePiece from "$lib/components/patterns/EmptyState.svelte";
+  import type PageHeaderPiece from "$lib/components/patterns/PageHeader.svelte";
+  import type RowsSkeletonPiece from "$lib/components/patterns/RowsSkeleton.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
   import { applyThemeMode, onThemeModeChange, readThemeMode, saveThemeMode, type ThemeMode } from "$lib/theme";
   import { Monitor, Moon, PanelLeftClose, PanelLeftOpen, Sun, X } from "@lucide/svelte";
 
@@ -104,6 +110,11 @@
   let sidebarExpander = $state<HTMLButtonElement>();
   let themeMode = $state<ThemeMode>("system");
   let ActiveView = $state<Component<any>>();
+  // Shared pieces that only some screens show load just after start-up, so they stay out of the first download.
+  let Notice = $state<typeof NoticePiece>();
+  let RowsSkeleton = $state<typeof RowsSkeletonPiece>();
+  let EmptyState = $state<typeof EmptyStatePiece>();
+  let PageHeader = $state<typeof PageHeaderPiece>();
   let LibraryNavigation = $state<Component<any>>();
   $effect(() => {
     if (route.startsWith("/library/") && !LibraryNavigation)
@@ -526,6 +537,22 @@
     colorScheme.addEventListener("change", applySystemTheme);
 
     void bootstrap();
+    void import("$lib/components/patterns/Notice.svelte").then(
+      module => (Notice = module.default),
+      () => {},
+    );
+    void import("$lib/components/patterns/RowsSkeleton.svelte").then(
+      module => (RowsSkeleton = module.default),
+      () => {},
+    );
+    void import("$lib/components/patterns/EmptyState.svelte").then(
+      module => (EmptyState = module.default),
+      () => {},
+    );
+    void import("$lib/components/patterns/PageHeader.svelte").then(
+      module => (PageHeader = module.default),
+      () => {},
+    );
     let mounted = true;
     let removeRipple: (() => void) | undefined;
     void import("$lib/ripple")
@@ -604,6 +631,15 @@
         (onboardingState.steps ?? []).some(step => step.id === "legacy-environment" && step.state === "pending")),
     ),
   );
+  // The shell stays out of the activity helpers so they don't join the first download.
+  const importedOn = $derived(
+    onboardingState?.migration?.lastAppliedAt
+      ? new Date(onboardingState.migration.lastAppliedAt).toLocaleDateString(undefined, {
+          day: "numeric",
+          month: "long",
+        })
+      : "",
+  );
   const setupStarted = $derived(
     (onboardingState?.steps ?? []).some(step => step.state !== "pending" && step.id !== "backend-identity"),
   );
@@ -643,10 +679,11 @@
 {:else if bootstrapFailed}
   <main class="grid min-h-screen place-items-center p-6">
     <section class="panel bootstrap-error w-full max-w-sm p-6 sm:p-8" aria-labelledby="bootstrap-error-title">
-      <div class="brand-mark login-brand mb-6" aria-hidden="true">A</div>
+      <AppMark class="mb-6" />
       <h1 id="bootstrap-error-title" class="mt-2 text-3xl font-semibold tracking-tight">Allstarr could not start.</h1>
-      <p class="notice-error mt-4" role="alert">{error}</p>
-      <button class="auth-submit mt-6 w-full" type="button" onclick={() => void bootstrap()}>Try again</button>
+      {#if Notice}<Notice tone="error" urgent class="mt-4">{error}</Notice>
+      {:else}<p class="mt-4 text-sm" role="alert">{error}</p>{/if}
+      <Button class="mt-6 w-full" onclick={() => void bootstrap()}>Try again</Button>
     </section>
   </main>
 {:else if session?.backendConfigured === false}
@@ -664,21 +701,25 @@
       onlogin={login}
       oncancel={cancelSsoLink}
     />
-  {:else if signInLoadError}<RouteError
-      eyebrow="Sign in unavailable"
-      title="The sign-in form could not be loaded."
-      message="Try loading the form again."
-      onRetry={loadSignIn}
-    />
+  {:else if signInLoadError}<main class="grid min-h-screen place-items-center p-6">
+      <div class="w-full max-w-md">
+        <RouteError
+          eyebrow="Sign in unavailable"
+          title="The sign-in form could not be loaded."
+          message="Try loading the form again."
+          onRetry={loadSignIn}
+        />
+      </div>
+    </main>
   {:else}<main class="grid min-h-screen place-items-center p-6" aria-busy="true" aria-label="Loading sign in">
-      <p>Loading sign in…</p>
+      <InlineLoading label="Loading sign in" />
     </main>{/if}
 {:else}
   <a class="skip-link" href="#main-workspace">Skip to main content</a>
   <div class="app-shell" class:slim={sidebarSlim}>
     <aside class="sidebar">
       <a class="brand" href="#/" aria-label="Allstarr home">
-        <span class="brand-mark">A</span>
+        <AppMark size={32} />
         <span>
           <strong>Allstarr</strong>
           <small>{session.backend}</small>
@@ -810,84 +851,88 @@
         />
       {/if}
 
-      {#if onboardingError || onboardingState?.recoveryNotices.includes("backend_identity_missing")}
-        <div class="degraded-banner" role="status">
-          <span aria-hidden="true">!</span>
-          <p>
-            <strong>Media server connection needs attention.</strong>
-            {onboardingError ||
-              "The identity saved during setup is no longer available. Sign in again or review the media server connection."}
-          </p>
-        </div>
+      {#if Notice && (onboardingError || onboardingState?.recoveryNotices.includes("backend_identity_missing"))}
+        <Notice tone="warn" title="Media server connection needs attention." class="mb-4">
+          {onboardingError ||
+            "The identity saved during setup is no longer available. Sign in again or review the media server connection."}
+        </Notice>
       {/if}
 
       {#if administrator && (route === "/" || route.startsWith("/settings"))}<BackendAccessWarning />{/if}
 
-      {#if authError}
-        <div class="degraded-banner" role="alert">
-          <span aria-hidden="true">!</span>
-          <p><strong>Sign out failed.</strong> {authError}</p>
-          <button
-            class="icon-button"
-            type="button"
-            aria-label="Dismiss sign out error"
-            onclick={() => (authError = "")}
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
-        </div>
+      {#if Notice && authError}
+        <Notice tone="error" urgent title="Sign out failed." class="mb-4">
+          {authError}
+          {#snippet action()}<Button
+              variant="text"
+              size="icon"
+              aria-label="Dismiss sign out error"
+              onclick={() => (authError = "")}
+            >
+              <X size={18} aria-hidden="true" />
+            </Button>{/snippet}
+        </Notice>
       {/if}
 
-      {#if route === "/" && administrator && onboardingState?.libraryIndex?.state === "waiting_for_subsonic_access"}
+      {#if PageHeader && route === "/" && administrator && onboardingState?.libraryIndex?.state === "waiting_for_subsonic_access"}
         <!-- Background reads of a Subsonic library need one listener's stored sign-in; until then nothing is indexed. -->
-        <section class="panel m-4 space-y-2 p-5" aria-label="Library index">
-          <h2>Your Subsonic library isn't indexed yet</h2>
-          <p>
-            {onboardingState.libraryIndex.message ??
+        <section class="panel m-4 p-5" aria-label="Library index">
+          <PageHeader
+            title="Your Subsonic library isn't indexed yet"
+            description={onboardingState.libraryIndex.message ??
               "Allstarr needs one listener to allow Subsonic access before it can read the library in the background."}
-          </p>
-          <Button href={onboardingState.libraryIndex.action?.href ?? "#/sources/accounts"}>
-            Allow Subsonic access
-          </Button>
+          >
+            {#snippet actions()}<Button href={onboardingState?.libraryIndex?.action?.href ?? "#/sources/accounts"}>
+                Allow Subsonic access
+              </Button>{/snippet}
+          </PageHeader>
         </section>
       {/if}
-      {#if route === "/" && administrator && onboardingState && !onboardingState.completed}
-        <section class="panel m-4 space-y-2 p-5" aria-label="Setup progress">
+      {#if PageHeader && route === "/" && administrator && onboardingState && !onboardingState.completed}
+        <section class="panel m-4 p-5" aria-label="Setup progress">
           {#if setupImportPending}
             <!-- An automatic upgrade imports version 2's settings before anyone signs in; this stays until the result is looked at. -->
-            <h2>Your Allstarr 2 settings were brought over</h2>
-            <p>
-              {onboardingState.migration.lastAppliedAt
-                ? `Imported ${new Date(onboardingState.migration.lastAppliedAt).toLocaleDateString(undefined, { day: "numeric", month: "long" })}. `
-                : ""}Some accounts or playlists may be off until you sign in to them again. See what came over and what
-              still needs you.
-            </p>
-            <Button href="#/settings/setup?step=legacy-environment">See what was imported</Button>
+            <PageHeader
+              title="Your Allstarr 2 settings were brought over"
+              description={(importedOn ? `Imported ${importedOn}. ` : "") +
+                "Some accounts or playlists may be off until you sign in to them again. See what came over and what still needs you."}
+            >
+              {#snippet actions()}<Button href="#/settings/setup?step=legacy-environment">
+                  See what was imported
+                </Button>{/snippet}
+            </PageHeader>
           {:else}
-            <h2>{setupStarted ? "Continue setting up Allstarr" : "Set up Allstarr"}</h2>
-            <p>
-              {setupStarted ? "Your progress is saved." : "A few optional steps:"} Review sources, playlists and household
-              settings when you are ready.
-            </p>
-            <ul>
-              {#each (onboardingState.steps ?? []).filter(step => step.state === "pending").slice(0, 3) as step}<li>
-                  {step.title} · {step.required ? "Required" : "Optional"}
-                </li>{/each}
-            </ul>
-            <Button href="#/settings/setup">{setupStarted ? "Continue setup" : "Start setup"}</Button>
+            <PageHeader
+              title={setupStarted ? "Continue setting up Allstarr" : "Set up Allstarr"}
+              description={(setupStarted ? "Your progress is saved." : "A few optional steps:") +
+                " Review sources, playlists and household settings when you are ready."}
+            >
+              {#snippet status()}<ul class="m-0 list-none p-0 text-sm text-ink-muted">
+                  {#each (onboardingState?.steps ?? [])
+                    .filter(step => step.state === "pending")
+                    .slice(0, 3) as step}<li>
+                      {step.title} · {step.required ? "Required" : "Optional"}
+                    </li>{/each}
+                </ul>{/snippet}
+              {#snippet actions()}<Button href="#/settings/setup">
+                  {setupStarted ? "Continue setup" : "Start setup"}
+                </Button>{/snippet}
+            </PageHeader>
           {/if}
         </section>
       {/if}
       {#if forbiddenRoute}
-        <section class="panel empty-state" aria-labelledby="administrator-required-title">
-          <span class="empty-orbit" aria-hidden="true">✦</span>
-          <h2 id="administrator-required-title">This workspace is for administrators.</h2>
-          <p>Your Home, listening preferences, playlists, accounts, and personal activity remain available.</p>
-          <div class="flex flex-wrap justify-center gap-2">
-            <Button href="#/">Go to Home</Button>
-            <Button href="#/settings/listening">Listening settings</Button>
-          </div>
-        </section>
+        {#if EmptyState}<EmptyState
+            title="This workspace is for administrators."
+            description="Your Home, listening preferences, playlists, accounts, and personal activity remain available."
+          >
+            {#snippet action()}<Button href="#/">Go to Home</Button><Button
+                variant="outline"
+                href="#/settings/listening"
+              >
+                Listening settings
+              </Button>{/snippet}
+          </EmptyState>{/if}
       {:else if ActiveView && loadedViewKey === viewKey(route)}
         {#key `${loadedViewKey}:${administrator}`}
           <ActiveView {...activeProps} />
@@ -900,16 +945,12 @@
           onRetry={() => window.location.reload()}
         />
       {:else if viewLoader(route)}
-        <section class="panel skeleton-panel" aria-busy="true" aria-label={`Loading ${activeDestination.label}`}>
-          <div class="skeleton-line short"></div>
-          <div class="skeleton-card"></div>
-        </section>
-      {:else}
-        <section class="panel empty-state">
-          <span class="empty-orbit" aria-hidden="true">✦</span>
-          <h2>This Allstarr view does not exist.</h2>
-          <p>Use the navigation to return to a current workspace.</p>
-        </section>
+        {#if RowsSkeleton}<RowsSkeleton label={`Loading ${activeDestination.label}`} />{/if}
+      {:else if EmptyState}
+        <EmptyState
+          title="This Allstarr view does not exist."
+          description="Use the navigation to return to a current workspace."
+        />
       {/if}
     </main>
   </div>

@@ -15,6 +15,8 @@
   import SidePanel from "$lib/components/patterns/SidePanel.svelte";
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
   import ActivityOutcome from "$lib/components/ActivityOutcome.svelte";
   import { Button } from "$lib/components/ui/button";
   import RefreshButton from "$lib/components/RefreshButton.svelte";
@@ -38,6 +40,7 @@
     outcomeClass,
     activitySummary,
     listenTitle,
+    clockTime,
   } from "$lib/activity";
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
   import ActivityIcon from "$lib/components/ActivityIcon.svelte";
@@ -250,11 +253,6 @@
     writeFilter("activity.history." + scope, "all");
   }
 
-  function clockTime(value: string) {
-    if (Number.isNaN(Date.parse(value))) return "Time unavailable";
-    return new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(new Date(value));
-  }
-
   function topUpFilters() {
     if (!filterTopUpPending || disposed || loading || refreshing || loadingEarlier) return;
     filterTopUpPending = false;
@@ -417,18 +415,17 @@
   </div>
 {:else}
   {#if error}
-    <div class="degraded-banner" role="status">
-      <span aria-hidden="true">!</span>
-      <p><strong>New events could not be loaded.</strong> {error}</p>
-      <Button
-        variant="secondary"
-        size="sm"
-        disabled={refreshing || loadingEarlier}
-        onclick={() => void load("refresh")}
-      >
-        {refreshing ? "Trying again…" : "Retry"}
-      </Button>
-    </div>
+    <Notice tone="warn" title="New events could not be loaded." class="event-log-notice">
+      {error}
+      {#snippet action()}<Button
+          variant="secondary"
+          size="sm"
+          disabled={refreshing || loadingEarlier}
+          onclick={() => void load("refresh")}
+        >
+          {refreshing ? "Trying again…" : "Retry"}
+        </Button>{/snippet}
+    </Notice>
   {/if}
 
   <section class="event-log-panel" aria-busy={refreshing} aria-label={administrator ? "Event log" : "Your activity"}>
@@ -524,7 +521,7 @@
                       label={groupBadge(group.entries, groupState)}
                     />{/snippet}
                   {#snippet trailing()}<time datetime={first.occurredAt} title={fullTime(first.occurredAt)}>
-                      {clockTime(first.occurredAt)}
+                      {clockTime(first.occurredAt, "Time unavailable")}
                     </time>{/snippet}
                 </ItemRow>
               </div>
@@ -555,13 +552,14 @@
 
     {#if hasMore}
       <nav class="event-log-pagination" aria-label="Event log pages">
+        {#if loadingEarlier}<InlineLoading label="Loading earlier events" />{/if}
         <Button
           bind:ref={earlierButton}
           variant="secondary"
           disabled={loadingEarlier || refreshing}
           onclick={() => void load("older")}
         >
-          {loadingEarlier ? "Loading…" : "Show more"}
+          Show more
         </Button>
       </nav>
     {/if}
@@ -608,7 +606,7 @@
                     : ""}
                 </p>{/if}
               <p>{activityText(item.detail)}</p>
-              {#if item.recovery}<p class="notice-copy">
+              {#if item.recovery}<p>
                   <strong>Next step:</strong>
                   {activityRecovery(item.recovery)}
                 </p>{/if}
@@ -646,7 +644,8 @@
 {/if}
 
 <style>
-  .event-log-state {
+  .event-log-state,
+  :global(.event-log-notice) {
     margin-block-start: var(--space-4);
   }
   .event-log-panel {
@@ -782,7 +781,10 @@
   }
   .event-log-pagination {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: center;
+    gap: var(--space-3);
     padding-block: var(--space-4);
   }
 

@@ -752,8 +752,9 @@ test("Activity uses readable retry badges and local retry times", async ({ page 
   const localTime = await page.evaluate(() =>
     new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(new Date("2026-11-03T04:00:27Z")),
   );
-  await expect(page.locator("[data-side-panel] .notice-copy")).toContainText(localTime);
-  await expect(page.locator("[data-side-panel] .notice-copy")).not.toContainText("UTC");
+  const nextStep = page.locator("[data-side-panel] p").filter({ hasText: "Next step:" });
+  await expect(nextStep).toContainText(localTime);
+  await expect(nextStep).not.toContainText("UTC");
 });
 
 for (const width of [390, 1280])

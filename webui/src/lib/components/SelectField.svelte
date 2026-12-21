@@ -8,6 +8,7 @@
     value = $bindable(""),
     options,
     name,
+    id,
     label,
     placeholder = "Select an option",
     required = false,
@@ -18,6 +19,8 @@
     value: string;
     options: readonly Option[];
     name?: string;
+    /** The trigger's id, so a Field's label can point at it. */
+    id?: string;
     label: string;
     placeholder?: string;
     required?: boolean;
@@ -40,7 +43,12 @@
 
 <div class="select-root relative">
   <Select.Root type="single" bind:value {items} {name} {required} {disabled} onValueChange={next => onchange?.(next)}>
-    <Select.Trigger bind:ref={trigger} class={`select-trigger touch-target ${className}`.trim()} aria-label={label}>
+    <Select.Trigger
+      bind:ref={trigger}
+      {id}
+      class={`select-trigger touch-target ${className}`.trim()}
+      aria-label={label}
+    >
       <Select.Value placeholder={visiblePlaceholder} />
       <ChevronDown class="select-chevron" size={16} aria-hidden="true" />
     </Select.Trigger>

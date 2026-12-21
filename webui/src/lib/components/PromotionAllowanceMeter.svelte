@@ -2,15 +2,15 @@
   import type { AllowanceMeter } from "$lib/promotion-allowance";
   import StatusGauge from "./patterns/StatusGauge.svelte";
   import StatePill from "./patterns/StatePill.svelte";
+  import PageHeader from "./patterns/PageHeader.svelte";
 
   let { meter }: { meter: AllowanceMeter } = $props();
 </script>
 
 <section class="allowance-meter" class:used-up={meter.usedUp} aria-label="Your allowance">
-  <header>
-    <h3>{meter.title}</h3>
-    {#if meter.usedUp}<StatePill filled compact tone="warn" text="Used up" />{/if}
-  </header>
+  <PageHeader level={3} title={meter.title}>
+    {#snippet actions()}{#if meter.usedUp}<StatePill filled compact tone="warn" text="Used up" />{/if}{/snippet}
+  </PageHeader>
   {#if meter.bars.length}<div class="allowance-bars">
       {#each meter.bars as bar (bar.label)}
         <div class="allowance-bar">
@@ -41,19 +41,6 @@
   }
   .allowance-meter.used-up {
     border-left: 3px solid var(--warning);
-  }
-  header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-  }
-  h3 {
-    margin: 0;
-    color: var(--color-ink);
-    font-size: var(--text-sm);
-    font-weight: 600;
   }
   .allowance-bars {
     display: grid;

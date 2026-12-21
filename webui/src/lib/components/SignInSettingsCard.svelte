@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import UiIcon from "$lib/components/UiIcon.svelte";
   import { Badge } from "$lib/components/ui/badge";
@@ -109,14 +111,14 @@
 
 {#if loadError}
   <article class="settings-card" aria-label="Signing in">
-    <header><h3>Signing in</h3></header>
-    <p class="settings-impact notice-error" role="alert">{loadError}</p>
+    <PageHeader level={3} title="Signing in" />
+    <div class="card-notice"><Notice tone="error">{loadError}</Notice></div>
   </article>
 {:else if !status}
   <RowsSkeleton count={2} />
 {:else if (administrator && access) || status.enabled}
   <article class="settings-card" aria-label="Signing in">
-    <header><h3>Signing in</h3></header>
+    <PageHeader level={3} title="Signing in" />
     {#if administrator && access}
       <div class="settings-row" data-control="compact">
         <div>

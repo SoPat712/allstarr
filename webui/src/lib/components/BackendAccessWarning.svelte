@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Button } from "$lib/components/ui/button";
+  import Notice from "$lib/components/patterns/Notice.svelte";
   import { onMount } from "svelte";
   import { setupAccess } from "$lib/access-api";
   // "new": access was never given (a fresh install, or one set up without scan access); "broken": saved access stopped
@@ -25,19 +26,27 @@
 </script>
 
 {#if missing}
-  <div class="degraded-banner" role="status">
-    <span aria-hidden="true">!</span>
-    {#if missing === "new"}
-      <p>
-        <strong>Allstarr can't scan your library or sync playlists yet.</strong> Finish setup to give it access to your media
-        server. Music apps already work.
-      </p>
-      <Button variant="secondary" href="#/settings/setup">Open setup</Button>
-    {:else}
-      <p>
-        <strong>Media-server access needs attention.</strong> Restore access to resume playlist sync and library scans.
-      </p>
-      <Button variant="secondary" href="#/settings/people">Open media-server access</Button>
-    {/if}
-  </div>
+  <Notice
+    tone="warn"
+    class="backend-access-warning"
+    title={missing === "new"
+      ? "Allstarr can't scan your library or sync playlists yet."
+      : "Media-server access needs attention."}
+  >
+    {missing === "new"
+      ? "Finish setup to give it access to your media server. Music apps already work."
+      : "Restore access to resume playlist sync and library scans."}
+    {#snippet action()}{#if missing === "new"}<Button variant="secondary" href="#/settings/setup">
+          Open setup
+        </Button>{:else}<Button variant="secondary" href="#/settings/people">
+          Open media-server access
+        </Button>{/if}{/snippet}
+  </Notice>
 {/if}
+
+<style>
+  /* It sits above the page, so it keeps the gap the page content would leave. */
+  :global(.notice.backend-access-warning) {
+    margin-bottom: var(--space-4);
+  }
+</style>

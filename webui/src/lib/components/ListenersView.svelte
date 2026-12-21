@@ -27,6 +27,20 @@
   import StatePill from "$lib/components/patterns/StatePill.svelte";
   import { rememberActivityScope } from "$lib/activity-scope";
   import { promotionProfiles, type HouseholdPromotionProfile } from "$lib/promotion-profile-api";
+  import { formatLocalDateTime } from "$lib/dates";
+  import { formatCount } from "$lib/intelligence";
+  import DataTable, { type DataColumn } from "$lib/components/patterns/DataTable.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
+
+  const columns: DataColumn[] = [
+    { key: "listener", label: "Listener" },
+    { key: "active", label: "Last active", wide: true },
+    { key: "plays", label: "Plays this week", wide: true },
+    { key: "accounts", label: "Accounts", wide: true },
+    { key: "editing", label: "Playlist editing", wide: true },
+    { key: "clean", label: "Clean only, locked" },
+    { key: "open", label: "" },
+  ];
 
   type Listener = {
     id: string;
@@ -62,15 +76,7 @@
   const filtered = $derived(listeners.filter(item => filter === "all" || item.preferences?.cleanOnlyLocked));
   const selectedIndex = $derived(filtered.findIndex(item => item.id === selected));
   const ownAccounts = (id: string) => accounts.filter(account => account.ownerUserId === id);
-  const lastActive = (value?: string | null) =>
-    value
-      ? new Date(value).toLocaleString(undefined, {
-          month: "short",
-          day: "numeric",
-          hour: "numeric",
-          minute: "2-digit",
-        })
-      : "Never";
+  const lastActive = (value?: string | null) => (value ? formatLocalDateTime(value) : "Never");
   async function load() {
     if (fetching || action) return;
     fetching = true;
@@ -235,19 +241,11 @@
     </div>
     <section class="settings-card" aria-label="Listeners">
       {#if filtered.length}
-        <table class="settings-table listener-table">
-          <thead>
-            <tr>
-              <th>Listener</th><th class="desktop-column">Last active</th><th class="desktop-column">
-                Plays this week
-              </th><th class="desktop-column">Accounts</th><th class="desktop-column">Playlist editing</th><th>
-                Clean only, locked
-              </th><th></th>
-            </tr>
-          </thead><tbody>
+        <DataTable label="Listeners" {columns}>
+          <tbody>
             {#each filtered as listener (listener.id)}
               <tr aria-label={listener.displayName} class:selected={selected === listener.id && panelOpen}>
-                <td>
+                <td class="listener-name">
                   <button
                     class="row-button"
                     type="button"
@@ -257,17 +255,15 @@
                     {listener.displayName}
                   </button>{#if listener.isAdministrator}<StatePill text="Admin" />{/if}
                 </td>
-                <td class="desktop-column settings-muted">{lastActive(listener.lastActiveAt)}</td><td
-                  class="desktop-column number"
-                >
-                  {listener.playsThisWeek?.toLocaleString() ?? "—"}
+                <td class="wide settings-muted">{lastActive(listener.lastActiveAt)}</td><td class="wide number">
+                  {listener.playsThisWeek == null ? "—" : formatCount(listener.playsThisWeek)}
                 </td>
-                <td class="desktop-column">
+                <td class="wide">
                   {ownAccounts(listener.id)
                     .map(account => account.displayName)
                     .join(", ") || "—"}
                 </td>
-                <td class="desktop-column">
+                <td class="wide">
                   {#if listener.playlistEditingAllowed}<StatePill tone="ok" text="Allowed" />{:else}<span
                       class="settings-muted"
                     >
@@ -287,7 +283,7 @@
               </tr>
             {/each}
           </tbody>
-        </table>
+        </DataTable>
       {:else}<EmptyState
           title={listeners.length ? "No listeners locked to clean" : "No listeners yet"}
           description="Listeners appear after using Allstarr with their media-server account."
@@ -314,7 +310,10 @@
     >
       <div class="settings-stack settings-surface listener-details">
         <div class="listener-kpis" aria-label="Listener totals">
-          <div><strong>{current.playsThisWeek?.toLocaleString() ?? "—"}</strong> <small>Plays in 7 days</small></div>
+          <div>
+            <strong>{current.playsThisWeek == null ? "—" : formatCount(current.playsThisWeek)}</strong>
+            <small>Plays in 7 days</small>
+          </div>
           <div><strong>{current.copies?.length ?? 0}</strong> <small>Playlist copies</small></div>
           <div><strong>{ownAccounts(current.id).length}</strong> <small>Own accounts</small></div>
         </div>
@@ -325,7 +324,7 @@
             onretry={load}
           />{/if}
         <section class="settings-card" aria-label="Recent plays">
-          <header><h3>Recent plays</h3></header>
+          <PageHeader level={3} title="Recent plays" />
           {#each current.recentPlays ?? [] as play}<ItemRow
               title={play.title || "Title unavailable"}
               subtitle={`${play.artist || "Artist unavailable"} · ${lastActive(play.playedAt)}`}
@@ -376,7 +375,7 @@
           </div>
         </section>
         <section class="settings-card" aria-label="Playlist copies">
-          <header><h3>Playlist copies</h3></header>
+          <PageHeader level={3} title="Playlist copies" />
           {#if current.copies === null}<ErrorState title="Personal copies could not be loaded" onretry={load} />
           {:else if !current.copies.length}<EmptyState
               title="No personal copies"
@@ -388,7 +387,7 @@
               />{/each}{/if}
         </section>
         {#if ownAccounts(current.id).length}<section class="settings-card">
-            <header><h3>Own accounts</h3></header>
+            <PageHeader level={3} title="Own accounts" />
             {#each ownAccounts(current.id) as account (account.id)}<ItemRow
                 title={account.displayName}
                 subtitle={account.providerId}
@@ -406,7 +405,7 @@
 {/if}
 
 <style>
-  .listener-table td:first-child {
+  .listener-name {
     white-space: nowrap;
   }
   .listener-details .settings-card .settings-row {

@@ -64,7 +64,7 @@ for (const width of [390, 1280])
       await expect(found.getByRole("radio")).toHaveCount(2);
       await expect(page.getByLabel("Media server address")).toHaveValue("");
       await found.getByText("Navidrome", { exact: true }).click();
-      await expect(page.getByLabel("Media server type")).toHaveValue("Subsonic");
+      await expect(page.getByLabel("Media server type")).toHaveText("Subsonic");
       await expect(page.getByLabel("Media server address")).toHaveValue("http://navidrome:4533");
       await expect(page.getByLabel("Let Allstarr tell Jellyfin when it adds songs")).toHaveCount(0);
       await expect(page.getByLabel("Allow Subsonic access")).toBeChecked();

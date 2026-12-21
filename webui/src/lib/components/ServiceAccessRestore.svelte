@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { settings, setupAccess, type EnvMigrationPreview } from "$lib/api";
   import { Button } from "$lib/components/ui/button";
+  import Notice from "$lib/components/patterns/Notice.svelte";
   import { markAccessRestored, savedBeforeRestart, waitForRestart } from "$lib/restart";
   let preview = $state<EnvMigrationPreview | null>(null),
     busy = $state(false),
@@ -62,6 +63,6 @@
       {busy ? "Restoring access…" : saved ? "Check restart again" : "Verify and restore access"}
     </Button>
     {#if saved}<p role="status">Restoring access. Allstarr is restarting and this page reloads when it is back…</p>{/if}
-    {#if error}<p role="alert" class="notice-error">{error}</p>{/if}
+    {#if error}<Notice tone="error" urgent>{error}</Notice>{/if}
   </section>
 {/if}

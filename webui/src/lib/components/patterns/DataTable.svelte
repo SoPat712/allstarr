@@ -149,6 +149,7 @@
   .data-table :global(.row-button) {
     border: 0;
     padding: 0;
+    min-width: 44px;
     min-height: 44px;
     background: transparent;
     color: var(--color-ink);

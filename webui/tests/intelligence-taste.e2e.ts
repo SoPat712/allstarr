@@ -297,7 +297,7 @@ test("Live refresh preserves an open reset dialog and visible lists", async ({ p
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect.poll(() => state.reads).toBeGreaterThan(reads);
   await expect(page.getByRole("alertdialog", { name: "Reset taste", exact: true })).toBeVisible();
-  await expect(page.locator(".skeleton-panel")).toHaveCount(0);
+  await expect(page.getByRole("status", { name: "Loading For you", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page.getByRole("button", { name: "Steer Fresh tag", exact: true })).toBeVisible();
 });

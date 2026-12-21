@@ -10,6 +10,9 @@
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
   import FilePicker from "$lib/components/FilePicker.svelte";
+  import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
 
   let status = $state<Awaited<ReturnType<typeof settings.migrationStatus>> | null>(null);
   let preview = $state<EnvMigrationPreview | null>(null);
@@ -152,19 +155,17 @@
 
 <ServiceAccessRestore />
 <article class="settings-card maintenance-card env-migration-card">
-  <header>
-    <div>
-      <strong>{status?.completed || result ? "Your Allstarr 2 setup" : "Bring your Allstarr 2 setup over"}</strong>
-      <small>
-        {status?.completed || result
-          ? "What came over from version 2 and what still needs you is listed below. Your old files were not changed."
-          : "Allstarr reads your old settings and shows what it would do with them. Nothing changes until you press Import, and your old files are never changed."}
-      </small>
-    </div>
-    <Badge state={status?.completed ? "healthy" : "suggested"}>
-      {status?.completed ? "Imported" : "Optional"}
-    </Badge>
-  </header>
+  <PageHeader
+    level={3}
+    title={status?.completed || result ? "Your Allstarr 2 setup" : "Bring your Allstarr 2 setup over"}
+    description={status?.completed || result
+      ? "What came over from version 2 and what still needs you is listed below. Your old files were not changed."
+      : "Allstarr reads your old settings and shows what it would do with them. Nothing changes until you press Import, and your old files are never changed."}
+  >
+    {#snippet actions()}<Badge state={status?.completed ? "healthy" : "suggested"}>
+        {status?.completed ? "Imported" : "Optional"}
+      </Badge>{/snippet}
+  </PageHeader>
 
   {#if !preview && status?.waitingForAdministrator?.length}
     <!-- A Subsonic server can't say who its administrator is, so an automatic upgrade brings over only what is shared;
@@ -200,7 +201,7 @@
       </p>
       {#each preview.notices ?? [] as notice}<p class="credential-safety">{notice}</p>{/each}
       {#if preview.sourceNotice}<p class="credential-safety">{preview.sourceNotice}</p>{/if}
-      {#each preview.conflicts as item}<p class="notice-error">{item}</p>{/each}
+      {#each preview.conflicts as item}<Notice tone="error">{item}</Notice>{/each}
 
       <section aria-labelledby="migration-import">
         <h4 id="migration-import">Will be imported</h4>
@@ -229,14 +230,13 @@
               <span>{countLabel(groups.imported.length, "setting")}</span><small>
                 Quality, filters, cache times and similar choices.
               </small>
-              <details class="migration-details">
-                <summary>Show the settings</summary>
+              <AdvancedFold placement="flush" label="Show the settings">
                 <ul class="migration-keys">
                   {#each groups.imported as item}<li>
                       <code>{item.key}</code>{item.valuePreview ? ` · ${item.valuePreview}` : ""}
                     </li>{/each}
                 </ul>
-              </details>
+              </AdvancedFold>
             </li>{/if}
           {#if preview.media}<li>
               <span>
@@ -251,20 +251,20 @@
                   ...preview.media.notices,
                 ].join(" ")}
               </small>
-              {#if preview.media.problems?.length}<details class="migration-details">
-                  <summary>
-                    {countLabel(
-                      preview.media.problemCount ?? preview.media.problems.length,
-                      "file or folder",
-                      "files or folders",
-                    )} could not be read
-                  </summary>
+              {#if preview.media.problems?.length}<AdvancedFold
+                  placement="flush"
+                  label={`${countLabel(
+                    preview.media.problemCount ?? preview.media.problems.length,
+                    "file or folder",
+                    "files or folders",
+                  )} could not be read`}
+                >
                   <ul class="migration-keys">
                     {#each preview.media.problems as problem}<li>
                         <code>{problem.mount}/{problem.path}</code> · {problem.reason}
                       </li>{/each}
                   </ul>
-                </details>{/if}
+                </AdvancedFold>{/if}
             </li>{/if}
         </ul>
       </section>
@@ -300,25 +300,23 @@
                 </span><small>
                   Network and folder settings stay in your compose file, and values already saved in Allstarr are kept.
                 </small>
-                <details class="migration-details">
-                  <summary>Show them</summary>
+                <AdvancedFold placement="flush" label="Show them">
                   <ul class="migration-keys">
                     {#each groups.kept as item}<li>
                         <code>{item.key}</code>{!item.sensitive && item.valuePreview ? ` · ${item.valuePreview}` : ""}
                       </li>{/each}
                   </ul>
-                </details>
+                </AdvancedFold>
               </li>{/if}
             {#if groups.unused.length}<li>
                 <span>{countLabel(groups.unused.length, "setting is", "settings are")} no longer used</span><small>
                   Version 3 does not need them. You can leave them in the old file.
                 </small>
-                <details class="migration-details">
-                  <summary>Show them</summary>
+                <AdvancedFold placement="flush" label="Show them">
                   <ul class="migration-keys">
                     {#each groups.unused as item}<li><code>{item.key}</code></li>{/each}
                   </ul>
-                </details>
+                </AdvancedFold>
               </li>{/if}
             {#if groups.empty}<li>
                 <span>{countLabel(groups.empty, "setting was", "settings were")} empty</span><small>
@@ -338,16 +336,15 @@
       {/if}
 
       {#if preview.warnings.length}
-        <details class="migration-details">
-          <summary>{countLabel(preview.warnings.length, "note")} about your file</summary>
+        <AdvancedFold placement="flush" label={`${countLabel(preview.warnings.length, "note")} about your file`}>
           <ul class="migration-keys">
             {#each preview.warnings as item}<li><span>{item}</span></li>{/each}
           </ul>
-        </details>
+        </AdvancedFold>
       {/if}
-      {#if !preview.canApply}<p class="notice-error">
+      {#if !preview.canApply}<Notice tone="error">
           This file cannot be imported as it is. Fix the problem shown above, then show the preview again.
-        </p>{/if}
+        </Notice>{/if}
     </div>
     <footer>
       <Button variant="secondary" disabled={Boolean(action)} onclick={() => void reset()}>
@@ -461,7 +458,6 @@
       </form>{/if}
   {/if}
 
-  {#if feedback}<p class:notice-error={failed} class="migration-feedback" role={failed ? "alert" : "status"}>
-      {feedback}
-    </p>{/if}
+  {#if feedback && failed}<div class="migration-feedback"><Notice tone="error" urgent>{feedback}</Notice></div>
+  {:else if feedback}<p class="migration-feedback" role="status">{feedback}</p>{/if}
 </article>

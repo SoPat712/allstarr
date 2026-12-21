@@ -95,6 +95,14 @@
   import { health, healthError, healthReason, type HealthRun, type HealthSnapshot, type HealthStep } from "$lib/health";
   import SelectField from "$lib/components/SelectField.svelte";
   import { Button } from "$lib/components/ui/button";
+  import { Input } from "$lib/components/ui/input";
+  import DataTable, { type DataColumn } from "$lib/components/patterns/DataTable.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
+  const stepColumns: DataColumn[] = [
+    { key: "check", label: "Check" },
+    { key: "time", label: "Time" },
+    { key: "result", label: "Result", width: "45%" },
+  ];
 
   let loading = $state(true),
     action = $state(""),
@@ -409,7 +417,7 @@
         onretry={() => load(true)}
       />{/if}
     {#if snapshot.runs.length}<section class="settings-card check-strip-card" aria-label="Recent checks">
-        <header><h3>Last 30 checks</h3></header>
+        <PageHeader level={3} title="Last 30 checks" />
         <div class="health-strip">
           <CheckStrip
             tabindex={0}
@@ -442,20 +450,20 @@
       </section>{/if}
     {#if latest}
       <section class="settings-card" aria-label="Latest health check">
-        <header>
-          <div>
-            <h3>Latest check</h3>
-            <small>{when(latest.completedAt ?? latest.startedAt)} · {latest.protocol}</small>
-          </div>
-          <StatePill tone={outcome(latest).tone} text={outcome(latest).label} />
-        </header>
+        <PageHeader
+          level={3}
+          title="Latest check"
+          description={`${when(latest.completedAt ?? latest.startedAt)} · ${latest.protocol}`}
+        >
+          {#snippet actions()}<StatePill tone={outcome(latest).tone} text={outcome(latest).label} />{/snippet}
+        </PageHeader>
         {#if failure}<p class="settings-impact">
             <strong>{stepLabel(failure)} failed.</strong>
             {healthReason(failure.reason, latest.mode)}
             {latency(failure.latencyMilliseconds)}
           </p>{/if}
-        <table class="settings-table" aria-label="Check steps">
-          <thead><tr><th>Check</th><th>Time</th><th>Result</th></tr></thead><tbody>
+        <DataTable label="Check steps" columns={stepColumns}>
+          <tbody>
             {#each latest.steps as step, index (`${step.name}-${index}`)}<tr>
                 <td>
                   <button
@@ -474,7 +482,7 @@
                 </td>
               </tr>{/each}
           </tbody>
-        </table>
+        </DataTable>
         <p class="settings-impact">{alertLabels[latest.alertStatus]}</p>
       </section>
     {:else}<EmptyState
@@ -494,7 +502,7 @@
         scheduleSave();
       }}
     >
-      <header><h3>Monitoring</h3></header>
+      <PageHeader level={3} title="Monitoring" />
       <div class="settings-row">
         <div>
           <label for="health-enabled"><strong>Enable scheduled checks</strong></label><small>
@@ -535,7 +543,7 @@
                 : "A sign-in is saved. Leave both fields blank to keep it."}
             </small>
           </div>
-          <input
+          <Input
             aria-label="Listener username"
             autocomplete="username"
             bind:value={username}
@@ -545,7 +553,7 @@
         </label>
         <label class="settings-row">
           <div><strong>Listener password</strong></div>
-          <input
+          <Input
             aria-label="Listener password"
             type="password"
             autocomplete="current-password"
@@ -557,7 +565,7 @@
       {/if}
       <label class="settings-row">
         <div><strong>Check interval (minutes)</strong> <small>Between 1 and 1,440 minutes.</small></div>
-        <input
+        <Input
           aria-label="Check interval (minutes)"
           type="number"
           min="1"
@@ -577,14 +585,14 @@
                 : "The source track to find for each check."}
             </small>
           </div>
-          <input aria-label="Search query" maxlength="200" required bind:value={searchQuery} disabled={locked} />
+          <Input aria-label="Search query" maxlength={200} required bind:value={searchQuery} disabled={locked} />
         </label>
         <label class="settings-row">
           <div>
             <strong>How long playback may take to start (seconds)</strong>
             <small>A check fails when a song takes longer to start playing. Between 1 and 60 seconds.</small>
           </div>
-          <input
+          <Input
             aria-label="How long playback may take to start (seconds)"
             type="number"
             min="1"
@@ -603,7 +611,7 @@
                 : "Optional. Receive failure and recovery alerts."}
             </small>
           </div>
-          <input
+          <Input
             aria-label="Webhook URL"
             type="password"
             autocomplete="new-password"
@@ -692,7 +700,7 @@
             <p class="settings-impact">{latency(currentStep.latencyMilliseconds) || "No timing recorded"}</p>
           </section>{/if}
         <section class="settings-card">
-          <header><h3>Check steps</h3></header>
+          <PageHeader level={3} title="Check steps" />
           {#each currentRun.steps as step}<ItemRow
               title={stepLabel(step)}
               subtitle={healthReason(step.reason, currentRun.mode) || latency(step.latencyMilliseconds)}
@@ -726,8 +734,5 @@
     padding: var(--space-2) var(--space-4) var(--space-3);
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
-  }
-  .settings-table td:last-child {
-    width: 45%;
   }
 </style>

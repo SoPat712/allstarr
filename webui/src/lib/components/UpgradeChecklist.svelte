@@ -1,4 +1,5 @@
 <script lang="ts">
+  import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
   import { onMount } from "svelte";
   import { ChevronRight } from "@lucide/svelte";
   import { settings } from "$lib/api";
@@ -55,7 +56,7 @@
 </script>
 
 <section class="upgrade-checklist" aria-label="What's left of the upgrade">
-  {#if items === null}<p class="settings-muted">Checking what the import left…</p>
+  {#if items === null}<InlineLoading label="Checking what the import left" />
   {:else}
     {#if items.length}
       <ul>

@@ -5,6 +5,8 @@
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import RefreshButton from "$lib/components/RefreshButton.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
   import { Button } from "$lib/components/ui/button";
   import {
     bundleSize,
@@ -69,16 +71,17 @@
 </script>
 
 {#if !missing}<article class="settings-card support-bundle" role="region" aria-label="Support bundle">
-    <header>
-      <div>
-        <h3>Support bundle</h3>
-        <small>
-          Version, settings, health, recent errors and log lines for a bug report. Secrets, addresses and ids are
-          removed; read any part before you share it.
-        </small>
-      </div>
-      <RefreshButton label="Refresh support bundle" disabled={loading} onrefresh={() => load()} />
-    </header>
+    <PageHeader
+      level={3}
+      title="Support bundle"
+      description="Version, settings, health, recent errors and log lines for a bug report. Secrets, addresses and ids are removed; read any part before you share it."
+    >
+      {#snippet actions()}<RefreshButton
+          label="Refresh support bundle"
+          disabled={loading}
+          onrefresh={() => load()}
+        />{/snippet}
+    </PageHeader>
     {#if error}<ErrorState
         administrator
         title="The support bundle could not be prepared"
@@ -130,16 +133,11 @@
   }}
 >
   {#if partLoading}<RowsSkeleton count={4} />
-  {:else if partError}<p class="notice-error" role="alert">{partError}</p>
+  {:else if partError}<Notice tone="error" urgent>{partError}</Notice>
   {:else}<pre class="bundle-text">{text || "This part is empty."}</pre>{/if}
 </SidePanel>
 
 <style>
-  .support-bundle > header > div {
-    display: grid;
-    gap: 2px;
-    min-width: 0;
-  }
   .bundle-parts {
     margin: 0;
     padding: 0;

@@ -5,7 +5,9 @@
   import type { CacheDiagnostics, CacheMaintenancePreview, CacheTierUsage } from "$lib/api";
   import { humanize } from "$lib/sources";
   import { Button } from "$lib/components/ui/button";
-  import { ChevronDown } from "@lucide/svelte";
+  import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import PageHeader from "$lib/components/patterns/PageHeader.svelte";
 
   let {
     snapshot,
@@ -54,13 +56,13 @@
 </script>
 
 <article class="settings-card maintenance-card cache-diagnostics-card">
-  <header>
-    <div>
-      <strong>Cache usage</strong>
-      <small>Temporary copies of metadata, artwork and lyrics. Safe to clear at any time.</small>
-    </div>
-    <span class="cache-total">{bytes(totalBytes)}</span>
-  </header>
+  <PageHeader
+    level={3}
+    title="Cache usage"
+    description="Temporary copies of metadata, artwork and lyrics. Safe to clear at any time."
+  >
+    {#snippet actions()}<span class="cache-total">{bytes(totalBytes)}</span>{/snippet}
+  </PageHeader>
 
   <dl class="cache-tier-grid">
     <div>
@@ -110,13 +112,10 @@
     </div>
   </dl>
 
-  <details class="cache-details">
-    <summary>
-      <span>
-        <strong>Category budgets</strong>
-        <small>{countLabel(snapshot?.categories.length ?? 0, "category", "categories")} with their own limits</small>
-      </span><ChevronDown size={18} aria-hidden="true" />
-    </summary>
+  <AdvancedFold
+    label="Category budgets"
+    description={`${countLabel(snapshot?.categories.length ?? 0, "category", "categories")} with their own limits`}
+  >
     <div class="cache-category-list">
       {#each snapshot?.categories ?? [] as category}
         <article>
@@ -143,15 +142,12 @@
         </article>
       {/each}
     </div>
-  </details>
+  </AdvancedFold>
 
-  <details class="cache-details">
-    <summary>
-      <span>
-        <strong>Limits and cleanup preview</strong>
-        <small>What a cleanup would remove, before anything is deleted</small>
-      </span><ChevronDown size={18} aria-hidden="true" />
-    </summary>
+  <AdvancedFold
+    label="Limits and cleanup preview"
+    description="what a cleanup would remove, before anything is deleted"
+  >
     <dl class="cache-preview-grid">
       <div>
         <dt>Artwork entry limit</dt>
@@ -209,11 +205,11 @@
       </div>
     </dl>
     {#if preview?.metadata.scanLimitReached || preview?.media.scanLimitReached || preview?.artworkReferenceScanLimitReached}
-      <p class="cache-scan-warning">
-        The preview stopped at its scan limit, so another cleanup may find more to remove.
-      </p>
+      <div class="cache-scan-warning">
+        <Notice tone="warn">The preview stopped at its scan limit, so another cleanup may find more to remove.</Notice>
+      </div>
     {/if}
-  </details>
+  </AdvancedFold>
 
   <footer class="maintenance-actions cache-actions">
     <Button variant="destructive" disabled={busy} onclick={() => onPurge("all")}>Clear all cache</Button>

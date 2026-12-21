@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { home, type JobResponse } from "$lib/api";
-  import { jobState, humanize } from "$lib/activity";
+  import { clockTime, jobState, humanize } from "$lib/activity";
   import { compactProgress, progressDetails } from "$lib/jobs";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
@@ -9,6 +9,7 @@
   import { Progress } from "$lib/components/ui/progress";
   import { Badge } from "$lib/components/ui/badge";
   import { Button } from "$lib/components/ui/button";
+  import Notice from "$lib/components/patterns/Notice.svelte";
 
   let {
     playlistName,
@@ -135,12 +136,12 @@
             {#if job.state === "Deferred" && job.availableAt}<span>
                 <small>Wait until</small><strong>
                   <time datetime={job.availableAt}>
-                    {new Date(job.availableAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+                    {clockTime(job.availableAt)}
                   </time>
                 </strong>
               </span>{/if}
           </div>
-          {#if job.lastErrorMessage}<p class="notice-error">{job.lastErrorMessage}</p>{/if}
+          {#if job.lastErrorMessage}<Notice tone="error">{job.lastErrorMessage}</Notice>{/if}
           <ol>
             {#each entries as entry}
               {@const details = progressDetails(entry)}

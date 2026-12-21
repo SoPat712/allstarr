@@ -178,7 +178,7 @@ test("Builds a name with arrow keys and the move menu and removes a token", asyn
   await title.press("ArrowLeft");
   await expect(page.getByRole("button", { name: "Title, token 1", exact: true })).toBeFocused();
   await expect(script).toHaveValue("%title%%artist%");
-  await page.getByRole("button", { name: "Move token 1", exact: true }).click();
+  await page.getByRole("button", { name: "Actions for token 1", exact: true }).click();
   await page.getByRole("menuitem", { name: "Move to end", exact: true }).click();
   await expect(script).toHaveValue("%artist%%title%");
   await page.getByRole("button", { name: "Remove token 1", exact: true }).click();
@@ -309,7 +309,7 @@ for (const [width, theme] of [
     await button.focus();
     await button.press("Enter");
     await expect(script).toHaveValue(detectedScript);
-    await expect(script).toHaveAttribute("aria-invalid", "false");
+    await expect(script).not.toHaveAttribute("aria-invalid");
     await expect(
       page.getByRole("list", { name: "Naming tokens" }).getByRole("button", { name: "Album, token 3", exact: true }),
     ).toBeVisible();
