@@ -138,6 +138,28 @@ export function verificationHost(url?: string | null) {
   }
 }
 
+// The host an extension asks to reach, as the person reads it: URL parsing writes a wildcard as "%2A".
+export function permissionHost(value: string) {
+  try {
+    return decodeURIComponent(new URL(value).host);
+  } catch {
+    return value;
+  }
+}
+
+// How one requested permission reads in the review. A cache permission for "*" is the extension's whole cache.
+export function permissionWording(kind: string, value: string) {
+  const normalized = kind.toLowerCase();
+  if (normalized === "network")
+    return { title: `Connect to ${permissionHost(value)}`, detail: `Only this address: ${value}` };
+  if (normalized === "secret")
+    return { title: `Read the saved “${value}” setting`, detail: "Only this one encrypted account setting." };
+  return {
+    title: value === "*" ? "Keep its own cache" : `Store “${value}” data in its own cache`,
+    detail: "Uses a size-limited cache only this extension can see.",
+  };
+}
+
 function formatSessionTime(value: string, locale?: string) {
   return formatLocalDateTime(value, "at an unknown time", { locale });
 }

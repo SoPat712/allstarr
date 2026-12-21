@@ -1241,7 +1241,13 @@ public static class SpotiFlacExtensionCompatibility
               raw = Object.assign({}, resolved.playlist || resolved);
               raw.id = request.playlistId;
               raw.tracks = resolved.tracks || raw.tracks || [];
-            } else raw = typeof _spotiflacExtension.getPlaylist === 'function' ? _spotiflacExtension.getPlaylist(request.playlistId) : null;
+            } else {
+              raw = typeof _spotiflacExtension.getPlaylist === 'function' ? _spotiflacExtension.getPlaylist(request.playlistId) : null;
+              // The page names the playlist that was asked for: an extension may answer with its own form of the id
+              // ("deezer:123" for "123"), and a page about another playlist is refused.
+              if (raw && raw.playlist) raw = Object.assign({}, raw, { playlist: Object.assign({}, raw.playlist, { id: request.playlistId }) });
+              else if (raw) raw = Object.assign({}, raw, { id: request.playlistId });
+            }
             var playlist = _sfPlaylist(raw);
             var tracks = _sfArray(raw && (raw.tracks || (raw.playlist && raw.playlist.tracks))).map(function(item, index) {
               var track = _sfTrack(item); return { position: index, trackId: track.id, canonicalRecordingId: null, metadata: track };

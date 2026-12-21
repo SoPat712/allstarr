@@ -13,8 +13,14 @@ public sealed partial class DurableJobQueue
         CancellationToken cancellationToken = default)
     {
         if (!link.Enabled || link.ImportMode != PlaylistImportMode.Linked || link.TargetProtocol != "jellyfin")
-            return await EnqueueAsync(CreateManualPlaylistMaterializationRequest(link, generation, snapshotId, correlationId),
+        {
+            // A one-time import whose first read of the source never finished has nothing frozen yet: trying again reads
+            // the source, which needs its account, as the first import did.
+            var firstRead = link.ImportMode == PlaylistImportMode.OneTime && link.ProviderAccountId.HasValue &&
+                !await HasPublishedSnapshotAsync(link, cancellationToken);
+            return await EnqueueAsync(CreateManualPlaylistMaterializationRequest(link, generation, snapshotId, correlationId, firstRead),
                 cancellationToken);
+        }
         await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         var result = await EnqueueManualPlaylistMaterializationInExistingTransactionAsync(
@@ -88,11 +94,21 @@ public sealed partial class DurableJobQueue
             CreateManualPlaylistMaterializationRequest(link, generation, snapshotId, correlationId), cancellationToken);
     }
 
+    private async Task<bool> HasPublishedSnapshotAsync(PlaylistLinkRecord link, CancellationToken cancellationToken)
+    {
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        return await context.PlaylistSourceSnapshots.AsNoTracking().AnyAsync(item => item.PlaylistLinkId == link.Id &&
+            item.OwnerUserId == link.OwnerUserId && item.PublishedAt.HasValue, cancellationToken);
+    }
+
     private static DurableJobEnqueueRequest<PlaylistMaterializationJobPayload> CreateManualPlaylistMaterializationRequest(
-        PlaylistLinkRecord link, long generation, Guid? snapshotId, string? correlationId) =>
-        new("playlist.materialize", $"manual:{link.Id:N}:generation:{generation}",
+        PlaylistLinkRecord link, long generation, Guid? snapshotId, string? correlationId, bool readsSource = false)
+    {
+        var withAccount = link.ImportMode == PlaylistImportMode.Linked || readsSource;
+        return new("playlist.materialize", $"manual:{link.Id:N}:generation:{generation}",
             new(link.Id, generation, snapshotId), link.OwnerUserId,
-            ProviderAccountId: link.ImportMode == PlaylistImportMode.Linked ? link.ProviderAccountId : null,
-            Capability: link.ImportMode == PlaylistImportMode.Linked ? "playlist" : null,
+            ProviderAccountId: withAccount ? link.ProviderAccountId : null,
+            Capability: withAccount ? "playlist" : null,
             CorrelationId: correlationId);
+    }
 }

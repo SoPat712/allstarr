@@ -136,6 +136,20 @@ export function playbackProgress(
   };
 }
 
+// Whether a source other than the failing ones can still play streamed songs. Saying playback falls back is wrong
+// when the failing source is the only one (an upgrade from a version 2 setup that used SquidWTF has none, say).
+// With no streaming capability known at all, the catalog says nothing either way.
+export function otherPlaybackSourceWorks(providers: ProviderDefinition[], failingIds: string[]) {
+  const failing = new Set(failingIds.map(id => id.toLowerCase()));
+  const streaming = (provider: ProviderDefinition) =>
+    provider.runtimeCapabilities?.find(item => item.supported !== false && item.id.toLowerCase() === "streaming");
+  const known = providers.filter(provider => streaming(provider));
+  return (
+    known.length === 0 ||
+    known.some(provider => !failing.has(provider.id.toLowerCase()) && streaming(provider)!.canAttempt)
+  );
+}
+
 export function playbackSourceIssues(providers: ProviderDefinition[], summaries: ProviderSummary[] = []) {
   return providers.flatMap(provider => {
     if (

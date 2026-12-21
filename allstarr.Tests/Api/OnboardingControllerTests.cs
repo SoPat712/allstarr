@@ -271,7 +271,7 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
         var status = Payload(Assert.IsType<OkObjectResult>(await Controller(Session(_firstUserId)).GetStatus()).Value);
         var steps = status.GetProperty("steps").EnumerateArray().ToArray();
         var ids = steps.Select(step => step.GetProperty("Id").GetString()).ToArray();
-        Assert.Equal(9, ids.Length);
+        Assert.Equal(10, ids.Length);
         Assert.DoesNotContain("original-media", ids);
         Assert.DoesNotContain("deployment", ids);
         // A new installation has no import step; the import itself stays under Settings, Backups and health.
@@ -298,14 +298,14 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
             _onboarding.SetStepAsync(_firstUserId, OnboardingStateService.LegacyEnvironmentStep, "skip", 0, "skip-import"));
         Assert.Equal("unknown_step", importRefused.Code);
         var skipped = await _onboarding.SetStepAsync(_firstUserId, "sources", "skip", 0, "skip-sources");
-        Assert.Equal(9, skipped.Steps.Count);
+        Assert.Equal(10, skipped.Steps.Count);
         var completed = await _onboarding.CompleteAsync(_firstUserId, "finish");
         Assert.True(completed.Completed);
-        Assert.Equal(9, completed.Steps.Count);
+        Assert.Equal(10, completed.Steps.Count);
         Assert.All(completed.Steps, step => Assert.NotEqual("pending", step.State));
         Assert.DoesNotContain("deployment", completed.SkippedSteps);
         Assert.DoesNotContain("original-media", completed.SkippedSteps);
-        Assert.Equal(9, (await _onboarding.GetAsync(_firstUserId)).Steps.Count);
+        Assert.Equal(10, (await _onboarding.GetAsync(_firstUserId)).Steps.Count);
         Assert.DoesNotContain(OnboardingStateService.LegacyEnvironmentStep, completed.SkippedSteps);
     }
 

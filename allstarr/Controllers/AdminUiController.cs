@@ -2402,7 +2402,7 @@ public class AdminUiController : ControllerBase
         Section("client-address", "Music-client address",
         [
             Field("PUBLIC_LISTENER_URL", "Music-client address", "text", "operatorSettings.Gateway:PublicListenerUrl",
-                helpText: "Optional. The Allstarr address listeners use in music clients, including any gateway path prefix. Shown in Getting started. Changes apply immediately.")
+                helpText: "The address listeners enter in their music apps: this server's address with port 5274, such as http://192.0.2.10:5274, or your HTTPS address with any path prefix. Everyone sees it under Connect a music app. Changes apply immediately.")
         ]),
         Section("network", "Network and security",
         [

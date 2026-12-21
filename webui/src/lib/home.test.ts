@@ -5,6 +5,7 @@ import {
   nextScheduledWork,
   playbackMeta,
   playbackProgress,
+  otherPlaybackSourceWorks,
   playbackSourceIssues,
   recentHomeActivity,
   summarizeHome,
@@ -357,6 +358,28 @@ it("surfaces blocked playback sources once per provider", () => {
       },
     ]),
   ).toEqual([]);
+});
+
+it("says playback falls back only when another source can still stream", () => {
+  const monochrome = {
+    id: "monochrome",
+    name: "Monochrome",
+    runtimeCapabilities: [{ id: "streaming", ready: false, canAttempt: true }],
+  };
+  const deezer = {
+    id: "deezer",
+    name: "Deezer",
+    runtimeCapabilities: [{ id: "streaming", ready: false, canAttempt: false, reasonCode: "login_required" }],
+  };
+  const lyrics = {
+    id: "lrclib",
+    name: "LRCLIB",
+    runtimeCapabilities: [{ id: "lyrics", ready: true, canAttempt: true }],
+  };
+  expect(otherPlaybackSourceWorks([monochrome, deezer, lyrics], ["monochrome"])).toBe(false);
+  expect(otherPlaybackSourceWorks([monochrome, deezer, lyrics], ["deezer"])).toBe(true);
+  // A catalog without streaming details keeps the general wording.
+  expect(otherPlaybackSourceWorks([lyrics], ["monochrome"])).toBe(true);
 });
 
 it("uses managed check summaries instead of public account requirements", () => {

@@ -152,7 +152,7 @@ public sealed partial class JobsControllerTests
     [InlineData("playlist.retain-track", "Keep playlist song")]
     [InlineData("playback.signal", "Record a listen")]
     [InlineData("playback.signal.process", "Record a listen")]
-    [InlineData("recording.tags.refresh", "Song details updated")]
+    [InlineData("recording.tags.refresh", "Update song details")]
     [InlineData("recording.musicbrainz.enrich", "Identify recording")]
     [InlineData("recording.odesli.enrich", "Find recording links")]
     [InlineData("listening.musicbrainz.enrich", "Identify listened song")]

@@ -390,7 +390,7 @@ internal static class ActivityJobPresentation
         "listening.musicbrainz.enrich" => "Identify listened song",
         "recording.keep" => "Keep a song",
         "recording.kept-cleanup" => "Remove unused kept copy",
-        "recording.tags.refresh" => "Song details updated",
+        "recording.tags.refresh" => "Update song details",
         "recording.musicbrainz.enrich" => "Identify recording",
         "recording.odesli.enrich" => "Find recording links",
         "downloads.quality-check" => "Audio quality check",

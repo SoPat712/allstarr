@@ -46,5 +46,5 @@ public sealed class ActivityPresentationTests
     [InlineData("succeeded", "info", true)]
     [InlineData("failed", "error", false)]
     public void AMaintenanceLoopsRunIsRoutineOnlyWhenItSucceeded(string state, string severity, bool routine) =>
-        Assert.Equal(routine, ActivityPresentation.IsRoutine("Saved favorite details", state, severity, "run-completed"));
+        Assert.Equal(routine, ActivityPresentation.IsRoutine("Favorite details recovery", state, severity, "run-completed"));
 }

@@ -1,4 +1,5 @@
 import { countLabel } from "./count-label";
+import { humanize } from "./activity";
 import type { MixCard, PlaylistLink, PlaylistSourceAccount, PlaylistTrack } from "./api";
 
 export function syncsToJellyfin(link: Pick<PlaylistLink, "importMode" | "targetProtocol">) {
@@ -359,4 +360,28 @@ export function orderPlaylistSources(accounts: PlaylistSourceAccount[], provider
         (providers.get(right.providerId.toLowerCase()) ?? Number.MAX_SAFE_INTEGER) ||
       left.displayName.localeCompare(right.displayName),
   );
+}
+
+// What the pasted-link field accepts: links from the services that read public playlists here, and from connected ones.
+export function playlistLinkHelp(publicServices: string[]) {
+  const names = [...new Set(publicServices.filter(Boolean))];
+  const listed = names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return listed
+    ? `Playlist and album links from ${listed} work, and so do links from the services you've connected. A bare ListenBrainz playlist ID works too.`
+    : "Playlist and album links from the services you've connected work. A bare ListenBrainz playlist ID works too.";
+}
+
+// Why a first sync stopped, in words someone can act on; an unknown code is shown as it is.
+export function firstSyncFailureReason(code: string) {
+  const reasons: Record<string, string> = {
+    permanentfailure: "the service sent a playlist Allstarr could not read",
+    transientfailure: "the service did not answer in time",
+    notfound: "the service no longer has this playlist",
+    forbidden: "the service refused to share this playlist",
+    accountneedsconfiguration: "its account needs to sign in again",
+    credentialexpired: "its account needs to sign in again",
+    playlistsourceempty: "the playlist is empty on the service",
+    playlistpayloadinvalid: "Allstarr could not read the playlist the service sent",
+  };
+  return reasons[code.toLowerCase().replaceAll(/[-_ ]/g, "")] ?? humanize(code);
 }

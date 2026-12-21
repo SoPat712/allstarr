@@ -164,6 +164,28 @@ public sealed partial class AdminPlaylistConsentTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ManualRunOfAOneTimeImportReadsTheSourceOnlyUntilItsFirstSnapshot(bool published)
+    {
+        // A one-time import whose first read failed has no frozen copy: "Update now" must read the source with its
+        // account again, or the job refuses to run and the playlist can never be retried.
+        var alice = (await _identities.ResolveAsync(new("jellyfin", "alice-id", "Alice")))!;
+        var link = await SeedConsentLinkAsync(alice.UserId, null, mode: PlaylistImportMode.OneTime);
+        if (!published)
+        {
+            await using var db = await _factory.CreateDbContextAsync();
+            foreach (var snapshot in await db.PlaylistSourceSnapshots.ToArrayAsync()) snapshot.PublishedAt = null;
+            await db.SaveChangesAsync();
+        }
+        await _jobs.EnqueueManualPlaylistMaterializationAsync(link, 123);
+        await using var after = await _factory.CreateDbContextAsync();
+        var job = await after.Jobs.SingleAsync();
+        Assert.Equal(published ? null : link.ProviderAccountId, job.ProviderAccountId);
+        Assert.Equal(published ? null : "playlist", job.ProviderCapability);
+    }
+
+    [Theory]
     [InlineData(PlaylistSyncState.Pending, false)]
     [InlineData(PlaylistSyncState.Running, false)]
     [InlineData(PlaylistSyncState.Pending, true)]

@@ -1066,6 +1066,32 @@ public sealed partial class ExtensionCapabilityAdapterTests
         Assert.DoesNotContain("wrong-track", detail, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void SpotiFlacRuntimeAdapter_PlaylistPageNamesTheRequestedPlaylist()
+    {
+        // The SpotiFLAC Deezer extension answers getPlaylist("123") with id "deezer:123"; the snapshot collector refuses a page
+        // about another playlist, so every import of a pasted Deezer link failed on its first sync.
+        const string sourceManifest = """
+            {"name":"demo","displayName":"Demo","version":"1.0.0","description":"Fixture",
+             "type":["metadata_provider"],"permissions":{}}
+            """;
+        const string script = """
+            registerExtension({getPlaylist:function(id){return {id:'demo:' + id,name:'Top',total_tracks:2,
+              tracks:[{id:'track-1',name:'One',artists:'Artist',item_type:'track'},{id:'track-2',name:'Two',artists:'Artist',item_type:'track'}]};}});
+            """;
+        var manifest = SpotiFlacExtensionCompatibility.NormalizeManifest(sourceManifest, script);
+        var sandbox = new ExtensionSandbox(Path.GetTempPath(), manifest, script,
+            new HttpClientFactory(), NullLogger.Instance);
+
+        using var page = JsonDocument.Parse(sandbox.InvokeJson("getPlaylistTracks",
+            """{"playlistId":"123","page":{"limit":100}}""")!);
+
+        var playlist = page.RootElement.GetProperty("playlist");
+        Assert.Equal("123", playlist.GetProperty("id").GetString());
+        Assert.Equal(2, playlist.GetProperty("trackCount").GetInt32());
+        Assert.Equal(2, page.RootElement.GetProperty("tracks").GetProperty("items").GetArrayLength());
+    }
+
     [Theory]
     [InlineData("searchTracks", "track")]
     [InlineData("searchAlbums", "album")]

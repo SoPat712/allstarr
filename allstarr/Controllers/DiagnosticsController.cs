@@ -249,13 +249,13 @@ public class DiagnosticsController : ControllerBase
                     },
                     message = successfulPipeline
                         ? playerRouteTested
-                            ? "Jellyfin metadata, authenticated player artwork, and audio streaming are available through Allstarr."
-                            : "Jellyfin metadata and album artwork are available through Allstarr."
+                            ? "Song details, artwork and playback all work through Allstarr."
+                            : "Song details and album artwork work through Allstarr."
                         : playerStreamTested && !playerStreamAvailable
-                            ? "Jellyfin metadata and artwork worked, but an authenticated player could not read audio bytes."
+                            ? "Song details and artwork work, but a signed-in music app could not play audio through Allstarr."
                         : playerRouteTested && !playerRouteAvailable
-                            ? "Jellyfin metadata worked, but an authenticated player could not retrieve the selected artwork."
-                            : "Jellyfin metadata worked, but Allstarr could not retrieve the selected artwork."
+                            ? "Song details work, but a signed-in music app could not load artwork through Allstarr."
+                            : "Song details work, but Allstarr could not load artwork from Jellyfin."
                 });
             }
         }

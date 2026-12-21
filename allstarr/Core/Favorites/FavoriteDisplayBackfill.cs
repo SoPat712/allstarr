@@ -141,7 +141,7 @@ public sealed class FavoriteDisplayBackfillService(FavoriteDisplayBackfillQueue 
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        taskActivity?.Register("favorite-display-backfill", "Saved favorite details", TimeSpan.FromMinutes(1));
+        taskActivity?.Register("favorite-display-backfill", "Favorite details recovery", TimeSpan.FromMinutes(1));
         while (!stoppingToken.IsCancellationRequested)
         {
             if (storage.GetSnapshot().Readiness != DurableStorageReadiness.Ready)

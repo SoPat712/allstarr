@@ -178,7 +178,7 @@ describe("background work presentation", () => {
   it("names known enrichment, import and maintenance work in older history", async () => {
     const { jobName } = await import("./activity");
     for (const [type, label, done] of [
-      ["recording.tags.refresh", "Song details updated", "Song details updated"],
+      ["recording.tags.refresh", "Update song details", "Song details updated"],
       ["listening.musicbrainz.enrich", "Identify listened song", "Listened song identified"],
       ["listening-history.import", "History import", "History imported"],
       ["favorite.link-union", "Merge linked favorites", "Linked favorites merged"],

@@ -929,7 +929,7 @@ public sealed partial class AdminUiActivityTests
         var row = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
         Assert.Equal(auditId.ToString("N"), Text(row, "Id"));
         Assert.Equal(jobId, JobId(row));
-        Assert.Equal("Song details updated", Text(row, "Label"));
+        Assert.Equal("Update song details", Text(row, "Label"));
         Assert.Equal(outcome, Text(row, "State"));
         Assert.Contains(outcome.Replace('_', ' '), RequiredText(row, "Detail"), StringComparison.OrdinalIgnoreCase);
     }
@@ -958,7 +958,7 @@ public sealed partial class AdminUiActivityTests
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(await Controller(factory, matches, owner).GetDashboardActivity()).Value));
         var row = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
         Assert.Equal(jobId, JobId(row));
-        Assert.Equal("Song details updated", Text(row, "Label"));
+        Assert.Equal("Update song details", Text(row, "Label"));
     }
 
     [Fact]

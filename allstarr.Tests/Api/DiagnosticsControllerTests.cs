@@ -94,7 +94,7 @@ public sealed class DiagnosticsControllerTests
         Assert.Contains("media_pipeline_healthy", json, StringComparison.Ordinal);
         Assert.Contains("image/jpeg", json, StringComparison.Ordinal);
         Assert.Contains("\"bytes\":4", json, StringComparison.Ordinal);
-        Assert.Contains("authenticated player artwork, and audio streaming", json, StringComparison.Ordinal);
+        Assert.Contains("Song details, artwork and playback all work through Allstarr.", json, StringComparison.Ordinal);
         Assert.Contains("audio/flac", json, StringComparison.Ordinal);
         Assert.Contains("\"status\":206", json, StringComparison.Ordinal);
         Assert.Contains("\"bytes\":6", json, StringComparison.Ordinal);

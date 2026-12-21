@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { MixCard, PlaylistLink, PlaylistSourceAccount, PlaylistTrack } from "./api";
 import {
+  firstSyncFailureReason,
+  playlistLinkHelp,
   playlistMatchCounts,
   filterPlaylists,
   filterTracks,
@@ -370,5 +372,28 @@ describe("service mix links", () => {
     ).toBe(true);
     expect(isServiceMix(playlist({ sourceProviderId: "lastfm", sourcePlaylistId: "other" }))).toBe(false);
     expect(isServiceMix(playlist({ sourceProviderId: "spotify", sourcePlaylistId: "loved" }))).toBe(false);
+  });
+});
+
+describe("pasted playlist links", () => {
+  it("names the services that read public playlists instead of only ListenBrainz", () => {
+    expect(playlistLinkHelp(["Spotify", "Apple Music", "ListenBrainz"])).toBe(
+      "Playlist and album links from Spotify, Apple Music and ListenBrainz work, and so do links from the services you've connected. A bare ListenBrainz playlist ID works too.",
+    );
+    expect(playlistLinkHelp([])).toBe(
+      "Playlist and album links from the services you've connected work. A bare ListenBrainz playlist ID works too.",
+    );
+  });
+});
+
+describe("first sync failures", () => {
+  it("explains a failed first sync instead of naming its code", () => {
+    expect(firstSyncFailureReason("permanent-failure")).toBe("the service sent a playlist Allstarr could not read");
+    expect(firstSyncFailureReason("PermanentFailure")).toBe("the service sent a playlist Allstarr could not read");
+    expect(firstSyncFailureReason("credential_expired")).toBe("its account needs to sign in again");
+    expect(firstSyncFailureReason("playlist_payload_invalid")).toBe(
+      "Allstarr could not read the playlist the service sent",
+    );
+    expect(firstSyncFailureReason("something_new")).toBe("Something new");
   });
 });

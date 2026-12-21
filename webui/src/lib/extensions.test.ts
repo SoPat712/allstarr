@@ -12,6 +12,8 @@ import {
   sessionSummary,
   valueChanges,
   verificationHost,
+  permissionHost,
+  permissionWording,
 } from "./extensions";
 import type { ExtensionPackage, ExtensionStoreItem } from "./api";
 
@@ -215,6 +217,21 @@ describe("extension sign-in", () => {
     expect(verificationHost("javascript:alert(1)")).toBe("");
     expect(verificationHost("http://verify.example.test/")).toBe("");
     expect(verificationHost("not a url")).toBe("");
+  });
+});
+
+describe("extension permission review", () => {
+  it("shows a wildcard host as the person wrote it, not percent-encoded", () => {
+    expect(permissionHost("https://*.cdn.example.test/")).toBe("*.cdn.example.test");
+    expect(permissionWording("network", "https://*.cdn.example.test/").title).toBe("Connect to *.cdn.example.test");
+    expect(permissionHost("https://api.example.test/")).toBe("api.example.test");
+    expect(permissionHost("not a url")).toBe("not a url");
+  });
+
+  it("names a whole-cache permission in plain words", () => {
+    expect(permissionWording("cache", "*").title).toBe("Keep its own cache");
+    expect(permissionWording("cache", "tokens").title).toBe("Store “tokens” data in its own cache");
+    expect(permissionWording("secret", "arl").title).toBe("Read the saved “arl” setting");
   });
 });
 
