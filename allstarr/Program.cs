@@ -366,15 +366,12 @@ builder.Services.ConfigureHttpClientDefaults(client => client.ConfigurePrimaryHt
     MaxAutomaticRedirections = 5
 }));
 builder.Services.ConfigureAll<HttpClientFactoryOptions>(options => options.SuppressHandlerScope = true);
-// Registries and package archives an administrator adds are often served through redirects (release downloads). An
-// extension's own requests use ExtensionSdkV1, which follows no redirect by itself.
+// Registries and package archives an administrator adds are often served through redirects (release downloads). Their
+// addresses must be public, and a registry is someone else's server, so every hop connects only to public addresses: a
+// redirect or a name can't point a catalog or package fetch into the local network. An extension's own requests use
+// ExtensionSdkV1, which follows no redirect by itself.
 builder.Services.AddHttpClient(allstarr.Services.Common.ExtensionManager.PackageHttpClientName)
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-    {
-        AllowAutoRedirect = true,
-        MaxAutomaticRedirections = 5,
-        UseCookies = false
-    });
+    .ConfigurePrimaryHttpMessageHandler(allstarr.Core.Operations.OutboundRequestGuard.CreateMetadataHandler);
 
 builder.Services.AddHttpClient("AudioMuse", client => client.Timeout = TimeSpan.FromSeconds(3)).RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });

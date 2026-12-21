@@ -1232,6 +1232,8 @@ public class ExtensionSandbox
         int maximumBytes,
         CancellationToken cancellationToken) =>
         _hostBridge.FetchBytesAsync(uri, maximumBytes, cancellationToken);
+    internal Task<HttpResponseMessage> OpenStreamAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        _hostBridge.OpenStreamAsync(request, cancellationToken);
 
     public (int EntryCount, long PayloadBytes) StorageUsage() => _hostBridge.StorageUsage();
     public Task<ExtensionSessionView> SignedSessionStatusAsync(CancellationToken cancellationToken = default) =>
@@ -1822,6 +1824,33 @@ public partial class ExtensionHostBridge
         {
             try { _cookies.SetCookies(uri, cookie); }
             catch (CookieException) { }
+        }
+    }
+
+    /// <summary>
+    /// Opens an extension's stream link for playback. Like every other request an extension makes, each hop must stay
+    /// on an approved public HTTPS origin, so a link can't lead the server to another host or into the local network.
+    /// </summary>
+    internal async Task<HttpResponseMessage> OpenStreamAsync(HttpRequestMessage original, CancellationToken cancellationToken)
+    {
+        var client = _httpClientFactory.CreateClient("ExtensionSdkV1");
+        var method = original.Method;
+        var current = original.RequestUri!;
+        for (var hop = 0; ; hop++)
+        {
+            if (current.Scheme != Uri.UriSchemeHttps || !IsNetworkAllowed(current) ||
+                !OutboundRequestGuard.TryCreateSafeHttpUri(current.AbsoluteUri, out _, out _))
+                throw new HttpRequestException("Extension stream redirect left its approved origin.");
+            using var request = new HttpRequestMessage(method, current);
+            if (original.Headers.Range != null) request.Headers.Range = original.Headers.Range;
+            if (original.Headers.IfRange != null) request.Headers.IfRange = original.Headers.IfRange;
+            var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            if ((int)response.StatusCode is not (301 or 302 or 303 or 307 or 308) || response.Headers.Location is not { } location)
+                return response;
+            response.Dispose();
+            if (hop >= 5) throw new HttpRequestException("Too many extension stream redirects.");
+            if ((int)response.StatusCode == 303 && method != HttpMethod.Head) method = HttpMethod.Get;
+            current = new Uri(current, location);
         }
     }
 

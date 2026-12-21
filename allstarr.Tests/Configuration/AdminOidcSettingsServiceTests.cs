@@ -23,6 +23,7 @@ public sealed class AdminOidcSettingsServiceTests : IAsyncLifetime
     private Factory factory = null!;
     private ConfigurationManager configuration = null!;
     private AdminOidcSettingsService service = null!;
+    private DurableRuntimeSettingsService settings = null!;
     private readonly Guid userId = Guid.CreateVersion7();
     private AdminAuthSession Actor => new()
     {
@@ -46,8 +47,8 @@ public sealed class AdminOidcSettingsServiceTests : IAsyncLifetime
         var options = new SecretStoreOptions { KeyRingPath = Path.Combine(database.StorageOptions.DataDirectory, "keyring.json") };
         var ring = new FileSecretKeyRingProvider(options);
         await ring.CreateIfMissingAsync(false);
-        service = new(factory, new(factory, configuration, clock, new RuntimeSettingsChangeSignal()),
-            new(factory, ring, options, clock), configuration, clock);
+        settings = new(factory, configuration, clock, new RuntimeSettingsChangeSignal());
+        service = new(factory, settings, new(factory, ring, options, clock), configuration, clock);
         await using var db = new AllstarrDbContext(database.Options);
         db.Users.Add(new UserRecord
         {
@@ -186,6 +187,23 @@ public sealed class AdminOidcSettingsServiceTests : IAsyncLifetime
         Assert.Empty(await db.RuntimeSettings.ToListAsync());
         Assert.Empty(await db.SecretReferences.ToListAsync());
         Assert.Empty(await db.SecretVersions.ToListAsync());
+    }
+
+    [Theory]
+    [InlineData("disable")]
+    [InlineData("other-client")]
+    [InlineData("same-client")]
+    public async Task PasswordsComeBackWhenSingleSignOnIsTurnedOffOrPointedElsewhere(string change)
+    {
+        await service.SaveAsync(Actor, await Request(), default);
+        await settings.ApplyBatchAsync([new RuntimeSettingWrite(AdminPasswordSignInPolicy.SettingKey, "false", null)],
+            "admin-access", userId, default);
+        var next = await Request(change == "other-client" ? "other-access-fixture" : null);
+        if (change == "disable") next.Enabled = false;
+        if (change == "other-client") next.ClientId = "other-household-fixture";
+        await service.SaveAsync(Actor, next, default);
+        var stored = (bool)(await settings.GetAsync(AdminPasswordSignInPolicy.SettingKey, default)).Value;
+        Assert.Equal(change != "same-client", stored);
     }
 
     [Fact]

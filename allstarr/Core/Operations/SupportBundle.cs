@@ -297,7 +297,7 @@ public static partial class SupportBundleRedaction
         return text;
     }
 
-    [GeneratedRegex(@"token|password|secret|cookie|authorization|credential|api.?key|private.?key|sessionid|nonce", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"token|password|secret|cookie|authorization|credential|api.?key|private.?key|sessionid|nonce|access.?code", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SensitiveName();
 
     [GeneratedRegex(@"^[a-z0-9][a-z0-9._-]{0,99}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

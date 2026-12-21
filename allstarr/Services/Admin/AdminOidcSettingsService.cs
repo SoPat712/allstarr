@@ -95,9 +95,19 @@ public sealed class AdminOidcSettingsService(IDbContextFactory<AllstarrDbContext
             ["DisplayName"] = options.DisplayName,
             ["ClientSecretReference"] = reference?.ToString("D") ?? ""
         };
-        await settings.StageBatchAsync(db, values.Select(item => new RuntimeSettingWrite("Admin:Oidc:" + item.Key,
-            item.Value, rows.TryGetValue("Admin:Oidc:" + item.Key, out var row) ? row.Revision : null)).ToArray(),
-            "admin-access", actor.AllstarrUserId, token);
+        var writes = values.Select(item => new RuntimeSettingWrite("Admin:Oidc:" + item.Key,
+            item.Value, rows.TryGetValue("Admin:Oidc:" + item.Key, out var row) ? row.Revision : null)).ToList();
+        // "Passwords off" was chosen while one identity provider worked for this administrator. Turning single sign-on
+        // off, or pointing it at another provider or client, puts passwords back on, so a broken new provider can't
+        // lock everyone out; turning them off again needs a fresh single sign-on.
+        if (!request.Enabled || !sameTarget)
+        {
+            var password = await db.RuntimeSettings.AsNoTracking().SingleOrDefaultAsync(item => item.OwnerUserId == null &&
+                item.Key == AdminPasswordSignInPolicy.SettingKey, token);
+            if (password != null && DurableRuntimeSettingsService.ProjectStoredRecord(password).NormalizedValue == "false")
+                writes.Add(new RuntimeSettingWrite(AdminPasswordSignInPolicy.SettingKey, "true", password.Revision));
+        }
+        await settings.StageBatchAsync(db, writes.ToArray(), "admin-access", actor.AllstarrUserId, token);
         db.AuditEvents.Add(new AuditEventRecord
         {
             Id = Guid.CreateVersion7(),

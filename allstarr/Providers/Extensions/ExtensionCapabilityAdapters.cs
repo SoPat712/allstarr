@@ -250,6 +250,8 @@ public abstract class ExtensionCapabilityAdapterBase : IProviderUrlCapability, I
             ? uri
             : throw new UnauthorizedAccessException("Extension stream origin is not approved.");
     }
+    protected Task<HttpResponseMessage> OpenStreamAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        _sandbox.OpenStreamAsync(request, cancellationToken);
     protected static ProviderMediaFormat Media(JsonElement value)
     {
         var media = value.GetProperty("media");
@@ -277,9 +279,10 @@ public sealed class ExtensionStreamingCapabilityAdapter : ExtensionCapabilityAda
                 if (value.TryGetProperty(marker, out var encryption) && encryption.ValueKind is not
                     (JsonValueKind.Null or JsonValueKind.False) && encryption.ToString().Length > 0)
                     throw new InvalidDataException(ExtensionDownloadPostProcessor.FailureMessage);
+            // The server opens the link itself, through the extension's approved origins only, on every redirect.
             return new ProviderStreamLease(Text(value, "leaseId"), NetworkUri(value, "sourceUri"),
                 value.GetProperty("expiresAt").GetDateTimeOffset(), Bool(value, "supportsByteRanges"), Bool(value, "supportsSeeking"),
-                Media(value), EnumValue<ProviderStreamRetryBehavior>(value, "retryBehavior"),
+                Media(value), EnumValue<ProviderStreamRetryBehavior>(value, "retryBehavior"), OpenStreamAsync,
                 qualityDowngradeReason: OptionalText(value, "qualityDowngradeReason"));
         },
             requireAccount: accountRequired);

@@ -25,7 +25,7 @@ public sealed class SupportBundleTests
         "fixture-client-id-7f3a", "sso.house-of-fixtures.test", "4f9c2e1d8b7a6c5d4e3f2a1b0c9d8e7f",
         "0d6b1c2a-3e4f-4a5b-9c8d-7e6f5a4b3c2d", "Rainy Sunday Mix", "listener@house-of-fixtures.test",
         "/home/fixtureuser", "hunter2-fixture", "eyJhbGciOiJIUzI1NiJ9.fixture1234567890payload", "arl-fixture-0123456789abcdef",
-        "cookie-fixture-value", "s3cretT0kenValue123456", "json-fixture-password"
+        "cookie-fixture-value", "s3cretT0kenValue123456", "json-fixture-password", "K7QM-2XPA-9RTV"
     ];
 
     [Fact]
@@ -226,6 +226,8 @@ public sealed class SupportBundleTests
                     "4f9c2e1d8b7a6c5d4e3f2a1b0c9d8e7f");
                 logger.LogInformation("Upstream answered {Answer}", "{\"password\": \"json-fixture-password\"}");
                 logger.LogInformation("Using address fd12:3456:789a::42 for {Address}", "198.51.100.23");
+                // The one-time dashboard access code is written to the log on purpose, never into a bundle.
+                logger.LogWarning("Dashboard access code {AccessCode} was asked for from {AskedFrom}", "K7QM-2XPA-9RTV", "192.0.2.40");
             }
 
             return new(database, new SupportBundleService(factory, settings, health, logs, new SystemPlatformClock()));

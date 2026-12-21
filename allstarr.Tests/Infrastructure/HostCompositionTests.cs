@@ -170,14 +170,28 @@ public sealed class HostCompositionTests
     public void ClientsWithoutTheirOwnTransport_KeepFollowingRedirects()
     {
         using var factory = new AllstarrFactory("Jellyfin");
-        foreach (var name in new[] { "Lrclib", allstarr.Services.Common.ExtensionManager.PackageHttpClientName })
-        {
-            var handler = factory.Services.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler(name);
-            while (handler is DelegatingHandler outer) handler = outer.InnerHandler!;
-            var transport = Assert.IsType<HttpClientHandler>(handler);
-            Assert.True(transport.AllowAutoRedirect);
-            Assert.Equal(5, transport.MaxAutomaticRedirections);
-        }
+        var handler = factory.Services.GetRequiredService<IHttpMessageHandlerFactory>().CreateHandler("Lrclib");
+        while (handler is DelegatingHandler outer) handler = outer.InnerHandler!;
+        var transport = Assert.IsType<HttpClientHandler>(handler);
+        Assert.True(transport.AllowAutoRedirect);
+        Assert.Equal(5, transport.MaxAutomaticRedirections);
+    }
+
+    // A registry is someone else's server: its catalog and package links may redirect (release downloads), but neither
+    // a redirect nor a name may lead the fetch to this host or the local network.
+    [Fact]
+    public void ExtensionPackageTransport_FollowsRedirectsOnlyToPublicAddresses()
+    {
+        using var factory = new AllstarrFactory("Jellyfin");
+        var handler = factory.Services.GetRequiredService<IHttpMessageHandlerFactory>()
+            .CreateHandler(allstarr.Services.Common.ExtensionManager.PackageHttpClientName);
+        while (handler is DelegatingHandler outer) handler = outer.InnerHandler!;
+        var transport = Assert.IsType<SocketsHttpHandler>(handler);
+        Assert.True(transport.AllowAutoRedirect);
+        Assert.Equal(5, transport.MaxAutomaticRedirections);
+        Assert.False(transport.UseCookies);
+        Assert.False(transport.UseProxy);
+        Assert.NotNull(transport.ConnectCallback);
     }
 
     [Fact]
