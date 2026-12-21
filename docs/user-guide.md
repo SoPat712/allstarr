@@ -370,6 +370,7 @@ Settings save as you change them. Settings marked **Restarts Allstarr** restart 
 **Music sources**
 
 - The tabs **Search**, **Downloads**, **Streaming**, **Playlists** and **Lyrics** each hold a source order. Drag to reorder, or use **Sort by score** to order sources by their measured score. Your library always plays first when it has the song.
+- When two sources list the same song from one service, such as the Deezer extension and the built-in Deezer, search shows it once, as the source higher in the **Search** order lists it, so apps that remember songs (queues, hearts) keep finding the same one.
 - **Lyrics** has **Translate lyrics for apps** and an optional LibreTranslate address. **Save a chosen lyrics version to the song's file** writes an administrator's pick for a library song into the file's lyrics tags, for everyone. It's off by default. See [lyrics sources](operations/lyrics.md#saving-a-chosen-version-to-the-songs-file).
 - **Listeners can connect their own accounts** is on by default. Turning it off stops new listener accounts; existing ones keep working.
 

@@ -2,6 +2,7 @@ using allstarr.Core.Caching;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
+using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Routing;
 using allstarr.Core.Settings;
@@ -388,6 +389,77 @@ public sealed partial class ProtocolProviderGateway
         }
         return songs.Where(song => !hidden.Contains(song))
             .Select(song => replacements.GetValueOrDefault(song, song)).ToArray();
+    }
+
+    /// <summary>
+    /// How long a search that is ready to answer still waits for a source listed above one that reads the same service's
+    /// catalogue, so the same song keeps the id of the source first in the search order. A quarter of a second: an
+    /// app's search gives the services' rows <see cref="MusicSearchService.AppMergeGrace"/> to be put together once its
+    /// wait is over, and the identity and album checks need the rest of it. Two sources reading one catalogue usually
+    /// answer within that of each other, and from the cache at once. The wait never runs past the search budget, and a
+    /// source still at work afterwards fills the cache, so the next search lists its copy.
+    /// </summary>
+    internal static readonly TimeSpan PreferredCopyWait = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>
+    /// Waits, for at most <see cref="PreferredCopyWait"/> and <paramref name="remaining"/>, while an automatic source still
+    /// searching is listed above one that has answered with songs and reads the same service (the Deezer extension and
+    /// the built-in Deezer, say): their copies of a song are one song, and the source listed first names it.
+    /// </summary>
+    private async Task WaitForPreferredCopiesAsync(
+        IReadOnlyList<ProviderRouteCandidate<IProviderMetadataCapability>> candidates,
+        IReadOnlyList<Task<(SearchSnapshot? Snapshot, TimeSpan CompletedAfter)>> searches,
+        IReadOnlyList<string> searchOrder, IReadOnlySet<string> playable, EffectiveProviderPolicySnapshot? policy,
+        TimeSpan remaining, CancellationToken cancellationToken)
+    {
+        var wait = remaining < PreferredCopyWait ? remaining : PreferredCopyWait;
+        if (wait <= TimeSpan.Zero) return;
+        // Only songs from sources the listener plays from automatically are listed and merged.
+        string? Listed(int index)
+        {
+            var id = NormalizeProvider(candidates[index].Provider.Id);
+            return playable.Contains(id) && IsAutomaticProvider(id, policy) ? id : null;
+        }
+        bool AnsweredWithSongs(int index) => searches[index].IsCompletedSuccessfully &&
+            searches[index].Result.Snapshot?.Result.Songs.Count > 0;
+        Task[] Preferred() => Enumerable.Range(0, candidates.Count)
+            .Where(index => !searches[index].IsCompleted && Listed(index) is { } id &&
+                Enumerable.Range(0, candidates.Count).Any(other => AnsweredWithSongs(other) && Listed(other) is { } answered &&
+                    ServiceCatalog.Of(answered) == ServiceCatalog.Of(id) &&
+                    ProviderPriority(searchOrder, id) < ProviderPriority(searchOrder, answered)))
+            .Select(index => (Task)searches[index]).ToArray();
+        var pending = Preferred();
+        if (pending.Length == 0) return;
+        var deadline = Task.Delay(wait, timeProvider ?? TimeProvider.System, cancellationToken);
+        while (pending.Length > 0 && !deadline.IsCompleted)
+        {
+            await Task.WhenAny(pending.Append(deadline));
+            pending = Preferred();
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    /// <summary>
+    /// Copies of one service song from several sources (the built-in Deezer's 123 and the Deezer extension's
+    /// deezer:123) are one song: the source listed first in the search order keeps it, with the others' routes, and
+    /// the other copies are returned to be left out. Only sources used automatically take part, as in the other merges.
+    /// </summary>
+    private HashSet<Song> OtherCopiesOfServiceSongs(IReadOnlyList<Song> songs, IReadOnlyList<string> searchOrder,
+        EffectiveProviderPolicySnapshot? policy)
+    {
+        var others = new HashSet<Song>(ReferenceEqualityComparer.Instance);
+        foreach (var copies in songs
+                     .Where(song => !string.IsNullOrWhiteSpace(song.ExternalProvider) && !string.IsNullOrWhiteSpace(song.ExternalId) &&
+                         IsAutomaticProvider(NormalizeProvider(song.ExternalProvider), policy))
+                     .GroupBy(song => ServiceCatalog.Key(NormalizeProvider(song.ExternalProvider), song.ExternalId!), StringComparer.Ordinal)
+                     .Where(group => group.Select(song => NormalizeProvider(song.ExternalProvider)).Distinct(StringComparer.Ordinal).Count() > 1))
+        {
+            var ordered = copies.OrderBy(song => ProviderPriority(searchOrder, song.ExternalProvider))
+                .ThenBy(song => NormalizeProvider(song.ExternalProvider), StringComparer.Ordinal).ToArray();
+            ordered[0].SearchRoutes = SearchRoutes(ordered);
+            foreach (var other in ordered.Skip(1)) others.Add(other);
+        }
+        return others;
     }
 
     private static List<List<Song>> PartitionProvenTracks(IEnumerable<Song> songs, Func<Song, Song, bool> proven,

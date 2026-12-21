@@ -67,11 +67,12 @@ public sealed partial class ProtocolProviderGateway
             var playable = songs ? await ResolvePlayableProviderOrderAsync(protocol, actor,
                 ResolveProviderOrder(ProviderCapabilityKind.Streaming, policy)).WaitAsync(token) : [];
             var settings = SearchSettings;
+            var searchOrder = ResolveProviderOrder(ProviderCapabilityKind.Metadata, policy);
             limit = Math.Clamp(limit, 1, 200);
             if (songs || albums || artists)
             {
                 var plan = await router.PlanAsync<IProviderMetadataCapability>(Request(protocol, actor,
-                    ProviderCapabilityKind.Metadata, "protocol-stream-search", ResolveProviderOrder(ProviderCapabilityKind.Metadata, policy),
+                    ProviderCapabilityKind.Metadata, "protocol-stream-search", searchOrder,
                     null, purpose: ProviderRoutePurpose.ManualSelection)).WaitAsync(token);
                 foreach (var candidate in plan.Candidates)
                     pending.Add((candidate.Provider.Id, MetadataAsync(candidate)));
@@ -107,7 +108,7 @@ public sealed partial class ProtocolProviderGateway
                 var lookups = result.Songs.Select((song, index) => (Song: song,
                     Lookup: new TrackIdentityLookup(candidate.Context, snapshot.TrackIds[index])))
                     .Where(item => tracks.Contains(item.Song)).ToArray();
-                var collapsed = await CollapseVerifiedSearchTracksAsync(tracks, lookups, playable, policy, protocol).WaitAsync(token);
+                var collapsed = await CollapseVerifiedSearchTracksAsync(tracks, lookups, playable, searchOrder, policy, protocol).WaitAsync(token);
                 var knownDurationTitles = collapsed.Where(song => (song.PreciseDuration?.TotalSeconds ?? song.Duration) is > 0)
                     .Select(song => SearchRelevanceRanker.RecordingTitle(song.Title, song.Artist, song.AlbumArtist)).ToHashSet(StringComparer.Ordinal);
                 // The shared scorer gives exact/prefix matches 95–100 and accepts token fits from 70.

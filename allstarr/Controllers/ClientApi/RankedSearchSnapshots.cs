@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
+using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.ClientApiV2;
 using allstarr.Models.Domain;
@@ -271,7 +272,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         }
     }
 
-    // One row per recording: a copy proven to be a listed song, or another service's copy of a listed album, joins that row.
+    // One row per recording: a copy proven to be a listed song (the same service song from another source, say), or another service's copy of a listed album, joins that row.
     // Same-named library albums stay separate rows, and so does any copy without proof.
     private RankedSearchRow? Twin(RankedSearchRow row, CancellationToken token) =>
         row.Section is "songs" or "albums" && sections.TryGetValue(row.Section, out var rows)
@@ -283,6 +284,10 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         if (listed.Section == "albums") return listed.Album != null && row.Album != null && MusicSearchService.SameSearchRelease(listed.Album, row.Album);
         if (listed.LibraryCopy != null && (listed.LibraryCopy == row.LibraryCopy || listed.LibraryCopy == row.Native?.Id) ||
             row.LibraryCopy != null && row.LibraryCopy == listed.Native?.Id) return true;
+        // Two sources reading one service's catalogue (the Deezer extension and the built-in Deezer) name its song by the same id.
+        if (listed.Song is { ExternalProvider: { Length: > 0 } provider, ExternalId: { Length: > 0 } id } &&
+            row.Song is { ExternalProvider: { Length: > 0 } otherProvider, ExternalId: { Length: > 0 } otherId } &&
+            ServiceCatalog.Same(provider, id, otherProvider, otherId)) return true;
         return (listed.Song ?? AsSong(listed.Native)) is { } left && (row.Song ?? AsSong(row.Native)) is { } right &&
             MusicSearchService.SameSearchRecording(left, right);
     }

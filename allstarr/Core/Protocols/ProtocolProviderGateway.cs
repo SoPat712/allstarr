@@ -530,6 +530,9 @@ public sealed partial class ProtocolProviderGateway(
             await Task.WhenAny(waits);
             protocol.CancellationToken.ThrowIfCancellationRequested();
         }
+        if (songLimit > 0)
+            await WaitForPreferredCopiesAsync(plan.Candidates, searchTasks, providerOrder, playableProviders, effectivePolicy,
+                searchBudget - clock.GetElapsedTime(searchStarted), protocol.CancellationToken);
         // What has answered now is the answer; anything finishing while it is put together waits for the next search, so
         // the same sources always give the same rows.
         var answered = searchTasks.Select(task => task.IsCompletedSuccessfully).ToArray();
@@ -571,7 +574,7 @@ public sealed partial class ProtocolProviderGateway(
         var songs = await CollapseVerifiedSearchTracksAsync(
             routed.Songs.Where(song => effectivePolicy?.Includes(song) != false).ToArray(),
             trackLookups.Where(item => effectivePolicy?.Includes(item.Song) != false).ToArray(),
-            playableOrder, effectivePolicy, protocol);
+            playableOrder, providerOrder, effectivePolicy, protocol);
         logger?.LogInformation("Search results merged at {Milliseconds} ms from {Rows} rows (albums checked at {AlbumsChecked} ms)",
             (long)clock.GetElapsedTime(searchStarted).TotalMilliseconds, routed.Songs.Count + routed.Albums.Count + routed.Artists.Count, albumsChecked);
         var knownDurationTitles = songs.Where(song => song.Duration is > 0)
@@ -616,10 +619,17 @@ public sealed partial class ProtocolProviderGateway(
         IReadOnlyList<Song> songs,
         IReadOnlyList<(Song Song, TrackIdentityLookup Lookup)> trackLookups,
         IReadOnlyList<string> providerOrder,
+        IReadOnlyList<string> searchOrder,
         EffectiveProviderPolicySnapshot? policy,
         ProtocolExecutionContext protocol)
     {
         var cancellationToken = protocol.CancellationToken;
+        var otherCopies = OtherCopiesOfServiceSongs(songs, searchOrder, policy);
+        if (otherCopies.Count > 0)
+        {
+            songs = songs.Where(song => !otherCopies.Contains(song)).ToArray();
+            trackLookups = trackLookups.Where(item => !otherCopies.Contains(item.Song)).ToArray();
+        }
         var automaticSongs = songs.Where(song => IsAutomaticProvider(NormalizeProvider(song.ExternalProvider), policy)).ToArray();
         trackLookups = trackLookups.Where(item => IsAutomaticProvider(item.Lookup.ExternalId.ProviderId, policy)).ToArray();
         var verified = Array.Empty<(Song Song, TrackIdentityResolution? Identity)>();

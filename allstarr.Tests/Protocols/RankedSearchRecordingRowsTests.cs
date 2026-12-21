@@ -28,6 +28,38 @@ public sealed class RankedSearchRecordingRowsTests
         Assert.All(songs.Where(row => Id(row) != "ext-deezer-song-1"), row => Assert.Null(row!["alsoOn"]));
     }
 
+    [Theory]
+    [InlineData("deezer", "ext-deezer-song-123")]
+    [InlineData("spotiflac-deezer", "ext-spotiflac-deezer-song-deezer:123")]
+    public async Task TwoSourcesCopiesOfOneServiceSongAreOneRowLedByTheSourceFirstInTheOrder(string first, string expected)
+    {
+        await using var search = new Search(["songs"], [first, first == "deezer" ? "spotiflac-deezer" : "deezer"]);
+        // The extension answers first, without a length, so only the service id it names proves the two are one song.
+        await search.AddAsync("spotiflac-deezer", Row("ext-spotiflac-deezer-song-deezer:123", "spotiflac-deezer", "songs", new Song
+        {
+            Id = "ext-spotiflac-deezer-song-deezer:123",
+            ExternalProvider = "spotiflac-deezer",
+            ExternalId = "deezer:123",
+            Title = "Walk",
+            Artist = "Griff"
+        }, null));
+        await search.AddAsync("deezer", Row("ext-deezer-song-123", "deezer", "songs", new Song
+        {
+            Id = "ext-deezer-song-123",
+            ExternalProvider = "deezer",
+            ExternalId = "123",
+            Title = "Walk",
+            Artist = "Griff",
+            Album = "Walk",
+            Duration = 152
+        }, null));
+
+        var row = Assert.Single((await search.FinalAsync())["sections"]!["songs"]!.AsArray())!;
+
+        Assert.Equal(expected, Id(row));
+        Assert.Equal(2, Copies(row).Length);
+    }
+
     [Fact]
     public async Task OneServicesCopiesOfARecordingAreOneRowWithoutAlsoOn()
     {
@@ -135,10 +167,11 @@ public sealed class RankedSearchRecordingRowsTests
         private readonly RankedSearchSnapshots snapshots;
         private readonly Task running;
 
-        internal Search(IReadOnlyList<string> sections)
+        internal Search(IReadOnlyList<string> sections, IReadOnlyList<string>? sourceOrder = null)
         {
             snapshots = new("walk griff", 20, sections, "deezer", new ManualTimeProvider(),
-                (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; });
+                (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; },
+                sourceOrder: sourceOrder);
             running = snapshots.RunAsync(CancellationToken.None);
         }
 
