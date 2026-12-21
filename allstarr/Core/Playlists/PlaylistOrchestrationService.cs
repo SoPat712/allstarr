@@ -821,7 +821,8 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
         await GuardEmptySourceAsync(execution, link, collected.Entries.Count, cancellationToken);
         await using var accountLock = await _locks.AcquireAsync(
             link.ProviderAccountId.HasValue ? $"playlist-account:{link.ProviderAccountId:N}" : $"playlist-public:{link.OwnerUserId:N}:{link.SourceProviderId}", cancellationToken);
-        await CheckSpotifyArtworkSyncAsync(execution, link, collected, cancellationToken);
+        if (!await CheckSpotifyArtworkSyncAsync(execution, link, collected, cancellationToken))
+            throw new PlaylistLinkRemovedException();
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var now = _clock.UtcNow;
@@ -1853,6 +1854,9 @@ public sealed partial class PlaylistOrchestrationService : IPlaylistOrchestratio
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
 }
 
+// The link was removed while its work was running.
+public sealed class PlaylistLinkRemovedException() : InvalidOperationException("The playlist link was removed.");
+
 public sealed record PlaylistMaterializationJobPayload(Guid PlaylistLinkId, long Generation, Guid? SourceSnapshotId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ArtworkOnly = false);
 
@@ -1885,8 +1889,9 @@ public sealed class PlaylistMaterializationJobHandler(
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         var link = await db.PlaylistLinks.AsNoTracking().SingleOrDefaultAsync(item => item.Id == payload.PlaylistLinkId &&
             item.OwnerUserId == context.Claim.OwnerUserId, cancellationToken);
-        if (link == null || context.Claim.ProviderAccountId.HasValue &&
-            link.ProviderAccountId != context.Claim.ProviderAccountId)
+        // Work for a link that was removed ends quietly: there is nothing left to match or write.
+        if (link == null) return DurableJobCompletion.Cancelled();
+        if (context.Claim.ProviderAccountId.HasValue && link.ProviderAccountId != context.Claim.ProviderAccountId)
             return DurableJobCompletion.Failure("playlist_link_unavailable", "The playlist link is unavailable.");
         if (link.ProviderAccountId.HasValue && !context.Claim.ProviderAccountId.HasValue &&
             (link.ImportMode != PlaylistImportMode.OneTime ||
@@ -1956,6 +1961,10 @@ public sealed class PlaylistMaterializationJobHandler(
             return retry
                 ? DurableJobCompletion.Retry(result.ErrorCode ?? "playlist_materialization_failed", result.ErrorCode == allstarr.Core.Configuration.BackendAccessMissingException.Code ? allstarr.Core.Configuration.BackendAccessMissingException.MessageText : "Playlist materialization did not complete.")
                 : DurableJobCompletion.Success();
+        }
+        catch (PlaylistLinkRemovedException)
+        {
+            return DurableJobCompletion.Cancelled();
         }
         catch (PlaylistSourceEmptyException exception)
         {

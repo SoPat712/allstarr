@@ -96,7 +96,7 @@ public sealed partial class PersonalMixService
         var reader = new DurablePlaylistProjectionReader(factory, libraryAccess, providers, policies);
         var policy = await policies.ResolveForUserAsync(user.Id, token);
         var publish = (bool)(await settings.GetAsync(PublishKey, token)).Value;
-        var accounts = await db.ProviderAccounts.AsNoTracking().Where(account => account.OwnerUserId == user.Id && account.Enabled).ToArrayAsync(token);
+        var accounts = await EnabledAccountsAsync(db, user.Id, token);
         var aliases = spotifyImportSettings?.Value is { Enabled: true } imports && user.BackendType == "jellyfin"
             ? imports.Playlists.Where(alias => !string.IsNullOrWhiteSpace(alias.JellyfinId) &&
                 (string.IsNullOrWhiteSpace(alias.UserId) || alias.UserId.Equals(user.BackendPrincipalId, StringComparison.OrdinalIgnoreCase)) &&
@@ -172,10 +172,7 @@ public sealed partial class PersonalMixService
             var nativeAlias = link.SourceProviderId == "spotify" ? aliases.FirstOrDefault(alias =>
                 alias.Id == link.SourcePlaylistId && visibleNative.Contains(alias.JellyfinId))?.JellyfinId : null;
             var nativeReady = nativeAlias != null;
-            var appsUnavailable = !accounts.Any(account => account.ProviderId == link.SourceProviderId &&
-                (account.Id == link.ProviderAccountId || link.ProviderAccountId == null))
-                ? "Your music service connection is disabled or unavailable."
-                : IsExternalLink(link) && !publish ? "Your admin hasn't allowed publishing mixes to apps." : null;
+            var appsUnavailable = AppsUnavailableReason(link, accounts, publish);
             if (appsUnavailable == null && link.TargetPlaylistId != null && playlistTargets != null)
             {
                 // A failed listing says nothing about the playlist, so only a complete listing can call it missing.
@@ -288,8 +285,24 @@ public sealed partial class PersonalMixService
         return visible;
     }
 
+    private sealed record EnabledAccount(Guid Id, string ProviderId);
+
+    private static async Task<EnabledAccount[]> EnabledAccountsAsync(AllstarrDbContext db, Guid owner, CancellationToken token) =>
+        await db.ProviderAccounts.AsNoTracking().Where(account => account.OwnerUserId == owner && account.Enabled)
+            .Select(account => new EnabledAccount(account.Id, account.ProviderId)).ToArrayAsync(token);
+
+    // The one rule for whether a service feed's mix can be in the listener's apps. The client API's mix list (through
+    // the mix's AppsUnavailableReason) and the media server's playlist list (through HiddenExternalAsync) both read it,
+    // so the two never disagree: the feed's account must be on, and the household must allow mixes in apps. The
+    // listener's own choice is the link being on, which both check beside this.
+    private static string? AppsUnavailableReason(PlaylistLinkRecord link, IReadOnlyCollection<EnabledAccount> accounts, bool publish) =>
+        !accounts.Any(account => account.ProviderId == link.SourceProviderId &&
+            (account.Id == link.ProviderAccountId || link.ProviderAccountId == null))
+            ? "Your music service connection is disabled or unavailable."
+            : IsExternalLink(link) && !publish ? "Your admin hasn't allowed publishing mixes to apps." : null;
+
     // Checks a whole playlist list at once so listing stays a fixed number of queries. Ordinary playlists stay
-    // visible; mixes and service feeds need their owner's enabled link and a connected account.
+    // visible; mixes and service feeds need their owner's enabled link and the apps rule above.
     internal async Task<IReadOnlySet<Guid>> HiddenExternalAsync(ProtocolExecutionContext context, IReadOnlyCollection<PlaylistLinkRecord> links,
         CancellationToken token)
     {
@@ -304,7 +317,10 @@ public sealed partial class PersonalMixService
         var owned = gated.Where(link => link.OwnerUserId == owner).ToArray();
         hidden.UnionWith(gated.Where(link => link.OwnerUserId != owner).Select(link => link.Id));
         if (owned.Length == 0) return hidden;
-        if (owned.Any(IsExternalLink) && !(bool)(await settings.GetAsync(PublishKey, token)).Value)
+        // Only service feeds depend on the household allowing mixes in apps, so the setting is read only when one is listed.
+        var publish = !owned.Any(IsExternalLink) || (bool)(await settings.GetAsync(PublishKey, token)).Value;
+        // While it isn't allowed, the apps rule hides every service feed without reading their accounts.
+        if (!publish)
         {
             hidden.UnionWith(owned.Where(IsExternalLink).Select(link => link.Id));
             owned = owned.Where(link => !IsExternalLink(link)).ToArray();
@@ -322,10 +338,9 @@ public sealed partial class PersonalMixService
         var ids = owned.Select(link => link.Id).ToArray();
         var enabled = (await db.PlaylistLinks.AsNoTracking().Where(item => ids.Contains(item.Id) && item.Enabled)
             .Select(item => item.Id).ToArrayAsync(token)).ToHashSet();
-        var accounts = await db.ProviderAccounts.AsNoTracking().Where(account => account.OwnerUserId == user.Id && account.Enabled)
-            .Select(account => new { account.Id, account.ProviderId }).ToArrayAsync(token);
-        hidden.UnionWith(owned.Where(link => !enabled.Contains(link.Id) || !accounts.Any(account =>
-            (account.Id == link.ProviderAccountId || link.ProviderAccountId == null) && account.ProviderId == link.SourceProviderId)).Select(link => link.Id));
+        var accounts = await EnabledAccountsAsync(db, user.Id, token);
+        hidden.UnionWith(owned.Where(link => !enabled.Contains(link.Id) || AppsUnavailableReason(link, accounts, publish) != null)
+            .Select(link => link.Id));
         return hidden;
     }
 

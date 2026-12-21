@@ -1,6 +1,7 @@
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
+using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
@@ -353,6 +354,8 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
             }
         }
 
+        await DurableJobQueue.CancelPlaylistLinkWorkInExistingTransactionAsync(
+            db, record.OwnerUserId, linkId, _clock.UtcNow, cancellationToken);
         db.PlaylistLinks.Remove(record);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

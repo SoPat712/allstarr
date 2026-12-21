@@ -31,7 +31,9 @@ public sealed partial class PlaylistOrchestrationService
         Guid playlistLinkId, CancellationToken cancellationToken = default)
     {
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);
-        var link = await db.PlaylistLinks.AsNoTracking().SingleAsync(item => item.Id == playlistLinkId, cancellationToken);
+        // A link removed after this repair was queued has no cover left to repair.
+        var link = await db.PlaylistLinks.AsNoTracking().SingleOrDefaultAsync(item => item.Id == playlistLinkId, cancellationToken);
+        if (link == null) return DurableJobCompletion.Cancelled();
         var actor = execution.RequireActor();
         PersistenceGuard.RequireOwner(actor, link.OwnerUserId);
         RequireLinkExecutionContext(execution, actor, link);
@@ -45,7 +47,8 @@ public sealed partial class PlaylistOrchestrationService
             throw new UnauthorizedAccessException("The artwork summary is outside the selected source scope.");
         if (string.IsNullOrWhiteSpace(summary.SourceOwnerId) || summary.SourceOwnerId == "unknown-owner")
             return DurableJobCompletion.Retry("playlist_artwork_owner_unavailable", "The playlist owner is unavailable.", TimeSpan.FromMinutes(2));
-        await CheckSpotifyArtworkSyncAsync(execution, link, summary, cancellationToken);
+        if (!await CheckSpotifyArtworkSyncAsync(execution, link, summary, cancellationToken))
+            return DurableJobCompletion.Cancelled();
         if (!link.SyncArtwork || !IsSpotifyPersonalizedPlaylist(summary)) return DurableJobCompletion.Success();
         if (summary.ArtworkReferenceKey == null)
             return DurableJobCompletion.Retry("playlist_artwork_unavailable", "The playlist cover is temporarily unavailable.", TimeSpan.FromMinutes(2));
@@ -53,7 +56,8 @@ public sealed partial class PlaylistOrchestrationService
             new("spotify", ProviderResourceKind.Playlist, link.SourcePlaylistId), revision: summary.SourceRevision)), cancellationToken);
         if (!artwork.IsSuccess)
             return DurableJobCompletion.Retry("playlist_artwork_unavailable", "The playlist cover is temporarily unavailable.", TimeSpan.FromMinutes(2));
-        var current = await db.PlaylistLinks.AsNoTracking().SingleAsync(item => item.Id == link.Id, cancellationToken);
+        var current = await db.PlaylistLinks.AsNoTracking().SingleOrDefaultAsync(item => item.Id == link.Id, cancellationToken);
+        if (current == null) return DurableJobCompletion.Cancelled();
         if (current.Revision != link.Revision || current.TargetPlaylistId != link.TargetPlaylistId)
             return DurableJobCompletion.Retry("playlist_changed", "The playlist settings changed during cover repair.");
         var image = artwork.RequireValue();
@@ -78,17 +82,19 @@ public sealed partial class PlaylistOrchestrationService
                          name.StartsWith("Daily Mix", StringComparison.OrdinalIgnoreCase));
     }
 
-    private async Task CheckSpotifyArtworkSyncAsync(ProtocolExecutionContext execution, PlaylistLinkRecord link,
+    // Returns false when the link was removed while its work ran; the caller then stops without writing anything.
+    private async Task<bool> CheckSpotifyArtworkSyncAsync(ProtocolExecutionContext execution, PlaylistLinkRecord link,
         CollectedPlaylistSourceSnapshot source, CancellationToken cancellationToken)
     {
         if (link.SourceProviderId != "spotify" || link.ImportMode != PlaylistImportMode.Linked ||
             link.Mode == PlaylistLinkMode.Virtual || string.IsNullOrWhiteSpace(source.SourceOwnerId) ||
-            source.SourceOwnerId == "unknown-owner") return;
+            source.SourceOwnerId == "unknown-owner") return true;
         const string kind = "playlist-artwork-policy";
         var markerHash = Hash($"{link.Id:N}:{link.TargetProtocol}:{link.TargetBackendInstanceId}:{execution.VerifiedBackendPrincipalId}");
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);
-        var current = await db.PlaylistLinks.SingleAsync(item => item.Id == link.Id && item.OwnerUserId == link.OwnerUserId,
+        var current = await db.PlaylistLinks.SingleOrDefaultAsync(item => item.Id == link.Id && item.OwnerUserId == link.OwnerUserId,
             cancellationToken);
+        if (current == null) return false;
         var checkedBefore = await db.ExternalMetadataSnapshots.AnyAsync(item => item.OwnerUserId == link.OwnerUserId &&
             item.ProviderAccountId == link.ProviderAccountId && item.ProviderId == "spotify" && item.ResourceKind == kind &&
             item.ExternalIdHash == markerHash && item.Protocol == link.TargetProtocol &&
@@ -129,5 +135,6 @@ public sealed partial class PlaylistOrchestrationService
         link.SyncArtwork = current.SyncArtwork;
         link.Revision = current.Revision;
         link.UpdatedAt = current.UpdatedAt;
+        return true;
     }
 }

@@ -1,5 +1,6 @@
 using System.Data;
 using System.Text.Json;
+using allstarr.Core.Matching;
 using allstarr.Core.Playlists;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -92,6 +93,42 @@ public sealed partial class DurableJobQueue
         }
         return await EnqueueInExistingTransactionAsync(context,
             CreateManualPlaylistMaterializationRequest(link, generation, snapshotId, correlationId), cancellationToken);
+    }
+
+    private static readonly string[] PlaylistLinkWorkTypes =
+        ["playlist.materialize", TrackRematchJobHandler.Type, "playlist.provider-source-update"];
+
+    private sealed record PlaylistLinkWorkPayload(Guid? PlaylistLinkId);
+
+    // Work queued for one playlist link means nothing once that link is removed. Waiting work ends as cancelled and running
+    // work is asked to stop, as a cancellation from the dashboard does; the worker then closes it as cancelled.
+    internal static async Task<int> CancelPlaylistLinkWorkInExistingTransactionAsync(
+        AllstarrDbContext context, Guid ownerUserId, Guid playlistLinkId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (context.Database.CurrentTransaction == null)
+            throw new InvalidOperationException("Playlist work requires the caller's transaction.");
+        var active = await context.Jobs.Where(item => item.OwnerUserId == ownerUserId &&
+            PlaylistLinkWorkTypes.Contains(item.Type) && item.CancellationRequestedAt == null &&
+            (item.State == DurableJobState.Pending || item.State == DurableJobState.Running ||
+             item.State == DurableJobState.RetryScheduled)).ToArrayAsync(cancellationToken);
+        var cancelled = 0;
+        foreach (var job in active)
+        {
+            PlaylistLinkWorkPayload? payload;
+            try { payload = JsonSerializer.Deserialize<PlaylistLinkWorkPayload>(job.PayloadJson); }
+            catch (JsonException) { continue; }
+            if (payload?.PlaylistLinkId != playlistLinkId) continue;
+            job.CancellationRequestedAt = now;
+            if (job.State is DurableJobState.Pending or DurableJobState.RetryScheduled)
+            {
+                job.State = DurableJobState.Cancelled;
+                job.CompletedAt = now;
+            }
+            job.UpdatedAt = now;
+            job.Revision++;
+            cancelled++;
+        }
+        return cancelled;
     }
 
     private async Task<bool> HasPublishedSnapshotAsync(PlaylistLinkRecord link, CancellationToken cancellationToken)

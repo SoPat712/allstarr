@@ -2887,13 +2887,16 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         public int ArtworkCalls { get; private set; }
         public ProviderOutcome<ProviderPlaylistArtwork> Artwork { get; set; } =
             ProviderOutcome<ProviderPlaylistArtwork>.Failure(new ProviderError(ProviderErrorKind.CapabilityUnavailable));
-        public Task<CollectedPlaylistSourceSnapshot> CollectAsync(ProtocolExecutionContext context, PlaylistLinkRecord link, CancellationToken cancellationToken)
+        // Runs while the source is being read, for changes that land in the middle of a sync.
+        public Func<Task>? DuringCollect { get; set; }
+        public async Task<CollectedPlaylistSourceSnapshot> CollectAsync(ProtocolExecutionContext context, PlaylistLinkRecord link, CancellationToken cancellationToken)
         {
             CollectCalls++;
-            return FailureCode == null
+            if (DuringCollect != null) await DuringCollect();
+            return await (FailureCode == null
                 ? Task.FromResult(Snapshot)
                 : Task.FromException<CollectedPlaylistSourceSnapshot>(
-                    new PlaylistSourceUnavailableException(FailureCode, FailureError, link.SourceProviderId));
+                    new PlaylistSourceUnavailableException(FailureCode, FailureError, link.SourceProviderId)));
         }
         public Task<ProviderOutcome<ProviderPlaylistArtwork>> ResolveArtworkAsync(
             ProtocolExecutionContext context, PlaylistLinkRecord link, ProviderPlaylistArtworkRequest request,
