@@ -68,11 +68,29 @@ public sealed class ProviderDiagnosticExecutionFactoryTests
         var sessions = new Mock<IProviderCheckSessions>(MockBehavior.Strict);
         using var cancellation = new CancellationTokenSource();
         sessions.Setup(item => item.IsSignedInAsync(Provider, selected, cancellation.Token)).ReturnsAsync(false);
+        sessions.Setup(item => item.NotSignedInReasonAsync(Provider, selected, cancellation.Token)).ReturnsAsync((string?)null);
         var factory = Factory(ProviderAccountRequirement.Required, accounts, true, sessions.Object);
 
         var result = await Create(factory, selected, token: cancellation.Token);
 
         AssertFailure(result, 409, "account-needs-reauthentication");
+        sessions.VerifyAll();
+    }
+
+    [Fact]
+    public async Task Signed_provider_reports_a_connection_it_does_not_use_instead_of_asking_to_sign_in()
+    {
+        var selected = Guid.NewGuid();
+        var accounts = Resolved(Shared(selected));
+        var sessions = new Mock<IProviderCheckSessions>(MockBehavior.Strict);
+        sessions.Setup(item => item.IsSignedInAsync(Provider, selected, It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        sessions.Setup(item => item.NotSignedInReasonAsync(Provider, selected, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ProviderCheckSignIn.ConnectionNotUsed);
+        var factory = Factory(ProviderAccountRequirement.Required, accounts, true, sessions.Object);
+
+        var result = await Create(factory, selected);
+
+        AssertFailure(result, 409, ProviderCheckSignIn.ConnectionNotUsed);
         sessions.VerifyAll();
     }
 

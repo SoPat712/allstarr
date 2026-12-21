@@ -46,6 +46,11 @@ const checkGuides: Record<string, CheckGuide> = {
     step: "Downloads have not been verified. Run a playback check to verify the download path.",
   },
   "sample-unavailable": { label: "Sample unavailable", step: "Sample unavailable, retrying another recording." },
+  // A connection left over from an older catalog or a removed connection: nothing uses it, so it isn't checked.
+  "connection-not-used": {
+    label: "Not used",
+    step: "Allstarr doesn't use this connection, so there's nothing to check or sign in to. Remove it; the service keeps working through its other connection.",
+  },
   "authentication-required": {
     label: "Source requires authentication",
     step: "The source endpoint requires authentication. Check its sign-in.",
@@ -473,8 +478,13 @@ export function serviceWorkSentence(
   return parts.join(" ");
 }
 
-// Results that say nothing about whether the service works, matching diagnosticIsNeutral.
-const neutralReasons = new Set(["probe_not_available", "download-not-verified", "sample-unavailable"]);
+// Results that say nothing about whether the service works; diagnosticIsNeutral uses the same list.
+export const neutralReasons = new Set([
+  "probe_not_available",
+  "download-not-verified",
+  "sample-unavailable",
+  "connection-not-used",
+]);
 // The service asked Allstarr to wait: the capability is paused, not broken.
 export const pausedReasons = new Set(["ratelimited", "rate-limited", "rate_limited", "http-429", "http_429"]);
 
@@ -591,10 +601,7 @@ export function sourceUpdateNeedsRefresh(update: UpdateEvent) {
   return true;
 }
 
-const isNeutralCheck = (check: { reasonCode?: string | null }) =>
-  check.reasonCode === "probe_not_available" ||
-  check.reasonCode === "download-not-verified" ||
-  check.reasonCode === "sample-unavailable";
+const isNeutralCheck = (check: { reasonCode?: string | null }) => neutralReasons.has(check.reasonCode ?? "");
 
 const isChecked = (check: {
   health?: string | null;

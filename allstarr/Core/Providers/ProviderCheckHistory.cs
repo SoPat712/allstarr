@@ -51,7 +51,7 @@ public sealed class ProviderCheckHistory(IDbContextFactory<AllstarrDbContext> fa
         "account-needs-configuration" or "account-needs-reauthentication" or "unauthorized" or
         "rate-limited" or "transient-failure" or "permanent-failure" or "incompatible-media" or
         "probe_failed" or "timeout" or "sample-unavailable" or "service_unavailable" or
-        "download-not-verified" or "probe_not_available" or "container-conversion-failed" or
+        "download-not-verified" or "probe_not_available" or "container-conversion-failed" or ProviderCheckSignIn.ConnectionNotUsed or
         "media-tools-unavailable" or "verification-required" or "authentication-required" or
         "access-denied" or "not-found" or "metadata-not-found" or "metadata-invalid" or
         "playlist-not-found" or "playlist-empty" or "playlist-invalid" or

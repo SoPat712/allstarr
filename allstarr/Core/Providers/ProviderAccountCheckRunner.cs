@@ -12,6 +12,32 @@ namespace allstarr.Core.Providers;
 public interface IProviderCheckSessions
 {
     Task<bool> IsSignedInAsync(string provider, Guid? accountId, CancellationToken token);
+
+    /// <summary>
+    /// Why a connection that isn't signed in can't be checked, when signing in wouldn't help: a connection left over from
+    /// an older catalog or a removed one keeps no sign-in Allstarr reads. Null means it needs a sign-in.
+    /// </summary>
+    Task<string?> NotSignedInReasonAsync(string provider, Guid? accountId, CancellationToken token) => Task.FromResult<string?>(null);
+}
+
+/// <summary>
+/// The one sign-in rule for checks of a signed-in service: the account test, the test of one capability, scheduled
+/// checks and Try all ask it before contacting the service.
+/// </summary>
+public static class ProviderCheckSignIn
+{
+    public const string NeedsSignIn = "account-needs-reauthentication";
+    /// <summary>A connection Allstarr doesn't use: checking it says nothing about the service.</summary>
+    public const string ConnectionNotUsed = "connection-not-used";
+
+    /// <summary>Null when the connection may be checked; otherwise the reason its checks report without running.</summary>
+    public static async Task<string?> BlockedAsync(IProviderCheckSessions? sessions, string provider, Guid? accountId,
+        CancellationToken token)
+    {
+        if (sessions == null) return NeedsSignIn;
+        if (await sessions.IsSignedInAsync(provider, accountId, token)) return null;
+        return await sessions.NotSignedInReasonAsync(provider, accountId, token) ?? NeedsSignIn;
+    }
 }
 
 public sealed class ProviderCheckSessions(IDbContextFactory<AllstarrDbContext> factory,
@@ -55,6 +81,18 @@ public sealed class ProviderCheckSessions(IDbContextFactory<AllstarrDbContext> f
                 provider, exception.GetType().Name);
             return false;
         }
+    }
+
+    // A leftover's sign-in belonged to an older catalog or a removed connection: it is never renewed, the sign-in helper
+    // skips it and nothing reads it, so "sign in again" would send the administrator to a sign-in that can't help.
+    public async Task<string?> NotSignedInReasonAsync(string provider, Guid? accountId, CancellationToken token)
+    {
+        if (accountId is not { } id) return null;
+        await using var db = await factory.CreateDbContextAsync(token);
+        var account = await db.ProviderAccounts.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id && row.ProviderId == provider, token);
+        if (account == null) return null;
+        return (await ExtensionAccountLeftovers.FindAsync(db, [account], token)).ContainsKey(id)
+            ? ProviderCheckSignIn.ConnectionNotUsed : null;
     }
 }
 
@@ -231,12 +269,12 @@ public sealed class ProviderAccountCheckRunner(
         ProviderRuntimeStatus baseline, string correlation, CancellationToken token)
     {
         if (registry?.TryGet(key.Provider, out var descriptor) == true && descriptor!.UsesSignedSession &&
-            (sessions == null || !await sessions.IsSignedInAsync(key.Provider, account?.Id, token)))
+            await ProviderCheckSignIn.BlockedAsync(sessions, key.Provider, account?.Id, token) is { } blocked)
             return new(key, account?.Revision, baseline with
             {
-                Health = ProviderHealthState.Degraded,
+                Health = ProviderRuntimeStatus.IsNeutralReason(blocked) ? ProviderHealthState.Unknown : ProviderHealthState.Degraded,
                 TestedAt = time.GetUtcNow(),
-                ReasonCode = "account-needs-reauthentication"
+                ReasonCode = blocked
             });
         var values = await ReadSecretsAsync(account, token);
         if (account != null)

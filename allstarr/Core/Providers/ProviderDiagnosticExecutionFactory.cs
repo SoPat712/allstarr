@@ -30,10 +30,14 @@ public sealed class ProviderDiagnosticExecutionFactory(
                     accountId, null, AllowManagedDiagnosticAccount: actor.Kind == ProviderActorKind.Administrator && accountId.HasValue), token).WaitAsync(token);
         }
         catch (UnauthorizedAccessException) { return new(null, 403, "account_forbidden"); }
-        if (descriptor.UsesSignedSession && (resolved == null || sessions == null ||
-            !await sessions.IsSignedInAsync(providerId, resolved.Account.AccountId, token).WaitAsync(token)))
-            return new(null, 409, accountId.HasValue && resolved?.Account.AccountId == accountId ? "account-needs-reauthentication" : "sign_in_needed")
-            { AccountRevision = resolved?.Account.Revision };
+        var blocked = !descriptor.UsesSignedSession ? null
+            : resolved == null ? "sign_in_needed"
+            : await ProviderCheckSignIn.BlockedAsync(sessions, providerId, resolved.Account.AccountId, token).WaitAsync(token);
+        // "Sign in again" is about the connection that was asked for; without one, a connection needs signing in.
+        if (blocked == ProviderCheckSignIn.NeedsSignIn && !(accountId.HasValue && resolved?.Account.AccountId == accountId))
+            blocked = "sign_in_needed";
+        if (blocked != null)
+            return new(null, 409, blocked) { AccountRevision = resolved?.Account.Revision };
         if (selected.AccountRequirement == ProviderAccountRequirement.Required && resolved == null ||
             accountId.HasValue && resolved?.Account.AccountId != accountId)
             return new(null, 404, "account_unavailable");

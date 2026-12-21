@@ -491,7 +491,10 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
                 latencyMs = connectionLatencyMs,
                 bars = ConnectivityQuality.Bars(connectionLatencyMs, healthy, ConnectivityMetric.ApiLatency),
                 metric = "api-latency",
-                reasonCode = failedCapabilities.FirstOrDefault()?.ReasonCode ?? signInReason,
+                // A connection Allstarr doesn't use is not checked at all; say so instead of "isn't working".
+                reasonCode = failedCapabilities.FirstOrDefault()?.ReasonCode ?? signInReason ??
+                    (connection.Statuses.Any(item => item.ReasonCode == ProviderCheckSignIn.ConnectionNotUsed)
+                        ? ProviderCheckSignIn.ConnectionNotUsed : null),
                 failedCapabilities,
                 capabilities = connection.Statuses.Where(item => item.IsSupported).Select(item => new
                 {

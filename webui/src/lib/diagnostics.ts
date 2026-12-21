@@ -1,4 +1,4 @@
-import { checkGuide, retryLine } from "./sources";
+import { checkGuide, neutralReasons, retryLine } from "./sources";
 
 export type DiagnosticFailure = {
   stage?: string;
@@ -19,9 +19,7 @@ const isRateLimited = (result: DiagnosticFailure) =>
 export function diagnosticIsNeutral(result: DiagnosticFailure) {
   return (
     isRateLimited(result) ||
-    ["probe_not_available", "download-not-verified", "sample-unavailable"].includes(
-      (result.failureCode ?? result.reasonCode ?? result.error ?? "").toLowerCase(),
-    )
+    neutralReasons.has((result.failureCode ?? result.reasonCode ?? result.error ?? "").toLowerCase())
   );
 }
 
@@ -33,8 +31,7 @@ export function diagnosticFailureMessage(result: DiagnosticFailure) {
     const retryAt = result.retryAt ?? result.failedCapabilities?.find(item => item.retryAt)?.retryAt;
     return retryAt ? retryLine(retryAt) : checkGuide("rate-limited")!.step;
   }
-  if (code === "probe_not_available" || code === "download-not-verified" || code === "sample-unavailable")
-    return checkGuide(code)!.step;
+  if (neutralReasons.has(code)) return checkGuide(code)!.step;
   if (
     code === "lyrics-upstream-busy-or-timed-out" ||
     (result.capability === "lyrics" && ["timeout", "service_unavailable"].includes(code))

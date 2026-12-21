@@ -12,6 +12,23 @@ it("explains an unavailable test sample without blaming the service", () => {
   expect(diagnosticIsNeutral({ reasonCode: "service_unavailable" })).toBe(false);
 });
 
+it("never asks to sign in to a connection Allstarr doesn't use", () => {
+  // The account test of a connection left from an older catalog: nothing was checked, so nothing failed.
+  const result = { metric: "api-latency", reasonCode: "connection-not-used", failedCapabilities: [] };
+  expect(diagnosticIsNeutral(result)).toBe(true);
+  const message = diagnosticFailureMessage(result);
+  expect(message).toContain("doesn't use this connection");
+  expect(message).not.toContain("Sign in again");
+  // A real sign-in failure on a connection in use still says so.
+  expect(
+    diagnosticFailureMessage({
+      metric: "api-latency",
+      reasonCode: "account-needs-reauthentication",
+      failedCapabilities: [{ capability: "metadata", reasonCode: "account-needs-reauthentication" }],
+    }),
+  ).toBe("Sign in again.");
+});
+
 it.each(["probe_not_available", "download-not-verified"])(
   "explains neutral %s without calling it a failure",
   reasonCode => {

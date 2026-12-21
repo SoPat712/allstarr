@@ -1066,11 +1066,11 @@ public class ProviderStatusManager
         {
             if (!extensionCapability!.HasUsableImplementation) return new(false, "probe_not_available");
             if (ProviderRegistry!.GetRequired(provider).UsesSignedSession &&
-                (_services?.GetService<IProviderCheckSessions>() is not { } sessions ||
-                 !await sessions.IsSignedInAsync(provider, providerAccountId, cancellationToken)))
-                return new(false, "account-needs-reauthentication");
+                await ProviderCheckSignIn.BlockedAsync(_services?.GetService<IProviderCheckSessions>(), provider,
+                    providerAccountId, cancellationToken) is { } blocked)
+                return new(false, blocked);
             var result = await ProbeDiagnosticAsync(provider, extensionCapability.Capability, providerAccountId, cancellationToken);
-            return result.ReasonCode == "sign_in_needed" ? result with { ReasonCode = "account-needs-reauthentication" } : result;
+            return result.ReasonCode == "sign_in_needed" ? result with { ReasonCode = ProviderCheckSignIn.NeedsSignIn } : result;
         }
         return (provider, capability) switch
         {

@@ -972,6 +972,10 @@ public sealed class ProviderCtsDiagnosticRunnerTests
             .ReturnsAsync(new ProviderRouteAccountResolution(account, 1));
         var sessions = new Mock<IProviderCheckSessions>(MockBehavior.Strict);
         sessions.Setup(item => item.IsSignedInAsync("fixture", account.AccountId, It.IsAny<CancellationToken>())).ReturnsAsync(signedIn);
+        // A connection in use that isn't signed in needs a sign-in.
+        if (!signedIn)
+            sessions.Setup(item => item.NotSignedInReasonAsync("fixture", account.AccountId, It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string?)null);
         using var selector = new ProviderCtsTrackSelector(Mock.Of<IDbContextFactory<AllstarrDbContext>>(MockBehavior.Strict));
         var runner = new ProviderCtsDiagnosticRunner(registry.Object, accounts.Object, selector, Mock.Of<IProviderOutcomeObserver>(), sessions: sessions.Object);
 
