@@ -421,7 +421,6 @@
     if (active === "storage")
       requests.push(
         ["cache", settings.cache()],
-        ["preview", settings.cachePreview()],
         ["cachedSongs", downloads.list("cache")],
         ["keptSongs", downloads.list("kept")],
         [
@@ -432,6 +431,9 @@
             .catch(() => null),
         ],
       );
+    // The cleanup preview reads every cache file, which can take a while on a cold disk, so it fills in after the page
+    // shows instead of holding the rest of Storage back.
+    if (active === "storage") void loadPreview();
     const results = await Promise.allSettled(requests.map(item => item[1]));
     results.forEach((result, index) => {
       if (result.status === "rejected") {
@@ -441,7 +443,6 @@
       if (requests[index][0] === "schema") schema = result.value as UiSchema;
       if (requests[index][0] === "config") config = result.value as Record<string, unknown>;
       if (requests[index][0] === "cache") cache = result.value as typeof cache;
-      if (requests[index][0] === "preview") preview = result.value as typeof preview;
       if (requests[index][0] === "cachedSongs") cachedSongs = result.value as DownloadsResponse;
       if (requests[index][0] === "keptSongs") keptSongs = result.value as DownloadsResponse;
       if (requests[index][0] === "database") databaseBytes = result.value as number | null;
@@ -449,6 +450,18 @@
     });
     loading = false;
     refreshing = false;
+  }
+  let previewLoading = false;
+  async function loadPreview() {
+    if (previewLoading) return;
+    previewLoading = true;
+    try {
+      preview = await settings.cachePreview();
+    } catch {
+      // The preview is a nice-to-have; the totals and actions above work without it.
+    } finally {
+      previewLoading = false;
+    }
   }
   const scheduler = createRefreshScheduler(() => refresh());
   $effect(() => {

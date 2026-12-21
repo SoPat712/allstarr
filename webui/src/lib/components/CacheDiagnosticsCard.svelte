@@ -81,7 +81,7 @@
     </div>
     <div>
       <dt>Can be cleaned now</dt>
-      <dd>{bytes(reclaimableBytes)}</dd>
+      <dd>{preview ? bytes(reclaimableBytes) : "Counting…"}</dd>
     </div>
   </dl>
 
@@ -148,6 +148,7 @@
     label="Limits and cleanup preview"
     description="what a cleanup would remove, before anything is deleted"
   >
+    {#if !preview}<p class="mb-2 text-sm text-ink-muted">Counting what a cleanup would remove…</p>{/if}
     <dl class="cache-preview-grid">
       <div>
         <dt>Artwork entry limit</dt>
@@ -157,52 +158,56 @@
         <dt>Decoded artwork limit</dt>
         <dd>{countLabel(snapshot?.artworkLimits.maximumDecodedPixels ?? 0, "pixel")}</dd>
       </div>
-      <div>
-        <dt>Cleanup runs every</dt>
-        <dd>{duration(preview?.media.cleanupIntervalSeconds ?? 0)}</dd>
-      </div>
-      <div>
-        <dt>Expired</dt>
-        <dd>{(preview?.metadata.expiredEntries ?? 0) + (preview?.media.expiredEntries ?? 0)}</dd>
-      </div>
-      <div>
-        <dt>No expiry</dt>
-        <dd>{(preview?.metadata.noExpiryEntries ?? 0) + (preview?.media.noExpiryEntries ?? 0)}</dd>
-      </div>
-      <div>
-        <dt>Stale account scopes</dt>
-        <dd>{preview?.metadata.staleAuthorizationScopeEntries ?? 0}</dd>
-      </div>
-      <div>
-        <dt>Obsolete revisions</dt>
-        <dd>{preview?.metadata.supersededEntries ?? 0}</dd>
-      </div>
-      <div>
-        <dt>Orphaned or malformed</dt>
-        <dd>
-          {(preview?.metadata.unknownOwnerEntries ?? 0) +
-            (preview?.media.orphanedMetadataFiles ?? 0) +
-            (preview?.media.orphanedPayloadFiles ?? 0) +
-            (preview?.media.malformedMetadataFiles ?? 0) +
-            (preview?.unreferencedArtworkPayloads ?? 0)}
-        </dd>
-      </div>
-      <div>
-        <dt>Over quota</dt>
-        <dd>{(preview?.metadata.overQuotaEntries ?? 0) + (preview?.media.overQuotaEntries ?? 0)}</dd>
-      </div>
+      {#if preview}
+        <div>
+          <dt>Cleanup runs every</dt>
+          <dd>{duration(preview?.media.cleanupIntervalSeconds ?? 0)}</dd>
+        </div>
+        <div>
+          <dt>Expired</dt>
+          <dd>{(preview?.metadata.expiredEntries ?? 0) + (preview?.media.expiredEntries ?? 0)}</dd>
+        </div>
+        <div>
+          <dt>No expiry</dt>
+          <dd>{(preview?.metadata.noExpiryEntries ?? 0) + (preview?.media.noExpiryEntries ?? 0)}</dd>
+        </div>
+        <div>
+          <dt>Stale account scopes</dt>
+          <dd>{preview?.metadata.staleAuthorizationScopeEntries ?? 0}</dd>
+        </div>
+        <div>
+          <dt>Obsolete revisions</dt>
+          <dd>{preview?.metadata.supersededEntries ?? 0}</dd>
+        </div>
+        <div>
+          <dt>Orphaned or malformed</dt>
+          <dd>
+            {(preview?.metadata.unknownOwnerEntries ?? 0) +
+              (preview?.media.orphanedMetadataFiles ?? 0) +
+              (preview?.media.orphanedPayloadFiles ?? 0) +
+              (preview?.media.malformedMetadataFiles ?? 0) +
+              (preview?.unreferencedArtworkPayloads ?? 0)}
+          </dd>
+        </div>
+        <div>
+          <dt>Over quota</dt>
+          <dd>{(preview?.metadata.overQuotaEntries ?? 0) + (preview?.media.overQuotaEntries ?? 0)}</dd>
+        </div>
+      {/if}
       <div>
         <dt>Extension storage</dt>
         <dd>{bytes(snapshot?.extensionStorage.payloadBytes)} of {bytes(snapshot?.extensionStorage.maximumBytes)}</dd>
       </div>
-      <div>
-        <dt>Last automatic cleanup</dt>
-        <dd>
-          {preview?.media.lastCleanupAt
-            ? `${formatLocalDateTime(preview.media.lastCleanupAt, "Invalid Date")} · ${preview.media.lastCleanupDeletedEntries} removed`
-            : "Not yet run"}
-        </dd>
-      </div>
+      {#if preview}
+        <div>
+          <dt>Last automatic cleanup</dt>
+          <dd>
+            {preview?.media.lastCleanupAt
+              ? `${formatLocalDateTime(preview.media.lastCleanupAt, "Invalid Date")} · ${preview.media.lastCleanupDeletedEntries} removed`
+              : "Not yet run"}
+          </dd>
+        </div>
+      {/if}
     </dl>
     {#if preview?.metadata.scanLimitReached || preview?.media.scanLimitReached || preview?.artworkReferenceScanLimitReached}
       <div class="cache-scan-warning">

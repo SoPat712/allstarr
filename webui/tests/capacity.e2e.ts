@@ -210,6 +210,23 @@ for (const width of [390, 1280])
     });
   }
 
+test("Storage shows before the slow cleanup preview, which fills in after", async ({ page }) => {
+  await mockCapacity(page);
+  let release!: () => void;
+  const held = new Promise<void>(resolve => (release = resolve));
+  // Added after the shared mock, so this handler answers the preview first.
+  await page.route("**/api/admin/cache/maintenance/preview", async route => {
+    await held;
+    await route.fallback();
+  });
+  await page.goto("/#/settings/storage");
+  await expect(page.getByRole("form", { name: "Speed settings", exact: true })).toBeVisible();
+  const cleaned = page.locator("dt", { hasText: "Can be cleaned now" }).locator("xpath=following-sibling::dd[1]");
+  await expect(cleaned).toHaveText("Counting…");
+  release();
+  await expect(cleaned).toHaveText(/\d/);
+});
+
 test("Audio resource policy is unavailable to listeners", async ({ page }) => {
   const mock = await mockCapacity(page, false);
   await page.goto("/#/settings/storage");
