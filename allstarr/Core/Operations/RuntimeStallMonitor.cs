@@ -123,26 +123,33 @@ public sealed class RuntimeStallMonitor(ILogger<RuntimeStallMonitor> logger) : I
 }
 
 /// <summary>
-/// Says when memory is worth giving back: enough work went by since the last time to leave something behind, and nothing
-/// much has happened for two minutes, so nobody waits for the pause it takes.
+/// Says when memory is worth giving back: a busy stretch left something behind, and it has been over for two minutes, so
+/// hardly anybody waits for the pause it takes.
 /// </summary>
 internal sealed class QuietMemoryRelease
 {
-    internal const long QuietBytesPerMinute = 48L * 1024 * 1024;
+    // The regular checks, a song that plays and an app that is open stay well below this; an import or a scan doesn't.
+    internal const long QuietBytesPerMinute = 192L * 1024 * 1024;
     internal const long WorkBefore = 512L * 1024 * 1024;
     internal static readonly TimeSpan AtMostEvery = TimeSpan.FromMinutes(15);
     private long lastAllocated;
-    private long releasedAllocated;
+    private long work;
     private TimeSpan releasedAt;
     private int quietMinutes;
 
     /// <summary>Asked once a minute with the bytes the process has allocated since it started.</summary>
     public bool IsDue(TimeSpan now, long allocated)
     {
-        quietMinutes = allocated - lastAllocated <= QuietBytesPerMinute ? quietMinutes + 1 : 0;
+        var minute = allocated - lastAllocated;
         lastAllocated = allocated;
-        if (quietMinutes < 2 || allocated - releasedAllocated < WorkBefore || now - releasedAt < AtMostEvery) return false;
-        releasedAllocated = allocated;
+        if (minute > QuietBytesPerMinute)
+        {
+            work += minute;
+            quietMinutes = 0;
+            return false;
+        }
+        if (++quietMinutes < 2 || work < WorkBefore || now - releasedAt < AtMostEvery) return false;
+        work = 0;
         releasedAt = now;
         return true;
     }

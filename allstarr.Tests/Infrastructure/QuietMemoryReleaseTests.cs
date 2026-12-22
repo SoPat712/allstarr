@@ -23,6 +23,15 @@ public sealed class QuietMemoryReleaseTests
         Assert.Equal(Enumerable.Repeat(false, 10).Append(true), Minutes(11, 0));
     }
 
+    // Health checks and an open app go on all day; compacting every quarter of an hour because of them helps nobody.
+    [Fact]
+    public void RegularBackgroundWorkIsNotAReason()
+    {
+        Assert.DoesNotContain(true, Minutes(600, QuietMemoryRelease.QuietBytesPerMinute / 2));
+        Minutes(3, Busy);
+        Assert.Equal([false, true], Minutes(2, QuietMemoryRelease.QuietBytesPerMinute / 2));
+    }
+
     [Fact]
     public void ABusyServerIsNeverPaused() => Assert.DoesNotContain(true, Minutes(600, Busy));
 
