@@ -68,11 +68,19 @@ public sealed class CleanOnlyProtocolContent(IEffectiveProviderPolicyResolver po
                 var envelope = response.IsSuccessStatusCode ? JsonNode.Parse(response.Body)?["subsonic-response"] as JsonObject : null;
                 item = envelope != null && Text(envelope, "status") == "ok" ? envelope["song"] : null;
             }
-            return item is JsonObject row && Text(row, context.Protocol == ProtocolKind.Jellyfin ? "Id" : "id") == id &&
-                (context.Protocol != ProtocolKind.Jellyfin || Text(row, "Type") == "Audio" || artwork && Text(row, "Type") == "MusicAlbum") && Rating(row, context.Protocol) is 0 or 3;
+            return item is JsonObject row && AllowsRow(row, id, context.Protocol, artwork);
         }
         catch (Exception error) when (error is System.Text.Json.JsonException or HttpRequestException) { return false; }
     }
+
+    /// <summary>
+    /// Whether the media server's own row for this item is verified clean: the one check for a single item and for a
+    /// list of them read together.
+    /// </summary>
+    internal static bool AllowsRow(JsonObject row, string id, ProtocolKind protocol, bool artwork = false) =>
+        Text(row, protocol == ProtocolKind.Jellyfin ? "Id" : "id") == id &&
+        (protocol != ProtocolKind.Jellyfin || Text(row, "Type") == "Audio" || artwork && Text(row, "Type") == "MusicAlbum") &&
+        Rating(row, protocol) is 0 or 3;
 
     public async Task<bool> IsPlaylistAsync(HttpContext http)
     {

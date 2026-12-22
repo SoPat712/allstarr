@@ -5,6 +5,9 @@ namespace allstarr.Services.Jellyfin;
 
 internal sealed class JellyfinProviderQuery(IQueryCollection query, string? searchTerm = null, int defaultLimit = int.MaxValue, bool membership = false)
 {
+    /// <summary>Where rows stand on the album being listed, for rows whose own numbers place them on another one.</summary>
+    public IReadOnlyDictionary<Dictionary<string, object?>, (int Disc, int Track)>? AlbumPlaces { get; init; }
+
     public int StartIndex => int.TryParse(query["StartIndex"], out var value) ? Math.Max(0, value) : 0;
     public int Limit => int.TryParse(query["Limit"], out var value) ? Math.Max(0, value) : Math.Max(0, defaultLimit);
 
@@ -116,7 +119,7 @@ internal sealed class JellyfinProviderQuery(IQueryCollection query, string? sear
         if (key == "LastPlayedDate") return Nullable.Compare(Date(HistoryText(left, key)), Date(HistoryText(right, key)));
         if (key == "DateCreated") return Nullable.Compare(Date(Text(left, key)), Date(Text(right, key)));
         if (key is "ProductionYear" or "IndexNumber" or "ParentIndexNumber" or "RunTimeTicks")
-            return Nullable.Compare(Number(left, key), Number(right, key));
+            return Nullable.Compare(Place(left, key), Place(right, key));
         if (key == "Artists")
             return StringComparer.OrdinalIgnoreCase.Compare(Artist(left), Artist(right));
         return StringComparer.OrdinalIgnoreCase.Compare(SortText(left, key), SortText(right, key));
@@ -135,6 +138,10 @@ internal sealed class JellyfinProviderQuery(IQueryCollection query, string? sear
 
     private static string SortText(Dictionary<string, object?> item, string key) => key == "SortName" && string.IsNullOrWhiteSpace(Text(item, key))
         ? Text(item, "Name") : Text(item, key);
+
+    private long? Place(Dictionary<string, object?> item, string key) =>
+        key is "ParentIndexNumber" or "IndexNumber" && AlbumPlaces?.TryGetValue(item, out var place) == true
+            ? key == "IndexNumber" ? place.Track : place.Disc : Number(item, key);
 
     private static long? Number(Dictionary<string, object?> item, string key) => long.TryParse(Text(item, key), NumberStyles.Integer,
         CultureInfo.InvariantCulture, out var number) ? number : null;

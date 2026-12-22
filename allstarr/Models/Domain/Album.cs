@@ -30,4 +30,8 @@ public class Album
     public string? ExternalProvider { get; set; }
     public string? ExternalId { get; set; }
     public List<Song> Songs { get; set; } = new();
+
+    /// <summary>Songs read with the album that this listener's explicit-music choice leaves out of <see cref="Songs"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int HiddenSongs { get; set; }
 }

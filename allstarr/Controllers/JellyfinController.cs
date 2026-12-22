@@ -150,12 +150,15 @@ public partial class JellyfinController : ControllerBase
         CancellationToken cancellationToken = default) =>
         _providerGateway.GetSongAsync(HttpContext.RequireProtocolExecutionContext(), provider, externalId);
 
+    // A source that is cooling down, failing or slow gives way to the saved album or another source's copy quickly.
+    // Every album item and song list is read here, so they all count the songs this listener's list shows.
     private async Task<Album?> GetProviderAlbumAsync(
         string provider,
         string externalId,
         CancellationToken cancellationToken = default) =>
-        await _providerGateway.GetAlbumAsync(HttpContext.RequireProtocolExecutionContext(), provider, externalId) ??
-        await SavedAlbumAsync($"ext-{provider}-album-{externalId}", cancellationToken);
+        await ServiceAlbumReads.ReadAsync(_providerGateway, HttpContext.RequireProtocolExecutionContext(), provider, externalId,
+            () => SavedAlbumAsync($"ext-{provider}-album-{externalId}", cancellationToken)) is { } album
+            ? ServiceAlbumReads.AsListed(album) : null;
 
     // Albums built from playlist songs can come from a source with no album details; they open to their saved songs.
     private async Task<Album?> SavedAlbumAsync(string albumId, CancellationToken cancellationToken) =>
@@ -321,9 +324,12 @@ public partial class JellyfinController : ControllerBase
                 return _itemProtocolAdapter.ShapeSong(song);
 
             case "album":
-                var album = await GetProviderAlbumAsync(provider, externalId, cancellationToken);
-                if (album == null) return _itemProtocolAdapter.ShapeNotFound("Album");
-                return _itemProtocolAdapter.ShapeAlbum(album);
+                using (ServiceAlbumReads.Watch(_logger, "album item", provider))
+                {
+                    var album = await GetProviderAlbumAsync(provider, externalId, cancellationToken);
+                    if (album == null) return _itemProtocolAdapter.ShapeNotFound("Album");
+                    using (RequestTiming.Current?.Stage("render")) return _itemProtocolAdapter.ShapeAlbum(album);
+                }
 
             case "artist":
                 var artist = await GetProviderArtistAsync(provider, externalId, cancellationToken);
@@ -370,8 +376,9 @@ public partial class JellyfinController : ControllerBase
         using var merging = type == "album" ? allstarr.Core.Operations.RequestTiming.Current?.Stage("merge") : null;
         var items = await ReadExternalChildRowsAsync(provider, type, externalId, includeItemTypes,
             cancellationToken, selectedArtistId, artistRelation);
+        if (items != null && type == "album") items = await WithLibraryCopiesAsync(items, cancellationToken);
         return items == null ? _responseBuilder.CreateError(404, "Album not found") :
-            await ShapeProviderQueryAsync(items, "ParentIndexNumber,IndexNumber,SortName");
+            await ShapeProviderQueryAsync(items, "ParentIndexNumber,IndexNumber,SortName", oneAlbum: type == "album");
     }
 
     #endregion

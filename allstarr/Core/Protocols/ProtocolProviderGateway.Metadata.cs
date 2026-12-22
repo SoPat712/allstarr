@@ -3,6 +3,7 @@ using allstarr.Core.Caching;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
+using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
 using allstarr.Models.Domain;
@@ -32,6 +33,7 @@ public sealed partial class ProtocolProviderGateway
     private readonly ConcurrentDictionary<string, Lazy<Task<string?>>> metadataWork = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, int> foregroundMetadata = new(StringComparer.Ordinal);
     private static readonly TimeSpan MetadataFreshFor = TimeSpan.FromHours(24);
+    private static readonly TimeSpan PartialAlbumFreshFor = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan MetadataRetention = TimeSpan.FromDays(7);
 
     private async Task<T?> FullMetadataAsync<T>(ProviderExecutionContext source, ProviderResourceKind kind,
@@ -41,7 +43,9 @@ public sealed partial class ProtocolProviderGateway
         var cached = await ReadCachedMetadataAsync<T>(source.Actor, source.ProviderId, kind, externalId, true, source.Account);
         var clock = timeProvider ?? TimeProvider.System;
         var stamp = applicationCache?.IsEnabled == true ? await applicationCache.GetStringAsync(key + ":fetched") : null;
-        if (cached != null && DateTimeOffset.TryParse(stamp, out var at) && clock.GetUtcNow() - at < MetadataFreshFor)
+        // An album whose service cut its song list short is asked for again soon, not kept that way for a day.
+        var freshFor = cached is Album album && Music.ServiceAlbumReads.IsPartial(album) ? PartialAlbumFreshFor : MetadataFreshFor;
+        if (cached != null && DateTimeOffset.TryParse(stamp, out var at) && clock.GetUtcNow() - at < freshFor)
             return cached;
         var work = metadataWork.GetOrAdd(key, _ => new(() => Task.Run(FetchAsync)));
         if (cached != null)
@@ -73,6 +77,16 @@ public sealed partial class ProtocolProviderGateway
                 { IsReadOnly = source.IsReadOnly };
                 var value = await fetch(execution).WaitAsync(timeout.Token);
                 if (value == null) return null;
+                // A song list the service cut short this time never replaces the whole one: that stays for as long as it
+                // was stored for, and the service is asked again soon.
+                if (value is Album read && Music.ServiceAlbumReads.IsPartial(read) &&
+                    await ReadCachedMetadataAsync<Album>(source.Actor, source.ProviderId, kind, externalId, true, source.Account) is { Songs.Count: > 0 } whole &&
+                    !Music.ServiceAlbumReads.IsPartial(whole))
+                {
+                    await applicationCache!.SetStringAsync(key + ":fetched",
+                        (clock.GetUtcNow() - MetadataFreshFor + PartialAlbumFreshFor).ToString("O"), MetadataRetention);
+                    return JsonSerializer.Serialize(whole, MetadataJson);
+                }
                 await CacheMetadataAsync(execution, kind, externalId, value);
                 await CacheMetadataAsync(execution, kind, externalId, value, true);
                 return JsonSerializer.Serialize(value, MetadataJson);
@@ -165,10 +179,32 @@ public sealed partial class ProtocolProviderGateway
     public async Task<Album?> GetStoredAlbumAsync(ProtocolExecutionContext protocol, string providerId, string externalId)
     {
         var album = await ReadStoredMetadataAsync<Album>(protocol, providerId, ProviderResourceKind.Album, externalId);
+        // A search or an artist page stores an album's line over the album itself, and that line goes first; the album
+        // read in full is kept longer, with its songs.
+        if ((album is not { Songs.Count: > 0 } || Music.ServiceAlbumReads.IsPartial(album)) &&
+            await ReadStoredMetadataAsync<Album>(protocol, providerId, ProviderResourceKind.Album, externalId, true) is { } full &&
+            full.Songs.Count > (album?.Songs.Count ?? 0))
+            album = full;
         if (album == null || string.IsNullOrWhiteSpace(album.Id)) return null;
         var policy = await ResolveEffectivePolicyAsync(protocol);
-        album.Songs = album.Songs.Where(song => policy?.Includes(song) != false).ToList();
+        Music.ServiceAlbumReads.KeepAllowed(album, policy);
+        await UseStoredPublicIdsAsync(protocol, NormalizeProvider(providerId), album.Songs, policy);
         return album;
+    }
+
+    // Stored songs go by the ids a read from the service gives them, so an app sees the same songs while it is unavailable.
+    private async Task UseStoredPublicIdsAsync(ProtocolExecutionContext protocol, string provider, List<Song> songs, EffectiveProviderPolicySnapshot? policy)
+    {
+        var named = songs.Where(song => !string.IsNullOrWhiteSpace(song.ExternalId)).ToArray();
+        if (identities == null || named.Length == 0 || protocol.Actor?.EffectiveUserId == null || !IsAutomaticProvider(provider, policy)) return;
+        try
+        {
+            if (await StoredReadContextAsync(protocol, protocol.Actor, provider) is { } context) await UseKnownPublicIdsAsync(context, named, protocol);
+        }
+        catch (Exception error) when (!protocol.CancellationToken.IsCancellationRequested)
+        {
+            logger?.LogDebug("Could not name stored album songs ({ErrorType})", error.GetType().Name);
+        }
     }
 
     public async Task<Artist?> GetStoredArtistAsync(ProtocolExecutionContext protocol, string providerId, string externalId)
@@ -246,9 +282,7 @@ public sealed partial class ProtocolProviderGateway
             var payload = await applicationCache.GetStringAsync(MetadataAccountKey(actor, provider, kind, externalId, detail));
             var source = payload == null ? null : JsonSerializer.Deserialize<MetadataAccount>(payload);
             if (source == null) return null;
-            var routed = await PlanExactAsync<IProviderMetadataCapability>(protocol, provider,
-                ProviderCapabilityKind.Metadata, "protocol-metadata-read-account");
-            if (routed.Candidate?.Context.Account is not { } account || account.AccountId != source.Id ||
+            if ((await StoredReadContextAsync(protocol, actor, provider))?.Account is not { } account || account.AccountId != source.Id ||
                 account.Revision != source.Revision) return null;
             return await ReadCachedMetadataAsync<T>(actor, provider, kind, externalId, detail, account);
         }
@@ -257,6 +291,38 @@ public sealed partial class ProtocolProviderGateway
             logger?.LogDebug("Could not read account metadata ({ErrorType})", error.GetType().Name);
             return null;
         }
+    }
+
+    // Who a stored read is for. Nothing is asked of the source, so this is no route to it and it reads while the source
+    // cools down; the source must be on and the account must still be the listener's to use, at its current revision.
+    private async Task<ProviderExecutionContext?> StoredReadContextAsync(ProtocolExecutionContext protocol, ProviderActorContext actor, string provider)
+    {
+        var request = Request(protocol, actor, ProviderCapabilityKind.Metadata, "protocol-metadata-read-stored", [provider], null,
+            purpose: ProviderRoutePurpose.ManualSelection);
+        if (accounts == null) return (await router.PlanAsync<IProviderMetadataCapability>(request)).Candidates.SingleOrDefault()?.Context;
+        if ((await ResolveEffectivePolicyAsync(protocol))?.IsEnabled(provider) == false || !registry.TryGet(provider, out var source) ||
+            source!.Capabilities.FirstOrDefault(item => item.Capability == ProviderCapabilityKind.Metadata) is not { } metadata) return null;
+        ProviderAccountContext? account = null;
+        if (actor.Kind == ProviderActorKind.PublicRead)
+        {
+            if (metadata.AccountRequirement != ProviderAccountRequirement.None && !metadata.SupportsPublicRead) return null;
+        }
+        else if (metadata.AccountRequirement != ProviderAccountRequirement.None)
+        {
+            try
+            {
+                var resolved = await accounts.ResolveAsync(new ProviderRouteAccountRequest(actor, provider, ProviderCapabilityKind.Metadata, null,
+                    metadata.AllowedAccountScopes, request.Policy.AllowSharedAccount), protocol.CancellationToken);
+                account = resolved?.Account;
+                if (account != null && (!account.Enabled || account.Revision != resolved!.CurrentRevision ||
+                                        !metadata.AllowedAccountScopes.Contains(account.Scope))) return null;
+            }
+            // An account that is only another listener's leaves a source that also reads without one.
+            catch (ProviderAccountAudienceDeniedException) { }
+            catch (UnauthorizedAccessException) { return null; }
+            if (account == null && metadata.AccountRequirement == ProviderAccountRequirement.Required) return null;
+        }
+        return new(actor, provider, account, request.Policy, request.OperationId, request.CorrelationId, request.Deadline, request.CancellationToken);
     }
 
     private static string MetadataAccountKey(ProviderActorContext actor, string provider, ProviderResourceKind kind,

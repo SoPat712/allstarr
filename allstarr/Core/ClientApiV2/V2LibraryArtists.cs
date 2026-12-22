@@ -31,6 +31,9 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
         return new(provider, name, url, url + "?variant=glyph");
     }
 
+    internal bool IsExtension(string providerId) =>
+        registry.TryGet(providerId, out var descriptor) && descriptor?.Origin == ProviderOrigin.Extension;
+
     internal async Task<IReadOnlyList<V2Track>> LinkAsync(HttpContext http, ProtocolExecutionContext execution, IReadOnlyList<V2Track> tracks)
     {
         if (!tracks.Any(track => track.IsExternal)) return tracks;

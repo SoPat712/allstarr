@@ -1,6 +1,10 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
+using allstarr.Core.Caching;
+using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
+using allstarr.Core.Providers.AppleMusicKit;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
 using allstarr.Services.Local;
@@ -16,12 +20,16 @@ namespace allstarr.Core.ClientApiV2;
 /// The other way round, a library album names the service album that holds every one of its songs (<see cref="TwinAsync"/>).
 /// </summary>
 public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicCatalogMerge? catalog = null,
-    V2LibraryArtists? libraryArtists = null)
+    V2LibraryArtists? libraryArtists = null, IApplicationCache? cache = null)
 {
     private const int Candidates = 20;
     private const int Offered = 5;
+    // Service albums read and compared for one library album: a few services, each with an edition or two.
+    private const int Compared = 8;
     // Copies of one song differ by seconds between pressings and services, as the matcher allows for library copies.
     private const int SameSongSeconds = 12;
+
+    internal V2Provider? ServiceProvider(string albumId) => libraryArtists?.ServiceProvider(albumId, V2IdKind.Album);
 
     internal sealed record LibrarySong(string Title, string Artist, long? Milliseconds, string? Id = null);
 
@@ -94,6 +102,7 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
             // The album as the service gives it, with its songs. The listener's own songs among them, by recording or
             // ISRC, name their library album outright.
             var (full, tracks) = await songs();
+            var cut = ServiceAlbumReads.IsPartial(full);
             foreach (var group in tracks.Where(track => track.LibraryItemId != null && track.Album?.LibraryId != null)
                          .GroupBy(track => Key(track.Album!.LibraryId!), StringComparer.Ordinal))
                 if (owned.FirstOrDefault(item => Key(item.Album.Id) == group.Key) is { } mine)
@@ -118,7 +127,12 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
                         left.RemoveAt(found);
                         item.Matched++;
                     }
-                item.Proven = item.Owned > 0 || item.Matched > 0 && item.Matched == Math.Min(own.Count, full.Songs.Count);
+                // A list the service cut short says nothing about the songs it leaves out, so on its own it proves only
+                // what every library song found on it proves; a proof made before still stands.
+                item.Proven = item.Owned > 0 || item.Matched > 0 &&
+                    (item.Matched == own.Count || !cut && item.Matched == Math.Min(own.Count, full.Songs.Count)) ||
+                    cut && own.Count > 0 && own.Count - item.Matched <= ServiceAlbumReads.Unlisted(full) &&
+                    (await RememberedAsync(RememberedKey(execution, item.Album.Id))).Any(twin => SameRelease(twin.AlbumId, album.Id));
             }
             // The songs an album shares are said whether or not they settle it, so their rows can be shown as the listener's.
             V2AlbumTwinRef Shape(Candidate item) => new(V2Ids.Album(item.Album.Id), item.Album.Title, V2ArtworkUrls.For(item.Album.Id, item.Tag))
@@ -137,7 +151,7 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
                 .Select(item => Shape(item) with { Reason = Reason(item, here, proven.Length > 1, full.Songs.Count > 0) }).ToArray());
         }
         // The library not answering leaves the album without a pointer; it never fails the album read.
-        catch (Exception error) when (error is HttpRequestException or JsonException) { return (null, null); }
+        catch (Exception error) when (error is JsonException || ServiceAlbumReads.IsTrouble(error, execution)) { return (null, null); }
     }
 
     /// <summary>
@@ -145,31 +159,86 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
     /// it could be. The same proof as for a service album, from the library's side: every one of the library album's
     /// songs is on the service album, by recording or by title, version and length. Services are asked in the
     /// listener's order and only for as long as the protocols wait for an album's missing songs; nothing in time, or
-    /// a service failing, leaves the album as the library has it.
+    /// a service failing, leaves the album as the library has it. A song list a service cut short never proves an album
+    /// by the songs it leaves out, nor disproves one those songs could still make whole.
+    /// <para>
+    /// <c>Versions</c> holds one release per service proven to be the album, in the listener's search order. Every
+    /// proof is remembered for the listener, so a service that misses the wait this time, or is cooling down, keeps its
+    /// place (marked unavailable while it cools down), and <c>Service</c> is the first available of them whichever
+    /// service answered first. A service with several proven editions (an explicit and a clean one, say) has none of
+    /// them there: they are all in <c>CouldBe</c>, for a person to tell apart, whichever was read first.
+    /// </para>
+    /// <para>
+    /// <c>MissingSongs</c> are the first available version's that was read this time, which <c>MissingSongsFrom</c>
+    /// names: <c>Service</c> itself unless its songs couldn't be read. They never come without <c>Service</c>.
+    /// </para>
     /// </summary>
-    internal async Task<(V2AlbumTwinRef? Service, IReadOnlyList<V2AlbumTwinRef>? CouldBe, IReadOnlyList<V2Track>? MissingSongs)> TwinAsync(
-        HttpContext http, ProtocolExecutionContext execution, V2AlbumEndpoints albums, V2TrackReader tracks, string albumId, V2AlbumSummary album)
+    /// <param name="viewed">
+    /// The service album being read, when this is asked for a service album already proven to be the library album: it
+    /// is its service's version. Its page waits on a search of the services only the first time; after that they are
+    /// searched in the background, for the next read.
+    /// </param>
+    internal async Task<TwinAnswer> TwinAsync(
+        HttpContext http, ProtocolExecutionContext execution, V2AlbumEndpoints albums, V2TrackReader tracks, string albumId, V2AlbumSummary album,
+        (string Id, Album Album)? viewed = null)
     {
         var lead = album.Artists.FirstOrDefault(artist => !string.IsNullOrWhiteSpace(artist.Name))?.Name;
         var artist = FuzzyMatcher.SplitCredits(lead ?? "").FirstOrDefault() ?? lead;
-        if (catalog == null || string.IsNullOrWhiteSpace(album.Title) || string.IsNullOrWhiteSpace(artist)) return (null, null, null);
+        if (catalog == null || string.IsNullOrWhiteSpace(album.Title) || string.IsNullOrWhiteSpace(artist)) return new();
         try
         {
-            // The library's songs are read only when a service has an album of this name.
-            var found = (await catalog.AlbumTwinCandidatesAsync(execution, album.Title, artist, Offered))
-                .Where(item => V2Ids.IsValidSource(item.Id, V2IdKind.Album) && LocalLibraryService.ParseExternalResource(item.Id).isExternal).ToArray();
-            if (found.Length == 0) return (null, null, null);
-            var own = await LibrarySongsAsync(http, execution, albums, albumId);
-            if (own.Count == 0) return (null, null, null);
+            var memory = RememberedKey(execution, albumId);
+            var remembered = await RememberedAsync(memory);
+            var sources = await catalog.AlbumTwinSourcesAsync(execution);
+            int Rank(string id) => sources.Select((source, index) => (source, index))
+                .Where(item => item.source.ProviderId == AppleMusicClient.NormalizeProviderId(ProviderOf(id)))
+                .Select(item => item.index).DefaultIfEmpty(int.MaxValue).First();
+            int ServiceRank(string service) => sources.Select((source, index) => (source, index))
+                .Where(item => ServiceCatalog.Of(item.source.ProviderId) == service).Select(item => item.index).DefaultIfEmpty(int.MaxValue).First();
+            bool Available(string service) => sources.Any(source => source.Available && ServiceCatalog.Of(source.ProviderId) == service);
 
+            // A service album's page waits for a search only when nothing is known of the album's other releases yet.
+            var searchKey = memory == null ? null : memory + ":searched";
+            var searched = viewed != null && searchKey != null && cache is { IsEnabled: true } looked ? await looked.GetAsync<SearchedAlbums>(searchKey) : null;
+            var waits = viewed is not { } known || searched == null && !remembered.Any(twin => ServiceOf(twin.AlbumId) == ServiceOf(known.Id));
+            if (!waits && searchKey != null && !(DateTimeOffset.UtcNow - searched?.At < SearchedFor))
+                SearchInBackground(execution, searchKey, album.Title, artist, searched);
+            // Remembered albums are read beside the search, so one the search misses is still compared and streamed from. A
+            // service album's page only lists them, so it never waits on their services: it takes them as stored, else as
+            // remembered. One the last search found and nothing has compared yet is read, as that search just did.
+            var searching = waits ? catalog.AlbumTwinCandidatesAsync(execution, album.Title, artist, Compared) : Task.FromResult<IReadOnlyList<Album>>([]);
+            Task<IReadOnlyList<Album>> Recall(IEnumerable<string> ids, bool storedOnly) => catalog.ReadAlbumsAsync(execution,
+                ids.Where(id => ServiceRank(ServiceOf(id)) != int.MaxValue && !(viewed is { } shown && SameRelease(shown.Id, id)))
+                    .Select(id => LocalLibraryService.ParseExternalResource(id)).Where(parsed => parsed.isExternal)
+                    .Select(parsed => (parsed.provider!, parsed.externalId!)).ToArray(), storedOnly);
+            var recalling = Recall(remembered.Select(twin => twin.AlbumId), storedOnly: viewed != null);
+            var comparing = Recall((searched?.AlbumIds ?? []).Where(id => !remembered.Any(twin => SameRelease(twin.AlbumId, id))), storedOnly: false);
+            var answered = await searching;
+            if (viewed != null && waits && searchKey != null && cache is { IsEnabled: true } searches)
+                // A search nothing answered in time is made again by the next read, which doesn't wait for it.
+                await searches.SetAsync(searchKey, new SearchedAlbums(answered.Count > 0 ? DateTimeOffset.UtcNow : default,
+                    [.. answered.Select(item => item.Id)]), RememberedFor);
+            var found = answered.Concat(await recalling).Concat(await comparing).Concat(viewed is { Album.Songs.Count: > 0 } open ? [open.Album] : [])
+                .Where(item => V2Ids.IsValidSource(item.Id, V2IdKind.Album) && LocalLibraryService.ParseExternalResource(item.Id).isExternal).ToArray();
+            if (found.Length == 0 && remembered.Count == 0 && viewed == null) return new();
+            // The library's songs are read only when a service has an album of this name, or had one.
+            var own = await LibrarySongsAsync(http, execution, albums, albumId);
+            if (own.Count == 0) return new();
+
+            // One service album known through two of its sources is one release. The source listed first names it, whichever
+            // gave its songs now, so its id doesn't change with who answered.
+            var releases = found.GroupBy(item => CatalogKey(item.Id), StringComparer.Ordinal).Select(group => (
+                Id: group.Select(item => item.Id).Concat(remembered.Select(twin => twin.AlbumId).Where(id => CatalogKey(id) == group.Key)).MinBy(Rank)!,
+                Album: group.OrderBy(ServiceAlbumReads.IsPartial).ThenBy(item => Rank(item.Id)).First())).ToArray();
             // The service albums' songs as the album read gives them: one of the listener's own reads as that song.
             var read = await tracks.ReadAsync(http, execution,
-                found.SelectMany(item => V2AlbumEndpoints.SongIds(execution, item)).Distinct(StringComparer.Ordinal).ToArray(), false);
+                releases.SelectMany(item => V2AlbumEndpoints.SongIds(execution, item.Album)).Distinct(StringComparer.Ordinal).ToArray(), false);
             var rows = new Dictionary<string, V2Track>(StringComparer.Ordinal);
             foreach (var track in read.Tracks)
                 foreach (var id in track.Aliases.Prepend(track.Id)) rows.TryAdd(id, track);
-            var candidates = found.Select(item =>
+            var candidates = releases.Select(release =>
             {
+                var item = release.Album;
                 var left = item.Songs.Select((song, index) => (Song: song, Position: index + 1)).ToList();
                 int matched = 0, recorded = 0;
                 foreach (var song in own)
@@ -183,54 +252,211 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
                     left.RemoveAt(at);
                     matched++;
                 }
-                return new Twin(item, LocalLibraryService.ParseExternalResource(item.Id).provider!, matched, recorded, matched == own.Count, left);
+                return new Twin(release.Id, item, own.Count, matched, recorded, left);
             }).ToArray();
 
-            V2AlbumTwinRef Shape(Twin twin)
+            V2AlbumTwinRef Shape(string id, Album item)
             {
-                var summary = V2AlbumEndpoints.Summary(twin.Album.Id, twin.Album);
+                var summary = V2AlbumEndpoints.Summary(id, item);
                 return new(summary.Id, summary.Title, summary.Artwork)
                 {
                     Provider = libraryArtists?.ServiceProvider(summary.Id, V2IdKind.Album),
                     Year = summary.Year,
-                    SongCount = summary.SongCount
+                    SongCount = V2AlbumEndpoints.Listed(execution, item)
                 };
             }
-            // The same album on several services is still one album: the first service in the listener's order that
-            // has exactly one holding every song gives it. Two on one service (an explicit and a clean edition, say)
-            // are for a person to tell apart.
-            if (candidates.Where(item => item.Proven).GroupBy(item => item.Provider, StringComparer.Ordinal)
-                    .FirstOrDefault(group => group.Count() == 1)?.Single() is { } chosen)
+            // The same album on several services is still one album, listed once per service. Two on one service (an
+            // explicit and a clean edition, say) are for a person to tell apart. A release of the same name without the
+            // library's songs (a single, another album) is never one of them. What was proven before stands unless its
+            // album, compared again, no longer holds the library's songs, so the same releases count whichever of them
+            // answered this time or was the first ever read.
+            var holding = candidates.Where(item => item.Proven).Select(item => new Holding(new(item.Id, item.Album.Title, item.Album.Year,
+                    V2AlbumEndpoints.Listed(execution, item.Album), item.By), item))
+                .Concat(remembered.Where(twin => !candidates.Any(item => (item.Proven || item.Disproven) && SameRelease(item.Id, twin.AlbumId)))
+                    .Select(twin => new Holding(twin, null)))
+                .OrderBy(item => ServiceOf(item.Known.AlbumId), StringComparer.Ordinal).ThenBy(item => item.Known.AlbumId, StringComparer.Ordinal).ToArray();
+            var remember = holding.Select(item => item.Known).ToList();
+            if (memory != null && cache is { IsEnabled: true } memo && !remember.SequenceEqual(remembered))
+                await memo.SetAsync(memory, remember, RememberedFor);
+            var editions = holding.GroupBy(item => ServiceOf(item.Known.AlbumId), StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+            var proven = editions.Where(pair => pair.Value.Length == 1).ToDictionary(pair => pair.Key, pair => pair.Value[0], StringComparer.Ordinal);
+            // A release always counts the songs its page lists now, also when its service cut the list short this time.
+            V2AlbumTwinRef Release(Holding item) => item.Read is { } now ? Shape(now.Id, now.Album) with { By = now.By }
+                : candidates.FirstOrDefault(other => SameRelease(other.Id, item.Known.AlbumId)) is { } cut
+                    ? Remembered(item.Known with { SongCount = V2AlbumEndpoints.Listed(execution, cut.Album) }) : Remembered(item.Known);
+
+            // A service the listener no longer plays from automatically drops out, but its proof is kept for its return.
+            var services = proven.Keys.Where(service => ServiceRank(service) != int.MaxValue).OrderBy(ServiceRank).ToList();
+            var viewedService = viewed is { } page ? ServiceOf(page.Id) : null;
+            if (viewedService != null && !services.Contains(viewedService))
+                services.Insert(services.Count(service => ServiceRank(service) <= ServiceRank(viewedService)), viewedService);
+            V2AlbumTwinRef Version(string service)
             {
-                var missing = chosen.Left.Select(item => rows.GetValueOrDefault(item.Song.Id) is { } track ? track with
+                // The album read is its service's version, whichever of the service's sources or editions it is.
+                if (viewed is { } opened && service == viewedService && !(proven.TryGetValue(service, out var same) && same.Known.AlbumId == opened.Id))
+                    return Shape(opened.Id, opened.Album) with { By = candidates.FirstOrDefault(item => item.Proven && SameRelease(item.Id, opened.Id))?.By };
+                return Release(proven[service]);
+            }
+            var versions = services.Select(service => Version(service) with
+            {
+                // A service not used automatically still opened this album.
+                Available = Available(service) || service == viewedService && ServiceRank(service) == int.MaxValue
+            }).ToArray();
+
+            if (viewed != null) return new() { Versions = versions };
+            var several = editions.Where(pair => pair.Value.Length > 1 && ServiceRank(pair.Key) != int.MaxValue).OrderBy(pair => ServiceRank(pair.Key))
+                .SelectMany(pair => pair.Value).Select(item =>
+                {
+                    var shaped = Release(item);
+                    return shaped with { By = null, Reason = $"Same album. {shaped.Provider?.Name ?? "The service"} has it more than once." };
+                }).Take(Offered).ToArray();
+            if (services.FirstOrDefault(Available) is not { } first)
+                return new()
+                {
+                    Versions = versions,
+                    // Only a service with several proven editions is worth choosing from beside a version that can't open now.
+                    CouldBe = versions.Length > 0 ? several.Length > 0 ? several : null
+                        : [.. several.Concat(candidates.Where(item => !item.Proven && !several.Any(edition => edition.Id == V2Ids.Album(item.Id)))
+                            .OrderByDescending(item => item.Matched).Select(item => Shape(item.Id, item.Album) with { Reason = TwinReason(item, own.Count) })).Take(Offered)]
+                };
+            // Remembered but not read in time, it is still the album; its missing songs then come from the next service that
+            // was read, which is named with them.
+            var source = services.Where(Available).Select(service => proven[service]).FirstOrDefault(item => item.Read != null);
+            return new()
+            {
+                Service = Release(proven[first]),
+                CouldBe = several.Length > 0 ? several : null,
+                MissingSongs = source?.Read!.Left.Select(item => rows.GetValueOrDefault(item.Song.Id) is { } track ? track with
                 {
                     Disc = item.Song.DiscNumber is > 0 ? item.Song.DiscNumber : track.Disc ?? 1,
                     Track = item.Song.Track is > 0 ? item.Song.Track : item.Position
-                } : null).OfType<V2Track>().ToArray();
-                return (Shape(chosen) with { By = chosen.Recorded > 0 ? "songs" : "titles" }, null, missing);
-            }
-            var several = candidates.Where(item => item.Proven).GroupBy(item => item.Provider, StringComparer.Ordinal)
-                .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
-            return (null, candidates.OrderByDescending(item => item.Proven).ThenByDescending(item => item.Matched).Take(Offered)
-                .Select(item =>
-                {
-                    var shaped = Shape(item);
-                    return shaped with { Reason = TwinReason(item, own.Count, several.Contains(item.Provider), shaped.Provider?.Name) };
-                }).ToArray(), null);
+                } : null).OfType<V2Track>().ToArray(),
+                MissingSongsFrom = source == null ? null : Release(source).Provider,
+                Versions = versions
+            };
         }
         // The library not answering leaves the album as it is; it never fails the album read.
-        catch (Exception error) when (error is HttpRequestException or JsonException) { return (null, null, null); }
+        catch (Exception error) when (error is JsonException || ServiceAlbumReads.IsTrouble(error, execution)) { return new(); }
     }
 
-    private sealed record Twin(Album Album, string Provider, int Matched, int Recorded, bool Proven, IReadOnlyList<(Song Song, int Position)> Left);
-
-    private static string TwinReason(Twin item, int here, bool several, string? service)
+    /// <summary>What a library album's service albums are, or for a service album its other versions.</summary>
+    internal sealed record TwinAnswer
     {
-        if (item.Proven && several) return $"Same album. {service ?? "The service"} has it more than once.";
+        public V2AlbumTwinRef? Service { get; init; }
+        public IReadOnlyList<V2AlbumTwinRef>? CouldBe { get; init; }
+        public IReadOnlyList<V2Track>? MissingSongs { get; init; }
+        public V2Provider? MissingSongsFrom { get; init; }
+        public IReadOnlyList<V2AlbumTwinRef>? Versions { get; init; }
+    }
+
+    // A release proven to be the album, now or before, with its songs when they were read this time.
+    private sealed record Holding(RememberedTwin Known, Twin? Read);
+
+    // The service albums the last search for a library album gave, for the pages of its service albums.
+    internal sealed record SearchedAlbums(DateTimeOffset At, string[] AlbumIds);
+
+    // How long a service album's page goes by the last search before the services are asked again behind it.
+    private static readonly TimeSpan SearchedFor = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan BackgroundSearch = TimeSpan.FromSeconds(30);
+    private readonly ConcurrentDictionary<string, byte> searchedBehind = new(StringComparer.Ordinal);
+
+    // Finds the album's releases for the next read: only their ids are kept, and that read compares them as always.
+    private void SearchInBackground(ProtocolExecutionContext execution, string key, string title, string artist, SearchedAlbums? last)
+    {
+        if (cache is not { IsEnabled: true } store || catalog == null || !searchedBehind.TryAdd(key, 0)) return;
+        using (ExecutionContext.SuppressFlow())
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    using var stop = new CancellationTokenSource(BackgroundSearch);
+                    var background = V2AutoplayReader.Bounded(execution, DateTimeOffset.UtcNow.Add(BackgroundSearch), stop.Token);
+                    var found = await catalog.AlbumTwinCandidatesAsync(background, title, artist, Compared, BackgroundSearch);
+                    await store.SetAsync(key, new SearchedAlbums(DateTimeOffset.UtcNow, found.Count > 0 ? [.. found.Select(item => item.Id)] : last?.AlbumIds ?? []), RememberedFor);
+                }
+                // The next read tries again.
+                catch (Exception) { }
+                finally { searchedBehind.TryRemove(key, out _); }
+            });
+    }
+
+    private async Task<List<RememberedTwin>> RememberedAsync(string? key) =>
+        key != null && cache is { IsEnabled: true } store ? await store.GetAsync<List<RememberedTwin>>(key) ?? [] : [];
+
+    /// <summary>
+    /// The answer with each service told apart by name: where an extension calls itself what another source in the same
+    /// answer is called, it is named as the extension there. Its name stays its own everywhere else.
+    /// </summary>
+    internal V2AlbumResponse NameServicesApart(V2AlbumResponse response)
+    {
+        var named = (response.Versions ?? []).Concat(response.CouldBe ?? []).Append(response.ServiceAlbum).Select(item => item?.Provider)
+            .Append(response.MissingSongsFrom).OfType<V2Provider>().DistinctBy(item => item.Id, StringComparer.Ordinal).ToArray();
+        var renamed = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var group in named.GroupBy(item => item.Name, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1))
+        {
+            var extensions = group.Where(item => libraryArtists?.IsExtension(item.Id) == true).ToArray();
+            foreach (var item in extensions) renamed[item.Id] = extensions.Length == 1 ? $"{item.Name} (extension)" : $"{item.Name} (extension {item.Id})";
+        }
+        if (renamed.Count == 0) return response;
+        V2Provider? Name(V2Provider? provider) => provider != null && renamed.TryGetValue(provider.Id, out var name) ? provider with { Name = name } : provider;
+        V2AlbumTwinRef Apart(V2AlbumTwinRef item) => item with
+        {
+            Provider = Name(item.Provider),
+            Reason = item.Provider is { } provider && renamed.TryGetValue(provider.Id, out var name) ? item.Reason?.Replace($" {provider.Name} has ", $" {name} has ", StringComparison.Ordinal) : item.Reason
+        };
+        return response with
+        {
+            ServiceAlbum = response.ServiceAlbum is { } service ? Apart(service) : null,
+            CouldBe = response.CouldBe?.Select(Apart).ToArray(),
+            Versions = response.Versions?.Select(Apart).ToArray(),
+            MissingSongsFrom = Name(response.MissingSongsFrom)
+        };
+    }
+
+    // A proof lasts until the library album or the service album changes; a quarter of a year bounds a stale one.
+    private static readonly TimeSpan RememberedFor = TimeSpan.FromDays(90);
+
+    internal sealed record RememberedTwin(string AlbumId, string Title, int? Year, int? SongCount, string? By);
+
+    private V2AlbumTwinRef Remembered(RememberedTwin twin) => new(V2Ids.Album(twin.AlbumId), twin.Title, V2ArtworkUrls.ForServiceAlbum(twin.AlbumId))
+    {
+        Provider = libraryArtists?.ServiceProvider(V2Ids.Album(twin.AlbumId), V2IdKind.Album),
+        Year = twin.Year,
+        SongCount = twin.SongCount,
+        By = twin.By
+    };
+
+    // A listener's explicit-music choice decides which songs a release has for them, so each choice is remembered apart.
+    private static string? RememberedKey(ProtocolExecutionContext execution, string albumId) =>
+        execution.Actor?.EffectiveUserId is { } user && user != Guid.Empty
+            ? $"v2:album-twins:{user:N}:{execution.Policy?.Preferences.ExplicitFilter}:{Key(albumId)}" : null;
+
+    private static string ProviderOf(string albumId) => LocalLibraryService.ParseExternalResource(albumId).provider ?? "";
+
+    private static string ServiceOf(string albumId) => ServiceCatalog.Of(ProviderOf(albumId));
+
+    private static string CatalogKey(string albumId) => LocalLibraryService.ParseExternalResource(albumId) is { isExternal: true, provider: { } provider, externalId: { } id }
+        ? ServiceCatalog.Key(provider, id) : albumId;
+
+    private static bool SameRelease(string left, string right) => string.Equals(CatalogKey(left), CatalogKey(right), StringComparison.Ordinal);
+
+    // Own counts the library album's songs, Matched those found on the service album, and Unread the service album's
+    // songs that couldn't be compared: those the service left out of its list, and those this listener's choice hides.
+    private sealed record Twin(string Id, Album Album, int Own, int Matched, int Recorded, IReadOnlyList<(Song Song, int Position)> Left)
+    {
+        private int Unread => ServiceAlbumReads.Unlisted(Album) + Album.HiddenSongs;
+        /// <summary>Every library song was found on it, so the songs a cut-short list leaves out make no difference.</summary>
+        public bool Proven => Matched > 0 && Matched == Own;
+        public bool Disproven => Own - Matched > Unread;
+        public string By => Recorded > 0 ? "songs" : "titles";
+    }
+
+    private static string TwinReason(Twin item, int here)
+    {
+        if (ServiceAlbumReads.IsPartial(item.Album)) return $"Same title and artist. Only {item.Album.Songs.Count} of its {Songs(item.Album.SongCount!.Value)} could be read.";
         if (item.Matched > 0) return $"Same title and artist. Has {item.Matched} of the {Songs(here)} here.";
-        var there = item.Album.SongCount is > 0 ? item.Album.SongCount.Value : item.Album.Songs.Count;
-        return there != here
-            ? $"Same title and artist. {Songs(here)} here, {there} there."
+        return item.Album.Songs.Count != here
+            ? $"Same title and artist. {Songs(here)} here, {item.Album.Songs.Count} there."
             : "Same title and artist. None of its songs match by title and length.";
     }
 

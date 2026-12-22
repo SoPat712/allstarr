@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Net;
 using System.Text.Json.Nodes;
+using allstarr.Core.Caching;
 using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApiV2;
 using allstarr.Core.Protocols;
@@ -84,7 +85,8 @@ public sealed partial class ProtocolRouteFixtureTests
 
     // Service songs are seeded as the listener's deezer songs, so only deezer's are passed here.
     private static async Task<TwinClient> TwinClientAsync(
-        Mock<IProtocolProviderGateway> gateway, IReadOnlyList<Song> songs, ProviderUseMode deezerMode = ProviderUseMode.Automatic)
+        Mock<IProtocolProviderGateway> gateway, IReadOnlyList<Song> songs, ProviderUseMode deezerMode = ProviderUseMode.Automatic,
+        Action<IServiceCollection>? configure = null)
     {
         var factory = ClientDetailsFactory(request =>
         {
@@ -98,6 +100,7 @@ public sealed partial class ProtocolRouteFixtureTests
         {
             services.RemoveAll<IProtocolProviderGateway>();
             services.AddSingleton(gateway.Object);
+            configure?.Invoke(services);
             if (deezerMode == ProviderUseMode.Automatic) return;
             var policies = new Mock<IEffectiveProviderPolicyResolver>();
             policies.Setup(service => service.ResolveForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
@@ -116,10 +119,42 @@ public sealed partial class ProtocolRouteFixtureTests
         return new(factory, client, icons);
     }
 
+    // The listener's sources in search order, those named in cooling paused after failures.
+    private static void SetSources(Mock<IProtocolProviderGateway> gateway, string[] order, params string[] cooling) =>
+        gateway.Setup(item => item.GetAlbumSourcesAsync(It.IsAny<ProtocolExecutionContext>()))
+            .ReturnsAsync((ProtocolExecutionContext context) => order.Where(source => context.Policy?.IsAutomatic(source) != false)
+                .Select(source => new ProtocolAlbumSource(source, true, !cooling.Contains(source))).ToArray());
+
+    private static void SetSearch(Mock<IProtocolProviderGateway> gateway, params Album[] albums) =>
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<int>(), It.IsAny<string?>()))
+            .ReturnsAsync(() => new SearchResult
+            {
+                Albums = [.. albums.Select(album => new Album
+                {
+                    Id = album.Id, Title = album.Title, Artist = album.Artist, ExternalProvider = album.ExternalProvider, ExternalId = album.ExternalId
+                })]
+            });
+
+    private static void UseMemoryCache(IServiceCollection services)
+    {
+        services.RemoveAll<IApplicationCache>();
+        services.AddSingleton<IApplicationCache>(new TestMemoryApplicationCache());
+    }
+
+    private static async Task<JsonObject> ReadAlbumAsync(TwinClient twins, string id, string query = "")
+    {
+        using var response = await twins.Client.GetAsync($"/allstarr/v1/albums/{id}{query}");
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.OK, text);
+        return JsonNode.Parse(text)!.AsObject();
+    }
+
     private static Mock<IProtocolProviderGateway> TwinGateway(IReadOnlyList<Album> albums, params string[] order)
     {
         var gateway = V2BatchGateway();
         gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        SetSources(gateway, order);
         var songs = albums.SelectMany(album => album.Songs).ToDictionary(song => (song.ExternalProvider!, song.ExternalId!));
         gateway.Setup(item => item.GetStoredSongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()))
             .ReturnsAsync((ProtocolExecutionContext _, string provider, string id) => songs.GetValueOrDefault((provider, id)));
@@ -230,6 +265,223 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.False(could.ContainsKey("by"), text);
     }
 
+    [Fact]
+    public async Task ClientApiV2_ASameTitledReleaseWithoutTheLibrarysSongsIsNeverTheServiceAlbum()
+    {
+        // The service also has a one-song release of the same title and artist, listed first: a single of another of
+        // the album's songs. Only the album that holds the library's songs is its twin.
+        var album = TwinSongs("deezer");
+        Song[] single = [TwinSong("deezer", "s1", "Second song", 180, 1, 1, 9)];
+        var gateway = TwinGateway([TwinAlbum("deezer", "8", single), TwinAlbum("deezer", "7", album)], "deezer");
+        using var twins = await TwinClientAsync(gateway, [.. album, .. single]);
+
+        using var response = await twins.Client.GetAsync("/allstarr/v1/albums/album1");
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.OK, text);
+        var body = JsonNode.Parse(text)!.AsObject();
+        Assert.Equal(V2Ids.Album("ext-deezer-album-7"), body["serviceAlbum"]!["id"]!.GetValue<string>());
+        Assert.Equal(4, body["serviceAlbum"]!["songCount"]!.GetValue<int>());
+        Assert.Equal(2, body["missingSongs"]!.AsArray().Count);
+        Assert.False(body.ContainsKey("couldBe"), text);
+        // Nor is it a version to switch to: the library album and the album itself are.
+        Assert.Equal(["album1", "ext-deezer-album-7"], Versions(body).Select(version => version.PageId).ToArray());
+    }
+
+    // Each version as an app opens it: by libraryId, else by its ext- alias.
+    private static (string PageId, string Source, bool IsLibrary, int? SongCount, bool Current, bool Available)[] Versions(JsonObject body) =>
+        [.. body["versions"]!.AsArray().Select(version => (
+            version!["libraryId"]?.GetValue<string>() ?? version["aliases"]![0]!.GetValue<string>(),
+            version["provider"]!["id"]!.GetValue<string>(), version["libraryId"] != null, version["songCount"]?.GetValue<int>(),
+            version["current"]!.GetValue<bool>(), version["available"]!.GetValue<bool>()))];
+
+    [Fact]
+    public async Task ClientApiV2_AnAlbumListsEachSourcesReleaseOfItToSwitchBetween()
+    {
+        // The library holds two songs of a four-song album both services have whole; deezer comes first for the listener.
+        // Qobuz's stored line says five songs, but its page lists the four it has.
+        var deezer = TwinSongs("deezer");
+        var qobuz = TwinAlbum("qobuz", "3", TwinSongs("qobuz"));
+        qobuz.SongCount = 5;
+        var gateway = TwinGateway([qobuz, TwinAlbum("deezer", "7", deezer)], "deezer", "qobuz");
+        using var twins = await TwinClientAsync(gateway, deezer);
+
+        using var library = await twins.Client.GetAsync("/allstarr/v1/albums/album1");
+        var text = await library.Content.ReadAsStringAsync();
+        Assert.True(library.StatusCode == HttpStatusCode.OK, text);
+        var body = JsonNode.Parse(text)!.AsObject();
+        Assert.Equal(
+            [("album1", "jellyfin", true, 2, true, true), ("ext-deezer-album-7", "deezer", false, 4, false, true), ("ext-qobuz-album-3", "qobuz", false, 4, false, true)],
+            Versions(body));
+        var first = body["versions"]![0]!.AsObject();
+        Assert.Equal(V2Ids.Album("album1"), first["id"]!.GetValue<string>());
+        Assert.Equal("/allstarr/v1/providers/jellyfin/icon", first["provider"]!["iconUrl"]?.GetValue<string>());
+        Assert.Equal("Stored album", first["title"]!.GetValue<string>());
+        Assert.Equal(2020, first["year"]!.GetValue<int>());
+        var second = body["versions"]![1]!.AsObject();
+        Assert.Equal(V2Ids.Album("ext-deezer-album-7"), second["id"]!.GetValue<string>());
+        Assert.Equal("/allstarr/v1/providers/deezer/icon?variant=glyph", second["provider"]!["glyphUrl"]!.GetValue<string>());
+        // A version is the serviceAlbum object, which is still named.
+        Assert.Equal(V2Ids.Album("ext-deezer-album-7"), body["serviceAlbum"]!["id"]!.GetValue<string>());
+        Assert.Equal("titles", second["by"]!.GetValue<string>());
+
+        // Each service album lists the same versions, itself the current one.
+        foreach (var (id, at) in new[] { ("ext-deezer-album-7", 1), ("ext-qobuz-album-3", 2) })
+        {
+            using var service = await twins.Client.GetAsync($"/allstarr/v1/albums/{V2Ids.Album(id)}?include=tracks");
+            var serviceText = await service.Content.ReadAsStringAsync();
+            Assert.True(service.StatusCode == HttpStatusCode.OK, serviceText);
+            var versions = Versions(JsonNode.Parse(serviceText)!.AsObject());
+            Assert.Equal(["album1", "ext-deezer-album-7", "ext-qobuz-album-3"], versions.Select(version => version.PageId).ToArray());
+            Assert.Equal(at, Array.FindIndex(versions, version => version.Current));
+            Assert.Single(versions, version => version.Current);
+            Assert.Equal(4, versions[at].SongCount);
+        }
+    }
+
+    [Fact]
+    public async Task ClientApiV2_AnAlbumKeepsItsVersionsWhenAServiceMissesTheWaitOrCoolsDown()
+    {
+        // Both services were proven once. Then deezer misses the search, then its album can't be read either, and later it
+        // cools down after failures: it keeps its place, and the album stays deezer's while deezer is well.
+        var deezer = TwinSongs("deezer");
+        var qobuz = TwinAlbum("qobuz", "3", TwinSongs("qobuz"));
+        var gateway = TwinGateway([qobuz, TwinAlbum("deezer", "7", deezer)], "deezer", "qobuz");
+        using var twins = await TwinClientAsync(gateway, deezer, configure: UseMemoryCache);
+
+        var first = await ReadAlbumAsync(twins, "album1");
+        Assert.Equal(["album1", "ext-deezer-album-7", "ext-qobuz-album-3"], Versions(first).Select(version => version.PageId).ToArray());
+
+        SetSearch(gateway, qobuz);
+        var missed = await ReadAlbumAsync(twins, "album1");
+        Assert.Equal(Versions(first), Versions(missed));
+        Assert.True(JsonNode.DeepEquals(first["serviceAlbum"], missed["serviceAlbum"]), missed.ToJsonString());
+        Assert.Equal(2, missed["missingSongs"]!.AsArray().Count);
+
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "7"))
+            .ThrowsAsync(new HttpRequestException("The service is unavailable."));
+        var failing = await ReadAlbumAsync(twins, "album1");
+        Assert.Equal(Versions(first), Versions(failing));
+        Assert.True(JsonNode.DeepEquals(first["serviceAlbum"], failing["serviceAlbum"]), failing.ToJsonString());
+        // Its songs can't be read, so the missing ones come from the next service, which is named with them.
+        Assert.Equal(2, failing["missingSongs"]!.AsArray().Count);
+        Assert.Equal("qobuz", failing["missingSongsFrom"]!["id"]!.GetValue<string>());
+
+        SetSources(gateway, ["deezer", "qobuz"], cooling: "deezer");
+        var cooled = await ReadAlbumAsync(twins, "album1");
+        Assert.Equal(
+            [("album1", true), ("ext-deezer-album-7", false), ("ext-qobuz-album-3", true)],
+            Versions(cooled).Select(version => (version.PageId, version.Available)).ToArray());
+        Assert.Equal(V2Ids.Album("ext-qobuz-album-3"), cooled["serviceAlbum"]!["id"]!.GetValue<string>());
+
+        // A source turned off drops out, and is listed again at once when it is turned back on.
+        SetSources(gateway, ["qobuz"]);
+        Assert.Equal(["album1", "ext-qobuz-album-3"], Versions(await ReadAlbumAsync(twins, "album1")).Select(version => version.PageId).ToArray());
+        SetSources(gateway, ["deezer", "qobuz"]);
+        Assert.Equal(Versions(first), Versions(await ReadAlbumAsync(twins, "album1")));
+    }
+
+    [Theory]
+    [InlineData("deezer", "spotiflac-deezer")]
+    [InlineData("spotiflac-deezer", "deezer")]
+    public async Task ClientApiV2_AServiceReadByTwoSourcesIsOneVersionNamedByTheSourceListedFirst(string first, string second)
+    {
+        // The built-in Deezer calls the album "7" and the extension "deezer:7". The search lists them in either order.
+        string Id(string source) => source == "deezer" ? "7" : "deezer:7";
+        var firstId = Id(first);
+        var songs = TwinSongs("deezer");
+        var albums = new[] { TwinAlbum(second, Id(second), songs), TwinAlbum(first, firstId, songs) };
+        var gateway = TwinGateway([albums[0]], first, second);
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), first, firstId)).ReturnsAsync(albums[1]);
+        SetSearch(gateway, albums);
+        using var twins = await TwinClientAsync(gateway, songs, configure: UseMemoryCache);
+
+        var both = await ReadAlbumAsync(twins, "album1");
+        Assert.Equal(["album1", albums[1].Id], Versions(both).Select(version => version.PageId).ToArray());
+        Assert.Equal(albums[1].Id, both["serviceAlbum"]!["aliases"]![0]!.GetValue<string>());
+
+        // Only the other source answers, and the first cools down: the album is the same one, and still opens through the other.
+        SetSearch(gateway, albums[0]);
+        SetSources(gateway, [first, second], cooling: first);
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), first, firstId))
+            .ThrowsAsync(new ProtocolProviderUnavailableException(new ProviderError(ProviderErrorKind.TransientFailure)));
+        var one = await ReadAlbumAsync(twins, "album1");
+        Assert.Equal(Versions(both), Versions(one));
+        Assert.True(JsonNode.DeepEquals(both["serviceAlbum"], one["serviceAlbum"]), one.ToJsonString());
+
+        // Opened by the second source's id, that album is the service's version and the current one.
+        var opened = await ReadAlbumAsync(twins, V2Ids.Album(albums[0].Id), "?include=tracks");
+        Assert.Equal([("album1", false), (albums[0].Id, true)], Versions(opened).Select(version => (version.PageId, version.Current)).ToArray());
+        Assert.Equal(4, opened["tracks"]!.AsArray().Count);
+        Assert.Equal(4, opened["album"]!["songCount"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task ClientApiV2_ATruncatedSongListNeitherRejectsNorForgetsTheRightRelease()
+    {
+        // The album has four songs. The service's stored copy was cut to its first one, so the album is asked for again.
+        var songs = TwinSongs("deezer");
+        Album Cut(int from, int count)
+        {
+            var album = TwinAlbum("deezer", "7", songs[from..(from + count)]);
+            album.SongCount = 4;
+            return album;
+        }
+        var gateway = TwinGateway([TwinAlbum("deezer", "7", songs)], "deezer");
+        gateway.Setup(item => item.GetStoredAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "7")).ReturnsAsync(() => Cut(0, 1));
+        using var twins = await TwinClientAsync(gateway, songs, configure: UseMemoryCache);
+        var whole = await ReadAlbumAsync(twins, "album1");
+        Assert.Equal(4, whole["serviceAlbum"]!["songCount"]!.GetValue<int>());
+        Assert.Equal(2, whole["missingSongs"]!.AsArray().Count);
+
+        // The service itself answers with a cut list holding none of the library's songs: it proves nothing either way.
+        gateway.Setup(item => item.GetStoredAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "7")).ReturnsAsync((Album?)null);
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "7")).ReturnsAsync(() => Cut(1, 1));
+        var cut = await ReadAlbumAsync(twins, "album1");
+        // It is still the album, counting the one song its page lists now.
+        Assert.Equal(1, cut["serviceAlbum"]!["songCount"]!.GetValue<int>());
+        cut["serviceAlbum"]!["songCount"] = 4;
+        Assert.True(JsonNode.DeepEquals(whole["serviceAlbum"], cut["serviceAlbum"]), cut.ToJsonString());
+
+        // Never proven before, the same list is only an album it could be, and says why. One library song on it is no
+        // proof either: the other may not be among the songs left out.
+        using var fresh = await TwinClientAsync(gateway, songs, configure: UseMemoryCache);
+        var could = await ReadAlbumAsync(fresh, "album1");
+        Assert.False(could.ContainsKey("serviceAlbum"), could.ToJsonString());
+        Assert.Equal("Same title and artist. Only 1 of its 4 songs could be read.", could["couldBe"]![0]!["reason"]!.GetValue<string>());
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "7")).ReturnsAsync(() => Cut(0, 1));
+        Assert.False((await ReadAlbumAsync(fresh, "album1")).ContainsKey("serviceAlbum"));
+        // The library's songs all on it do prove it, whatever else the service left out.
+        Song[] both = [songs[0], songs[2]];
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "7")).ReturnsAsync(() =>
+        {
+            var album = TwinAlbum("deezer", "7", both);
+            album.SongCount = 4;
+            return album;
+        });
+        var proven = await ReadAlbumAsync(fresh, "album1");
+        Assert.Equal(V2Ids.Album("ext-deezer-album-7"), proven["serviceAlbum"]!["id"]!.GetValue<string>());
+
+        // The whole album without the library's songs does take the proof back.
+        var others = TwinAlbum("deezer", "7", TwinSongs("deezer", sameSongs: false));
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "7")).ReturnsAsync(others);
+        var gone = await ReadAlbumAsync(fresh, "album1");
+        Assert.False(gone.ContainsKey("serviceAlbum"), gone.ToJsonString());
+        Assert.Equal(["album1"], Versions(gone).Select(version => version.PageId).ToArray());
+    }
+
+    [Fact]
+    public async Task ClientApiV2_AServiceAlbumThatIsNoLibraryAlbumListsNoVersions()
+    {
+        var songs = TwinSongs("deezer", sameSongs: false);
+        var gateway = TwinGateway([TwinAlbum("deezer", "7", songs)], "deezer");
+        using var twins = await TwinClientAsync(gateway, songs);
+
+        using var response = await twins.Client.GetAsync($"/allstarr/v1/albums/{V2Ids.Album("ext-deezer-album-7")}");
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.OK, text);
+        Assert.False(JsonNode.Parse(text)!.AsObject().ContainsKey("versions"), text);
+    }
+
     [Theory]
     // A service slower than the wait, one that fails, an album it can't give, or a source the listener uses only by
     // hand: the album reads as the library has it, without waiting on the service.
@@ -274,5 +526,313 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.False(body.ContainsKey("missingSongs"), text);
         if (trouble == "manual only")
             gateway.Verify(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never());
+    }
+
+    // Another edition of the album on the same service, with every library song too.
+    private static Song[] SecondEdition() =>
+    [
+        TwinSong("deezer", "u1", "Stored song", 200, 1, 1, 31), TwinSong("deezer", "u2", "Second song", 180, 1, 2, 32),
+        TwinSong("deezer", "u3", "Bonus song", 150, 2, 1, 33), TwinSong("deezer", "u4", "Another song", 200, 2, 2, 34)
+    ];
+
+    private static string[] VersionIds(JsonObject body) => [.. Versions(body).Select(item => item.PageId)];
+
+    private static string[] CouldBeIds(JsonObject body) =>
+        body["couldBe"] is { } offered ? [.. offered.AsArray().Select(item => item!["aliases"]![0]!.GetValue<string>())] : [];
+
+    [Fact]
+    public async Task ClientApiV2_AServicesTwoEditionsAreOfferedBesideAnotherServicesAlbum()
+    {
+        var songs = TwinSongs("deezer");
+        var gateway = TwinGateway(
+            [TwinAlbum("deezer", "7", songs), TwinAlbum("deezer", "8", SecondEdition()), TwinAlbum("qobuz", "3", TwinSongs("qobuz"))], "deezer", "qobuz");
+        using var twins = await TwinClientAsync(gateway, [.. songs, .. SecondEdition()], configure: UseMemoryCache);
+        for (var read = 0; read < 2; read++)
+        {
+            var body = await ReadAlbumAsync(twins, "album1");
+            Assert.Equal(["album1", "ext-qobuz-album-3"], VersionIds(body));
+            Assert.Equal("ext-qobuz-album-3", body["serviceAlbum"]!["aliases"]![0]!.GetValue<string>());
+            Assert.Equal(["ext-deezer-album-7", "ext-deezer-album-8"], CouldBeIds(body));
+            Assert.All(body["couldBe"]!.AsArray(), item => Assert.Equal("Same album. Deezer has it more than once.", item!["reason"]!.GetValue<string>()));
+            // Read again with the service cooling down, they are still offered.
+            SetSources(gateway, ["deezer", "qobuz"], cooling: "deezer");
+            SetSearch(gateway);
+            foreach (var id in new[] { "7", "8" })
+                gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", id)).ThrowsAsync(new HttpRequestException("down"));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClientApiV2_AServicesTwoEditionsReadTheSameWhicheverCameFirst(bool secondFirst)
+    {
+        var songs = TwinSongs("deezer");
+        var first = TwinAlbum("deezer", "7", songs);
+        var second = TwinAlbum("deezer", "8", SecondEdition());
+        var gateway = TwinGateway([first, second], "deezer");
+        using var twins = await TwinClientAsync(gateway, [.. songs, .. SecondEdition()], configure: UseMemoryCache);
+        SetSearch(gateway, secondFirst ? second : first);
+        Assert.Equal(["album1", secondFirst ? second.Id : first.Id], VersionIds(await ReadAlbumAsync(twins, "album1")));
+
+        // Both seen once, neither is chosen, also when a later search misses one of them.
+        foreach (var found in new Album[][] { [first, second], [second], [first], [] })
+        {
+            SetSearch(gateway, found);
+            var body = await ReadAlbumAsync(twins, "album1");
+            Assert.Equal(["album1"], VersionIds(body));
+            Assert.Equal([first.Id, second.Id], CouldBeIds(body));
+            Assert.False(body.ContainsKey("serviceAlbum"), body.ToJsonString());
+            Assert.False(body.ContainsKey("missingSongs"), body.ToJsonString());
+        }
+        // One of them turns out not to be the album: the other is.
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "8"))
+            .ReturnsAsync(TwinAlbum("deezer", "8", TwinSongs("deezer", sameSongs: false)));
+        Assert.Equal(["album1", first.Id], VersionIds(await ReadAlbumAsync(twins, "album1")));
+    }
+
+    [Fact]
+    public async Task ClientApiV2_AServiceAlbumPageWaitsOnASlowSearchOnlyOnce()
+    {
+        var songs = TwinSongs("deezer");
+        var qobuz = TwinAlbum("qobuz", "3", TwinSongs("qobuz"));
+        var gateway = TwinGateway([TwinAlbum("deezer", "7", songs), qobuz], "deezer", "qobuz");
+        var searches = 0;
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>()))
+            .Returns(async () =>
+            {
+                Interlocked.Increment(ref searches);
+                await Task.Delay(TimeSpan.FromSeconds(5));
+                return new SearchResult { Albums = [qobuz] };
+            });
+        using var twins = await TwinClientAsync(gateway, songs, configure: UseMemoryCache);
+        var page = V2Ids.Album("ext-deezer-album-7");
+        Assert.Equal(["album1", "ext-deezer-album-7"], VersionIds(await ReadAlbumAsync(twins, page, "?include=tracks")));
+
+        // The next pages answer from what was proven while the services are searched once behind them, and then list what
+        // that search found.
+        for (var read = 0; read < 2; read++)
+        {
+            var watch = Stopwatch.StartNew();
+            Assert.Equal("ext-deezer-album-7", VersionIds(await ReadAlbumAsync(twins, page, "?include=tracks"))[1]);
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"The page waited {watch.Elapsed} on a search.");
+        }
+        Assert.Equal(2, searches);
+        string[] listed = [];
+        for (var attempt = 0; attempt < 40 && listed.Length < 3; attempt++)
+        {
+            await Task.Delay(500);
+            listed = VersionIds(await ReadAlbumAsync(twins, page, "?include=tracks"));
+        }
+        Assert.Equal(["album1", "ext-deezer-album-7", "ext-qobuz-album-3"], listed);
+        Assert.Equal(2, searches);
+
+        // Nor does it wait on another service's album it already knows.
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "qobuz", "3"))
+            .Returns(async () => { await Task.Delay(TimeSpan.FromSeconds(5)); return qobuz; });
+        var again = Stopwatch.StartNew();
+        Assert.Equal(listed, VersionIds(await ReadAlbumAsync(twins, page, "?include=tracks")));
+        Assert.True(again.Elapsed < TimeSpan.FromSeconds(2), $"The page waited {again.Elapsed} on another service.");
+    }
+
+    [Fact]
+    public async Task ClientApiV2_AnAlbumWithoutALibrarySongIsNotProvenByItsCutShortList()
+    {
+        // The whole album has a live take of the library's "Bonus song", so it isn't the library's album. Cut to the song
+        // they share, it can't say so.
+        var songs = TwinSongs("deezer", sameSongs: false);
+        songs[0] = TwinSong("deezer", "t1", "Stored song", 200, 1, 1, 1);
+        var cut = TwinAlbum("deezer", "7", songs[..1]);
+        cut.SongCount = 4;
+        var gateway = TwinGateway([TwinAlbum("deezer", "7", songs)], "deezer");
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "7")).ReturnsAsync(cut);
+        using var twins = await TwinClientAsync(gateway, songs, configure: UseMemoryCache);
+        var partial = await ReadAlbumAsync(twins, "album1");
+        Assert.False(partial.ContainsKey("serviceAlbum"), partial.ToJsonString());
+        Assert.Equal("Same title and artist. Only 1 of its 4 songs could be read.", partial["couldBe"]![0]!["reason"]!.GetValue<string>());
+        var page = await ReadAlbumAsync(twins, V2Ids.Album("ext-deezer-album-7"), "?include=tracks");
+        Assert.False(page.ContainsKey("libraryAlbum"), page.ToJsonString());
+
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "7")).ReturnsAsync(TwinAlbum("deezer", "7", songs));
+        var whole = await ReadAlbumAsync(twins, "album1");
+        Assert.False(whole.ContainsKey("serviceAlbum"), whole.ToJsonString());
+    }
+
+    [Fact]
+    public async Task ClientApiV2_MissingSongsNameTheirServiceAndNeverComeWithoutAServiceAlbum()
+    {
+        var deezer = TwinSongs("deezer");
+        var gateway = TwinGateway([TwinAlbum("qobuz", "3", TwinSongs("qobuz")), TwinAlbum("deezer", "7", deezer)], "deezer", "qobuz");
+        using var twins = await TwinClientAsync(gateway, deezer, configure: UseMemoryCache);
+        string[] Read(JsonObject body) => [body["serviceAlbum"]!["provider"]!["id"]!.GetValue<string>(), body["missingSongsFrom"]!["id"]!.GetValue<string>(),
+            body["missingSongs"]![0]!["aliases"]!.AsArray().Select(alias => alias!.GetValue<string>()).First(alias => alias.StartsWith("ext-", StringComparison.Ordinal)).Split('-')[1]];
+
+        var same = await ReadAlbumAsync(twins, "album1");
+        Assert.Equal(["deezer", "deezer", "deezer"], Read(same));
+        Assert.True(JsonNode.DeepEquals(same["serviceAlbum"]!["provider"], same["missingSongsFrom"]), same.ToJsonString());
+
+        // Deezer's album can't be read: it is still the album, and Qobuz's copies fill its gaps.
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "7")).ThrowsAsync(new HttpRequestException("down"));
+        var other = await ReadAlbumAsync(twins, "album1");
+        Assert.Equal(["deezer", "qobuz", "qobuz"], Read(other));
+        Assert.Equal([(1, 2), (2, 2)], other["missingSongs"]!.AsArray().Select(song => (song!["disc"]!.GetValue<int>(), song["track"]!.GetValue<int>())));
+
+        // Neither can be read, then neither is available though Qobuz's songs are stored: no songs, and no name for them.
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "qobuz", "3")).ThrowsAsync(new HttpRequestException("down"));
+        var none = await ReadAlbumAsync(twins, "album1");
+        Assert.True(none.ContainsKey("serviceAlbum"), none.ToJsonString());
+        Assert.False(none.ContainsKey("missingSongs") || none.ContainsKey("missingSongsFrom"), none.ToJsonString());
+        SetSources(gateway, ["deezer", "qobuz"], "deezer", "qobuz");
+        gateway.Setup(item => item.GetStoredAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "qobuz", "3")).ReturnsAsync(TwinAlbum("qobuz", "3", TwinSongs("qobuz")));
+        var cooling = await ReadAlbumAsync(twins, "album1");
+        Assert.Equal(["album1", "ext-deezer-album-7", "ext-qobuz-album-3"], VersionIds(cooling));
+        Assert.False(cooling.ContainsKey("serviceAlbum") || cooling.ContainsKey("missingSongs") || cooling.ContainsKey("missingSongsFrom"), cooling.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("deezer", "house-deezer")]
+    [InlineData("house-deezer", "deezer")]
+    public async Task ClientApiV2_AnExtensionNamedLikeAnotherServiceSaysSoInThatAnswerOnly(string first, string second)
+    {
+        const string extension = "house-deezer";
+        var deezer = TwinSongs("deezer");
+        Song[] own = [.. TwinSongs("deezer").Select(song =>
+        {
+            song.Id = $"ext-{extension}-song-{song.ExternalId}";
+            song.ExternalProvider = extension;
+            return song;
+        })];
+        var gateway = TwinGateway([TwinAlbum("deezer", "7", deezer), TwinAlbum(extension, "70", own)], first, second);
+        void Named(IServiceCollection services)
+        {
+            UseMemoryCache(services);
+            services.AddProviderDescriptor(new ProviderDescriptor(extension, "Deezer", "Fixture provider", ProviderOrigin.Extension, "1", "1",
+                [new(ProviderCapabilityKind.Metadata, ProviderCapabilitySupportState.ConfiguredOnly, ProviderAccountRequirement.None, "1")],
+                new ProviderPermissionDescriptor(), entryPoint: "index.js"));
+        }
+        using var twins = await TwinClientAsync(gateway, deezer, configure: Named);
+        string Name(string provider) => provider == extension ? "Deezer (extension)" : "Deezer";
+        var body = await ReadAlbumAsync(twins, "album1");
+        Assert.Equal([(first, Name(first)), (second, Name(second))], body["versions"]!.AsArray().Skip(1)
+            .Select(item => (item!["provider"]!["id"]!.GetValue<string>(), item["provider"]!["name"]!.GetValue<string>())));
+        Assert.Equal(Name(first), body["serviceAlbum"]!["provider"]!["name"]!.GetValue<string>());
+        Assert.Equal(Name(first), body["missingSongsFrom"]!["name"]!.GetValue<string>());
+
+        // Alone in an answer, the extension goes by its own name.
+        SetSources(gateway, [extension]);
+        var alone = await ReadAlbumAsync(twins, "album1");
+        Assert.Equal("Deezer", Assert.Single(alone["versions"]!.AsArray().Skip(1))!["provider"]!["name"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClientApiV2_EveryVersionCountsTheSongsItsOwnPageLists(bool cleanOnly)
+    {
+        // Every song of the first service's album carries the album's barcode, two of its places are one recording and one
+        // song is explicit; the second service lists one song twice. A clean-only listener's albums leave the explicit one out.
+        Album Six(string provider, string id)
+        {
+            Song[] songs =
+            [
+                .. TwinSongs(provider), TwinSong(provider, "x5", "Fifth song", 210, 2, 3, provider == "deezer" ? 5 : 15),
+                TwinSong(provider, "x6", "Sixth song", 220, 2, 4, provider == "deezer" ? 6 : 16)
+            ];
+            foreach (var song in songs)
+            {
+                song.Upc = provider == "deezer" ? "191404113950" : null;
+                song.AlbumId = $"ext-{provider}-album-{id}";
+                song.ExplicitContentLyrics = song.Title == "Fifth song" ? 1 : 0;
+            }
+            if (provider == "deezer") songs[1].Id = songs[3].Id = "ext-allstarr-song-0199a468-3ac7-799c-8f10-914282c0e604";
+            else songs = [.. songs, songs[5]];
+            return TwinAlbum(provider, id, songs);
+        }
+        var policy = new EffectiveProviderPolicySnapshot(ImmutableDictionary<ProviderCapabilityKind, ImmutableArray<string>>.Empty,
+            ImmutableHashSet<string>.Empty, AudioQualityPolicy.DefaultStep, 0.07)
+        { Preferences = new(cleanOnly ? "CleanOnly" : "All") };
+        var gateway = TwinGateway([TwinAlbum("deezer", "7", TwinSongs("deezer")), TwinAlbum("qobuz", "3", TwinSongs("qobuz"))], "deezer", "qobuz");
+        void Give(string provider, string id, bool answers)
+        {
+            Album Read()
+            {
+                var album = Six(provider, id);
+                Core.Music.ServiceAlbumReads.KeepAllowed(album, policy);
+                return album;
+            }
+            gateway.Setup(item => item.GetStoredAlbumAsync(It.IsAny<ProtocolExecutionContext>(), provider, id)).ReturnsAsync(Read);
+            var asked = gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), provider, id));
+            if (answers) asked.ReturnsAsync(Read);
+            else asked.ThrowsAsync(new ProtocolProviderUnavailableException(new ProviderError(ProviderErrorKind.TransientFailure)));
+        }
+        var policies = new Mock<IEffectiveProviderPolicyResolver>();
+        policies.Setup(service => service.ResolveForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid user, CancellationToken _) => policy with { UserId = user });
+        policies.Setup(service => service.ResolveAsync(It.IsAny<CancellationToken>())).ReturnsAsync(policy);
+        using var twins = await TwinClientAsync(gateway, Six("deezer", "7").Songs.DistinctBy(song => song.ExternalId).ToArray(), configure: services =>
+        {
+            UseMemoryCache(services);
+            services.RemoveAll<IEffectiveProviderPolicyResolver>();
+            services.AddSingleton(policies.Object);
+        });
+        foreach (var answers in new[] { true, false })
+        {
+            Give("deezer", "7", answers);
+            Give("qobuz", "3", answers);
+            foreach (var page in new[] { "album1", V2Ids.Album("ext-deezer-album-7"), V2Ids.Album("ext-qobuz-album-3") })
+            {
+                var versions = Versions(await ReadAlbumAsync(twins, page, "?include=tracks"));
+                Assert.Equal(["album1", "ext-deezer-album-7", "ext-qobuz-album-3"], versions.Select(version => version.PageId));
+                foreach (var version in versions.Where(version => !version.IsLibrary))
+                    foreach (var scope in new[] { "parentId", "AlbumIds" })
+                    {
+                        var opened = JsonNode.Parse(await twins.Client.GetStringAsync(
+                            $"/Items?userId=listener&{scope}={version.PageId}&includeItemTypes=Audio&recursive=true&api_key=listener-token"))!;
+                        Assert.Equal((version.PageId, cleanOnly ? 5 : 6), (version.PageId, version.SongCount));
+                        Assert.Equal((page, version.PageId, version.SongCount), (page, version.PageId, opened["Items"]!.AsArray().Count));
+                        Assert.Equal(version.SongCount, opened["TotalRecordCount"]!.GetValue<int>());
+                    }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ClientApiV2_AnAlbumsVersionsStayTheSameWhileServicesGoUpAndDown()
+    {
+        var deezer = TwinSongs("deezer");
+        var seven = TwinAlbum("deezer", "7", deezer);
+        var three = TwinAlbum("qobuz", "3", TwinSongs("qobuz"));
+        var gateway = TwinGateway([three, seven], "deezer", "qobuz");
+        using var twins = await TwinClientAsync(gateway, deezer, configure: UseMemoryCache);
+        string[] expected = ["album1", "ext-deezer-album-7", "ext-qobuz-album-3"];
+        Assert.Equal(expected, VersionIds(await ReadAlbumAsync(twins, "album1")));
+        void State(Album album, string state)
+        {
+            var setup = gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), album.ExternalProvider!, album.ExternalId!));
+            if (state == "slow") setup.Returns(async () => { await Task.Delay(4000); return album; });
+            else if (state == "up") setup.ReturnsAsync(album);
+            else if (state == "gone") setup.ReturnsAsync((Album?)null);
+            else setup.ThrowsAsync(new ProtocolProviderUnavailableException(new ProviderError(ProviderErrorKind.TransientFailure)));
+        }
+        foreach (var first in new[] { "down", "slow", "up", "gone" })
+            foreach (var second in new[] { "up", "down", "slow" })
+                foreach (var cooling in new[] { false, true })
+                {
+                    State(seven, first);
+                    State(three, second);
+                    SetSources(gateway, ["deezer", "qobuz"], cooling ? "deezer" : "none");
+                    SetSearch(gateway, [.. new[] { (seven, first), (three, second) }.Where(item => item.Item2 == "up").Select(item => item.Item1)]);
+                    foreach (var page in new[] { "album1", V2Ids.Album("ext-qobuz-album-3") })
+                    {
+                        // A service page needs its own service to answer.
+                        if (page != "album1" && second != "up") continue;
+                        var body = await ReadAlbumAsync(twins, page);
+                        Assert.True(expected.SequenceEqual(VersionIds(body)), $"{first}/{second}/{cooling}/{page}: {body.ToJsonString()}");
+                        Assert.Equal(body.ContainsKey("missingSongs"), body.ContainsKey("missingSongsFrom"));
+                        if (page != "album1") continue;
+                        var named = body["serviceAlbum"]!["aliases"]![0]!.GetValue<string>();
+                        Assert.True(Versions(body).Single(item => item.PageId == named).Available, body.ToJsonString());
+                    }
+                }
     }
 }

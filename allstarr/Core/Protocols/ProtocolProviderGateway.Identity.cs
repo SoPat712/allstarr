@@ -389,6 +389,13 @@ public sealed partial class ProtocolProviderGateway
                 ? await effectivePolicies.ResolveForUserAsync(userId, context.CancellationToken)
                 : await effectivePolicies.ResolveAsync(context.CancellationToken);
         if (!IsAutomaticProvider(context.ProviderId, policy)) return;
+        await UseKnownPublicIdsAsync(context, songs, protocol);
+    }
+
+    // Songs already known as a recording go by that recording's id, wherever their album or list was read from.
+    private async Task UseKnownPublicIdsAsync(ProviderExecutionContext context, IReadOnlyList<Song> songs, ProtocolExecutionContext? protocol)
+    {
+        if (identities == null || songs.Count == 0) return;
         var lookups = songs.Select(song => new TrackIdentityLookup(context,
             new ProviderExternalResourceId(context.ProviderId, ProviderResourceKind.Track, song.ExternalId!))).ToArray();
         var resolved = await identities.ResolveManyAsync(lookups, context.CancellationToken);

@@ -161,8 +161,12 @@ public partial class SubsonicController : ControllerBase
     private Task<Song?> GetProviderSongAsync(string provider, string externalId) =>
         _providerGateway.GetSongAsync(CurrentProtocolContext, provider, externalId);
 
-    private Task<Album?> GetProviderAlbumAsync(string provider, string externalId) =>
-        _providerGateway.GetAlbumAsync(CurrentProtocolContext, provider, externalId);
+    // A source that is cooling down, failing or slow gives way to the stored album or another source's copy quickly.
+    private async Task<Album?> GetProviderAlbumAsync(string provider, string externalId) =>
+        await ServiceAlbumReads.ReadAsync(_providerGateway, CurrentProtocolContext, provider, externalId,
+            async () => HttpContext.RequestServices?.GetService<SavedLibraryReader>() is { } reader
+                ? await reader.AlbumAsync(CurrentProtocolContext, $"ext-{provider}-album-{externalId}", HttpContext.RequestAborted) : null) is { } album
+            ? ServiceAlbumReads.AsListed(album) : null;
 
     private Task<Artist?> GetProviderArtistAsync(string provider, string externalId) =>
         _providerGateway.GetArtistAsync(CurrentProtocolContext, provider, externalId);
@@ -1081,7 +1085,7 @@ public partial class SubsonicController : ControllerBase
                 break;
 
             case "album":
-                var album = await GetProviderAlbumAsync(coverProvider!, coverExternalId!);
+                var album = await _providerGateway.GetAlbumAsync(CurrentProtocolContext, coverProvider!, coverExternalId!);
                 if (album?.CoverArtUrl != null)
                 {
                     coverUrl = album.CoverArtUrl;
@@ -1098,7 +1102,7 @@ public partial class SubsonicController : ControllerBase
                 else
                 {
                     // Legacy cover IDs may refer to an album with the same external ID.
-                    var albumFallback = await GetProviderAlbumAsync(coverProvider!, coverExternalId!);
+                    var albumFallback = await _providerGateway.GetAlbumAsync(CurrentProtocolContext, coverProvider!, coverExternalId!);
                     if (albumFallback?.CoverArtUrl != null)
                     {
                         coverUrl = albumFallback.CoverArtUrl;

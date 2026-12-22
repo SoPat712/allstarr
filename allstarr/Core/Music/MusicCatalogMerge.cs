@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Providers.AppleMusicKit;
@@ -45,16 +46,36 @@ public sealed class MusicCatalogMerge(IProtocolProviderGateway providers, ILibra
     /// <summary>
     /// Service albums a library album may be, with their songs: the same title, or the same title with an edition
     /// suffix, led by the same artist, from the services the listener plays from automatically, in the listener's
-    /// order. Bounded like the protocols' missing songs; nothing found in time, or a service failing, gives none.
+    /// order. Bounded like the protocols' missing songs: the albums read by then are given, and one still being read,
+    /// or a service failing, is left out.
     /// </summary>
-    public Task<IReadOnlyList<Album>> AlbumTwinCandidatesAsync(
+    public async Task<IReadOnlyList<Album>> AlbumTwinCandidatesAsync(
         ProtocolExecutionContext context,
         string albumTitle,
         string artistName,
-        int limit) =>
-        WithinWaitAsync(context, () => FindAlbumTwinCandidatesAsync(context, albumTitle, artistName, limit));
+        int limit,
+        TimeSpan? wait = null)
+    {
+        var found = new ConcurrentDictionary<int, Album>();
+        await WithinWaitAsync(context, async () =>
+        {
+            await FindAlbumTwinCandidatesAsync(context, albumTitle, artistName, limit, found);
+            return (IReadOnlyList<Album>)[];
+        }, wait);
+        return found.ToArray().OrderBy(item => item.Key).Select(item => item.Value).ToArray();
+    }
 
-    private static async Task<IReadOnlyList<T>> WithinWaitAsync<T>(ProtocolExecutionContext context, Func<Task<IReadOnlyList<T>>> find)
+    /// <summary>
+    /// The sources a library album's service album may come from, in the listener's search order, including those that
+    /// are cooling down: songs offered in place of the library's must be ones this listener can play. When two sources
+    /// read one service (the built-in Apple Music and an extension, say), the one listed first names its albums, as it
+    /// names songs.
+    /// </summary>
+    public async Task<IReadOnlyList<ProtocolAlbumSource>> AlbumTwinSourcesAsync(ProtocolExecutionContext context) =>
+        context.Actor == null ? [] : (await providers.GetAlbumSourcesAsync(context) ?? []).Where(source => source.Playable).ToArray();
+
+    private static async Task<IReadOnlyList<T>> WithinWaitAsync<T>(ProtocolExecutionContext context, Func<Task<IReadOnlyList<T>>> find,
+        TimeSpan? wait = null)
     {
         // Some sources do real work before their first await, so this runs off the request to keep the wait honest.
         var work = Task.Run(find);
@@ -63,7 +84,7 @@ public sealed class MusicCatalogMerge(IProtocolProviderGateway providers, ILibra
             TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
         try
         {
-            return await work.WaitAsync(AdditionsWait, context.CancellationToken);
+            return await work.WaitAsync(wait ?? AdditionsWait, context.CancellationToken);
         }
         catch (TimeoutException)
         {
@@ -155,47 +176,70 @@ public sealed class MusicCatalogMerge(IProtocolProviderGateway providers, ILibra
         return missing.Count == 0 ? missing : await providers.ListPlayableSongsAsync(context, missing);
     }
 
-    private async Task<IReadOnlyList<Album>> FindAlbumTwinCandidatesAsync(
-        ProtocolExecutionContext context,
-        string albumTitle,
-        string artistName,
-        int limit)
+    private async Task FindAlbumTwinCandidatesAsync(ProtocolExecutionContext context, string albumTitle, string artistName,
+        int limit, ConcurrentDictionary<int, Album> found)
     {
         var artistKey = FuzzyMatcher.NormalizeForMatching(artistName);
-        if (FuzzyMatcher.NormalizeForMatching(albumTitle).Length == 0 || artistKey.Length == 0 || context.Actor is not { } actor) return [];
+        if (FuzzyMatcher.NormalizeForMatching(albumTitle).Length == 0 || artistKey.Length == 0 || context.Actor == null) return;
         try
         {
-            // Songs offered in place of the library's must be playable for this listener, from a source used automatically.
-            var order = (await providers.GetPlayableProviderOrderAsync(actor, context.CancellationToken))
-                .Where(provider => context.Policy?.IsAutomatic(provider) != false).ToArray();
-            if (order.Length == 0) return [];
+            var order = (await AlbumTwinSourcesAsync(context)).Select(source => source.ProviderId).ToList();
+            if (order.Count == 0) return;
             var result = await providers.SearchAsync(context, $"{artistName} {albumTitle}", 0, 10, 0);
             // A service's "Hi, It's Me - EP" is the library's "Hi, It's Me", as for a service album's library album.
             var plain = FuzzyMatcher.WithoutAlbumFormat(albumTitle);
-            int Rank(Album album) => Array.IndexOf(order, AppleMusicClient.NormalizeProviderId(album.ExternalProvider ?? ""));
+            int Rank(Album album) => order.IndexOf(AppleMusicClient.NormalizeProviderId(album.ExternalProvider ?? ""));
+            // Every service's first match goes before any service's second, so a service with several editions of the
+            // album doesn't crowd out another service.
             var chosen = (result?.Albums ?? []).Where(album => IsAlbumCandidate(album, plain, artistKey, withoutFormat: true) && Rank(album) >= 0)
-                .OrderBy(Rank).Take(limit).ToArray();
-            // Each album is read at once; an album its service can't give is left out, as stored metadata comes first.
-            var full = await Task.WhenAll(chosen.Select(async album =>
-            {
-                try
-                {
-                    var stored = await providers.GetStoredAlbumAsync(context, album.ExternalProvider!, album.ExternalId!);
-                    return stored is { Songs.Count: > 0 } ? stored
-                        : await providers.GetAlbumAsync(context, album.ExternalProvider!, album.ExternalId!) ?? stored;
-                }
-                catch (Exception error) when (error is not OperationCanceledException || !context.CancellationToken.IsCancellationRequested)
-                {
-                    return null;
-                }
-            }));
-            return full.OfType<Album>().Where(album => album.Songs.Count > 0).ToArray();
+                .GroupBy(Rank).SelectMany(group => group.Select((album, index) => (Album: album, Rank: group.Key, Index: index)))
+                .OrderBy(item => item.Index).ThenBy(item => item.Rank).Take(limit).OrderBy(item => item.Rank).ThenBy(item => item.Index)
+                .Select(item => item.Album).ToArray();
+            await CollectAlbumsAsync(context, chosen.Select(album => (album.ExternalProvider!, album.ExternalId!)), found);
         }
         // A service failing leaves the library album as it is.
-        catch (Exception error) when (error is not OperationCanceledException || !context.CancellationToken.IsCancellationRequested)
+        catch (Exception) when (!context.CancellationToken.IsCancellationRequested) { }
+    }
+
+    // The stored album with its songs; one stored without them, or with fewer than it says it has, is asked for again.
+    private async Task<Album?> ReadFullAlbumAsync(ProtocolExecutionContext context, string provider, string externalId)
+    {
+        var stored = await providers.GetStoredAlbumAsync(context, provider, externalId);
+        if (stored is { Songs.Count: > 0 } && !ServiceAlbumReads.IsPartial(stored)) return stored;
+        try
         {
-            return [];
+            return await providers.GetAlbumAsync(context, provider, externalId) is { } read && read.Songs.Count >= (stored?.Songs.Count ?? 0) ? read : stored;
         }
+        catch (Exception) when (stored is { Songs.Count: > 0 } && !context.CancellationToken.IsCancellationRequested) { return stored; }
+    }
+
+    // Each album is read at once; one its service can't give is left out.
+    private Task CollectAlbumsAsync(ProtocolExecutionContext context, IEnumerable<(string Provider, string ExternalId)> albums,
+        ConcurrentDictionary<int, Album> found, bool storedOnly = false) => Task.WhenAll(albums.Select(async (album, position) =>
+        {
+            try
+            {
+                if (await (storedOnly ? providers.GetStoredAlbumAsync(context, album.Provider, album.ExternalId)
+                    : ReadFullAlbumAsync(context, album.Provider, album.ExternalId)) is { Songs.Count: > 0 } full) found[position] = full;
+            }
+            catch (Exception) when (!context.CancellationToken.IsCancellationRequested) { }
+        }));
+
+    /// <summary>
+    /// These service albums with their songs, for as long as a page waits for service additions: one its service can't
+    /// give in time is left out. With <paramref name="storedOnly"/> no service is asked, only what is stored of them.
+    /// </summary>
+    public async Task<IReadOnlyList<Album>> ReadAlbumsAsync(ProtocolExecutionContext context, IReadOnlyList<(string Provider, string ExternalId)> albums,
+        bool storedOnly = false)
+    {
+        if (albums.Count == 0) return [];
+        var found = new ConcurrentDictionary<int, Album>();
+        await WithinWaitAsync(context, async () =>
+        {
+            await CollectAlbumsAsync(context, albums, found, storedOnly);
+            return (IReadOnlyList<Album>)[];
+        });
+        return found.ToArray().OrderBy(item => item.Key).Select(item => item.Value).ToArray();
     }
 
     private static bool IsAlbumCandidate(Album album, string albumTitle, string artistKey, bool withoutFormat = false) =>

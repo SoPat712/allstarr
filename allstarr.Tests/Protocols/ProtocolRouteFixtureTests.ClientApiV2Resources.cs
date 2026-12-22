@@ -55,7 +55,7 @@ public sealed partial class ProtocolRouteFixtureTests
                      "trackFacts", "lyricsSources", "trackMatch", "appearances", "albumAppearances", "similarAlbums", "playbackStatus", "playbackAttempts", "mixes", "releases",
                      "libraryAdditions", "artistFollow", "reports", "karaokeModel", "providerIcons", "history", "historyImports",
                      "historyRecheck", "stats", "sound", "taste", "preferences", "search", "lyricsSearch", "followRules", "upcomingReleases", "releaseCalendar",
-                     "wanted", "mixCoverage", "startingArtists", "downloadTurns", "notificationChannels", "playEdits", "searchLinks", "playlistImports", "trackTransitions", "trackCredits", "yearStory", "privateListening", "smartPlaylists", "artistPages", "labelFollows", "togetherMixes", "albumSongCount", "albumTwins" })
+                     "wanted", "mixCoverage", "startingArtists", "downloadTurns", "notificationChannels", "playEdits", "searchLinks", "playlistImports", "trackTransitions", "trackCredits", "yearStory", "privateListening", "smartPlaylists", "artistPages", "labelFollows", "togetherMixes", "albumSongCount", "albumTwins", "albumVersions" })
             Assert.True(session["features"]![name]!.GetValue<bool>());
         Assert.Null(session["features"]!["listeningApps"]);
         // Released apps hide a feature whose key is missing, so a renamed or dropped key breaks them without an error.

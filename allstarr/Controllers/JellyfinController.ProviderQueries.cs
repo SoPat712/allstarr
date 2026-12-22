@@ -26,6 +26,13 @@ public partial class JellyfinController
         return rows;
     }
 
+    // Where a service album's songs stand on it. A library copy among them keeps the media server's own numbers, which are
+    // its place on the library's album, so the list is ordered by these instead.
+    private readonly Dictionary<Dictionary<string, object?>, (int Disc, int Track)> _albumPlaces = new(ReferenceEqualityComparer.Instance);
+
+    // The service album rows of this request with their songs, so a listener's own copies can stand in for them.
+    private readonly Dictionary<Dictionary<string, object?>, Song> _albumSongs = new(ReferenceEqualityComparer.Instance);
+
     private readonly Dictionary<string, Guid> _queryRecordings = new(JellyfinItemIdComparer.Instance);
 
     private Dictionary<string, object?> QuerySong(Song song)
@@ -60,7 +67,7 @@ public partial class JellyfinController
 
     private async Task<ContentResult> ShapeProviderQueryAsync(IEnumerable<Dictionary<string, object?>> rows,
         string? defaultSort = null, bool deduplicate = true, bool nativeAlreadyFiltered = false, int defaultLimit = int.MaxValue,
-        int? totalRecordCount = null, string? searchPaginationScope = null)
+        int? totalRecordCount = null, string? searchPaginationScope = null, bool oneAlbum = false)
     {
         var items = rows.ToList();
         var context = HttpContext.RequireProtocolExecutionContext();
@@ -75,8 +82,11 @@ public partial class JellyfinController
                     item.GetValueOrDefault("UserData") is IDictionary<string, object> data)
                     data["IsFavorite"] = true;
         }
-        var query = new JellyfinProviderQuery(Request.Query, GetEffectiveSearchTerm(Request.Query["SearchTerm"], Request.QueryString.Value), defaultLimit);
-        Func<IEnumerable<Dictionary<string, object?>>, IEnumerable<Dictionary<string, object?>>>? reconcile = deduplicate ? ReconcileQueryRows : null;
+        var query = new JellyfinProviderQuery(Request.Query, GetEffectiveSearchTerm(Request.Query["SearchTerm"], Request.QueryString.Value), defaultLimit)
+        { AlbumPlaces = _albumPlaces };
+        Func<IEnumerable<Dictionary<string, object?>>, IEnumerable<Dictionary<string, object?>>>? reconcile =
+            // One album's list keeps every place on it, even two of one recording, so it holds as many songs as the album says.
+            deduplicate && !oneAlbum ? ReconcileQueryRows : null;
         var ordered = query.FilterAndSort(items, defaultSort, deduplicate, nativeAlreadyFiltered, reconcile);
         if (searchPaginationScope != null)
             ordered = _musicSearch.PreserveSearchOrder(context,
@@ -158,7 +168,13 @@ public partial class JellyfinController
         var selected = rows.Where(item => groups.All(group =>
             QueryIdentities(item).Any(group.Value.Contains) ||
             nativeIds[group.Key].Length > 0 && (!IsProviderQueryItem(item) || MatchesNativeRelation(item, group.Key, nativeIds[group.Key])))).ToList();
-        return await ShapeProviderQueryAsync(selected, "ParentIndexNumber,IndexNumber,SortName", nativeAlreadyFiltered: true);
+        // A song listed both by the album and by one of its artists is its place on the album.
+        var onAlbum = selected.Where(_albumSongs.ContainsKey).SelectMany(QueryIdentities).ToHashSet(StringComparer.Ordinal);
+        selected.RemoveAll(item => IsProviderQueryItem(item) && !_albumSongs.ContainsKey(item) && QueryIdentities(item).Any(onAlbum.Contains));
+        // The listener's copies stand in last: until then a song is matched by the ids its service gives it.
+        selected = await WithLibraryCopiesAsync(selected, HttpContext.RequestAborted);
+        return await ShapeProviderQueryAsync(selected, "ParentIndexNumber,IndexNumber,SortName", nativeAlreadyFiltered: true,
+            oneAlbum: requested["AlbumIds"].Length == 1 && nativeIds.Values.All(ids => ids.Length == 0));
     }
 
     private static bool MatchesNativeRelation(Dictionary<string, object?> item, string relation, string[] ids)
@@ -198,9 +214,22 @@ public partial class JellyfinController
         if (!item.TryGetValue("ProviderIds", out var providerIds)) yield break;
         var ids = JsonSerializer.SerializeToElement(providerIds);
         if (ids.ValueKind != JsonValueKind.Object) yield break;
+        var type = JellyfinProviderQuery.Text(item, "Type");
         foreach (var pair in ids.EnumerateObject())
-            if (!string.IsNullOrWhiteSpace(pair.Value.ToString()))
-                yield return JellyfinItemIdComparer.MetadataKey(JellyfinProviderQuery.Text(item, "Type"), pair.Name, pair.Value.ToString());
+            if (!string.IsNullOrWhiteSpace(pair.Value.ToString()) && NamesItem(type, pair.Name))
+                yield return JellyfinItemIdComparer.MetadataKey(type, pair.Name, pair.Value.ToString());
+    }
+
+    // Only an identifier of the item itself makes two rows one. A song also carries its album's barcode and its album's
+    // and artists' ids, and an album its artists', which every other song or album of theirs shares: read as the song's
+    // own, they kept one song of an album's tracklist and dropped the rest.
+    internal static bool NamesItem(string type, string key)
+    {
+        var name = new string(key.Where(char.IsAsciiLetterOrDigit).ToArray()).ToLowerInvariant();
+        if (name.Length == 0 || name == "allstarrsource") return false;
+        if (name.Contains("artist", StringComparison.Ordinal)) return type.Equals("MusicArtist", StringComparison.OrdinalIgnoreCase);
+        return !type.Equals("Audio", StringComparison.OrdinalIgnoreCase) ||
+               !(name is "upc" or "barcode" || name.Contains("album", StringComparison.Ordinal) || name.Contains("release", StringComparison.Ordinal));
     }
 
     private async Task<List<Dictionary<string, object?>>?> ReadExternalChildRowsAsync(string provider, string type,
@@ -215,6 +244,7 @@ public partial class JellyfinController
         if (type == "album")
         {
             if (!unspecified && !includeTracks) return [];
+            using var slow = ServiceAlbumReads.Watch(_logger, "album songs", provider);
             var album = await GetProviderAlbumAsync(provider, externalId, cancellationToken);
             if (album == null) return null;
             var excludedArtists = JellyfinProviderQuery.Values(Request.Query["ExcludeArtistIds"].ToString());
@@ -224,9 +254,10 @@ public partial class JellyfinController
                 ? (ExternalTrackPresentation.Name(album.Title, ExternalTrackPresentation.Preferences(HttpContext)) ?? album.Title)
                 : null;
             var rows = new List<Dictionary<string, object?>>();
-            for (var index = 0; index < album.Songs.Count; index++)
+            var songs = album.Songs;
+            for (var index = 0; index < songs.Count; index++)
             {
-                var song = album.Songs[index];
+                var song = songs[index];
                 var trackNumber = song.Track is > 0 ? song.Track.Value : (index + 1);
                 var discNumber = song.DiscNumber is > 0 ? song.DiscNumber.Value : 1;
                 var row = QuerySong(song);
@@ -238,6 +269,8 @@ public partial class JellyfinController
                 row["ParentIndexNumber"] = discNumber;
                 if (!row.ContainsKey("AlbumPrimaryImageTag") || row["AlbumPrimaryImageTag"] == null)
                     row["AlbumPrimaryImageTag"] = JellyfinItemArtwork.AlbumImageTag(requestedAlbumId, false);
+                _albumSongs[row] = song;
+                _albumPlaces[row] = (discNumber, trackNumber);
                 rows.Add(row);
             }
             return rows;

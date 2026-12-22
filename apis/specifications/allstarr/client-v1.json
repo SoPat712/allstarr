@@ -11260,7 +11260,7 @@
             ],
             "anyOf": [
               {
-                "description": "For a library album: the service album proven to hold every one of its songs, from the first service in the listener\u0027s order that has exactly one. Absent when none is found in time.",
+                "description": "For a library album: the service album proven to hold every one of its songs, from the first available service in the listener\u0027s order that has exactly one, now or on an earlier read. Absent when there is none.",
                 "$ref": "#/components/schemas/V2AlbumTwinRef"
               },
               {
@@ -11276,7 +11276,7 @@
             "items": {
               "$ref": "#/components/schemas/V2AlbumTwinRef"
             },
-            "description": "For a service album: up to five library albums with the same artist and title whose songs do not prove them the same, or several that do. For a library album without a serviceAlbum: up to five service albums with the same artist and title that do not hold all its songs, or several on one service that do."
+            "description": "For a service album: up to five library albums with the same artist and title whose songs do not prove them the same, or several that do. For a library album: up to five service albums. A service with several albums that each hold every one of its songs (an explicit and a clean edition, say) has them here, also beside serviceAlbum and versions; without any version, those that only share the artist and title are here too."
           },
           "missingSongs": {
             "type": [
@@ -11286,7 +11286,32 @@
             "items": {
               "$ref": "#/components/schemas/V2Track"
             },
-            "description": "With serviceAlbum: its songs the library album lacks, in album order, each with its \u0060disc\u0060 and \u0060track\u0060 on serviceAlbum so it can be placed between the library\u0027s songs."
+            "description": "The album\u0027s songs the library album lacks, in album order, each with its \u0060disc\u0060 and \u0060track\u0060 on the service album it comes from so it can be placed between the library\u0027s songs. Only ever sent with serviceAlbum, whose songs they are unless those couldn\u0027t be read this time; then they are the next available version\u0027s, and missingSongsFrom names the service. Absent when no version could be read."
+          },
+          "missingSongsFrom": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "description": "The service missingSongs come from: always sent with missingSongs and never without it. The same as serviceAlbum\u0027s \u0060provider\u0060 unless its songs couldn\u0027t be read this time.",
+                "$ref": "#/components/schemas/V2Provider"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "versions": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/V2AlbumTwinRef"
+            },
+            "description": "Every source\u0027s release of this album, to switch between, each shaped like serviceAlbum with \u0060current\u0060 and \u0060available\u0060: the library album first (with \u0060libraryId\u0060 and the media server as \u0060provider\u0060), then one release per service proven to be it (it holds every song of the library album), in the listener\u0027s search order. A service with several such releases has them in couldBe instead, except the one being read. A proof is remembered, so a service that misses the wait or is cooling down stays listed. Set for a library album and for a service album proven to be one."
           },
           "tracks": {
             "type": [
@@ -11477,7 +11502,7 @@
             ],
             "anyOf": [
               {
-                "description": "The service of a service album; absent for a library album.",
+                "description": "The service of a service album. On versions the library album carries its media server here; elsewhere it is absent for a library album. Where an extension has the same name as another source in this answer, its name here says so, as in \u0060Deezer (extension)\u0060; tell sources apart by \u0060id\u0060.",
                 "$ref": "#/components/schemas/V2Provider"
               },
               {
@@ -11504,7 +11529,7 @@
               "null",
               "string"
             ],
-            "description": "On libraryAlbum, why they are the same: \u0060songs\u0060 (songs of this album are the listener\u0027s own songs on it, by recording) or \u0060titles\u0060 (every song of the shorter of the two is on the other, by title, version and length). On serviceAlbum: \u0060songs\u0060 when any of the library album\u0027s songs is on it by recording, otherwise \u0060titles\u0060; either way every song of the library album is on it."
+            "description": "How the two albums were found to be the same. On libraryAlbum: \u0060songs\u0060 (songs of this album are the listener\u0027s own songs on it, by recording) or \u0060titles\u0060 (every song of the shorter of the two is on the other, by title, version and length). On serviceAlbum and on the service releases in versions: \u0060songs\u0060 when any of the library album\u0027s songs is on it by recording, otherwise \u0060titles\u0060; either way every song of the library album is on it. Absent on couldBe, on the library album in versions, and there on a service album being read that the library album has songs beyond."
           },
           "ownedSongs": {
             "type": [
@@ -11530,6 +11555,20 @@
               "string"
             ],
             "description": "On couldBe, what agrees and what differs, as a short sentence to show."
+          },
+          "current": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "On versions: whether this is the album read. Absent elsewhere."
+          },
+          "available": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "On versions: false while its service is cooling down after failures, so its page may not open now. Absent elsewhere."
           }
         }
       },

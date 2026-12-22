@@ -39,6 +39,43 @@ public sealed partial class LibraryIndexService
         }
     }
 
+    public async Task<IReadOnlyDictionary<string, string>> ResolveKnownTracksAsync(ProtocolExecutionContext context,
+        IReadOnlyList<LibraryRecordingLookup> songs, CancellationToken cancellationToken = default)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        try
+        {
+            if (context.Actor == null || songs.Count == 0) return result;
+            var requested = songs.DistinctBy(song => song.PublicId, StringComparer.Ordinal).ToArray();
+            var recordings = await _identities.ResolveRecordingsAsync(context.Actor,
+                requested.Select(song => song.PublicId).ToArray(), cancellationToken);
+            // A song's recording names its copy, as one song's read finds it.
+            var known = requested.Where(song => recordings.GetValueOrDefault(song.PublicId) != null).Select(song =>
+            {
+                var recording = recordings[song.PublicId]!;
+                var parsed = LocalLibraryService.ParseExternalResource(song.PublicId);
+                if (parsed.provider == "allstarr") parsed = LocalLibraryService.ParseExternalResource(recording.PublicId);
+                return new LibraryRecordingLookup(song.PublicId, recording.Id, recording.Isrc, parsed.provider, parsed.externalId);
+            }).ToArray();
+            if (known.Length > 0)
+                foreach (var pair in await FindKnownRecordingTracksAsync(context, known, cancellationToken)) result[pair.Key] = pair.Value;
+            // A song its recording leaves without a copy is still the listener's when its ISRC names a library song,
+            // as the native track reads take it.
+            var unowned = requested.Where(song => !result.ContainsKey(song.PublicId) && CleanIsrc(song.Isrc) != null &&
+                song.ProviderId is { Length: > 0 } provider && provider != "allstarr" && !string.IsNullOrWhiteSpace(song.ExternalId))
+                .Select(song => song with { RecordingId = null, Facts = null }).ToArray();
+            if (unowned.Length > 0)
+                foreach (var pair in await FindKnownRecordingTracksAsync(context, unowned, cancellationToken)) result.TryAdd(pair.Key, pair.Value);
+            return result;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || context.CancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception error)
+        {
+            _logger?.LogWarning("Native recording lookup unavailable ({ErrorType}); retaining the external routes", error.GetType().Name);
+            return result;
+        }
+    }
+
     public async Task<IReadOnlyDictionary<string, string>> FindKnownRecordingTracksAsync(
         ProtocolExecutionContext context, IReadOnlyList<LibraryRecordingLookup> recordings,
         CancellationToken cancellationToken = default)

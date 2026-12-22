@@ -120,6 +120,13 @@ public interface IProtocolProviderGateway
 
     Task<Album?> GetAlbumAsync(ProtocolExecutionContext protocol, string providerId, string externalId);
 
+    /// <summary>
+    /// The sources service albums are read from automatically, in the listener's search order, including those that are
+    /// cooling down after failures.
+    /// </summary>
+    Task<IReadOnlyList<ProtocolAlbumSource>> GetAlbumSourcesAsync(ProtocolExecutionContext protocol) =>
+        Task.FromResult<IReadOnlyList<ProtocolAlbumSource>>([]);
+
     Task<Artist?> GetArtistAsync(ProtocolExecutionContext protocol, string providerId, string externalId);
 
     // storedOnly answers from stored covers alone, for any source; storedRecordingOnly does so only for recordings.
@@ -289,7 +296,8 @@ public sealed partial class ProtocolProviderGateway(
     TrackMatchDecisionEngine? playbackMatcher = null,
     ProviderStatusManager? providerStatuses = null,
     ClientEvents.IClientEventPublisher? clientEvents = null,
-    Music.UnplayableSongs? unplayableSongs = null) : IProtocolProviderGateway
+    Music.UnplayableSongs? unplayableSongs = null,
+    IProviderRouteAccountResolver? accounts = null) : IProtocolProviderGateway
 {
     private const string StreamingClientName = "ProtocolProviderStreaming";
     private readonly IProviderAudioVerifier streamVerifier = audioVerifier ?? new ProviderAudioVerifier();
@@ -974,7 +982,7 @@ public sealed partial class ProtocolProviderGateway(
             if (album == null || prefetch) return album;
             using var matching = RequestTiming.Current?.Stage("match");
             var policy = await ResolveEffectivePolicyAsync(protocol);
-            album.Songs = album.Songs.Where(song => policy?.Includes(song) != false).ToList();
+            Music.ServiceAlbumReads.KeepAllowed(album, policy);
             await ApplyKnownPublicIdsAsync(routed.Candidate.Context, album.Songs, protocol, policy);
             return album;
         }

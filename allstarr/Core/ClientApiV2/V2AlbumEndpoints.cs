@@ -1,5 +1,7 @@
 using System.Text.Json;
 using allstarr.Core.ClientApi;
+using allstarr.Core.Music;
+using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 using allstarr.Services.Jellyfin;
@@ -45,12 +47,15 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
         V2AlbumSummary? album;
         IReadOnlyList<string> songIds = [];
         Album? service = null;
+        using var slow = ServiceAlbumReads.Watch(http.RequestServices.GetService<ILoggerFactory>()?.CreateLogger<V2AlbumEndpoints>(),
+            "album read", parsed.isExternal ? parsed.provider! : "library");
         if (parsed.isExternal)
         {
             var metadata = await providers.GetStoredAlbumAsync(execution, parsed.provider!, parsed.externalId!);
-            // A search or an artist page stores an album's line without its songs; those come with the album itself.
-            if (metadata == null || metadata.Songs.Count == 0 && included.Contains("tracks"))
-                metadata = await providers.GetAlbumAsync(execution, parsed.provider!, parsed.externalId!) ?? metadata;
+            // A search or an artist page stores an album's line without its songs; those come with the album itself, as do
+            // the rest of a list the service cut short. A source that is cooling down, failing or slow gives way quickly.
+            if (metadata == null || included.Contains("tracks") && (metadata.Songs.Count == 0 || ServiceAlbumReads.IsPartial(metadata)))
+                metadata = await ServiceAlbumReads.ReadAsync(providers, execution, parsed.provider!, parsed.externalId!, () => Task.FromResult<Album?>(null)) ?? metadata;
             if (metadata == null) return new(404, null);
             album = Summary(source, metadata);
             service = metadata;
@@ -91,26 +96,7 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
             read = await tracks.ReadAsync(http, execution, songIds, false);
             response = response with { Tracks = read.Tracks, Missing = read.Missing };
         }
-        // The listener's own album this one is, or could be. Its songs are read only when the library has an album of
-        // this name, so the answer is the same with and without include=tracks.
-        if (service is { } stored && libraryAlbums != null)
-        {
-            var (library, couldBe) = await libraryAlbums.IdentifyAsync(http, execution, this, stored, async () =>
-            {
-                if (read != null) return (stored, read.Tracks);
-                var full = stored.Songs.Count > 0 ? stored
-                    : await providers.GetAlbumAsync(execution, parsed.provider!, parsed.externalId!) ?? stored;
-                return (full, (await tracks.ReadAsync(http, execution, SongIds(execution, full), false)).Tracks);
-            });
-            response = response with { LibraryAlbum = library, CouldBe = couldBe };
-        }
-        // A library album names the service album it is, so its missing songs can be streamed in their places. Its own
-        // songs and tracks stay as the library gives them.
-        else if (service == null && libraryAlbums != null)
-        {
-            var (twin, couldBe, missingSongs) = await libraryAlbums.TwinAsync(http, execution, this, tracks, source, album);
-            response = response with { ServiceAlbum = twin, CouldBe = couldBe, MissingSongs = missingSongs };
-        }
+        response = await TwinsAsync(http, execution, response, service, read, album, source, parsed);
         if (requested.Contains("more-by-artist"))
         {
             IReadOnlyList<V2AlbumSummary> more = [];
@@ -127,12 +113,87 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
         return new(200, response);
     }
 
+    // The listener's own album this one is, or could be, and the album's other releases. Its songs are read only when
+    // the library has an album of this name, so the answer is the same with and without include=tracks.
+    private async Task<V2AlbumResponse> TwinsAsync(HttpContext http, ProtocolExecutionContext execution, V2AlbumResponse response,
+        Album? service, V2TracksResponse? read, V2AlbumSummary album, string source, (bool isExternal, string? provider, string? type, string? externalId) parsed)
+    {
+        using var merging = RequestTiming.Current?.Stage("library");
+        if (service is { } stored && libraryAlbums != null)
+        {
+            var (library, couldBe) = await libraryAlbums.IdentifyAsync(http, execution, this, stored, async () =>
+            {
+                if (read != null) return (stored, read.Tracks);
+                var full = stored.Songs.Count > 0 && !ServiceAlbumReads.IsPartial(stored) ? stored
+                    : await ServiceAlbumReads.ReadAsync(providers, execution, parsed.provider!, parsed.externalId!, () => Task.FromResult<Album?>(null)) ?? stored;
+                service = full;
+                return (full, (await tracks.ReadAsync(http, execution, SongIds(execution, full), false)).Tracks);
+            });
+            response = response with { LibraryAlbum = library, CouldBe = couldBe };
+            // The album's other releases are its library album's: the library album and each service's release of it.
+            if (library?.LibraryId is { } libraryId && await OwnedAlbumAsync(http, execution, libraryId) is { } owned)
+                response = response with
+                {
+                    Versions = await VersionsAsync(http, execution, owned,
+                        (await libraryAlbums.TwinAsync(http, execution, this, tracks, libraryId, owned, (source, service ?? stored))).Versions, album.Id)
+                };
+        }
+        // A library album names the service album it is, so its missing songs can be streamed in their places. Its own
+        // songs and tracks stay as the library gives them.
+        else if (service == null && libraryAlbums != null)
+        {
+            var twin = await libraryAlbums.TwinAsync(http, execution, this, tracks, source, album);
+            response = response with
+            {
+                ServiceAlbum = twin.Service,
+                CouldBe = twin.CouldBe,
+                MissingSongs = twin.MissingSongs,
+                MissingSongsFrom = twin.MissingSongsFrom,
+                Versions = await VersionsAsync(http, execution, album, twin.Versions, album.Id)
+            };
+        }
+        return libraryAlbums?.NameServicesApart(response) ?? response;
+    }
+
+    // The media server not answering leaves a service album without its versions; it never fails the album read.
+    private async Task<V2AlbumSummary?> OwnedAlbumAsync(HttpContext http, ProtocolExecutionContext execution, string libraryId)
+    {
+        try
+        {
+            return (await LibraryAlbumsAsync(http, execution, new() { ["ids"] = libraryId }))
+                .FirstOrDefault(item => SameItem(V2Ids.LibrarySource(item.Id, V2IdKind.Album), libraryId));
+        }
+        catch (Exception error) when (error is JsonException || ServiceAlbumReads.IsTrouble(error, execution)) { return null; }
+    }
+
+    /// <summary>The library album first, then each service's release proven to be it, in the listener's search order.</summary>
+    private static async Task<IReadOnlyList<V2AlbumTwinRef>> VersionsAsync(HttpContext http, ProtocolExecutionContext execution,
+        V2AlbumSummary library, IReadOnlyList<V2AlbumTwinRef>? services, string current)
+    {
+        var brand = http.RequestServices.GetService<LibraryProviderResolver>() is { } resolver
+            ? V2ProviderUrls.For(await resolver.ResolveAsync(http, execution)) : null;
+        V2AlbumTwinRef first = new(library.Id, library.Title, library.Artwork)
+        {
+            Provider = brand == null ? new("jellyfin", "Jellyfin", null, null) : new(brand.Id, brand.Name, brand.IconUrl, brand.GlyphUrl),
+            Year = library.Year,
+            SongCount = library.SongCount,
+            Available = true
+        };
+        return [.. (services ?? []).Prepend(first)
+            .Select(version => version with { Current = version.Id == current, Available = version.Available ?? true })];
+    }
+
     private static bool SameItem(string? left, string right) => left != null &&
         (Guid.TryParse(left, out var first) && Guid.TryParse(right, out var second) ? first == second : string.Equals(left, right, StringComparison.Ordinal));
 
     internal static string[] SongIds(ProtocolExecutionContext execution, Album album) =>
         album.Songs.Where(song => execution.Policy?.Includes(song) != false).Select(song => song.Id).ToArray();
 
+    // How many songs the album's page lists for this listener, as its media-server page does.
+    internal static int Listed(ProtocolExecutionContext execution, Album album) =>
+        ServiceAlbumReads.Places(album.Songs.Where(song => execution.Policy?.Includes(song) != false)).Count;
+
+    // An album read with its songs counts them, so the count is what its page lists; one without counts as its service says.
     internal static V2AlbumSummary Summary(string source, Album album)
     {
         var artists = album.Artists.Where(artist => !string.IsNullOrWhiteSpace(artist.Name))
@@ -141,7 +202,10 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
             artists = [new(V2Ids.ArtistRef(album.ArtistId), album.Artist)];
         return new(V2Ids.Album(source), album.Title, artists, album.Year, true,
             V2ArtworkUrls.ForServiceAlbum(source))
-        { Explicit = album.IsExplicit, SongCount = album.SongCount is > 0 ? album.SongCount : album.Songs.Count is > 0 and var listed ? listed : null };
+        {
+            Explicit = album.IsExplicit,
+            SongCount = album.Songs.Count > 0 || album.HiddenSongs > 0 ? ServiceAlbumReads.Places(album.Songs).Count : album.SongCount is > 0 ? album.SongCount : null
+        };
     }
 
     internal async Task<IReadOnlyList<V2AlbumSummary>> LibraryAlbumsAsync(HttpContext http, ProtocolExecutionContext execution,

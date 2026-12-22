@@ -214,7 +214,7 @@ public sealed record V2AlbumTwinRef(
     public IReadOnlyList<string>? Aliases => V2Ids.ServiceSource(Id, V2IdKind.Album) is { } source ? [source] : null;
 
     [JsonPropertyName("provider"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
-     Description("The service of a service album; absent for a library album.")]
+     Description("The service of a service album. On versions the library album carries its media server here; elsewhere it is absent for a library album. Where an extension has the same name as another source in this answer, its name here says so, as in `Deezer (extension)`; tell sources apart by `id`.")]
     public V2Provider? Provider { get; init; }
 
     [JsonPropertyName("year"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -224,8 +224,8 @@ public sealed record V2AlbumTwinRef(
     public int? SongCount { get; init; }
 
     [JsonPropertyName("by"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
-     Description("On libraryAlbum, why they are the same: `songs` (songs of this album are the listener's own songs on it, by recording) or `titles` (every song of the shorter of the two is on the other, by title, version and length). " +
-        "On serviceAlbum: `songs` when any of the library album's songs is on it by recording, otherwise `titles`; either way every song of the library album is on it.")]
+     Description("How the two albums were found to be the same. On libraryAlbum: `songs` (songs of this album are the listener's own songs on it, by recording) or `titles` (every song of the shorter of the two is on the other, by title, version and length). " +
+        "On serviceAlbum and on the service releases in versions: `songs` when any of the library album's songs is on it by recording, otherwise `titles`; either way every song of the library album is on it. Absent on couldBe, on the library album in versions, and there on a service album being read that the library album has songs beyond.")]
     public string? By { get; init; }
 
     [JsonPropertyName("ownedSongs"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
@@ -240,6 +240,14 @@ public sealed record V2AlbumTwinRef(
     [JsonPropertyName("reason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
      Description("On couldBe, what agrees and what differs, as a short sentence to show.")]
     public string? Reason { get; init; }
+
+    [JsonPropertyName("current"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("On versions: whether this is the album read. Absent elsewhere.")]
+    public bool? Current { get; init; }
+
+    [JsonPropertyName("available"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("On versions: false while its service is cooling down after failures, so its page may not open now. Absent elsewhere.")]
+    public bool? Available { get; init; }
 }
 
 public sealed record V2AlbumResponse([property: JsonPropertyName("album")] V2AlbumSummary Album)
@@ -249,17 +257,26 @@ public sealed record V2AlbumResponse([property: JsonPropertyName("album")] V2Alb
     public V2AlbumTwinRef? LibraryAlbum { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("serviceAlbum"),
-     Description("For a library album: the service album proven to hold every one of its songs, from the first service in the listener's order that has exactly one. Absent when none is found in time.")]
+     Description("For a library album: the service album proven to hold every one of its songs, from the first available service in the listener's order that has exactly one, now or on an earlier read. Absent when there is none.")]
     public V2AlbumTwinRef? ServiceAlbum { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("couldBe"),
      Description("For a service album: up to five library albums with the same artist and title whose songs do not prove them the same, or several that do. " +
-        "For a library album without a serviceAlbum: up to five service albums with the same artist and title that do not hold all its songs, or several on one service that do.")]
+        "For a library album: up to five service albums. A service with several albums that each hold every one of its songs (an explicit and a clean edition, say) has them here, also beside serviceAlbum and versions; without any version, those that only share the artist and title are here too.")]
     public IReadOnlyList<V2AlbumTwinRef>? CouldBe { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("missingSongs"),
-     Description("With serviceAlbum: its songs the library album lacks, in album order, each with its `disc` and `track` on serviceAlbum so it can be placed between the library's songs.")]
+     Description("The album's songs the library album lacks, in album order, each with its `disc` and `track` on the service album it comes from so it can be placed between the library's songs. Only ever sent with serviceAlbum, whose songs they are unless those couldn't be read this time; then they are the next available version's, and missingSongsFrom names the service. Absent when no version could be read.")]
     public IReadOnlyList<V2Track>? MissingSongs { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("missingSongsFrom"),
+     Description("The service missingSongs come from: always sent with missingSongs and never without it. The same as serviceAlbum's `provider` unless its songs couldn't be read this time.")]
+    public V2Provider? MissingSongsFrom { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("versions"),
+     Description("Every source's release of this album, to switch between, each shaped like serviceAlbum with `current` and `available`: the library album first (with `libraryId` and the media server as `provider`), then one release per service proven to be it (it holds every song of the library album), in the listener's search order. A service with several such releases has them in couldBe instead, except the one being read. " +
+        "A proof is remembered, so a service that misses the wait or is cooling down stays listed. Set for a library album and for a service album proven to be one.")]
+    public IReadOnlyList<V2AlbumTwinRef>? Versions { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("tracks")]
     public IReadOnlyList<V2Track>? Tracks { get; init; }
