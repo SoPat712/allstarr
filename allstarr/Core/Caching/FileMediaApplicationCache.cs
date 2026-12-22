@@ -132,7 +132,14 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
 
     public async Task<string?> GetStringAsync(string key) => (await ReadEntryAsync(key))?.Value;
 
-    internal async Task<(string Value, TimeSpan Remaining)?> ReadEntryAsync(string key)
+    internal async Task<(string Value, TimeSpan Remaining)?> ReadEntryAsync(string key) =>
+        await ReadStoredAsync(key) is { } entry ? (entry.Text ?? Encoding.UTF8.GetString(entry.Bytes.Span), entry.Remaining) : null;
+
+    /// <summary>
+    /// An entry as it waits to be written (<c>Text</c>), or as its file holds it (<c>Bytes</c>). Covers of several
+    /// megabytes are read here all day, so a stored entry is checked and parsed from its bytes, never through a string.
+    /// </summary>
+    private async Task<(string? Text, ReadOnlyMemory<byte> Bytes, TimeSpan Remaining)?> ReadStoredAsync(string key)
     {
         if (!CanStore(key))
         {
@@ -148,7 +155,7 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
                 {
                     pending.LastAccessAt = _clock.UtcNow;
                     Interlocked.Increment(ref _hits);
-                    return (pending.Value, pending.ExpiresAt - _clock.UtcNow);
+                    return (pending.Value, default, pending.ExpiresAt - _clock.UtcNow);
                 }
                 Interlocked.Increment(ref _misses);
                 return null;
@@ -182,9 +189,10 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
             }
 
             if (ApplicationCachePayloadPolicy.IsRestartSafe(key) && FileLength(paths.Payload) > _options.MaximumEntryBytes + 3L) return null;
-            var value = await File.ReadAllTextAsync(paths.Payload, Encoding.UTF8);
+            ReadOnlyMemory<byte> value = await File.ReadAllBytesAsync(paths.Payload);
+            if (value.Span.StartsWith(Encoding.UTF8.Preamble)) value = value[Encoding.UTF8.Preamble.Length..];
             if ((ApplicationCachePayloadPolicy.IsRestartSafe(key) && (metadata.ExpiresAt is null || metadata.PayloadHash is null)) ||
-                (metadata.PayloadHash is not null && metadata.PayloadHash != PayloadHash(value)))
+                (metadata.PayloadHash is not null && metadata.PayloadHash != PayloadHash(value.Span)))
             {
                 Interlocked.Increment(ref _misses);
                 return null;
@@ -192,7 +200,7 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
             metadata = metadata with { LastAccessAt = _clock.UtcNow };
             Enqueue(new(key, null, default, default, null, 0, metadata));
             Interlocked.Increment(ref _hits);
-            return (value, (metadata.ExpiresAt ?? DateTimeOffset.MaxValue) - _clock.UtcNow);
+            return (null, value, (metadata.ExpiresAt ?? DateTimeOffset.MaxValue) - _clock.UtcNow);
         }
         catch (Exception exception)
         {
@@ -208,16 +216,11 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
 
     public async Task<T?> GetAsync<T>(string key) where T : class
     {
+        if (await ReadStoredAsync(key) is not { } entry) return null;
         using var serialization = RequestTiming.Current?.Stage("serialize");
-        var value = await GetStringAsync(key);
-        if (string.IsNullOrEmpty(value))
-        {
-            return null;
-        }
-
         try
         {
-            return JsonSerializer.Deserialize<T>(value);
+            return entry.Text != null ? JsonSerializer.Deserialize<T>(entry.Text) : JsonSerializer.Deserialize<T>(entry.Bytes.Span);
         }
         catch (JsonException)
         {
@@ -257,7 +260,8 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
             if (write.ExpiresAt <= _clock.UtcNow) return false;
             var paths = PathsFor(key);
             Directory.CreateDirectory(paths.Directory);
-            await WritePayloadAsync(paths.Payload, value);
+            var bytes = Encoding.UTF8.GetBytes(value);
+            await WritePayloadAsync(paths.Payload, bytes);
             DateTimeOffset lastAccessAt;
             lock (_pendingLock) lastAccessAt = write.LastAccessAt;
             await WriteMetadataAsync(
@@ -268,7 +272,7 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
                     write.ExpiresAt,
                     lastAccessAt,
                     write.WrittenAt,
-                    PayloadHash(value),
+                    PayloadHash(bytes),
                     write.ListenerId));
             TrackStored(key, payloadBytes, write.ExpiresAt, lastAccessAt);
             Interlocked.Add(ref _evictions, await TrimToQuotaAsync());
@@ -827,10 +831,10 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
             Path.Combine(directory, $"{hash}.json"));
     }
 
-    private static async Task WritePayloadAsync(string path, string value)
+    private static async Task WritePayloadAsync(string path, ReadOnlyMemory<byte> value)
     {
         var temporary = path + $".{Guid.CreateVersion7():N}.tmp";
-        await File.WriteAllTextAsync(temporary, value, Encoding.UTF8);
+        await File.WriteAllBytesAsync(temporary, value);
         File.Move(temporary, path, overwrite: true);
     }
 
@@ -922,6 +926,8 @@ public sealed partial class HybridApplicationCache(
 
     public async Task<T?> GetAsync<T>(string key) where T : class
     {
+        if (!ApplicationCachePayloadPolicy.IsMemoryEligible(key) && !ApplicationCachePayloadPolicy.IsRestartSafe(key))
+            return IsCategoryEnabled(key) ? await media.GetAsync<T>(key) : null;
         var value = await GetStringAsync(key);
         try { return value is null ? null : JsonSerializer.Deserialize<T>(value); }
         catch (JsonException)

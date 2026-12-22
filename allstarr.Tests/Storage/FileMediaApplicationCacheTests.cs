@@ -56,6 +56,25 @@ public sealed class FileMediaApplicationCacheTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AnEntryWrittenWithAByteOrderMarkIsStillRead()
+    {
+        const string key = "artwork:payload:v1:marked";
+        Assert.True(await _cache.SetAsync(key, new Marked("Beyoncé"), TimeSpan.FromHours(1)));
+        await _cache.FlushWritesAsync();
+        var payload = Assert.Single(Directory.GetFiles(_root, "*.payload", SearchOption.AllDirectories));
+        var written = await File.ReadAllBytesAsync(payload);
+        await File.WriteAllBytesAsync(payload, [.. System.Text.Encoding.UTF8.GetPreamble(), .. written]);
+
+        Assert.Equal("Beyoncé", (await _cache.GetAsync<Marked>(key))?.Name);
+        Assert.StartsWith("{", await _cache.GetStringAsync(key), StringComparison.Ordinal);
+
+        await File.WriteAllTextAsync(payload, "{\"Name\":\"changed\"}");
+        Assert.Null(await _cache.GetAsync<Marked>(key));
+    }
+
+    private sealed record Marked(string Name);
+
+    [Fact]
     public async Task CachedWordTimingSurvivesAFileCacheRestart()
     {
         var options = new FileMediaCacheOptions(Path.Combine(_root, "timing"), MaximumBytes: 16_384, MaximumEntryBytes: 8192);

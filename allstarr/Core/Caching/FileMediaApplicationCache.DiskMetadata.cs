@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using allstarr.Core.Playlists;
 
@@ -11,7 +10,7 @@ public sealed partial class FileMediaApplicationCache
     private IEnumerable<string> CacheRoots => new[] { _options.RootPath, MetadataRoot }.Distinct(StringComparer.Ordinal);
     private IEnumerable<string> CacheFiles(string pattern) => CacheRoots.Where(Directory.Exists)
         .SelectMany(root => Directory.EnumerateFiles(root, pattern, SearchOption.AllDirectories)).Distinct(StringComparer.Ordinal);
-    private static string PayloadHash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    private static string PayloadHash(ReadOnlySpan<byte> value) => Convert.ToHexString(SHA256.HashData(value));
 
     private static bool CanPersistMetadata(string value)
     {
