@@ -24,17 +24,19 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
     private bool refilled;
     private int[] abandoned = [];
     private int[] overdue = [];
+    private readonly Dictionary<int, TimeSpan> ran = [];
 
     private sealed record Entry(Func<CancellationToken, CancellationToken, Task<T>> Start, TimeSpan Hedge, TimeSpan NotBefore,
         TimeSpan? Limit, bool Ahead);
 
     private sealed class Running(int index, Task<T> task, CancellationTokenSource cancellation, CancellationTokenSource abandonment,
-        TimeSpan? overdueAt)
+        TimeSpan startedAt, TimeSpan? overdueAt)
     {
         public int Index { get; } = index;
         public Task<T> Task { get; } = task;
         public CancellationTokenSource Cancellation { get; } = cancellation;
         public CancellationTokenSource Abandonment { get; } = abandonment;
+        public TimeSpan StartedAt { get; } = startedAt;
         public TimeSpan? OverdueAt { get; } = overdueAt;
         public bool Overdue { get; set; }
     }
@@ -50,6 +52,9 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
 
     /// <summary>The abandoned sources that were past their own limit by then.</summary>
     public IReadOnlyList<int> Overdue { get { lock (sync) return overdue; } }
+
+    /// <summary>How long an abandoned source had been starting when the race ended.</summary>
+    public TimeSpan RanFor(int index) { lock (sync) return ran.GetValueOrDefault(index); }
 
     /// <summary>Time since the race began.</summary>
     public TimeSpan Elapsed => clock.GetElapsedTime(started);
@@ -163,6 +168,7 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
                 running.Clear();
                 abandoned = losers.Select(item => item.Index).ToArray();
                 overdue = losers.Where(item => item.Overdue).Select(item => item.Index).ToArray();
+                foreach (var loser in losers) ran[loser.Index] = Elapsed - loser.StartedAt;
             }
             foreach (var loser in losers)
             {
@@ -224,7 +230,7 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
             Task<T> task;
             try { task = entry.Start(cancellation.Token, abandonment.Token); }
             catch (Exception error) { task = Task.FromException<T>(error); }
-            lock (sync) running.Add(new(index, task, cancellation, abandonment, startedAt + entry.Limit));
+            lock (sync) running.Add(new(index, task, cancellation, abandonment, startedAt, startedAt + entry.Limit));
         }
     }
 

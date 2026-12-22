@@ -1,6 +1,7 @@
 using allstarr.Core.Capabilities;
 using allstarr.Core.Health;
 using allstarr.Core.Protocols;
+using Moq;
 
 namespace allstarr.Tests;
 
@@ -88,6 +89,72 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.NotEqual(PlaybackTrust.Weak, health.GetPlaybackTrust(TrustContext(context, "qobuz")));
         Assert.False(health.IsPlaybackCoolingDown(TrustContext(context, "deezer"),
             new("deezer", ProviderResourceKind.Track, "source-track-1"), ProviderAudioQuality.Any));
+    }
+
+    // A better copy that never comes is waited for on the first plays only. The quick copy ended each wait before the
+    // better source had used its full time, so nothing was remembered and every play waited the four seconds again.
+    [Fact]
+    public async Task SourceTrust_ABetterSourceThatNeverStartsIsNotWaitedForEveryTime()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var health = new ProviderRuntimeHealth();
+        var waits = new List<TimeSpan>();
+        for (var play = 0; play < 3; play++)
+        {
+            var better = Slow("deezer", clock, 600);
+            better.As<IProviderAudioFormatSource>().Setup(item => item.PreferredFormat(It.IsAny<ProviderAudioQuality>()))
+                .Returns(new ProviderMediaFormat("audio/flac", "flac", "flac", sampleRate: 96000, bitDepth: 24));
+            // The quick source's answer says it is MP3 too, so it stays the lower quality one on the next play.
+            var mp3 = new ProviderMediaFormat("audio/mpeg", "mp3", "mp3", 320000, 44100);
+            var quick = Capability("qobuz", ProviderOutcome<ProviderStreamLease>.Success(new ProviderStreamLease(
+                "qobuz", new Uri("https://media.example.test/audio"), DateTimeOffset.UtcNow.AddMinutes(1), true, true, mp3,
+                ProviderStreamRetryBehavior.DoNotRetry, async (_, token) =>
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(0.5), clock, token);
+                    return AudioResponse();
+                })));
+            quick.As<IProviderAudioFormatSource>().Setup(item => item.PreferredFormat(It.IsAny<ProviderAudioQuality>())).Returns(mp3);
+            var gateway = RaceGateway(clock, health, better, quick);
+
+            var opening = gateway.OpenStreamAsync(RaceContext("Balanced", clock, "deezer", "qobuz"), "deezer", $"source-track-{play}",
+                ProviderAudioQuality.Any, null);
+            waits.Add(await AdvanceUntilAsync(clock, opening));
+
+            using var response = (await opening)!.Response;
+            Assert.Equal("qobuz", Assert.Single(response.Headers.GetValues("X-Allstarr-Provider")));
+        }
+
+        Assert.All(waits.Take(2), wait => Assert.InRange(wait, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(5.25)));
+        Assert.InRange(waits[2], TimeSpan.Zero, TimeSpan.FromSeconds(3.25));
+    }
+
+    // A listener who skips a song that isn't starting tells as much about its source as another source winning does, once
+    // the source had its full time. One who skips sooner tells nothing.
+    [Theory]
+    [InlineData(8, PlaybackTrust.Weak)]
+    [InlineData(3, PlaybackTrust.Unproven)]
+    public async Task SourceTrust_ASongSkippedWhileItsSourceHangsCountsAgainstTheSource(int skippedAfter, PlaybackTrust expected)
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var health = new ProviderRuntimeHealth();
+        ProtocolExecutionContext context = null!;
+        for (var play = 0; play < 2; play++)
+        {
+            using var listener = new CancellationTokenSource();
+            context = RaceContext("Balanced", clock, listener.Token, "deezer");
+            var gateway = RaceGateway(clock, health, Slow("deezer", clock, 600));
+            var opening = gateway.OpenStreamAsync(context, "deezer", $"source-track-{play}", ProviderAudioQuality.Any, null);
+            for (var second = 0; second < skippedAfter; second++)
+            {
+                await Task.Delay(50);
+                clock.Advance(TimeSpan.FromSeconds(1));
+            }
+            await Task.Delay(50);
+            listener.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening.WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+
+        Assert.Equal(expected, health.GetPlaybackTrust(TrustContext(context, "deezer")));
     }
 
     // Different songs a source played or failed, each remembered as one play.

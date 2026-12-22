@@ -154,8 +154,11 @@ public sealed partial class ProtocolProviderGateway
                 idle => later is not { IsCompleted: false } || idle && !Volatile.Read(ref laterUnderway) ? null : later,
                 protocol.CancellationToken);
         }
-        catch (OperationCanceledException) when (protocol.CancellationToken.IsCancellationRequested && !streamCancellation.IsCancellationRequested)
+        catch (OperationCanceledException) when (protocol.CancellationToken.IsCancellationRequested)
         {
+            // A source that used its full time was slow however the wait ended: listeners skip long before a start runs out.
+            foreach (var index in race.Overdue) Slow(index);
+            if (streamCancellation.IsCancellationRequested) throw;
             // The start ran out of time: the sources still starting are named as timed out before the play ends.
             foreach (var index in race.Abandoned)
                 NoteAttempt(protocol, QueuedCandidate(index).Provider.Id, new(ProviderErrorKind.TransientFailure), timedOut: true,
@@ -171,10 +174,14 @@ public sealed partial class ProtocolProviderGateway
         // the source: it was stopped before it could answer, so nothing pauses it, but it counts when sources are ordered.
         foreach (var index in race.Overdue)
         {
-            var slow = QueuedCandidate(index);
-            NoteAttempt(protocol, slow.Provider.Id, new(ProviderErrorKind.TransientFailure), timedOut: true, elapsed: race.Elapsed);
-            outcomes?.ObserveSlowPlayback(slow.Context, slow.TrackId ?? requestedTrack, quality, race.Elapsed);
+            NoteAttempt(protocol, QueuedCandidate(index).Provider.Id, new(ProviderErrorKind.TransientFailure), timedOut: true, elapsed: race.Elapsed);
+            Slow(index);
         }
+        // So does one that lost after the wait a better copy gets, and later than it usually answers. The winner often
+        // ends that wait before the source's full time, and with nothing remembered every play would wait for it again.
+        foreach (var index in race.Abandoned.Except(race.Overdue))
+            if (race.RanFor(index) is var ran && ran >= PlaybackStartPolicy.ShortestPatience &&
+                !(outcomes?.GetPlaybackStart(QueuedCandidate(index).Context, quality)?.UpperStart >= ran)) Slow(index);
         var stream = result.TakeStream();
         var movedFrom = failedProvider ?? (outcome.Index > 0 ? QueuedCandidate(0).Provider.Id : null);
         if (movedFrom != null && movedFrom != stream.ServingProviderId)
@@ -193,6 +200,12 @@ public sealed partial class ProtocolProviderGateway
         // A play refused only for lack of capacity says which resource is short.
         Exception Failure() => PlaybackStartFailure(failures, cooldownFailure) is var failure && failure is LocalCapacityException &&
             capacityFailure != null ? capacityFailure : failure;
+
+        void Slow(int index)
+        {
+            var slow = QueuedCandidate(index);
+            outcomes?.ObserveSlowPlayback(slow.Context, slow.TrackId ?? requestedTrack, quality, race.RanFor(index));
+        }
 
         int Queued() { lock (queueGate) return queued.Count; }
         ProviderRouteCandidate<IProviderStreamingCapability> QueuedCandidate(int index) { lock (queueGate) return queued[index]; }
@@ -286,8 +299,7 @@ public sealed partial class ProtocolProviderGateway
         {
             if (resuming) return TimeSpan.Zero;
             // Better copies that usually fail get the usual delay to surprise, not the long patience of one that works.
-            if (startsTogether && mode != "BestQuality" && Enumerable.Range(0, position).All(index =>
-                !QueuedFact(index).IsCached && TrustOf(QueuedCandidate(index).Context) == PlaybackTrust.Weak))
+            if (UsuallyFail(position))
                 return PlaybackStartPolicy.IsLossless(QueuedMedia(position)) || QueuedMedia(position) == null
                     ? TimeSpan.Zero : PlaybackStartPolicy.HedgeDelay(mode);
             var before = QueuedMedia(position - 1);
@@ -298,6 +310,9 @@ public sealed partial class ProtocolProviderGateway
             var left = BetterCopyPatience(position, QueuedMedia(position)) - (asked - firstAsked);
             return left > TimeSpan.Zero ? left : TimeSpan.Zero;
         }
+
+        bool UsuallyFail(int count) => startsTogether && mode != "BestQuality" && Enumerable.Range(0, count).All(index =>
+            !QueuedFact(index).IsCached && TrustOf(QueuedCandidate(index).Context) == PlaybackTrust.Weak);
 
         // The longest that one of the better copies among the first sources is worth waiting for.
         TimeSpan BetterCopyPatience(int count, ProviderMediaFormat? media) => Enumerable.Range(0, count)
@@ -403,8 +418,9 @@ public sealed partial class ProtocolProviderGateway
             // A lossy source still waits out the patience a lossless start is given, counted from the start of the play,
             // so a slow search does not add to it.
             var patience = PlaybackStartPolicy.HedgeDelay(mode, quality, fact.Media, QueuedMedia(0));
-            // Beside several known sources it waits no longer than one of them of its quality would.
-            if (knownCount > 1 && BetterCopyPatience(knownCount, MediaOf(fact)) is var fair && fair < patience) patience = fair;
+            // It waits no longer than a known source of its quality would.
+            var fair = UsuallyFail(knownCount) ? PlaybackStartPolicy.HedgeDelay(mode) : BetterCopyPatience(knownCount, MediaOf(fact));
+            if (fair < patience) patience = fair;
             if (knownAreSlow && patience <= PlaybackStartPolicy.HedgeDelay(mode)) patience = TimeSpan.Zero;
             Enqueue(added, fact, patience, found: true);
         }

@@ -272,11 +272,14 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             playbackActivity: activity, outcomes: outcomes, timeProvider: clock, audioVerifier: verifier ?? FixtureAudioVerifier.Instance);
     }
 
-    private static ProtocolExecutionContext RaceContext(string mode, TimeProvider clock, params string[] order)
+    private static ProtocolExecutionContext RaceContext(string mode, TimeProvider clock, params string[] order) =>
+        RaceContext(mode, clock, CancellationToken.None, order);
+
+    private static ProtocolExecutionContext RaceContext(string mode, TimeProvider clock, CancellationToken listener, params string[] order)
     {
         var original = Context();
         return new(original.Protocol, original.BackendInstanceId, original.VerifiedBackendPrincipalId, original.Principal,
-            original.CorrelationId, clock.GetUtcNow().AddSeconds(30), default, original.Client)
+            original.CorrelationId, clock.GetUtcNow().AddSeconds(30), listener, original.Client)
         {
             Policy = new(ImmutableDictionary<ProviderCapabilityKind, ImmutableArray<string>>.Empty.Add(
                     ProviderCapabilityKind.Streaming, [.. order]), ImmutableHashSet<string>.Empty,
