@@ -144,11 +144,12 @@ public sealed class TasteWarmUpTests
         time.Advance(TimeSpan.FromSeconds(1));
         foreach (var owner in new[] { recent, boundary })
         {
-            // Search, ownership, sound, four recap periods, this calendar year, taste, recap rows, lyric search and mixes.
-            for (var read = 0; read < 12; read++)
+            // Search, ownership, playlists, sound, four recap periods, this calendar year, taste, recap rows, lyric search
+            // and mixes.
+            for (var read = 0; read < 13; read++)
             {
                 Assert.Equal(TimeSpan.FromMilliseconds(100), await time.NextTimerAsync());
-                if (read == 8)
+                if (read == 9)
                 {
                     await using var db = factory.CreateDbContext();
                     Assert.Contains(await db.TasteProfiles.Select(item => item.OwnerUserId).ToArrayAsync(), item => item == owner);
@@ -169,6 +170,79 @@ public sealed class TasteWarmUpTests
         using var timing = RequestTiming.Begin();
         await stats.GetAsync(Execution(recent, clock), "7d", null, stop.Token);
         Assert.Equal("hit", timing.Snapshot("stats").Cache);
+    }
+
+    // Comparing the playlists with the library takes seconds, so it is done once, and again only for a changed library.
+    [Fact]
+    public async Task PlaylistsAreReadOnceAndAgainWhenTheLibraryChanges()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var clock = new Clock(new ManualTimeProvider(DateTimeOffset.Parse("2026-11-09T12:00:00Z")));
+        var snapshots = new SnapshotReads();
+        var factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(snapshots).Options);
+        var user = Guid.NewGuid();
+        await using (var db = factory.CreateDbContext())
+        {
+            db.Users.Add(new() { Id = user, BackendType = "jellyfin", BackendInstanceId = "main", BackendPrincipalId = "listener", DisplayName = "Listener", Enabled = true });
+            db.PlaylistLinks.Add(new()
+            {
+                Id = Guid.CreateVersion7(),
+                OwnerUserId = user,
+                SourceProviderId = "spotify",
+                SourcePlaylistId = "songs",
+                SourcePlaylistIdHash = new string('a', 64),
+                TargetProtocol = "jellyfin",
+                TargetBackendInstanceId = "main",
+                Mode = PlaylistLinkMode.Virtual,
+                Enabled = true,
+                CreatedAt = clock.UtcNow,
+                UpdatedAt = clock.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+        using var services = new ServiceCollection()
+            .AddSingleton(new allstarr.Core.Playlists.DurablePlaylistProjectionReader(factory, new Mock<IBackendLibraryAccessResolver>().Object))
+            .BuildServiceProvider();
+        using var worker = new TasteWarmUp(null!, factory, null!, new Logger(), null!, null!, null!,
+            services.GetRequiredService<IServiceScopeFactory>(), null!, null!, clock, TimeProvider.System);
+
+        await worker.WarmPlaylistsAsync(user, default);
+        await worker.WarmPlaylistsAsync(user, default);
+        Assert.Equal(1, snapshots.Count);
+
+        await using (var db = factory.CreateDbContext())
+        {
+            db.LibraryTracks.Add(new()
+            {
+                Id = Guid.CreateVersion7(),
+                OwnerUserId = user,
+                Protocol = "jellyfin",
+                BackendInstanceId = "main",
+                BackendLibraryId = "music",
+                BackendItemId = "song",
+                Title = "Recording",
+                Artist = "Artist",
+                IndexedAt = clock.UtcNow,
+                UpdatedAt = clock.UtcNow,
+                SourceModifiedAt = clock.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+        await worker.WarmPlaylistsAsync(user, default);
+        await worker.WarmPlaylistsAsync(user, default);
+        Assert.Equal(2, snapshots.Count);
+    }
+
+    private sealed class SnapshotReads : DbCommandInterceptor
+    {
+        private int count;
+        public int Count => count;
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
+            InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("playlist_source_snapshots", StringComparison.Ordinal)) Interlocked.Increment(ref count);
+            return ValueTask.FromResult(result);
+        }
     }
 
     private static ProtocolExecutionContext Execution(Guid user, IPlatformClock clock) => new(ProtocolKind.Jellyfin, "main", user.ToString(),

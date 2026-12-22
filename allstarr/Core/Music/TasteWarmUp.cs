@@ -5,6 +5,7 @@ using allstarr.Core.Identity;
 using allstarr.Core.Matching;
 using allstarr.Core.Operations;
 using allstarr.Core.Playback;
+using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +18,8 @@ public sealed class TasteWarmUp(TasteService taste, IDbContextFactory<AllstarrDb
     IPlatformClock clock, TimeProvider time) : BackgroundService
 {
     private static readonly TimeSpan Every = TimeSpan.FromMinutes(10);
+    // The library each listener's playlists were last compared with.
+    private readonly Dictionary<Guid, long> playlistsRead = [];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -75,6 +78,7 @@ public sealed class TasteWarmUp(TasteService taste, IDbContextFactory<AllstarrDb
                 using var scope = scopes.CreateScope();
                 await scope.ServiceProvider.GetRequiredService<ILibraryIndexService>().WarmOwnershipAsync(execution, token);
             });
+            await ReadAsync(() => WarmPlaylistsAsync(user.Id, token));
             await ReadAsync(() => sound.WarmAsync(user.Id, token));
             // Recaps are warmed for the listener's own days: the zone their app asks in, when one is known.
             foreach (var period in new[] { "30d", "7d", "year", "all" })
@@ -107,5 +111,24 @@ public sealed class TasteWarmUp(TasteService taste, IDbContextFactory<AllstarrDb
             // Yield between reads as well as listeners so startup does not create a burst of database work.
             await Task.Delay(TimeSpan.FromMilliseconds(100), time, token);
         }
+    }
+
+    // Which songs of a playlist the library holds is compared once and kept until the library changes, which takes seconds
+    // for a few thousand songs. Without this, whoever opens Home or a playlist first after a start waits for it.
+    internal async Task WarmPlaylistsAsync(Guid user, CancellationToken token)
+    {
+        long library;
+        Guid[] playlists;
+        await using (var db = await factory.CreateDbContextAsync(token))
+        {
+            library = db.LibraryReadRevision;
+            if (playlistsRead.TryGetValue(user, out var read) && read == library) return;
+            playlists = await db.PlaylistLinks.AsNoTracking().Where(item => item.OwnerUserId == user && item.Enabled)
+                .Select(item => item.Id).ToArrayAsync(token);
+        }
+        using var scope = scopes.CreateScope();
+        if (playlists.Length > 0 && scope.ServiceProvider.GetService<DurablePlaylistProjectionReader>() is { } reader)
+            await reader.ReadHomeCountsAsync(user, playlists, user, token);
+        playlistsRead[user] = library;
     }
 }
