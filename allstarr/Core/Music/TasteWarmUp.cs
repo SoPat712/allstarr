@@ -78,7 +78,7 @@ public sealed class TasteWarmUp(TasteService taste, IDbContextFactory<AllstarrDb
                 using var scope = scopes.CreateScope();
                 await scope.ServiceProvider.GetRequiredService<ILibraryIndexService>().WarmOwnershipAsync(execution, token);
             });
-            await ReadAsync(() => WarmPlaylistsAsync(user.Id, token));
+            await ReadAsync(() => WarmPlaylistsAsync(execution, token));
             await ReadAsync(() => sound.WarmAsync(user.Id, token));
             // Recaps are warmed for the listener's own days: the zone their app asks in, when one is known.
             foreach (var period in new[] { "30d", "7d", "year", "all" })
@@ -115,8 +115,9 @@ public sealed class TasteWarmUp(TasteService taste, IDbContextFactory<AllstarrDb
 
     // Which songs of a playlist the library holds is compared once and kept until the library changes, which takes seconds
     // for a few thousand songs. Without this, whoever opens Home or a playlist first after a start waits for it.
-    internal async Task WarmPlaylistsAsync(Guid user, CancellationToken token)
+    internal async Task WarmPlaylistsAsync(ProtocolExecutionContext execution, CancellationToken token)
     {
+        var user = execution.Principal!.UserId;
         long library;
         Guid[] playlists;
         await using (var db = await factory.CreateDbContextAsync(token))
@@ -127,8 +128,14 @@ public sealed class TasteWarmUp(TasteService taste, IDbContextFactory<AllstarrDb
                 .Select(item => item.Id).ToArrayAsync(token);
         }
         using var scope = scopes.CreateScope();
-        if (playlists.Length > 0 && scope.ServiceProvider.GetService<DurablePlaylistProjectionReader>() is { } reader)
-            await reader.ReadHomeCountsAsync(user, playlists, user, token);
+        if (playlists.Length > 0)
+        {
+            // Without the library there is nothing to compare with. The media server may still be starting, so the next
+            // pass tries again.
+            var access = await scope.ServiceProvider.GetRequiredService<IBackendLibraryAccessResolver>().ResolveAsync(execution, token);
+            if (!access.Succeeded) return;
+            await scope.ServiceProvider.GetRequiredService<DurablePlaylistProjectionReader>().ReadHomeCountsAsync(user, playlists, user, token);
+        }
         playlistsRead[user] = library;
     }
 }

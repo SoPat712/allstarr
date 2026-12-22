@@ -200,14 +200,22 @@ public sealed class TasteWarmUpTests
             });
             await db.SaveChangesAsync();
         }
-        using var services = new ServiceCollection()
-            .AddSingleton(new allstarr.Core.Playlists.DurablePlaylistProjectionReader(factory, new Mock<IBackendLibraryAccessResolver>().Object))
+        var ready = false;
+        var access = new Mock<IBackendLibraryAccessResolver>();
+        access.Setup(item => item.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => ready ? new(true, ["music"]) : BackendLibraryAccess.Unavailable);
+        using var services = new ServiceCollection().AddSingleton(access.Object)
+            .AddSingleton(new allstarr.Core.Playlists.DurablePlaylistProjectionReader(factory, access.Object))
             .BuildServiceProvider();
         using var worker = new TasteWarmUp(null!, factory, null!, new Logger(), null!, null!, null!,
             services.GetRequiredService<IServiceScopeFactory>(), null!, null!, clock, TimeProvider.System);
 
-        await worker.WarmPlaylistsAsync(user, default);
-        await worker.WarmPlaylistsAsync(user, default);
+        // The media server isn't up yet.
+        await worker.WarmPlaylistsAsync(Execution(user, clock), default);
+        Assert.Equal(0, snapshots.Count);
+        ready = true;
+        await worker.WarmPlaylistsAsync(Execution(user, clock), default);
+        await worker.WarmPlaylistsAsync(Execution(user, clock), default);
         Assert.Equal(1, snapshots.Count);
 
         await using (var db = factory.CreateDbContext())
@@ -228,8 +236,8 @@ public sealed class TasteWarmUpTests
             });
             await db.SaveChangesAsync();
         }
-        await worker.WarmPlaylistsAsync(user, default);
-        await worker.WarmPlaylistsAsync(user, default);
+        await worker.WarmPlaylistsAsync(Execution(user, clock), default);
+        await worker.WarmPlaylistsAsync(Execution(user, clock), default);
         Assert.Equal(2, snapshots.Count);
     }
 
