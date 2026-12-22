@@ -90,6 +90,22 @@ public sealed class IdentityContentionTests
         Assert.Equal("Listener", (await db.Users.SingleAsync()).DisplayName);
     }
 
+    // A last-seen time ahead of a clock that was set back stayed there until the clock caught up.
+    [Fact]
+    public async Task LastSeenTimeAheadOfTheClockIsPutRight()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        await Resolver(database, database.Options).ResolveAsync(new("jellyfin", "listener", "Listener"));
+        await using (var db = new AllstarrDbContext(database.Options))
+        {
+            (await db.Users.SingleAsync()).LastSeenAt = DateTimeOffset.UtcNow.AddDays(1);
+            await db.SaveChangesAsync();
+        }
+        await Resolver(database, database.Options).ResolveAsync(new("jellyfin", "listener", "Listener"));
+        await using var saved = new AllstarrDbContext(database.Options);
+        Assert.True((await saved.Users.SingleAsync()).LastSeenAt <= DateTimeOffset.UtcNow);
+    }
+
     private static BackendIdentityResolver Resolver(SqliteTestDatabase database, DbContextOptions<AllstarrDbContext> options,
         ILogger<BackendIdentityResolver>? logger = null)
     {

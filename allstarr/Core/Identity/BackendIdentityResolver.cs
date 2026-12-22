@@ -178,7 +178,8 @@ public sealed class BackendIdentityResolver(
         var role = descriptor.IsAdministrator is { } changedRole && user.IsAdmin != changedRole;
         // Every request of a listener resolves them; when only the time they were last seen would change, and it changed
         // a moment ago, the write would only compete with the writes that matter.
-        if (!renamed && !role && now - user.LastSeenAt < LastSeenPrecision) return ToPrincipal(user);
+        // A time still ahead (the server's clock was set back) is put right.
+        if (!renamed && !role && user.LastSeenAt <= now && now - user.LastSeenAt < LastSeenPrecision) return ToPrincipal(user);
         db.Database.SetCommandTimeout(1);
         await db.Database.ExecuteSqlRawAsync("PRAGMA busy_timeout=100;", cancellationToken);
         if (renamed) user.DisplayName = descriptor.DisplayName!.Trim();

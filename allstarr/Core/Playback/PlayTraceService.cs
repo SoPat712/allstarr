@@ -135,20 +135,23 @@ public sealed class PlayTraceService(IDbContextFactory<AllstarrDbContext> factor
     internal Task CaptureAsync(PlaybackStartTimings timing, ProtocolExecutionContext context, string provider, string externalId, bool resolutionOnly = false)
     {
         if (context.Principal == null) return Task.CompletedTask;
-        if (!timing.TracesInBackground) return ReadTraceAsync(timing, context, provider, externalId, resolutionOnly);
+        if (!timing.TracesInBackground) return ReadTraceAsync(timing, context, provider, externalId, resolutionOnly, context.CancellationToken);
+        // A listener who skips at once ends the request; the trace still finishes, within its own second, so the play keeps
+        // its title and match.
         timing.Tracing(async () =>
         {
-            try { await ReadTraceAsync(timing, context, provider, externalId, resolutionOnly); }
+            try { await ReadTraceAsync(timing, context, provider, externalId, resolutionOnly, CancellationToken.None); }
             catch (Exception error) when (error is not OutOfMemoryException) { }
         });
         return Task.CompletedTask;
     }
 
-    private async Task ReadTraceAsync(PlaybackStartTimings timing, ProtocolExecutionContext context, string provider, string externalId, bool resolutionOnly)
+    private async Task ReadTraceAsync(PlaybackStartTimings timing, ProtocolExecutionContext context, string provider, string externalId, bool resolutionOnly,
+        CancellationToken stop)
     {
         if (context.Principal == null) return;
         provider = ProviderRuntimeStatusKey.CreateAccountFree(provider, "metadata").Provider;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
         timeout.CancelAfter(TimeSpan.FromSeconds(1));
         var token = timeout.Token;
         await using var db = await factory.CreateDbContextAsync(token);

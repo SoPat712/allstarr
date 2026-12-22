@@ -658,6 +658,24 @@ public sealed class PlayTracesTests
         Assert.Null(timing.Snapshot("completed").Trace!.Resolution.Route);
     }
 
+    // A listener who skips at once ends the request before the trace is read; the play keeps its title and match.
+    [Fact]
+    public async Task SkippedPlayKeepsItsTrace()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var snapshot = await fixture.SnapshotAsync(fixture.Listener, kind: "playback-metadata",
+            payload: """{"Title":"Skipped song","Artist":"Artist"}""");
+        using var timing = fixture.Timing(fixture.Listener);
+        timing.TracesInBackground = true;
+        var context = fixture.Context(fixture.Listener);
+        await fixture.Service().CaptureAsync(timing, new ProtocolExecutionContext(context.Protocol, context.BackendInstanceId,
+            context.VerifiedBackendPrincipalId, context.Principal, context.CorrelationId, context.Deadline, new CancellationToken(true), context.Client), "deezer", "123");
+        await timing.PendingTraces;
+        var trace = timing.Snapshot("cancelled").Trace!;
+        Assert.Equal(snapshot, trace.Resolution.ExternalSnapshotId);
+        Assert.Equal("Skipped song", trace.Request.Presented.Title);
+    }
+
     [Fact]
     public async Task RetainedPlaybackMetadataCanSupplyAReviewableSource()
     {
