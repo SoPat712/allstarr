@@ -356,7 +356,14 @@ jobs:
           docker compose -f docker-compose.yml --profile apple --profile sessions config --quiet
 
   v2-image-upgrade:
-    runs-on: ubuntu-latest
+    # The published image also runs on 64-bit ARM, such as a Raspberry Pi, so the upgrade runs on a machine of each kind.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
