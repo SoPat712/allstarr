@@ -81,7 +81,7 @@ Spotify lyrics run inside Allstarr with a connected Spotify account. No separate
 1. In **Sources → Accounts**, connect or edit a Spotify account. Use Personal for one listener or Shared for the household.
 2. Paste the `sp_dc` cookie, or the full Cookie header, into **Spotify browser session (sp_dc)**. It is stored encrypted; please don't share it in URLs or logs.
 3. Make sure the account is on and Spotify sits where you want it in the Lyrics order.
-4. Use the account's **Test** to check its connection and lyrics. A working connection doesn't mean every song has lyrics, unfortunately.
+4. Use **Check again** in the account's menu to check its connection and lyrics. A working connection doesn't mean every song has lyrics, unfortunately.
 
 Lyrics always need an account; they never use the anonymous session that public playlist imports use. An expired or rejected cookie shows as needing attention on the account, and other sources answer meanwhile. Cached Spotify lyrics are kept apart per account. What a free account or a region can get is up to Spotify.
 

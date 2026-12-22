@@ -101,9 +101,9 @@ Service credentials are saved encrypted as **Personal** or **Shared** accounts i
 
 When a song needs a service, Allstarr uses the listener's own enabled Personal account first, then an enabled Shared account. Accounts don't grant access to media-server libraries or to another listener's playlists. Keep in mind that shared use counts against that service's limits.
 
-An administrator's **Test** on an account checks each capability's connection. For a streaming account it then plays a short real sample (at most 64 KiB within 30 seconds, or five minutes for extensions that download before they stream) and reports whether the service supports byte ranges, its own seeking, or only sequential playback. The sample needs a known song from saved metadata; if there isn't one yet, refresh playlist metadata first.
+Administrators can test an account: **Check again** in its menu checks each capability's connection, and **Test** on the service's page checks one. For a streaming account it then plays a short real sample (at most 64 KiB within 30 seconds, or five minutes for extensions that download before they stream) and reports whether the service supports byte ranges, its own seeking, or only sequential playback. The sample needs a known song from saved metadata; if there isn't one yet, refresh playlist metadata first.
 
-Connection status is kept in memory per account. After a restart it starts as Unknown and normal requests rebuild it. By default three failures start a 60-second cooldown; a rejected credential starts it at once, and a rate limit can ask for longer.
+Connection status is kept in memory per account. After a restart it starts as **Not checked yet**, and normal requests rebuild it. By default three failures start a 60-second cooldown; a rejected credential starts it at once, and a rate limit can ask for longer.
 
 Extensions add more services. Install, update and remove them in **Sources → Services → Add extension**. Their services and accounts then work like the built-in ones.
 

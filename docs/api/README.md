@@ -10,7 +10,8 @@ under Settings → Apps → **Apps built for Allstarr**. While it is off, client
 requests return `404`.
 
 The [API guide](v1.md) describes every route under `/allstarr/v1`: a shared track
-shape, optional views, batched reads and signed playback links.
+shape, optional views, batched reads and signed playback links. [Worked examples](examples.md) walks
+through a whole app session with real-looking requests and answers.
 
 Endpoints are resources, not screens. Your app combines resources to build its
 interface. Use the batch resource when you want several ordinary reads at once.
@@ -78,7 +79,17 @@ code for behavior; display the short error text as needed.
 | 416 | `range_not_satisfiable` | Requested byte or time range cannot be served. |
 | 503 | `unavailable` | Temporary upstream or local capacity failure. |
 
-Some operations return a more specific code in the same shape. Media and
+Some operations return a more specific code in the same shape:
+
+| Status | Code | From |
+| --- | --- | --- |
+| 400 | `no_source`, `source_off`, `account_required`, `playlist_required`, `album_not_supported`, `playlist_read_unavailable`, `source_unavailable` | [Importing a playlist link](v1.md#post-allstarrv1meplaylistsimport) |
+| 400 | `playlist_file_empty`, `playlist_file_unsupported`, `playlist_file_too_large` | [Importing a playlist file](v1.md#post-allstarrv1meplaylistsfiles) |
+| 403 | `household_fix` | [Removing an artist link](v1.md#delete-allstarrv1artistslibraryartistidlinksserviceartistid) that was set for the household |
+| 409 | `source_unavailable` | Importing a playlist link its source can't read right now |
+| 409 | `playlist_not_synced` | [Exporting a playlist](v1.md#get-allstarrv1meplaylistsidexport) before its first sync |
+
+Handle a code you don't know by its status. Media and
 already-started event streams have their own response types; do not assume every
 response is JSON. A `304` has no body and means the client's stored representation is current.
 

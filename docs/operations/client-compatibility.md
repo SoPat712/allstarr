@@ -6,7 +6,7 @@ If you're building a new app for Allstarr, I'd use the [client API](../api/READM
 
 ## Jellyfin apps
 
-These apps work with a Jellyfin server. The [user guide](../user-guide.md#connect-your-music-app) walks through each one:
+These apps work with a Jellyfin server. [Connect a music app](connect-apps.md) walks through each one:
 
 - [Finer Player](https://monk-studio.com/finer) on iPhone
 - [Musiver](https://music.aqzscn.cn/en/) on mobile
@@ -23,7 +23,7 @@ For your own library, an app should get the answer Jellyfin itself gives. A few 
 - An item Jellyfin doesn't know returns 404 and an expired sign-in returns 401, so an app can drop a deleted song or ask you to sign in again.
 - Opening a library or folder without a type filter lists one level, like Jellyfin's folder view.
 - `/` and `/web` send a browser to `/web/`, and Jellyfin Web can read the server's sign-in note, custom CSS and splash screen before sign-in.
-- A browser app hosted at another address, such as Feishin's web version, can connect without extra setup: the music port answers any origin, as Jellyfin does by default, and never allows cookies or other browser credentials. To allow only some addresses, list them in **Settings → Music apps → Websites that may use the API**. The dashboard port and `/allstarr` client API don't get this default.
+- A browser app hosted at another address, such as Feishin's web version, can connect without extra setup: the music port answers any origin, as Jellyfin does by default, and never allows cookies or other browser credentials. To allow only some addresses, list them in **Settings → Apps → Websites that may use the API**. The dashboard port and `/allstarr` client API don't get this default.
 - Older sign-in headers (`X-Emby-Token`, `X-Emby-Authorization`, `X-MediaBrowser-Token`) and `api_key` in the address keep working even on Jellyfin 12, which no longer accepts them itself.
 
 Similar items and Instant Mix for a service song, album or artist use the same mix builder as Subsonic: the service's own recommendations lead a song seed when it has them, then Last.fm suggestions for listeners with a connected Last.fm account, then the seed artist's albums and songs. Similar items for a service artist are that service's related artists, or none. A library song or artist seed goes to Jellyfin unchanged; similar albums for a library album can add service albums after Jellyfin's own.
@@ -81,7 +81,7 @@ Each request tries at most four sources, sharing a 15-second start budget when a
 
 Extensions that download before streaming share one 15-second limit across availability checks, signed tickets, retries, backoff and quality fallbacks. Once real audio starts, the full transfer time applies, so downloading or converting an accepted song can carry on. Artwork and JSON responses don't count as audio. This limit is there to stop silent waits; unfortunately, it can't guarantee that a service starts within a few seconds.
 
-Stream responses carry `X-Allstarr-Provider` and `X-Allstarr-Route-Reason`, never account IDs or signed URLs. Library playback reports `native-local-library`; service playback reports priority or fallback, account kind, and cache or remote delivery. A problem report's playback details show the confirmed source (**Playing from**, or **Catalog source** when the stream hasn't confirmed it), the route and the seek behaviour. Jellyfin song details can include the last opened source for that user and device, with its time; whether an app shows `Overview` or the media-source name is up to the app. The app must ask for song details again after the stream opens to see it. I deliberately don't stamp artwork, because a shared cover can't represent one listener's playback route.
+Stream responses carry `X-Allstarr-Provider` and `X-Allstarr-Route-Reason`, never account IDs or signed URLs. Library playback reports `native-local-library`; service playback reports priority or fallback, account kind, and cache or remote delivery. A problem report's playback details show the confirmed source (**Playing from**, or **Where the song came from** when the stream hasn't confirmed it), the route and the seek behaviour. Jellyfin song details can include the last opened source for that user and device, with its time; whether an app shows `Overview` or the media-source name is up to the app. The app must ask for song details again after the stream opens to see it. I deliberately don't stamp artwork, because a shared cover can't represent one listener's playback route.
 
 ## Seeking, ranges and conversion
 

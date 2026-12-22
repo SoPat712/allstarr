@@ -63,7 +63,7 @@ responses are never saved or logged. If the browser stalls, a deadline in the pa
 group.
 
 The extension flow follows the browser-based session flow in
-[SpotiFLAC-Module-Version](https://github.com/BartolomeoRusso9/SpotiFLAC-Module-Version/blob/main/SpotiFLAC/core/signed_session_mobile.py).
+[SpotiFLAC-Module-Version](https://github.com/BartolomeoRusso9/SpotiFLAC-Module-Version/blob/d2b82a50771afb1342a9df407898deaf700269d7/SpotiFLAC/core/signed_session_mobile.py).
 The Monochrome flow follows its web player's
 [playback-session.js](https://github.com/monochrome-music/monochrome/blob/main/js/playback-session.js) and
 [challenge page](https://github.com/monochrome-music/monochrome/blob/main/public/challenge.html). The image pins

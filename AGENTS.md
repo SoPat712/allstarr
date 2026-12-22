@@ -142,7 +142,7 @@ Nothing tied to one machine, person or server lives in the repository.
 
 Follow [DESIGN.md](DESIGN.md). Reuse the existing Svelte, Bits UI, Tailwind, Lucide, and shared component system before adding a dependency or page-specific control. Keep the interface dense where comparison matters and explanatory where setup or empty state needs guidance.
 
-Sources owns Services, Accounts (sign-ins people add) and Extensions. For you owns mixes, discovery, listening history and its imports, and the built-in AudioMuse connection. Settings owns deployment and operator behavior, including the source order for search, downloads, streaming, playlists and lyrics (Settings → Music sources). Do not scatter the same configuration across these areas.
+Sources owns Services, Accounts (sign-ins people add) and Extensions. For you owns mixes, discovery, and listening history and its imports. Settings owns deployment and operator behavior, including the AudioMuse connection (Settings → Mixes and discovery) and the source order for search, downloads, streaming, playlists and lyrics (Settings → Music sources). Do not scatter the same configuration across these areas.
 
 ## Documentation rules
 

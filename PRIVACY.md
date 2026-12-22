@@ -70,9 +70,10 @@ apps send through Allstarr, and Allstarr reads your library from it.
 - **Song links** (song.link and similar link services) are off by default. When turned on, they receive the song
   link you paste, or a song's ISRC, title and artist.
 - **Public charts** you follow are read from Apple Music and Deezer.
-- **The sign-in helper** (the `session-verifier` service, started with Allstarr) runs only when an extension that
-  needs a browser sign-in check asks for one. It then opens that extension's sign-in page in a private browser,
-  which contacts that extension's service and Cloudflare's challenge page.
+- **The sign-in helper** (the `session-verifier` service, started with Allstarr) opens a private browser when a source
+  needs a browser check. For Monochrome, which is on by default and needs no account, that's Monochrome's own check
+  page, about twice a day. For an extension it's that extension's sign-in page. Each contacts that service and
+  Cloudflare's challenge page.
 - **The Apple download gateway** (an optional service, off by default) connects to Apple Music with the account you
   sign in to it with.
 - **Lyrics translation**, used only by apps built for Allstarr's own client API, sends the lyric lines to Google
@@ -82,8 +83,7 @@ apps send through Allstarr, and Allstarr reads your library from it.
 - **AudioMuse** and **single sign-on** connect only to the servers an administrator sets.
 
 If you'd like Allstarr to use fewer services, set a source to **Off** on its page in **Sources** so it isn't used for
-search, playback or lyrics, and connect only the accounts and extensions you want. The `MULTI_PROVIDER_DISABLED_PROVIDERS` deployment
-setting turns a built-in source off completely.
+search, playback or lyrics, and connect only the accounts and extensions you want.
 
 ## Cookies
 

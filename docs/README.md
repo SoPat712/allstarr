@@ -7,7 +7,9 @@ Pick the guide for what you're trying to do. These pages describe Allstarr as it
 - [User guide](user-guide.md): the dashboard, first setup, playlists, matches, cache and For you.
 - [Configuration](operations/configuration.md): deployment values, dashboard settings and saved secrets.
 - [Deployment profiles](operations/deployment-profiles.md): install, update, optional services, backup and rollback.
-- [Troubleshooting](operations/troubleshooting.md): first-run problems with the media-server address, the dashboard, music apps and the library index.
+- [Connect a music app](operations/connect-apps.md): steps for Feishin, Finamp, Symfonium and others, and how far each has been checked.
+- [Frequently asked questions](operations/faq.md): short answers, with links to the full ones.
+- [Troubleshooting](operations/troubleshooting.md): problems with the media-server address, the dashboard, music apps, search, scrobbling and library additions.
 - [Storage](operations/storage.md): the data folder, backups, restore and moving an installation.
 - [HTTPS, private dashboard access and SSO](operations/webui-access.md): reverse proxies, remote music apps and single sign-on.
 - [Upgrade from version 2](operations/deployment-profiles.md#upgrade-from-version-2): steps, what comes across, playlists, going back and tidying up.
@@ -27,8 +29,9 @@ Pick the guide for what you're trying to do. These pages describe Allstarr as it
 ## Build on Allstarr
 
 - [Client API](api/README.md): authentication, versions, errors and limits for apps built for Allstarr.
-  The [API guide](api/v1.md) describes every route under `/allstarr/v1`.
+  The [API guide](api/v1.md) describes every route under `/allstarr/v1`, and [worked examples](api/examples.md) shows a whole app session.
 - [Extension SDK v1](extensions/sdk-v1.md): package, capability, permission and account contracts for extensions.
+- [Extension hooks](extensions/hooks.md): a complete example extension, and what every hook receives and returns.
 - [Jellyfin music surface](operations/jellyfin-music-surface-v12.md): the Jellyfin requests Allstarr allows and how it answers them.
 
 ## Contributors and maintainers

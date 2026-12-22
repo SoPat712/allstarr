@@ -38,28 +38,7 @@ Pages update on their own when something changes, even when the change was made 
 
 Your settings show everything a music app asks for. Open **Listening settings** (your name in the sidebar; on a phone, **More → Listening settings**) and find **Connect a music app** at the bottom. Administrators also find the same card in **Settings → Apps**. It shows the server address your administrator set, plus your username. Use **Copy** next to each one, then sign in to your app with your usual media-server password. If the address is empty, ask your administrator for it; typing one in there only changes what you copy. On Jellyfin, **Open web player** opens the player right in your browser.
 
-Which apps you can use depends on whether your Allstarr serves Jellyfin or Subsonic:
-
-| App | Platform | Jellyfin | Subsonic / OpenSubsonic | Setup help |
-| --- | --- | --- | --- | --- |
-| Finer Player | iPhone | Yes | — | — |
-| Musiver | Mobile | Yes | — | — |
-| Feishin | Desktop | Yes | Yes | [Feishin](https://github.com/jeffvli/feishin) |
-| Finamp | Android and iOS | Yes | — | [Finamp](https://github.com/finamp-app/finamp) |
-| Jellyfin Web | Web browser | Yes | — | **Open web player** on the card; [project](https://github.com/jellyfin/jellyfin-web) |
-| Tempo | Android | — | Yes | [Tempo](https://github.com/CappielloAntonio/tempo) |
-| Symfonium | Android, paid after a trial | Yes | Yes | [Jellyfin setup](https://docs.symfonium.app/wiki/providers/jellyfin-media-provider-configuration/) or [Subsonic setup](https://docs.symfonium.app/wiki/providers/subsonic-opensubsonic-media-provider-configuration/) |
-
-Here's how to set up each one:
-
-- **Finer Player** and **Musiver**: add a Jellyfin server with the address, then sign in. Your imported playlists and mixes are under Playlists.
-- **Feishin**: open **Manage servers**, add a server and choose Jellyfin or Subsonic. Enter the address, your username and your password.
-- **Finamp**: add a Jellyfin server with the address, sign in, then choose your music library.
-- **Jellyfin Web**: choose **Open web player**, sign in and open your music library.
-- **Tempo**: add a Subsonic server with the address, sign in, then refresh your library.
-- **Symfonium**: add a Jellyfin or Subsonic / OpenSubsonic media provider, enter the address, your username and your password, then sync the provider.
-
-For your first listen, I'd suggest trying the basics: play a song, seek ahead, heart it, add it to a playlist and try an offline download. A download or offline cache belongs to that app, not to Allstarr, so please check that it actually plays with the device offline before you travel! App-specific limits are in [client compatibility](operations/client-compatibility.md).
+[Connect a music app](operations/connect-apps.md) has the steps for Feishin, Finer Player, Musiver, Finamp, Jellyfin Web, Tempo and Symfonium, says how far each one has been checked, and suggests what to try on your first listen. App-specific limits are in [client compatibility](operations/client-compatibility.md).
 
 ## Search and play
 
@@ -349,7 +328,7 @@ A listener's own Personal account is used before a Shared one. Listeners manage 
 
 Some services have their own setup:
 
-- **Apple Music** has a three-step checklist: connect the Apple Music account, sign in for playback with the same Apple account, then **Test playback**. See [Apple setup](operations/apple-download-provider.md).
+- **Apple Music** has a short checklist: connect the Apple Music account, then sign in for playback with the same Apple account. See [Apple setup](operations/apple-download-provider.md).
 - **SpicyLyrics** needs a free key: choose **Get a free API key**, then **Connect account**.
 - Extensions that need a verified sign-in show a **Sign in** step on their account. See the [extension SDK](extensions/sdk-v1.md).
 
@@ -385,7 +364,7 @@ Settings save as you change them. Settings marked **Restarts Allstarr** restart 
 
 - **Apps built for Allstarr** lets signed-in apps use Allstarr's extra features, such as song details, synced lyrics and mixes. It's off by default. See the [client API](api/README.md).
 - **Music-client address** is the address listeners use in their apps. **Connect a music app**, below it and in each listener's settings, shows it along with their username.
-- **Websites that may use the API** lists the browser addresses allowed to call Allstarr.
+- **Websites that may use the API** lists the browser addresses allowed to call Allstarr. With Jellyfin, leave it empty to let any web app connect, as Jellyfin does; once you list addresses, only those can. With a Subsonic server, a music app that runs in a browser from its own address, such as Feishin's web version, needs its address here. See [a web app reports a network error](operations/troubleshooting.md#a-web-app-reports-a-network-error).
 
 **Mixes and discovery**
 
@@ -432,7 +411,7 @@ The setup checklist, and the import of your Allstarr 2 settings. When everything
 
 **Advanced**
 
-- **Look up songs on your other services** asks link services such as song.link where else a song lives, so playback and lyrics can use your other services. It's off by default. The optional **MusicLink API key** and **song.link API key** sit next to it.
+- **Look up songs on your other services** asks link services such as song.link where else a song lives, so playback and lyrics can use your other services. It's off by default. The optional **MusicLink API key**, **song.link API key** and **SongPort API key** sit next to it.
 - **Install extensions from outside your home network** is off by default.
 - **Challenge solver URL** points to your own FlareSolverr or Byparr service, for example `http://flaresolverr:8191`, for sources behind Cloudflare checks. **Test** checks it. **Solver timeout** defaults to 60 seconds.
 - **Music server** shows the media-server type. The deployment sets it.
@@ -486,13 +465,13 @@ Neither folder is in the database backup, so please back up kept and downloaded 
 
 ### Duplicate songs
 
-**Library → Duplicates** lists songs your media-server library holds more than once. Each song shows why its copies count as one song: **Same ISRC** (the recording code in the tags), **Same MusicBrainz recording**, **Identical audio**, or **Same title, artist and length** (within two seconds). Live takes, remixes and edits, other parts, other discs or tracks of the same album, and one file listed twice are never duplicates. The totals say how many copies Allstarr can move aside and how many are left for you; **Can move aside**, **Left for you** and **Held copies** narrow the list.
+**Library → Duplicates** lists songs your media-server library holds more than once. Each song shows why its copies count as one song: **Same ISRC** (the recording code in the tags), **Same MusicBrainz recording**, **Identical audio**, or **Same title, artist and length** (within two seconds). Live takes, remixes and edits, other parts, other discs or tracks of the same album, and one file listed twice are never duplicates. The totals say how many copies Allstarr can move aside and how many are left for you; **Can move aside**, **Kept for you to decide** and **Held copies** narrow the list.
 
 Open a song to see every copy, the kept one first, with its file, format, length, album, whether Allstarr added it and how often playlists use it. Each copy has a plan, and the reason for it:
 
 - **Keep**: the copy a playlist uses, then one someone picked for a match, then the best format, then the album copy over a single.
 - **Move aside**: a copy Allstarr added itself, which can go to the holding folder.
-- **Leave for you**: a file that was already in your library. Allstarr never changes those; the reason names the file for you to delete or move yourself before rescanning the library.
+- **For you to decide**: a file that was already in your library. Allstarr never changes those; the reason names the file for you to delete or move yourself before rescanning the library.
 
 **Move … aside…** checks the song again and shows, in the panel, exactly which files move and where: into `.allstarr-quarantine`, a hidden folder at the top of the library folder Allstarr adds songs to, along with each file's lyrics file. Media servers don't look there, so the copy leaves your library at the next scan. Playlists, matches, plays and hearts that used it switch to the kept copy. Nothing gets deleted. If the song changed since the list was made, nothing moves and the panel tells you so.
 

@@ -75,13 +75,13 @@
   <li><strong>Scrobbling</strong> to Last.fm, ListenBrainz or another scrobbler you connect sends the title, artist, album, length and time of each song you play, and the name of the music app you used.</li>
   <li><strong>Song links</strong> (song.link and similar link services) are off by default. When turned on, they receive the song link you paste, or a song's ISRC, title and artist.</li>
   <li><strong>Public charts</strong> you follow are read from Apple Music and Deezer.</li>
-  <li><strong>The sign-in helper</strong> (the <code>session-verifier</code> service, started with Allstarr) runs only when an extension that needs a browser sign-in check asks for one. It then opens that extension's sign-in page in a private browser, which contacts that extension's service and Cloudflare's challenge page.</li>
+  <li><strong>The sign-in helper</strong> (the <code>session-verifier</code> service, started with Allstarr) opens a private browser when a source needs a browser check. For Monochrome, which is on by default and needs no account, that's Monochrome's own check page, about twice a day. For an extension it's that extension's sign-in page. Each contacts that service and Cloudflare's challenge page.</li>
   <li><strong>The Apple download gateway</strong> (an optional service, off by default) connects to Apple Music with the account you sign in to it with.</li>
   <li><strong>Lyrics translation</strong>, used only by apps built for Allstarr's own client API, sends the lyric lines to Google Translate or MyMemory, or to a LibreTranslate server you set.</li>
   <li><strong>Alerts</strong> go only to the destinations an administrator saves (ntfy, Discord, Telegram, Gotify or a webhook), and contain the alert's text.</li>
   <li><strong>AudioMuse</strong> and <strong>single sign-on</strong> connect only to the servers an administrator sets.</li>
 </ul>
-<p>To use fewer services, set a source to <strong>Off</strong> on its page in <strong>Sources</strong> so it isn't used for search, playback or lyrics, and connect only the accounts and extensions you want. The <code>MULTI_PROVIDER_DISABLED_PROVIDERS</code> deployment setting turns a built-in source off completely.</p>
+<p>To use fewer services, set a source to <strong>Off</strong> on its page in <strong>Sources</strong> so it isn't used for search, playback or lyrics, and connect only the accounts and extensions you want.</p>
 <h2 id="cookies">Cookies</h2>
 <p>The dashboard sets only the cookies it needs to sign you in and protect its forms: a session cookie, a form protection (CSRF) cookie, a short-lived cookie during single sign-on, and an optional cookie that remembers an approved browser for dashboard access. None of them track you. The dashboard's fonts and icons are served by Allstarr itself.</p>
 <h2 id="this-website">This website</h2>

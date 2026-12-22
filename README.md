@@ -108,7 +108,7 @@ The [user guide](docs/user-guide.md) goes through the dashboard in a lot more de
 
 Point your app at Allstarr's address, `http://<allstarr-host>:5274`, instead of your media server, and sign in with your usual media-server username and password. In the app, pick the Jellyfin or Subsonic option, whichever matches your server.
 
-The dashboard shows the address and your username under **Connect a music app** in your settings. The [user guide](docs/user-guide.md#connect-your-music-app) has the steps for each of these apps:
+The dashboard shows the address and your username under **Connect a music app** in your settings. [Connect a music app](docs/operations/connect-apps.md) has the steps for each of these apps, and says how far each one has been checked:
 
 - Jellyfin: Finer Player, Musiver, Feishin, Finamp, Jellyfin Web and Symfonium.
 - Subsonic: Feishin, Tempo and Symfonium.
@@ -117,7 +117,7 @@ Not every app behaves perfectly, so [client compatibility](docs/operations/clien
 
 ## If something doesn't work
 
-These are the usual first-run problems, and each one is covered in [troubleshooting](docs/operations/troubleshooting.md):
+These are the usual first-run problems. [Troubleshooting](docs/operations/troubleshooting.md) covers them and more, and the [FAQ](docs/operations/faq.md) answers the common questions:
 
 - **Setup can't reach the media server.** The address is used from inside the container, so `localhost` won't work. See [setup can't reach the media server](docs/operations/troubleshooting.md#setup-cant-reach-the-media-server).
 - **The dashboard doesn't open from another computer.** It listens only on the host's loopback address until you open it. See [the dashboard doesn't open](docs/operations/troubleshooting.md#the-dashboard-doesnt-open).
@@ -176,10 +176,11 @@ Everything else is in [configuration](docs/operations/configuration.md).
 | Use the dashboard | [User guide](docs/user-guide.md) |
 | Configure Allstarr | [Configuration](docs/operations/configuration.md) |
 | Install, update and add optional services | [Deployment profiles](docs/operations/deployment-profiles.md) |
-| Fix a first-run problem | [Troubleshooting](docs/operations/troubleshooting.md) |
+| Fix a problem | [Troubleshooting](docs/operations/troubleshooting.md) |
+| Get a quick answer | [FAQ](docs/operations/faq.md) |
 | Back up, restore or move | [Storage operations](docs/operations/storage.md) |
 | Use HTTPS, remote access or SSO | [HTTPS, private dashboard access and SSO](docs/operations/webui-access.md) |
-| Check a music app | [Client compatibility](docs/operations/client-compatibility.md) |
+| Connect a music app | [Connect a music app](docs/operations/connect-apps.md) and [client compatibility](docs/operations/client-compatibility.md) |
 | Set up lyrics | [Lyrics sources](docs/operations/lyrics.md) |
 | Fix scrobbling | [Scrobble delivery and recovery](docs/operations/scrobbling.md) |
 | Build an app | [Client API](docs/api/README.md) |

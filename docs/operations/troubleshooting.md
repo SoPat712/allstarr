@@ -1,6 +1,6 @@
 # Troubleshooting
 
-These are the problems people usually run into on a first run, and what I'd check for each. If you're upgrading from version 2, look under [if something goes wrong](deployment-profiles.md#if-something-goes-wrong) instead.
+These are the problems people usually run into, and what I'd check for each. The first ones are about getting started. For general questions there's the [FAQ](faq.md). If you're upgrading from version 2, look under [if something goes wrong](deployment-profiles.md#if-something-goes-wrong) instead.
 
 Whatever the problem, start with the container log and status. Run these in the folder with your Compose file:
 
@@ -59,8 +59,52 @@ Unless you change it, the dashboard only listens on the host's loopback address.
 - Sign in with your usual media-server username and password. Music apps work once setup has saved the media-server connection and Allstarr has restarted. Before that, port 5274 answers every app request with "Allstarr isn't set up yet. Finish setup in its dashboard." (a Jellyfin app gets HTTP 503, a Subsonic app a failed answer with error 0), or, during the restart, with a message to try again in a minute.
 - After a lot of failed sign-ins in a minute, Allstarr answers `429` for a short while. Wait a minute and try again.
 - The address listeners copy comes from **Settings → Apps → Music-client address**. For apps outside your home, see [music clients over HTTPS](webui-access.md#music-clients-over-https).
+- The browser shows nothing useful on port 5274. That's the music port: the dashboard is on 5275, and Jellyfin's web player is at `/web/` on 5274.
 
-[Client compatibility](client-compatibility.md) lists the limits I know of for each app.
+[Connect a music app](connect-apps.md) has the steps for each app, and [client compatibility](client-compatibility.md) lists the limits I know of.
+
+## A web app reports a network error
+
+This one is for music apps that run in a browser from their own address, such as Feishin's web version or its Docker image. Sign-in fails with something like "A network error occurred", while a desktop or phone app signs in fine. The browser refuses to let one website call another unless the server allows it.
+
+With Jellyfin, Allstarr lets any web app connect, just as Jellyfin does, so this normally works by itself. You need to list the web app's address in two cases: your household runs a Subsonic server, or somebody already filled in **Websites that may use the API**, because then only the addresses on that list are allowed.
+
+1. In the dashboard, open **Settings → Apps → Websites that may use the API**.
+2. Enter the web app's address exactly as your browser shows it: scheme, host and port, with nothing after it, for example `http://192.0.2.10:9180`. Separate several with commas.
+3. Save it. This setting restarts Allstarr, so give it a moment, then reload the web app.
+
+If it still fails, look at the two addresses. A web app opened over HTTPS can only call Allstarr over HTTPS too, whatever Allstarr allows. Jellyfin Web opened from Allstarr's own `/web/` needs none of this.
+
+## Remote control and "Play to" don't work
+
+Controlling one device from another uses a WebSocket, a connection that stays open. If playback works but the other device never shows up, or commands do nothing:
+
+- Point both apps at Allstarr's music address. A device that's signed in to the media server directly is in a different place.
+- Behind a reverse proxy, turn on WebSocket forwarding for the music address. Caddy does it by itself; the [nginx example](webui-access.md#nginx-example) has the lines nginx needs.
+- Remember that SyncPlay isn't available through Allstarr.
+
+## Search finds only my own library
+
+- **Check that a service is ready.** In **Sources → Services**, at least one service that can search needs **Use this source** set to **On**, and shouldn't say **Sign in needed** or **Not working**. Services set to **Off** don't take part.
+- **Check how the app searches.** Some apps search a copy of your library they synced earlier and never ask the server. Turn off the app's offline mode, or use its online search if it has one.
+- **Check the filters.** **Clean only** in your [Listening settings](../user-guide.md#listening-settings) hides songs that aren't known to be clean.
+- Search inside Jellyfin itself doesn't go through Allstarr, so it never shows service songs.
+
+## Plays don't show up on Last.fm or ListenBrainz
+
+- Songs from your own library are only sent when **Scrobble songs from your own library** is on in **Settings → History and scrobbling**. It's off by default, since many media servers send those themselves.
+- The account has to belong to you, or be shared with you. See [connect a destination](scrobbling.md#connect-a-destination).
+- Listens that are waiting or failed are listed at the top of **Sources → My accounts**, with what to do next. [Repair waiting listens](scrobbling.md#repair-waiting-listens) explains the choices.
+
+## A song or album isn't added to the library
+
+Open it in **Library → To library**. Each song says which step it's on, or why it stopped.
+
+- **Waiting its turn on a paced account.** Downloads take turns on each service account and have a daily limit, on purpose. The song says when it starts. See [favorites and kept songs](../user-guide.md#favorites-and-kept-songs).
+- **Needs a look.** Allstarr won't decide this one for you: no connected service had the song at the quality your profile accepts, or the file didn't pass its quality check. An administrator can **Try the next source** when there is one, or **Skip this song**. The lowest quality is under **Quality of added songs** in **Settings → Library**.
+- **There's no folder to choose.** Allstarr has to be able to write to the music folder from inside its container. See [adding to your library](../user-guide.md#adding-to-your-library). Folders are found through Jellyfin; a Subsonic server doesn't offer them.
+- **"The library song or its listener handover was not confirmed after ten minutes."** The file is in place, but Jellyfin hasn't shown it yet. That's usually a slow scan, a network share, or a Jellyfin library that points at a different folder. Look for the song in Jellyfin first. Once it shows, choose **Try again** on the addition; it carries on where it stopped.
+- **It has been measuring loudness for ages.** ReplayGain reads every song completely, so long albums on a small machine take a while. You can turn it off under **Tags and extras** in the same settings.
 
 ## Your own songs don't show in playlists and matches
 

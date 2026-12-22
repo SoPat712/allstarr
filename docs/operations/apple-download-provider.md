@@ -6,15 +6,14 @@ Apple Music catalog search, lookups and playlists run inside Allstarr. For playb
 
 In **Sources → Accounts**, connect an Apple Music account with its **Media User Token** and two-letter storefront. Use a Personal account for one listener or a Shared account for the household. No developer token is needed.
 
-Catalog search and lookups use the account's storefront; without an account they use `us`. Allstarr fetches and caches Apple's public web-player token itself. If that fails, the Apple Music account shows the error, and **Test** tries again. Public playlists need no user token.
+Catalog search and lookups use the account's storefront; without an account they use `us`. Allstarr fetches and caches Apple's public web-player token itself. If that fails, the Apple Music account shows the error, and **Check again** in the account's menu tries once more. Public playlists need no user token.
 
 ## Set up the gateway
 
-The **Apple Music setup** card in **Sources → Services → Apple Music** has three steps. Use the same Apple account for steps 1 and 2.
+The **Apple Music setup** card in **Sources → Services → Apple Music** has two steps. Use the same Apple account for both.
 
 1. **Apple Music account**: the account above.
 2. **Apple Music sign-in for playback**: signs the gateway in to Apple, for streaming, downloads and synced lyrics.
-3. **Test playback**: checks the saved account and measures how quickly its audio starts.
 
 ### Build the gateway
 
@@ -44,7 +43,7 @@ Enter the gateway's address here, never the raw wrapper-v2 address. wrapper-v2 p
 
 Choose **Sign in to Apple Music** and sign the gateway in to the same Apple account, including two-factor authentication when asked. The dialog checks setup first: an existing installation goes straight to sign-in, and missing package or gateway steps appear under **Advanced setup**. When the gateway reports the signed-in account, its identifier is shown masked. Sign-in credentials go only to wrapper-v2 and are not stored in Allstarr's database.
 
-Then use **Test playback**. A running container on its own isn't enough; Allstarr uses only the capabilities the gateway reports and that pass its health and compatibility checks.
+Then press **Test** next to **Streaming** on the Apple Music page. It checks the saved account and measures how quickly its audio starts. A running container on its own isn't enough; Allstarr uses only the capabilities the gateway reports and that pass its health and compatibility checks.
 
 Each media request uses the selected account's encrypted Media User Token. The gateway writes it to a private temporary cookie file and removes it after the request. Its wrapper session must belong to the same Apple account; a mismatch stops before any media is prepared. Please don't set up a global cookie fallback. Caches are kept apart by account revision and storefront.
 

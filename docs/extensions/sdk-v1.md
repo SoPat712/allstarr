@@ -10,7 +10,7 @@ An archive is at most 32 MiB, expands to at most 128 MiB and holds at most 2,000
 
 Allstarr treats the manifest and archive as data from an untrusted publisher. Installation validates registry origin, archive and content hashes, archive bounds, paths, compatibility, manifest shape, permissions, required runtime features and reserved IDs before activation. The compatibility layer also accepts SpotiFLAC registry metadata and `.sflx` packages and converts them into this contract (see [SpotiFLAC packages](#spotiflac-packages)).
 
-`index.js` registers its hooks by calling `registerExtension({ ... })` with an object whose functions are the hooks. Every hook the manifest declares must be a function on that object, or activation fails.
+`index.js` registers its hooks by calling `registerExtension({ ... })` with an object whose functions are the hooks. Every hook the manifest declares must be a function on that object, or activation fails. [Extension hooks](hooks.md) has a complete example, what each hook receives and returns, and what a script can use.
 
 ## Manifest
 
@@ -74,7 +74,7 @@ A package cannot be enabled until the administrator approves every permission ma
 
 ## Capability contracts
 
-SDK v1 recognizes typed metadata, streaming, download, playlist, lyrics, intelligence, and health hooks. Only declare hooks your package actually implements.
+SDK v1 recognizes typed metadata, streaming, download, playlist, lyrics, intelligence, and health hooks. Only declare hooks your package actually implements. Their requests and answers, field by field, are in [extension hooks](hooks.md).
 
 | Kind | Required hooks | Optional hooks |
 | --- | --- | --- |

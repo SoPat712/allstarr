@@ -34,7 +34,7 @@ In scope:
 - credential, token and cookie handling, the encryption of stored provider credentials, and anything that lets one household member read or use another member's accounts, history or library access;
 - reading or writing files outside the folders Allstarr owns, including the media server's library;
 - extension installation, verification and permissions;
-- the optional services in `sidecars/` (the Apple download gateway and the sign-in helper);
+- the services in `sidecars/` (the sign-in helper and the optional Apple download gateway);
 - the published images at `ghcr.io/sopat712/allstarr` and the Compose files in this repository.
 
 Out of scope:

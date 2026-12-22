@@ -9,7 +9,7 @@ Allstarr is a music middleware service. Your music apps see a Jellyfin or Subson
 - Media bytes live on mounted filesystems. SQLite stores identity, ownership, and durable lifecycle records.
 - Provider credentials are encrypted before persistence. The encryption key ring is a separate deployment secret.
 - Redis, Valkey, mapping JSON files, and cache files are not authorities for runtime state.
-- One Allstarr process owns the SQLite file. Optional upstream services are enabled explicitly through `allstarr.sh`.
+- One Allstarr process owns the SQLite file. The sign-in helper starts with Allstarr; the Apple services are enabled explicitly through `allstarr.sh`.
 - An administrator installs extensions from a registry or a direct HTTPS link with its checksum. Allstarr does not ship a bundled extension registry or third-party extension packages.
 
 ## State-ownership matrix
@@ -346,7 +346,7 @@ The WebUI is a Svelte 5 and SvelteKit static SPA built from `webui/`. ASP.NET se
 - Spotify lyrics use the native account-bound capability and the existing Spotify token exchange. Its bounded transport and parser are shared with explicit account probes; no lyrics container is required. Playback prefetch uses the same listener-scoped lyrics resolver as protocol requests. Kept-sidecar generation uses its household scope.
 - SpicyLyrics uses an operator-provided account key and verified Spotify track identities. Its fixed-origin transport carries typed catalogue and contributor credits through ordinary resolution and WebUI previews. Cached responses are bound to the actor, account, account revision and track, with authorization before reuse and an absolute maximum age of thirty days. Diagnostic checks bypass content caching. Permanent sidecar resolution excludes this source while preserving other household fallbacks.
 - Apple download uses a legally obtained Apple package, the upstream provider/wrapper, and Allstarr's thin compatibility layer through the native `apple` profile.
-- The session verifier (on by default; `./allstarr.sh disable sessions` turns it off) is a Chromium sidecar that completes approved extension sign-in challenges when a saved sign-in expires or reaches its renewal limit. It has no published port, durable volume, application data mount or provider credentials. See [the session verifier](../../sidecars/session-verifier/README.md).
+- The session verifier (on by default; `./allstarr.sh disable sessions` turns it off) is a Chromium sidecar that completes approved extension sign-in challenges when a saved sign-in expires or reaches its renewal limit, and Monochrome's browser check. It has no published port, durable volume, application data mount or provider credentials. See [the session verifier](../../sidecars/session-verifier/README.md).
 
 Allstarr only distributes its own integration layer. Optional upstream code and artifacts stay with their original projects, which own and distribute them.
 

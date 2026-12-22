@@ -55,7 +55,7 @@ Before you start, please read [README.md](README.md) for supported behavior, the
 | `webui/tests/` | Browser behavior and responsive coverage |
 | `tools/tests/` | Qualification, timing, and live smoke tools |
 | `sidecars/apple-gateway/` | Bounded Apple/GAMDL compatibility gateway |
-| `sidecars/session-verifier/` | Optional extension sign-in renewal service |
+| `sidecars/session-verifier/` | Sign-in helper for extensions and Monochrome, on by default |
 | `docs/` | User, operator, architecture, protocol, and extension documentation |
 
 Please keep responsibilities modular: extend the existing owner instead of creating a second matching, routing, playlist, credential, cache, or background-work system.
