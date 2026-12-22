@@ -56,6 +56,10 @@ public static class ApplicationCachePolicyRegistry
             : ApplicationCacheCategory.ProviderResponse;
     }
 
+    /// <summary>
+    /// The category that owns a key. The cache keeps nothing under a key no category owns, so a new kind of key, or a new
+    /// version of one, is added here with it.
+    /// </summary>
     public static bool TryClassify(string key, out ApplicationCacheCategory category)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
@@ -66,13 +70,15 @@ public static class ApplicationCachePolicyRegistry
         if (CacheKeyBuilder.IsMediaAssetPayloadKey(key) ||
             StartsWithAny(key, "media:descriptor:v5:", "playlist:artwork-descriptor:v1:", "artwork:image:v1:"))
             category = ApplicationCacheCategory.Artwork;
-        if (StartsWithAny(key, "lyrics:v2:", "lyrics:v3:", "lyrics:v4:", "lyrics:id:v2:", "lyrics:translation:v1:", "lrclib:automatic:v2:", "lyrics:miss:v1:"))
+        if (StartsWithAny(key, "lyrics:v2:", "lyrics:v3:", "lyrics:v4:", "lyrics:v5:", "lyrics:id:v2:", "lyrics:translation:v3:", "lrclib:automatic:v2:", "lyrics:miss:v1:"))
             category = ApplicationCacheCategory.Lyrics;
         if (StartsWithAny(
                 key,
                 "negative:playback:metadata:v1:",
                 "negative:playback:route:v1:",
-                "negative:musicbrainz:"))
+                "negative:musicbrainz:",
+                "playback:availability:",
+                "item-details:unknown-song:"))
             category = ApplicationCacheCategory.NegativeResult;
         if (StartsWithAny(key, "playback:signal:dedupe:v1:", "playback:signal:dedupe:v2:"))
             category = ApplicationCacheCategory.Coordination;
@@ -80,9 +86,7 @@ public static class ApplicationCachePolicyRegistry
                 key,
                 "metadata:album:v1:",
                 "metadata:artist:v1:",
-                "musicbrainz:isrc:v2:",
-                "musicbrainz:search:v2:",
-                "musicbrainz:mbid:v2:",
+                "musicbrainz:",
                 "playback:metadata:v1:"))
             category = ApplicationCacheCategory.CanonicalMetadata;
         if (StartsWithAny(key, "search:v2:", "search:v3:", "search:v4:"))
@@ -98,7 +102,14 @@ public static class ApplicationCachePolicyRegistry
                 "odesli:tidal-to-spotify:v2:",
                 "odesli:url-to-spotify:v2:",
                 "odesli:translate:v2:",
-                "cross-links:v1:",
+                "cross-links:v2:",
+                "search-link:v1:",
+                "lyrics:services:",
+                "lyrics:order:v1:",
+                "music:listenbrainz:",
+                "music:deezer-public:",
+                "playlist:charts:",
+                "jellyfin:catalog-type:",
                 "protocol:metadata:v1:",
                 "protocol:metadata:v2:",
                 "jellyfin:item-type:v1:",

@@ -234,6 +234,16 @@ public sealed class LyricsTranslationTests
         Assert.All(stored.Keys, key => Assert.StartsWith("lyrics:translation:v3:", key));
     }
 
+    [Fact]
+    public async Task AFailedTranslationIsAskedForAgain()
+    {
+        var working = false;
+        var service = Service(_ => working ? Google("One", "es") : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        Assert.Null((await service.TranslateAsync("trk_song", ["Uno"], "en", default)).Lines[0].Text);
+        working = true;
+        Assert.Equal("One", (await service.TranslateAsync("trk_song", ["Uno"], "en", default)).Lines[0].Text);
+    }
+
     private static LyricsTranslation Service(Func<HttpRequestMessage, HttpResponseMessage> respond, string libre = "", IApplicationCache? cache = null)
     {
         var settings = new Mock<IDurableRuntimeSettings>();

@@ -1,4 +1,5 @@
 using allstarr.Core.Artwork;
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -939,7 +940,11 @@ public sealed partial class HybridApplicationCache(
 
     public async Task<bool> SetStringAsync(string key, string value, TimeSpan? expiry = null)
     {
-        if (!IsCategoryEnabled(key)) return false;
+        if (!IsCategoryEnabled(key))
+        {
+            NoteUnowned(key);
+            return false;
+        }
         var lifetime = EffectiveExpiry(key, expiry);
         var inMemory = ApplicationCachePayloadPolicy.IsMemoryEligible(key);
         var saved = inMemory && await metadata.SetStringAsync(key, value, lifetime);
@@ -956,6 +961,16 @@ public sealed partial class HybridApplicationCache(
         try { return SetStringAsync(key, JsonSerializer.Serialize(value), expiry); }
         catch (JsonException) { return Task.FromResult(false); }
     }
+    private readonly ConcurrentDictionary<string, bool> _unowned = new(StringComparer.Ordinal);
+
+    // Said once per kind of key, and only by its first word: the rest can name a listener or a search.
+    private void NoteUnowned(string key)
+    {
+        if (logger == null || !ApplicationCachePayloadPolicy.IsValidKey(key) || ApplicationCachePolicyRegistry.TryClassify(key, out _)) return;
+        var kind = key.Split(':', 2)[0];
+        if (_unowned.Count < 64 && _unowned.TryAdd(kind, true)) logger.LogWarning("Nothing is cached for {Kind} keys, because no cache category owns them", kind);
+    }
+
     private void NotifyWritten(string key)
     {
         try { writeObserver?.Written(key); }

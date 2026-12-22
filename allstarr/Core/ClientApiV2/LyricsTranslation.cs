@@ -88,7 +88,8 @@ public sealed class LyricsTranslation(IHttpClientFactory clients, IApplicationCa
                     };
                 }
             var response = new V2LyricsTranslationResponse(trackId, to, provider, output);
-            await cache.SetAsync(key, response, TimeSpan.FromDays(30));
+            // No service answering says nothing about the song, so the next read asks again.
+            if (translated != null || selected.Length == 0) await cache.SetAsync(key, response, TimeSpan.FromDays(30));
             return response;
         }, token);
     }

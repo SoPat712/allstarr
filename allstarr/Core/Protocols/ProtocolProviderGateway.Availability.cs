@@ -19,6 +19,8 @@ public sealed partial class ProtocolProviderGateway
     // A granted lease says the song streams; the answer is reused while that lease would still be valid, at most this
     // long, so a radio or autoplay asking about the same songs again doesn't resolve each lease again.
     private static readonly TimeSpan PlayableRouteKept = TimeSpan.FromMinutes(10);
+    // What a lookup of a song at one source came to: the source doesn't have it, or it couldn't say.
+    private const string NotThere = "1", LookupFailed = "failed";
 
     /// <summary>The source and account whose lease showed a song streams, and until when that holds.</summary>
     internal sealed record PlayableRoute(string ProviderId, Guid? AccountId, long? AccountRevision, DateTimeOffset Until);
@@ -114,8 +116,12 @@ public sealed partial class ProtocolProviderGateway
         var clock = timeProvider ?? TimeProvider.System;
         var deadline = clock.GetUtcNow().Add(lookupBudget ?? TimeSpan.FromSeconds(10));
         if (request.Deadline < deadline) deadline = request.Deadline;
-        foreach (var provider in resolvingProviders)
+        // The sources share one time limit. One whose last lookup failed is asked after the others, so a source that is down
+        // doesn't use up their time, and is still asked when they don't have the song.
+        var waiting = new Queue<(string Provider, bool Last)>(resolvingProviders.Select(id => (id, false)));
+        while (waiting.TryDequeue(out var next))
         {
+            var provider = next.Provider;
             request.CancellationToken.ThrowIfCancellationRequested();
             if (clock.GetUtcNow() >= deadline) break;
             var authorization = await router.PlanAsync<IProviderStreamingCapability>(new(
@@ -145,6 +151,11 @@ public sealed partial class ProtocolProviderGateway
                 effectivePolicy?.AudioQuality
             });
             var key = "playback:availability:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(keyMaterial)));
+            if (!next.Last && waiting.Any(item => !item.Last) && applicationCache?.IsEnabled == true && await applicationCache.GetStringAsync(key) == LookupFailed)
+            {
+                waiting.Enqueue((provider, true));
+                continue;
+            }
             var pending = availabilityLookups.GetOrAdd(key, _ => new(() => ResolveAndLinkAsync(candidate, evidence, recordingId, provider, key)));
             var task = pending.Value;
             _ = task.ContinueWith(_ => availabilityLookups.TryRemove(new KeyValuePair<string, Lazy<Task<bool>>>(key, pending)),
@@ -161,20 +172,20 @@ public sealed partial class ProtocolProviderGateway
             var context = authorized.Context;
             var target = new ProviderTrackIdentityTarget(provider, catalog: request.ProviderStates.GetValueOrDefault(provider)?.TrackCatalog);
             if (await identities.ResolveTargetAsync(context, id, target, context.CancellationToken) != null) return true;
-            if (applicationCache?.IsEnabled == true && await applicationCache.ExistsAsync(missKey)) return false;
+            if (applicationCache?.IsEnabled == true && await applicationCache.GetStringAsync(missKey) == NotThere) return false;
             var remaining = deadline - clock.GetUtcNow();
             if (remaining <= TimeSpan.Zero) return false;
             using var timeout = new CancellationTokenSource(remaining, clock);
             using var bounded = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, timeout.Token);
             var execution = new ProviderExecutionContext(context.Actor, context.ProviderId, context.Account, context.Policy,
                 context.OperationId, context.CorrelationId, deadline, bounded.Token, context.IdempotencyKey);
-            var cacheMiss = lookupBudget == null && provider != "monochrome";
+            var miss = LookupFailed;
             try
             {
                 var outcome = await ((IProviderRecordingStreamingCapability)authorized.Implementation)
                     .ResolveRecordingAsync(execution, recording, quality).WaitAsync(bounded.Token);
                 bounded.Token.ThrowIfCancellationRequested();
-                if (provider == "monochrome" && lookupBudget == null) cacheMiss = outcome.IsSuccess || outcome.Error!.Kind == ProviderErrorKind.NotFound;
+                if (outcome.IsSuccess || outcome.Error!.Kind == ProviderErrorKind.NotFound) miss = NotThere;
                 if (outcome.IsSuccess && outcome.RequireValue().TrackId is { } track &&
                     track.ProviderId == provider && track.ResourceKind == ProviderResourceKind.Track && track.Catalog == target.Catalog)
                 {
@@ -194,7 +205,7 @@ public sealed partial class ProtocolProviderGateway
             catch (TimeoutException) { }
             catch (HttpRequestException) { }
             context.CancellationToken.ThrowIfCancellationRequested();
-            if (cacheMiss && applicationCache?.IsEnabled == true) await applicationCache.SetStringAsync(missKey, "1", ExactRouteMissTtl);
+            if (lookupBudget == null && applicationCache?.IsEnabled == true) await applicationCache.SetStringAsync(missKey, miss, ExactRouteMissTtl);
             return false;
         }
     }

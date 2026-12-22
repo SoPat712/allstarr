@@ -79,6 +79,22 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(2, fixture.MonochromeLookups);
     }
 
+    [Theory]
+    [InlineData(ProviderErrorKind.TransientFailure, true)]
+    [InlineData(ProviderErrorKind.NotFound, false)]
+    public async Task RecordingAvailability_OnlyASourceThatAnsweredIsNotAskedAgain(ProviderErrorKind first, bool askedAgain)
+    {
+        var fixture = new AvailabilityFixture("pandora");
+        var found = fixture.Resolve;
+        fixture.Resolve = _ => Task.FromResult(ProviderOutcome<ProviderRecordingAvailability>.Failure(new(first)));
+        Assert.Null(await fixture.Open());
+        fixture.Resolve = found;
+        var stream = await fixture.Open();
+        Assert.Equal(askedAgain, stream != null);
+        stream?.Response.Dispose();
+        fixture.VerifyLookups(askedAgain ? 2 : 1);
+    }
+
     [Fact]
     public async Task RecordingAvailability_EarlierFailureReachesWorkingMonochrome()
     {

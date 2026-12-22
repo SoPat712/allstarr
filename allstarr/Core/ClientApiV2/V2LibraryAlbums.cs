@@ -427,9 +427,10 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
     };
 
     // A listener's explicit-music choice decides which songs a release has for them, so each choice is remembered apart.
+    // Keys of this kind are also kept on disk, so a restart doesn't forget them.
     private static string? RememberedKey(ProtocolExecutionContext execution, string albumId) =>
         execution.Actor?.EffectiveUserId is { } user && user != Guid.Empty
-            ? $"v2:album-twins:{user:N}:{execution.Policy?.Preferences.ExplicitFilter}:{Key(albumId)}" : null;
+            ? $"protocol:metadata:v2:album-twins:{user:N}:{execution.Policy?.Preferences.ExplicitFilter}:{Key(albumId)}" : null;
 
     private static string ProviderOf(string albumId) => LocalLibraryService.ParseExternalResource(albumId).provider ?? "";
 

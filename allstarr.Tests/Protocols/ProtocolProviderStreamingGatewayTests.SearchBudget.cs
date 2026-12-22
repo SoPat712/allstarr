@@ -90,7 +90,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             .Returns(async (string key, string result, TimeSpan? ttl) =>
             {
                 var saved = await cache.SetStringAsync(key, result, ttl);
-                if (!key.StartsWith("search-window:", StringComparison.Ordinal)) writes.Writer.TryWrite(key);
+                writes.Writer.TryWrite(key);
                 return saved;
             });
         var fast = DelayedSearchProvider("deezer", clock, TimeSpan.Zero);
@@ -103,10 +103,9 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                 original.Principal! with { BackendType = protocol.Value.ToString().ToLowerInvariant() },
                 original.CorrelationId, original.Deadline, requestCancellation.Token)
             : WithSearchCancellation(original, requestCancellation.Token);
-        var firstLimit = protocol.HasValue ? 1 : 10;
-        var songs = kind == "songs" ? firstLimit : 0;
-        var albums = kind == "albums" ? firstLimit : 0;
-        var artists = kind == "artists" ? firstLimit : 0;
+        var songs = kind == "songs" ? 10 : 0;
+        var albums = kind == "albums" ? 10 : 0;
+        var artists = kind == "artists" ? 10 : 0;
 
         var search = gateway.SearchAsync(context, "Track", songs, albums, artists);
         await clock.WaitForTimersAsync(TimeSpan.FromSeconds(8), TimeSpan.FromMilliseconds(1200));
@@ -120,18 +119,12 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         clock.Advance(TimeSpan.FromMilliseconds(6800));
         await writes.Reader.ReadAsync(guard.Token);
         var repeated = await BudgetGateway(clock, cache, fast.Object, slow.Object)
-            .SearchAsync(WithSearchCancellation(context, CancellationToken.None), "Track",
-                songs > 0 && protocol.HasValue ? 2 : songs,
-                albums > 0 && protocol.HasValue ? 2 : albums,
-                artists > 0 && protocol.HasValue ? 2 : artists).WaitAsync(guard.Token);
+            .SearchAsync(WithSearchCancellation(context, CancellationToken.None), "Track", songs, albums, artists).WaitAsync(guard.Token);
         Assert.Equal(["deezer", "qobuz"], SearchProviders(repeated));
         foreach (var provider in new[] { fast, slow })
         {
-            var calls = provider.Invocations.Where(item => item.Method.Name == "Search" +
-                (kind == "songs" ? "Tracks" : kind == "albums" ? "Albums" : "Artists") + "Async").ToArray();
-            Assert.Single(calls, item => ((ProviderMetadataSearchRequest)item.Arguments[1]).Page.Limit == firstLimit);
-            Assert.All(calls, item => Assert.InRange(((ProviderMetadataSearchRequest)item.Arguments[1]).Page.Limit,
-                firstLimit, protocol.HasValue ? 2 : firstLimit));
+            Assert.Single(provider.Invocations, item => item.Method.Name == "Search" +
+                (kind == "songs" ? "Tracks" : kind == "albums" ? "Albums" : "Artists") + "Async");
         }
     }
 
@@ -213,7 +206,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             .Returns(async (string key, string result, TimeSpan? ttl) =>
             {
                 var saved = await cache.SetStringAsync(key, result, ttl);
-                if (!key.StartsWith("search-window:", StringComparison.Ordinal)) writes.Writer.TryWrite(key);
+                writes.Writer.TryWrite(key);
                 return saved;
             });
         var fast = DelayedSearchProvider("deezer", clock, TimeSpan.Zero);
@@ -309,7 +302,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             .Returns(async (string key, string value, TimeSpan? ttl) =>
             {
                 var saved = await cache.SetStringAsync(key, value, ttl);
-                if (!key.StartsWith("search-window:", StringComparison.Ordinal)) writes.Writer.TryWrite(key);
+                writes.Writer.TryWrite(key);
                 return saved;
             });
         var slow = DelayedSearchProvider("deezer", clock, TimeSpan.FromSeconds(12));

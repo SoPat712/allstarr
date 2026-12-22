@@ -556,7 +556,7 @@ public sealed class ItemDetailsReader(
     private static readonly TimeSpan FetchBudget = TimeSpan.FromSeconds(3);
     private const int FetchConcurrency = 6;
     private static readonly TimeSpan FetchLimit = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan UnknownSongKept = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan UnknownSongKept = TimeSpan.FromMinutes(5);
 
     private async Task<Dictionary<string, Song>> FetchSongsAsync(ProtocolExecutionContext execution, IReadOnlyList<SongFetch> wanted,
         EffectiveProviderPolicySnapshot policy)

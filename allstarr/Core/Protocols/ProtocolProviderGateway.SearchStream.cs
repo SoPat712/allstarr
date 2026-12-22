@@ -135,7 +135,7 @@ public sealed partial class ProtocolProviderGateway
                 {
                     using var gate = new SemaphoreSlim(ProviderSearchConcurrency);
                     return JsonSerializer.Serialize(await SearchPlaylistsCachedAsync(candidate, query, limit, settings, gate,
-                        false, cancellation));
+                        cancellation));
                 }, token);
                 List<ExternalPlaylist> found = value == null ? [] : JsonSerializer.Deserialize<List<ExternalPlaylist>>(value) ?? [];
                 return (new(), found.OrderByDescending(playlist => SearchRelevanceRanker.Score(query, playlist.Name, playlist.CuratorName))

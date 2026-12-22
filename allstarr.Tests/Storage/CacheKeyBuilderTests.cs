@@ -128,6 +128,23 @@ public class CacheKeyBuilderTests
     }
 
     [Fact]
+    public void EveryBuiltKeyHasACategory()
+    {
+        const string id = "6b1d2c1e-0f58-4b8f-9f0e-0d5f8d1c2a3b";
+        string[] keys =
+        [
+            CacheKeyBuilder.BuildMusicBrainzIsrcKey("USRC17607839"), CacheKeyBuilder.BuildMusicBrainzSearchKey("Title", "Artist", 10),
+            CacheKeyBuilder.BuildMusicBrainzMbidKey(id), CacheKeyBuilder.BuildMusicBrainzResourceKey("musicbrainz", "release-group", id),
+            CacheKeyBuilder.BuildMusicBrainzNegativeKey(CacheKeyBuilder.BuildMusicBrainzMbidKey(id)),
+            CacheKeyBuilder.BuildOdesliTidalToSpotifyKey("1"), CacheKeyBuilder.BuildOdesliUrlToSpotifyKey("https://music.example.test/1"),
+            CacheKeyBuilder.BuildOdesliTranslationKey("https://music.example.test/1", "spotify"),
+            CacheKeyBuilder.BuildLyricsKey("Artist", "Title", "Album", 200), CacheKeyBuilder.BuildLyricsByIdKey(1),
+            CacheKeyBuilder.BuildJellyfinItemTypeKey("1"), CacheKeyBuilder.BuildPublicUserPlaylistDiscoveryKey("spotify", "someone")
+        ];
+        Assert.All(keys, key => Assert.True(ApplicationCachePolicyRegistry.TryClassify(key, out _), key));
+    }
+
+    [Fact]
     public void UnknownNamespaces_HaveNoSemanticOwner()
     {
         Assert.False(ApplicationCachePolicyRegistry.TryClassify(

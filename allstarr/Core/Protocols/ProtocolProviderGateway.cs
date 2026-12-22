@@ -1284,42 +1284,23 @@ public sealed partial class ProtocolProviderGateway(
             var key = CacheKeyBuilder.BuildProviderSearchKey(candidate.Provider.Id, context.Account?.AccountId,
                 context.Account?.Revision, scope, query, limit, false, false, false);
             var serialized = await RunSharedSearchAsync(key, async cancellation => JsonSerializer.Serialize(
-                await SearchPlaylistsCachedAsync(candidate, query, limit, settings, gate, cancellationToken: cancellation)), CancellationToken.None);
+                await SearchPlaylistsCachedAsync(candidate, query, limit, settings, gate, cancellation)), CancellationToken.None);
             return serialized == null ? [] : JsonSerializer.Deserialize<List<ExternalPlaylist>>(serialized) ?? [];
         }
     }
 
     private async Task<List<ExternalPlaylist>> SearchPlaylistsCachedAsync(ProviderRouteCandidate<IProviderPlaylistCapability> candidate,
-        string query, int limit, CacheSettings settings, SemaphoreSlim gate, bool allowSmallerWindow = true,
-        CancellationToken cancellationToken = default)
+        string query, int limit, CacheSettings settings, SemaphoreSlim gate, CancellationToken cancellationToken = default)
     {
         var context = candidate.Context;
         var scope = JsonSerializer.Serialize(new { context.Actor, context.Policy, Kind = "playlists" });
         var key = CacheKeyBuilder.BuildProviderSearchKey(candidate.Provider.Id, context.Account?.AccountId, context.Account?.Revision,
             scope, query, limit, false, false, false);
-        var windowKey = "search-window:" + CacheKeyBuilder.BuildProviderSearchKey(candidate.Provider.Id, context.Account?.AccountId, context.Account?.Revision,
-            scope, query, 0, false, false, false);
         var clock = timeProvider ?? TimeProvider.System;
         try
         {
             if (applicationCache?.IsEnabled == true && await applicationCache.GetStringAsync(key).WaitAsync(cancellationToken) is { } cached &&
                 JsonSerializer.Deserialize<List<ExternalPlaylist>>(cached) is { } known) return known;
-            if (applicationCache?.IsEnabled == true && allowSmallerWindow &&
-                await applicationCache.GetStringAsync(windowKey) is { } window &&
-                JsonSerializer.Deserialize<CachedSearchWindow>(window) is { Limit: > 0 } previous && previous.Limit < limit &&
-                await applicationCache.GetStringAsync(CacheKeyBuilder.BuildProviderSearchKey(candidate.Provider.Id,
-                    context.Account?.AccountId, context.Account?.Revision, scope, query, previous.Limit, false, false, false)) is { } previousSnapshot &&
-                JsonSerializer.Deserialize<List<ExternalPlaylist>>(previousSnapshot) is { } smaller)
-            {
-                var expansionKey = key + ":expand";
-                var expansion = searchWork.GetOrAdd(expansionKey, entryKey => new(() => Task.Run(async () =>
-                {
-                    try { return (string?)JsonSerializer.Serialize(await SearchPlaylistsCachedAsync(candidate, query, limit, settings, gate, false)); }
-                    finally { searchWork.TryRemove(expansionKey, out _); }
-                })));
-                _ = expansion.Value;
-                return smaller;
-            }
             // A late answer is still worth keeping, so this outlives the request that started it.
             using var background = new CancellationTokenSource(settings.SearchBackgroundWindow, clock);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(background.Token, cancellationToken);
@@ -1338,8 +1319,6 @@ public sealed partial class ProtocolProviderGateway(
             if (applicationCache?.IsEnabled == true)
             {
                 var serialized = JsonSerializer.Serialize(playlists);
-                await applicationCache.SetStringAsync(windowKey,
-                    JsonSerializer.Serialize(new CachedSearchWindow(limit)), TimeSpan.FromMinutes(10));
                 await applicationCache.SetStringAsync(key, serialized, TimeSpan.FromMinutes(10));
             }
             return playlists;

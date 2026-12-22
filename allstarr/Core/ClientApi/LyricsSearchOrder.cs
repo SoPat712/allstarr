@@ -108,7 +108,8 @@ public sealed class LyricsSearchOrder(IProtocolProviderGateway providers, IAppli
                         if (TitleKey(item.Title) == TitleKey(title) && ArtistKey(item.Artist) is { Length: > 0 } artist)
                             ranks[artist] = Math.Min(ranks.GetValueOrDefault(artist, int.MaxValue), place);
                 var answer = new TitleRanks(ranks);
-                await cache.SetAsync(key, answer, Kept);
+                // Finding nothing at all is more likely the services being down than a title nobody has.
+                if (found.Songs.Count > 0) await cache.SetAsync(key, answer, Kept);
                 return answer;
             }
             catch (Exception error) when (error is not OutOfMemoryException)

@@ -346,10 +346,13 @@ public sealed partial class ProtocolRouteFixtureTests
         var deezer = TwinSongs("deezer");
         var qobuz = TwinAlbum("qobuz", "3", TwinSongs("qobuz"));
         var gateway = TwinGateway([qobuz, TwinAlbum("deezer", "7", deezer)], "deezer", "qobuz");
-        using var twins = await TwinClientAsync(gateway, deezer, configure: UseMemoryCache);
+        var cache = new TestMemoryApplicationCache();
+        using var twins = await TwinClientAsync(gateway, deezer, configure: services => services.AddSingleton<IApplicationCache>(cache));
 
         var first = await ReadAlbumAsync(twins, "album1");
         Assert.Equal(["album1", "ext-deezer-album-7", "ext-qobuz-album-3"], Versions(first).Select(version => version.PageId).ToArray());
+        // A restart keeps what was proven.
+        Assert.True(ApplicationCachePayloadPolicy.IsRestartSafe(Assert.Single(cache.GetKeysByPattern("*:album-twins:*"))));
 
         SetSearch(gateway, qobuz);
         var missed = await ReadAlbumAsync(twins, "album1");

@@ -15,7 +15,6 @@ namespace allstarr.Core.Protocols;
 
 public sealed partial class ProtocolProviderGateway
 {
-    private readonly ConcurrentDictionary<string, Lazy<Task<string?>>> searchWork = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SearchFailureState> searchFailures = new(StringComparer.Ordinal);
     // Sources whose rate limit on listeners' searches has been logged at Information already.
     private readonly ConcurrentDictionary<string, byte> searchRateLimitsNoted = new(StringComparer.Ordinal);
@@ -117,8 +116,6 @@ public sealed partial class ProtocolProviderGateway
         var scope = JsonSerializer.Serialize(new { context.Actor, context.Policy });
         var key = CacheKeyBuilder.BuildProviderSearchKey(candidate.Provider.Id, context.Account?.AccountId,
             context.Account?.Revision, scope, query, limit, songs, albums, artists);
-        var windowKey = "search-window:" + CacheKeyBuilder.BuildProviderSearchKey(candidate.Provider.Id, context.Account?.AccountId,
-            context.Account?.Revision, scope, query, 0, songs, albums, artists);
         var history = Intelligence.HistoryRequestBudget.Current != null;
         backgroundWork |= history || BackgroundSearchScope.Value;
         // Background work is held off on its own schedule, so a listener never waits on (or shares the skip of) its search.
@@ -137,7 +134,7 @@ public sealed partial class ProtocolProviderGateway
         {
             try
             {
-                return await FetchAsync(streamCancellation == null, cancellationToken);
+                return await FetchAsync(cancellationToken);
             }
             catch (Exception)
             {
@@ -146,7 +143,7 @@ public sealed partial class ProtocolProviderGateway
             }
         }
 
-        async Task<string?> FetchAsync(bool allowSmallerWindow = true, CancellationToken cancellationToken = default)
+        async Task<string?> FetchAsync(CancellationToken cancellationToken)
         {
             var clock = timeProvider ?? TimeProvider.System;
             var deadline = clock.GetUtcNow() + settings.SearchBackgroundWindow;
@@ -158,27 +155,6 @@ public sealed partial class ProtocolProviderGateway
                 {
                     var cached = await applicationCache.GetStringAsync(key).WaitAsync(timeout.Token);
                     if (ValidSnapshot(cached)) return cached;
-                    if (allowSmallerWindow && await applicationCache.GetStringAsync(windowKey).WaitAsync(timeout.Token) is { } window &&
-                        JsonSerializer.Deserialize<CachedSearchWindow>(window) is { Limit: > 0 } previous &&
-                        previous.Limit < limit && await applicationCache.GetStringAsync(CacheKeyBuilder.BuildProviderSearchKey(
-                            candidate.Provider.Id, context.Account?.AccountId, context.Account?.Revision, scope, query,
-                            previous.Limit, songs, albums, artists)).WaitAsync(timeout.Token) is { } smaller && ValidSnapshot(smaller))
-                    {
-                        // Keep the smaller cached answer available while the wider prefix fills in the background.
-                        var expansionKey = workKey + ":expand";
-                        var expansion = searchWork.GetOrAdd(expansionKey, entryKey => new(() => Task.Run(async () =>
-                        {
-                            try { return await FetchAsync(false); }
-                            catch (Exception)
-                            {
-                                logger?.LogDebug("Provider search expansion failed for {ProviderId}", candidate.Provider.Id);
-                                return null;
-                            }
-                            finally { searchWork.TryRemove(expansionKey, out _); }
-                        })));
-                        _ = expansion.Value;
-                        return smaller;
-                    }
                 }
                 catch (OperationCanceledException) when (timeout.IsCancellationRequested)
                 {
@@ -280,8 +256,6 @@ public sealed partial class ProtocolProviderGateway
             {
                 try
                 {
-                    await applicationCache.SetStringAsync(windowKey,
-                        JsonSerializer.Serialize(new CachedSearchWindow(limit)), TimeSpan.FromMinutes(10)).WaitAsync(timeout.Token);
                     await applicationCache.SetStringAsync(key, serialized, TimeSpan.FromMinutes(10)).WaitAsync(timeout.Token);
                 }
                 catch (Exception)
@@ -514,8 +488,6 @@ public sealed partial class ProtocolProviderGateway
 
     private sealed record SearchSnapshot(SearchResult Result, TimeSpan?[] Durations, ProviderExternalResourceId[] TrackIds,
         ProviderError? Error = null);
-
-    private sealed record CachedSearchWindow(int Limit);
 
     /// <summary>
     /// Search pauses for one source account. Listeners' searches and background work (matching, history) keep separate
