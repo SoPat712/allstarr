@@ -127,6 +127,11 @@ public sealed partial class ProtocolProviderGateway
         string? failedProvider = null;
         string? fallbackReason = null;
         LocalCapacityException? capacityFailure = null;
+        // Completes once the source that served the start of the song has failed.
+        var servedFailed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = clock.GetUtcNow();
+        var firstAsked = resuming || protocol.IsOriginalDownload || protocol.IsPreparation || protocol.IsReadOnly ? asked
+            : playbackActivity?.FirstAsked(protocol, protocol.RequestedItemId ?? ProtocolItemId(requestedTrack), quality, asked) ?? asked;
         var race = new PlaybackStartRace<PlaybackStartResult>(clock,
             protocol.IsOriginalDownload ? 2 : MaximumPlaybackStartsInFlight, MaximumPlaybackStarts, Ready, item => item.Dispose(), LongestHedge);
         var (eligible, facts) = await EnqueueAsync(plan.Candidates);
@@ -247,9 +252,9 @@ public sealed partial class ProtocolProviderGateway
         // How long the source before this one is given to answer before this one starts beside it.
         TimeSpan HedgeAfter(int position)
         {
-            // Which file the listener has is unknown (after a restart, say). The first source is the likeliest to have
-            // it, so another is asked only once that one has failed or used up half of what a seek may take.
-            if (resuming && served == null) return position == 1 ? ProgressiveCachingStream.SeekWaitTimeout / 2 : ShortestHedge;
+            // The first source is the one that has, or most likely has, the file the listener started. Another source's
+            // answer can rarely be used, so it is asked only once the first has failed or used half of what a seek may take.
+            if (resuming) return position == 1 ? ProgressiveCachingStream.SeekWaitTimeout / 2 : ShortestHedge;
             if (StartsBeside(position)) return TimeSpan.Zero;
             var delay = PlaybackStartPolicy.HedgeDelay(mode);
             if (outcomes?.GetPlaybackStart(QueuedCandidate(position - 1).Context, quality)?.UpperStart is { } upper)
@@ -279,10 +284,20 @@ public sealed partial class ProtocolProviderGateway
                 return PlaybackStartPolicy.IsLossless(QueuedMedia(position)) || QueuedMedia(position) == null
                     ? TimeSpan.Zero : PlaybackStartPolicy.HedgeDelay(mode);
             var before = QueuedMedia(position - 1);
-            if (!PlaybackStartPolicy.ShouldHedge(mode, before, QueuedFact(position))) return PlaybackStartPolicy.LowerQualityPatience;
-            var delay = PlaybackStartPolicy.HedgeDelay(mode, quality, QueuedMedia(position), before);
-            return delay > PlaybackStartPolicy.HedgeDelay(mode) ? delay : TimeSpan.Zero;
+            if (PlaybackStartPolicy.ShouldHedge(mode, before, QueuedFact(position)) &&
+                PlaybackStartPolicy.HedgeDelay(mode, quality, QueuedMedia(position), before) <= PlaybackStartPolicy.HedgeDelay(mode))
+                return TimeSpan.Zero;
+            // An app that gave up and asked again has already waited: its earlier attempts count.
+            var left = BetterCopyPatience(position) - (asked - firstAsked);
+            return left > TimeSpan.Zero ? left : TimeSpan.Zero;
         }
+
+        // The longest that one of the better copies ahead of this source is worth waiting for.
+        TimeSpan BetterCopyPatience(int position) => Enumerable.Range(0, position)
+            .Where(index => QueuedMedia(index) == null || PlaybackStartPolicy.CompareQuality(QueuedMedia(index), QueuedMedia(position)) > 0)
+            .Where(index => TrustOf(QueuedCandidate(index).Context) != PlaybackTrust.Weak)
+            .Select(index => PlaybackStartPolicy.PatienceFor(mode, outcomes?.GetPlaybackStart(QueuedCandidate(index).Context, quality)))
+            .Append(PlaybackStartPolicy.PatienceFor(mode, null)).Max();
 
         // How long a source may keep its place in the race. It goes on starting after that, beside the next one, so one
         // never timed is given the shortest limit: a few hanging sources must not keep a working one waiting.
@@ -299,6 +314,7 @@ public sealed partial class ProtocolProviderGateway
         {
             var error = item.Error ?? new(ProviderErrorKind.TransientFailure);
             lock (queueGate) failures.Add(error);
+            if (index == ServedPosition()) servedFailed.TrySetResult();
             failedProvider ??= QueuedCandidate(index).Provider.Id;
             fallbackReason = $"fallback-{error.Code}";
         }
@@ -309,6 +325,7 @@ public sealed partial class ProtocolProviderGateway
             if (error is LocalCapacityException busy) capacityFailure ??= busy;
             var failure = error is LocalCapacityException ? ProviderError.LocalCapacity() : new ProviderError(ProviderErrorKind.TransientFailure);
             lock (queueGate) failures.Add(failure);
+            if (index == ServedPosition()) servedFailed.TrySetResult();
             var provider = QueuedCandidate(index).Provider.Id;
             failedProvider ??= provider;
             fallbackReason = $"fallback-{failure.Code}";
@@ -317,13 +334,38 @@ public sealed partial class ProtocolProviderGateway
             return true;
         }
 
-        // The known sources failed or hang: the listener's other sources are looked for once.
+        // The place of the source that served the start of the song, or -1 when it is not among those asked.
+        int ServedPosition()
+        {
+            lock (queueGate) return served == null ? -1 : queued.FindIndex(candidate => ServedBy(served, candidate, candidate.TrackId ?? requestedTrack));
+        }
+
+        // Another source's file may carry on only once the one the listener has part of is out of reach: its source
+        // failed, or used the time a source gets.
+        async Task ServedSourceGoneAsync(int position, CancellationToken cancellation)
+        {
+            if (ServedPosition() is not (>= 0 and var first) || first == position) return;
+            var left = SourceLimit(first) - race.Elapsed;
+            if (left <= TimeSpan.Zero) return;
+            using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            await Task.WhenAny(servedFailed.Task, Task.Delay(left, clock, timer.Token));
+            timer.Cancel();
+            cancellation.ThrowIfCancellationRequested();
+        }
+
+        // The known sources failed or hang: the listener's other sources are looked for, again each time what was found
+        // fails too.
         async Task<bool> RefillAsync()
         {
-            if (!race.HasRoom || await resolveAvailability() is not { } refreshed) return false;
-            var before = race.Count;
-            await EnqueueAsync(refreshed.Candidates);
-            return race.Count > before;
+            // A search may name a source that joined the race while it ran; the next one goes on from there.
+            for (var search = 0; search < MaximumPlaybackStarts; search++)
+            {
+                if (!race.HasRoom || await resolveAvailability() is not { } refreshed) return false;
+                var before = race.Count;
+                await EnqueueAsync(refreshed.Candidates);
+                if (race.Count > before) return true;
+            }
+            return false;
         }
 
         async Task LaterSourceAsync(TimeSpan due, CancellationToken cancellation)
@@ -530,8 +572,12 @@ public sealed partial class ProtocolProviderGateway
                 { FileFacts = sourceFacts, OpenOriginalResponseAsync = FullAsync };
                 if (resuming && !ContinuesServedFile(served, stream))
                 {
-                    abandoning.Cancel();
-                    return new(index, null, execution, track, ProviderError.StreamFileChanged(TransientRetryAfter), null);
+                    if (!MayJoinLost(served, stream))
+                    {
+                        abandoning.Cancel();
+                        return new(index, null, execution, track, ProviderError.StreamFileChanged(TransientRetryAfter), null);
+                    }
+                    await ServedSourceGoneAsync(index, cancellation);
                 }
                 transferred = true;
                 return new(index, stream, execution, track, null, gate, abandoning);

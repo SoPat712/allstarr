@@ -11,10 +11,26 @@ public static class PlaybackStartPolicy
     private static readonly TimeSpan LosslessPatience = TimeSpan.FromSeconds(10);
 
     /// <summary>
-    /// How long, from the start of a play, a source of lower quality than the one it races waits before it starts: a
-    /// fast lower-quality copy beats a dead or very slow better one, but not one that is merely a little slower.
+    /// The longest a source of lower quality than the one it races waits before it starts, counted from the start of a
+    /// play: a fast lower-quality copy beats a dead or very slow better one, but not one that is merely a little slower.
     /// </summary>
     public static TimeSpan LowerQualityPatience => LosslessPatience;
+
+    /// <summary>The wait for a better copy whose source has not been timed, or usually needs longer than anyone waits.</summary>
+    public static TimeSpan ShortestPatience { get; } = TimeSpan.FromSeconds(4);
+
+    /// <summary>
+    /// How long a better copy is worth waiting for: twice what its source usually needs, between the shortest and the
+    /// longest wait. A source that usually needs longer than the longest wait would only add silence before the lower
+    /// quality plays anyway, so it gets the shortest one. Best quality always waits the longest.
+    /// </summary>
+    public static TimeSpan PatienceFor(string? mode, PlaybackStartObservation? better)
+    {
+        if (mode == "BestQuality") return LowerQualityPatience;
+        if (better?.UpperStart is not { } usual || better.MedianStart >= LowerQualityPatience) return ShortestPatience;
+        var wait = usual * 2;
+        return wait < ShortestPatience ? ShortestPatience : wait > LowerQualityPatience ? LowerQualityPatience : wait;
+    }
 
     public static TimeSpan HedgeDelay(string? mode) => TimeSpan.FromSeconds(mode == "BestQuality" ? 6 : 2);
 

@@ -70,7 +70,7 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
     /// Runs until a source is ready, returning it and its index, or (null, -1) when every source failed. Each
     /// failed answer is passed to <paramref name="failed"/> and then discarded. A start that throws is passed to
     /// <paramref name="faulted"/>, which says whether the race goes on. <paramref name="pending"/> is outside work
-    /// that may add sources when it ends; <paramref name="refill"/> is asked once for more, when every source has
+    /// that may add sources when it ends; <paramref name="refill"/> is asked for more, until it finds none, when every source has
     /// failed or is past its limit, or when one has failed, none is left to start and the last to start has been at it
     /// for <c>refillAfter</c>: the ones still starting may be hanging.
     /// </summary>
@@ -110,7 +110,12 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
                     // The search for others failing must not end a play whose slow sources may still answer.
                     try { more = await answered.ConfigureAwait(false); }
                     catch (Exception) when (current.Length > 0) { }
-                    if (more) continue;
+                    // A search may add one source at a time; the starts allowed per play limit how often it is asked.
+                    if (more)
+                    {
+                        refilled = false;
+                        continue;
+                    }
                 }
                 if (current.Length == 0 && outside == null && refilling == null) return (null, -1);
                 var waits = current.Select(item => (Task)item.Task).ToList();

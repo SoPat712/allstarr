@@ -98,11 +98,18 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.IsNotType<ProtocolProviderUnavailableException>(error);
     }
 
-    // A fast lower-quality copy beats a better source that hangs, but only after the better one has had a fair chance.
-    [Fact]
-    public async Task SourceRace_AFastLowerQualityCopyServesWhenTheBetterSourceHangs()
+    // A fast lower-quality copy beats a better source that hangs, but only after the better one has had a fair chance:
+    // twice what it usually needs, and not long at all when it is always slower than anyone waits.
+    [Theory]
+    [InlineData(null, 4)]
+    [InlineData(1, 4)]
+    [InlineData(3, 6)]
+    [InlineData(12, 4)]
+    public async Task SourceRace_AFastLowerQualityCopyServesWhenTheBetterSourceHangs(int? usualSeconds, int waitSeconds)
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var wait = TimeSpan.FromSeconds(waitSeconds);
+        var health = new ProviderRuntimeHealth();
         var hung = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var first = Streaming("deezer", async (_, token) =>
         {
@@ -115,22 +122,22 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         var second = Streaming("qobuz", (_, _) => Task.FromResult(AudioResponse()));
         second.As<IProviderAudioFormatSource>().Setup(item => item.PreferredFormat(It.IsAny<ProviderAudioQuality>()))
             .Returns(new ProviderMediaFormat("audio/mpeg", "mp3", "mp3", 128000, 44100));
-        var gateway = RaceGateway(clock, null, first, second);
+        var protocol = RaceContext("Balanced", clock, "deezer", "qobuz");
+        if (usualSeconds is { } usual) ObserveStart(health, protocol, "deezer", TimeSpan.FromSeconds(usual), 96000, 24);
+        var gateway = RaceGateway(clock, health, first, second);
         var started = clock.GetTimestamp();
 
-        var opening = gateway.OpenStreamAsync(RaceContext("Balanced", clock, "deezer", "qobuz"),
-            "deezer", "source-track", ProviderAudioQuality.Any, null);
+        var opening = gateway.OpenStreamAsync(protocol, "deezer", "source-track", ProviderAudioQuality.Any, null);
         await hung.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        // The better source loses its place after six seconds, which does not let the lower-quality copy in any sooner.
-        await clock.WaitForTimersAsync(TimeSpan.FromSeconds(6));
-        clock.Advance(PlaybackStartPolicy.LowerQualityPatience - TimeSpan.FromSeconds(1));
+        await clock.WaitForTimersAsync(wait);
+        clock.Advance(wait - TimeSpan.FromSeconds(1));
         await Task.Delay(50);
         second.Verify(item => item.GetStreamLeaseAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderStreamLeaseRequest>()), Times.Never);
         clock.Advance(TimeSpan.FromSeconds(1));
         using var response = (await opening.WaitAsync(TimeSpan.FromSeconds(5)))!.Response;
 
         Assert.Equal("qobuz", Assert.Single(response.Headers.GetValues("X-Allstarr-Provider")));
-        Assert.Equal(PlaybackStartPolicy.LowerQualityPatience, clock.GetElapsedTime(started));
+        Assert.Equal(wait, clock.GetElapsedTime(started));
     }
 
     // A source that usually starts in a few hundred milliseconds is raced after a second, not the usual two.

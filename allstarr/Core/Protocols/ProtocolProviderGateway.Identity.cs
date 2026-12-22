@@ -204,22 +204,31 @@ public sealed partial class ProtocolProviderGateway
         if (identities == null || !RecordingOnlySongs.IsRecordingOnly(registry, providerId)) return null;
         var actor = protocol.RequireActor();
         var publicId = $"ext-{providerId}-song-{externalId}";
-        if (await identities.ResolveRecordingAsync(actor, publicId, protocol.CancellationToken) is { } known) return known;
-        if (protocol.IsReadOnly) return null;
+        var known = await identities.ResolveRecordingAsync(actor, publicId, protocol.CancellationToken);
+        // One named from its listing alone, while its service was away, has no ISRC, and some sources find a song by
+        // nothing else. Its page is read once the service answers again.
+        if (protocol.IsReadOnly || known != null && (known.Isrc != null || _songPagesRead.ContainsKey(publicId))) return known;
         var track = new ProviderExternalResourceId(providerId, ProviderResourceKind.Track, externalId);
         Song? song;
-        try { song = await GetExactSongAsync(protocol, providerId, externalId); }
+        bool fromPage;
+        try
+        {
+            var reading = ReadExactSongAsync(protocol, providerId, externalId);
+            (song, fromPage) = await (known == null ? reading : WithinAsync(reading, KnownSongPageWait, protocol.CancellationToken));
+        }
         catch (Exception error) when (error is not UnauthorizedAccessException && !protocol.CancellationToken.IsCancellationRequested)
         {
             // Its service is paused or failing: what was shown of the song still names it. Only a song nothing names is
             // answered with the service's own failure.
-            if (await ShownAsync() is { } shown) return shown;
+            if ((known ?? await ShownAsync()) is { } shown) return shown;
             throw;
         }
-        if (song == null) return await ShownAsync();
+        if (song == null) return known ?? await ShownAsync();
+        if (_songPagesRead.Count >= 10_000) _songPagesRead.Clear();
+        if (fromPage) _songPagesRead[publicId] = true;
         var routed = await PlanExactAsync<IProviderMetadataCapability>(protocol, providerId,
             ProviderCapabilityKind.Metadata, "remember-track", track);
-        if (routed.Candidate is not { } candidate) return null;
+        if (routed.Candidate is not { } candidate) return known;
         try
         {
             await identities.RememberSourceAsync(candidate.Context, track, publicId,
@@ -233,6 +242,19 @@ public sealed partial class ProtocolProviderGateway
         async Task<CanonicalRecordingIdentity?> ShownAsync() =>
             await RememberFailedSourceAsync(protocol, track, protocol.CancellationToken, askSource: false)
                 ? await identities.ResolveRecordingAsync(actor, publicId, protocol.CancellationToken) : null;
+    }
+
+    // Songs whose own page has been read since the start: one without an ISRC there isn't read again for it.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _songPagesRead = new(StringComparer.Ordinal);
+
+    // How long a song that already has a name waits for its own page, which only adds to it.
+    private static readonly TimeSpan KnownSongPageWait = TimeSpan.FromSeconds(3);
+
+    private async Task<T> WithinAsync<T>(Task<T> reading, TimeSpan wait, CancellationToken cancellationToken)
+    {
+        _ = reading.ContinueWith(task => _ = task.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return await reading.WaitAsync(wait, timeProvider ?? TimeProvider.System, cancellationToken);
     }
 
     // What a started song is remembered by: its recording, its source and the metadata it was played with. None of it

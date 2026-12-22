@@ -247,6 +247,18 @@ public sealed class PlaybackStartPolicyTests
         Assert.Equal(expected, string.Concat(order));
     }
 
+    [Theory]
+    [InlineData("Balanced", null, null, 4)]
+    [InlineData("Balanced", 0.5, 1.0, 4)]
+    [InlineData("Balanced", 2.0, 3.0, 6)]
+    [InlineData("Balanced", 4.0, 7.0, 10)]
+    [InlineData("Balanced", 14.0, 15.0, 4)]
+    [InlineData("BestQuality", null, null, 10)]
+    [InlineData("BestQuality", 14.0, 15.0, 10)]
+    public void ABetterCopyIsWaitedForAsLongAsItUsuallyNeeds(string mode, double? median, double? upper, int expected) =>
+        Assert.Equal(TimeSpan.FromSeconds(expected), PlaybackStartPolicy.PatienceFor(mode, median is { } half
+            ? new(TimeSpan.FromSeconds(half), Cd) { UpperStart = TimeSpan.FromSeconds(upper!.Value) } : null));
+
     [Fact]
     public void ASongAlreadySavedIsPlayedFromThereWhateverItsSourceDidLately() =>
         Assert.Equal([0, 1], PlaybackStartPolicy.ByTrust("Balanced", [0, 1],

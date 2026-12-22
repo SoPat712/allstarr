@@ -143,10 +143,18 @@ public sealed partial class ProtocolProviderGateway
             var (context, track) = known;
             var song = Same(await ReadPlaybackMetadataAsync(context, track)) ??
                 Same(await GetStoredSongAsync(protocol, source.ProviderId, source.Value));
-            if (song == null && route != null && askSource)
+            // A listing often lacks the ISRC, which finds the song elsewhere when its title doesn't; the source's own page has it.
+            if (song?.Isrc == null && route != null && askSource)
             {
-                var outcome = await route.Implementation.GetTrackAsync(context, new(track)).WaitAsync(cancellationToken);
-                if (outcome.IsSuccess) song = Same(Map(outcome.RequireValue()));
+                var reading = route.Implementation.GetTrackAsync(context, new(track));
+                try
+                {
+                    var outcome = await (song == null ? reading.WaitAsync(cancellationToken)
+                        : WithinAsync(reading, KnownSongPageWait, cancellationToken));
+                    if (outcome.IsSuccess) song = Same(Map(outcome.RequireValue())) ?? song;
+                }
+                catch (Exception error) when (song != null && !cancellationToken.IsCancellationRequested)
+                { logger?.LogDebug("The page of a song a source could not play is unavailable ({ErrorType})", error.GetType().Name); }
             }
             if (string.IsNullOrWhiteSpace(song?.Title) || string.IsNullOrWhiteSpace(song.Artist) && song.Isrc == null) return false;
             if ((await ResolveEffectivePolicyAsync(protocol))?.Includes(song) == false) return false;

@@ -53,15 +53,28 @@ public sealed partial class ProtocolProviderGateway
     /// </summary>
     private static bool ContinuesServedFile(PlaybackStreamSource? served, ProtocolProviderStream stream)
     {
-        if (served == null) return true;
+        // A converted song is always sent whole from its beginning, so nothing is joined.
+        if (served == null || served.SeekRung == "transcoded") return true;
         var sameRoute = stream.ServingProviderId == served.ProviderId && stream.ServingExternalId == served.ExternalId &&
             stream.ServingManagedFileId == served.ManagedFileId && stream.EffectiveQuality == served.SourceQuality;
+        // Apple audio is streamed while it is prepared and rewritten once complete, so its length changes though it is the
+        // same song from the same source.
+        if (sameRoute && ProviderIds.IsAppleMusicKitOrDownload(served.ProviderId)) return true;
         // A source without byte ranges answers with the whole song again, which joins nothing.
         if (sameRoute && !stream.IsCached && stream.Response.StatusCode == HttpStatusCode.OK) return true;
         if (served.DeliveredSize is not { } expected || (stream.FileFacts.DeliveredSize ?? FileLength(stream)) is not { } actual)
             return sameRoute;
         return expected == actual && (sameRoute || SameFormat(served.Media, stream.FileFacts.Media ?? stream.Lease.Media));
     }
+
+    /// <summary>
+    /// Whether another source's file may carry on once the one that was served is gone for good. Players find the next
+    /// MP3 frame by themselves, so a file of the same bitrate goes on with a short jump at most; no other format does.
+    /// </summary>
+    private static bool MayJoinLost(PlaybackStreamSource? served, ProtocolProviderStream stream) =>
+        served?.Media is { Codec: "mp3" } media && SameFormat(media, stream.FileFacts.Media ?? stream.Lease.Media) &&
+        served.DeliveredSize is { } expected && (stream.FileFacts.DeliveredSize ?? FileLength(stream)) is { } actual &&
+        Math.Abs(expected - actual) <= expected * 0.03;
 
     private static bool SameFormat(ProviderMediaFormat? served, ProviderMediaFormat media) =>
         served != null && Same(ProviderAudioDeliveryRequest.Container(served.Container), ProviderAudioDeliveryRequest.Container(media.Container)) &&

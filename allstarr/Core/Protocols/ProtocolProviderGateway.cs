@@ -925,7 +925,11 @@ public sealed partial class ProtocolProviderGateway(
         return await GetKnownSongAsync(protocol, routedProviderId, externalId);
     }
 
-    public async Task<Song?> GetExactSongAsync(ProtocolExecutionContext protocol, string providerId, string externalId)
+    public async Task<Song?> GetExactSongAsync(ProtocolExecutionContext protocol, string providerId, string externalId) =>
+        (await ReadExactSongAsync(protocol, providerId, externalId)).Song;
+
+    // The song from its service's own page now, or as it was last stored when the page can't be read.
+    private async Task<(Song? Song, bool FromPage)> ReadExactSongAsync(ProtocolExecutionContext protocol, string providerId, string externalId)
     {
         ArgumentNullException.ThrowIfNull(protocol);
         protocol.RequireActor();
@@ -938,7 +942,7 @@ public sealed partial class ProtocolProviderGateway(
             ProviderCapabilityKind.Metadata, "protocol-current-match-metadata");
         if (routed.Candidate is not { } candidate || NormalizeProvider(candidate.Context.ProviderId) != provider ||
             candidate.Context.Actor != protocol.RequireActor())
-            return null;
+            return default;
         bool Matches(Song song) => !song.IsLocal && NormalizeProvider(song.ExternalProvider) == provider && song.ExternalId == id.Value;
         var cached = await ReadCachedSongAsync(candidate.Context.Actor, provider, id.Value, candidate.Context.Account);
         if (cached != null && (!Matches(cached) || policy?.Includes(cached) == false)) cached = null;
@@ -948,21 +952,21 @@ public sealed partial class ProtocolProviderGateway(
             protocol.CancellationToken.ThrowIfCancellationRequested();
             if (!outcome.IsSuccess)
             {
-                if (cached != null || outcome.Error!.Kind == ProviderErrorKind.NotFound) return cached;
+                if (cached != null || outcome.Error!.Kind == ProviderErrorKind.NotFound) return (cached, false);
                 ThrowRouteFailure(outcome.Error);
-                return null;
+                return default;
             }
             var metadata = outcome.RequireValue();
-            if (NormalizeProvider(metadata.Id.ProviderId) != provider || metadata.Id.Value != id.Value) return cached;
+            if (NormalizeProvider(metadata.Id.ProviderId) != provider || metadata.Id.Value != id.Value) return (cached, false);
             var song = Map(metadata);
-            if (policy?.Includes(song) == false) return null;
+            if (policy?.Includes(song) == false) return default;
             await CacheSongsAsync(candidate.Context, [song], true);
-            return song;
+            return (song, true);
         }
         catch (Exception exception) when (cached != null && exception is not OperationCanceledException)
         {
             logger?.LogDebug(exception, "Current recording metadata was unavailable for {ProviderId}", provider);
-            return cached;
+            return (cached, false);
         }
     }
 
@@ -1639,6 +1643,7 @@ public sealed partial class ProtocolProviderGateway(
         // deadline, so a search for another source after it gets the rest of that window instead of none.
         var fallbackLimit = protocolDeadline;
         Task<bool>? alternativeMatch = null;
+        var alternativeTried = false;
         var alternativeGate = new object();
         if (plan.Candidates.Count == 1 && !resuming && !headOnly && !protocol.IsOriginalDownload &&
             !protocol.IsReadOnly && !protocol.IsPreparation && hasPlaybackIdentity && identities != null && applicationCache?.IsEnabled == true &&
@@ -1688,20 +1693,27 @@ public sealed partial class ProtocolProviderGateway(
             : Request(context, actor, ProviderCapabilityKind.Streaming, "protocol-stream-open", streamRequest.ProviderPriority,
                 streamRequest.SourceTrackId, quality, allowFallback: true, allowManagedDownloads: true);
         // The song is looked for at the listener's other sources once per request: a slow start and a failed one share it.
-        Task<bool> MatchAlternativeAsync()
+        // When the source it found failed too, the search goes on; it leaves out the sources already linked.
+        Task<bool> MatchAlternativeAsync(bool afterFailure = false)
         {
             lock (alternativeGate)
             {
-                if (alternativeMatch != null) return alternativeMatch;
+                if (alternativeMatch != null && !(alternativeTried && alternativeMatch is { IsCompletedSuccessfully: true, Result: true }))
+                {
+                    alternativeTried |= afterFailure;
+                    return alternativeMatch;
+                }
+                alternativeTried = afterFailure;
                 alternativeMatch = TryMatchPlaybackAlternativeAsync(SearchContext(), trackId, availabilityOrder, effectivePolicy, quality);
                 _ = alternativeMatch.ContinueWith(task => _ = task.Exception, CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 return alternativeMatch;
             }
         }
-        async Task<bool> ResolveAvailabilityAsync(bool afterFailure = false)
+        // Asked again only by a race, which counts its starts; the plain loop below starts over after each find.
+        async Task<bool> ResolveAvailabilityAsync(bool afterFailure = false, bool again = false)
         {
-            if (protocol.IsOriginalDownload || protocol.IsPreparation || availabilityAttempted ||
+            if (protocol.IsOriginalDownload || protocol.IsPreparation || availabilityAttempted && !again ||
                 !afterFailure && !hasPlaybackIdentity && providerId != "allstarr" ||
                 providerId != "allstarr" && !IsAutomaticProvider(providerId, effectivePolicy)) return false;
             availabilityAttempted = true;
@@ -1730,7 +1742,7 @@ public sealed partial class ProtocolProviderGateway(
                     plan = await router.PlanAsync<IProviderStreamingCapability>(streamRequest);
                 var linked = await TryResolvePlaybackAvailabilityAsync(plan, availabilityOrder, trackId,
                     exactRouteMissKey, effectivePolicy, quality);
-                if (!linked && afterFailure) linked = await MatchAlternativeAsync();
+                if (!linked && afterFailure) linked = await MatchAlternativeAsync(afterFailure: true);
                 if (linked) plan = await router.PlanAsync<IProviderStreamingCapability>(streamRequest);
                 return linked;
             }
@@ -1825,7 +1837,7 @@ public sealed partial class ProtocolProviderGateway(
                 {
                     var found = laterLookup == null ? await MatchAlternativeAsync().WaitAsync(token)
                         : !soleSource ? await laterLookup.WaitAsync(token)
-                        : await PlaybackStartRace.FirstFoundAsync(laterLookup, MatchAlternativeAsync, LinkedSourcePatience, clock, token);
+                        : await PlaybackStartRace.FirstFoundAsync(laterLookup, () => MatchAlternativeAsync(), LinkedSourcePatience, clock, token);
                     return found ? await router.PlanAsync<IProviderStreamingCapability>(StreamRequestFor(SearchContext())) : null;
                 };
             // A sole source not known to deliver, and to start quickly, is looked for elsewhere as the play begins rather
@@ -1844,7 +1856,7 @@ public sealed partial class ProtocolProviderGateway(
                 effectivePolicy, startDeadline, DownloadTransferDeadline(streamOpeningStartedAt, protocolDeadline),
                 parsedRange, openingTimeout.Token, streamCancellation, OpenedAsync,
                 // Another service's copy found now is all but never the file the listener already has part of.
-                async () => (!resuming || previous == null) && await ResolveAvailabilityAsync(afterFailure: true) ? plan : null,
+                async () => (!resuming || previous == null) && await ResolveAvailabilityAsync(afterFailure: true, again: true) ? plan : null,
                 laterSources: laterSources, resuming: resuming, served: resuming ? previous : null);
         }
 
@@ -1925,7 +1937,7 @@ public sealed partial class ProtocolProviderGateway(
             else
                 openingTimeout.Cancel();
             opening.Token.ThrowIfCancellationRequested();
-            using var sourceStartTimeout = new CancellationTokenSource(!resuming && candidateIndex + 1 < plan.Candidates.Count &&
+            using var sourceStartTimeout = new CancellationTokenSource(candidateIndex + 1 < plan.Candidates.Count &&
                 !protocol.IsOriginalDownload && !protocol.IsReadOnly
                 ? resuming ? candidateRemaining / 2 : GetSourceStartTimeout() : Timeout.InfiniteTimeSpan, clock);
             using var sourceAbandonment = CancellationTokenSource.CreateLinkedTokenSource(sourceStartTimeout.Token, openingTimeout.Token);

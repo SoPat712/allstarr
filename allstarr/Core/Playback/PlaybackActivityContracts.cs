@@ -120,6 +120,19 @@ public sealed class PlaybackDeliveryActivityStore(allstarr.Core.ClientEvents.ICl
         userId is { } user &&
         _delivered.TryGetValue((user, deviceId, StreamItemKey(itemId), "delivered"), out _);
 
+    /// <summary>When this listener's app first asked for a song that has not started since: an attempt it gave up on counts.</summary>
+    public DateTimeOffset FirstAsked(ProtocolExecutionContext context, string itemId, ProviderAudioQuality quality, DateTimeOffset now)
+    {
+        if (context.Actor?.EffectiveUserId is not { } userId || string.IsNullOrWhiteSpace(StreamDeviceId(context))) return now;
+        var key = (ContinuationKey(userId, context, itemId, quality), "asked");
+        lock (sourceGate)
+        {
+            if (_delivered.TryGetValue(key, out DateTimeOffset asked) && now - asked < TimeSpan.FromMinutes(1)) return asked;
+            _delivered.Set(key, now, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1), Size = 1 });
+            return now;
+        }
+    }
+
     public bool WasStreamOpened(string itemId) => _delivered.TryGetValue((StreamItemKey(itemId), "opened"), out _);
 
     public void StreamOpened(ProtocolExecutionContext context, string itemId,
@@ -173,6 +186,7 @@ public sealed class PlaybackDeliveryActivityStore(allstarr.Core.ClientEvents.ICl
                 _delivered.Remove((userId, context.Protocol, context.BackendInstanceId, deviceId, StreamItemKey(itemId), "interrupted"));
             }
             Set(ContinuationKey(userId, context, itemId, quality), source);
+            _delivered.Remove((ContinuationKey(userId, context, itemId, quality), "asked"));
         }
         if (changed && events != null && scopes != null)
         {
