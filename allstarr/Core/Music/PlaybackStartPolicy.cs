@@ -1,4 +1,5 @@
 using allstarr.Core.Capabilities;
+using allstarr.Core.Health;
 
 namespace allstarr.Core.Music;
 
@@ -56,6 +57,42 @@ public static class PlaybackStartPolicy
             .ThenBy(item => IsLimitedLossy(item.Media))
             .ThenBy(item => item.IsCached ? TimeSpan.Zero : item.MedianStart ?? TimeSpan.MaxValue)
             .Select(item => item.Index)).ToArray();
+    }
+
+    /// <summary>
+    /// Puts what real plays taught about each source over an order made from quality and speed. A source that usually
+    /// fails goes behind the others that offer the same: any source for a fast start, lossless or lossy ones when
+    /// balanced, and exactly the same quality when quality comes first. When the first source is not proven, a proven one
+    /// that offers the same comes right after it, so the two can start together.
+    /// </summary>
+    public static IReadOnlyList<int> ByTrust(string? mode, IReadOnlyList<int> order,
+        Func<int, PlaybackStartCandidate> fact, Func<int, PlaybackTrust> trust)
+    {
+        if (order.Count < 2) return order;
+        var tiers = new Dictionary<int, int>();
+        for (var place = 0; place < order.Count; place++)
+        {
+            var current = fact(order[place]);
+            tiers[order[place]] = mode switch
+            {
+                "FastStart" => 0,
+                "BestQuality" => place == 0 ? 0 : tiers[order[place - 1]] +
+                    (CompareQuality(fact(order[place - 1]).Media, current.Media) == 0 ? 0 : 1),
+                _ => !current.IsCached && current.Media is { } media && !IsLossless(media) ? 1 : 0
+            };
+        }
+        var ranked = order.OrderBy(index => tiers[index])
+            .ThenBy(index => !fact(index).IsCached && trust(index) == PlaybackTrust.Weak).ToList();
+        var first = ranked[0];
+        if (fact(first).IsCached || trust(first) == PlaybackTrust.Proven) return ranked;
+        var proven = ranked.FindIndex(index => trust(index) == PlaybackTrust.Proven && tiers[index] == tiers[first]);
+        if (proven > 1)
+        {
+            var index = ranked[proven];
+            ranked.RemoveAt(proven);
+            ranked.Insert(1, index);
+        }
+        return ranked;
     }
 
     public static bool IsLossless(ProviderMediaFormat? media) => media?.Codec is "flac" or "alac" or "wav" ||

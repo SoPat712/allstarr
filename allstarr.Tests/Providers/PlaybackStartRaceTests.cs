@@ -415,4 +415,44 @@ public sealed class PlaybackStartRaceTests
         public TaskCompletionSource Disposed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public void Dispose() => Disposed.TrySetResult();
     }
+
+    [Theory]
+    [InlineData("finds", false, true)]
+    [InlineData("finds nothing", true, true)]
+    [InlineData("fails", true, true)]
+    [InlineData("hangs", true, true)]
+    public async Task AnotherSourceIsAlsoLookedForByNameWhenTheFirstWayDoesNotFindOne(string first, bool asksSecond, bool found)
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var asked = false;
+        var looking = first switch
+        {
+            "finds" => Task.FromResult(true),
+            "finds nothing" => Task.FromResult(false),
+            "fails" => Task.FromException<bool>(new HttpRequestException()),
+            _ => new TaskCompletionSource<bool>().Task
+        };
+        var result = PlaybackStartRace.FirstFoundAsync(looking, () => { asked = true; return Task.FromResult(true); },
+            TimeSpan.FromSeconds(2), clock, default);
+        if (first == "hangs")
+        {
+            await clock.WaitForTimersAsync(TimeSpan.FromSeconds(2));
+            Assert.False(asked);
+            clock.Advance(TimeSpan.FromSeconds(2));
+        }
+        Assert.Equal(found, await result.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(asksSecond, asked);
+    }
+
+    [Fact]
+    public async Task ASlowFirstWayStillCountsWhenTheSecondFindsNothing()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var looking = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var result = PlaybackStartRace.FirstFoundAsync(looking.Task, () => Task.FromResult(false), TimeSpan.FromSeconds(2), clock, default);
+        await clock.WaitForTimersAsync(TimeSpan.FromSeconds(2));
+        clock.Advance(TimeSpan.FromSeconds(2));
+        looking.SetResult(true);
+        Assert.True(await result.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
 }

@@ -1413,6 +1413,8 @@ public sealed partial class ProtocolProviderGateway(
     }
 
     private static readonly TimeSpan QuickAvailabilityWait = TimeSpan.FromMilliseconds(200);
+    // How long the song's own page and links may take before it is also looked for by name at the other sources.
+    private static readonly TimeSpan LinkedSourcePatience = TimeSpan.FromSeconds(2);
     private static readonly ProviderMediaFormat UnknownMedia = new("application/octet-stream", "unknown", "unknown");
 
     public async Task<ProtocolProviderStream?> OpenStreamAsync(
@@ -1652,13 +1654,19 @@ public sealed partial class ProtocolProviderGateway(
                     var song = await ReadPlaybackMetadataAsync(candidate.Context, source);
                     if (song != null)
                     {
-                        await RememberPlayedTrackAsync(candidate.Context, source, itemId);
-                        await identities.RememberPlaybackMetadataAsync(candidate.Context, source, song, protocol.CancellationToken);
                         // Other sources for a song known at only one are looked for alongside the play, not before it, so
                         // the first play isn't held up: a source found at once joins the start, one found later can still
-                        // race a slow start, and either helps later plays.
-                        var lookup = TryResolvePlaybackAvailabilityAsync(plan, availabilityOrder, trackId,
-                            exactRouteMissKey, effectivePolicy, quality);
+                        // race a slow start, and either helps later plays. That starts with the song's own page, which a
+                        // slow service can take seconds to answer.
+                        var known = plan;
+                        async Task<bool> LookUpAsync()
+                        {
+                            await RememberPlayedTrackAsync(candidate.Context, source, itemId);
+                            await identities.RememberPlaybackMetadataAsync(candidate.Context, source, song, protocol.CancellationToken);
+                            return await TryResolvePlaybackAvailabilityAsync(known, availabilityOrder, trackId,
+                                exactRouteMissKey, effectivePolicy, quality);
+                        }
+                        var lookup = LookUpAsync();
                         _ = lookup.ContinueWith(task => _ = task.Exception, CancellationToken.None,
                             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                         if (await Task.WhenAny(lookup, Task.Delay(QuickAvailabilityWait, timeProvider ?? TimeProvider.System, protocol.CancellationToken)) != lookup)
@@ -1815,14 +1823,16 @@ public sealed partial class ProtocolProviderGateway(
             Func<CancellationToken, Task<ProviderRoutePlan<IProviderStreamingCapability>?>>? laterSources =
                 laterLookup == null && !soleSource ? null : async token =>
                 {
-                    var found = laterLookup != null && await laterLookup.WaitAsync(token);
-                    if (!found && soleSource) found = await MatchAlternativeAsync().WaitAsync(token);
+                    var found = laterLookup == null ? await MatchAlternativeAsync().WaitAsync(token)
+                        : !soleSource ? await laterLookup.WaitAsync(token)
+                        : await PlaybackStartRace.FirstFoundAsync(laterLookup, MatchAlternativeAsync, LinkedSourcePatience, clock, token);
                     return found ? await router.PlanAsync<IProviderStreamingCapability>(StreamRequestFor(SearchContext())) : null;
                 };
-            // A sole source not known to start quickly is looked for elsewhere as the play begins rather than once its
-            // start turns out slow, so a source that has the song is ready to race it when the hedge comes.
+            // A sole source not known to deliver, and to start quickly, is looked for elsewhere as the play begins rather
+            // than once its start turns out slow, so a source that has the song can race it.
             if (laterSources != null && soleSource &&
-                !(outcomes?.GetPlaybackStart(plan.Candidates[0].Context, quality)?.MedianStart <=
+                !(outcomes?.GetPlaybackTrust(plan.Candidates[0].Context) == PlaybackTrust.Proven &&
+                  outcomes?.GetPlaybackStart(plan.Candidates[0].Context, quality)?.MedianStart <=
                   PlaybackStartPolicy.HedgeDelay(effectivePolicy.Preferences.PlaybackStart ?? "Balanced")))
             {
                 var early = laterSources(protocol.CancellationToken);

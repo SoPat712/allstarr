@@ -3,6 +3,7 @@ using allstarr.Core.Playback;
 using System.Net.Http.Headers;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Downloads;
+using allstarr.Core.Health;
 using allstarr.Core.Music;
 using allstarr.Core.Routing;
 using allstarr.Core.Settings;
@@ -47,9 +48,9 @@ public sealed partial class ProtocolProviderGateway
 
     /// <summary>
     /// What is known about each source's start and the order a start tries them in: sources in good health first, each
-    /// group in the listener's start preference. A real start and the service a row forecasts both read this, so the
-    /// forecast names the source a tap begins with. A request for the rest of a song asks the source that served its
-    /// start first, whatever its health.
+    /// group in the listener's start preference, with sources that keep failing real plays behind those that don't. A
+    /// real start and the service a row forecasts both read this, so the forecast names the source a tap begins with. A
+    /// request for the rest of a song asks the source that served its start first, whatever its health.
     /// </summary>
     private async Task<(List<PlaybackStartCandidate> Facts, int[] Order)> OrderStartAsync(ProtocolExecutionContext protocol,
         IReadOnlyList<ProviderRouteCandidate<IProviderStreamingCapability>> eligible, ProviderExternalResourceId requestedTrack,
@@ -70,11 +71,16 @@ public sealed partial class ProtocolProviderGateway
         }));
         var facts = gathered.OfType<PlaybackStartCandidate>().ToList();
         var failing = eligible.Select(candidate => HasFailingPlaybackHealth(protocol, candidate)).ToArray();
-        var order = PlaybackStartPolicy.Order(mode, facts.Where(fact => fact.IsCached || !failing[fact.Index]).ToArray())
-            .Concat(PlaybackStartPolicy.Order(mode, facts.Where(fact => !fact.IsCached && failing[fact.Index]).ToArray()))
+        var known = facts.ToDictionary(fact => fact.Index);
+        IReadOnlyList<int> Ordered(IEnumerable<PlaybackStartCandidate> group) => PlaybackStartPolicy.ByTrust(mode,
+            PlaybackStartPolicy.Order(mode, group.ToArray()), index => known[index], index => TrustOf(eligible[index].Context));
+        var order = Ordered(facts.Where(fact => fact.IsCached || !failing[fact.Index]))
+            .Concat(Ordered(facts.Where(fact => !fact.IsCached && failing[fact.Index])))
             .OrderByDescending(index => ServedBy(served, eligible[index], eligible[index].TrackId ?? requestedTrack)).ToArray();
         return (facts, order);
     }
+
+    private PlaybackTrust TrustOf(ProviderExecutionContext context) => outcomes?.GetPlaybackTrust(context) ?? PlaybackTrust.Unproven;
 
     // A play starts at most this many sources, and at most this many at once: the rest are asked only if these fail.
     private const int MaximumPlaybackStarts = 6;
@@ -108,6 +114,8 @@ public sealed partial class ProtocolProviderGateway
             "BestQuality" => "playback-start-quality",
             _ => "playback-start-balanced"
         };
+        // Asking several sources at once is for someone waiting to hear the song, not for downloads or preparation.
+        var startsTogether = outcomes != null && !resuming && !protocol.IsOriginalDownload && !protocol.IsPreparation;
         // The sources in the order the race starts them, with what is known about each start.
         var queueGate = new object();
         var queued = new List<ProviderRouteCandidate<IProviderStreamingCapability>>();
@@ -122,9 +130,10 @@ public sealed partial class ProtocolProviderGateway
         var race = new PlaybackStartRace<PlaybackStartResult>(clock,
             protocol.IsOriginalDownload ? 2 : MaximumPlaybackStartsInFlight, MaximumPlaybackStarts, Ready, item => item.Dispose(), LongestHedge);
         var (eligible, facts) = await EnqueueAsync(plan.Candidates);
-        // A sole source that has been slow to start is raced at once by another source that has the song in the same
-        // quality, instead of after the usual hedge delay.
-        var soleIsSlow = laterSources != null && Queued() == 1 && QueuedFact(0).MedianStart > PlaybackStartPolicy.HedgeDelay(mode);
+        // A sole source that has been slow to start, or has not proven itself, is raced at once by another source that
+        // has the song in the same quality, instead of after the usual hedge delay.
+        var soleIsSlow = laterSources != null && Queued() == 1 && (QueuedFact(0).MedianStart > PlaybackStartPolicy.HedgeDelay(mode) ||
+            startsTogether && !QueuedFact(0).IsCached && TrustOf(QueuedCandidate(0).Context) != PlaybackTrust.Proven);
         using var laterCancellation = CancellationTokenSource.CreateLinkedTokenSource(protocol.CancellationToken);
         var laterUnderway = false;
         // A song known at only one source waits for that source alone. When another source is found while it is still
@@ -152,10 +161,13 @@ public sealed partial class ProtocolProviderGateway
         using var result = outcome.Winner;
         if (result.Error != null) ThrowRouteFailure(result.Error);
         // A source that had its full time while another won is named as too slow for this play. That is no failure of
-        // the source: it was stopped before it could answer, so nothing pauses it.
+        // the source: it was stopped before it could answer, so nothing pauses it, but it counts when sources are ordered.
         foreach (var index in race.Overdue)
-            NoteAttempt(protocol, QueuedCandidate(index).Provider.Id, new(ProviderErrorKind.TransientFailure), timedOut: true,
-                elapsed: race.Elapsed);
+        {
+            var slow = QueuedCandidate(index);
+            NoteAttempt(protocol, slow.Provider.Id, new(ProviderErrorKind.TransientFailure), timedOut: true, elapsed: race.Elapsed);
+            outcomes?.ObserveSlowPlayback(slow.Context, slow.TrackId ?? requestedTrack, quality, race.Elapsed);
+        }
         var stream = result.TakeStream();
         var movedFrom = failedProvider ?? (outcome.Index > 0 ? QueuedCandidate(0).Provider.Id : null);
         if (movedFrom != null && movedFrom != stream.ServingProviderId)
@@ -238,6 +250,7 @@ public sealed partial class ProtocolProviderGateway
             // Which file the listener has is unknown (after a restart, say). The first source is the likeliest to have
             // it, so another is asked only once that one has failed or used up half of what a seek may take.
             if (resuming && served == null) return position == 1 ? ProgressiveCachingStream.SeekWaitTimeout / 2 : ShortestHedge;
+            if (StartsBeside(position)) return TimeSpan.Zero;
             var delay = PlaybackStartPolicy.HedgeDelay(mode);
             if (outcomes?.GetPlaybackStart(QueuedCandidate(position - 1).Context, quality)?.UpperStart is { } upper)
             {
@@ -249,11 +262,22 @@ public sealed partial class ProtocolProviderGateway
             return delay;
         }
 
+        // Sources start together up to and including the first one that has proven itself, so a play never rests on a
+        // source nobody can vouch for. Best quality keeps a lower-quality source from winning that way.
+        bool StartsBeside(int position) => startsTogether && Enumerable.Range(0, position).All(index => !QueuedFact(index).IsCached &&
+            TrustOf(QueuedCandidate(index).Context) != PlaybackTrust.Proven) &&
+            (mode != "BestQuality" || PlaybackStartPolicy.CompareQuality(QueuedMedia(position), QueuedMedia(position - 1)) >= 0);
+
         // A source below the quality of the one it races waits, from the start of the play, until a better copy has
         // had a fair chance; one of the same quality or better does not.
         TimeSpan QualityPatience(int position)
         {
             if (resuming) return TimeSpan.Zero;
+            // Better copies that usually fail get the usual delay to surprise, not the long patience of one that works.
+            if (startsTogether && mode != "BestQuality" && Enumerable.Range(0, position).All(index =>
+                !QueuedFact(index).IsCached && TrustOf(QueuedCandidate(index).Context) == PlaybackTrust.Weak))
+                return PlaybackStartPolicy.IsLossless(QueuedMedia(position)) || QueuedMedia(position) == null
+                    ? TimeSpan.Zero : PlaybackStartPolicy.HedgeDelay(mode);
             var before = QueuedMedia(position - 1);
             if (!PlaybackStartPolicy.ShouldHedge(mode, before, QueuedFact(position))) return PlaybackStartPolicy.LowerQualityPatience;
             var delay = PlaybackStartPolicy.HedgeDelay(mode, quality, QueuedMedia(position), before);
@@ -264,7 +288,8 @@ public sealed partial class ProtocolProviderGateway
         // never timed is given the shortest limit: a few hanging sources must not keep a working one waiting.
         TimeSpan SourceLimit(int index)
         {
-            var limit = outcomes?.GetPlaybackStart(QueuedCandidate(index).Context, quality)?.UpperStart is { } upper &&
+            var limit = TrustOf(QueuedCandidate(index).Context) != PlaybackTrust.Weak &&
+                outcomes?.GetPlaybackStart(QueuedCandidate(index).Context, quality)?.UpperStart is { } upper &&
                 upper * 4 > ShortestSourceStart ? upper * 4 : ShortestSourceStart;
             var cap = GetSourceStartTimeout();
             return limit < cap ? limit : cap;

@@ -271,6 +271,8 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         using var activity = new PlaybackDeliveryActivityStore();
         var context = RaceContext("Balanced", clock, "deezer", "qobuz");
         var health = new ProviderRuntimeHealth();
+        // A proven source starts alone, so any request to the other one is for the rest.
+        Played(health, context, "deezer", 3, 0.5);
         var other = Rest("qobuz", 4);
         var gateway = RecoveryGateway(clock, health, activity, null, Breaking("deezer", declared: 4, restTotal: 4), other);
         await PlayUntilItBreaksAsync(gateway, context);

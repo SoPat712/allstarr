@@ -102,6 +102,46 @@ public sealed class PlaybackStartMemoryRestoreTests
         Assert.Equal((TimeSpan.FromSeconds(2), Flac), (restored!.MedianStart, restored.Media));
     }
 
+    // Which source delivers is remembered for two days, each play counting for less as it ages, and a restart keeps it.
+    [Fact]
+    public async Task ARestartRemembersWhichSourcesDelivered()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new ProviderCheckServiceTests.Factory(database.Options);
+        var store = Store(factory);
+        var before = Health();
+        var songs = 0;
+        void Play(ProviderErrorKind? failure, bool again = false) => before.ObservePlayback(Context(),
+            new("deezer", ProviderResourceKind.Track, $"song-{(again ? songs : ++songs)}"), ProviderAudioQuality.Lossless,
+            failure is { } kind ? new ProviderError(kind) : null, TimeSpan.FromSeconds(1), failure == null ? Flac : null);
+        Assert.Equal(PlaybackTrust.Unproven, before.GetPlaybackTrust(Context()));
+
+        // A song the source doesn't have says nothing about it.
+        for (var play = 0; play < 3; play++) await PlayAsync(store, () => Play(ProviderErrorKind.NotFound));
+        Assert.Equal(PlaybackTrust.Unproven, before.GetPlaybackTrust(Context()));
+        // Neither do more pieces of a song it already started, or the same song failing again.
+        await PlayAsync(store, () => Play(null));
+        for (var piece = 0; piece < 3; piece++) await PlayAsync(store, () => Play(null, again: true));
+        var pieces = Health();
+        await Restore(factory, pieces).RestoreAsync(default);
+        Assert.All([before, pieces], health => Assert.Equal(PlaybackTrust.Unproven, health.GetPlaybackTrust(Context())));
+        await PlayAsync(store, () => Play(null));
+        Assert.Equal(PlaybackTrust.Proven, before.GetPlaybackTrust(Context()));
+        _time.Advance(TimeSpan.FromHours(13));
+        await PlayAsync(store, () => Play(ProviderErrorKind.TransientFailure));
+        await PlayAsync(store, () => Play(ProviderErrorKind.TransientFailure, again: true));
+        Assert.Equal(PlaybackTrust.Unproven, before.GetPlaybackTrust(Context()));
+        await PlayAsync(store, () => before.ObserveSlowPlayback(Context(), Track, ProviderAudioQuality.Lossless, TimeSpan.FromSeconds(9)));
+        Assert.Equal(PlaybackTrust.Weak, before.GetPlaybackTrust(Context()));
+
+        var after = Health();
+        // The failures teach no start time, and the two starts are too old to.
+        Assert.Equal(0, await Restore(factory, after).RestoreAsync(default));
+        Assert.Equal(PlaybackTrust.Weak, after.GetPlaybackTrust(Context()));
+        _time.Advance(ProviderRuntimeHealth.PlaybackDeliveryMemory);
+        Assert.Equal(PlaybackTrust.Unproven, after.GetPlaybackTrust(Context()));
+    }
+
     private async Task PlayAsync(PlaybackStartTimingStore store, Action play)
     {
         using (var timing = new PlaybackStartTimings(_time))

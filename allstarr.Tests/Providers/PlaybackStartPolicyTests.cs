@@ -1,4 +1,5 @@
 using allstarr.Core.Capabilities;
+using allstarr.Core.Health;
 using allstarr.Core.Music;
 using allstarr.Core.Providers.Qobuz;
 
@@ -222,4 +223,32 @@ public sealed class PlaybackStartPolicyTests
     [InlineData("CdLossless", "BestAvailable", "CdLossless")]
     public void PersonalLimitsOnlyLowerTheHouseholdLimit(string household, string? personal, string expected) =>
         Assert.Equal(expected, AudioQualityPolicy.Lower(household, personal));
+
+    // Sources in quality and speed order, and what real plays say about each: P proven, W usually fails, ? unknown.
+    [Theory]
+    [InlineData("WP", "cd cd", "Balanced", "10")]
+    [InlineData("WWP", "cd cd cd", "Balanced", "201")]
+    [InlineData("WWP", "cd cd mp3", "Balanced", "012")]
+    [InlineData("WWP", "cd cd mp3", "FastStart", "201")]
+    [InlineData("W?P", "high cd cd", "Balanced", "120")]
+    [InlineData("??P", "cd cd cd", "Balanced", "021")]
+    [InlineData("??P", "cd cd mp3", "Balanced", "012")]
+    [InlineData("P?W", "cd cd cd", "Balanced", "012")]
+    [InlineData("WW", "cd cd", "BestQuality", "01")]
+    [InlineData("WP", "cd cd", "BestQuality", "10")]
+    [InlineData("W?P", "high cd cd", "BestQuality", "012")]
+    [InlineData("W", "cd", "Balanced", "0")]
+    public void SourcesThatUsuallyFailGoBehindOnesThatDeliver(string trust, string media, string mode, string expected)
+    {
+        var formats = media.Split(' ').Select(name => name switch { "cd" => Cd, "high" => High, _ => Mp3 }).ToArray();
+        var order = PlaybackStartPolicy.ByTrust(mode, Enumerable.Range(0, trust.Length).ToArray(),
+            index => new(index, formats[index], null),
+            index => trust[index] switch { 'P' => PlaybackTrust.Proven, 'W' => PlaybackTrust.Weak, _ => PlaybackTrust.Unproven });
+        Assert.Equal(expected, string.Concat(order));
+    }
+
+    [Fact]
+    public void ASongAlreadySavedIsPlayedFromThereWhateverItsSourceDidLately() =>
+        Assert.Equal([0, 1], PlaybackStartPolicy.ByTrust("Balanced", [0, 1],
+            index => new(index, Cd, null, IsCached: index == 0), index => index == 0 ? PlaybackTrust.Weak : PlaybackTrust.Proven));
 }

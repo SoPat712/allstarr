@@ -316,6 +316,23 @@ public sealed partial class ProtocolProviderGateway
     // can join it to the recording that already carries it. Null when the page is already known or can't be read.
     private async Task<Song?> ReadPlayingSongDetailAsync(ProviderExecutionContext context, ProviderExternalResourceId track)
     {
+        // The start and the bookkeeping beside the audio both want the page; whoever comes second waits for the first.
+        var key = (context.Actor.EffectiveUserId, track.ProviderId, context.Account?.AccountId, track.Value);
+        var reading = _playingDetails.GetOrAdd(key, _ => new(() => FetchPlayingSongDetailAsync(context, track)));
+        _ = reading.Value.ContinueWith(_ => _playingDetails.TryRemove(new(key, reading)), CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        try { return await reading.Value.WaitAsync(context.CancellationToken); }
+        catch (OperationCanceledException) when (!context.CancellationToken.IsCancellationRequested)
+        {
+            // The request that was reading it ended first.
+            return await FetchPlayingSongDetailAsync(context, track);
+        }
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(Guid? User, string Provider, Guid? Account, string Track), Lazy<Task<Song?>>> _playingDetails = new();
+
+    private async Task<Song?> FetchPlayingSongDetailAsync(ProviderExecutionContext context, ProviderExternalResourceId track)
+    {
         if (applicationCache?.IsEnabled != true ||
             !registry.TryGetCapability<IProviderMetadataCapability>(track.ProviderId, ProviderCapabilityKind.Metadata, out var metadata) ||
             metadata == null ||

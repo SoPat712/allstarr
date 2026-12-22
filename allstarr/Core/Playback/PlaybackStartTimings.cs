@@ -33,6 +33,14 @@ public sealed record PlaybackSourceStart(string Provider, Guid? Account, long? R
     DateTimeOffset At, double ElapsedMs, ProviderMediaFormat? Media)
 {
     public const int MaximumPerRequest = 8;
+
+    /// <summary>The service was asked for the song and failed or kept the play waiting too long.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Failed { get; init; }
+
+    /// <summary>Another piece of a song this service had already started, so not another play.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Repeat { get; init; }
 }
 
 public sealed class PlaybackStartTimings(TimeProvider clock) : IDisposable

@@ -43,6 +43,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     public async Task SoleSourceFallback_SecondPlayDuringTheSourcePauseOpensTheRememberedSourceAtOnce()
     {
         var fixture = new SoleSourceFixture(TimeSpan.FromMilliseconds(1800));
+        fixture.ProveSource();
         using (var first = (await fixture.Open(TimeSpan.FromMilliseconds(1500)))!.Response) { }
         var searches = fixture.Searches;
         var started = Stopwatch.StartNew();
@@ -143,6 +144,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     public async Task SoleSourceFallback_SourceNeedingVerificationMovesToAnotherSourceWithinTheRequest()
     {
         var fixture = new SoleSourceFixture(TimeSpan.FromMilliseconds(200), failure: ProviderError.DownloadVerificationRequired());
+        fixture.ProveSource();
 
         var opened = await fixture.Open(TimeSpan.FromSeconds(30));
 
@@ -345,11 +347,21 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         internal void RecordStarts(TimeSpan elapsed)
         {
             for (var index = 0; index < 3; index++)
-                health.ObservePlaybackStart(new ProviderExecutionContext(ClientContext().RequireActor(), Source, null,
-                    new ProviderExecutionPolicy(new ProviderQualityPolicy(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true),
-                        ProviderExplicitContentPolicy.Allow, true, true, true, [Source]),
-                    "start", "start", DateTimeOffset.UtcNow.AddMinutes(1), CancellationToken.None), PausedQuality(), elapsed, null);
+                health.ObservePlaybackStart(SourceContext(), PausedQuality(), elapsed, null);
         }
+
+        /// <summary>The source has played songs lately, so it starts alone instead of beside another source.</summary>
+        internal void ProveSource()
+        {
+            for (var song = 0; song < 3; song++)
+                health.ObservePlayback(SourceContext(), new(Source, ProviderResourceKind.Track, $"played-{song}"), PausedQuality(), null,
+                    TimeSpan.FromMilliseconds(400), null);
+        }
+
+        private static ProviderExecutionContext SourceContext() => new(ClientContext().RequireActor(), Source, null,
+            new ProviderExecutionPolicy(new ProviderQualityPolicy(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true),
+                ProviderExplicitContentPolicy.Allow, true, true, true, [Source]),
+            "start", "start", DateTimeOffset.UtcNow.AddMinutes(1), CancellationToken.None);
 
         private static ProviderAudioQuality PausedQuality() => AudioQualityPolicy.Limit(
             AudioQualityPolicy.RequestedQuality(AudioQualityPolicy.DefaultStep), AudioQualityPolicy.DefaultStep);

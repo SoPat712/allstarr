@@ -542,8 +542,10 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         var execution = new ProviderExecutionContext(protocol.RequireActor(), provider, null,
             new(new(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true),
                 ProviderExplicitContentPolicy.Allow, true, true, true, [provider]), "playback", "start-test", protocol.Deadline, default);
-        health.ObservePlayback(execution, new(provider, ProviderResourceKind.Track, "measured-track"),
-            ProviderAudioQuality.HighResolution, null, elapsed,
-            new("audio/flac", "flac", "flac", sampleRate: sampleRate, bitDepth: bitDepth));
+        // Two songs played: a source measured once has not proven itself, and would be started beside another one.
+        for (var song = 0; song < 2; song++)
+            health.ObservePlayback(execution, new(provider, ProviderResourceKind.Track, $"measured-track-{Guid.NewGuid():N}"),
+                ProviderAudioQuality.HighResolution, null, elapsed,
+                new("audio/flac", "flac", "flac", sampleRate: sampleRate, bitDepth: bitDepth));
     }
 }

@@ -255,3 +255,24 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
             finally { Release(loser); }
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 }
+
+internal static class PlaybackStartRace
+{
+    /// <summary>
+    /// Whether another source for the song was found. The first way of looking gets <paramref name="patience"/> alone;
+    /// then the second starts beside it, and also when the first finds nothing or fails. Either one's find is enough.
+    /// </summary>
+    public static async Task<bool> FirstFoundAsync(Task<bool> first, Func<Task<bool>> second, TimeSpan patience, TimeProvider clock,
+        CancellationToken token)
+    {
+        try { if (await first.WaitAsync(patience, clock, token)) return true; }
+        catch (Exception error) when (!token.IsCancellationRequested && error is not OutOfMemoryException) { }
+        var other = second();
+        if (first.IsCompleted) return await other.WaitAsync(token);
+        var earlier = await Task.WhenAny(first, other).WaitAsync(token);
+        if (earlier.IsCompletedSuccessfully && await earlier) return true;
+        var later = earlier == first ? other : first;
+        try { return await later.WaitAsync(token); }
+        catch (Exception error) when (later == first && !token.IsCancellationRequested && error is not OutOfMemoryException) { return false; }
+    }
+}

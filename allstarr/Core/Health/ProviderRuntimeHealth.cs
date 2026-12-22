@@ -38,6 +38,16 @@ public interface IProviderOutcomeObserver
         ProviderMediaFormat? media)
     { }
 
+    /// <summary>Whether this source and account have lately delivered the songs real plays asked them for.</summary>
+    PlaybackTrust GetPlaybackTrust(ProviderExecutionContext context) => PlaybackTrust.Unproven;
+
+    /// <summary>
+    /// The source had its full time and another one played the song. That pauses nothing, but it counts against it.
+    /// </summary>
+    void ObserveSlowPlayback(ProviderExecutionContext context, ProviderExternalResourceId track, ProviderAudioQuality quality,
+        TimeSpan elapsed)
+    { }
+
     bool IsPlaybackCoolingDown(ProviderExecutionContext context, ProviderExternalResourceId track,
         ProviderAudioQuality quality) => false;
 
@@ -51,6 +61,9 @@ public interface IProviderOutcomeObserver
     /// <summary>How long the source and account stay paused for this capability, when they are.</summary>
     TimeSpan? GetPauseRemaining(string providerId, Guid? accountId, ProviderCapabilityKind capability) => null;
 }
+
+/// <summary>What recent plays say about a source: not enough, that it usually delivers, or that it usually doesn't.</summary>
+public enum PlaybackTrust { Unproven, Proven, Weak }
 
 public sealed record PlaybackStartObservation(TimeSpan MedianStart, ProviderMediaFormat? Media)
 {
@@ -89,12 +102,20 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
     // listening, not move with whichever source happened to play in the last few minutes.
     internal static readonly TimeSpan PlaybackStartMemory = TimeSpan.FromHours(12);
     internal const int PlaybackStartSamples = 15;
+    // Whether a source delivers changes within a day, so an old play counts for less: half after half a day.
+    internal static readonly TimeSpan PlaybackDeliveryMemory = TimeSpan.FromHours(48);
+    private static readonly TimeSpan PlaybackDeliveryHalfLife = TimeSpan.FromHours(12);
+    private const int PlaybackDeliverySamples = 40;
+    // An app fetching one song in pieces, or asking again for one that failed, is still one play of that song.
+    private static readonly TimeSpan SamePlay = TimeSpan.FromMinutes(10);
+    private const double ProvenShare = 0.6;
     private readonly object _sync = new();
     private readonly Dictionary<ProviderRuntimeStatusKey, ProviderHealthObservation> _observations = [];
     private readonly Dictionary<ProviderRuntimeStatusKey, List<ProviderCheckResult>> _recent = [];
     private readonly Dictionary<ProviderRuntimeStatusKey, List<ProviderHealthObservation>> _alertSamples = [];
     private readonly Dictionary<PlaybackItemKey, PlaybackFailureRecord> _playbackFailures = [];
     private readonly Dictionary<PlaybackSourceKey, List<PlaybackStartSample>> _playbackStarts = [];
+    private readonly Dictionary<PlaybackDeliveryKey, List<PlaybackDelivery>> _playbackDeliveries = [];
     private readonly Dictionary<string, SidecarStatus> _sidecars = new(StringComparer.OrdinalIgnoreCase);
     private readonly ProviderHealthOptions _options;
     private readonly IPlatformClock _clock;
@@ -177,11 +198,13 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
             if (error == null)
             {
                 _playbackFailures.Remove(key);
-                ObservePlaybackStart(context, quality, elapsed, media);
+                ObserveStart(context, quality, elapsed, media, !RememberDelivery(context, track, true));
                 RecordCore(Key(context.ProviderId, context.Account?.AccountId, ProviderCapabilityKind.Streaming.ToString()),
                     context.Account?.Revision, true, (long)Math.Max(0, elapsed.TotalMilliseconds), null, false, null, passive: true);
                 return;
             }
+            // A song the source doesn't have, or not for this listener, says nothing about how well it delivers the others.
+            if (error.Kind is not (ProviderErrorKind.NotFound or ProviderErrorKind.Forbidden)) ObserveSlowPlayback(context, track, quality, elapsed);
             var cooldown = TimeSpan.FromSeconds(Math.Clamp(error.RetryAfter?.TotalSeconds ?? 30, 5, 300));
             if (_playbackFailures.Count >= MaximumObservations && !_playbackFailures.ContainsKey(key))
                 _playbackFailures.Remove(_playbackFailures.MinBy(item => item.Value.Until).Key);
@@ -193,7 +216,10 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
     }
 
     public void ObservePlaybackStart(ProviderExecutionContext context, ProviderAudioQuality quality, TimeSpan elapsed,
-        ProviderMediaFormat? media)
+        ProviderMediaFormat? media) => ObserveStart(context, quality, elapsed, media, repeat: false);
+
+    private void ObserveStart(ProviderExecutionContext context, ProviderAudioQuality quality, TimeSpan elapsed,
+        ProviderMediaFormat? media, bool repeat)
     {
         var at = _clock.UtcNow;
         if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
@@ -206,7 +232,78 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
         }
         // The request's start record carries the sample, so a restart can learn it back from storage.
         PlaybackStartTimings.Current?.SourceStarted(new(context.ProviderId, context.Account?.AccountId,
-            context.Account?.Revision, quality, at, elapsed.TotalMilliseconds, media));
+            context.Account?.Revision, quality, at, elapsed.TotalMilliseconds, media)
+        { Repeat = repeat });
+    }
+
+    public void ObserveSlowPlayback(ProviderExecutionContext context, ProviderExternalResourceId track, ProviderAudioQuality quality,
+        TimeSpan elapsed)
+    {
+        var at = _clock.UtcNow;
+        lock (_sync) if (!RememberDelivery(context, track, false)) return;
+        PlaybackStartTimings.Current?.SourceStarted(new(context.ProviderId, context.Account?.AccountId, context.Account?.Revision,
+            quality, at, Math.Max(0, elapsed.TotalMilliseconds), null)
+        { Failed = true });
+    }
+
+    /// <summary>
+    /// Only real plays count. A source's own checks ask for a song that is known to work, and a source can pass them all
+    /// day while most plays from it fail.
+    /// </summary>
+    public PlaybackTrust GetPlaybackTrust(ProviderExecutionContext context)
+    {
+        lock (_sync)
+        {
+            if (!_playbackDeliveries.TryGetValue(new(context.ProviderId, context.Account?.AccountId), out var samples)) return PlaybackTrust.Unproven;
+            var now = _clock.UtcNow;
+            double delivered = 0, missed = 0;
+            foreach (var sample in samples)
+            {
+                var age = now - sample.At;
+                if (age >= PlaybackDeliveryMemory) continue;
+                var weight = Math.Pow(0.5, Math.Max(0, age / PlaybackDeliveryHalfLife));
+                if (sample.Delivered) delivered += weight;
+                else missed += weight;
+            }
+            // One play alone proves nothing either way.
+            if (delivered > 1 && delivered >= ProvenShare * (delivered + missed)) return PlaybackTrust.Proven;
+            return missed > 1 && missed > delivered ? PlaybackTrust.Weak : PlaybackTrust.Unproven;
+        }
+    }
+
+    // Whether the play counted: a song counts once for each result while it is likely still the same play.
+    private bool RememberDelivery(ProviderExecutionContext context, ProviderExternalResourceId track, bool delivered)
+    {
+        var key = new PlaybackDeliveryKey(context.ProviderId, context.Account?.AccountId);
+        var at = _clock.UtcNow;
+        if (_playbackDeliveries.TryGetValue(key, out var samples) && samples.Any(item => item.Delivered == delivered &&
+            item.Track == track.Value && at - item.At < SamePlay)) return false;
+        RememberDelivery(key, new(at, delivered, track.Value));
+        return true;
+    }
+
+    private void RememberDelivery(PlaybackDeliveryKey key, PlaybackDelivery delivery)
+    {
+        if (!_playbackDeliveries.TryGetValue(key, out var samples))
+        {
+            if (_playbackDeliveries.Count >= MaximumObservations)
+                _playbackDeliveries.Remove(_playbackDeliveries.MinBy(item => item.Value[^1].At).Key);
+            _playbackDeliveries[key] = samples = [];
+        }
+        samples.Insert(samples.FindLastIndex(item => item.At <= delivery.At) + 1, delivery);
+        if (samples.Count > PlaybackDeliverySamples) samples.RemoveAt(0);
+    }
+
+    /// <summary>Learns which sources delivered real plays before this process began, each play keeping its own age.</summary>
+    internal void RestorePlaybackDeliveries(IEnumerable<PlaybackSourceStart> plays)
+    {
+        lock (_sync)
+        {
+            var now = _clock.UtcNow;
+            foreach (var play in plays)
+                if (!play.Repeat && play.At < _createdAt && play.At + PlaybackDeliveryMemory > now && !string.IsNullOrWhiteSpace(play.Provider))
+                    RememberDelivery(new(play.Provider, play.Account), new(play.At, !play.Failed));
+        }
     }
 
     /// <summary>Learns starts recorded before this process began, each keeping its own age.</summary>
@@ -219,7 +316,7 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
             foreach (var start in starts)
             {
                 // Anything from after this process began is already in memory; anything older than the memory is gone.
-                if (start.At >= _createdAt || start.At + PlaybackStartMemory <= now || string.IsNullOrWhiteSpace(start.Provider) ||
+                if (start.Failed || start.At >= _createdAt || start.At + PlaybackStartMemory <= now || string.IsNullOrWhiteSpace(start.Provider) ||
                     !Enum.IsDefined(start.Quality) || !double.IsFinite(start.ElapsedMs) || start.ElapsedMs is < 0 or > 3_600_000) continue;
                 var samples = PlaybackStarts(new(start.Provider, start.Account, start.Revision, start.Quality));
                 var index = samples.FindLastIndex(item => item.At <= start.At) + 1;
@@ -257,6 +354,9 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
 
     private readonly record struct PlaybackSourceKey(string Provider, Guid? Account, long? Revision, ProviderAudioQuality Quality);
     private sealed record PlaybackStartSample(DateTimeOffset At, TimeSpan Elapsed, ProviderMediaFormat? Media);
+
+    private readonly record struct PlaybackDeliveryKey(string Provider, Guid? Account);
+    private readonly record struct PlaybackDelivery(DateTimeOffset At, bool Delivered, string? Track = null);
 
     private sealed record PlaybackFailureRecord(DateTimeOffset Until, ProviderError Error);
 
