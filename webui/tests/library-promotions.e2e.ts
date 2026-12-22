@@ -520,6 +520,7 @@ for (const action of ["try-next-source", "add-anyway", "skip"] as const)
 for (const width of [1280, 390])
   test(`a song no service had is tried again from its review at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 960 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await mockPromotions(page);
     let resumed = 0;
     await page.route(`**/api/admin/library-promotions/${lookId}/resume`, route => {
