@@ -402,6 +402,10 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
     {
         var owner = context.Principal!.UserId;
         var (_, accounts, selectedAccounts, policy, endpoint) = await SourcesAsync(context, sweeping, token);
+        // The kept choice asks for the listener's settings each time it is read or written; they are at hand here.
+        context = new(context.Protocol, context.BackendInstanceId, context.VerifiedBackendPrincipalId, context.Principal, context.CorrelationId,
+            context.Deadline, context.CancellationToken)
+        { Policy = policy };
         await using var db = await factory.CreateDbContextAsync(token);
         var accountIds = accounts.Select(account => account.Id).ToArray();
         var links = await db.ProviderTrackIdentities.AsNoTracking().Where(link => link.CanonicalRecordingId == recording &&
