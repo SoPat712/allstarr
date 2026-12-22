@@ -234,13 +234,19 @@ public sealed class ItemDetailsReader(
         Step("kept files");
         var songs = new Dictionary<string, Song>(StringComparer.Ordinal);
         var selectedSnapshots = new Dictionary<string, ExternalMetadataSnapshotRecord>(StringComparer.Ordinal);
+        // A page of songs has thousands of snapshots, so each song looks its own up instead of comparing them all.
+        var snapshotsByExternalId = snapshots.ToLookup(item => item.ExternalIdHash);
+        var recordingsByKey = links.ToLookup(link => (link.ProviderId, link.ExternalIdHash), link => (Guid?)link.CanonicalRecordingId);
+        var recordingsBySnapshot = decisions.ToLookup(match => match.ExternalSnapshotId, match => match.CanonicalRecordingId);
+        var snapshotsByRecording = snapshots.SelectMany(snapshot => recordingsByKey[(snapshot.ProviderId, snapshot.ExternalIdHash)]
+                .Concat(recordingsBySnapshot[snapshot.Id]).Where(id => id.HasValue).Distinct().Select(id => (Recording: id!.Value, Snapshot: snapshot)))
+            .ToLookup(item => item.Recording, item => item.Snapshot);
         ExternalMetadataSnapshotRecord? Choose(string id, string provider, string externalId)
         {
             var recording = resolved.GetValueOrDefault(id);
             var candidates = provider == "allstarr" && recording != null
-                ? snapshots.Where(snapshot => links.Any(link => link.CanonicalRecordingId == recording.Id && link.ProviderId == snapshot.ProviderId && link.ExternalIdHash == snapshot.ExternalIdHash) ||
-                    decisions.Any(match => match.ExternalSnapshotId == snapshot.Id && match.CanonicalRecordingId == recording.Id))
-                : snapshots.Where(snapshot => registry.ResolveProviderId(snapshot.ProviderId) == provider && snapshot.ExternalIdHash == CanonicalCatalogKeys.Hash(externalId));
+                ? snapshotsByRecording[recording.Id]
+                : snapshotsByExternalId[CanonicalCatalogKeys.Hash(externalId)].Where(snapshot => registry.ResolveProviderId(snapshot.ProviderId) == provider);
             return candidates.OrderByDescending(item => item.ResourceKind == "track").ThenByDescending(item => item.RetrievedAt)
                 .ThenByDescending(item => item.SnapshotVersion).FirstOrDefault();
         }
