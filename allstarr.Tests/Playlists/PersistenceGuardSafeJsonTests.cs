@@ -49,6 +49,22 @@ public sealed class PersistenceGuardSafeJsonTests
         Assert.Throws<ArgumentException>(() =>
             PersistenceGuard.ValidateSafeJson($$"""{"items":[{"{{name}}":"fixture"}]}""", "payload"));
 
+    // A name is judged once and its answer kept, which must be the answer for that exact name: "Media" is fine and "audio"
+    // isn't, however often either comes by.
+    [Fact]
+    public void ANameKeepsItsOwnAnswerWhenItComesByAgain()
+    {
+        for (var round = 0; round < 3; round++)
+        {
+            Assert.False(PersistenceGuard.IsForbiddenName("Media"));
+            Assert.False(PersistenceGuard.IsForbiddenName("tokenCount"));
+            Assert.False(PersistenceGuard.IsForbiddenName("tokencount"));
+            Assert.True(PersistenceGuard.IsForbiddenName("accessToken"));
+            Assert.True(PersistenceGuard.IsForbiddenName("audio"));
+            Assert.True(PersistenceGuard.IsForbiddenName("cover_base64"));
+        }
+    }
+
     [Theory]
     [InlineData("data:audio/flac;base64,AAAA")]
     [InlineData("https://media.example.com/a.flac?X-Amz-Signature=abc")]

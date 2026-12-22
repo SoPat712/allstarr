@@ -710,7 +710,20 @@ internal static class PersistenceGuard
     private static readonly HashSet<string> MediaWords = ["audio", "media"];
     private static readonly string[] SignedUrlMarkers = ["X-Amz-Signature=", "X-Goog-Signature=", "Key-Pair-Id="];
 
+    // Every stored payload carries the same few hundred names, so each is judged once. Names made of letters only are
+    // remembered: a payload can be keyed by ids, and those would fill the memory with names that never come back.
+    private const int MaximumJudgedNames = 4096;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> JudgedNames = new(StringComparer.Ordinal);
+
     internal static bool IsForbiddenName(string name)
+    {
+        if (JudgedNames.TryGetValue(name, out var judged)) return judged;
+        judged = JudgeName(name);
+        if (name.Length <= 64 && name.All(char.IsAsciiLetter) && JudgedNames.Count < MaximumJudgedNames) JudgedNames[name] = judged;
+        return judged;
+    }
+
+    private static bool JudgeName(string name)
     {
         var words = NameWords(name);
         var joined = string.Concat(words);
