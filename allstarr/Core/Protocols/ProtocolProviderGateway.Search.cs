@@ -361,8 +361,8 @@ public sealed partial class ProtocolProviderGateway
         snapshot.Durations?.Length == snapshot.Result.Songs.Count && snapshot.TrackIds?.Length == snapshot.Result.Songs.Count;
 
     private IReadOnlyList<Song> CollapseMetadataSearchTracks(IReadOnlyList<Song> songs,
-        IReadOnlyList<string> providerOrder, EffectiveProviderPolicySnapshot? policy, ProtocolExecutionContext protocol,
-        IReadOnlyDictionary<Song, IReadOnlyList<Song>> evidence)
+        IReadOnlyList<string> providerOrder, IReadOnlyList<string> searchOrder, EffectiveProviderPolicySnapshot? policy,
+        ProtocolExecutionContext protocol, IReadOnlyDictionary<Song, IReadOnlyList<Song>> evidence)
     {
         var eligible = songs.Where(song => IsAutomaticProvider(NormalizeProvider(song.ExternalProvider), policy));
         var replacements = new Dictionary<Song, Song>(ReferenceEqualityComparer.Instance);
@@ -380,7 +380,8 @@ public sealed partial class ProtocolProviderGateway
         {
             var chosen = ChooseDisplaySource(protocol, group.Where(song => SearchDuration(song) is > 0).ToArray(), providerOrder);
             var first = group.Where(song => song.CanonicalRecordingId != null)
-                .OrderBy(song => song.CanonicalRecordingId).FirstOrDefault() ?? group[0];
+                .OrderBy(song => song.CanonicalRecordingId).FirstOrDefault() ??
+                group.OrderBy(song => ProviderPriority(searchOrder, song.ExternalProvider)).First();
             chosen.Id = first.Id;
             chosen.CanonicalRecordingId = first.CanonicalRecordingId;
             chosen.SearchRoutes = SearchRoutes(group);
@@ -392,24 +393,26 @@ public sealed partial class ProtocolProviderGateway
     }
 
     /// <summary>
-    /// How long a search that is ready to answer still waits for a source listed above one that reads the same service's
-    /// catalogue, so the same song keeps the id of the source first in the search order. A quarter of a second: an
-    /// app's search gives the services' rows <see cref="MusicSearchService.AppMergeGrace"/> to be put together once its
-    /// wait is over, and the identity and album checks need the rest of it. Two sources reading one catalogue usually
-    /// answer within that of each other, and from the cache at once. The wait never runs past the search budget, and a
-    /// source still at work afterwards fills the cache, so the next search lists its copy.
+    /// How long a search that is ready to answer still waits for the sources that name its songs: the one first in the
+    /// search order, and one listed above another that reads the same service's catalogue. So the same song keeps one id
+    /// whichever source was quickest. A quarter of a second: an app's search gives the services' rows
+    /// <see cref="MusicSearchService.AppMergeGrace"/> to be put together once its wait is over, and the identity and
+    /// album checks need the rest of it. The wait never runs past the search budget, and a source still at work
+    /// afterwards fills the cache, so the next search lists its copy.
     /// </summary>
     internal static readonly TimeSpan PreferredCopyWait = TimeSpan.FromMilliseconds(250);
 
     /// <summary>
-    /// Waits, for at most <see cref="PreferredCopyWait"/> and <paramref name="remaining"/>, while an automatic source still
-    /// searching is listed above one that has answered with songs and reads the same service (the Deezer extension and
-    /// the built-in Deezer, say): their copies of a song are one song, and the source listed first names it.
+    /// Waits, for at most <see cref="PreferredCopyWait"/> and <paramref name="remaining"/>, once another source has
+    /// answered with songs or albums, while the first automatic source in the search order is still searching: it names
+    /// what no source has named before. The same goes for a source listed above one that has answered and reads the same
+    /// service (the Deezer extension and the built-in Deezer, say): their copies of a song are one song, and the source
+    /// listed first names it. <paramref name="playable"/> is null when only albums are listed.
     /// </summary>
-    private async Task WaitForPreferredCopiesAsync(
+    private async Task WaitForNamingSourcesAsync(
         IReadOnlyList<ProviderRouteCandidate<IProviderMetadataCapability>> candidates,
         IReadOnlyList<Task<(SearchSnapshot? Snapshot, TimeSpan CompletedAfter)>> searches,
-        IReadOnlyList<string> searchOrder, IReadOnlySet<string> playable, EffectiveProviderPolicySnapshot? policy,
+        IReadOnlyList<string> searchOrder, IReadOnlySet<string>? playable, EffectiveProviderPolicySnapshot? policy,
         TimeSpan remaining, CancellationToken cancellationToken)
     {
         var wait = remaining < PreferredCopyWait ? remaining : PreferredCopyWait;
@@ -418,15 +421,17 @@ public sealed partial class ProtocolProviderGateway
         string? Listed(int index)
         {
             var id = NormalizeProvider(candidates[index].Provider.Id);
-            return playable.Contains(id) && IsAutomaticProvider(id, policy) ? id : null;
+            return playable?.Contains(id) != false && IsAutomaticProvider(id, policy) ? id : null;
         }
-        bool AnsweredWithSongs(int index) => searches[index].IsCompletedSuccessfully &&
-            searches[index].Result.Snapshot?.Result.Songs.Count > 0;
+        bool AnsweredWithRows(int index) => searches[index].IsCompletedSuccessfully && searches[index].Result.Snapshot is { } answer &&
+            (answer.Result.Songs.Count > 0 || playable == null && answer.Result.Albums.Count > 0);
+        var naming = Enumerable.Range(0, candidates.Count).Where(index => Listed(index) != null)
+            .OrderBy(index => ProviderPriority(searchOrder, Listed(index))).Select(index => (int?)index).FirstOrDefault();
         Task[] Preferred() => Enumerable.Range(0, candidates.Count)
             .Where(index => !searches[index].IsCompleted && Listed(index) is { } id &&
-                Enumerable.Range(0, candidates.Count).Any(other => AnsweredWithSongs(other) && Listed(other) is { } answered &&
-                    ServiceCatalog.Of(answered) == ServiceCatalog.Of(id) &&
-                    ProviderPriority(searchOrder, id) < ProviderPriority(searchOrder, answered)))
+                Enumerable.Range(0, candidates.Count).Any(other => AnsweredWithRows(other) && Listed(other) is { } answered &&
+                    (index == naming || ServiceCatalog.Of(answered) == ServiceCatalog.Of(id) &&
+                        ProviderPriority(searchOrder, id) < ProviderPriority(searchOrder, answered))))
             .Select(index => (Task)searches[index]).ToArray();
         var pending = Preferred();
         if (pending.Length == 0) return;

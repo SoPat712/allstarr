@@ -60,6 +60,25 @@ public sealed class RankedSearchRecordingRowsTests
         Assert.Equal(2, Copies(row).Length);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASongAlreadyKnownKeepsItsRowWhicheverSourceAnswersFirst(bool knownFirst)
+    {
+        await using var search = new Search(["songs"], ["apple", "deezer"]);
+        var known = Song("ext-spotify-song-known", "deezer", "Walk", "Walk", 152, "GBAHT2100001");
+        known.Song!.CanonicalRecordingId = Guid.NewGuid();
+        // The source first in the order lists a copy nothing links to the known song yet.
+        var copy = Song("ext-apple-song-1", "apple", "Walk", "vertigo", 152, "GBAHT2100001");
+        foreach (var row in knownFirst ? new[] { known, copy } : [copy, known])
+            await search.AddAsync(ReferenceEquals(row, known) ? "deezer" : "apple", row);
+
+        var walk = Assert.Single((await search.FinalAsync())["sections"]!["songs"]!.AsArray())!;
+
+        Assert.Equal("ext-spotify-song-known", Id(walk));
+        Assert.Equal([("deezer", "ext-spotify-song-known"), ("apple", "ext-apple-song-1")], Copies(walk));
+    }
+
     [Fact]
     public async Task OneServicesCopiesOfARecordingAreOneRowWithoutAlsoOn()
     {

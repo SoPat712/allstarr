@@ -44,27 +44,8 @@ public sealed partial class TrackIdentityService
             }
             return [];
         }
-        var links = await db.ProviderTrackIdentities.AsNoTracking().Where(item =>
-            item.CanonicalRecordingId == recording.Id && item.ResourceKind == ProviderResourceKind.Track &&
-            item.Verification == ProviderIdentityVerification.Verified &&
-            item.VerificationMethod != "automatic-suggestion" &&
-            item.VerificationMethod != "source-snapshot-hash" &&
-            item.VerificationMethod != CatalogIdentityPolicy.SupersededVerificationMethod &&
-            item.VerificationMethod != ManualTrackAuthorityPolicy.ReleasedProviderVerificationMethod &&
-            item.VerificationMethod != ManualTrackAuthorityPolicy.ReplacedProviderVerificationMethod &&
-            (item.Scope == ProviderIdentityScope.Catalog || userId != null && db.ProviderAccounts.Any(account =>
-                account.Id == item.ProviderAccountId && account.Enabled &&
-                (account.OwnerUserId == null || account.OwnerUserId == userId))))
-            .ToArrayAsync(cancellationToken);
-        var providers = links.Select(item => item.ProviderId).Distinct().ToArray();
-        var hashes = links.Select(item => item.ExternalIdHash).Distinct().ToArray();
-        var snapshots = await db.ExternalMetadataSnapshots.AsNoTracking().Where(item =>
-            providers.Contains(item.ProviderId) && hashes.Contains(item.ExternalIdHash) && (item.ResourceKind == "track" || item.ResourceKind == "playback-metadata") &&
-            (item.OwnerUserId == userId || userId == null && item.ProviderAccountId == null) &&
-            (item.ProviderAccountId == null || db.ProviderAccounts.Any(account =>
-                account.Id == item.ProviderAccountId && account.Enabled &&
-                (account.OwnerUserId == null || account.OwnerUserId == userId))))
-            .ToArrayAsync(cancellationToken);
+        var links = await StoredLinks(db, userId).Where(item => item.CanonicalRecordingId == recording.Id).ToArrayAsync(cancellationToken);
+        var snapshots = await StoredSnapshotsAsync(db, userId, links, cancellationToken);
         var evidence = await (from match in db.TrackMatches.AsNoTracking()
                               join snapshot in db.ExternalMetadataSnapshots.AsNoTracking() on match.ExternalSnapshotId equals snapshot.Id
                               where match.CanonicalRecordingId == recording.Id && match.OwnerUserId == userId &&
@@ -81,19 +62,7 @@ public sealed partial class TrackIdentityService
         var songs = new List<Song>();
         foreach (var link in links)
         {
-            var sourceSnapshots = snapshots.Where(item => item.ProviderId == link.ProviderId &&
-                    item.ExternalIdHash == link.ExternalIdHash &&
-                    (item.ProviderTrackIdentityId == null || item.ProviderTrackIdentityId == link.Id) &&
-                    (link.Scope == ProviderIdentityScope.Catalog || item.ProviderAccountId == link.ProviderAccountId))
-                .OrderByDescending(item => item.RetrievedAt).ThenByDescending(item => item.SnapshotVersion)
-                .ThenBy(item => item.Id).ToArray();
-            Song? song = null;
-            foreach (var retained in sourceSnapshots)
-            {
-                try { song = ReadDisplaySong(retained.PayloadJson, link.ProviderId, link.ExternalId); }
-                catch (JsonException) { }
-                if (song != null) break;
-            }
+            var song = ReadStoredSong(link, snapshots);
             if (song == null)
                 foreach (var payload in evidence)
                 {
@@ -114,6 +83,83 @@ public sealed partial class TrackIdentityService
             songs.Add(song);
         }
         return songs;
+    }
+
+    public async Task<ILookup<string, Song>> GetStoredSongsByIsrcAsync(ProviderActorContext actor, IReadOnlyCollection<string> isrcs,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureStorageReady();
+        // Services send the odd malformed code; it finds nothing and must not cost the other songs their lookup.
+        var codes = isrcs.Select(CleanIsrc).Where(code => IsrcPattern.IsMatch(code)).Distinct(StringComparer.Ordinal).ToArray();
+        if (codes.Length == 0) return NoStoredSongs;
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        await ValidateActorAsync(db, actor, cancellationToken);
+        var userId = actor.EffectiveUserId;
+        var recordings = await db.RecordingIdentifiers.AsNoTracking()
+            .Where(item => item.Kind == RecordingIdentifierKinds.Isrc && EF.Parameter(codes).Contains(item.Value))
+            .Join(db.CanonicalRecordings.AsNoTracking().Where(item => item.MergedIntoId == null), item => item.RecordingId, item => item.Id,
+                (code, recording) => new { recording.Id, recording.PublicId, Isrc = code.Value })
+            .ToArrayAsync(cancellationToken);
+        if (recordings.Length == 0) return NoStoredSongs;
+        var ids = recordings.Select(item => item.Id).Distinct().ToArray();
+        var links = await StoredLinks(db, userId).Where(item => EF.Parameter(ids).Contains(item.CanonicalRecordingId)).ToArrayAsync(cancellationToken);
+        var snapshots = (await StoredSnapshotsAsync(db, userId, links, cancellationToken)).ToLookup(item => (item.ProviderId, item.ExternalIdHash));
+        var songs = links.Select(link => (Recording: link.CanonicalRecordingId, Song: ReadStoredSong(link, snapshots[(link.ProviderId, link.ExternalIdHash)])))
+            .Where(item => item.Song != null).ToLookup(item => item.Recording, item => item.Song!);
+        return recordings.SelectMany(recording => songs[recording.Id].Select(song =>
+        {
+            var named = song.Copy();
+            named.Id = recording.PublicId;
+            named.CanonicalRecordingId = recording.Id;
+            named.Isrc = recording.Isrc;
+            return named;
+        })).ToLookup(song => song.Isrc!, StringComparer.Ordinal);
+    }
+
+    private static readonly ILookup<string, Song> NoStoredSongs = Array.Empty<Song>().ToLookup(song => song.Isrc!, StringComparer.Ordinal);
+
+    // The links that say what a stored song is, as far as this listener's accounts go.
+    private static IQueryable<ProviderTrackIdentityRecord> StoredLinks(AllstarrDbContext db, Guid? userId) =>
+        db.ProviderTrackIdentities.AsNoTracking().Where(item => item.ResourceKind == ProviderResourceKind.Track &&
+            item.Verification == ProviderIdentityVerification.Verified &&
+            item.VerificationMethod != "automatic-suggestion" &&
+            item.VerificationMethod != "source-snapshot-hash" &&
+            item.VerificationMethod != CatalogIdentityPolicy.SupersededVerificationMethod &&
+            item.VerificationMethod != ManualTrackAuthorityPolicy.ReleasedProviderVerificationMethod &&
+            item.VerificationMethod != ManualTrackAuthorityPolicy.ReplacedProviderVerificationMethod &&
+            (item.Scope == ProviderIdentityScope.Catalog || userId != null && db.ProviderAccounts.Any(account =>
+                account.Id == item.ProviderAccountId && account.Enabled &&
+                (account.OwnerUserId == null || account.OwnerUserId == userId))));
+
+    private static async Task<ExternalMetadataSnapshotRecord[]> StoredSnapshotsAsync(AllstarrDbContext db, Guid? userId,
+        IReadOnlyCollection<ProviderTrackIdentityRecord> links, CancellationToken cancellationToken)
+    {
+        if (links.Count == 0) return [];
+        var providers = links.Select(item => item.ProviderId).Distinct().ToArray();
+        var hashes = links.Select(item => item.ExternalIdHash).Distinct().ToArray();
+        // As parameters: with every hash written out, SQLite scans all snapshots of these providers instead of looking each up.
+        return await db.ExternalMetadataSnapshots.AsNoTracking().Where(item =>
+            EF.Parameter(providers).Contains(item.ProviderId) && EF.Parameter(hashes).Contains(item.ExternalIdHash) &&
+            (item.ResourceKind == "track" || item.ResourceKind == "playback-metadata") &&
+            (item.OwnerUserId == userId || userId == null && item.ProviderAccountId == null) &&
+            (item.ProviderAccountId == null || db.ProviderAccounts.Any(account =>
+                account.Id == item.ProviderAccountId && account.Enabled &&
+                (account.OwnerUserId == null || account.OwnerUserId == userId))))
+            .ToArrayAsync(cancellationToken);
+    }
+
+    private static Song? ReadStoredSong(ProviderTrackIdentityRecord link, IEnumerable<ExternalMetadataSnapshotRecord> snapshots)
+    {
+        foreach (var retained in snapshots.Where(item => item.ProviderId == link.ProviderId &&
+                         item.ExternalIdHash == link.ExternalIdHash &&
+                         (item.ProviderTrackIdentityId == null || item.ProviderTrackIdentityId == link.Id) &&
+                         (link.Scope == ProviderIdentityScope.Catalog || item.ProviderAccountId == link.ProviderAccountId))
+                     .OrderByDescending(item => item.RetrievedAt).ThenByDescending(item => item.SnapshotVersion).ThenBy(item => item.Id))
+        {
+            try { if (ReadDisplaySong(retained.PayloadJson, link.ProviderId, link.ExternalId) is { } song) return song; }
+            catch (JsonException) { }
+        }
+        return null;
     }
 
     internal static Song? ReadDisplaySong(string payload, string provider, string externalId)

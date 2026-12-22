@@ -115,6 +115,14 @@ public interface ITrackIdentityService
         ProviderActorContext actor, string publicId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<allstarr.Models.Domain.Song>>([]);
 
+    /// <summary>
+    /// The stored songs carrying these ISRCs, each under its public ID, as every source the listener may use describes
+    /// it. A code alone proves nothing (services mislabel some), so callers compare the songs themselves.
+    /// </summary>
+    Task<ILookup<string, allstarr.Models.Domain.Song>> GetStoredSongsByIsrcAsync(ProviderActorContext actor,
+        IReadOnlyCollection<string> isrcs, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Array.Empty<allstarr.Models.Domain.Song>().ToLookup(song => song.Isrc!, StringComparer.Ordinal));
+
     Task<Uri?> GetStoredArtworkUriAsync(ProviderExternalResourceId resource,
         CancellationToken cancellationToken = default) => Task.FromResult<Uri?>(null);
 
@@ -1044,9 +1052,7 @@ public sealed partial class TrackIdentityService : ITrackIdentityService, ITrack
             return null;
         }
 
-        var candidate = value.Trim().Replace("-", string.Empty, StringComparison.Ordinal)
-            .Replace(" ", string.Empty, StringComparison.Ordinal)
-            .ToUpperInvariant();
+        var candidate = CleanIsrc(value);
         if (!IsrcPattern.IsMatch(candidate))
         {
             throw new ArgumentException("ISRC must contain a valid 12-character recording code.", nameof(value));
@@ -1054,6 +1060,10 @@ public sealed partial class TrackIdentityService : ITrackIdentityService, ITrack
 
         return candidate;
     }
+
+    private static string CleanIsrc(string value) => value.Trim().Replace("-", string.Empty, StringComparison.Ordinal)
+        .Replace(" ", string.Empty, StringComparison.Ordinal)
+        .ToUpperInvariant();
 
     private static string? NormalizeMusicBrainzRecordingId(string? value)
     {

@@ -550,8 +550,8 @@ public sealed partial class ProtocolProviderGateway(
             await Task.WhenAny(waits);
             protocol.CancellationToken.ThrowIfCancellationRequested();
         }
-        if (songLimit > 0)
-            await WaitForPreferredCopiesAsync(plan.Candidates, searchTasks, providerOrder, playableProviders, effectivePolicy,
+        if (songLimit > 0 || albumLimit > 0)
+            await WaitForNamingSourcesAsync(plan.Candidates, searchTasks, providerOrder, songLimit > 0 ? playableProviders : null, effectivePolicy,
                 searchBudget - clock.GetElapsedTime(searchStarted), protocol.CancellationToken);
         // What has answered now is the answer; anything finishing while it is put together waits for the next search, so
         // the same sources always give the same rows.
@@ -652,20 +652,22 @@ public sealed partial class ProtocolProviderGateway(
         }
         var automaticSongs = songs.Where(song => IsAutomaticProvider(NormalizeProvider(song.ExternalProvider), policy)).ToArray();
         trackLookups = trackLookups.Where(item => IsAutomaticProvider(item.Lookup.ExternalId.ProviderId, policy)).ToArray();
-        var verified = Array.Empty<(Song Song, TrackIdentityResolution? Identity)>();
+        var known = new List<(Song Song, Guid Recording, string? PublicId)>();
         if (identities != null)
         {
             try
             {
                 var resolved = await identities.ResolveManyAsync(
                     trackLookups.Select(item => item.Lookup).ToArray(), cancellationToken);
-                verified = trackLookups.Select((entry, index) => (entry.Song, Identity: resolved[index]))
+                known.AddRange(trackLookups.Select((entry, index) => (entry.Song, Identity: resolved[index]))
                     .Where(item => item.Identity?.Verification == ProviderIdentityVerification.Verified &&
                                    item.Identity.VerificationMethod is not (
                                        "automatic-suggestion" or
                                        ManualTrackAuthorityPolicy.ReleasedProviderVerificationMethod or
                                        ManualTrackAuthorityPolicy.ReplacedProviderVerificationMethod))
-                    .ToArray();
+                    .Select(item => (item.Song, item.Identity!.CanonicalRecordingId, item.Identity.PublicId)));
+                await AddKnownByIsrcAsync(protocol, trackLookups.Where((_, index) => resolved[index] == null)
+                    .Select(item => item.Song).ToArray(), known);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -677,18 +679,18 @@ public sealed partial class ProtocolProviderGateway(
             }
         }
 
-        // One row per proven recording: an accepted identity link proves it, and so does the same ISRC
-        // from two different providers in this response.
+        // One row per proven recording: a known song proves it, and so does the same ISRC from two different providers
+        // in this response.
         var groupBySong = new Dictionary<Song, string>(ReferenceEqualityComparer.Instance);
         var groupByIsrc = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (song, identity) in verified)
+        foreach (var (song, recording, publicId) in known)
         {
-            if (!string.IsNullOrWhiteSpace(identity!.PublicId))
+            if (!string.IsNullOrWhiteSpace(publicId))
             {
-                song.Id = identity.PublicId;
-                song.CanonicalRecordingId = identity.CanonicalRecordingId;
+                song.Id = publicId;
+                song.CanonicalRecordingId = recording;
             }
-            var group = $"recording:{identity.CanonicalRecordingId:N}";
+            var group = $"recording:{recording:N}";
             groupBySong[song] = group;
             if (NormalizeIsrc(song.Isrc) is { } isrc) groupByIsrc.TryAdd(isrc, group);
         }
@@ -712,20 +714,21 @@ public sealed partial class ProtocolProviderGateway(
             // A shared ISRC proves one recording only when artist, title, version and length agree as well.
             foreach (var members in PartitionSearchTracks(group, (left, right) =>
                          group.Key.Identity.StartsWith("recording:", StringComparison.Ordinal)
-                             ? SearchDurationsCompatible(left, right) : MusicSearchService.SameSearchRecording(left, right)))
+                             ? SearchDurationsCompatible(left, right) &&
+                                 (left.CanonicalRecordingId != null && left.CanonicalRecordingId == right.CanonicalRecordingId ||
+                                  MusicSearchService.SameRecordingFacts(left, right, allowSparse: true))
+                             : MusicSearchService.SameSearchRecording(left, right)))
             {
-                var linked = group.Key.Identity.StartsWith("recording:", StringComparison.Ordinal);
-                var best = linked && members.Any(song => !string.IsNullOrWhiteSpace(song.AlbumId))
-                    ? ChooseDisplaySource(protocol, members, providerOrder) :
-                    members.OrderBy(song => ProviderPriority(providerOrder, song.ExternalProvider)).First();
-                if (linked)
+                var identity = known.FirstOrDefault(item => members.Any(song => ReferenceEquals(song, item.Song)));
+                // A song nobody knew yet is named by the source listed first in the search order; which source plays it is
+                // decided when it is played.
+                var best = identity.Song == null ? members.OrderBy(song => ProviderPriority(searchOrder, song.ExternalProvider)).First()
+                    : members.Any(song => !string.IsNullOrWhiteSpace(song.AlbumId)) ? ChooseDisplaySource(protocol, members, providerOrder)
+                    : members.OrderBy(song => ProviderPriority(providerOrder, song.ExternalProvider)).First();
+                if (!string.IsNullOrWhiteSpace(identity.PublicId))
                 {
-                    var known = verified.FirstOrDefault(item => groupBySong[item.Song] == group.Key.Identity).Identity;
-                    if (!string.IsNullOrWhiteSpace(known?.PublicId))
-                    {
-                        best.Id = known.PublicId;
-                        best.CanonicalRecordingId = known.CanonicalRecordingId;
-                    }
+                    best.Id = identity.PublicId;
+                    best.CanonicalRecordingId = identity.Recording;
                 }
                 // The album and single copies of one recording on one service are one row too.
                 if (members.Count < 2) continue;
@@ -734,8 +737,42 @@ public sealed partial class ProtocolProviderGateway(
                 foreach (var song in members)
                     if (!ReferenceEquals(song, best)) hidden.Add(song);
             }
-        return CollapseMetadataSearchTracks(songs.Where(song => !hidden.Contains(song)).ToArray(),
-            providerOrder, policy, protocol, evidence);
+        var rows = CollapseMetadataSearchTracks(songs.Where(song => !hidden.Contains(song)).ToArray(),
+            providerOrder, searchOrder, policy, protocol, evidence);
+        KeepSearchCopies(protocol, rows, songs, policy);
+        return rows;
+    }
+
+    /// <summary>
+    /// A copy no source link names yet is still a known song when its ISRC, artist, title, version and length say so.
+    /// Playing it would join the two the same way, so search gives the known ID already, whichever source answered.
+    /// </summary>
+    private async Task AddKnownByIsrcAsync(ProtocolExecutionContext protocol, IReadOnlyList<Song> unlinked,
+        List<(Song Song, Guid Recording, string? PublicId)> known)
+    {
+        var coded = unlinked.Select(song => (Song: song, Isrc: NormalizeIsrc(song.Isrc))).Where(item => item.Isrc != null).ToArray();
+        if (coded.Length == 0 || identities == null) return;
+        ILookup<string, Song>? stored;
+        try
+        {
+            stored = await identities.GetStoredSongsByIsrcAsync(protocol.Actor ?? new ProviderActorContext(ProviderActorKind.PublicRead, null),
+                coded.Select(item => item.Isrc!).Distinct(StringComparer.Ordinal).ToArray(), protocol.CancellationToken);
+        }
+        catch (Exception) when (!protocol.CancellationToken.IsCancellationRequested)
+        {
+            logger?.LogDebug("Known songs could not be looked up by ISRC");
+            return;
+        }
+        if (stored == null) return;
+        foreach (var (song, isrc) in coded)
+        {
+            if (stored[isrc!].FirstOrDefault(item => MusicSearchService.SameSearchRecording(item, song)) is not { CanonicalRecordingId: { } recording } match)
+                continue;
+            // Two rows of one answer never carry one ID: a copy that would stay a row of its own keeps its own.
+            if (known.Any(item => item.Recording == recording &&
+                    (!SearchDurationsCompatible(item.Song, song) || SearchVersionKey(item.Song) != SearchVersionKey(song)))) continue;
+            known.Add((song, recording, match.Id));
+        }
     }
 
     private static string? NormalizeIsrc(string? isrc)
@@ -1555,6 +1592,16 @@ public sealed partial class ProtocolProviderGateway(
             quality,
             allowFallback: true,
             allowManagedDownloads: true);
+        if (!resuming && !headOnly && hasPlaybackIdentity && !protocol.IsOriginalDownload && !protocol.IsReadOnly && !protocol.IsPreparation &&
+            (providerId == "allstarr" || IsAutomaticProvider(providerId, effectivePolicy)))
+        {
+            var joining = JoinSearchCopiesAsync(protocol, itemId, ProtocolItemId(trackId), effectivePolicy, quality);
+            _ = joining.ContinueWith(task => _ = task.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            // A database that is slow to answer costs the start no more than this; the copies then help the next play.
+            if (!joining.IsCompleted) await Task.WhenAny(joining, Task.Delay(QuickAvailabilityWait, clock, protocol.CancellationToken));
+            protocol.CancellationToken.ThrowIfCancellationRequested();
+        }
         var plan = await router.PlanAsync<IProviderStreamingCapability>(streamRequest);
         routeTiming?.Dispose();
         using var selectionTiming = PlaybackStartTimings.Current?.Selecting();

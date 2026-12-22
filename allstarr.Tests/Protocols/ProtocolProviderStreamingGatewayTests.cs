@@ -635,7 +635,11 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         router.Setup(item => item.PlanAsync<IProviderMetadataCapability>(It.IsAny<ProviderRouteRequest>()))
             .ReturnsAsync((ProviderRouteRequest request) => MetadataPlan(request, registry, metadata));
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(
-            new Dictionary<string, string?> { ["Providers:StreamingOrder"] = "qobuz,deezer,apple-musickit" }).Build();
+            new Dictionary<string, string?>
+            {
+                ["Providers:MetadataOrder"] = "deezer,qobuz,apple-musickit",
+                ["Providers:StreamingOrder"] = "qobuz,deezer,apple-musickit"
+            }).Build();
         // No identity service: grouping must come only from the ISRCs already in the search payloads.
         var gateway = new ProtocolProviderGateway(router.Object, registry, new HttpClientFactory(), configuration, audioVerifier: FixtureAudioVerifier.Instance);
 
@@ -654,8 +658,9 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             };
         var songs = (await gateway.SearchAsync(context, "Song", 10, 0, 0)).Songs;
 
-        // A shared ISRC proves one recording only with the same title; "Song (single)" may be another edit.
-        Assert.Equal(manual ? ["a-1", "d-1", "d-2", "q-1"] : ["a-1", "d-2", "q-1"],
+        // A shared ISRC proves one recording only with the same title; "Song (single)" may be another edit. The row is
+        // named by the source first in the search order, though Qobuz is first for playing.
+        Assert.Equal(manual ? ["a-1", "d-1", "d-2", "q-1"] : ["a-1", "d-1", "d-2"],
             songs.Select(song => song.ExternalId!).Order().ToArray());
         if (manual)
             Assert.All(songs.Where(song => song.ExternalProvider == "deezer"), song =>

@@ -330,8 +330,11 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
 
     private int RowRank(RankedSearchRow row) => row.Native != null ? -1 : SourceRank(row.Item["source"]?.GetValue<string>());
 
+    // A song already known keeps its ID, so a copy nobody has linked to it joins it wherever its source stands in the order.
     private bool Leads(RankedSearchRow copy, RankedSearchRow listed) => listed.Native == null && copy.Native == null &&
-        RowRank(copy) < RowRank(listed);
+        (Known(copy) == Known(listed) ? RowRank(copy) < RowRank(listed) : Known(copy));
+
+    private static bool Known(RankedSearchRow row) => row.Song?.CanonicalRecordingId != null;
 
     // The new copy takes the listed row's place, and the row it replaces becomes one of its copies.
     private void TakeOver(RankedSearchRow listed, RankedSearchRow copy)

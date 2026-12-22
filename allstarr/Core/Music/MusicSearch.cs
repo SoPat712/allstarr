@@ -141,7 +141,7 @@ public sealed partial class MusicSearchService(
     Microsoft.Extensions.Options.IOptions<Models.Settings.CacheSettings>? cacheSettings = null)
 {
     // Once the services' wait is over, putting their rows together (identities, album evidence) gets this much more.
-    internal static readonly TimeSpan AppMergeGrace = TimeSpan.FromMilliseconds(400);
+    internal static readonly TimeSpan AppMergeGrace = TimeSpan.FromMilliseconds(650);
 
     private const int LinkedArtistLookups = 50;
     // Library songs found by the search's words join the media server's own results; they are read as one batch.

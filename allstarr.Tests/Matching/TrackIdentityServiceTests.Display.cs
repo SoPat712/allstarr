@@ -38,6 +38,22 @@ public sealed partial class TrackIdentityServiceTests
     }
 
     [Fact]
+    public async Task StoredSongsAreFoundByIsrcUnderTheirPublicIdAndOnlyThroughTheListenersOwnSources()
+    {
+        var songs = await SeedDisplaySourcesAsync(appleOwnedByAnotherListener: true,
+            foreignPayload: """{"Title":"Private title","Artist":"Private artist"}""");
+
+        var found = await _service.GetStoredSongsByIsrcAsync(Actor(_userA), ["gb-um7-24-03956", "GBUM72403956", "USRC17607839", "not a code"]);
+
+        var row = Assert.Single(found);
+        Assert.Equal("GBUM72403956", row.Key);
+        Assert.Equal(["deezer", "spotiflac-soundcloud", "spotiflac-tidal-web"], row.Select(song => song.ExternalProvider!).Order().ToArray());
+        Assert.All(row, song => { Assert.Equal(songs[0].Id, song.Id); Assert.Equal("Check", song.Title); Assert.NotNull(song.CanonicalRecordingId); });
+        Assert.Empty(await _service.GetStoredSongsByIsrcAsync(Actor(_userA), ["USRC17607839"]));
+        Assert.Empty(await _service.GetStoredSongsByIsrcAsync(Actor(_userA), []));
+    }
+
+    [Fact]
     public async Task StoredDisplayHidesIdentityOnlyRecordsWithoutLabels()
     {
         var actor = Actor(_userA);

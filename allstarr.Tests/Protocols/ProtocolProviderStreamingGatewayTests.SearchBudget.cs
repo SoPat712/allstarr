@@ -180,6 +180,10 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         await Task.Delay(50, guard.Token);
         Assert.False(search.IsCompleted);
         clock.Advance(TimeSpan.FromMilliseconds(1200));
+        // The preferred source names new songs, so it gets one short wait more, and no longer.
+        await clock.WaitForTimersAsync(ProtocolProviderGateway.PreferredCopyWait);
+        Assert.False(search.IsCompleted);
+        clock.Advance(ProtocolProviderGateway.PreferredCopyWait);
         Assert.Equal(2, SearchProviders(await search.WaitAsync(guard.Token)).Length);
     }
 
