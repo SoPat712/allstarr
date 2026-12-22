@@ -175,7 +175,6 @@ public static class LegacyEnvParser
             ["CACHE_AUDIO_MAXIMUM_GIB"] = "Cache:AudioMaximumGiB",
             ["PROVIDER_STREAMS_PER_LISTENER"] = "Playback:ProviderStreamsPerListener",
             ["MEDIA_MAXIMUM_CONCURRENT_CONVERSIONS"] = "Media:MaximumConcurrentConversions",
-            ["CACHE_MEDIA_DIRECTORY"] = "Cache:MediaDirectory",
             ["CACHE_MEDIA_MAXIMUM_MEGABYTES"] = "Cache:MediaMaximumMegabytes",
             ["CACHE_MEDIA_MAXIMUM_ENTRY_MEGABYTES"] = "Cache:MediaMaximumEntryMegabytes",
             ["CACHE_MEDIA_CLEANUP_FILE_LIMIT"] = "Cache:MediaCleanupFileLimit",

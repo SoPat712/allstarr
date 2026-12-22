@@ -2394,7 +2394,6 @@ public class AdminUiController : ControllerBase
             Field("CACHE_METADATA_DAYS", "Metadata days", "number", "cache.metadataDays", min: 1),
             Field("CACHE_PROXY_IMAGES_DAYS", "Proxy images days", "number", "cache.proxyImagesDays", min: 1),
             Field("CACHE_TRANSCODE_MINUTES", "Transcode cache minutes", "number", "cache.transcodeCacheMinutes", min: 1),
-            DeploymentField("CACHE_MEDIA_DIRECTORY", "Media cache directory", "text", "cache.mediaDirectory"),
             Field("CACHE_MEDIA_MAXIMUM_MEGABYTES", "Media cache total MiB", "number", "cache.mediaMaximumMegabytes"),
             Field("CACHE_MEDIA_MAXIMUM_ENTRY_MEGABYTES", "Media cache entry MiB", "number", "cache.mediaMaximumEntryMegabytes"),
             Field("CACHE_MEDIA_CLEANUP_FILE_LIMIT", "Cleanup scan file limit", "number", "cache.mediaCleanupFileLimit")

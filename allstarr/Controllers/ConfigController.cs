@@ -292,7 +292,6 @@ public class ConfigController : ControllerBase
                 metadataDays = RuntimeInt("Cache:MetadataDays", _configuration.GetValue<int>("Cache:MetadataDays", 7)),
                 odesliLookupDays = RuntimeInt("Cache:OdesliLookupDays", _configuration.GetValue<int>("Cache:OdesliLookupDays", 60)),
                 proxyImagesDays = RuntimeInt("Cache:ProxyImagesDays", _configuration.GetValue<int>("Cache:ProxyImagesDays", 14)),
-                mediaDirectory = FileMediaCacheOptions.FromConfiguration(_configuration).RootPath,
                 mediaMaximumMegabytes = RuntimeInt("Cache:MediaMaximumMegabytes", _configuration.GetValue<int>("Cache:MediaMaximumMegabytes", 512)),
                 mediaMaximumEntryMegabytes = RuntimeInt("Cache:MediaMaximumEntryMegabytes", _configuration.GetValue<int>("Cache:MediaMaximumEntryMegabytes", 16)),
                 mediaCleanupFileLimit = RuntimeInt("Cache:MediaCleanupFileLimit", _configuration.GetValue<int>("Cache:MediaCleanupFileLimit", 10_000)),

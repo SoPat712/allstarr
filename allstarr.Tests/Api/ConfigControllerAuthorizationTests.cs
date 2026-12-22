@@ -396,7 +396,6 @@ public class ConfigControllerAuthorizationTests : IAsyncLifetime
     [InlineData("Providers:EnabledSearch", true)]
     [InlineData("Cache:LyricsDays", true)]
     [InlineData("Cache:SearchResultsMinutes", true)]
-    [InlineData("Cache:MediaDirectory", true)]
     [InlineData("Lyrics:Translation:LibreTranslateUrl", true)]
     [InlineData("Matching:LocalPreferencePercent", true)]
     [InlineData("Backend:MusicLibraryIds", true)]
