@@ -1,7 +1,7 @@
 ---
 name: Feature Request
 about: Suggest an idea for this project
-title: "[FEATURE] Please add ..."
+title: ""
 labels: enhancement
 assignees: SoPat712
 

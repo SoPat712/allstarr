@@ -1,7 +1,7 @@
 ---
 name: Bug Report
 about: Report a reproducible problem with Allstarr
-title: "[BUG] Issue with ..."
+title: ""
 labels: bug
 assignees: SoPat712
 
