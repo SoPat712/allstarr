@@ -50,7 +50,6 @@
     type ExtensionPackage,
   } from "$lib/api";
   import ConnectivityBars from "$lib/components/ConnectivityBars.svelte";
-  import SourceUseSettings from "$lib/components/SourceUseSettings.svelte";
   import ProviderArtwork from "$lib/components/ProviderArtwork.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
   import { fieldValue } from "$lib/settings";
@@ -1129,12 +1128,12 @@
 </script>
 
 {#snippet sourceUseAndFacts(source: ProviderDefinition)}
-  <SourceUseSettings
-    providerId={source.id}
-    {administrator}
-    onSaved={refresh}
-    onUndo={(providerId, run) => (sourceUndo = { providerId, run })}
-  />
+  {#await import("$lib/components/SourceUseSettings.svelte") then { default: SourceUseSettings }}<SourceUseSettings
+      providerId={source.id}
+      {administrator}
+      onSaved={refresh}
+      onUndo={(providerId, run) => (sourceUndo = { providerId, run })}
+    />{/await}
   {@const plays = playsMusic(source)}
   {@const signIns = signInsFor(source.id)}
   <!-- Only facts that apply: sound quality and start time for services that play music, accounts where anyone signs in. -->
