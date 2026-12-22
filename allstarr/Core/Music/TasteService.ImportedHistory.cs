@@ -19,12 +19,29 @@ public sealed partial class TasteService
             $"taste-history:{user:N}:{revision}", Guid.Empty, user, Priority: -100), token);
     }
 
-    internal Task RememberPlaybackAsync(Guid user, CancellationToken token) => ChangeAsync(user, _ => { }, token);
+    /// <summary>
+    /// Keeps what earlier plays taught, for when their recordings get new facts. Most calls find nothing to keep, and
+    /// saving then would have the whole history read again for a profile that is the same.
+    /// </summary>
+    internal async Task RememberPlaybackAsync(Guid user, CancellationToken token)
+    {
+        await using (var db = await factory.CreateDbContextAsync(token))
+        {
+            await RequireUser(db, user, token);
+            var document = Read(await db.TasteProfiles.AsNoTracking().SingleOrDefaultAsync(item => item.OwnerUserId == user, token));
+            if (!await RememberPlaybackAsync(db, user, document, token)) return;
+        }
+        await ChangeAsync(user, _ => { }, token);
+    }
 
-    private async Task RememberPlaybackAsync(AllstarrDbContext db, Guid user, TasteDocument document, CancellationToken token)
+    /// <summary>Has the profile read again: plays were matched to recordings, so they now say more about the listener.</summary>
+    internal Task PlaysMatchedAsync(Guid user, CancellationToken token) => ChangeAsync(user, _ => { }, token);
+
+    // Whether there was anything to keep.
+    private async Task<bool> RememberPlaybackAsync(AllstarrDbContext db, Guid user, TasteDocument document, CancellationToken token)
     {
         var receipts = document.Receipts.Keys.Where(key => !document.PlaybackLearning.ContainsKey(key)).ToArray();
-        if (receipts.Length == 0) return;
+        if (receipts.Length == 0) return false;
         var listener = await db.Users.AsNoTracking().SingleAsync(item => item.Id == user, token);
         var events = await db.ListeningEvents.AsNoTracking().Where(item => item.OwnerUserId == user &&
             item.Protocol == listener.BackendType && item.BackendInstanceId == listener.BackendInstanceId &&
@@ -33,6 +50,7 @@ public sealed partial class TasteService
         var captured = document.Learned.ToDictionary(item => item.Key, item => item.Value.Name);
         foreach (var item in events)
             document.PlaybackLearning[item.OccurrenceKey] = new(item.ListenedAt ?? item.UpdatedAt, HistoryWeight(item), captured, Legacy: true);
+        return events.Length > 0;
     }
 
     private static double HistoryWeight(ListeningEventRecord item)

@@ -544,6 +544,63 @@ public sealed partial class TasteServiceTests
         Assert.Empty((await fixture.Service.GetAsync(fixture.User)).Usually.Tags);
     }
 
+    // The history job asks to keep what earlier plays taught each time it runs. A new revision has the whole history read
+    // again, so it only gets one when there was something to keep or plays were matched.
+    [Fact]
+    public async Task RememberingPlaybackSavesOnlyWhenThereIsSomethingToKeep()
+    {
+        await using var fixture = await Fixture.Create();
+        var song = await fixture.Song("pop");
+        await fixture.Play(song);
+        async Task<long> Revision()
+        {
+            await using var db = fixture.Factory.CreateDbContext();
+            return (await db.TasteProfiles.AsNoTracking().SingleAsync(item => item.OwnerUserId == fixture.User)).Revision;
+        }
+        var before = await Revision();
+        await fixture.Service.RememberPlaybackAsync(fixture.User, default);
+        Assert.Equal(before, await Revision());
+
+        // A play from before learning was kept per play: its receipt is there, what it taught isn't.
+        await using (var db = fixture.Factory.CreateDbContext())
+        {
+            var row = await db.TasteProfiles.SingleAsync(item => item.OwnerUserId == fixture.User);
+            var document = System.Text.Json.Nodes.JsonNode.Parse(row.PayloadJson)!.AsObject();
+            Assert.NotEmpty(document["Receipts"]!.AsObject());
+            document["PlaybackLearning"] = new System.Text.Json.Nodes.JsonObject();
+            row.PayloadJson = document.ToJsonString();
+            await db.SaveChangesAsync();
+        }
+        await fixture.Service.RememberPlaybackAsync(fixture.User, default);
+        Assert.Equal(before, await Revision());
+
+        await using (var db = fixture.Factory.CreateDbContext())
+        {
+            db.ListeningEvents.Add(new()
+            {
+                Id = Guid.NewGuid(),
+                OwnerUserId = fixture.User,
+                Protocol = "jellyfin",
+                BackendInstanceId = "primary",
+                SourceKind = "protocol",
+                OccurrenceKey = fixture.Session,
+                State = ListeningEventState.Completed,
+                CanonicalRecordingId = song.CanonicalRecordingId,
+                Artist = song.Artist,
+                ListenedAt = fixture.Clock.UtcNow,
+                UpdatedAt = fixture.Clock.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+        await fixture.Service.RememberPlaybackAsync(fixture.User, default);
+        Assert.Equal(before + 1, await Revision());
+        await fixture.Service.RememberPlaybackAsync(fixture.User, default);
+        Assert.Equal(before + 1, await Revision());
+
+        await fixture.Service.PlaysMatchedAsync(fixture.User, default);
+        Assert.Equal(before + 2, await Revision());
+    }
+
     private sealed class Fixture(SqliteTestDatabase database, Factory factory, Clock clock, Guid user, Guid other) : IAsyncDisposable
     {
         public Factory Factory { get; } = factory;
