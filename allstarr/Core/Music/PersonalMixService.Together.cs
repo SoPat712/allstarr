@@ -97,9 +97,9 @@ public sealed partial class PersonalMixService
             var since = clock.UtcNow.AddDays(-MixRecipes.TogetherDays);
             var exclusions = await TasteService.ExclusionsAsync(db, partner.Id, token);
             // The other listener's private listening and left-out playlists stay out of the shared mix too.
-            var events = (await Events(db, partner, await taste.UseImportedHistoryAsync(partner.Id, token))
-                .Where(item => item.State == ListeningEventState.Completed && item.ListenedAt >= since && item.ListenedAt <= clock.UtcNow)
-                .ToArrayAsync(token)).Where(item => !exclusions.Excludes(item)).ToArray();
+            var events = await MixHistory.ReadAsync(Events(db, partner, await taste.UseImportedHistoryAsync(partner.Id, token))
+                .Where(item => item.State == ListeningEventState.Completed && item.ListenedAt >= since && item.ListenedAt <= clock.UtcNow),
+                item => !exclusions.Excludes(item), token);
             inputs.Partners[kind] = new(partner, events);
             foreach (var track in events.GroupBy(item => item.LibraryTrackId).Where(group => group.Key != null)
                 .OrderByDescending(group => group.Count()).Take(300)) inputs.HouseholdTracks.Add(track.Key!.Value);

@@ -269,20 +269,17 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
     {
         var imported = await taste.UseImportedHistoryAsync(user.Id, token);
         var exclusions = await TasteService.ExclusionsAsync(db, user.Id, token);
-        // Plays during private listening, or of songs in a playlist left out, stay in history but don't shape mixes.
-        var all = await Events(db, user, imported).Where(item => item.UpdatedAt <= clock.UtcNow &&
-            (item.ListenedAt == null || item.ListenedAt <= clock.UtcNow)).ToArrayAsync(token);
         // The stamp covers every imported play, as the save check reads them; a change to what is left out changes the taste revision instead.
-        return (all.Where(item => !exclusions.Excludes(item)).ToArray(), ImportedStamp(imported, all.Where(item => item.SourceKind != "protocol")));
+        using var stamp = new MixHistoryStamp(imported);
+        // Plays during private listening, or of songs in a playlist left out, stay in history but don't shape mixes.
+        var events = await MixHistory.ReadAsync(Events(db, user, imported).Where(item => item.UpdatedAt <= clock.UtcNow &&
+            (item.ListenedAt == null || item.ListenedAt <= clock.UtcNow)), item =>
+            {
+                if (item.SourceKind != "protocol") stamp.Add(item);
+                return !exclusions.Excludes(item);
+            }, token);
+        return (events, stamp.ToString());
     }
-
-    private static string ImportedStamp(bool imported, IEnumerable<ListeningEventRecord> events) =>
-        Hash(JsonSerializer.Serialize(new
-        {
-            Imported = imported,
-            Events = events.OrderBy(item => item.Id).Select(item => new
-            { item.Id, item.Revision, item.UpdatedAt, item.CanonicalRecordingId, item.LibraryTrackId, item.TrackReference })
-        }));
 
     private static async Task<string> InputRevisionAsync(AllstarrDbContext db, Guid owner, CancellationToken token)
     {
@@ -336,7 +333,8 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
             var user = await UserAsync(db, capturedUser.Id, token);
             if (Scope(user) != Scope(capturedUser)) throw new UnauthorizedAccessException();
             var imported = await taste.UseImportedHistoryAsync(user.Id, token);
-            var inputs = await Events(db, user, imported).Where(item => item.SourceKind != "protocol" && item.UpdatedAt <= clock.UtcNow &&
+            using var inputs = new MixHistoryStamp(imported);
+            await foreach (var play in Events(db, user, imported).Where(item => item.SourceKind != "protocol" && item.UpdatedAt <= clock.UtcNow &&
                 (item.ListenedAt == null || item.ListenedAt <= clock.UtcNow)).Select(item => new ListeningEventRecord
                 {
                     Id = item.Id,
@@ -345,8 +343,8 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
                     CanonicalRecordingId = item.CanonicalRecordingId,
                     LibraryTrackId = item.LibraryTrackId,
                     TrackReference = item.TrackReference
-                }).ToArrayAsync(token);
-            if (ImportedStamp(imported, inputs) != history) return false;
+                }).AsAsyncEnumerable().WithCancellation(token)) inputs.Add(play);
+            if (inputs.ToString() != history) return false;
             if (((await RowAsync(db, user, token))?.SnapshotVersion ?? 0) != version ||
                 await InputRevisionAsync(db, user.Id, token) != revision) return false;
             await SaveAsync(db, user, document, token, preview);

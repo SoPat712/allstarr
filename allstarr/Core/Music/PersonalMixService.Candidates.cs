@@ -650,16 +650,7 @@ public sealed partial class PersonalMixService
             ranking = await taste.ScoreManyAsync(user.Id, songs.Select(item => item.Song).ToArray(), profiles, token, deferPlayback ? events : null);
         var (scores, nudges) = ranking;
         using var rules = diagnostics?.Phase("rank-rules");
-        var listening = events.SelectMany(play => PersonalMixRules.IdentityKeys(new Song
-        {
-            Id = play.TrackReference,
-            CanonicalRecordingId = play.CanonicalRecordingId,
-            Title = play.Title ?? "",
-            Artist = play.Artist ?? "",
-            Isrc = play.Isrc
-        })
-            .Select(key => (Key: key, Play: play))).GroupBy(item => item.Key)
-            .ToDictionary(group => group.Key, group => group.Select(item => item.Play).ToArray());
+        var listening = MixHistory.PlaysBySong(events);
         var recentIds = RecentHistory(events);
         var result = new List<MixCandidate>();
         var failed = false;
@@ -700,7 +691,7 @@ public sealed partial class PersonalMixService
             if (!deferPlayback || row.Song.IsLocal) diagnostics?.Count(row.Source, "playable");
             inputs?.Diagnostics.Count(inputs.Stage + ".playable");
             var matched = PersonalMixRules.IdentityKeys(row.Song).Concat(inputs?.HistoryReferences.GetValueOrDefault(row.Song.Id) ?? [])
-                .SelectMany(key => listening.GetValueOrDefault(key) ?? [])
+                .SelectMany(key => listening[key]).SelectMany(plays => plays)
                 .DistinctBy(play => play.Id).ToArray();
             var played = matched.Where(play => play.State == ListeningEventState.Completed).ToArray();
             var skipped = matched.Count(play => play.State == ListeningEventState.Skipped && play.UpdatedAt >= clock.UtcNow.AddDays(-PersonalMixRules.SkipDays) &&

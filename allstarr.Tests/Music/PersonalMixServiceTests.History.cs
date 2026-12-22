@@ -29,6 +29,29 @@ public sealed partial class PersonalMixServiceTests
     }
 
     [Fact]
+    public async Task HistoryKeepsWhatMixesAndTasteReadAndSharesRepeatedText()
+    {
+        await Seed(count: 2, plays: 3);
+        var import = "history-import:" + Guid.NewGuid().ToString("N");
+        await using var db = factory.CreateDbContext();
+        await db.ListeningEvents.ExecuteUpdateAsync(set => set.SetProperty(item => item.ImportProvenance, import + ":lastfm:1:completed:online"));
+        var live = await db.ListeningEvents.FirstAsync(item => item.Title == "Song 1");
+        live.SourceKind = "protocol";
+        live.OccurrenceKey = "live-play";
+        await db.SaveChangesAsync();
+
+        var seen = 0;
+        var plays = await MixHistory.ReadAsync(db.ListeningEvents.AsNoTracking(), play => { seen++; return play.Title == "Song 1"; }, default);
+
+        Assert.Equal(6, seen);
+        Assert.Equal(3, plays.Length);
+        Assert.Equal("live-play", plays.Single(play => play.SourceKind == "protocol").OccurrenceKey);
+        Assert.All(plays, play => Assert.Equal(import, play.ImportProvenance));
+        Assert.All(plays, play => Assert.Same(plays[0].TrackReference, play.TrackReference));
+        Assert.All(plays, play => Assert.Same(plays[0].Artist, play.Artist));
+    }
+
+    [Fact]
     public async Task ImportedHistory_FillsRecentFallbackAndToggleExcludesAllMixInputs()
     {
         await Seed(count: 40, age: 1000);
