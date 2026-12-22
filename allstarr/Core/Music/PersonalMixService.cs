@@ -909,7 +909,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         var saved = await Rows(db, user, ResourceKind).Select(item => (Guid?)item.Id).FirstOrDefaultAsync(token);
         var zone = saved is not { } id ? null : await db.Database.SqlQuery<string?>(
             $"""SELECT json_extract("PayloadJson", '$.TimeZoneId') AS "Value" FROM "external_metadata_snapshots" WHERE "Id" = {id}""")
-            .FirstOrDefaultAsync(token);
+            .SingleOrDefaultAsync(token);
         return zone ?? new PersonalMixDocument().TimeZoneId;
     }
 
