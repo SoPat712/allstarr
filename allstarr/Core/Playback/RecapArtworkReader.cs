@@ -30,8 +30,17 @@ public sealed class RecapArtworkReader(IProtocolProviderGateway gateway, IMediaA
     // half a day: asking every ten minutes found nothing new and kept the slower services in cool-down.
     private static readonly TimeSpan MissingCoverFor = TimeSpan.FromHours(12);
 
-    internal bool IsNegative(MediaAssetIdentity identity) => cache.TryGetValue(identity, out DateTimeOffset until) &&
-        until > (time ?? TimeProvider.System).GetUtcNow();
+    internal DateTimeOffset Now => (time ?? TimeProvider.System).GetUtcNow();
+    internal bool IsNegative(MediaAssetIdentity identity) => IsMissing(identity);
+
+    /// <summary>
+    /// Whether preparing this picture ahead of a visit would find nothing. An artist's library photo needs the listener's
+    /// sign-in, which preparing doesn't have, so what it couldn't find says nothing to a visit.
+    /// </summary>
+    internal bool IsNegativeAhead(MediaAssetIdentity identity) => IsMissing(identity) || IsMissing(new Ahead(identity));
+
+    private sealed record Ahead(MediaAssetIdentity Identity);
+    private bool IsMissing(object key) => cache.TryGetValue(key, out DateTimeOffset until) && until > Now;
 
     private const int MaximumBytes = 8 * 1024 * 1024, MinimumBytes = 1024;
 
@@ -62,7 +71,8 @@ public sealed class RecapArtworkReader(IProtocolProviderGateway gateway, IMediaA
         if (string.IsNullOrWhiteSpace(artist) || artist.Length > 500 || title?.Length > 500 || album?.Length > 500 || libraryArtistId?.Length > 500)
             throw new ArgumentException("The artwork request is invalid.");
         var identity = Identity(protocol.RequireActor().EffectiveUserId, artist, title, album, libraryArtistId);
-        if (IsNegative(identity)) return null;
+        var ahead = headers == null && title == null && album == null;
+        if (ahead ? IsNegativeAhead(identity) : IsNegative(identity)) return null;
         var empty = false;
         var asset = await media.ResolveAsync(identity, async _ =>
         {
@@ -94,11 +104,10 @@ public sealed class RecapArtworkReader(IProtocolProviderGateway gateway, IMediaA
         token.ThrowIfCancellationRequested();
         // Some sources hold a blank picture for an artist; use the placeholder instead.
         if (asset is { Bytes.Length: >= MinimumBytes }) return asset;
-        // An artist's library photo needs the listener's sign-in; one not found without it is not remembered as missing.
-        if ((headers != null || title != null || album != null) && (empty || asset != null))
+        if (empty || asset != null)
         {
-            var missingFor = title == null && album == null ? KeptFor : MissingCoverFor;
-            cache.Set(identity, (time ?? TimeProvider.System).GetUtcNow() + missingFor,
+            var missingFor = title == null && album == null && !ahead ? KeptFor : MissingCoverFor;
+            cache.Set(ahead ? new Ahead(identity) : (object)identity, Now + missingFor,
                 new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = missingFor });
         }
         return null;

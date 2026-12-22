@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using allstarr.Core.Artwork;
 using allstarr.Core.Intelligence;
 using System.Data.Common;
@@ -74,6 +75,44 @@ public sealed partial class StatsArtTests
         Assert.Equal(["/artist.jpg"], handler.Paths);
         // Apps draw an artist as a large round photo, so it is kept larger than a list row's cover.
         Assert.Single(cache.GetKeysByPattern("media:descriptor:*:recap:recap-artist-photo:*:384x0:*"));
+    }
+
+    [Fact]
+    public async Task ThePictureOfAnArtistNobodyHasIsNotLookedForAgainEveryMinute()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new Factory(database.Options);
+        var user = User();
+        await SeedAsync(factory, user, "Song", DateTimeOffset.UtcNow);
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var searches = 0;
+        var gateway = Gateway();
+        gateway.Setup(item => item.SearchAsync(It.IsAny<allstarr.Core.Protocols.ProtocolExecutionContext>(), "Unknown", 0, 0, 5, It.IsAny<string?>()))
+            .ReturnsAsync(() => { Interlocked.Increment(ref searches); return new allstarr.Models.Search.SearchResult(); });
+        using var reader = new RecapArtworkReader(gateway.Object,
+            new MediaAssetResolver(new TestMemoryApplicationCache(), NullLogger<MediaAssetResolver>.Instance), new Mock<IHttpClientFactory>().Object,
+            factory, time: time);
+        using var warmer = new RecapArtworkWarmUp(reader, NullLogger<RecapArtworkWarmUp>.Instance);
+        var recap = Recap() with { TopSongs = [], TopAlbums = [], TopArtists = [new("Unknown", 1)] };
+        var queued = (HashSet<allstarr.Core.Artwork.MediaAssetIdentity>)typeof(RecapArtworkWarmUp).GetField("queued",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(warmer)!;
+
+        Assert.Null(await reader.PrepareAsync(Execution(user), "Unknown", null, null, default));
+        var asked = searches;
+        Assert.True(asked > 0);
+        time.Advance(TimeSpan.FromMinutes(1));
+        warmer.Queue(user, recap);
+        Assert.Empty(queued);
+        Assert.Null(await reader.PrepareAsync(Execution(user), "Unknown", null, null, default));
+        Assert.Equal(asked, searches);
+
+        // A visit brings the listener's sign-in, which may show a photo from the library, so it still looks.
+        await reader.ReadAsync(Execution(user), "Unknown", null, null, default, backendHeaders: new HeaderDictionary { ["X-Emby-Token"] = "fixture" });
+        Assert.True(searches > asked);
+
+        time.Advance(TimeSpan.FromHours(12));
+        warmer.Queue(user, recap);
+        Assert.Single(queued);
     }
 
     [Fact]

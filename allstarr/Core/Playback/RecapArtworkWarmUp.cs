@@ -14,6 +14,11 @@ public sealed class RecapArtworkWarmUp(RecapArtworkReader artwork, ILogger<Recap
 
     private readonly Channel<Image> pending = Channel.CreateUnbounded<Image>();
     private readonly HashSet<MediaAssetIdentity> queued = [];
+    // The recaps are gone through every minute. A picture that is ready is looked at again after an hour, in case the
+    // cache dropped it, and one that failed after ten minutes; looking every minute read every cover from the disk again.
+    private static readonly TimeSpan ReadyFor = TimeSpan.FromHours(1), FailedFor = TimeSpan.FromMinutes(10);
+    private const int MaximumRemembered = 4096;
+    private readonly Dictionary<MediaAssetIdentity, DateTimeOffset> notBefore = [];
 
     public void Queue(UserRecord listener, ListeningStats stats)
     {
@@ -27,7 +32,8 @@ public sealed class RecapArtworkWarmUp(RecapArtworkReader artwork, ILogger<Recap
     {
         lock (queued)
         {
-            if (artwork.IsNegative(image.Identity) || !queued.Add(image.Identity)) return;
+            if (notBefore.TryGetValue(image.Identity, out var at) && at > artwork.Now ||
+                artwork.IsNegativeAhead(image.Identity) || !queued.Add(image.Identity)) return;
             pending.Writer.TryWrite(image);
         }
     }
@@ -40,6 +46,7 @@ public sealed class RecapArtworkWarmUp(RecapArtworkReader artwork, ILogger<Recap
         {
             await foreach (var image in pending.Reader.ReadAllAsync(token))
             {
+                var ready = false;
                 try
                 {
                     var user = image.Listener;
@@ -47,11 +54,21 @@ public sealed class RecapArtworkWarmUp(RecapArtworkReader artwork, ILogger<Recap
                         user.BackendPrincipalId, new(user.Id, user.BackendType, user.BackendInstanceId, user.BackendPrincipalId,
                             user.DisplayName, user.IsAdmin), "recap-art-warm-up", DateTimeOffset.UtcNow.AddSeconds(30), token)
                     { IsReadOnly = true, UseStoredBackendCredentials = true };
-                    await artwork.PrepareAsync(context, image.Artist, image.Title, image.Album, token, image.LibraryArtistId);
+                    ready = await artwork.PrepareAsync(context, image.Artist, image.Title, image.Album, token, image.LibraryArtistId) != null;
                 }
                 catch (Exception error) when (!token.IsCancellationRequested && error is not OutOfMemoryException)
                 { logger.LogDebug("Recap artwork warm-up skipped an image ({ErrorType})", error.GetType().Name); }
-                finally { lock (queued) queued.Remove(image.Identity); }
+                finally
+                {
+                    lock (queued)
+                    {
+                        queued.Remove(image.Identity);
+                        if (notBefore.Count >= MaximumRemembered)
+                            foreach (var (identity, at) in notBefore)
+                                if (at <= artwork.Now) notBefore.Remove(identity);
+                        if (notBefore.Count < MaximumRemembered) notBefore[image.Identity] = artwork.Now + (ready ? ReadyFor : FailedFor);
+                    }
+                }
                 await Task.Delay(TimeSpan.FromMilliseconds(100), token);
             }
         }
