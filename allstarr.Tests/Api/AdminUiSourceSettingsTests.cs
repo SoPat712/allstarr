@@ -53,7 +53,7 @@ public sealed class AdminUiSourceSettingsTests
         // Setting names stay plain; their keys and value paths don't change.
         var origins = Assert.Single(schema.ConfigSections.SelectMany(item => item.Fields), item => item.ValuePath == "operatorSettings.Cors:AllowedOrigins");
         Assert.Equal("Websites that may use the API", origins.Label);
-        Assert.StartsWith("Only for a web app at another address", origins.HelpText);
+        Assert.StartsWith("For web apps at another address", origins.HelpText);
         var localPreference = Assert.Single(schema.ConfigSections.SelectMany(item => item.Fields), item => item.Key == "MATCHING_LOCAL_PREFERENCE_PERCENT");
         Assert.Equal("matching.localPreferencePercent", localPreference.ValuePath);
         Assert.Equal("When no version is a clear match, prefer your own copy over a service's if it scores within this many points.", localPreference.HelpText);

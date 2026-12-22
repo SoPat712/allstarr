@@ -1,0 +1,259 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc.Testing;
+
+namespace allstarr.Tests;
+
+// What ordinary Jellyfin apps depend on and a library-only Jellyfin server answers.
+public sealed partial class ProtocolRouteFixtureTests
+{
+    private const string AppUser = """{"Id":"user-1","Name":"Fixture User"}""";
+    private const string AppKey = "api_key=fixture-key";
+
+    private static HttpClient NoRedirects(ProtocolFactory factory) =>
+        factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+    private static string PathAndTypes(HttpRequestMessage request)
+    {
+        var types = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query)
+            .FirstOrDefault(pair => pair.Key.Equals("IncludeItemTypes", StringComparison.OrdinalIgnoreCase)).Value;
+        return $"{request.RequestUri.AbsolutePath} {types}".Trim();
+    }
+
+    [Theory]
+    [InlineData("/", HttpStatusCode.Redirect, "web/")]
+    [InlineData("/web", HttpStatusCode.MovedPermanently, "web/")]
+    [InlineData("/web?serverid=1", HttpStatusCode.MovedPermanently, "web/?serverid=1")]
+    public async Task JellyfinWeb_OpensInItsOwnFolder(string path, HttpStatusCode status, string location)
+    {
+        using var factory = new ProtocolFactory("Jellyfin", _ => throw new InvalidOperationException("Unexpected upstream request"));
+        using var client = NoRedirects(factory);
+
+        using var response = await client.GetAsync(path);
+
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal(location, response.Headers.Location!.OriginalString);
+    }
+
+    [Theory]
+    [InlineData("Jellyfin", "/Items?IncludeItemTypes=Audio", null, "*")]
+    [InlineData("Jellyfin", "/Users/AuthenticateByName", null, "*")]
+    [InlineData("Jellyfin", "/Items?IncludeItemTypes=Audio", "https://app.example.com", "https://app.example.com")]
+    [InlineData("Jellyfin", "/Items?IncludeItemTypes=Audio", "https://other.example.com", null)]
+    [InlineData("Jellyfin", "/allstarr/v1/session", null, null)]
+    [InlineData("Jellyfin", "/api/admin/status", null, null)]
+    [InlineData("Subsonic", "/rest/ping.view", null, null)]
+    public async Task BrowserApp_OnAnotherAddressIsAnsweredLikeJellyfin(
+        string backend, string path, string? configured, string? allowed)
+    {
+        using var factory = new ProtocolFactory(backend, _ => throw new InvalidOperationException("Unexpected upstream request"),
+            configuration: configured == null ? null : new Dictionary<string, string?>
+            {
+                ["Cors:AllowedOrigins"] = configured,
+                ["Cors:AllowedMethods"] = "GET,POST",
+                ["Cors:AllowedHeaders"] = "Authorization"
+            });
+        using var client = NoRedirects(factory);
+        using var request = new HttpRequestMessage(HttpMethod.Options, path);
+        request.Headers.Add("Origin", "https://app.example.com");
+        request.Headers.Add("Access-Control-Request-Method", "GET");
+        request.Headers.Add("Access-Control-Request-Headers", "authorization");
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(allowed, response.Headers.TryGetValues("Access-Control-Allow-Origin", out var origin) ? origin.Single() : null);
+        Assert.False(response.Headers.Contains("Access-Control-Allow-Credentials"));
+        if (allowed != null) Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(200, HttpStatusCode.NotFound)]
+    [InlineData(404, HttpStatusCode.NotFound)]
+    [InlineData(401, HttpStatusCode.Unauthorized)]
+    [InlineData(403, HttpStatusCode.Forbidden)]
+    [InlineData(503, HttpStatusCode.BadGateway)]
+    public async Task UnknownItem_IsMissingRatherThanRefused(int upstream, HttpStatusCode expected)
+    {
+        using var factory = new ProtocolFactory("Jellyfin", request => request.RequestUri!.AbsolutePath == "/Users/Me"
+            ? Json(200, AppUser)
+            : Json(upstream, """{"Items":[],"TotalRecordCount":0,"StartIndex":0}"""));
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync($"/Items/deleted-song/PlaybackInfo?{AppKey}");
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("/Items?IncludeItemTypes=Movie", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")]
+    [InlineData("/Users/user-1/Items?IncludeItemTypes=BoxSet&StartIndex=20", """{"Items":[],"TotalRecordCount":0,"StartIndex":20}""")]
+    [InlineData("/UserItems/Resume?IncludeItemTypes=Movie,Episode", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")]
+    [InlineData("/Items/Latest?IncludeItemTypes=Movie", "[]")]
+    [InlineData("/Items?searchTerm=x&mediaTypes=Video&excludeItemTypes=Movie,Episode", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")]
+    [InlineData("/Persons?searchTerm=x", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")]
+    [InlineData("/LiveTv/Programs/Recommended?isAiring=true", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")]
+    [InlineData("/Shows/NextUp?Limit=24", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")]
+    [InlineData("/SyncPlay/List?x=1", "[]")]
+    [InlineData("/Search/Hints?IncludeItemTypes=Series&searchTerm=x", """{"SearchHints":[],"TotalRecordCount":0}""")]
+    public async Task ListingOfOtherKinds_IsEmptyLikeAMusicOnlyServer(string path, string expected)
+    {
+        var asked = new ConcurrentQueue<string>();
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            asked.Enqueue(request.RequestUri!.AbsolutePath);
+            return Json(200, AppUser);
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync($"{path}&{AppKey}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(expected, await response.Content.ReadAsStringAsync());
+        Assert.All(asked, route => Assert.Equal("/Users/Me", route));
+    }
+
+    [Fact]
+    public async Task ListingOfOtherKinds_StillNeedsASignIn()
+    {
+        using var factory = new ProtocolFactory("Jellyfin", _ => Json(401, "{}"));
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/Items?IncludeItemTypes=Movie");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task MixedListing_KeepsOnlyTheMusicKinds()
+    {
+        var asked = new ConcurrentQueue<string>();
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            asked.Enqueue(PathAndTypes(request));
+            return Json(200, request.RequestUri!.AbsolutePath == "/Users/Me"
+                ? AppUser : """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""");
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(
+            $"/Users/user-1/Items?IncludeItemTypes=Audio,AudioBook&Recursive=true&Limit=5&{AppKey}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("/Items Audio", asked);
+        Assert.DoesNotContain(asked, route => route.Contains("AudioBook", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task FolderView_ListsOneLevel()
+    {
+        var asked = new ConcurrentQueue<string>();
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            asked.Enqueue(PathAndTypes(request));
+            return Json(200, request.RequestUri!.AbsolutePath == "/Users/Me" ? AppUser : """
+                {"Items":[{"Id":"artist","Type":"MusicArtist","Name":"A"},{"Id":"folder","Type":"Folder","Name":"B"},
+                {"Id":"film","Type":"Movie","Name":"C"}],"TotalRecordCount":3,"StartIndex":0}
+                """);
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync($"/Users/user-1/Items?ParentId=music-library&{AppKey}");
+
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(["artist", "folder"], body.RootElement.GetProperty("Items").EnumerateArray()
+            .Select(item => item.GetProperty("Id").GetString()!));
+        // A type filter makes Jellyfin list everything under the folder.
+        Assert.Contains("/Items", asked);
+    }
+
+    [Theory]
+    [InlineData("GET", "/Users/user-1/Items/Resume?Limit=5", "/UserItems/Resume")]
+    [InlineData("GET", "/Studios?Limit=5", "/Studios")]
+    [InlineData("POST", "/Users/user-1/Items/native-song/Rating?likes=true", "/UserItems/native-song/Rating")]
+    [InlineData("GET", "/Users/user-1/Items/native-song/UserData", "/UserItems/native-song/UserData")]
+    public async Task OlderAndFilterRoutes_ReachTheirJellyfin12Route(string method, string path, string expected)
+    {
+        var asked = new ConcurrentQueue<string>();
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            asked.Enqueue(request.RequestUri!.AbsolutePath);
+            return Json(200, request.RequestUri.AbsolutePath switch
+            {
+                "/Users/Me" => AppUser,
+                "/Items" => """{"Items":[{"Id":"native-song","Type":"Audio"}],"TotalRecordCount":1,"StartIndex":0}""",
+                _ => """{"Items":[],"TotalRecordCount":0,"StartIndex":0}"""
+            });
+        });
+        using var client = factory.CreateClient();
+        using var request = new HttpRequestMessage(new HttpMethod(method), $"{path}&{AppKey}".Replace("UserData&", "UserData?", StringComparison.Ordinal));
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains(expected, asked);
+    }
+
+    [Theory]
+    [InlineData("/Branding/Configuration", HttpStatusCode.OK)]
+    [InlineData("/Branding/Css", HttpStatusCode.OK)]
+    [InlineData("/System/Configuration/Branding", HttpStatusCode.Forbidden)]
+    public async Task Branding_IsReadableBeforeSignIn(string path, HttpStatusCode expected)
+    {
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+            request.RequestUri!.AbsolutePath.StartsWith("/Branding", StringComparison.Ordinal)
+                ? Json(200, """{"SplashscreenEnabled":false}""") : Json(401, "{}"));
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(path);
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("GET", "attachment; filename=\"01 - Song.flac\"", true)]
+    [InlineData("HEAD", "attachment; filename=\"01 - Song.flac\"", true)]
+    // The web server can't send this header, so the file arrives without a name instead of failing.
+    [InlineData("GET", "attachment; filename=\"01 - Déjà Vu.flac\"", false)]
+    public async Task LibraryDownload_KeepsJellyfinsFileName(string method, string name, bool kept)
+    {
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, AppUser);
+            if (request.RequestUri.AbsolutePath != "/Items/native-song/Download")
+                return Json(200, """{"Items":[{"Id":"native-song","Type":"Audio"}],"TotalRecordCount":1,"StartIndex":0}""");
+            var file = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
+            file.Content.Headers.TryAddWithoutValidation("Content-Disposition", name);
+            return file;
+        });
+        using var client = factory.CreateClient();
+        using var request = new HttpRequestMessage(new HttpMethod(method), $"/Items/native-song/Download?{AppKey}");
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(kept ? [name] : [], response.Content.Headers.TryGetValues("Content-Disposition", out var sent) ? sent : []);
+    }
+
+    [Theory]
+    [InlineData("album-1", null, HttpStatusCode.OK)]
+    [InlineData("deleted", null, HttpStatusCode.NotFound)]
+    [InlineData("album-1", "dead-token", HttpStatusCode.Unauthorized)]
+    public async Task Cover_LoadsWithoutASignInWhenAllstarrHasNoKey(string item, string? token, HttpStatusCode expected)
+    {
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            if (!request.RequestUri!.AbsolutePath.Contains("/Images/", StringComparison.Ordinal)) return Json(401, "{}");
+            if (request.RequestUri.AbsolutePath.Contains("deleted", StringComparison.Ordinal)) return Json(404, "{}");
+            var picture = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([0xFF, 0xD8, 0xFF, 0xD9]) };
+            picture.Content.Headers.ContentType = new("image/jpeg");
+            return picture;
+        });
+        using var client = factory.CreateClient();
+        if (token != null) client.DefaultRequestHeaders.Add("X-Emby-Token", token);
+
+        using var response = await client.GetAsync($"/Items/{item}/Images/Primary?maxWidth=300");
+
+        Assert.Equal(expected, response.StatusCode);
+    }
+}

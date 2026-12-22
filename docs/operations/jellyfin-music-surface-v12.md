@@ -100,7 +100,7 @@ that an older user-scoped route is sent in its Jellyfin 12 shape (see
 - Video, movies, shows, episodes, trailers, people, live TV, channels, and
   music videos.
 - SyncPlay.
-- Plugin, scheduled-task, startup, branding, notification, library-structure,
+- Plugin, scheduled-task, startup, branding-change, notification, library-structure,
   system configuration/log/restart/shutdown, user creation/policy, and other
   administrative routes.
 - Item updates or deletion other than backend-verified native playlists,
@@ -114,8 +114,8 @@ that an older user-scoped route is sent in its Jellyfin 12 shape (see
 
 `allstarr.Tests/Fixtures/Protocols/jellyfin-openapi-qualification.json` is the
 machine-readable 12.0 review record. It classifies all 364 operations:
-41 client-control, 45 music-scoped, 36 requiring a verified music item, two
-requiring a verified native playlist, and 240 denied by default. Dashboard
+46 client-control, 46 music-scoped, 36 requiring a verified music item, two
+requiring a verified native playlist, and 234 denied by default. Dashboard
 configuration APIs under `/web/ConfigurationPage(s)` remain denied even though
 static Jellyfin web bootstrap assets are public.
 
@@ -124,7 +124,7 @@ operations in Jellyfin 10.11.11. It records the 25 version-only operations:
 query-form artist instant mix and the old music-genre root, legacy audio HLS and
 playing-item reports are allowed with their documented checks; video HLS,
 network-share, recording, encoding-control, and other non-music operations are
-denied. In total 134 operations are allowed and 254 are denied.
+denied. In total 140 operations are allowed and 248 are denied.
 
 The same contract separately classifies synthesized IDs. Core detail, artwork,
 playback-info, download/file, audio stream, lyrics read, similar/instant-mix,

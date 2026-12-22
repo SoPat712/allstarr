@@ -167,8 +167,12 @@ public partial class JellyfinController
             // lists nearly tripled a whole library's answer for nothing, since this route reads none of them.
             var queryString = Request.QueryString.Value ?? "";
             var browseQueryParams = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(queryString);
-            if (!browseQueryParams.TryGetValue("IncludeItemTypes", out var browseTypes) ||
-                string.IsNullOrWhiteSpace(browseTypes.ToString()))
+            var untyped = !browseQueryParams.TryGetValue("IncludeItemTypes", out var browseTypes) ||
+                          string.IsNullOrWhiteSpace(browseTypes.ToString());
+            // One level of a folder, as an app's folder view opens it. Naming types here would make the media server list
+            // everything below the folder instead, so its own answer is read and other kinds are left out.
+            var oneLevel = untyped && !string.IsNullOrWhiteSpace(parentId) && !IsRecursiveRequest();
+            if (untyped && !oneLevel)
             {
                 var constrained = browseQueryParams.ToDictionary(
                     pair => pair.Key,
@@ -192,6 +196,7 @@ public partial class JellyfinController
                 return HandleProxyResponse(browseResult, statusCode);
             }
 
+            if (oneLevel) browseResult = KeepMusicRows(browseResult, folders: true);
             await RememberNativeCatalogTypesAsync(browseResult.RootElement);
 
             if (ShouldProcessSpotifyPlaylistCounts(browseResult, includeItemTypes))
@@ -341,6 +346,9 @@ public partial class JellyfinController
         if (entry.Native != null) return entry.Native.Payload;
         return _responseBuilder.ConvertArtistForQuery(entry.Artist!);
     }
+
+    private bool IsRecursiveRequest() =>
+        bool.TryParse(Request.Query["Recursive"].ToString(), out var recursive) && recursive;
 
     private string SearchPaginationScope(string? includeItemTypes) => JsonSerializer.Serialize(new
     {

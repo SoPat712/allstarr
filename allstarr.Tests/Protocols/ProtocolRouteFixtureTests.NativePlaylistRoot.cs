@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.Json;
-using allstarr.Services.Jellyfin;
 using Microsoft.AspNetCore.WebUtilities;
 
 namespace allstarr.Tests;
@@ -144,10 +143,9 @@ public sealed partial class ProtocolRouteFixtureTests
             var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
             Assert.Equal("manual-playlists", query["ParentId"].ToString());
             Assert.Equal("false", query["Recursive"].ToString());
-            var requestedTypes = query["IncludeItemTypes"].ToString();
-            Assert.Equal(
-                typed ? "Playlist" : JellyfinMusicEndpointPolicy.DefaultMusicItemTypes,
-                requestedTypes);
+            var requestedTypes = query.GetValueOrDefault("IncludeItemTypes").ToString();
+            // Without types the folder's own level is listed; naming them would list everything below it.
+            Assert.Equal(typed ? "Playlist" : "", requestedTypes);
             Assert.DoesNotContain("Movie", requestedTypes, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("Series", requestedTypes, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("Episode", requestedTypes, StringComparison.OrdinalIgnoreCase);

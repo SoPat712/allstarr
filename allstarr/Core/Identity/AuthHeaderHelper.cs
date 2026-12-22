@@ -26,12 +26,12 @@ public static class AuthHeaderHelper
     {
         if (FirstValue(sourceHeaders, "Authorization") is { } authorization)
         {
-            return NormalizeScheme(authorization);
+            return WithHeaderToken(NormalizeScheme(authorization), sourceHeaders);
         }
 
         if (FirstValue(sourceHeaders, "X-Emby-Authorization") is { } legacyAuthorization)
         {
-            return NormalizeScheme(legacyAuthorization);
+            return WithHeaderToken(NormalizeScheme(legacyAuthorization), sourceHeaders);
         }
 
         return HeaderToken(sourceHeaders) is { } token
@@ -43,6 +43,15 @@ public static class AuthHeaderHelper
                 string.IsNullOrWhiteSpace(version) ? AppVersion.Version : version)
             : null;
     }
+
+    // Some apps describe themselves in Authorization and send the token in its own header. Older Jellyfin reads the two
+    // together; Jellyfin 12 reads only Authorization, so the token joins it there.
+    private static string WithHeaderToken(string authorization, IHeaderDictionary headers) =>
+        authorization.StartsWith("MediaBrowser ", StringComparison.OrdinalIgnoreCase) &&
+        ExtractTokenFromAuthorizationValue(authorization) is null &&
+        HeaderToken(headers) is { } token && token.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.')
+            ? $"{authorization.TrimEnd().TrimEnd(',')}, Token=\"{token}\""
+            : authorization;
 
     /// <summary>
     /// Jellyfin 12 turns legacy authorization off by default, which refuses the old "Emby" scheme; the parameters

@@ -33,6 +33,7 @@ namespace allstarr.Controllers;
 [Route("")]
 [ServiceFilter(typeof(JellyfinAuthFilter), Order = int.MinValue)]
 [ServiceFilter(typeof(ProtocolExecutionContextFilter), Order = int.MinValue + 1)]
+[EmptyMusicListing(Order = int.MinValue + 2)]
 [ServiceFilter(typeof(CleanOnlyProtocolFilter), Order = int.MinValue + 2)]
 public partial class JellyfinController : ControllerBase
 {
@@ -1405,11 +1406,10 @@ public partial class JellyfinController : ControllerBase
         }
     }
 
+    // Jellyfin sends a browser on to web/. Its page names its scripts and styles relative to that folder, so answering
+    // the page itself here made the browser look for them at the root, where nothing was found and the page stayed blank.
     [HttpGet("", Order = 99)]
-    public async Task<IActionResult> ProxyRootRequest()
-    {
-        return await ProxyRequest("web/index.html");
-    }
+    public IActionResult ProxyRootRequest() => Redirect("web/");
 
     private async Task<IActionResult> RelayCurrentRequestAsync(string path)
     {
@@ -1470,6 +1470,10 @@ public partial class JellyfinController : ControllerBase
             path.StartsWith("allstarr/", StringComparison.OrdinalIgnoreCase))
             return NotFound(allstarr.Core.ClientApi.ClientApiError.ForStatus(404));
 
+        // The slash matters to a browser: without it the page's own scripts are looked up at the root.
+        if (path.Equals("web", StringComparison.OrdinalIgnoreCase) && Request.Path.Value?.EndsWith('/') != true)
+            return RedirectPermanent("web/" + Request.QueryString.Value);
+
         // Admin controllers own this namespace; never forward it upstream.
         if (path.StartsWith("api/admin", StringComparison.OrdinalIgnoreCase))
         {
@@ -1501,7 +1505,6 @@ public partial class JellyfinController : ControllerBase
             "users/new",
             "library/refresh",
             "library/virtualfolders",
-            "branding/",
             "notifications/admin"
         };
 

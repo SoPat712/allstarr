@@ -80,6 +80,9 @@ public static class JellyfinMusicEndpointPolicy
             return Control("Jellyfin web bootstrap");
         }
 
+        if ((HttpMethods.IsGet(method) || HttpMethods.IsHead(method)) && IsPublicBranding(path))
+            return Control("The web app reads the sign-in page's note and styles before anyone signs in.");
+
         if (AlwaysDeniedPrefixes.Any(prefix => MatchesPrefix(path, prefix)))
         {
             return Deny("The route is outside Allstarr's music-only Jellyfin surface.");
@@ -132,6 +135,50 @@ public static class JellyfinMusicEndpointPolicy
         }
 
         return Deny("The route is not part of the supported music-only Jellyfin surface.");
+    }
+
+    /// <summary>The operator's sign-in note, styles and splash picture, which Jellyfin shows to everyone.</summary>
+    public static bool IsPublicBranding(string? path) => Normalize(path).ToLowerInvariant() is
+        "branding/configuration" or "branding/css" or "branding/css.css" or "branding/splashscreen";
+
+    /// <summary>
+    /// What is left of a listing's <c>IncludeItemTypes</c> on a server that holds only music: null when the request
+    /// names no other kind, else the music kinds it names, which may be none.
+    /// </summary>
+    public static IReadOnlyList<string>? MusicKindsOfMixedListing(HttpRequest request)
+    {
+        if (!HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method)) return null;
+        var path = Normalize(request.Path.Value);
+        if (ListsOnlyOtherKinds(path)) return [];
+        if (!ListsByKind(path)) return null;
+        if (!request.Query.TryGetValue("IncludeItemTypes", out var raw) || string.IsNullOrWhiteSpace(raw.ToString()))
+        {
+            // Jellyfin Web's search asks for videos and photos by media type alone.
+            var media = request.Query["MediaTypes"].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return media.Length > 0 && media.All(OtherMediaTypes.Contains) ? [] : null;
+        }
+        var kinds = raw.ToString().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var music = kinds.Where(MusicItemTypes.Contains).ToArray();
+        return music.Length == kinds.Length ? null : music;
+    }
+
+    private static readonly HashSet<string> OtherMediaTypes = new(StringComparer.OrdinalIgnoreCase) { "Video", "Photo", "Book" };
+
+    // Jellyfin Web reads these on its home and search pages whatever the server holds, and asks again when refused.
+    private static bool ListsOnlyOtherKinds(string path) => path.ToLowerInvariant() is
+        "persons" or "livetv/programs" or "livetv/programs/recommended" or "shows/nextup" or "syncplay/list";
+
+    private static bool ListsByKind(string path) =>
+        IsUserItems(path) || IsUserSearchHints(path) || IsUserItemList(path, "latest") || IsUserItemList(path, "resume") ||
+        path.ToLowerInvariant() is "items" or "items/latest" or "items/filters" or "items/filters2" or "useritems/resume" or
+            "search/hints" or "genres" or "studios";
+
+    private static bool IsUserItemList(string path, string name)
+    {
+        var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments.Length == 4 && segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
+               segments[2].Equals("items", StringComparison.OrdinalIgnoreCase) &&
+               segments[3].Equals(name, StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool IsMusicItemType(string? itemType) =>
@@ -346,6 +393,8 @@ public static class JellyfinMusicEndpointPolicy
              path.Equals("system/info/public", StringComparison.OrdinalIgnoreCase) ||
              path.Equals("system/endpoint", StringComparison.OrdinalIgnoreCase) ||
              path.Equals("getutctime", StringComparison.OrdinalIgnoreCase) ||
+             // Jellyfin Web's playback settings page fills its language lists from this before it can save.
+             path.Equals("localization/cultures", StringComparison.OrdinalIgnoreCase) ||
              path.Equals("users/me", StringComparison.OrdinalIgnoreCase) ||
              path.Equals("users/public", StringComparison.OrdinalIgnoreCase) ||
              IsUserProfile(path) ||
@@ -556,7 +605,15 @@ public static class JellyfinMusicEndpointPolicy
         if (segments.Length == 4 &&
             segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
             segments[2].Equals("items", StringComparison.OrdinalIgnoreCase) &&
-            !segments[3].Equals("latest", StringComparison.OrdinalIgnoreCase)) return true;
+            !segments[3].Equals("latest", StringComparison.OrdinalIgnoreCase) &&
+            !segments[3].Equals("resume", StringComparison.OrdinalIgnoreCase)) return true;
+
+        // The older user-scoped form of UserItems/{id}/Rating and UserItems/{id}/UserData.
+        if (segments.Length == 5 &&
+            segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
+            segments[2].Equals("items", StringComparison.OrdinalIgnoreCase) &&
+            (segments[4].Equals("rating", StringComparison.OrdinalIgnoreCase) ||
+             segments[4].Equals("userdata", StringComparison.OrdinalIgnoreCase))) return true;
 
         if (segments.Length == 4 &&
             segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
@@ -644,14 +701,12 @@ public static class JellyfinMusicEndpointPolicy
 
         var isItems = path.Equals("items", StringComparison.OrdinalIgnoreCase) || IsUserItems(path);
         var isHints = path.Equals("search/hints", StringComparison.OrdinalIgnoreCase) || IsUserSearchHints(path);
-        var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        var userLatest = segments.Length == 4 && segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
-            segments[2].Equals("items", StringComparison.OrdinalIgnoreCase) && segments[3].Equals("latest", StringComparison.OrdinalIgnoreCase);
-        var usesIncludeTypes = userLatest || path.Equals("items/latest", StringComparison.OrdinalIgnoreCase) ||
+        var usesIncludeTypes = IsUserItemList(path, "latest") || path.Equals("items/latest", StringComparison.OrdinalIgnoreCase) ||
                                path.Equals("items/filters", StringComparison.OrdinalIgnoreCase) ||
                                path.Equals("items/filters2", StringComparison.OrdinalIgnoreCase) ||
-                               path.Equals("genres", StringComparison.OrdinalIgnoreCase);
-        var isResume = path.Equals("useritems/resume", StringComparison.OrdinalIgnoreCase);
+                               path.Equals("genres", StringComparison.OrdinalIgnoreCase) ||
+                               path.Equals("studios", StringComparison.OrdinalIgnoreCase);
+        var isResume = path.Equals("useritems/resume", StringComparison.OrdinalIgnoreCase) || IsUserItemList(path, "resume");
         var isSuggestions = path.Equals("items/suggestions", StringComparison.OrdinalIgnoreCase);
         if (!isItems && !isHints && !usesIncludeTypes && !isSuggestions && !isResume) return false;
 

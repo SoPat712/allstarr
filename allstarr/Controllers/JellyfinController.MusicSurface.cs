@@ -12,8 +12,7 @@ public partial class JellyfinController
     [HttpGet("Items/Filters", Order = 1)]
     [HttpGet("Items/Filters2", Order = 1)]
     [HttpGet("Genres", Order = 1)]
-    [HttpGet("Items/Latest", Order = 1)]
-    [HttpGet("Users/{userId}/Items/Latest", Order = 1)]
+    [HttpGet("Studios", Order = 1)]
     public Task<IActionResult> GetConstrainedMusicBrowse() =>
         ProxyConstrainedMusicQueryAsync("IncludeItemTypes", JellyfinMusicEndpointPolicy.DefaultMusicItemTypes);
 
@@ -21,7 +20,14 @@ public partial class JellyfinController
     public Task<IActionResult> GetConstrainedMusicSuggestions() =>
         ProxyConstrainedMusicQueryAsync("Type", JellyfinMusicEndpointPolicy.DefaultMusicItemTypes);
 
+    // Jellyfin builds this list from songs and shows their albums. Asked for every music kind, 10.11 lists artists and
+    // the same album several times.
+    [HttpGet("Items/Latest", Order = 1)]
+    [HttpGet("Users/{userId}/Items/Latest", Order = 1)]
+    public Task<IActionResult> GetConstrainedMusicLatest() => ProxyConstrainedMusicQueryAsync("IncludeItemTypes", "Audio");
+
     [HttpGet("UserItems/Resume", Order = 1)]
+    [HttpGet("Users/{userId}/Items/Resume", Order = 0)]
     public Task<IActionResult> GetConstrainedMusicResume() =>
         ProxyConstrainedMusicQueryAsync("IncludeItemTypes", JellyfinMusicEndpointPolicy.DefaultMusicItemTypes,
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["MediaTypes"] = "Audio" });
@@ -219,36 +225,27 @@ public partial class JellyfinController
     private async Task<IActionResult> ProxyMusicItemsResponseAsync(string endpoint)
     {
         var (body, statusCode) = await _proxyService.GetJsonAsync(endpoint, null, Request.Headers);
-        if (body == null) return HandleProxyResponse(body, statusCode);
+        return HandleProxyResponse(body == null ? null : KeepMusicRows(body), statusCode);
+    }
 
+    /// <summary>The media server's list without the rows that are not music, otherwise as it answered.</summary>
+    private static JsonDocument KeepMusicRows(JsonDocument body, bool folders = false)
+    {
+        if (body.RootElement.ValueKind != JsonValueKind.Object || !body.RootElement.TryGetProperty("Items", out var rows) ||
+            rows.ValueKind != JsonValueKind.Array) return body;
+        bool Kept(JsonElement row) => row.ValueKind == JsonValueKind.Object && row.TryGetProperty("Type", out var type) &&
+            type.ValueKind == JsonValueKind.String && (JellyfinMusicEndpointPolicy.IsMusicItemType(type.GetString()) ||
+                                                       folders && type.ValueEquals("Folder"));
+        if (rows.EnumerateArray().All(Kept)) return body;
         using (body)
         {
-            var root = JsonNode.Parse(body.RootElement.GetRawText()) as JsonObject;
-            if (root?["Items"] is not JsonArray items)
-            {
-                return new ContentResult
-                {
-                    Content = root?.ToJsonString() ?? "{}",
-                    ContentType = "application/json",
-                    StatusCode = statusCode
-                };
-            }
-
-            var originalCount = items.Count;
-            var filtered = items
-                .Where(item => item is JsonObject candidate &&
-                               JellyfinMusicEndpointPolicy.IsMusicItemType(candidate["Type"]?.GetValue<string>()))
-                .Select(item => item!.DeepClone())
-                .ToArray();
-            items.Clear();
-            foreach (var item in filtered) items.Add(item);
-            if (filtered.Length != originalCount) root["TotalRecordCount"] = filtered.Length;
-            return new ContentResult
-            {
-                Content = root.ToJsonString(),
-                ContentType = "application/json",
-                StatusCode = statusCode
-            };
+            var root = JsonObject.Create(body.RootElement)!;
+            var kept = new JsonArray(rows.EnumerateArray().Where(Kept).Select(row => JsonNode.Parse(row.GetRawText())).ToArray());
+            root["Items"] = kept;
+            // An app pages by the total, so only the rows left out come off it.
+            root["TotalRecordCount"] = body.RootElement.TryGetProperty("TotalRecordCount", out var total) && total.TryGetInt32(out var count)
+                ? Math.Max(kept.Count, count - (rows.GetArrayLength() - kept.Count)) : kept.Count;
+            return JsonSerializer.SerializeToDocument(root);
         }
     }
 

@@ -195,7 +195,8 @@ public class JellyfinAuthFilter : IAsyncActionFilter
              path.Equals("/Users/Public", StringComparison.OrdinalIgnoreCase) ||
              path.Equals("/UserImage", StringComparison.OrdinalIgnoreCase) ||
              path.Equals("/QuickConnect/Enabled", StringComparison.OrdinalIgnoreCase) ||
-             path.Equals("/QuickConnect/Connect", StringComparison.OrdinalIgnoreCase)))
+             path.Equals("/QuickConnect/Connect", StringComparison.OrdinalIgnoreCase) ||
+             JellyfinMusicEndpointPolicy.IsPublicBranding(path)))
         {
             return true;
         }

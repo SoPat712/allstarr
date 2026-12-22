@@ -93,6 +93,12 @@ public sealed class ProtocolStreamingResponseAdapter(TimeProvider? timeProvider 
             }
         }
 
+        // A library download keeps the file name Jellyfin gives it. A service's own name for its file stays out.
+        // The web server refuses a header with other characters, and a missing name is better than a failed download.
+        if (!providerStream && response.Content.Headers.TryGetValues("Content-Disposition", out var disposition) &&
+            disposition.ToArray() is var names && names.All(name => name.All(character => character is >= ' ' and <= '~')))
+            context.Response.Headers.ContentDisposition = names;
+
         if (headOnly)
         {
             context.Response.ContentType = response.Content.Headers.ContentType?.ToString() ?? "audio/mpeg";

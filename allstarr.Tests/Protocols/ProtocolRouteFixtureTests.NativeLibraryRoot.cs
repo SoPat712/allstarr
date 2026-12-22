@@ -141,9 +141,10 @@ public sealed partial class ProtocolRouteFixtureTests
 
             observed.Add(request.RequestUri.PathAndQuery);
             var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
+            // One folder level is read as asked; only a whole-library read is narrowed to music kinds.
             Assert.Equal(
-                JellyfinMusicEndpointPolicy.DefaultMusicItemTypes,
-                query["IncludeItemTypes"].ToString());
+                requestPath.Contains("ParentId", StringComparison.Ordinal) ? "" : JellyfinMusicEndpointPolicy.DefaultMusicItemTypes,
+                query.GetValueOrDefault("IncludeItemTypes").ToString());
             return Json(200, "{\"Items\":[{\"Id\":\"native-audio\",\"Type\":\"Audio\",\"Future\":true}],\"TotalRecordCount\":1}");
         });
         using var client = factory.CreateClient();

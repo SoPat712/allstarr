@@ -245,4 +245,16 @@ public class AuthHeaderHelperTests
         Assert.Contains("Version=\"1.0\"", header);
         Assert.Contains("Token=\"abc\"", header);
     }
+
+    [Theory]
+    [InlineData("MediaBrowser Client=\"App\", DeviceId=\"d\"", "separate", "MediaBrowser Client=\"App\", DeviceId=\"d\", Token=\"separate\"")]
+    [InlineData("Emby Client=\"App\"", "separate", "MediaBrowser Client=\"App\", Token=\"separate\"")]
+    [InlineData("MediaBrowser Client=\"App\", Token=\"own\"", "separate", "MediaBrowser Client=\"App\", Token=\"own\"")]
+    [InlineData("MediaBrowser Client=\"App\"", "bad\" quote", "MediaBrowser Client=\"App\"")]
+    public void A_token_in_its_own_header_joins_an_app_description_without_one(string authorization, string token, string expected)
+    {
+        var headers = new HeaderDictionary { ["Authorization"] = authorization, ["X-Emby-Token"] = token };
+
+        Assert.Equal(expected, AuthHeaderHelper.BuildForwardedAuthorization(headers));
+    }
 }
