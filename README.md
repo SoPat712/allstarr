@@ -71,21 +71,25 @@ Allstarr keeps its database, encryption key ring and the music it saves in one d
 
 ## Requirements
 
-- Docker with the Compose plugin, on a 64-bit x86 or ARM host, and Git.
+- Docker with the Compose plugin, on a 64-bit x86 or ARM host. Allstarr is about 250 MB to download and its sign-in helper about 320 MB. Together they take about 2 GB of disk.
+- 2 GB of free memory is a comfortable start. A new install uses about 400 MB, and a large library with a few listeners takes between 1 and 2 GB. Any 64-bit processor from the last ten years will do: Allstarr is mostly idle, and busiest while it reads your library for the first time.
 - A Jellyfin server, or a Subsonic or OpenSubsonic server such as Navidrome, with an administrator account. Allstarr is built for Jellyfin 12. Jellyfin 10.11 still works for now, but its support will end soon ([supported versions](docs/operations/jellyfin-music-surface-v12.md#supported-jellyfin-versions)).
 - A private network, VPN or authenticated proxy. Allstarr holds access to your media server and your service accounts, so PLEASE don't expose it directly to the internet.
 
 ## Quick start
 
+Make a folder, download one file and start it:
+
 ```bash
-git clone --branch beta https://github.com/SoPat712/allstarr.git
+mkdir allstarr
 cd allstarr
+curl -fLO https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml
 docker compose up -d
 ```
 
-The `beta` branch holds the version 3 beta. The default branch, `main`, still holds version 2, so a plain `git clone` gets you the old version. Keep the whole checkout around: Compose builds the extension sign-in helper from `sidecars/`, and `./allstarr.sh` handles updates and optional services.
+That's the whole install. There's nothing to clone, build or edit first, and you don't need a `.env` file. If you don't have `curl`, save [docker-compose.yml](https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml) into the folder from your browser instead.
 
-That starts Allstarr and its extension sign-in helper. You don't need a `.env` file or a setup script, and Allstarr keeps its data in `./data`.
+Compose starts Allstarr and its extension sign-in helper. The first start downloads both, so give it a few minutes. When `docker compose ps` says `healthy` for them, you're good to go. Allstarr keeps its data in `./data`, next to the Compose file, so please make the folder on a local disk and not on a network share.
 
 Then open the dashboard at `http://localhost:5275`. It only listens on the host's loopback address, so on a headless server, open an SSH tunnel from your own computer first and then browse to `http://localhost:5275`:
 
@@ -94,6 +98,8 @@ ssh -L 5275:127.0.0.1:5275 you@your-server
 ```
 
 If you'd rather open the dashboard from other machines on your network, see [private dashboard access](docs/operations/webui-access.md).
+
+**About the download link:** it's the version 3 beta, from the `beta` branch. GitHub's latest release and the default branch, `main`, are both still version 2, so don't use those for version 3 yet. Once 3.0.0 is out as a stable release, the link to use is `https://github.com/SoPat712/allstarr/releases/latest/download/docker-compose.yml`. If you'd rather have one exact version, version 3 releases from `3.0.0-rc.1` on have their own `docker-compose.yml` attached on the [releases page](https://github.com/SoPat712/allstarr/releases).
 
 ## First-run setup
 
@@ -126,8 +132,8 @@ These are the usual first-run problems. [Troubleshooting](docs/operations/troubl
 
 ## Optional extras
 
-- **Apple Music playback and downloads.** Upload a legally obtained Apple Music APK or APKM in **Sources → Services → Apple Music** (**Sign in to Apple Music → Advanced setup**), then run `./allstarr.sh enable apple`. Allstarr doesn't distribute any Apple code. See [Apple download provider](docs/operations/apple-download-provider.md).
-- **Automatic extension sign-in renewal.** A small Chromium service, on by default, completes the sign-in check that `api.zarz.moe` extensions ask for, so their sign-ins renew by themselves. It also passes Monochrome's browser check so Monochrome can play. `./allstarr.sh disable sessions` turns it off. See [session verifier](sidecars/session-verifier/README.md).
+- **Apple Music playback and downloads.** Upload a legally obtained Apple Music APK or APKM in **Sources → Services → Apple Music** (**Sign in to Apple Music → Advanced setup**), then run `./allstarr.sh enable apple`. This is the one extra that needs a clone of this repository, because it's built on your machine: Allstarr doesn't distribute any Apple code. See [Apple download provider](docs/operations/apple-download-provider.md).
+- **Automatic extension sign-in renewal.** A small Chromium service, on by default, completes the sign-in check that `api.zarz.moe` extensions ask for, so their sign-ins renew by themselves. It also passes Monochrome's browser check so Monochrome can play. Two lines in `.env` [turn it off](docs/operations/deployment-profiles.md#extension-sign-in-helper). See [session verifier](sidecars/session-verifier/README.md).
 - **Adding songs to your Jellyfin library.** Mount your music folder into the container at the same path Jellyfin uses, then choose it in **Settings → Library → Where added songs go**. See [storage operations](docs/operations/storage.md).
 - **Mixes from sound.** Connect AudioMuse in **Settings → Mixes and discovery**. See [AudioMuse](docs/operations/audiomuse.md).
 - **Alerts.** **Settings → Alerts** can send problems and chosen good news to ntfy, Discord, Telegram, Gotify or a webhook. See [alerts and notifications](docs/operations/notifications.md).
@@ -135,37 +141,46 @@ These are the usual first-run problems. [Troubleshooting](docs/operations/troubl
 
 ## Update and back up
 
-Always back up first! **Settings → Backups** makes verified backups of your settings, accounts and history, and can restore them too. Those backups don't include music files, though. For a complete copy, stop Allstarr and copy the whole data folder (use `sudo cp -a` if Docker created the files as root):
+Always back up first! **Settings → Backups** makes verified backups of your settings, accounts and history, and can restore them too. Those backups don't include music files, though. For a complete copy, stop Allstarr and copy the whole data folder:
 
 ```bash
 docker compose stop allstarr
-cp -a ./data ../allstarr-data-backup
+sudo cp -a ./data ../allstarr-data-backup
 docker compose up -d --no-deps allstarr
 ```
 
-Then update, in the folder you cloned:
+On Linux the `sudo` matters: only root can read the encryption key, and a copy without it can't open your saved accounts. With Docker Desktop on a Mac you can leave it out.
+
+**Did you upgrade from version 2?** Then don't download a new Compose file: you keep your own, and change the image in your override file. See [upgrade from version 2](docs/operations/deployment-profiles.md#upgrade-from-version-2).
+
+For everyone else: have a look at the [release notes](https://github.com/SoPat712/allstarr/releases), then update in the folder with your Compose file:
 
 ```bash
-git pull
-./allstarr.sh update
+curl -fLO https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml
+docker compose up -d
 ```
 
-`git pull` brings the newest beta's Compose file, which names its image, and `./allstarr.sh update` pulls that image and restarts Allstarr with any optional extras you enabled. I'd keep your own changes in `.env` or a `docker-compose.override.yml` rather than in the tracked files, so `git pull` stays clean. If you'd rather stay on one release, set `ALLSTARR_IMAGE` in `.env`. An installation upgraded from version 2 keeps its own Compose file and changes the image in its override file instead; see [upgrade from version 2](docs/operations/deployment-profiles.md#upgrade-from-version-2). Run `./allstarr.sh help` for the other commands, and see [storage operations](docs/operations/storage.md) for restore and rollback.
+The new Compose file names the newest beta's images, and `docker compose up -d` downloads them and restarts Allstarr. It replaces the old file, so I'd keep your own changes in `.env` or a `docker-compose.override.yml`. To stay on the version you have, just don't download a newer file.
+
+- **Did you clone the repository?** Your folder keeps working, so there's no need to reinstall. Run `git pull`, then `docker compose up -d`, or `./allstarr.sh update` if you use the Apple extra.
+- **Is there an `ALLSTARR_IMAGE` line in your `.env`?** It wins over the Compose file and keeps you on that version. The example file used to have one, so remove it if you want updates.
+
+[Storage operations](docs/operations/storage.md) covers restore and rollback.
 
 ## Deployment settings
 
-Most settings live in the dashboard. A few values are needed before Allstarr even starts, and those go in an optional `.env` file next to `docker-compose.yml`; copy `.env.example` to start. After a change, recreate the container with `./allstarr.sh up` or `docker compose up -d`.
+Most settings live in the dashboard. A few values are needed before Allstarr even starts, and those go in an optional `.env` file next to `docker-compose.yml`. You only need the lines you want to change; [`.env.example`](.env.example) shows the common ones. After a change, run `docker compose up -d`.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `ALLSTARR_IMAGE` | `ghcr.io/sopat712/allstarr:3.0.0-rc.1` | Image to run. |
+| `ALLSTARR_IMAGE` | `ghcr.io/sopat712/allstarr:3.0.0-rc.1` | Image to run. Leave it out to follow the Compose file. |
 | `ALLSTARR_DATA_PATH` | `./data` | Host folder or named volume for the data folder. |
 | `PROXY_BIND_ADDRESS`, `PROXY_PORT` | `0.0.0.0`, `5274` | Where music apps connect. |
 | `ADMIN_BIND_ADDRESS`, `ADMIN_PORT` | `127.0.0.1`, `5275` | Where the dashboard listens on the host. |
 | `ADMIN_BIND_ANY_IP`, `ADMIN_TRUSTED_SUBNETS` | `false`, empty | Allow the dashboard from other machines on the networks you list. |
 | `ADMIN_BASE_PATH` | empty | Serve the dashboard under a path such as `/allstarr` behind a reverse proxy. |
 | `BACKEND_TYPE`, `JELLYFIN_URL`, `SUBSONIC_URL` | `Jellyfin`, empty, empty | Optional first-run defaults. The connection saved in the dashboard wins. |
-| `SESSION_VERIFIER_URL` | `http://session-verifier:8000` | Address of the sign-in renewal service. Empty, together with `SESSION_VERIFIER_INSTANCES=0`, turns it off; `./allstarr.sh disable sessions` sets both. |
+| `SESSION_VERIFIER_URL` | `http://session-verifier:8000` | Address of the sign-in renewal service. Empty, together with `SESSION_VERIFIER_INSTANCES=0`, turns it off. |
 
 Everything else is in [configuration](docs/operations/configuration.md).
 

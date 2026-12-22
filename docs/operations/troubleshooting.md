@@ -9,13 +9,15 @@ docker compose ps
 docker compose logs --tail 200 allstarr
 ```
 
-`./allstarr.sh status` and `./allstarr.sh logs allstarr` do the same thing. Please read a log before you share it, and take out any addresses you want to keep private.
+Please read a log before you share it, and take out any addresses you want to keep private.
 
 ## Docker can't start Allstarr
 
 - **A port is already in use.** Another service holds port 5274 or 5275 on the host. Set `PROXY_PORT` or `ADMIN_PORT` in `.env` to a free port, then run `docker compose up -d`.
 - **Allstarr asks for a persistent folder or says the data folder is not ready.** The data folder must be mounted at `/app/data` and sit on local disk; Allstarr won't put its database on NFS or SMB. See [the data folder](storage.md#the-data-folder).
-- **A change in `.env` did nothing.** Deployment values are read when the container is created. Run `docker compose up -d` or `./allstarr.sh up`; `docker compose restart` keeps the old values, so it won't help here.
+- **A change in `.env` did nothing.** Deployment values are read when the container is created. Run `docker compose up -d`; `docker compose restart` keeps the old values, so it won't help here.
+- **An image can't be downloaded.** Compose needs both of its images before it starts anything. If only `allstarr-session-verifier` fails, `docker compose up -d allstarr` starts Allstarr without the sign-in helper, and `docker compose up -d` adds it later.
+- **An update changed nothing.** Look for an `ALLSTARR_IMAGE` line in `.env`. It keeps Allstarr on that version, whatever the Compose file says. Remove it, then run `docker compose up -d`.
 
 ## Setup can't reach the media server
 

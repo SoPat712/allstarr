@@ -6,7 +6,8 @@ packages themselves by [`tools/licenses/generate-notices.sh`](tools/licenses/gen
 them by hand. Each package's full license text and copyright notice is inside the package, at the address listed.
 
 Allstarr's own image holds the .NET packages, the dashboard bundle, the fonts and the system packages of its base
-image. The two sidecar images are built on your machine from `sidecars/` with the Python packages listed for each.
+image. The `session-verifier` image is published beside it, with Debian's Chromium and the Python packages listed for
+it. The `apple-gateway` image is only ever built on your machine, from `sidecars/`.
 Code that Allstarr adapted from other projects is described, with its notices, in the
 [reference ledger](docs/architecture/reference-projects.md).
 

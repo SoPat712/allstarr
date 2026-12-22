@@ -4,17 +4,26 @@ Allstarr runs as one core container, plus a small sign-in helper for extensions 
 
 ## Install
 
-Install Docker with Compose and Git, then get the `beta` branch of this repository and start it:
+You need Docker with the Compose plugin. Make a folder on a local disk, download the Compose file into it and start it:
 
 ```bash
-git clone --branch beta https://github.com/SoPat712/allstarr.git
+mkdir allstarr
 cd allstarr
+curl -fLO https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml
 docker compose up -d
 ```
 
-The `beta` branch holds the version 3 beta; the default branch, `main`, still holds version 2. Heads up: the Compose file alone isn't enough, because Compose builds the extension sign-in helper from `sidecars/`, and `./allstarr.sh` handles updates and optional services.
+The Compose file is all you need. Which link to use depends on the version you want:
 
-This starts Allstarr from the pinned application image, and the extension sign-in helper, which Compose builds from the checkout the first time. Allstarr's only persistent mount is `./data:/app/data`; the helper keeps nothing. You don't need a `.env` file. Music apps use port 5274. The dashboard is at `http://localhost:5275`, bound to the host's loopback address.
+| Version | Link to `docker-compose.yml` |
+| --- | --- |
+| Newest version 3 beta | `https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml` |
+| One exact version, from `3.0.0-rc.1` on | `https://github.com/SoPat712/allstarr/releases/download/v<version>/docker-compose.yml` |
+| Newest stable version, once 3.0.0 is out | `https://github.com/SoPat712/allstarr/releases/latest/download/docker-compose.yml` |
+
+The last one doesn't work yet: GitHub's latest release and the default branch, `main`, are still version 2. Each release also has the example settings attached, as `example.env`.
+
+This downloads and starts two images: Allstarr, and the extension sign-in helper. The Compose file of a release always names the pair that release published. If the helper's image can't be downloaded, Compose builds it from this repository instead, which takes a minute or a few. Allstarr's only persistent mount is `./data:/app/data`; the helper keeps nothing. You don't need a `.env` file. Music apps use port 5274. The dashboard is at `http://localhost:5275`, bound to the host's loopback address.
 
 On a server without a desktop, reach the dashboard through an SSH tunnel, for example `ssh -L 5275:127.0.0.1:5275 you@server`, then open `http://localhost:5275` on your own computer. To open it from your network instead, see [keep administration private](webui-access.md#keep-administration-private).
 
@@ -22,20 +31,36 @@ Open the dashboard, choose Jellyfin or Subsonic / OpenSubsonic, and verify a med
 
 ## Update
 
-Before you update, create and download a backup in **Settings → Backups**, and keep the previous image and a stopped copy of the data folder. Then run this in the checkout:
+Before you update, create and download a backup in **Settings → Backups**, and keep the previous image and a stopped copy of the data folder.
+
+If your installation was upgraded from version 2, keep its own Compose file: change the image in `docker-compose.override.yml`, as in [step 4 of the upgrade](#step-by-step), then run `docker compose up -d --no-deps allstarr`. The rest of this section isn't for you.
+
+Everyone else runs this in the folder with the Compose file, using the link you [installed from](#install):
+
+```bash
+curl -fLO https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml
+docker compose up -d
+```
+
+The new file names the new images. Compose downloads them first and only then recreates the containers, so if a download fails, the old version keeps running. The new file replaces the old one: keep your own changes in `.env` or `docker-compose.override.yml`, which plain `docker compose` reads by itself.
+
+To stay on one version, keep its Compose file. `ALLSTARR_IMAGE` in `.env` wins over the Compose file, so a newer file changes nothing about Allstarr while that line is there. `.env.example` used to come with one; if you copied it, delete the line to get updates again.
+
+Old images stay on disk until you delete them. Once you're happy with the new version, `docker image ls` shows them and `docker image rm ghcr.io/sopat712/allstarr:<old version>` removes one. Hang on to the last one until then, since that's your way back.
+
+### With a clone of the repository
+
+If you cloned the repository, which used to be the way to install, your folder keeps working and you don't have to move anything. Update with:
 
 ```bash
 git pull
-./allstarr.sh update
+docker compose up -d
 ```
 
-`git pull` brings the Compose file of the newest beta, which names its image. I'd keep your own changes in `.env` or `docker-compose.override.yml`, not in tracked files, so the pull stays clean.
+`git pull` brings the Compose file of the newest beta. `./allstarr.sh` is a helper script for a clone. You need it for the [Apple extra](#optional-apple-downloads), so with that one, run `./allstarr.sh update` after the pull instead. For everything else, plain `docker compose` does the same job. It reads your `docker-compose.override.yml` too.
 
-`./allstarr.sh update` checks the deployment files, pulls the configured Allstarr image and recreates the saved profiles. A failed pull or optional service build stops startup. It doesn't change Git files or delete volumes. To stay on one pinned release, set `ALLSTARR_IMAGE` in `.env`; it wins over the Compose file's default.
-
-Other commands:
-
-- `./allstarr.sh up` starts the saved profiles without pulling the application image.
+- `./allstarr.sh update` checks the deployment files, pulls the configured images and recreates the saved profiles. A failed pull or Apple build stops startup. It doesn't change Git files or delete volumes.
+- `./allstarr.sh up` starts the saved profiles without pulling newer images.
 - `./allstarr.sh status` lists their containers.
 - `./allstarr.sh logs [service]` follows their logs.
 - `./allstarr.sh down` stops the saved deployment without deleting its volumes.
@@ -45,6 +70,18 @@ An earlier installation may keep its data in the project's `allstarr-data` volum
 ## Optional Apple downloads
 
 The `apple` profile adds Allstarr's Apple gateway and the wrapper it uses. Neither publishes a host port.
+
+Both are built on your machine, so this extra needs a clone of the repository. If you installed with just the Compose file, move your installation into a clone once, and update it [as a clone](#with-a-clone-of-the-repository) from then on. In your current folder:
+
+```bash
+docker compose down
+git clone --branch beta https://github.com/SoPat712/allstarr.git ../allstarr-clone
+sudo mv ./data ../allstarr-clone/
+cd ../allstarr-clone
+docker compose up -d
+```
+
+If you have a `.env` or a `docker-compose.override.yml`, move them along before you start it.
 
 First, get a supported Apple Music for Android APK or APKM legally. In **Sources → Services → Apple Music**, choose **Sign in to Apple Music**, open **Advanced setup** and upload the package. Then run:
 
@@ -70,14 +107,16 @@ Spotify lyrics run inside Allstarr with a connected Spotify account and need no 
 
 Some extensions, such as Deezer and Tidal from the SpotiFLAC catalog, sign in through `api.zarz.moe`, which asks for a check page when they first sign in and now and then after. A small Chromium service, the session verifier, completes that check for Allstarr: when an extension is turned on, when its sign-in runs out, and when you choose **Sign in**. You only see the page to do it by hand if the helper couldn't. It also passes Monochrome's browser check, so the built-in Monochrome source can play. It runs by default, publishes no host port and stores no provider sessions.
 
-To turn it off, run `./allstarr.sh disable sessions`, or put these two lines in `.env` and run `docker compose up -d`:
+To turn it off, put these two lines in `.env` and run `docker compose up -d`:
 
 ```bash
 SESSION_VERIFIER_INSTANCES=0
 SESSION_VERIFIER_URL=
 ```
 
-With it off, an extension that needs the check shows it on its page under **Sources**, and you complete it in your browser. Monochrome's page says **Needs a browser check**, and your other sources play its songs. Saved connections are kept. `./allstarr.sh enable sessions` turns it back on. See the [session verifier](../../sidecars/session-verifier/README.md) for its limits and retries.
+That removes its container, but Compose would still download the helper's image with every update. To skip that too, name Allstarr when you start or update it: `docker compose up -d allstarr`. In a clone, `./allstarr.sh disable sessions` does all of this for you.
+
+With it off, an extension that needs the check shows it on its page under **Sources**, and you complete it in your browser. Monochrome's page says **Needs a browser check**, and your other sources play its songs. Saved connections are kept. To turn it back on, delete the two lines and run `docker compose up -d`. See the [session verifier](../../sidecars/session-verifier/README.md) for its limits and retries.
 
 ## Upgrade from version 2
 
@@ -255,4 +294,4 @@ Source builds use the developer script under `tools/`:
 ./tools/develop.sh update
 ```
 
-The script adds `tools/docker-compose.source.yml` to the base file. `up` builds the current checkout. `update` needs a clean tracked tree on a tracked branch; it fast-forwards and builds before recreating. It supports Git worktrees and does not prune shared images or build caches. `./tools/develop.sh mode release` returns to published images. If an older installation saved source mode, `./allstarr.sh` stops and points you to the developer script.
+The script adds `tools/docker-compose.source.yml` to the base file. `up` builds Allstarr and the sign-in helper from the current checkout. `update` needs a clean tracked tree on a tracked branch; it fast-forwards and builds before recreating. It supports Git worktrees and does not prune shared images or build caches. `./tools/develop.sh mode release` returns to published images. If an older installation saved source mode, `./allstarr.sh` stops and points you to the developer script.

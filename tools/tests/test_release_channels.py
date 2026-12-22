@@ -15,7 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 def workflow_script(name: str) -> str:
     workflow = (ROOT / ".github/workflows/docker.yml").read_text()
     step = re.search(
-        r"(?ms)^      - name: " + re.escape(name) + r"\n(.*?)(?=^      - name:|\Z)",
+        r"(?ms)^      - name: " + re.escape(name) + r"\n(.*?)(?=^      - name:|^ {2,4}\S|\Z)",
         workflow,
     )
     if step is None:
@@ -156,6 +156,113 @@ class StablePromotionTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIsNone(source)
         self.assertFalse(any(call[2] == "create" for call in calls))
+
+
+class SignInHelperTests(unittest.TestCase):
+    DIGESTS = {"AMD64_DIGEST": "sha256:" + "a" * 64, "ARM64_DIGEST": "sha256:" + "b" * 64}
+
+    def tag(self, **overrides):
+        environment = dict(self.DIGESTS, IMAGE="ghcr.io/example/helper",
+                           TAGS="ghcr.io/example/helper:3.1.0\nghcr.io/example/helper:v3.1.0")
+        environment.update(overrides)
+        with tempfile.TemporaryDirectory() as directory:
+            temporary = pathlib.Path(directory)
+            docker = temporary / "docker"
+            docker.write_text('#!/bin/sh\necho "$*" >> "$CALLS"\n')
+            docker.chmod(0o755)
+            result = subprocess.run(
+                ["bash", "-c", workflow_script("Tag the sign-in helper for both architectures")],
+                env=dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"],
+                         CALLS=str(temporary / "calls"), **environment),
+                capture_output=True, text=True)
+            calls = temporary / "calls"
+            return result, calls.read_text().splitlines() if calls.exists() else []
+
+    def test_every_tag_names_both_architectures(self):
+        result, calls = self.tag()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([
+            "buildx imagetools create --tag ghcr.io/example/helper:3.1.0 --tag ghcr.io/example/helper:v3.1.0 "
+            f"ghcr.io/example/helper@{self.DIGESTS['AMD64_DIGEST']} ghcr.io/example/helper@{self.DIGESTS['ARM64_DIGEST']}"
+        ], calls)
+
+    def test_a_missing_architecture_or_tag_publishes_nothing(self):
+        for overrides in ({"ARM64_DIGEST": ""}, {"AMD64_DIGEST": ""}, {"TAGS": ""}):
+            with self.subTest(overrides=overrides):
+                result, calls = self.tag(**overrides)
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual([], calls)
+
+
+class ReleaseFilesTests(unittest.TestCase):
+    def check(self, images: str, private: str = "", architectures=("amd64", "arm64")):
+        with tempfile.TemporaryDirectory() as directory:
+            docker = pathlib.Path(directory) / "docker"
+            docker.write_text("#!" + sys.executable + "\n" + textwrap.dedent("""\
+                import json,os,sys
+                arguments=sys.argv[1:]
+                if arguments==['compose','config','--images']:
+                    print(os.environ['IMAGES'])
+                elif arguments[:4]==['buildx','imagetools','inspect','--raw']:
+                    if arguments[4]==os.environ['PRIVATE']: sys.exit('denied')
+                    print(json.dumps({'manifests':[{'platform':{'os':'linux','architecture':name}}
+                        for name in os.environ['ARCHITECTURES'].split()+['unknown']]}))
+                else:
+                    sys.exit(1)
+                """))
+            docker.chmod(0o755)
+            return subprocess.run(
+                ["bash", "-c", workflow_script("Check that anybody can pull the images")],
+                env=dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"], VERSION="3.1.0",
+                         IMAGES=images, PRIVATE=private, ARCHITECTURES=" ".join(architectures)),
+                capture_output=True, text=True)
+
+    def test_public_images_of_this_release_pass(self):
+        result = self.check("ghcr.io/example/music:3.1.0\nghcr.io/example/helper:3.1.0")
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_an_image_people_cannot_run_keeps_the_files_off_the_release(self):
+        helper = "ghcr.io/example/helper:3.1.0"
+        for name, arguments in {
+            "private package": {"images": helper, "private": helper},
+            "another version": {"images": "ghcr.io/example/helper:3.0.0"},
+            "no ARM image": {"images": helper, "architectures": ("amd64",)},
+            "no image at all": {"images": ""},
+        }.items():
+            with self.subTest(name):
+                self.assertNotEqual(0, self.check(**arguments).returncode)
+
+    def attach(self, release_exists: bool):
+        with tempfile.TemporaryDirectory() as directory:
+            temporary = pathlib.Path(directory)
+            (temporary / ".env.example").write_text("PROXY_PORT=5274\n")
+            (temporary / "docker-compose.yml").write_text("services: {}\n")
+            gh = temporary / "gh"
+            gh.write_text('#!/bin/sh\nif [ "$2" = view ]; then exit "$MISSING"; fi\nls >> "$CALLS"\necho "$*" >> "$CALLS"\n')
+            sleep = temporary / "sleep"
+            sleep.write_text("#!/bin/sh\nexit 0\n")
+            for program in (gh, sleep):
+                program.chmod(0o755)
+            calls = temporary / "calls"
+            result = subprocess.run(
+                ["bash", "-c", workflow_script("Attach the Compose file and the example settings to the release")],
+                cwd=temporary,
+                env=dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"], CALLS=str(calls),
+                         GITHUB_REF_NAME="v3.1.0", MISSING="0" if release_exists else "1"),
+                capture_output=True, text=True)
+            return result, calls.read_text().splitlines() if calls.exists() else []
+
+    def test_the_compose_file_and_example_settings_are_attached(self):
+        result, calls = self.attach(True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("example.env", calls)
+        self.assertEqual("release upload v3.1.0 docker-compose.yml example.env --clobber", calls[-1])
+
+    def test_a_missing_release_is_reported(self):
+        result, calls = self.attach(False)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("v3.1.0", result.stderr)
+        self.assertEqual([], calls)
 
 
 class MediaMirrorTests(unittest.TestCase):

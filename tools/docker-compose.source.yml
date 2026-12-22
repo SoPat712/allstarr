@@ -3,3 +3,7 @@ services:
     image: allstarr:development
     build:
       context: .
+  session-verifier:
+    image: allstarr-session-verifier:development
+    build:
+      context: ./sidecars/session-verifier

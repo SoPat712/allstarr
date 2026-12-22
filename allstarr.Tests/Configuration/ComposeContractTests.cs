@@ -48,11 +48,8 @@ public sealed class ComposeContractTests
     public void EnvironmentExample_UsesCanonicalBeta()
     {
         var environment = File.ReadAllText(Path.Combine(_repositoryRoot, ".env.example"));
-        var versionSource = File.ReadAllText(Path.Combine(_repositoryRoot, "allstarr", "AppVersion.cs"));
-        var version = Regex.Match(versionSource, "Version\\s*=\\s*\"([^\"]+)\"").Groups[1].Value;
-
-        Assert.False(string.IsNullOrWhiteSpace(version));
-        Assert.Contains($"ALLSTARR_IMAGE=ghcr.io/sopat712/allstarr:{version}", environment, StringComparison.Ordinal);
+        // Commented out: a copied file that names a version would keep Allstarr on it through every later update.
+        Assert.Contains($"# ALLSTARR_IMAGE=ghcr.io/sopat712/allstarr:{AppVersion.Version}", environment, StringComparison.Ordinal);
         Assert.Contains("ADMIN_BIND_ANY_IP=false", environment, StringComparison.Ordinal);
 
         Assert.DoesNotContain("PROVIDER_METADATA_FANOUT_CONCURRENCY", environment, StringComparison.Ordinal);
@@ -72,7 +69,6 @@ public sealed class ComposeContractTests
             "ADMIN_PORT",
             "ADMIN_TRUSTED_SUBNETS",
             "ALLSTARR_DATA_PATH",
-            "ALLSTARR_IMAGE",
             "BACKEND_TYPE",
             "JELLYFIN_URL",
             "PROXY_BIND_ADDRESS",
@@ -174,6 +170,7 @@ public sealed class ComposeContractTests
             };
             foreach (var key in start.Environment.Keys.Where(key => key.StartsWith("ALLSTARR_", StringComparison.Ordinal) ||
                          key.StartsWith("COMPOSE_", StringComparison.Ordinal) || key.StartsWith("ADMIN_", StringComparison.Ordinal) ||
+                         key.StartsWith("SESSION_VERIFIER_", StringComparison.Ordinal) || key.StartsWith("APPLE_", StringComparison.Ordinal) ||
                          key.StartsWith("PROXY_", StringComparison.Ordinal)).ToArray()) start.Environment.Remove(key);
             start.ArgumentList.Add("compose");
             if (source)
@@ -201,10 +198,20 @@ public sealed class ComposeContractTests
             Assert.False(helper.TryGetProperty("volumes", out _));
             Assert.Equal(1, helper.GetProperty("deploy").GetProperty("replicas").GetInt32());
             Assert.Equal(source, core.TryGetProperty("build", out var build));
+            var helperSource = helper.GetProperty("build").GetProperty("context").GetString();
             if (source)
             {
                 Assert.Equal(root, build.GetProperty("context").GetString());
                 Assert.Equal("allstarr:development", core.GetProperty("image").GetString());
+                Assert.Equal(Path.Combine(root, "sidecars", "session-verifier"), helperSource);
+                Assert.Equal("allstarr-session-verifier:development", helper.GetProperty("image").GetString());
+            }
+            else
+            {
+                Assert.Equal($"ghcr.io/sopat712/allstarr:{AppVersion.Version}", core.GetProperty("image").GetString());
+                Assert.Equal($"ghcr.io/sopat712/allstarr-session-verifier:{AppVersion.Version}", helper.GetProperty("image").GetString());
+                // One downloaded file has no folders beside it, so the fallback can't be a local path.
+                Assert.Equal("https://github.com/SoPat712/allstarr.git#beta:sidecars/session-verifier", helperSource);
             }
             Assert.False(core.TryGetProperty("depends_on", out _));
             Assert.False(core.TryGetProperty("profiles", out _));
@@ -223,11 +230,82 @@ public sealed class ComposeContractTests
                     var sidecar = services.GetProperty(name);
                     Assert.Equal("apple", Assert.Single(sidecar.GetProperty("profiles").EnumerateArray()).GetString());
                     Assert.False(sidecar.TryGetProperty("ports", out _));
+                    // Built here and never looked up: a registry has no image of ours under these names.
+                    Assert.True(sidecar.TryGetProperty("build", out _));
+                    Assert.Equal("never", sidecar.GetProperty("pull_policy").GetString());
                 }
             }
             Assert.False(File.Exists(Path.Combine(root, ".env")));
         }
         finally { Directory.Delete(root, recursive: true); }
+    }
+
+    // People download docker-compose.yml into an empty folder, so everything that starts by default must come from the
+    // project's own registry or from that folder's data.
+    [Fact]
+    public async Task Compose_StartsFromAnEmptyFolderWithThePublishedImagesOnly()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"allstarr-alone-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            File.Copy(Path.Combine(_repositoryRoot, "docker-compose.yml"), Path.Combine(root, "docker-compose.yml"));
+            var start = new ProcessStartInfo("docker")
+            {
+                WorkingDirectory = root,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            // Only what Docker itself needs, so no variable of the machine running the test hides a wrong default.
+            foreach (var key in start.Environment.Keys.Where(key => key is not ("PATH" or "HOME")).ToArray()) start.Environment.Remove(key);
+            foreach (var argument in new[] { "compose", "config", "--format", "json" }) start.ArgumentList.Add(argument);
+            using var process = Process.Start(start)!;
+            var output = process.StandardOutput.ReadToEndAsync();
+            var error = process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync();
+            Assert.True(process.ExitCode == 0, await error);
+            // A warning here is the first thing a new user would see.
+            Assert.Equal("", (await error).Trim());
+            using var model = JsonDocument.Parse(await output);
+            Assert.False(model.RootElement.TryGetProperty("configs", out _));
+            Assert.False(model.RootElement.TryGetProperty("secrets", out _));
+            var services = model.RootElement.GetProperty("services").EnumerateObject().ToArray();
+            Assert.NotEmpty(services);
+            Assert.All(services, service =>
+            {
+                // Compose downloads an image first and builds it only when that fails, which an empty folder can do from
+                // the public repository alone.
+                if (service.Value.TryGetProperty("build", out var build))
+                    Assert.StartsWith("https://github.com/SoPat712/allstarr.git#", build.GetProperty("context").GetString(), StringComparison.Ordinal);
+                Assert.Matches($"^ghcr\\.io/sopat712/[a-z-]+:{Regex.Escape(AppVersion.Version)}$", service.Value.GetProperty("image").GetString());
+                if (!service.Value.TryGetProperty("volumes", out var volumes)) return;
+                Assert.All(volumes.EnumerateArray().Where(volume => volume.GetProperty("type").GetString() == "bind"),
+                    volume => Assert.Equal(Path.Combine(root, "data"), volume.GetProperty("source").GetString()));
+            });
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public void InstallSteps_DownloadOnlyTheComposeFile()
+    {
+        foreach (var (file, start, end) in new[]
+                 {
+                     ("README.md", "\n## Quick start\n", "\n## First-run setup\n"),
+                     (Path.Combine("docs", "operations", "deployment-profiles.md"), "\n## Install\n", "\n## Update\n"),
+                     (Path.Combine("website", "index.html"), "<section id=\"install\"", "</section>")
+                 })
+        {
+            var text = File.ReadAllText(Path.Combine(_repositoryRoot, file));
+            var from = text.IndexOf(start, StringComparison.Ordinal);
+            Assert.True(from >= 0, file);
+            var steps = text[from..text.IndexOf(end, from, StringComparison.Ordinal)];
+            Assert.Contains("/docker-compose.yml", steps, StringComparison.Ordinal);
+            Assert.Contains("docker compose up -d", steps, StringComparison.Ordinal);
+            Assert.DoesNotContain("git clone", steps, StringComparison.Ordinal);
+            Assert.DoesNotContain("allstarr.sh", steps, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -377,6 +455,37 @@ public sealed class ComposeContractTests
         Assert.True(imagePushIndex > smokeTestIndex);
         Assert.Equal(1, workflow.Split("push: true", StringSplitOptions.None).Length - 1);
         Assert.DoesNotContain("continue-on-error: true", workflow, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SignInHelperPublishing_FollowsTheSameChecksAndReleaseAsAllstarr()
+    {
+        var workflow = File.ReadAllText(Path.Combine(_repositoryRoot, ".github", "workflows", "docker.yml"));
+        var helper = Section(workflow, "\n  session-verifier:\n");
+        var tags = Section(workflow, "\n  session-verifier-tags:\n");
+        var files = Section(workflow, "\n  release-files:\n");
+
+        Assert.Contains("needs: ci-passed", helper, StringComparison.Ordinal);
+        Assert.Contains("runner: ubuntu-24.04-arm", helper, StringComparison.Ordinal);
+        Assert.DoesNotContain("setup-qemu-action", helper, StringComparison.Ordinal);
+        var smokeTest = helper.IndexOf("name: Smoke test the sign-in helper", StringComparison.Ordinal);
+        var login = helper.IndexOf("docker/login-action", StringComparison.Ordinal);
+        var push = helper.IndexOf("push=true", StringComparison.Ordinal);
+        Assert.True(smokeTest >= 0 && login > smokeTest && push > login);
+        // The helper's tag is Allstarr's version, so a release publishes every image its Compose file names.
+        Assert.Contains("type=semver,pattern={{version}}", tags, StringComparison.Ordinal);
+        Assert.Contains("needs: [ci-passed, docker, session-verifier-tags]", files, StringComparison.Ordinal);
+        Assert.Contains("if: github.ref_type == 'tag'", files, StringComparison.Ordinal);
+        Assert.DoesNotContain("docker/login-action", files, StringComparison.Ordinal);
+        Assert.True(files.IndexOf("gh release upload", StringComparison.Ordinal) > files.IndexOf("Check that anybody can pull the images", StringComparison.Ordinal));
+    }
+
+    private static string Section(string workflow, string job)
+    {
+        var start = workflow.IndexOf(job, StringComparison.Ordinal);
+        Assert.True(start >= 0, job.Trim());
+        var next = Regex.Match(workflow[(start + job.Length)..], @"(?m)^  [a-z-]+:$");
+        return next.Success ? workflow.Substring(start, job.Length + next.Index) : workflow[start..];
     }
 
     [Fact]

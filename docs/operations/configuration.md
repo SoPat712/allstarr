@@ -4,11 +4,11 @@ Allstarr keeps its settings in its database, and you change them in the dashboar
 
 ## Deployment values
 
-`.env` is optional. `docker-compose.yml` reads it and passes these values to the container; it doesn't mount `.env` inside the container. `.env.example` lists the common ones. A version 2 Compose file does mount `.env` at `/app/.env`; version 3 reads the same deployment values from it, and the [upgrade from version 2](deployment-profiles.md#upgrade-from-version-2) works with that file unchanged.
+`.env` is optional. `docker-compose.yml` reads it and passes these values to the container; it doesn't mount `.env` inside the container. Create it next to the Compose file with only the lines you want to change. [`.env.example`](../../.env.example) lists the common ones, and each release has it attached as `example.env`. A version 2 Compose file does mount `.env` at `/app/.env`; version 3 reads the same deployment values from it, and the [upgrade from version 2](deployment-profiles.md#upgrade-from-version-2) works with that file unchanged.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `ALLSTARR_IMAGE` | the release named in `.env.example` | Application image. Set a tag or digest to choose a release. |
+| `ALLSTARR_IMAGE` | the release named in the Compose file | Application image. Set a tag or digest to stay on one release; a newer Compose file doesn't change it. |
 | `ALLSTARR_DATA_PATH` | `./data` | Host folder or named volume mounted at `/app/data`. |
 | `PROXY_BIND_ADDRESS`, `PROXY_PORT` | `0.0.0.0`, `5274` | Host address and port for music apps. |
 | `ADMIN_BIND_ADDRESS`, `ADMIN_PORT` | `127.0.0.1`, `5275` | Host address and port for the dashboard. |
@@ -18,11 +18,12 @@ Allstarr keeps its settings in its database, and you change them in the dashboar
 | `BACKEND_TYPE`, `JELLYFIN_URL`, `SUBSONIC_URL` | `Jellyfin`, empty, empty | Optional start-up defaults for the media server. A connection saved in first-run setup takes precedence. |
 | `SESSION_VERIFIER_URL` | `http://session-verifier:8000` | Address of the [session helper](../../sidecars/session-verifier/README.md) that signs extensions in and passes Monochrome's browser check. Empty turns its use off. |
 | `SESSION_VERIFIER_INSTANCES` | `1` | `0` stops the sign-in helper's container. |
+| `SESSION_VERIFIER_IMAGE` | the helper published with that release | Image of the sign-in helper, for example a copy in your own registry. |
 | `ADMIN_PASSWORD_SIGN_IN` | empty | `true` turns media-server password sign-in for the dashboard back on, whatever **Settings → People and sign-in** says. It's the way back in if you allowed only single sign-on and your identity provider breaks. `false` keeps passwords off, but only while single sign-on is running. Empty leaves it to the setting. See [only allow single sign-on](webui-access.md#only-allow-single-sign-on). |
 
-The sign-in helper runs by default. If you want it off, set both `SESSION_VERIFIER_INSTANCES=0` and an empty `SESSION_VERIFIER_URL=`, or run `./allstarr.sh disable sessions`, which writes both lines for you. Compose hands the address to Allstarr as `Extensions__SessionVerification__BaseUrl`.
+The sign-in helper runs by default. If you want it off, set both `SESSION_VERIFIER_INSTANCES=0` and an empty `SESSION_VERIFIER_URL=`; see [extension sign-in helper](deployment-profiles.md#extension-sign-in-helper). Compose hands the address to Allstarr as `Extensions__SessionVerification__BaseUrl`.
 
-After you change a deployment value, recreate the container with `./allstarr.sh up` or `docker compose up -d`. A few of these values also show up in the dashboard as read-only fields, so you can check what's actually in effect.
+After you change a deployment value, run `docker compose up -d` to recreate the container. A few of these values also show up in the dashboard as read-only fields, so you can check what's actually in effect.
 
 For HTTPS, a reverse-proxy path or single sign-on, see [HTTPS, private dashboard access and SSO](webui-access.md). For install, update and rollback, see [deployment](deployment-profiles.md).
 
@@ -147,11 +148,7 @@ Listeners can pick **Clean only** for themselves in Settings → Listening when 
 
 ## Optional services
 
-You don't need to edit Compose files to turn optional containers on and off; `allstarr.sh` does it for you:
+You don't need to edit the Compose file to turn optional containers on and off:
 
-```bash
-./allstarr.sh enable apple
-./allstarr.sh disable sessions   # the extension sign-in helper, on by default
-```
-
-See [Apple downloads](apple-download-provider.md), the [session verifier](../../sidecars/session-verifier/README.md) and [deployment](deployment-profiles.md#optional-apple-downloads).
+- The extension sign-in helper is on by default, and [two lines in `.env`](deployment-profiles.md#extension-sign-in-helper) turn it off. The [session verifier](../../sidecars/session-verifier/README.md) page says what it does.
+- The Apple gateway is off by default. It's built on your machine from a clone of the repository, with `./allstarr.sh enable apple`. See [Apple downloads](apple-download-provider.md) and [deployment](deployment-profiles.md#optional-apple-downloads).

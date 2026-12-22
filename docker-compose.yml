@@ -1,4 +1,9 @@
 ---
+# This file is all Allstarr needs. Put it in a folder of its own and run: docker compose up -d
+# Then open the dashboard at http://localhost:5275 on this machine. Music apps connect to port 5274.
+# To change a port or a folder, use a .env file beside this one instead of editing it, so a newer copy of this file
+# can simply replace it when you update.
+# Guide: https://github.com/SoPat712/allstarr/blob/beta/README.md#quick-start
 name: allstarr
 services:
   allstarr:
@@ -43,9 +48,11 @@ services:
     security_opt:
     - no-new-privileges:true
   session-verifier:
+    # Carries Allstarr's own version: every release publishes both images under the same number. When this one can't be
+    # downloaded, Compose builds it from the repository instead, so Allstarr itself still starts.
+    image: "${SESSION_VERIFIER_IMAGE:-ghcr.io/sopat712/allstarr-session-verifier:3.0.0-rc.1}"
     build:
-      context: "./sidecars/session-verifier"
-    image: "${SESSION_VERIFIER_IMAGE:-allstarr/session-verifier:1.1.0}"
+      context: "https://github.com/SoPat712/allstarr.git#beta:sidecars/session-verifier"
     restart: unless-stopped
     deploy:
       replicas: ${SESSION_VERIFIER_INSTANCES:-1}
@@ -72,9 +79,12 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+  # The two Apple services are only ever built on this machine, from a checkout, by ./allstarr.sh enable apple. Without
+  # the pull policy, Compose would first look for their image names in a public registry, where they aren't ours.
   apple-gateway:
     build:
       context: "./sidecars/apple-gateway"
+    pull_policy: never
     image: "${APPLE_GATEWAY_IMAGE:-allstarr/apple-gateway:1.1.0}"
     restart: unless-stopped
     depends_on:
@@ -118,6 +128,7 @@ services:
         TARGET_ARCH: "${APPLE_WRAPPER_TARGET_ARCH:-x86_64}"
         BUILD_PLATFORM: linux/amd64
         RUNTIME_PLATFORM: "${APPLE_WRAPPER_RUNTIME_PLATFORM:-linux/amd64}"
+    pull_policy: never
     image: "${APPLE_WRAPPER_IMAGE:-allstarr/wrapper-v2:0.0.2}"
     restart: unless-stopped
     environment:

@@ -17,7 +17,7 @@ The **Apple Music setup** card in **Sources → Services → Apple Music** has t
 
 ### Build the gateway
 
-You'll need Apple Music for Android, obtained legally from a source you're allowed to use; Allstarr doesn't download or redistribute it. Choose **Sign in to Apple Music**, open **Advanced setup** and upload the APK or APKM. Then run on the Docker host:
+You'll need Apple Music for Android, obtained legally from a source you're allowed to use; Allstarr doesn't download or redistribute it. Choose **Sign in to Apple Music**, open **Advanced setup** and upload the APK or APKM. Then run on the Docker host, in a clone of the repository ([here's how to move](deployment-profiles.md#optional-apple-downloads) if you installed with just the Compose file):
 
 ```bash
 ./allstarr.sh enable apple

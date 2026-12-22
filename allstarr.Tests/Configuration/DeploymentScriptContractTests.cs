@@ -65,11 +65,13 @@ public sealed class DeploymentScriptContractTests : IDisposable
         Assert.Equal(0, result.Code);
         Assert.False(File.Exists(Path.Combine(root, ".env")));
         Assert.Equal(command == "update", Commands.Any(line => line.EndsWith("pull allstarr", StringComparison.Ordinal)));
-        Assert.DoesNotContain(Commands, line => line.StartsWith("git ", StringComparison.Ordinal) || line.EndsWith("build allstarr", StringComparison.Ordinal));
+        Assert.Equal(command == "update", Commands.Any(line => line.EndsWith("pull session-verifier", StringComparison.Ordinal)));
+        Assert.DoesNotContain(Commands, line => line.StartsWith("git ", StringComparison.Ordinal) || line.EndsWith("build allstarr", StringComparison.Ordinal) ||
+            line.EndsWith("build session-verifier", StringComparison.Ordinal));
         Assert.Equal(apple, Commands.Any(line => line.EndsWith("build apple-gateway", StringComparison.Ordinal)));
         var start = Array.FindIndex(Commands, line => line.Contains("up -d", StringComparison.Ordinal));
         Assert.True(start >= 0);
-        Assert.Contains("--remove-orphans --wait --wait-timeout 180", Commands[start], StringComparison.Ordinal);
+        Assert.EndsWith("--remove-orphans --wait --wait-timeout 180", Commands[start], StringComparison.Ordinal);
         if (apple) Assert.True(Array.FindIndex(Commands, line => line.EndsWith("build apple-gateway", StringComparison.Ordinal)) < start);
     }
 
@@ -109,8 +111,26 @@ public sealed class DeploymentScriptContractTests : IDisposable
 
         Assert.Equal(0, (await RunAsync("allstarr.sh", ["enable", "sessions"])).Code);
         Assert.Equal("UNRELATED=kept\n", File.ReadAllText(environment));
-        Assert.Contains(Commands, line => line.EndsWith("build session-verifier", StringComparison.Ordinal));
+        // Only a source checkout builds the helper; everybody else runs the published image.
+        Assert.Equal(source, Commands.Any(line => line.EndsWith("build session-verifier", StringComparison.Ordinal)));
         Assert.DoesNotContain(Commands, line => line.Contains("volume rm", StringComparison.Ordinal));
+    }
+
+    // Compose downloads the image of every service it starts, even one that runs no copies, so a helper that is
+    // turned off is left out by naming the others.
+    [Theory]
+    [InlineData("up", false, "allstarr")]
+    [InlineData("update", false, "allstarr")]
+    [InlineData("update", true, "allstarr apple-gateway apple-wrapper")]
+    public async Task Release_NeverDownloadsAHelperThatIsTurnedOff(string command, bool apple, string started)
+    {
+        File.WriteAllText(Path.Combine(root, ".env"), "SESSION_VERIFIER_INSTANCES=0\nSESSION_VERIFIER_URL=\n");
+        if (apple) File.WriteAllText(Path.Combine(root, ".allstarr-profiles"), "apple\n");
+
+        Assert.Equal(0, (await RunAsync("allstarr.sh", [command])).Code);
+
+        Assert.DoesNotContain(Commands, line => line.Contains("session-verifier", StringComparison.Ordinal));
+        Assert.EndsWith("--wait-timeout 180 " + started, Assert.Single(Commands, line => line.Contains("up -d", StringComparison.Ordinal)), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -240,6 +260,16 @@ public sealed class DeploymentScriptContractTests : IDisposable
         var result = await RunAsync("allstarr.sh", [command], new() { ["FIXTURE_FAIL"] = failure });
         Assert.NotEqual(0, result.Code);
         Assert.DoesNotContain(Commands, line => line.Contains("up -d", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Release_UpdateBuildsTheSignInHelperWhenItsImageCantBeDownloaded()
+    {
+        var result = await RunAsync("allstarr.sh", ["update"], new() { ["FIXTURE_FAIL"] = "pull session-verifier" });
+
+        Assert.Equal(0, result.Code);
+        Assert.Contains(Commands, line => line.EndsWith("build session-verifier", StringComparison.Ordinal));
+        Assert.Contains(Commands, line => line.Contains("up -d", StringComparison.Ordinal));
     }
 
     [Theory]

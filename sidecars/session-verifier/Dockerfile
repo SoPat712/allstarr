@@ -5,6 +5,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     CHROME_PATH=/usr/bin/chromium \
     PATH=/app/.venv/bin:$PATH
 
+# Chromium is most of this image. The publishing workflow passes the current month, so releases within one month share
+# this layer and people download it once, and a new month brings Debian's current Chromium.
+ARG PACKAGES_AS_OF=
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates chromium xvfb tini \
     && rm -rf /var/lib/apt/lists/* \

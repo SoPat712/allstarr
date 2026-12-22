@@ -52,7 +52,7 @@ Most settings moved to the dashboard, and a value saved there wins. `.env` is fo
 
 ### Which image tag do I want?
 
-For the version 3 beta, the one named in the `beta` branch's Compose file. `git clone` without `--branch beta` gives you version 2, since that's still the default branch. [Install](deployment-profiles.md#install) has the exact commands.
+The one in the Compose file you downloaded, so you don't have to pick. The `beta` branch's Compose file names the newest version 3 beta. `:latest` and the default branch, `main`, are still version 2. [Install](deployment-profiles.md#install) lists the links.
 
 ## Everyday use
 

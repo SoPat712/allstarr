@@ -117,7 +117,7 @@ A complete copy of the stopped data folder is the full backup: database, key rin
 
 ```bash
 docker compose stop allstarr
-cp -a ./data ../allstarr-data-backup
+sudo cp -a ./data ../allstarr-data-backup
 docker compose up -d --no-deps allstarr
 ```
 

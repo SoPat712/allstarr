@@ -93,8 +93,15 @@ preserve_existing_data() {
 }
 
 start_stack() {
+  local services=()
   preserve_existing_data
-  docker compose "${COMPOSE[@]}" up -d --remove-orphans --wait --wait-timeout 180
+  # Compose downloads the image of a service even when it runs no copies of it, so with the helper off the services
+  # that do run are named.
+  if sessions_off; then
+    services=(allstarr)
+    if profiles | grep -qx apple; then services+=(apple-gateway apple-wrapper); fi
+  fi
+  docker compose "${COMPOSE[@]}" up -d --remove-orphans --wait --wait-timeout 180 ${services[@]+"${services[@]}"}
 }
 
 remember_profile() {
@@ -221,9 +228,6 @@ up() {
   if profiles | grep -qx apple; then
     docker compose "${COMPOSE[@]}" build apple-gateway
   fi
-  if ! sessions_off; then
-    docker compose "${COMPOSE[@]}" build session-verifier
-  fi
   start_stack
   docker compose "${COMPOSE[@]}" ps
 }
@@ -234,11 +238,12 @@ update() {
   compose_args
   docker compose "${COMPOSE[@]}" config --quiet
   docker compose "${COMPOSE[@]}" pull allstarr
+  if ! sessions_off; then
+    # The Compose file says where to build it from, so an image that can't be downloaded doesn't stop the update.
+    docker compose "${COMPOSE[@]}" pull session-verifier || docker compose "${COMPOSE[@]}" build session-verifier
+  fi
   if profiles | grep -qx apple; then
     docker compose "${COMPOSE[@]}" build apple-gateway
-  fi
-  if ! sessions_off; then
-    docker compose "${COMPOSE[@]}" build session-verifier
   fi
   start_stack
   docker compose "${COMPOSE[@]}" ps
@@ -285,7 +290,7 @@ Usage: ./allstarr.sh COMMAND
   disable apple                     Stop and remove Apple containers; preserve sessions
   enable sessions                   Turn the extension sign-in helper back on (on by default)
   disable sessions                  Turn the sign-in helper off; retain saved sign-ins
-  update                            Pull the configured image and recreate saved profiles
+  update                            Pull the configured images and recreate saved profiles
   status                            Show containers and saved profiles
   logs [service]                    Follow container logs
   up                                Start saved profiles without pulling an image
@@ -293,7 +298,8 @@ Usage: ./allstarr.sh COMMAND
   prepare-apple [INPUT] [ARCH]       Verify and build Apple without starting it
   install-apple [INPUT] [ARCH]       Alias for enable apple
 
-Plain docker compose up -d starts Allstarr and its extension sign-in helper.
+Plain docker compose up -d starts Allstarr and its extension sign-in helper, and
+needs only docker-compose.yml. This script is for a full checkout.
 The optional Apple profile is saved in .allstarr-profiles for this script.
 Source builds use ./tools/develop.sh.
 Use Settings > Backups for database backups and restore on restart.

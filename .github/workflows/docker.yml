@@ -24,6 +24,7 @@ jobs:
     outputs:
       app-version: ${{ steps.app-version.outputs.version }}
       stable-release: ${{ steps.app-version.outputs.stable-release }}
+      session-verifier-image: ${{ steps.names.outputs.session-verifier }}
     steps:
       - name: Checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
@@ -45,6 +46,12 @@ jobs:
             stable_release=true
           fi
           echo "stable-release=${stable_release}" >> "${GITHUB_OUTPUT}"
+
+      - name: Name the sign-in helper's image
+        id: names
+        shell: bash
+        # A registry accepts only lower-case names.
+        run: echo "session-verifier=${REGISTRY}/${IMAGE_NAME,,}-session-verifier" >> "${GITHUB_OUTPUT}"
 
       - name: Wait for CI to pass on this commit
         shell: bash
@@ -252,3 +259,226 @@ jobs:
             docker buildx imagetools create --tag "${stable_image}" "${source_image}@${PUBLISHED_DIGEST}"
             verify_tag "${stable_image}"
           fi
+
+  # The sign-in helper carries Allstarr's version, not one of its own, so the Compose file of a release always names an
+  # image this same run published. Nothing has to be compared with an earlier release: a new version is a new tag, and
+  # when the helper didn't change, its layers come from the shared cache and people download nothing new.
+  session-verifier:
+    needs: ci-passed
+    # Each architecture is built and started on a machine of its own kind. The smoke test drives a real Chromium,
+    # which is slow and unreliable under emulation.
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ${{ needs.ci-passed.outputs.session-verifier-image }}
+    outputs:
+      amd64: ${{ steps.digest.outputs.amd64 }}
+      arm64: ${{ steps.digest.outputs.arm64 }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4
+
+      - name: Choose the month of the system packages
+        id: packages
+        run: echo "month=$(date -u +%Y-%m)" >> "${GITHUB_OUTPUT}"
+
+      - name: Build the sign-in helper for its smoke test
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
+        with:
+          context: sidecars/session-verifier
+          load: true
+          platforms: linux/${{ matrix.arch }}
+          push: false
+          tags: allstarr-session-verifier:release-smoke
+          build-args: PACKAGES_AS_OF=${{ steps.packages.outputs.month }}
+          cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache-${{ matrix.arch }}
+
+      # Started through the published Compose file, so the limits people run it with are the ones that are tested.
+      - name: Smoke test the sign-in helper
+        shell: bash
+        env:
+          SESSION_VERIFIER_IMAGE: allstarr-session-verifier:release-smoke
+        run: |
+          set -euo pipefail
+
+          cleanup() {
+            docker compose logs session-verifier || true
+            docker compose down --remove-orphans || true
+          }
+          trap cleanup EXIT
+
+          docker compose up --detach --no-deps --wait --wait-timeout 120 session-verifier
+          docker compose run --rm --no-TTY --no-deps --env PYTHONPATH=/app \
+            --volume "${PWD}/sidecars/session-verifier/tools/smoke_browser.py:/tmp/smoke_browser.py:ro" \
+            session-verifier sh /app/entrypoint.sh python /tmp/smoke_browser.py
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract sign-in helper metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ${{ env.IMAGE }}
+          labels: |
+            org.opencontainers.image.title=allstarr-session-verifier
+            org.opencontainers.image.description=Allstarr's extension sign-in helper
+            org.opencontainers.image.version=${{ needs.ci-passed.outputs.app-version }}
+
+      # Pushed without a tag; the next job gives both architectures their shared one.
+      - name: Build and push the sign-in helper
+        id: publish-helper
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
+        with:
+          context: sidecars/session-verifier
+          platforms: linux/${{ matrix.arch }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: PACKAGES_AS_OF=${{ steps.packages.outputs.month }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache-${{ matrix.arch }}
+          cache-to: type=registry,ref=${{ env.IMAGE }}:buildcache-${{ matrix.arch }},mode=max
+
+      - name: Remember the pushed digest
+        id: digest
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIGEST: ${{ steps.publish-helper.outputs.digest }}
+        run: echo "${ARCH}=${DIGEST}" >> "${GITHUB_OUTPUT}"
+
+  session-verifier-tags:
+    needs: [ci-passed, session-verifier]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract sign-in helper tags
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ${{ needs.ci-passed.outputs.session-verifier-image }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+
+      - name: Tag the sign-in helper for both architectures
+        shell: bash
+        env:
+          IMAGE: ${{ needs.ci-passed.outputs.session-verifier-image }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+          AMD64_DIGEST: ${{ needs.session-verifier.outputs.amd64 }}
+          ARM64_DIGEST: ${{ needs.session-verifier.outputs.arm64 }}
+        run: |
+          set -euo pipefail
+
+          for digest in "${AMD64_DIGEST}" "${ARM64_DIGEST}"; do
+            if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo 'The sign-in helper was not pushed for both architectures.' >&2
+              exit 1
+            fi
+          done
+
+          tag_arguments=()
+          while IFS= read -r tag; do
+            [ -z "${tag}" ] || tag_arguments+=(--tag "${tag}")
+          done <<< "${TAGS}"
+          if [ "${#tag_arguments[@]}" -eq 0 ]; then
+            echo 'There is no tag to publish the sign-in helper under.' >&2
+            exit 1
+          fi
+
+          docker buildx imagetools create "${tag_arguments[@]}" "${IMAGE}@${AMD64_DIGEST}" "${IMAGE}@${ARM64_DIGEST}"
+
+  # Installing starts with downloading these files, so they appear on the release only once everybody can pull both of
+  # the images they name. The release itself is written by hand, usually at the same moment as its tag.
+  release-files:
+    if: github.ref_type == 'tag'
+    needs: [ci-passed, docker, session-verifier-tags]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+
+      # Without signing in to the registry, as on a new user's machine. A package that was just created is private
+      # until its owner makes it public.
+      - name: Check that anybody can pull the images
+        shell: bash
+        env:
+          VERSION: ${{ needs.ci-passed.outputs.app-version }}
+        run: |
+          set -euo pipefail
+
+          images="$(docker compose config --images)"
+          test -n "${images}"
+          while IFS= read -r image; do
+            if [[ "${image}" != *":${VERSION}" ]]; then
+              echo "docker-compose.yml names ${image}, which is not part of release ${VERSION}." >&2
+              exit 1
+            fi
+            if ! manifest="$(docker buildx imagetools inspect --raw "${image}")"; then
+              echo "${image} can't be pulled without signing in. Make its package public, then re-run this job." >&2
+              exit 1
+            fi
+            for architecture in amd64 arm64; do
+              if ! jq --exit-status --arg architecture "${architecture}" \
+                'any(.manifests[]?; .platform.os == "linux" and .platform.architecture == $architecture)' \
+                <<< "${manifest}" >/dev/null; then
+                echo "${image} has no ${architecture} image." >&2
+                exit 1
+              fi
+            done
+            echo "Anybody can pull ${image}."
+          done <<< "${images}"
+
+      - name: Attach the Compose file and the example settings to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          # A release file can't start with a dot.
+          cp .env.example example.env
+          for attempt in {1..60}; do
+            if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+              gh release upload "${GITHUB_REF_NAME}" docker-compose.yml example.env --clobber
+              exit 0
+            fi
+            sleep 30
+          done
+
+          echo "There is no release for ${GITHUB_REF_NAME} yet. Create it, then re-run this job." >&2
+          exit 1

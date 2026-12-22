@@ -13,17 +13,28 @@ for Allstarr in a real Chromium, clicking the checkbox when Cloudflare shows one
   shared secret, and adds it to stream requests as `?s=`, the way the web player does. A session lasts about 12
   hours.
 
-`docker compose up -d` builds and starts it with Allstarr, and Allstarr reaches it at `http://session-verifier:8000`.
-`./allstarr.sh up` and `update` rebuild it. If you'd rather not run it, turn it off; your saved connections stay, and
-sign-ins go back to verifying by hand:
+`docker compose up -d` downloads and starts it with Allstarr, and Allstarr reaches it at
+`http://session-verifier:8000`. If you'd rather not run it, turn it off with these two lines in `.env`, then run
+`docker compose up -d`. Your saved connections stay, and sign-ins go back to verifying by hand:
 
 ```bash
-./allstarr.sh disable sessions
+SESSION_VERIFIER_INSTANCES=0
+SESSION_VERIFIER_URL=
 ```
 
-That writes `SESSION_VERIFIER_INSTANCES=0` and an empty `SESSION_VERIFIER_URL=` into `.env`. If you run Compose by
-hand, you'll need to set both yourself. `./allstarr.sh enable sessions` removes them again. Other deployments can set
-`Extensions__SessionVerification__BaseUrl` to the helper's private address.
+In a clone of the repository, `./allstarr.sh disable sessions` writes both lines and `./allstarr.sh enable sessions`
+removes them again. Other deployments can set `Extensions__SessionVerification__BaseUrl` to the helper's private
+address.
+
+## The image
+
+Every Allstarr release publishes `ghcr.io/sopat712/allstarr-session-verifier` for amd64 and arm64 under Allstarr's own
+version, so the Compose file of a release always names a helper from that same release. If the helper didn't change
+between two releases, their images share their layers and you download next to nothing. Chromium comes from Debian,
+and the first release of each month picks up Debian's current one.
+
+To run your own changes, `./tools/develop.sh up` in source mode builds the helper from this folder, together with
+Allstarr. See [source development](../../docs/operations/deployment-profiles.md#source-development).
 
 ## When it runs
 

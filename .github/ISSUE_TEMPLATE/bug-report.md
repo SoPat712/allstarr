@@ -27,7 +27,7 @@ Does it happen every time, sometimes, or only once?
 
 - Allstarr version: [shown on the dashboard's Settings page, or the image tag you run]
 - Install type: [Docker Compose from a release / Compose from source / plain `docker run` / local development / other]
-- Compose profiles or optional extras enabled: [none / apple / sessions] (`./allstarr.sh status` lists them)
+- Compose profiles or optional extras enabled: [none / apple / sign-in helper turned off] (`docker compose ps -a` lists the containers)
 - Host and architecture: [e.g. Debian 13 on amd64 / Synology on arm64 / Docker Desktop on macOS]
 - Reverse proxy in front: [none / Caddy / nginx / Traefik / other]
 - Install history: [fresh version 3 install / upgraded from version 2 / updated from an earlier version 3 image]

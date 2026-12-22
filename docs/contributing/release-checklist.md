@@ -29,7 +29,19 @@ ALLSTARR_IMAGE=ghcr.io/sopat712/allstarr:<version>
 
 Replace `<version>` with the published version. To keep the exact bytes, use `ghcr.io/sopat712/allstarr@sha256:<digest>` instead. `stable` follows later releases; an exact version or digest keeps a group on its chosen build. Before the first plain-version release, use an explicitly published preview version rather than assuming the `stable` alias exists.
 
-A version 3 beta also moves the `beta` branch to the release commit. The README's quick start clones that branch and `git pull` updates it, so its Compose file must name the image that was just published.
+### What a release publishes
+
+`docker-compose.yml` names two images, Allstarr and its sign-in helper, and both carry Allstarr's version. A tag's run of the publication workflow builds both, so the Compose file of a release can only name images that release published. There's no separate helper version to bump: when the helper didn't change, the new tag shares its layers with the last one. When you change the application version, change both image names in `docker-compose.yml` too; the Compose contract tests fail until they match.
+
+Installing and updating mean downloading that one file, so publish in this order:
+
+1. Push the tag and create its GitHub release.
+2. Wait for the publication workflow. Its last job, `release-files`, checks that both images can be pulled for amd64 and arm64 without signing in, then attaches `docker-compose.yml` and `example.env` to the release. If the release doesn't exist yet, the job waits half an hour for it and then fails; create it and re-run the job.
+3. Move the `beta` branch to the release commit. The README's quick start downloads the Compose file from that branch, so moving it earlier hands people a file whose images don't exist yet.
+
+GitHub creates every new package as private, and the workflow can't change that. Before the first release with a new image, run the publication workflow by hand from `dev`, which publishes that image under the `dev` tag, and make the package public in its settings on GitHub.
+
+After 3.0.0 is released as stable, `releases/latest/download/docker-compose.yml` starts to work. Switch the links in the README, [deployment](../operations/deployment-profiles.md#install) and the website to it then.
 
 Keep existing version tags fixed. If something needs correcting, publish another version. Announce the version, short changelog and any required setup together, then verify one tester's sign-in, playback and seek before inviting the rest of the group.
 

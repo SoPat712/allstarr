@@ -207,16 +207,17 @@
         <div class="section-head">
           <span class="eyebrow">Install</span>
           <h2 id="install-title">Up and running in three steps.</h2>
-          <p class="lead">You need Docker with the Compose plugin on a 64-bit x86 or ARM host, Git, and a Jellyfin or Subsonic server with an administrator account.</p>
+          <p class="lead">You need Docker with the Compose plugin on a 64-bit x86 or ARM host, and a Jellyfin or Subsonic server with an administrator account.</p>
         </div>
         <ol class="steps">
           <li>
             <h3>Start Allstarr</h3>
-            <pre tabindex="0" aria-label="Commands to start Allstarr"><code>git clone --branch beta \
-  https://github.com/SoPat712/allstarr.git
+            <pre tabindex="0" aria-label="Commands to start Allstarr"><code>mkdir allstarr
 cd allstarr
+curl -fLO \
+  https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml
 docker compose up -d</code></pre>
-            <p>No setup script or <code>.env</code> file is needed. Allstarr keeps its data in <code>./data</code>.</p>
+            <p>That one file is all you need: nothing to clone, build or edit first. Allstarr keeps its data in <code>./data</code>, next to it.</p>
           </li>
           <li>
             <h3>Connect your media server</h3>
@@ -229,7 +230,7 @@ docker compose up -d</code></pre>
           </li>
         </ol>
         <div class="note">
-          <p>Version 3 is installed from the <code>beta</code> branch. The <a href="https://github.com/SoPat712/allstarr#quick-start">quick start</a> has every detail, <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/deployment-profiles.md">deployment profiles</a> cover updates and optional services, and <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/troubleshooting.md">troubleshooting</a> covers the usual first-run problems. Keep Allstarr on a private network, a VPN or behind an authenticated proxy; don't expose it directly to the internet.</p>
+          <p>The link is the version 3 beta; GitHub's latest release is still version 2. The <a href="https://github.com/SoPat712/allstarr#quick-start">quick start</a> has every detail, <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/deployment-profiles.md">deployment profiles</a> cover updates and optional services, and <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/troubleshooting.md">troubleshooting</a> covers the usual first-run problems. Keep Allstarr on a private network, a VPN or behind an authenticated proxy; don't expose it directly to the internet.</p>
         </div>
       </div>
     </section>
