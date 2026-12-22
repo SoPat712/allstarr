@@ -538,6 +538,78 @@ public sealed class PlaybackStartTimingTests
         }
     }
 
+    // A source that stops part way through a song, after the headers went out, ends the response by closing the
+    // connection: no error escapes to the server, and the play's record names the source as interrupted.
+    [Fact]
+    public async Task ASourceThatStopsPartWayThroughClosesTheConnectionAndIsRecorded()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new ProviderCheckServiceTests.Factory(database.Options);
+        var clock = new ManualTimeProvider();
+        var store = Store(factory, clock);
+        var context = new DefaultHttpContext();
+        context.Features.Set<Microsoft.AspNetCore.Http.Features.IHttpResponseFeature>(new StartedResponse());
+        var lifetime = new AbortRecorder();
+        context.Features.Set<Microsoft.AspNetCore.Http.Features.IHttpRequestLifetimeFeature>(lifetime);
+        context.Response.Body = new MemoryStream();
+
+        await new PlaybackStartTimingMiddleware(async http =>
+        {
+            PlaybackStartTimings.Current!.Enable();
+            var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StreamContent(new StoppingRead()) };
+            var file = Assert.IsType<Microsoft.AspNetCore.Mvc.FileStreamResult>(await new ProtocolStreamingResponseAdapter().CreateAsync(
+                http, response, default, false, providerStream: true,
+                interrupted: () => PlaybackStartTimings.Current?.Attempt("deezer", PlaybackAttemptOutcome.Interrupted, null)));
+            await using var audio = file.FileStream;
+            await audio.CopyToAsync(http.Response.Body);
+        }, store, clock).InvokeAsync(context);
+
+        Assert.True(lifetime.Aborted);
+        var saved = Assert.Single(await store.ReadAsync(10, default));
+        Assert.Equal(PlaybackStartTimingMiddleware.InterruptedOutcome, saved.Outcome);
+        var attempt = Assert.Single(saved.Attempts!);
+        Assert.Equal(("deezer", PlaybackAttemptOutcome.Interrupted), (attempt.Provider, attempt.Outcome));
+    }
+
+    // An error no source stop was marked for is not swallowed: it still reaches the error handler.
+    [Fact]
+    public async Task AnErrorBeforeAnyAudioStillReachesTheErrorHandler()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new ProviderCheckServiceTests.Factory(database.Options);
+        var clock = new ManualTimeProvider();
+        var context = new DefaultHttpContext();
+        context.Features.Set<Microsoft.AspNetCore.Http.Features.IHttpResponseFeature>(new StartedResponse());
+        context.Response.Body = new MemoryStream();
+        await Assert.ThrowsAsync<IOException>(() => new PlaybackStartTimingMiddleware(_ => throw new IOException("unrelated"),
+            Store(factory, clock), clock).InvokeAsync(context));
+    }
+
+    private sealed class StartedResponse : Microsoft.AspNetCore.Http.Features.HttpResponseFeature
+    {
+        public override bool HasStarted => true;
+    }
+
+    private sealed class AbortRecorder : Microsoft.AspNetCore.Http.Features.IHttpRequestLifetimeFeature
+    {
+        public bool Aborted { get; private set; }
+        public CancellationToken RequestAborted { get; set; }
+        public void Abort() => Aborted = true;
+    }
+
+    private sealed class StoppingRead : MemoryStream
+    {
+        private bool delivered;
+        public override bool CanSeek => false;
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (delivered) throw new IOException("The source stopped delivering audio.");
+            delivered = true;
+            buffer.Span[0] = 1;
+            return ValueTask.FromResult(1);
+        }
+    }
+
     private static PlaybackStartTimingStore Store(IDbContextFactory<AllstarrDbContext> factory, TimeProvider clock) =>
         new(factory, clock, NullLogger<PlaybackStartTimingStore>.Instance);
     private static PlaybackStartSample Sample(DateTimeOffset time) =>

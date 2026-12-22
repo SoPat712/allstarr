@@ -109,6 +109,42 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.True(afterReads <= 25 && beforeReads >= afterReads * 10, measurement);
     }
 
+    // Naming the service each song would play from plans a route per song. The songs of one page share the listener's
+    // accounts and one read of the links, and get the answers they would get alone.
+    [Fact]
+    public async Task ClientApi_ItemDetailsRoutesOfOnePageShareTheirReads()
+    {
+        var reads = new ItemDetailsReads();
+        using var factory = ClientDetailsFactory(_ => Json(200, """{"Id":"listener"}"""), services =>
+        {
+            services.RemoveAll<IDbContextFactory<AllstarrDbContext>>();
+            services.AddSingleton<IDbContextFactory<AllstarrDbContext>>(provider => new AdminAuthTestDbContextFactory(
+                new DbContextOptionsBuilder<AllstarrDbContext>(provider.GetRequiredService<DbContextOptions<AllstarrDbContext>>())
+                    .AddInterceptors(reads).Options));
+        });
+        using var client = CreateClientApiClient(factory);
+        var recordings = new List<Guid>();
+        for (var index = 0; index < 31; index++) recordings.Add(await SeedClientDetailsAsync(factory, "listener", "route-" + index, personal: false));
+        var principal = (await factory.Services.GetRequiredService<BackendIdentityResolver>().ResolveAsync(new("Jellyfin", "listener")))!;
+        var execution = new ProtocolExecutionContext(ProtocolKind.Jellyfin, "primary", "listener", principal, "routes", DateTimeOffset.UtcNow.AddMinutes(5), default);
+        using var scope = factory.Services.CreateScope();
+        var gateway = scope.ServiceProvider.GetRequiredService<IProtocolProviderGateway>();
+        async Task<(string?[] Providers, int Reads)> PlanAsync(ProtocolExecutionContext context)
+        {
+            reads.Count = 0;
+            var providers = new List<string?>();
+            foreach (var recording in recordings) providers.Add(await gateway.GetStreamingProviderAsync(context, "allstarr", recording.ToString("D")));
+            return (providers.ToArray(), reads.Count);
+        }
+        await PlanAsync(execution);
+        var alone = await PlanAsync(execution);
+        var together = await PlanAsync(execution with { RouteBatch = new(recordings) });
+        var measurement = $"31 routes: alone {alone.Reads} reads; together {together.Reads} reads";
+        _lyricsSearchOutput.WriteLine(measurement);
+        Assert.Equal(alone.Providers, together.Providers);
+        Assert.True(together.Reads * 3 <= alone.Reads, measurement);
+    }
+
     private sealed class ItemDetailsReads : DbCommandInterceptor
     {
         internal int Count;

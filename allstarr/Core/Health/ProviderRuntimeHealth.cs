@@ -52,7 +52,11 @@ public interface IProviderOutcomeObserver
     TimeSpan? GetPauseRemaining(string providerId, Guid? accountId, ProviderCapabilityKind capability) => null;
 }
 
-public sealed record PlaybackStartObservation(TimeSpan MedianStart, ProviderMediaFormat? Media);
+public sealed record PlaybackStartObservation(TimeSpan MedianStart, ProviderMediaFormat? Media)
+{
+    /// <summary>The start three in four of the remembered starts beat: how long to wait before racing the source.</summary>
+    public TimeSpan? UpperStart { get; init; }
+}
 
 public sealed record ProviderHealthObservation(
     long? AccountRevision,
@@ -246,7 +250,8 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
             var ordered = samples.OrderBy(item => item.Elapsed).ToArray();
             var median = ordered.Length % 2 == 1 ? ordered[ordered.Length / 2].Elapsed :
                 TimeSpan.FromTicks((ordered[ordered.Length / 2 - 1].Elapsed.Ticks + ordered[ordered.Length / 2].Elapsed.Ticks) / 2);
-            return new(median, samples.LastOrDefault(item => item.Media != null)?.Media);
+            var upper = ordered[Math.Max(0, (int)Math.Ceiling(ordered.Length * 0.75) - 1)].Elapsed;
+            return new(median, samples.LastOrDefault(item => item.Media != null)?.Media) { UpperStart = upper };
         }
     }
 

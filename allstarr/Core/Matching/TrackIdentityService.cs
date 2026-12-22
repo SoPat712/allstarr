@@ -143,6 +143,14 @@ public interface ITrackIdentityService
         ProviderExecutionContext executionContext, Guid recordingId, ProviderTrackIdentityTarget target,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// The sources that hold any link, usable or not, for each of these recordings. A recording that is unknown or was
+    /// merged into another is left out, since it says nothing about the one that took its place.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, IReadOnlySet<string>>> FindLinkedProvidersAsync(IReadOnlyCollection<Guid> recordings,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlySet<string>>>(new Dictionary<Guid, IReadOnlySet<string>>());
+
     Task<ProviderRecordingAvailabilityRequest?> GetRecordingAvailabilityAsync(
         ProviderExecutionContext context, string publicId, CancellationToken cancellationToken = default) =>
         Task.FromResult<ProviderRecordingAvailabilityRequest?>(null);

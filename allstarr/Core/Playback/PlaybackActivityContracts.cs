@@ -71,6 +71,8 @@ public sealed record PlaybackStreamSource(
     private readonly long? size;
     private readonly ProviderMediaFormat? media;
     internal PlaybackFileFacts? FileFacts { get; init; }
+    /// <summary>The length of the file the listener was sent, when its source declared one.</summary>
+    internal long? DeliveredSize => FileFacts?.DeliveredSize;
     internal bool Interrupted => FileFacts?.Failed == true;
     public long? Size { get => FileFacts != null ? FileFacts.Size : size; init => size = value; }
     public ProviderMediaFormat? Media { get => FileFacts != null ? FileFacts.Media : media; init => media = value; }

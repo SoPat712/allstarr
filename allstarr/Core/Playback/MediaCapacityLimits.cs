@@ -50,6 +50,23 @@ public sealed class MediaConversionGate(MediaCapacityLimits? limits = null)
     private readonly BoundedOperationGate gate = new(() => limits?.Conversions ?? 2);
     public async ValueTask<IDisposable> EnterAsync(CancellationToken token) =>
         await gate.TryEnterAsync(token) ?? throw new LocalCapacityException();
+
+    /// <summary>How long a song about to play waits for a free conversion place before it is refused.</summary>
+    internal static readonly TimeSpan PlaybackWait = TimeSpan.FromSeconds(3);
+
+    /// <summary>Enters as soon as a place is free, or fails once <paramref name="limit"/> has passed without one.</summary>
+    internal async ValueTask<IDisposable> EnterWithinAsync(TimeSpan limit, CancellationToken token)
+    {
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(token);
+        waiting.CancelAfter(limit);
+        while (true)
+        {
+            if (await gate.TryEnterAsync(token) is { } lease) return lease;
+            try { await Task.Delay(50, waiting.Token); }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new LocalCapacityException(); }
+        }
+    }
+
     public async Task<T> RunAsync<T>(Func<Task<T>> spawn, CancellationToken token)
     {
         using var lease = await EnterAsync(token);

@@ -1,11 +1,15 @@
 using System.Text.Json;
 using allstarr.Core.Playback;
+using allstarr.Core.Protocols;
 using Microsoft.AspNetCore.Http.Features;
 
 namespace allstarr.Middleware;
 
-public sealed class PlaybackStartTimingMiddleware(RequestDelegate next, PlaybackStartTimingStore store, TimeProvider clock)
+public sealed class PlaybackStartTimingMiddleware(RequestDelegate next, PlaybackStartTimingStore store, TimeProvider clock,
+    ILogger<PlaybackStartTimingMiddleware>? logger = null)
 {
+    public const string InterruptedOutcome = "interrupted";
+
     public async Task InvokeAsync(HttpContext context)
     {
         using var timing = new PlaybackStartTimings(clock) { TracesInBackground = true };
@@ -23,6 +27,16 @@ public sealed class PlaybackStartTimingMiddleware(RequestDelegate next, Playback
             await next(context);
             if (context.RequestAborted.IsCancellationRequested || context.Response.StatusCode == 499) outcome = "cancelled";
             else if (context.Response.StatusCode >= 400) outcome = "failed";
+        }
+        catch (Exception error) when (error is IOException or HttpRequestException && context.Response.HasStarted &&
+            ProtocolStreamingResponseAdapter.SourceStopped(context))
+        {
+            // The source stopped part way through the song after the headers went out. Nothing better can be sent, so the
+            // connection is closed: the app sees a short body and asks for the rest, which the next request serves.
+            outcome = InterruptedOutcome;
+            logger?.LogInformation("Playback source stopped part way through a song; the connection was closed ({ErrorType})",
+                error.GetType().Name);
+            context.Abort();
         }
         catch (OperationCanceledException) { outcome = "cancelled"; escaped = true; throw; }
         catch { outcome = "failed"; escaped = true; throw; }

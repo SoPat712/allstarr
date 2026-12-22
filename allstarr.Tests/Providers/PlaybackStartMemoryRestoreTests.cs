@@ -37,7 +37,7 @@ public sealed class PlaybackStartMemoryRestoreTests
         check.PlaybackStart = new("deezer", _account, 4, ProviderAudioQuality.Lossless, _time.GetUtcNow(), 4000, HighResolution);
         await AddAsync(factory, PlaybackStartMemoryRestore.CheckCategory, null, JsonSerializer.Serialize(check));
         var learned = before.GetPlaybackStart(Context(), ProviderAudioQuality.Lossless);
-        Assert.Equal(new PlaybackStartObservation(TimeSpan.FromSeconds(3), HighResolution), learned);
+        Assert.Equal((TimeSpan.FromSeconds(3), HighResolution), (learned!.MedianStart, learned.Media));
 
         _time.Advance(TimeSpan.FromMinutes(10));
         var after = Health();
@@ -98,7 +98,8 @@ public sealed class PlaybackStartMemoryRestoreTests
         _time.Advance(TimeSpan.FromMinutes(1));
         var after = Health();
         Assert.Equal(1, await Restore(factory, after).RestoreAsync(default));
-        Assert.Equal(new PlaybackStartObservation(TimeSpan.FromSeconds(2), Flac), after.GetPlaybackStart(Context(), ProviderAudioQuality.Lossless));
+        var restored = after.GetPlaybackStart(Context(), ProviderAudioQuality.Lossless);
+        Assert.Equal((TimeSpan.FromSeconds(2), Flac), (restored!.MedianStart, restored.Media));
     }
 
     private async Task PlayAsync(PlaybackStartTimingStore store, Action play)

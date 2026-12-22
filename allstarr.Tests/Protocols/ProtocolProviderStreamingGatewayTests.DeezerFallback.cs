@@ -31,10 +31,30 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             Assert.NotNull(stream);
             using var response = stream.Response;
             Assert.Equal("spotiflac-deezer", stream.ServingProviderId);
-            Assert.Equal("3610902262", stream.ServingExternalId);
+            // With no link yet, the extension that reads the same Deezer catalogue plays the song by its own spelling of
+            // the same id, so no search for another source is needed.
+            Assert.Equal(discoverAlternative ? "deezer:3610902262" : "3610902262", stream.ServingExternalId);
         }
         Assert.Equal(1, fixture.Secrets.Calls);
-        Assert.Equal(discoverAlternative ? 1 : 0, fixture.Lookups);
+        Assert.Equal(0, fixture.Lookups);
+    }
+
+    // A source of another service shares no song ids, so with no link yet the song is looked for there once and plays.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeezerAccountFailureSearchesAnUnrelatedServiceForTheSong(bool startPreference)
+    {
+        var fixture = new DeezerFallbackFixture(startPreference, discoverAlternative: true, other: "qobuz");
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var stream = await fixture.Open();
+            Assert.NotNull(stream);
+            using var response = stream.Response;
+            Assert.Equal("qobuz", stream.ServingProviderId);
+            Assert.Equal("3610902262", stream.ServingExternalId);
+        }
+        Assert.Equal(1, fixture.Lookups);
     }
 
     [Fact]
@@ -239,12 +259,12 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         private readonly ProtocolExecutionContext context;
 
         internal DeezerFallbackFixture(bool startPreference, bool alternative = true, bool degraded = false,
-            bool discoverAlternative = false, bool playbackIdentity = true)
+            bool discoverAlternative = false, bool playbackIdentity = true, string other = "spotiflac-deezer")
         {
             var clients = new HttpClientFactory();
             var native = new DeezerStreamingCapabilityAdapter(clients.CreateClient("test"), Secrets,
                 new DeezerMediaClient(new DeezerHttpClient(clients.CreateClient("test")), NullLogger<DeezerMediaClient>.Instance), null);
-            var extension = Streaming("spotiflac-deezer", (_, _) => Task.FromResult(AudioResponse()));
+            var extension = Streaming(other, (_, _) => Task.FromResult(AudioResponse()));
             var recording = Guid.NewGuid();
             var linked = !discoverAlternative;
             var availability = extension.As<IProviderRecordingStreamingCapability>();
@@ -252,7 +272,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             availability.Setup(item => item.ResolveRecordingAsync(It.IsAny<ProviderExecutionContext>(),
                     It.IsAny<ProviderRecordingAvailabilityRequest>(), It.IsAny<ProviderAudioQuality>()))
                 .Callback(() => Lookups++)
-                .ReturnsAsync(ProviderOutcome<ProviderRecordingAvailability>.Success(new(new("spotiflac-deezer", ProviderResourceKind.Track, "3610902262"))));
+                .ReturnsAsync(ProviderOutcome<ProviderRecordingAvailability>.Success(new(new(other, ProviderResourceKind.Track, "3610902262"))));
             var capabilities = alternative ? new IProviderStreamingCapability[] { native, extension.Object } : [native];
             var registry = new ProviderRegistry(capabilities.Select(implementation => new ProviderRegistration(
                 new ProviderDescriptor(implementation.ProviderId, implementation.ProviderId, "Test source", ProviderOrigin.BuiltIn,

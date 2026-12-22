@@ -178,7 +178,10 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         }
         clock.Advance(TimeSpan.FromSeconds(canonical ? 13 : 30));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening.WaitAsync(TimeSpan.FromSeconds(5)));
+        // A play that raced its sources says when to ask again; a chosen source's own deadline is a timeout.
+        if (canonical) Assert.NotNull((await Assert.ThrowsAsync<ProtocolProviderUnavailableException>(() =>
+            opening.WaitAsync(TimeSpan.FromSeconds(5)))).RetryAfter);
+        else await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening.WaitAsync(TimeSpan.FromSeconds(5)));
         await abandoned.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(canonical ? 2 : 1, executions.Count);
         Assert.All(executions, execution => Assert.Equal(started.AddSeconds(canonical ? 15 : 30), execution.Deadline));

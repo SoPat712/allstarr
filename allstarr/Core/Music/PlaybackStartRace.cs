@@ -1,0 +1,257 @@
+namespace allstarr.Core.Music;
+
+/// <summary>
+/// Starts a play's sources in order and takes the first that is ready. One source starts first; while it has not
+/// answered, the next starts once its hedge delay has passed, up to a few at once. A source that fails frees its place
+/// and the next starts at once. A source slower than its own limit also gives up its place, but keeps starting: on a
+/// slow line it may still be the one that answers. The first ready answer wins: every other start is abandoned,
+/// canceled and its answer discarded when it arrives. Only the caller's cancellation ends the race early.
+/// </summary>
+internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlight, int maximumStarts,
+    Func<T, bool> isReady, Action<T> discard, TimeSpan? refillAfter = null) where T : class
+{
+    private readonly object sync = new();
+    private readonly List<Entry> entries = [];
+    private readonly List<Running> running = [];
+    private readonly long started = clock.GetTimestamp();
+    private int next;
+    private int starts;
+    private TimeSpan? lastStart;
+    private TimeSpan latest;
+    private bool anyFailed;
+    private bool refilled;
+    private int[] abandoned = [];
+    private int[] overdue = [];
+
+    private sealed record Entry(Func<CancellationToken, CancellationToken, Task<T>> Start, TimeSpan Hedge, TimeSpan NotBefore,
+        TimeSpan? Limit);
+
+    private sealed class Running(int index, Task<T> task, CancellationTokenSource cancellation, CancellationTokenSource abandonment,
+        TimeSpan? overdueAt)
+    {
+        public int Index { get; } = index;
+        public Task<T> Task { get; } = task;
+        public CancellationTokenSource Cancellation { get; } = cancellation;
+        public CancellationTokenSource Abandonment { get; } = abandonment;
+        public TimeSpan? OverdueAt { get; } = overdueAt;
+        public bool Overdue { get; set; }
+    }
+
+    /// <summary>Sources known so far.</summary>
+    public int Count { get { lock (sync) return entries.Count; } }
+
+    /// <summary>The sources still starting, by the order they were added, including those past their limit.</summary>
+    public IReadOnlyList<int> InFlight { get { lock (sync) return running.Select(item => item.Index).ToArray(); } }
+
+    /// <summary>The sources still starting when the race ended, which were then abandoned or canceled.</summary>
+    public IReadOnlyList<int> Abandoned { get { lock (sync) return abandoned; } }
+
+    /// <summary>The abandoned sources that were past their own limit by then.</summary>
+    public IReadOnlyList<int> Overdue { get { lock (sync) return overdue; } }
+
+    /// <summary>Time since the race began.</summary>
+    public TimeSpan Elapsed => clock.GetElapsedTime(started);
+
+    /// <summary>Whether another source may still start.</summary>
+    public bool HasRoom { get { lock (sync) return starts < maximumStarts; } }
+
+    /// <summary>
+    /// Adds a source. While another is still starting it waits <paramref name="hedge"/> after the latest start, and
+    /// never starts before <paramref name="notBefore"/> from the beginning of the race; alone it starts at once. Once
+    /// it has been starting for <paramref name="limit"/> it no longer holds a place or keeps another waiting.
+    /// </summary>
+    public void Add(Func<CancellationToken, CancellationToken, Task<T>> start, TimeSpan hedge, TimeSpan notBefore = default,
+        TimeSpan? limit = null)
+    {
+        lock (sync) entries.Add(new(start, hedge < TimeSpan.Zero ? TimeSpan.Zero : hedge, notBefore, limit));
+    }
+
+    /// <summary>
+    /// Runs until a source is ready, returning it and its index, or (null, -1) when every source failed. Each
+    /// failed answer is passed to <paramref name="failed"/> and then discarded. A start that throws is passed to
+    /// <paramref name="faulted"/>, which says whether the race goes on. <paramref name="pending"/> is outside work
+    /// that may add sources when it ends; <paramref name="refill"/> is asked once for more, when every source has
+    /// failed or is past its limit, or when one has failed, none is left to start and the last to start has been at it
+    /// for <c>refillAfter</c>: the ones still starting may be hanging.
+    /// </summary>
+    public async Task<(T? Winner, int Index)> RunAsync(Action<int, T>? failed, Func<int, Exception, bool> faulted,
+        Func<Task<bool>>? refill, Func<bool, Task?>? pending, CancellationToken cancellationToken)
+    {
+        refilled = refill == null;
+        Task<bool>? refilling = null;
+        Running? winner = null;
+        try
+        {
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                StartDue(cancellationToken);
+                Running[] current;
+                bool lookForMore;
+                lock (sync)
+                {
+                    current = running.ToArray();
+                    lookForMore = !refilled && (running.Count == 0 ||
+                        next >= entries.Count && running.All(item => item.Overdue) || RefillDue() <= Elapsed);
+                }
+                // Outside work is waited for while sources still start; with nothing left to start, only once it is
+                // under way (a lookup still waiting for its moment is not worth waiting for).
+                var outside = pending?.Invoke(current.Length == 0);
+                if (outside?.IsCompleted == true) outside = null;
+                if (lookForMore && outside == null)
+                {
+                    refilled = true;
+                    refilling = refill!();
+                }
+                if (refilling is { IsCompleted: true } answered)
+                {
+                    refilling = null;
+                    var more = false;
+                    // The search for others failing must not end a play whose slow sources may still answer.
+                    try { more = await answered.ConfigureAwait(false); }
+                    catch (Exception) when (current.Length > 0) { }
+                    if (more) continue;
+                }
+                if (current.Length == 0 && outside == null && refilling == null) return (null, -1);
+                var waits = current.Select(item => (Task)item.Task).ToList();
+                if (outside != null) waits.Add(outside);
+                if (refilling != null) waits.Add(refilling);
+                using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                if (NextDue(outside == null) is { } due) waits.Add(Task.Delay(due, clock, timer.Token));
+                try { await Task.WhenAny(waits).WaitAsync(cancellationToken).ConfigureAwait(false); }
+                finally { timer.Cancel(); }
+                foreach (var done in current.Where(item => item.Task.IsCompleted))
+                {
+                    lock (sync) running.Remove(done);
+                    T result;
+                    try { result = await done.Task.ConfigureAwait(false); }
+                    catch (Exception error)
+                    {
+                        Release(done);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (!faulted(done.Index, error)) throw;
+                        Freed();
+                        continue;
+                    }
+                    if (isReady(result))
+                    {
+                        winner = done;
+                        return (result, done.Index);
+                    }
+                    Release(done);
+                    try { failed?.Invoke(done.Index, result); }
+                    finally { discard(result); }
+                    Freed();
+                }
+            }
+        }
+        finally
+        {
+            Running[] losers;
+            lock (sync)
+            {
+                losers = running.ToArray();
+                running.Clear();
+                abandoned = losers.Select(item => item.Index).ToArray();
+                overdue = losers.Where(item => item.Overdue).Select(item => item.Index).ToArray();
+            }
+            foreach (var loser in losers)
+            {
+                // A start that lost to another is abandoned; one stopped by the request itself is only canceled.
+                if (!cancellationToken.IsCancellationRequested) loser.Abandonment.Cancel();
+                loser.Cancellation.Cancel();
+                DiscardWhenComplete(loser);
+            }
+            if (winner != null) Release(winner);
+            _ = refilling?.ContinueWith(completed => _ = completed.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+    }
+
+    // A failure frees its place: the next source starts without waiting out a hedge delay.
+    private void Freed()
+    {
+        lock (sync)
+        {
+            lastStart = null;
+            anyFailed = true;
+        }
+    }
+
+    // When more sources are looked for although one is still starting; null while nothing calls for it.
+    private TimeSpan? RefillDue() => !refilled && anyFailed && refillAfter is { } wait && next >= entries.Count &&
+        starts < maximumStarts && running.Count(item => !item.Overdue) < maximumInFlight ? latest + wait : null;
+
+    private void StartDue(CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            Entry entry;
+            int index;
+            TimeSpan startedAt;
+            lock (sync)
+            {
+                foreach (var late in running.Where(item => !item.Overdue && item.OverdueAt <= Elapsed))
+                {
+                    late.Overdue = true;
+                    lastStart = null;
+                }
+                var held = running.Count(item => !item.Overdue);
+                if (next >= entries.Count || starts >= maximumStarts || held >= maximumInFlight) return;
+                if (StartsAt(entries[next], held) > Elapsed) return;
+                index = next++;
+                entry = entries[index];
+                starts++;
+                lastStart = latest = startedAt = Elapsed;
+            }
+            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var abandonment = new CancellationTokenSource();
+            Task<T> task;
+            try { task = entry.Start(cancellation.Token, abandonment.Token); }
+            catch (Exception error) { task = Task.FromException<T>(error); }
+            lock (sync) running.Add(new(index, task, cancellation, abandonment, startedAt + entry.Limit));
+        }
+    }
+
+    // With no place held the next source starts at once, but not ahead of its own moment while an overdue one is still
+    // starting: a lower-quality copy goes on waiting for a slow better one.
+    private TimeSpan StartsAt(Entry entry, int held) => held > 0 ? Due(entry) : running.Count > 0 ? entry.NotBefore : TimeSpan.Zero;
+
+    private TimeSpan Due(Entry entry)
+    {
+        var due = lastStart is { } last ? last + entry.Hedge : TimeSpan.Zero;
+        return due > entry.NotBefore ? due : entry.NotBefore;
+    }
+
+    private TimeSpan? NextDue(bool mayRefill)
+    {
+        lock (sync)
+        {
+            var due = running.Where(item => !item.Overdue).Min(item => item.OverdueAt);
+            var held = running.Count(item => !item.Overdue);
+            if (running.Count > 0 && next < entries.Count && starts < maximumStarts && held < maximumInFlight &&
+                StartsAt(entries[next], held) is var start && (due == null || start < due)) due = start;
+            if (mayRefill && RefillDue() is { } more && (due == null || more < due)) due = more;
+            if (due is not { } at) return null;
+            var wait = at - Elapsed;
+            return wait > TimeSpan.Zero ? wait : TimeSpan.Zero;
+        }
+    }
+
+    private static void Release(Running item)
+    {
+        item.Cancellation.Dispose();
+        item.Abandonment.Dispose();
+    }
+
+    private void DiscardWhenComplete(Running loser) =>
+        _ = loser.Task.ContinueWith(completed =>
+        {
+            try
+            {
+                if (completed.IsCompletedSuccessfully) discard(completed.Result);
+                else _ = completed.Exception;
+            }
+            finally { Release(loser); }
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+}

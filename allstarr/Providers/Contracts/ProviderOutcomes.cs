@@ -160,6 +160,16 @@ public sealed record ProviderError
         "stream-range-unavailable",
         "The requested byte range is outside the available audio file.");
 
+    public const string StreamFileChangedCode = "stream-file-changed";
+
+    // The rest of a song can only come from the file its start came from. When that source is gone and every other has a
+    // different file, the app has to start the song again.
+    public static ProviderError StreamFileChanged(TimeSpan retryAfter) => new(
+        ProviderErrorKind.TransientFailure,
+        StreamFileChangedCode,
+        "The rest of this file is no longer available. Start the song again.",
+        retryAfter);
+
     public static ProviderError CompatibilityContractChanged() => new(
         ProviderErrorKind.CapabilityUnavailable,
         "provider-contract-changed",
@@ -173,6 +183,9 @@ public sealed record ProviderError
         ProviderErrorKind.CapabilityUnavailable,
         BrowserCheckRequiredCode,
         "This source now asks for a check in a web browser before it plays songs, which Allstarr can't complete.");
+
+    /// <summary>The same failure, saying when to ask again.</summary>
+    internal ProviderError RetryingAfter(TimeSpan wait) => new(Kind, Code, SafeMessage, wait < TimeSpan.Zero ? TimeSpan.Zero : wait);
 
     /// <summary>The source changed in a way only an Allstarr update or the source itself can fix.</summary>
     public bool IsSourceContractProblem => Code is "provider-contract-changed" or BrowserCheckRequiredCode;

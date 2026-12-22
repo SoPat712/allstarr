@@ -10,6 +10,9 @@ public sealed record PlaybackSourceAttempt(string Provider, string Outcome, int?
 {
     public const int MaximumPerRequest = 16;
 
+    /// <summary>How long the source took to answer this play, when it was asked (not for a source skipped while paused).</summary>
+    public double? ElapsedMs { get; init; }
+
     /// <summary>When the source said it takes requests again, if it said.</summary>
     public DateTimeOffset? RetryAt => RetryAfterSeconds is { } seconds ? At.AddSeconds(seconds) : null;
 }
@@ -22,6 +25,8 @@ public static class PlaybackAttemptOutcome
     public const string TimedOut = "timed-out";
     public const string Unavailable = "unavailable";
     public const string Paused = "paused";
+    /// <summary>The source served the start of the song and then stopped part way through.</summary>
+    public const string Interrupted = "interrupted";
 
     /// <summary>
     /// The outcome word for a source's failure, or null when the failure says nothing about the source: the listener left,

@@ -26,6 +26,7 @@ public static class ProviderDownloadArtifactRegistration
         }
         services.AddSingleton(placement);
         services.AddSingleton<allstarr.Core.ManagedFiles.RecordingKeptFiles>();
+        services.AddSingleton<allstarr.Core.ManagedFiles.IKeptRecordingSources, allstarr.Core.ManagedFiles.KeptRecordingSources>();
         services.AddSingleton<allstarr.Core.Jobs.IDurableJobHandler,
             allstarr.Core.ManagedFiles.KeptRecordingCleanupJobHandler>();
         return services;

@@ -114,13 +114,16 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(1, fixture.SourceStarts);
     }
 
+    // A failure that may clear by itself is the 503 an app skips the song on, with a short Retry-After, not a 502.
     [Fact]
     public async Task SoleSourceFallback_NoOtherSourceAnswersTheOriginalFailureWithoutLongWaits()
     {
         var fixture = new SoleSourceFixture(TimeSpan.FromMilliseconds(1800), found: false);
         var started = Stopwatch.StartNew();
 
-        await Assert.ThrowsAsync<HttpRequestException>(() => fixture.Open(TimeSpan.FromMilliseconds(1500)));
+        var error = await Assert.ThrowsAsync<ProtocolProviderUnavailableException>(() => fixture.Open(TimeSpan.FromMilliseconds(1500)));
+        Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable, error.StatusCode);
+        Assert.NotNull(error.RetryAfter);
 
         Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(6));
         Assert.Empty(fixture.Links);
@@ -129,7 +132,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
 
         // While the source is paused, the refusal comes back at once.
         started.Restart();
-        await Assert.ThrowsAsync<HttpRequestException>(() => fixture.Open(TimeSpan.FromSeconds(30)));
+        await Assert.ThrowsAsync<ProtocolProviderUnavailableException>(() => fixture.Open(TimeSpan.FromSeconds(30)));
         Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(2));
         Assert.Equal(1, fixture.SourceStarts);
     }

@@ -30,7 +30,7 @@ public sealed class ItemDetailsReader(
     ItemMatchReader matches,
     ILibraryItemAccess libraryAccess,
     IProtocolProviderGateway? gateway = null, ILibraryIndexService? libraryIndex = null, LyricsRefreshStore? refreshStore = null,
-    ILogger<ItemDetailsReader>? logger = null, PersonalMixService? mixes = null)
+    ILogger<ItemDetailsReader>? logger = null, PersonalMixService? mixes = null, IKeptRecordingSources? keptRecordings = null)
 {
     // Every snapshot column but the payload, the largest by far.
     internal static readonly System.Linq.Expressions.Expression<Func<ExternalMetadataSnapshotRecord, ExternalMetadataSnapshotRecord>> WithoutPayload =
@@ -314,15 +314,33 @@ public sealed class ItemDetailsReader(
         if (identities is ITrackMediaFactsStore mediaFacts)
             await mediaFacts.ApplyStoredMediaFactsAsync(execution.RequireActor(), songs.Values.ToArray(), token);
         Step("media facts");
-        // Each song's playback route is planned on its own, so a playlist's songs are planned a few at a time.
+        // A serving provider names the service a song would play from. A song the household keeps plays from that copy,
+        // so it names the service the copy was downloaded from; any other song names its route's service, which a song
+        // found through a service that cannot play it (a ListenBrainz or Last.fm mix) needs as much as a recording does.
+        Guid? RecordingOf(Source source) => resolved.GetValueOrDefault(source.Id)?.Id ?? songs.GetValueOrDefault(source.Id)?.CanonicalRecordingId;
+        var routed = resolveServingProvider ? external.Where(source => songs.ContainsKey(source.Id)).ToArray() : Array.Empty<Source>();
+        var keptSources = routed.Length == 0 || keptRecordings == null ? new Dictionary<Guid, string>()
+            : await keptRecordings.FindAsync(routed.Select(RecordingOf).OfType<Guid>().ToArray(), token);
+        var keptProviders = routed.Where(source => RecordingOf(source) is { } recording && keptSources.ContainsKey(recording))
+            .ToDictionary(source => source.Id, source => keptSources[RecordingOf(source)!.Value], StringComparer.Ordinal);
+        // Each song's playback route is planned on its own, so a playlist's songs are planned a few at a time. They share
+        // the listener's accounts and one read of the recordings' links.
+        var routing = execution with { RouteBatch = new(routed.Select(RecordingOf).OfType<Guid>().Distinct().ToArray()) };
         using var routeGate = new SemaphoreSlim(Math.Clamp(Environment.ProcessorCount / 2, 1, 4));
-        var servingProviders = (await Task.WhenAll(external.Where(source => resolveServingProvider && source.Provider == "allstarr" && songs.ContainsKey(source.Id))
+        var servingProviders = (await Task.WhenAll(routed.Where(source => !keptProviders.ContainsKey(source.Id) &&
+                (source.Provider == "allstarr" || !registry.DeliversAudio(source.Provider)))
             .Select(async source =>
             {
                 using (RequestTiming.Current?.Stage("lock")) await routeGate.WaitAsync(token);
-                try { return (source.Id, Provider: gateway == null ? null : await gateway.GetStreamingProviderAsync(execution, source.Provider, source.ExternalId)); }
+                var recording = RecordingOf(source);
+                try
+                {
+                    return (source.Id, Provider: gateway == null ? null : await gateway.GetStreamingProviderAsync(routing,
+                        recording == null ? source.Provider : "allstarr", recording?.ToString("D") ?? source.ExternalId));
+                }
                 finally { routeGate.Release(); }
             }))).ToDictionary(item => item.Id, item => item.Provider, StringComparer.Ordinal);
+        foreach (var (id, provider) in keptProviders) servingProviders[id] = provider;
         Step("serving routes");
         var providers = new Dictionary<string, ItemDetailsProvider?>(StringComparer.Ordinal);
         var providerIds = songs.Values.Select(item => item.ExternalProvider!).Concat(servingProviders.Values.OfType<string>()).Distinct(StringComparer.Ordinal).ToArray();
@@ -382,6 +400,14 @@ public sealed class ItemDetailsReader(
             MatchesLeftOut = !matchSummaries && snapshots.Length > 0
         };
         return (response, songs);
+
+        // Without a route, a song names the service its metadata came from, and no service when that one cannot play it.
+        ItemDetailsProvider? ServiceProvider(string id, Song song)
+        {
+            if (!resolveServingProvider) return providers.GetValueOrDefault(song.ExternalProvider!);
+            var provider = servingProviders.GetValueOrDefault(id) ?? song.ExternalProvider;
+            return registry.DeliversAudio(provider) ? providers.GetValueOrDefault(provider) : null;
+        }
 
         async Task<ItemDetails?> ReadItemAsync(string id)
         {
@@ -455,7 +481,7 @@ public sealed class ItemDetailsReader(
             Interlocked.Add(ref countTicks, System.Diagnostics.Stopwatch.GetElapsedTime(countStarted).Ticks);
             var isSong = song != null || local != null || native.GetValueOrDefault(id)?.IsSong == true;
             return new ItemDetails(id, song != null, recordingId?.ToString("D"), identity?.Isrc ?? song?.Isrc ?? local?.Isrc ?? identifiers.FirstOrDefault(item => item.RecordingId == recordingId)?.Value,
-                song == null ? libraryProvider : providers.GetValueOrDefault(servingProviders.GetValueOrDefault(id) ?? song.ExternalProvider!), audio, explicitContent,
+                song == null ? libraryProvider : ServiceProvider(id, song), audio, explicitContent,
                 song == null ? native[id].Saved : saved.Contains(id), keep, match, lyrics)
             {
                 PlayCount = isSong ? counted.Sum(item => item.Count) : null,

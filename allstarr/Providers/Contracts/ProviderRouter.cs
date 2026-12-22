@@ -95,9 +95,18 @@ public sealed class ProviderRouter(
         var candidates = new List<ProviderRouteCandidate<TCapability>>(orderedProviders.Length);
         var degradedProviders = new HashSet<string>(StringComparer.Ordinal);
         ProviderExecutionContext? sourceContext = null;
+        // Streaming sources that know no link for the song but read the same service's catalogue as a source that does:
+        // the song's own id there proves it (ServiceCatalog), so they are filled in once the linked ids are known.
+        var sameService = new List<(int Position, int Decision, ProviderRouteCandidate<TCapability> Candidate)>();
+        // The recording the requested song belongs to, once a link has named it.
+        Guid? sourceRecording = request.SourceTrackId is { ProviderId: "allstarr" } own && Guid.TryParse(own.Value, out var ownRecording)
+            ? ownRecording : null;
+        var positions = new Dictionary<ProviderRouteCandidate<TCapability>, int>(ReferenceEqualityComparer.Instance);
+        var position = -1;
 
         foreach (var provider in orderedProviders)
         {
+            position++;
             request.CancellationToken.ThrowIfCancellationRequested();
             var priority = Priority(request, provider.Id);
             var descriptor = provider.Capabilities.Single(item => item.Capability == request.Capability);
@@ -176,18 +185,18 @@ public sealed class ProviderRouter(
             ProviderRouteAccountResolution? resolvedAccount;
             try
             {
+                var accountRequest = new ProviderRouteAccountRequest(
+                    request.Actor,
+                    provider.Id,
+                    request.Capability,
+                    state.RequestedAccountId,
+                    state.AllowedAccountScopes == null ? descriptor.AllowedAccountScopes :
+                        descriptor.AllowedAccountScopes.Intersect(state.AllowedAccountScopes).ToArray(),
+                    request.Policy.AllowSharedAccount);
                 resolvedAccount = request.Actor.Kind == ProviderActorKind.PublicRead || descriptor.AccountRequirement == ProviderAccountRequirement.None
                     ? null
-                    : await accounts.ResolveAsync(
-                        new ProviderRouteAccountRequest(
-                            request.Actor,
-                            provider.Id,
-                            request.Capability,
-                            state.RequestedAccountId,
-                            state.AllowedAccountScopes == null ? descriptor.AllowedAccountScopes :
-                                descriptor.AllowedAccountScopes.Intersect(state.AllowedAccountScopes).ToArray(),
-                            request.Policy.AllowSharedAccount),
-                        request.CancellationToken);
+                    : await (request.Batch?.AccountAsync(accountRequest, () => accounts.ResolveAsync(accountRequest, request.CancellationToken)) ??
+                        accounts.ResolveAsync(accountRequest, request.CancellationToken));
             }
             catch (ProviderAccountAudienceDeniedException)
             {
@@ -305,7 +314,9 @@ public sealed class ProviderRouter(
                 if (request.SourceTrackId.ProviderId == "allstarr")
                 {
                     using var matchTiming = PlaybackStartTimings.Current?.Measure(PlaybackStartPhase.Match);
-                    var target = Guid.TryParse(request.SourceTrackId.Value, out var recordingId)
+                    var target = Guid.TryParse(request.SourceTrackId.Value, out var recordingId) && (request.Batch == null ||
+                            !await request.Batch.HasNoLinkAsync(recordingId, provider.Id,
+                                ids => identities.FindLinkedProvidersAsync(ids, request.CancellationToken)))
                         ? await identities.ResolveTargetAsync(context, recordingId,
                             new ProviderTrackIdentityTarget(provider.Id, ProviderResourceKind.Track, state.TrackCatalog),
                             request.CancellationToken)
@@ -314,6 +325,11 @@ public sealed class ProviderRouter(
                         target.VerificationMethod is "automatic-suggestion" or
                             ManualTrackAuthorityPolicy.ReleasedProviderVerificationMethod or ManualTrackAuthorityPolicy.ReplacedProviderVerificationMethod)
                     {
+                        // Only a source with no link at all may take a same-service copy; a released or replaced link
+                        // is the listener's decision and stays refused.
+                        if (target == null && request.Capability == ProviderCapabilityKind.Streaming)
+                            sameService.Add((position, decisions.Count, new(priority, provider, descriptor,
+                                observer == null ? implementation! : ObservedProviderCapabilities.Wrap(implementation!, observer), context, null)));
                         Reject("verified-identity-required");
                         continue;
                     }
@@ -330,6 +346,10 @@ public sealed class ProviderRouter(
                     sourceContext ??= await CreateSourceContextAsync(request);
                     if (sourceContext == null)
                     {
+                        // Links are read through the source's account; a same-service copy needs none.
+                        if (request.Capability == ProviderCapabilityKind.Streaming)
+                            sameService.Add((position, decisions.Count, new(priority, provider, descriptor,
+                                observer == null ? implementation! : ObservedProviderCapabilities.Wrap(implementation!, observer), context, null)));
                         Reject("source-account-unresolved");
                         continue;
                     }
@@ -343,6 +363,7 @@ public sealed class ProviderRouter(
                             ProviderResourceKind.Track,
                             state.TrackCatalog),
                         request.CancellationToken);
+                    sourceRecording ??= translation.Source?.CanonicalRecordingId;
                     if (request.Capability is ProviderCapabilityKind.Streaming or ProviderCapabilityKind.Download &&
                         translation.Source?.Verification == ProviderIdentityVerification.Pinned)
                     {
@@ -356,6 +377,10 @@ public sealed class ProviderRouter(
                             ManualTrackAuthorityPolicy.ReleasedProviderVerificationMethod or
                             ManualTrackAuthorityPolicy.ReplacedProviderVerificationMethod)
                     {
+                        if (translation.Status is TrackIdentityTranslationStatus.SourceNotLinked or TrackIdentityTranslationStatus.TargetNotLinked &&
+                            request.Capability == ProviderCapabilityKind.Streaming)
+                            sameService.Add((position, decisions.Count, new(priority, provider, descriptor,
+                                observer == null ? implementation! : ObservedProviderCapabilities.Wrap(implementation!, observer), context, null)));
                         Reject("verified-identity-required");
                         continue;
                     }
@@ -370,13 +395,40 @@ public sealed class ProviderRouter(
                 ProviderRouteDecisionStatus.Accepted,
                 candidates.Count == 0 ? "selected" : "eligible-fallback",
                 priority));
-            candidates.Add(new ProviderRouteCandidate<TCapability>(
+            var accepted = new ProviderRouteCandidate<TCapability>(
                 priority,
                 provider,
                 descriptor,
                 observer == null ? implementation! : ObservedProviderCapabilities.Wrap(implementation!, observer),
                 context,
-                targetTrack));
+                targetTrack);
+            positions[accepted] = position;
+            candidates.Add(accepted);
+        }
+
+        if (sameService.Count > 0)
+        {
+            // The ids the song is known by: the request's own (even when its source is paused or refused) and each
+            // accepted source's.
+            var known = candidates.Select(candidate => candidate.TrackId)
+                .Prepend(request.SourceTrackId is { ProviderId: not "allstarr" } requested ? requested : null)
+                .OfType<ProviderExternalResourceId>().ToArray();
+            foreach (var (at, decisionIndex, waiting) in sameService)
+            {
+                var id = known.Select(track => ServiceCatalog.SongIdFor(track.ProviderId, track.Value, waiting.Provider.Id))
+                    .FirstOrDefault(value => value != null);
+                if (id == null) continue;
+                var filled = waiting with { TrackId = new(waiting.Provider.Id, ProviderResourceKind.Track, id) };
+                if (!await MayStandInAsync(filled.Context, filled.TrackId!, sourceRecording, request.CancellationToken)) continue;
+                positions[filled] = at;
+                candidates.Add(filled);
+                decisions[decisionIndex] = decisions[decisionIndex] with
+                {
+                    Status = ProviderRouteDecisionStatus.Accepted,
+                    ReasonCode = "eligible-fallback"
+                };
+            }
+            candidates = candidates.OrderBy(candidate => positions[candidate]).ToList();
         }
 
         candidates = candidates.OrderBy(candidate => degradedProviders.Contains(candidate.Provider.Id)).ToList();
@@ -391,6 +443,25 @@ public sealed class ProviderRouter(
             selected?.Context.Account?.AccountId,
             decisions.AsReadOnly());
         return new ProviderRoutePlan<TCapability>(request, candidates.AsReadOnly(), decision);
+    }
+
+    /// <summary>
+    /// Whether a song may play from the id it has at another source of the same service. That id may have a link of its
+    /// own: when it was released, replaced or given to another recording by hand, that decision holds and the id is not
+    /// used. An automatic link to another recording does not refuse it: a service's two sources often index one song as
+    /// two recordings before these are merged.
+    /// </summary>
+    private async Task<bool> MayStandInAsync(ProviderExecutionContext context, ProviderExternalResourceId track, Guid? recording,
+        CancellationToken cancellationToken)
+    {
+        TrackIdentityResolution? link;
+        try { link = await identities.ResolveAsync(context, track, cancellationToken); }
+        // More than one accepted link: nothing says which song the id is.
+        catch (InvalidOperationException) { return false; }
+        if (link == null) return true;
+        if (link.VerificationMethod is ManualTrackAuthorityPolicy.ReleasedProviderVerificationMethod or
+            ManualTrackAuthorityPolicy.ReplacedProviderVerificationMethod) return false;
+        return link.Verification != ProviderIdentityVerification.Pinned || link.CanonicalRecordingId == recording;
     }
 
     public ProviderFallbackDecision<TCapability> EvaluateFallback<TCapability>(
@@ -414,9 +485,12 @@ public sealed class ProviderRouter(
                 null);
         }
 
+        // A song one source can't stream says nothing about the next source that has it: its account, or a lasting
+        // failure of its own, moves the play on.
         var streamAccountFailure = plan.Request.Capability == ProviderCapabilityKind.Streaming && error.Kind is
             ProviderErrorKind.Unauthorized or ProviderErrorKind.Forbidden or
-            ProviderErrorKind.AccountNeedsConfiguration or ProviderErrorKind.AccountNeedsReauthentication;
+            ProviderErrorKind.AccountNeedsConfiguration or ProviderErrorKind.AccountNeedsReauthentication or
+            ProviderErrorKind.PermanentFailure;
         if (error.Code == "local-capacity-unavailable" ||
             !error.IsTrackScoped && !streamAccountFailure && !AllowedFallbackFailures.Contains(error.Kind))
         {
@@ -459,7 +533,7 @@ public sealed class ProviderRouter(
                 state.ProviderTermsAllowed, state.AllowedAccountScopes)),
             request.SourceTrackId is { } source ? new(Resolve(source.ProviderId), source.ResourceKind, source.Value) : null,
             request.IdempotencyKey, request.CancellationToken, request.Purpose)
-        { CacheOnly = request.CacheOnly };
+        { CacheOnly = request.CacheOnly, Batch = request.Batch };
     }
 
     private async Task<ProviderExecutionContext?> CreateSourceContextAsync(ProviderRouteRequest request)

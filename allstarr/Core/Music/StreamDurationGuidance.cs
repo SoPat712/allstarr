@@ -22,7 +22,7 @@ internal static class StreamDurationGuidance
         var original = routed.Response.Content;
         var replacement = new GuidedContent(new DeferredGuidanceStream(original, cancellationToken =>
             PrepareAsync(original, routed, container, metadata, selected, cancellationToken),
-            length => routed.FileFacts.Size = length));
+            length => routed.FileFacts.Size = routed.FileFacts.DeliveredSize = length));
         foreach (var header in original.Headers)
             replacement.Headers.TryAddWithoutValidation(header.Key, header.Value);
         // An optional FLAC ID3 prelude is removed lazily, so its final length is not known at header time.
@@ -30,6 +30,7 @@ internal static class StreamDurationGuidance
         {
             replacement.Headers.ContentLength = null;
             routed.FileFacts.Size = null;
+            routed.FileFacts.DeliveredSize = null;
         }
         routed.Response.Content = replacement;
     }

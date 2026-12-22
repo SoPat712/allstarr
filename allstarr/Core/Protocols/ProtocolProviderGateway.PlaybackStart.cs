@@ -19,7 +19,7 @@ public sealed partial class ProtocolProviderGateway
 
     private async Task<PlaybackStartCandidate?> ReadPlaybackStartCandidateAsync(ProtocolExecutionContext protocol,
         ProviderRouteCandidate<IProviderStreamingCapability> candidate, ProviderExternalResourceId requestedTrack,
-        ProviderAudioQuality quality, int index)
+        ProviderAudioQuality quality, int index, bool servedStart = false)
     {
         var track = candidate.TrackId ?? requestedTrack;
         if (!await AllowsCleanPlaybackAsync(protocol, track, candidate.Context, storedOnly: protocol.IsReadOnly)) return null;
@@ -38,18 +38,22 @@ public sealed partial class ProtocolProviderGateway
         }
         media ??= cached ?? (candidate.Implementation as IProviderAudioFormatSource)?.PreferredFormat(quality);
         if (cached != null && HasFailingPlaybackHealth(protocol, candidate)) media = cached;
-        return cached != null || outcomes?.IsPlaybackCoolingDown(candidate.Context, track, quality) != true
+        var paused = cached == null && outcomes?.IsPlaybackCoolingDown(candidate.Context, track, quality) == true;
+        if (paused && servedStart)
+            paused = outcomes!.GetPlaybackCooldownFailure(candidate.Context, track, quality) is { } pause && !MayResumePaused(pause);
+        return !paused
             ? new PlaybackStartCandidate(index, cached ?? media, measurement?.MedianStart, cached != null, media) : null;
     }
 
     /// <summary>
     /// What is known about each source's start and the order a start tries them in: sources in good health first, each
     /// group in the listener's start preference. A real start and the service a row forecasts both read this, so the
-    /// forecast names the source a tap begins with.
+    /// forecast names the source a tap begins with. A request for the rest of a song asks the source that served its
+    /// start first, whatever its health.
     /// </summary>
     private async Task<(List<PlaybackStartCandidate> Facts, int[] Order)> OrderStartAsync(ProtocolExecutionContext protocol,
         IReadOnlyList<ProviderRouteCandidate<IProviderStreamingCapability>> eligible, ProviderExternalResourceId requestedTrack,
-        ProviderAudioQuality quality, string mode, int sideBySide = 8)
+        ProviderAudioQuality quality, string mode, int sideBySide = 8, PlaybackStreamSource? served = null)
     {
         // Each source's checks read stored facts. One after another they cost most of a second before the first request,
         // so they run side by side, a few at a time.
@@ -57,15 +61,33 @@ public sealed partial class ProtocolProviderGateway
         var gathered = await Task.WhenAll(eligible.Select(async (candidate, index) =>
         {
             await checks.WaitAsync(protocol.CancellationToken);
-            try { return await ReadPlaybackStartCandidateAsync(protocol, candidate, requestedTrack, quality, index); }
+            try
+            {
+                return await ReadPlaybackStartCandidateAsync(protocol, candidate, requestedTrack, quality, index,
+                    ServedBy(served, candidate, candidate.TrackId ?? requestedTrack));
+            }
             finally { checks.Release(); }
         }));
         var facts = gathered.OfType<PlaybackStartCandidate>().ToList();
         var failing = eligible.Select(candidate => HasFailingPlaybackHealth(protocol, candidate)).ToArray();
         var order = PlaybackStartPolicy.Order(mode, facts.Where(fact => fact.IsCached || !failing[fact.Index]).ToArray())
-            .Concat(PlaybackStartPolicy.Order(mode, facts.Where(fact => !fact.IsCached && failing[fact.Index]).ToArray())).ToArray();
+            .Concat(PlaybackStartPolicy.Order(mode, facts.Where(fact => !fact.IsCached && failing[fact.Index]).ToArray()))
+            .OrderByDescending(index => ServedBy(served, eligible[index], eligible[index].TrackId ?? requestedTrack)).ToArray();
         return (facts, order);
     }
+
+    // A play starts at most this many sources, and at most this many at once: the rest are asked only if these fail.
+    private const int MaximumPlaybackStarts = 6;
+    private const int MaximumPlaybackStartsInFlight = 3;
+    // A source that has started before is raced once it is slower than three in four of its remembered starts, plus a
+    // margin, within these bounds; one never timed waits the start preference's usual delay.
+    private static readonly TimeSpan HedgeMargin = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan ShortestHedge = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan LongestHedge = TimeSpan.FromSeconds(3);
+    // A source holds its place in the race for four times its usual start, at least this long (also when it was never
+    // timed) and at most the configured source start time. Then the next source may start, but the slow one goes on: on a slow line every source is slow,
+    // and giving each up in turn would leave none.
+    private static readonly TimeSpan ShortestSourceStart = TimeSpan.FromSeconds(6);
 
     private async Task<ProtocolProviderStream?> OpenWithStartPreferenceAsync(ProtocolExecutionContext protocol,
         ProviderRoutePlan<IProviderStreamingCapability> plan, ProviderExternalResourceId requestedTrack,
@@ -74,147 +96,250 @@ public sealed partial class ProtocolProviderGateway
         CancellationToken streamCancellation,
         Func<ProtocolProviderStream, ProviderExecutionContext?, ProviderExternalResourceId?, Task<ProtocolProviderStream>> opened,
         Func<Task<ProviderRoutePlan<IProviderStreamingCapability>?>> resolveAvailability,
-        HashSet<(string Provider, Guid? Account, string Track)>? attempted = null,
         Func<CancellationToken, Task<ProviderRoutePlan<IProviderStreamingCapability>?>>? laterSources = null,
-        ProviderError? originalFailure = null, string? failedProvider = null)
+        bool resuming = false, PlaybackStreamSource? served = null)
     {
         var clock = timeProvider ?? TimeProvider.System;
-        attempted ??= [];
-        var eligible = plan.Candidates.Where(candidate => IsAutomaticProvider(candidate.Provider.Id, policy))
-            .Where(candidate => !attempted.Contains((candidate.Provider.Id, candidate.Context.Account?.AccountId,
-                (candidate.TrackId ?? requestedTrack).Value)))
-            .DistinctBy(candidate => (candidate.Provider.Id, candidate.Context.Account?.AccountId,
-                (candidate.TrackId ?? requestedTrack).Value)).Take(32).ToArray();
         var mode = policy.Preferences.PlaybackStart ?? "Balanced";
         var qualityMode = mode == "FastStart" && (protocol.IsPreparation || protocol.IsOriginalDownload) ? "Balanced" : mode;
-        var (facts, order) = await OrderStartAsync(protocol, eligible, requestedTrack, quality, qualityMode);
-        for (var index = 0; index < eligible.Length; index++)
-            if (facts.All(fact => fact.Index != index))
-                NoteCooldown(protocol, eligible[index].Context, eligible[index].TrackId ?? requestedTrack, quality);
-        var cooldownFailure = facts.Count == 0
-            ? eligible.Select(candidate => outcomes?.GetPlaybackCooldownFailure(candidate.Context, candidate.TrackId ?? requestedTrack, quality))
-                .FirstOrDefault(error => error != null)
-            : null;
-        if (cooldownFailure != null)
-            failedProvider ??= eligible.FirstOrDefault(candidate =>
-                outcomes?.GetPlaybackCooldownFailure(candidate.Context, candidate.TrackId ?? requestedTrack, quality) != null)?.Provider.Id;
-        if (facts.Count == 0 && await resolveAvailability() is { } refreshedSources)
-            return await OpenWithStartPreferenceAsync(protocol, refreshedSources, requestedTrack, quality, policy,
-                startDeadline, transferDeadline, requestedRange, startDeadlineCancellation, streamCancellation,
-                opened, resolveAvailability, attempted, originalFailure: originalFailure ?? cooldownFailure, failedProvider: failedProvider);
         var startReason = mode switch
         {
             "FastStart" => "playback-start-fast",
             "BestQuality" => "playback-start-quality",
             _ => "playback-start-balanced"
         };
-        plan = plan with { Candidates = order.Select(index => eligible[index]).ToArray() };
-        var orderedMedia = order.Select(index =>
-        {
-            var fact = facts.First(fact => fact.Index == index);
-            return qualityMode != "FastStart" && PlaybackStartPolicy.CompareQuality(fact.AvailableMedia, fact.Media) > 0 ? fact.AvailableMedia : fact.Media;
-        }).ToList();
-        var localCapacity = 0;
-        var laterSourceStarted = false;
-        ProviderError? lastFailure = null;
+        // The sources in the order the race starts them, with what is known about each start.
+        var queueGate = new object();
+        var queued = new List<ProviderRouteCandidate<IProviderStreamingCapability>>();
+        var queuedFacts = new List<PlaybackStartCandidate>();
+        var queuedMedia = new List<ProviderMediaFormat?>();
+        var queuedKeys = new HashSet<(string Provider, Guid? Account, string Track)>();
+        var failures = new List<ProviderError>();
+        ProviderError? cooldownFailure = null;
+        string? failedProvider = null;
         string? fallbackReason = null;
-        var count = Math.Min(4 - attempted.Count, plan.Candidates.Count);
-        var raceStarted = clock.GetTimestamp();
+        LocalCapacityException? capacityFailure = null;
+        var race = new PlaybackStartRace<PlaybackStartResult>(clock,
+            protocol.IsOriginalDownload ? 2 : MaximumPlaybackStartsInFlight, MaximumPlaybackStarts, Ready, item => item.Dispose(), LongestHedge);
+        var (eligible, facts) = await EnqueueAsync(plan.Candidates);
         // A sole source that has been slow to start is raced at once by another source that has the song in the same
         // quality, instead of after the usual hedge delay.
-        var soleStart = count == 1 && laterSources != null && order.Length > 0 ? facts.First(fact => fact.Index == order[0]).MedianStart : null;
-        var soleIsSlow = soleStart > PlaybackStartPolicy.HedgeDelay(mode);
-        for (var index = 0; index < count; index++)
-        {
-            protocol.CancellationToken.ThrowIfCancellationRequested();
-            var current = index;
-            var hedged = false;
-            var next = index + 1 < count ? facts.First(fact => fact.Index == order[index + 1]) : null;
-            using var result = next != null && PlaybackStartPolicy.ShouldHedge(mode, orderedMedia[current], next)
-                ? await PlaybackStartHedge.FirstReadyAsync(
-                    (token, abandonment) => StartAsync(current, token, abandonment),
-                    (token, abandonment) =>
-                    {
-                        hedged = true;
-                        return StartAsync(current + 1, token, abandonment);
-                    },
-                    Ready, item => item.Dispose(), PlaybackStartPolicy.HedgeDelay(mode, quality, orderedMedia[current + 1], orderedMedia[current]), clock, protocol.CancellationToken)
-                : index == 0 && count == 1 && laterSources != null
-                    ? await PlaybackStartHedge.FirstReadyAsync(
-                        (token, abandonment) => StartAsync(current, token, abandonment), StartLaterSourceAsync,
-                        Ready, item => item.Dispose(), soleIsSlow ? TimeSpan.Zero : PlaybackStartPolicy.HedgeDelay(mode), clock, protocol.CancellationToken)
-                    : await StartAsync(current, protocol.CancellationToken, CancellationToken.None);
-            if (result.Stream != null)
-            {
-                var stream = result.TakeStream();
-                var movedFrom = failedProvider ?? (laterSourceStarted && result.Index > 0 ? plan.Candidates[0].Provider.Id : null);
-                if (movedFrom != null && movedFrom != stream.ServingProviderId)
-                    logger?.LogInformation("Playback moved from {FromProvider} to {ToProvider} ({Reason})", movedFrom,
-                        stream.ServingProviderId, failedProvider == null ? "slow-start" : originalFailure?.Code ?? cooldownFailure?.Code ?? "unavailable");
-                try
-                {
-                    var selected = await opened(stream, result.Execution, result.Track);
-                    ScheduleCacheUpgrade(protocol, eligible, facts, requestedTrack, quality);
-                    return selected;
-                }
-                catch { stream.Response.Dispose(); throw; }
-            }
-            if (result.Error?.Code == LocalCapacityException.Code) throw new LocalCapacityException();
-            lastFailure = result.Error ?? new(ProviderErrorKind.TransientFailure);
-            originalFailure ??= lastFailure;
-            failedProvider ??= plan.Candidates[result.Index].Provider.Id;
-            var fallback = router.EvaluateFallback(plan, result.Index, lastFailure);
-            if (fallback.Disposition == ProviderFallbackDisposition.Exhausted && attempted.Count < 4 &&
-                await resolveAvailability() is { } refreshed)
-                return await OpenWithStartPreferenceAsync(protocol, refreshed, requestedTrack, quality, policy,
-                    startDeadline, transferDeadline, requestedRange, startDeadlineCancellation, streamCancellation, opened, resolveAvailability, attempted,
-                    originalFailure: originalFailure, failedProvider: failedProvider);
-            if (fallback.Disposition != ProviderFallbackDisposition.Advance) ThrowRouteFailure(originalFailure);
-            fallbackReason = $"fallback-{lastFailure.Code}";
-            if (hedged) index++;
-        }
-        ThrowRouteFailure(originalFailure ?? lastFailure ?? cooldownFailure ?? new(ProviderErrorKind.TransientFailure));
-        return null;
-
-        static bool Ready(PlaybackStartResult item) =>
-            item.Stream != null || item.Error?.Code == LocalCapacityException.Code;
-
+        var soleIsSlow = laterSources != null && Queued() == 1 && QueuedFact(0).MedianStart > PlaybackStartPolicy.HedgeDelay(mode);
+        using var laterCancellation = CancellationTokenSource.CreateLinkedTokenSource(protocol.CancellationToken);
+        var laterUnderway = false;
         // A song known at only one source waits for that source alone. When another source is found while it is still
         // starting, that source races it the way a second known source would.
-        async Task<PlaybackStartResult> StartLaterSourceAsync(CancellationToken cancellation, CancellationToken abandonment)
+        var later = laterSources != null && Queued() == 1
+            ? LaterSourceAsync(soleIsSlow ? TimeSpan.Zero : PlaybackStartPolicy.HedgeDelay(mode), laterCancellation.Token) : null;
+        (PlaybackStartResult? Winner, int Index) outcome;
+        try
         {
-            var only = plan.Candidates[0];
-            var none = new PlaybackStartResult(0, null, only.Context, only.TrackId ?? requestedTrack,
-                new(ProviderErrorKind.TransientFailure), null);
+            outcome = await race.RunAsync(Failed, Faulted, RefillAsync,
+                idle => later is not { IsCompleted: false } || idle && !Volatile.Read(ref laterUnderway) ? null : later,
+                protocol.CancellationToken);
+        }
+        catch (OperationCanceledException) when (protocol.CancellationToken.IsCancellationRequested && !streamCancellation.IsCancellationRequested)
+        {
+            // The start ran out of time: the sources still starting are named as timed out before the play ends.
+            foreach (var index in race.Abandoned)
+                NoteAttempt(protocol, QueuedCandidate(index).Provider.Id, new(ProviderErrorKind.TransientFailure), timedOut: true,
+                    elapsed: race.Elapsed);
+            lock (queueGate) failures.Add(new(ProviderErrorKind.TransientFailure));
+            throw Failure();
+        }
+        finally { laterCancellation.Cancel(); }
+        if (outcome.Winner == null) throw Failure();
+        using var result = outcome.Winner;
+        if (result.Error != null) ThrowRouteFailure(result.Error);
+        // A source that had its full time while another won is named as too slow for this play. That is no failure of
+        // the source: it was stopped before it could answer, so nothing pauses it.
+        foreach (var index in race.Overdue)
+            NoteAttempt(protocol, QueuedCandidate(index).Provider.Id, new(ProviderErrorKind.TransientFailure), timedOut: true,
+                elapsed: race.Elapsed);
+        var stream = result.TakeStream();
+        var movedFrom = failedProvider ?? (outcome.Index > 0 ? QueuedCandidate(0).Provider.Id : null);
+        if (movedFrom != null && movedFrom != stream.ServingProviderId)
+            logger?.LogInformation("Playback moved from {FromProvider} to {ToProvider} ({Reason})", movedFrom,
+                stream.ServingProviderId, failedProvider == null ? "slow-start" : failures.FirstOrDefault()?.Code ?? cooldownFailure?.Code ?? "unavailable");
+        try
+        {
+            var selected = await opened(stream, result.Execution, result.Track);
+            if (!resuming) ScheduleCacheUpgrade(protocol, eligible, facts, requestedTrack, quality);
+            return selected;
+        }
+        catch { stream.Response.Dispose(); throw; }
+
+        static bool Ready(PlaybackStartResult item) => item.Stream != null || item.EndsPlay;
+
+        // A play refused only for lack of capacity says which resource is short.
+        Exception Failure() => PlaybackStartFailure(failures, cooldownFailure) is var failure && failure is LocalCapacityException &&
+            capacityFailure != null ? capacityFailure : failure;
+
+        int Queued() { lock (queueGate) return queued.Count; }
+        ProviderRouteCandidate<IProviderStreamingCapability> QueuedCandidate(int index) { lock (queueGate) return queued[index]; }
+        PlaybackStartCandidate QueuedFact(int index) { lock (queueGate) return queuedFacts[index]; }
+        ProviderMediaFormat? QueuedMedia(int index) { lock (queueGate) return queuedMedia[index]; }
+        (string, Guid?, string) KeyOf(ProviderRouteCandidate<IProviderStreamingCapability> candidate) =>
+            (candidate.Provider.Id, candidate.Context.Account?.AccountId, (candidate.TrackId ?? requestedTrack).Value);
+
+        // Orders offered sources the way a start tries them (OrderStartAsync) and adds them behind those already queued.
+        // A source paused for this song is noted and left out.
+        async Task<(ProviderRouteCandidate<IProviderStreamingCapability>[] Eligible, List<PlaybackStartCandidate> Facts)> EnqueueAsync(
+            IReadOnlyList<ProviderRouteCandidate<IProviderStreamingCapability>> offered)
+        {
+            HashSet<(string, Guid?, string)> known;
+            lock (queueGate) known = [.. queuedKeys];
+            var offeredNow = offered.Where(candidate => IsAutomaticProvider(candidate.Provider.Id, policy))
+                .Where(candidate => !known.Contains(KeyOf(candidate)))
+                .DistinctBy(KeyOf).Take(32).ToArray();
+            var (offeredFacts, order) = await OrderStartAsync(protocol, offeredNow, requestedTrack, quality, qualityMode, served: served);
+            for (var index = 0; index < offeredNow.Length; index++)
+            {
+                if (offeredFacts.Any(fact => fact.Index == index)) continue;
+                var candidate = offeredNow[index];
+                var track = candidate.TrackId ?? requestedTrack;
+                NoteCooldown(protocol, candidate.Context, track, quality);
+                if (outcomes?.GetPlaybackCooldownFailure(candidate.Context, track, quality) is { } paused)
+                {
+                    cooldownFailure ??= paused;
+                    failedProvider ??= candidate.Provider.Id;
+                }
+            }
+            foreach (var index in order)
+                Enqueue(offeredNow[index], offeredFacts.First(fact => fact.Index == index), TimeSpan.Zero, found: false);
+            return (offeredNow, offeredFacts);
+        }
+
+        void Enqueue(ProviderRouteCandidate<IProviderStreamingCapability> candidate, PlaybackStartCandidate fact, TimeSpan notBefore, bool found)
+        {
+            int position;
+            var media = qualityMode != "FastStart" && PlaybackStartPolicy.CompareQuality(fact.AvailableMedia, fact.Media) > 0
+                ? fact.AvailableMedia : fact.Media;
+            // The race numbers its sources as they are added, so a source joins both under one lock.
+            lock (queueGate)
+            {
+                // Two lookups may find the same source at once.
+                if (!queuedKeys.Add(KeyOf(candidate))) return;
+                position = queued.Count;
+                queued.Add(candidate);
+                queuedFacts.Add(fact);
+                queuedMedia.Add(media);
+                // A source found while the play starts is counted from the start of the play only (its patience was
+                // decided when it was found); a known source waits its hedge delay after the source before it.
+                var hedge = position == 0 || found ? TimeSpan.Zero : HedgeAfter(position);
+                var patience = position == 0 || found ? notBefore : QualityPatience(position);
+                race.Add((token, abandonment) => StartAsync(position, token, abandonment), hedge, patience, SourceLimit(position));
+            }
+        }
+
+        // How long the source before this one is given to answer before this one starts beside it.
+        TimeSpan HedgeAfter(int position)
+        {
+            // Which file the listener has is unknown (after a restart, say). The first source is the likeliest to have
+            // it, so another is asked only once that one has failed or used up half of what a seek may take.
+            if (resuming && served == null) return position == 1 ? ProgressiveCachingStream.SeekWaitTimeout / 2 : ShortestHedge;
+            var delay = PlaybackStartPolicy.HedgeDelay(mode);
+            if (outcomes?.GetPlaybackStart(QueuedCandidate(position - 1).Context, quality)?.UpperStart is { } upper)
+            {
+                var longest = mode == "BestQuality" ? delay : LongestHedge;
+                delay = upper + HedgeMargin;
+                if (delay < ShortestHedge) delay = ShortestHedge;
+                if (delay > longest) delay = longest;
+            }
+            return delay;
+        }
+
+        // A source below the quality of the one it races waits, from the start of the play, until a better copy has
+        // had a fair chance; one of the same quality or better does not.
+        TimeSpan QualityPatience(int position)
+        {
+            if (resuming) return TimeSpan.Zero;
+            var before = QueuedMedia(position - 1);
+            if (!PlaybackStartPolicy.ShouldHedge(mode, before, QueuedFact(position))) return PlaybackStartPolicy.LowerQualityPatience;
+            var delay = PlaybackStartPolicy.HedgeDelay(mode, quality, QueuedMedia(position), before);
+            return delay > PlaybackStartPolicy.HedgeDelay(mode) ? delay : TimeSpan.Zero;
+        }
+
+        // How long a source may keep its place in the race. It goes on starting after that, beside the next one, so one
+        // never timed is given the shortest limit: a few hanging sources must not keep a working one waiting.
+        TimeSpan SourceLimit(int index)
+        {
+            var limit = outcomes?.GetPlaybackStart(QueuedCandidate(index).Context, quality)?.UpperStart is { } upper &&
+                upper * 4 > ShortestSourceStart ? upper * 4 : ShortestSourceStart;
+            var cap = GetSourceStartTimeout();
+            return limit < cap ? limit : cap;
+        }
+
+        void Failed(int index, PlaybackStartResult item)
+        {
+            var error = item.Error ?? new(ProviderErrorKind.TransientFailure);
+            lock (queueGate) failures.Add(error);
+            failedProvider ??= QueuedCandidate(index).Provider.Id;
+            fallbackReason = $"fallback-{error.Code}";
+        }
+
+        bool Faulted(int index, Exception error)
+        {
+            if (protocol.CancellationToken.IsCancellationRequested) return false;
+            if (error is LocalCapacityException busy) capacityFailure ??= busy;
+            var failure = error is LocalCapacityException ? ProviderError.LocalCapacity() : new ProviderError(ProviderErrorKind.TransientFailure);
+            lock (queueGate) failures.Add(failure);
+            var provider = QueuedCandidate(index).Provider.Id;
+            failedProvider ??= provider;
+            fallbackReason = $"fallback-{failure.Code}";
+            if (error is OperationCanceledException) NoteAttempt(protocol, provider, failure, timedOut: true, elapsed: race.Elapsed);
+            else logger?.LogInformation("Playback source {Provider} could not start ({ErrorType})", provider, error.GetType().Name);
+            return true;
+        }
+
+        // The known sources failed or hang: the listener's other sources are looked for once.
+        async Task<bool> RefillAsync()
+        {
+            if (!race.HasRoom || await resolveAvailability() is not { } refreshed) return false;
+            var before = race.Count;
+            await EnqueueAsync(refreshed.Candidates);
+            return race.Count > before;
+        }
+
+        async Task LaterSourceAsync(TimeSpan due, CancellationToken cancellation)
+        {
+            if (due > TimeSpan.Zero) await Task.Delay(due, clock, cancellation);
+            Volatile.Write(ref laterUnderway, true);
             ProviderRoutePlan<IProviderStreamingCapability>? found;
             try { found = await laterSources!(cancellation); }
             catch (Exception error) when (!cancellation.IsCancellationRequested)
             {
                 logger?.LogDebug("Other playback sources are unavailable ({ErrorType})", error.GetType().Name);
-                return none;
+                return;
             }
+            HashSet<(string, Guid?, string)> known;
+            lock (queueGate) known = [.. queuedKeys];
             var added = found?.Candidates.FirstOrDefault(candidate => IsAutomaticProvider(candidate.Provider.Id, policy) &&
-                !attempted.Contains((candidate.Provider.Id, candidate.Context.Account?.AccountId, (candidate.TrackId ?? requestedTrack).Value)));
-            if (added == null || await ReadPlaybackStartCandidateAsync(protocol, added, requestedTrack, quality, plan.Candidates.Count) is not { } fact) return none;
+                !known.Contains(KeyOf(candidate)));
+            if (added == null || cancellation.IsCancellationRequested) return;
+            PlaybackStartCandidate? fact;
+            try { fact = await ReadPlaybackStartCandidateAsync(protocol, added, requestedTrack, quality, Queued()); }
+            catch (Exception error) when (!cancellation.IsCancellationRequested)
+            {
+                // The search is only an extra chance; the source already starting decides the play.
+                logger?.LogDebug("The other playback source could not be read ({ErrorType})", error.GetType().Name);
+                return;
+            }
+            if (fact == null) return;
             // A lossy source still waits out the patience a lossless start is given, counted from the start of the play,
             // so a slow search does not add to it.
-            var due = PlaybackStartPolicy.HedgeDelay(mode, quality, fact.Media, orderedMedia[0]);
-            if (soleIsSlow && due <= PlaybackStartPolicy.HedgeDelay(mode)) due = TimeSpan.Zero;
-            var patience = due - clock.GetElapsedTime(raceStarted);
-            if (patience > TimeSpan.Zero) await Task.Delay(patience, clock, cancellation);
-            plan = plan with { Candidates = [.. plan.Candidates, added] };
-            orderedMedia.Add(fact.Media);
-            laterSourceStarted = true;
-            return await StartAsync(plan.Candidates.Count - 1, cancellation, abandonment);
+            var patience = PlaybackStartPolicy.HedgeDelay(mode, quality, fact.Media, QueuedMedia(0));
+            if (soleIsSlow && patience <= PlaybackStartPolicy.HedgeDelay(mode)) patience = TimeSpan.Zero;
+            Enqueue(added, fact, patience, found: true);
         }
-
         async Task<PlaybackStartResult> StartAsync(int index, CancellationToken cancellation, CancellationToken abandonment)
         {
-            var candidate = plan.Candidates[index];
+            var candidate = QueuedCandidate(index);
             var track = candidate.TrackId ?? requestedTrack;
-            attempted.Add((candidate.Provider.Id, candidate.Context.Account?.AccountId, track.Value));
-            var scope = managedTrackCache?.ScopeFor(protocol, candidate.Context.Account?.AccountId, quality,
-                candidate.Context.Account?.Revision) ?? new DownloadedSongMappingScope(candidate.Context.Account?.AccountId, quality);
+            var servedStart = ServedBy(served, candidate, track);
+            var sourceQuality = servedStart ? served!.SourceQuality : quality;
+            var scope = managedTrackCache?.ScopeFor(protocol, candidate.Context.Account?.AccountId, sourceQuality,
+                candidate.Context.Account?.Revision) ?? new DownloadedSongMappingScope(candidate.Context.Account?.AccountId, sourceQuality);
             IDisposable? gate = null;
             CancellationTokenSource? abandoning = null;
             HttpResponseMessage? response = null;
@@ -226,11 +351,12 @@ public sealed partial class ProtocolProviderGateway
                 {
                     gate = await managedTrackCache.BeginOpenAsync(track, scope, candidate.Context.Account?.Revision, false, cancellation,
                         originalDownload: protocol.IsOriginalDownload);
-                    var cached = await OpenAvailableCacheAsync(protocol, candidate.Context, track, quality,
+                    var cached = await OpenAvailableCacheAsync(protocol, candidate.Context, track, sourceQuality,
                         requestedRange?.Ranges.Single().From, false, requestedRange != null, cancellation);
                     if (cached != null)
                     {
-                        if (qualityMode != "FastStart" && PlaybackStartPolicy.CompareQuality(cached.Lease.Media, orderedMedia[index]) < 0)
+                        if (resuming ? !ContinuesServedFile(served, cached) :
+                            qualityMode != "FastStart" && PlaybackStartPolicy.CompareQuality(cached.Lease.Media, QueuedMedia(index)) < 0)
                         {
                             cached.Response.Dispose();
                         }
@@ -248,7 +374,7 @@ public sealed partial class ProtocolProviderGateway
                     }
                 }
                 var candidateCooldownFailure = outcomes?.GetPlaybackCooldownFailure(candidate.Context, track, quality);
-                if (candidateCooldownFailure != null)
+                if (candidateCooldownFailure != null && !(servedStart && MayResumePaused(candidateCooldownFailure)))
                 {
                     NoteCooldown(protocol, candidate.Context, track, quality, candidateCooldownFailure);
                     return new(index, null, candidate.Context, track, candidateCooldownFailure, null);
@@ -256,13 +382,12 @@ public sealed partial class ProtocolProviderGateway
                 var deadline = startDeadline;
                 var remaining = deadline - clock.GetUtcNow();
                 if (remaining <= TimeSpan.Zero) throw new OperationCanceledException(cancellation);
-                var budget = index + 1 < count && remaining > GetSourceStartTimeout() ? GetSourceStartTimeout() : remaining;
-                using var timeout = new CancellationTokenSource(budget, clock);
+                using var timeout = new CancellationTokenSource(remaining, clock);
                 using var sourceCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, timeout.Token);
                 abandoning = CancellationTokenSource.CreateLinkedTokenSource(abandonment, timeout.Token, startDeadlineCancellation);
                 var execution = new ProviderExecutionContext(candidate.Context.Actor, candidate.Context.ProviderId,
                     candidate.Context.Account, candidate.Context.Policy, candidate.Context.OperationId,
-                    candidate.Context.CorrelationId, clock.GetUtcNow().Add(budget), sourceCancellation.Token, candidate.Context.IdempotencyKey)
+                    candidate.Context.CorrelationId, deadline, sourceCancellation.Token, candidate.Context.IdempotencyKey)
                 {
                     PlaybackAbandonment = abandoning.Token,
                     PlaybackTransferDeadline = candidate.Implementation is IProviderDownloadStreamingCapability ? transferDeadline : null
@@ -270,7 +395,7 @@ public sealed partial class ProtocolProviderGateway
                 var leaseFailed = false;
                 async Task<ProviderOutcome<ProviderStreamLease>> ResolveAsync()
                 {
-                    var resolved = await candidate.Implementation.GetStreamLeaseAsync(execution, new(track, quality, requestedRange?.Ranges.Single().From) { PreferOriginalContainer = protocol.IsOriginalDownload });
+                    var resolved = await candidate.Implementation.GetStreamLeaseAsync(execution, new(track, sourceQuality, requestedRange?.Ranges.Single().From) { PreferOriginalContainer = protocol.IsOriginalDownload });
                     leaseFailed = !resolved.IsSuccess;
                     return resolved;
                 }
@@ -301,36 +426,41 @@ public sealed partial class ProtocolProviderGateway
                         await ExpectedPlaybackDurationAsync(execution, track, requestedTrack), protocol.AudioDelivery,
                         async (_, offset, end, token) =>
                         {
-                            var refreshed = await candidate.Implementation.GetStreamLeaseAsync(ResumeExecution(execution, token, opening: true), new(track, quality, offset) { PreferOriginalContainer = protocol.IsOriginalDownload });
+                            var refreshed = await candidate.Implementation.GetStreamLeaseAsync(ResumeExecution(execution, token, opening: true), new(track, sourceQuality, offset) { PreferOriginalContainer = protocol.IsOriginalDownload });
                             if (!refreshed.IsSuccess) ThrowRouteFailure(refreshed.Error!);
                             return await OpenAtAsync(refreshed.RequireValue(), new(offset, end), null, token);
                         }, candidate.Provider.Id);
                 }
-                catch (OperationCanceledException) when (abandonment.IsCancellationRequested && !protocol.CancellationToken.IsCancellationRequested)
+                catch (LocalCapacityException error)
                 {
-                    if (Volatile.Read(ref localCapacity) == 0)
-                        outcomes?.ObservePlayback(execution, track, quality, new(ProviderErrorKind.TransientFailure), clock.GetElapsedTime(started));
-                    throw;
+                    capacityFailure ??= error;
+                    outcome = ProviderOutcome<(HttpResponseMessage, ProviderStreamLease)>.Failure(ProviderError.LocalCapacity());
                 }
                 catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
                 { outcome = ProviderOutcome<(HttpResponseMessage, ProviderStreamLease)>.Failure(new(ProviderErrorKind.TransientFailure)); }
                 if (timeout.IsCancellationRequested && outcome.Error?.Kind == ProviderErrorKind.Canceled)
                     outcome = ProviderOutcome<(HttpResponseMessage, ProviderStreamLease)>.Failure(new(ProviderErrorKind.TransientFailure));
                 if (outcome.IsSuccess) response = outcome.RequireValue().Response;
-                if (abandonment.IsCancellationRequested)
-                {
-                    if (!outcome.IsSuccess)
-                        outcomes?.ObservePlayback(execution, track, quality, new(ProviderErrorKind.TransientFailure), clock.GetElapsedTime(started));
-                    abandonment.ThrowIfCancellationRequested();
-                }
+                // Another source won while this one was starting. Being stopped says nothing about it, so nothing is
+                // recorded: it may be needed again if the winner breaks.
+                abandonment.ThrowIfCancellationRequested();
                 cancellation.ThrowIfCancellationRequested();
-                if (outcome.Error?.Code == LocalCapacityException.Code) Interlocked.Exchange(ref localCapacity, 1);
+                if (outcome.Error?.Code == "stream-range-unavailable")
+                {
+                    // From another source than the listener's it means a shorter file, which the others may not have, and
+                    // it says nothing about the source's health.
+                    var ended = EndsAtRange(served, servedStart, track, requestedTrack, requestedRange);
+                    return new(index, null, execution, track, ended || served == null ? outcome.Error
+                        : ProviderError.StreamFileChanged(TransientRetryAfter), null)
+                    { EndsPlay = ended };
+                }
                 if (outcome.Error?.Code != "audio-profile-unavailable") outcomes?.ObservePlayback(execution, track, quality, outcome.Error, clock.GetElapsedTime(started),
                     outcome.IsSuccess ? outcome.RequireValue().Lease.Media : null);
                 if (!leaseFailed && outcome.Error?.Code != "audio-profile-unavailable") outcomes?.Observe(execution, ProviderCapabilityKind.Streaming, outcome.Error, clock.GetElapsedTime(started));
                 if (!outcome.IsSuccess)
                 {
-                    NoteAttempt(protocol, candidate.Provider.Id, outcome.Error, timedOut: timeout.IsCancellationRequested);
+                    NoteAttempt(protocol, candidate.Provider.Id, outcome.Error, timedOut: timeout.IsCancellationRequested,
+                        elapsed: clock.GetElapsedTime(started));
                     return new(index, null, execution, track, outcome.Error, null);
                 }
                 var lease = outcome.RequireValue().Lease;
@@ -348,7 +478,7 @@ public sealed partial class ProtocolProviderGateway
                 }
                 async Task<HttpResponseMessage> ResumeAsync(long offset, long? end, EntityTagHeaderValue tag, CancellationToken token)
                 {
-                    var renewed = await candidate.Implementation.GetStreamLeaseAsync(ResumeExecution(execution, token), new(track, quality, offset) { PreferOriginalContainer = protocol.IsOriginalDownload });
+                    var renewed = await candidate.Implementation.GetStreamLeaseAsync(ResumeExecution(execution, token), new(track, sourceQuality, offset) { PreferOriginalContainer = protocol.IsOriginalDownload });
                     if (!renewed.IsSuccess) ThrowRouteFailure(renewed.Error!);
                     return await OpenAtAsync(renewed.RequireValue(), new(offset, end), tag, token);
                 }
@@ -358,7 +488,7 @@ public sealed partial class ProtocolProviderGateway
                 async Task<HttpResponseMessage> FullAsync(CancellationToken token)
                 {
                     var full = await OpenCandidateAsync(
-                        () => candidate.Implementation.GetStreamLeaseAsync(ResumeExecution(execution, token), new(track, quality) { PreferOriginalContainer = protocol.IsOriginalDownload }),
+                        () => candidate.Implementation.GetStreamLeaseAsync(ResumeExecution(execution, token), new(track, sourceQuality) { PreferOriginalContainer = protocol.IsOriginalDownload }),
                         selected => OpenAtAsync(selected, null, null, token), false, null, token, sourceFacts.ExpectedDurationSeconds);
                     if (!full.IsSuccess) ThrowRouteFailure(full.Error!);
                     var complete = full.RequireValue();
@@ -370,9 +500,14 @@ public sealed partial class ProtocolProviderGateway
                 var reason = string.Join(':', fallbackReason ?? startReason,
                     execution.Account?.ResolutionReason ?? "account-free", "remote");
                 var stream = new ProtocolProviderStream(response, lease, candidate.Provider.Id, track.Value,
-                    execution.Account?.AccountId, EffectiveQuality: quality, SelectionReason: reason,
+                    execution.Account?.AccountId, EffectiveQuality: sourceQuality, SelectionReason: reason,
                     ServingAccountRevision: execution.Account?.Revision)
                 { FileFacts = sourceFacts, OpenOriginalResponseAsync = FullAsync };
+                if (resuming && !ContinuesServedFile(served, stream))
+                {
+                    abandoning.Cancel();
+                    return new(index, null, execution, track, ProviderError.StreamFileChanged(TransientRetryAfter), null);
+                }
                 transferred = true;
                 return new(index, stream, execution, track, null, gate, abandoning);
             }
@@ -395,12 +530,48 @@ public sealed partial class ProtocolProviderGateway
     /// was skipped while paused and for how long. Reads, previews and preparation are not plays.
     /// </summary>
     private static void NoteAttempt(ProtocolExecutionContext protocol, string provider, ProviderError? error,
-        bool timedOut = false, bool paused = false, TimeSpan? wait = null)
+        bool timedOut = false, bool paused = false, TimeSpan? wait = null, TimeSpan? elapsed = null)
     {
         if (protocol.IsReadOnly || protocol.IsPreparation || PlaybackStartTimings.Current is not { Enabled: true } timing) return;
         if (paused) timing.Attempt(provider, PlaybackAttemptOutcome.Paused, PlaybackAttemptOutcome.Seconds(wait));
         else if (error != null && PlaybackAttemptOutcome.Of(error, timedOut) is { } outcome)
-            timing.Attempt(provider, outcome, PlaybackAttemptOutcome.RetryAfterSeconds(error));
+            timing.Attempt(provider, outcome, PlaybackAttemptOutcome.RetryAfterSeconds(error), elapsed);
+    }
+
+    /// <summary>
+    /// The answer for a play no source could start. A song no source has, an app that can't take any source's format
+    /// and a listener refused by every source keep their own answers. When those are mixed, the answer is the one someone
+    /// can act on: another format, then a sign-in, and "not found" only when nothing else was said. Anything else may
+    /// clear by itself, so it is a 503 with the soonest wait a source asked for, or a short one.
+    /// </summary>
+    private static Exception PlaybackStartFailure(IReadOnlyList<ProviderError> failures, ProviderError? cooldown)
+    {
+        var all = failures.Concat(cooldown is { } paused ? [paused] : Array.Empty<ProviderError>()).ToList();
+        if (all.Count == 0) all.Add(new(ProviderErrorKind.TransientFailure));
+        static bool Account(ProviderError error) => error.Kind is ProviderErrorKind.Unauthorized or ProviderErrorKind.Forbidden or
+            ProviderErrorKind.AccountNeedsConfiguration or ProviderErrorKind.AccountNeedsReauthentication;
+        // Every source rate limited keeps the rate-limit answer, with the soonest wait any of them asked for.
+        if (all.All(error => error.Kind == ProviderErrorKind.RateLimited))
+        {
+            var soonest = all.MinBy(error => error.RetryAfter ?? TimeSpan.MaxValue)!;
+            PlaybackStartTimings.Current?.Refuse(soonest.Code);
+            return RouteFailure(soonest);
+        }
+        var clearing = all.Where(error => error.Kind != ProviderErrorKind.NotFound && error.Code != "audio-profile-unavailable" &&
+            error.Code != "stream-range-unavailable" && !Account(error)).ToArray();
+        var lasting = all.FirstOrDefault(error => error.Code == LocalCapacityException.Code);
+        if (lasting == null && clearing.Length == 0)
+            lasting = all.FirstOrDefault(error => error.Code == "stream-range-unavailable") ??
+                all.FirstOrDefault(error => error.Code == "audio-profile-unavailable") ?? all.FirstOrDefault(Account) ?? all[0];
+        if (lasting != null)
+        {
+            PlaybackStartTimings.Current?.Refuse(lasting.Code);
+            return RouteFailure(lasting);
+        }
+        var wait = clearing.Min(error => error.RetryAfter is { } retry && retry > TimeSpan.Zero ? retry : TransientRetryAfter);
+        var answer = clearing[0].RetryingAfter(wait);
+        PlaybackStartTimings.Current?.Refuse(answer.Code);
+        return new ProtocolProviderUnavailableException(answer);
     }
 
     /// <summary>
@@ -425,6 +596,8 @@ public sealed partial class ProtocolProviderGateway
         public ProviderExecutionContext Execution { get; } = execution;
         public ProviderExternalResourceId Track { get; } = track;
         public ProviderError? Error { get; } = error;
+        /// <summary>The failure is the play's answer, whatever the other sources say.</summary>
+        public bool EndsPlay { get; init; }
         public ProtocolProviderStream TakeStream()
         {
             var result = Stream!;

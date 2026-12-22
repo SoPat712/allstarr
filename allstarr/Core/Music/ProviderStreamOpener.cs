@@ -114,8 +114,11 @@ public sealed class ProviderStreamOpener(
         var itemId = context.RequestedItemId ?? $"ext-{providerId}-song-{externalId}";
         void Interrupted(ProtocolProviderStream? stream = null)
         {
-            if (!HttpMethods.IsHead(http.Request.Method) && !http.RequestAborted.IsCancellationRequested)
-                activity?.StreamInterrupted(context, itemId, stream);
+            if (HttpMethods.IsHead(http.Request.Method) || http.RequestAborted.IsCancellationRequested) return;
+            activity?.StreamInterrupted(context, itemId, stream);
+            // A source that stopped part way through the song is named in the play's record.
+            if (stream != null)
+                PlaybackStartTimings.Current?.Attempt(stream.ServingProviderId, PlaybackAttemptOutcome.Interrupted, null);
         }
         IDisposable? capacity = admission?.TryEnter(context);
         if (admission != null && capacity == null)

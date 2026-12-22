@@ -84,7 +84,9 @@ public sealed class ProviderAudioVerifier(MediaConversionGate? conversions = nul
             if (header?.Media.Container == "mp4" && total > count && !HasMovieBox(bytes.AsSpan(0, count), "moov"u8) &&
                 !await AddMovieTailAsync(path, response, total.Value, openRange, token))
                 return await VerifyBufferedFileAsync(response, expected, recordingSeconds, openRange, token);
-            using var capacity = await (conversions ?? DefaultGate).EnterAsync(token);
+            // Several sources of one play are checked at once and a listener may be converting a song, so a busy moment
+            // is waited out; only then does this source count as refused for lack of capacity.
+            using var capacity = await (conversions ?? DefaultGate).EnterWithinAsync(MediaConversionGate.PlaybackWait, token);
             using var probing = CancellationTokenSource.CreateLinkedTokenSource(token);
             probing.CancelAfter(TimeSpan.FromSeconds(2));
             var measured = header is { Media.Codec: not "unknown" } ? header : await AudioMediaFacts.ReadFileAsync(path, probing.Token);
@@ -259,9 +261,7 @@ public sealed class ProviderAudioVerifier(MediaConversionGate? conversions = nul
     public async Task<TrackMediaFacts> VerifyFileAsync(string path, ProviderMediaFormat expected,
         double? recordingSeconds, CancellationToken token, bool derivedDuration = false)
     {
-        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(token);
-        waiting.CancelAfter(TimeSpan.FromMinutes(5));
-        using var capacity = await WaitForCapacityAsync(conversions ?? DefaultGate, waiting.Token, token);
+        using var capacity = await (conversions ?? DefaultGate).EnterWithinAsync(TimeSpan.FromMinutes(5), token);
         var facts = await AudioMediaFacts.ReadFileAsync(path, token);
         if (facts == null || !Compatible(expected, facts.Media)) throw new IOException("The completed file is not the selected audio format.");
         await using var input = File.OpenRead(path);
@@ -291,20 +291,6 @@ public sealed class ProviderAudioVerifier(MediaConversionGate? conversions = nul
         seconds is > 0 && media.SampleRate is > 0 && media.Channels is > 0 &&
         (media.Codec.ToLowerInvariant() is "flac" or "alac" or "wav" || media.Codec.StartsWith("pcm_", StringComparison.OrdinalIgnoreCase)) &&
         length < SmallLosslessShare * seconds.Value * media.SampleRate.Value * media.Channels.Value * (media.BitDepth is > 0 ? media.BitDepth.Value : 16) / 8d;
-
-    private static async Task<IDisposable> WaitForCapacityAsync(MediaConversionGate gate, CancellationToken token, CancellationToken caller)
-    {
-        while (true)
-        {
-            try { return await gate.EnterAsync(token); }
-            catch (OperationCanceledException) when (!caller.IsCancellationRequested) { throw new LocalCapacityException(); }
-            catch (LocalCapacityException)
-            {
-                try { await Task.Delay(50, token); }
-                catch (OperationCanceledException) when (!caller.IsCancellationRequested) { throw new LocalCapacityException(); }
-            }
-        }
-    }
 
     private static bool Compatible(ProviderMediaFormat expected, ProviderMediaFormat actual) =>
         actual.Codec != "unknown" && actual.SampleRate is > 0 && actual.Channels is > 0 &&

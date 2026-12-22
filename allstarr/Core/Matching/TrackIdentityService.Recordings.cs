@@ -145,6 +145,21 @@ public sealed partial class TrackIdentityService
         return ToResolution(identity) with { PublicId = recording.PublicId };
     }
 
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlySet<string>>> FindLinkedProvidersAsync(IReadOnlyCollection<Guid> recordings,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureStorageReady();
+        var ids = recordings.Distinct().ToArray();
+        await using var context = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        var known = await context.CanonicalRecordings.AsNoTracking()
+            .Where(item => ids.Contains(item.Id) && item.MergedIntoId == null).Select(item => item.Id).ToArrayAsync(cancellationToken);
+        var links = (await context.ProviderTrackIdentities.AsNoTracking()
+            .Where(item => known.Contains(item.CanonicalRecordingId) && item.ResourceKind == ProviderResourceKind.Track)
+            .Select(item => new { item.CanonicalRecordingId, item.ProviderId }).Distinct().ToArrayAsync(cancellationToken))
+            .ToLookup(item => item.CanonicalRecordingId, item => item.ProviderId);
+        return known.ToDictionary(id => id, id => (IReadOnlySet<string>)links[id].ToHashSet(StringComparer.Ordinal));
+    }
+
     public async Task<CanonicalRecordingIdentity> MergeRecordingsAsync(
         ProviderActorContext actor, Guid firstId, Guid secondId, string correlationId,
         CancellationToken cancellationToken = default)

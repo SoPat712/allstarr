@@ -1,6 +1,7 @@
 using allstarr.Core.Artwork;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
+using allstarr.Core.ManagedFiles;
 using allstarr.Core.Operations;
 using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
@@ -16,7 +17,8 @@ public sealed class PlaybackReader(
     IEnumerable<IPlaybackActivitySource> activity,
     IPlaybackDeliveryActivitySource deliveries,
     LibraryProviderResolver libraryProvider,
-    CleanOnlyProtocolContent content)
+    CleanOnlyProtocolContent content,
+    IKeptRecordingSources? keptRecordings = null)
 {
     public async Task<ClientPlayback?> ReadAsync(HttpContext http, ProtocolExecutionContext execution, Guid id)
     {
@@ -55,7 +57,8 @@ public sealed class PlaybackReader(
             var scope = stream.AccountId is { } accountId ? await db.ProviderAccounts.AsNoTracking()
                 .Where(account => account.Id == accountId && (account.OwnerUserId == null || account.OwnerUserId == owner))
                 .Select(account => (ProviderAccountScope?)account.Scope).SingleOrDefaultAsync(execution.CancellationToken) : null;
-            return new(await ProviderAsync(http, execution, stream.ProviderId, state.ItemId), Scope(scope?.ToString()), stream.Cached,
+            return new(await ProviderAsync(http, execution, stream.ProviderId, state.ItemId, Kept(stream.ProviderId, stream.ExternalId, null)),
+                Scope(scope?.ToString()), stream.Cached,
                 null, ProblemReportText.Route(stream.SelectionReason), state.ItemId, stream.OpenedAt);
         }
         if (ExternalPlaybackMetadataResolver.ParseTrackIdentity(state.ItemId) != null) return null;
@@ -90,20 +93,33 @@ public sealed class PlaybackReader(
         var failed = sample.Outcome == "failed";
         var outcome = failed ? "failed" : sample.FirstByteMs != null || sample.Outcome is PlaybackStartTimingStore.StartedOutcome or "completed"
             ? "played" : null;
-        return new(failed ? null : await ProviderAsync(http, execution, trace.Resolution.Provider ?? sample.Provider, trace.Request.ItemId),
+        var provider = trace.Resolution.Provider ?? sample.Provider;
+        return new(failed ? null : await ProviderAsync(http, execution, provider, trace.Request.ItemId,
+                Kept(provider, trace.Resolution.ExternalId, trace.Resolution.CanonicalRecordingId)),
             failed ? null : Scope(sample.AccountScope), !failed && (trace.Resolution.Cached ?? sample.Cached), failed ? null : Delivered(media),
             failed ? null : trace.Resolution.Route, trace.Request.ItemId, sample.StartedAt)
         { Outcome = outcome, Attempts = sample.Attempts };
     }
 
-    private async Task<ItemDetailsProvider?> ProviderAsync(HttpContext http, ProtocolExecutionContext execution, string? provider, string? itemId)
+    /// <summary>
+    /// The service a play is said to come from: the one that delivered it. A kept copy is served by Allstarr itself
+    /// (its source is "allstarr", its id the recording), so it names the service the copy was downloaded from; a
+    /// service that cannot deliver audio is never named.
+    /// </summary>
+    private async Task<ItemDetailsProvider?> ProviderAsync(HttpContext http, ProtocolExecutionContext execution, string? provider, string? itemId,
+        Guid? keptRecording)
     {
         if (itemId != null && ExternalPlaybackMetadataResolver.ParseTrackIdentity(itemId) == null)
             return await libraryProvider.ResolveAsync(http, execution);
-        if (provider == null || !registry.TryGet(provider, out var descriptor)) return null;
+        if (!registry.DeliversAudio(provider) && keptRecording is { } recording && keptRecordings != null)
+            provider = (await keptRecordings.FindAsync([recording], execution.CancellationToken)).GetValueOrDefault(recording);
+        if (!registry.DeliversAudio(provider) || !registry.TryGet(provider, out var descriptor)) return null;
         var icon = (await ProviderArtworkResolver.ResolveIconsAsync(http.RequestServices, [provider], http.RequestAborted)).GetValueOrDefault(provider);
         return icon?.Provider(provider, descriptor!.DisplayName) ?? new(provider, descriptor!.DisplayName, null);
     }
+
+    private static Guid? Kept(string? provider, string? externalId, Guid? recording) =>
+        provider == "allstarr" && Guid.TryParse(externalId, out var kept) ? kept : recording;
 
     private static PlaybackAccountScope? Scope(string? value) => value?.ToLowerInvariant() switch
     {

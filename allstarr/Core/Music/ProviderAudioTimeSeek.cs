@@ -64,7 +64,7 @@ internal static class ProviderAudioTimeSeek
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(150));
         var token = deadline.Token;
-        using var capacity = await (conversions ?? DefaultGate).EnterAsync(token);
+        using var capacity = await (conversions ?? DefaultGate).EnterWithinAsync(MediaConversionGate.PlaybackWait, token);
         var directory = Directory.CreateTempSubdirectory("allstarr-time-seek-").FullName;
         var retained = false;
         try

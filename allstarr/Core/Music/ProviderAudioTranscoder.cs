@@ -262,7 +262,7 @@ public static class ProviderAudioTranscoder
                 if (path == null && movieInput)
                 {
                     // Sniffing activates the producer, so reserve the encoder slot before its first read.
-                    capacity = await gate.EnterAsync(token);
+                    capacity = await gate.EnterWithinAsync(MediaConversionGate.PlaybackWait, token);
                     ManagedTrackCacheService.PrepareForConversion(original);
                     var movie = await ReadMoviePrefixAsync(input, token);
                     prefix = movie.Prefix;
@@ -299,7 +299,8 @@ public static class ProviderAudioTranscoder
                     var verified = await new ProviderAudioVerifier(gate).VerifyFileAsync(path, plan.Source, durationSeconds, token);
                     ValidateOffset(ticks, verified.DurationSeconds);
                 }
-                capacity ??= await gate.EnterAsync(token);
+                // The sources of a play that is starting hold a place for a moment each while they are checked.
+                capacity ??= await gate.EnterWithinAsync(MediaConversionGate.PlaybackWait, token);
                 var start = new ProcessStartInfo("ffmpeg")
                 { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true, RedirectStandardInput = path == null, CreateNoWindow = true };
                 List<string> arguments = ["-v", "error", "-nostdin", "-threads", "1", "-filter_threads", "1", "-filter_complex_threads", "1", "-protocol_whitelist", "file,pipe", "-probesize", "32768", "-analyzeduration", "0", "-xerror", "-err_detect", "explode", "-i", path ?? "pipe:0"];

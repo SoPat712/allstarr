@@ -18,7 +18,8 @@ public sealed partial class ProtocolProviderGateway
         if (providerId != "allstarr") order = order.Append(providerId).Distinct(StringComparer.Ordinal).ToArray();
         var plan = await router.PlanAsync<IProviderStreamingCapability>(Request(protocol, protocol.RequireActor(),
             ProviderCapabilityKind.Streaming, "protocol-stream-open", order, track, quality,
-            allowFallback: true, allowManagedDownloads: true));
+            allowFallback: true, allowManagedDownloads: true) with
+        { Batch = protocol.RouteBatch });
         var candidates = plan.Candidates.Where(candidate => IsAutomaticProvider(candidate.Provider.Id, policy))
             .DistinctBy(candidate => (candidate.Provider.Id, candidate.Context.Account?.AccountId, (candidate.TrackId ?? track).Value)).Take(32).ToArray();
         // A list asks this for every row at once, so each row reads its sources a couple at a time.

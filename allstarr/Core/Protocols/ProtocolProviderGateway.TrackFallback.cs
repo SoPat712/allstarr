@@ -134,25 +134,45 @@ public sealed partial class ProtocolProviderGateway
         {
             var routed = await PlanExactAsync<IProviderMetadataCapability>(protocol, source.ProviderId,
                 ProviderCapabilityKind.Metadata, "remember-track", source);
-            if (routed.Candidate is not { } candidate) return false;
-            var track = candidate.TrackId ?? source;
-            var song = Same(await ReadPlaybackMetadataAsync(candidate.Context, track));
-            if (song == null)
+            ProviderExecutionContext context;
+            var track = source;
+            Song? song;
+            if (routed.Candidate is { } candidate)
             {
-                var outcome = await candidate.Implementation.GetTrackAsync(candidate.Context, new(track)).WaitAsync(cancellationToken);
-                if (outcome.IsSuccess) song = Same(Map(outcome.RequireValue()));
+                context = candidate.Context;
+                track = candidate.TrackId ?? source;
+                song = Same(await ReadPlaybackMetadataAsync(context, track));
+                if (song == null)
+                {
+                    var outcome = await candidate.Implementation.GetTrackAsync(context, new(track)).WaitAsync(cancellationToken);
+                    if (outcome.IsSuccess) song = Same(Map(outcome.RequireValue()));
+                }
+            }
+            else
+            {
+                // A source that is down for streaming is often down for its pages too. What the listing showed about the
+                // song still names it, read through the source's own account without asking the source anything.
+                var lookup = Request(protocol, protocol.RequireActor(), ProviderCapabilityKind.Streaming, "remember-track",
+                    [source.ProviderId], source);
+                var stored = await router.PlanAsync<IProviderStreamingCapability>(lookup with { CacheOnly = true });
+                if (stored.Candidates.FirstOrDefault(item => item.Provider.Id == source.ProviderId) is not { } owner) return false;
+                context = owner.Context;
+                track = owner.TrackId ?? source;
+                song = Same(await ReadPlaybackMetadataAsync(context, track)) ??
+                    Same(await GetStoredSongAsync(protocol, source.ProviderId, source.Value));
+                if (string.IsNullOrWhiteSpace(song?.Title) || string.IsNullOrWhiteSpace(song.Artist) && song.Isrc == null) return false;
             }
             if (song == null) return false;
-            var scope = candidate.Context.Account != null && !IsPublicMetadataProvider(track.ProviderId)
+            var scope = context.Account != null && !IsPublicMetadataProvider(track.ProviderId)
                 ? ProviderIdentityScope.Account : ProviderIdentityScope.Catalog;
             var isrc = NormalizeIsrc(song.Isrc);
-            try { await identities.RememberSourceAsync(candidate.Context, track, ProtocolItemId(source), scope, isrc, cancellationToken); }
+            try { await identities.RememberSourceAsync(context, track, ProtocolItemId(source), scope, isrc, cancellationToken); }
             catch (Exception error) when (isrc != null && error is RecordingMergeConflictException or ArgumentException)
             {
-                await identities.RememberSourceAsync(candidate.Context, track, ProtocolItemId(source), scope,
+                await identities.RememberSourceAsync(context, track, ProtocolItemId(source), scope,
                     cancellationToken: cancellationToken);
             }
-            await identities.RememberPlaybackMetadataAsync(candidate.Context, track, song, cancellationToken);
+            await identities.RememberPlaybackMetadataAsync(context, track, song, cancellationToken);
             return true;
 
             Song? Same(Song? known) => known != null && !known.IsLocal && NormalizeProvider(known.ExternalProvider) == track.ProviderId &&

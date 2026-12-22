@@ -777,7 +777,9 @@ public sealed partial class ProviderRouterTests
     }
 
     private sealed class FakeIdentityService(ProviderIdentityVerification verification,
-        ProviderIdentityVerification? sourceVerification = null, string targetMethod = "test-fixture") : ITrackIdentityService
+        ProviderIdentityVerification? sourceVerification = null, string targetMethod = "test-fixture",
+        IReadOnlySet<string>? unlinkedTargets = null, Func<ProviderExternalResourceId, TrackIdentityResolution?>? links = null,
+        Guid? sourceRecording = null) : ITrackIdentityService
     {
         public List<(string Source, string Target)> Translations { get; } = [];
 
@@ -830,7 +832,7 @@ public sealed partial class ProviderRouterTests
         public Task<TrackIdentityResolution?> ResolveAsync(
             ProviderExecutionContext executionContext,
             ProviderExternalResourceId externalId,
-            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            CancellationToken cancellationToken = default) => Task.FromResult(links?.Invoke(externalId));
 
         public Task<IReadOnlyList<TrackIdentityResolution?>> ResolveManyAsync(
             IReadOnlyList<TrackIdentityLookup> lookups,
@@ -844,6 +846,9 @@ public sealed partial class ProviderRouterTests
             CancellationToken cancellationToken = default)
         {
             Translations.Add((sourceContext.ProviderId, targetContext.ProviderId));
+            if (unlinkedTargets?.Contains(target.ProviderId) == true)
+                return Task.FromResult(new TrackIdentityTranslationResult(TrackIdentityTranslationStatus.TargetNotLinked, sourceRecording,
+                    sourceRecording is { } recording ? Link(recording, sourceId, ProviderIdentityVerification.Verified, "test-fixture") : null, null));
             var targetId = Track(target.ProviderId, $"{target.ProviderId}-verified-target");
             var resolution = new TrackIdentityResolution(
                 Guid.CreateVersion7(),

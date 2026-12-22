@@ -795,6 +795,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
                 lock (owner.audioAllocationGate) allocation.Reserved = available;
                 DisposeSource();
                 FileFacts.Size = available;
+                FileFacts.DeliveredSize = available;
                 Song? song = null;
                 try { song = await metadataTask.WaitAsync(cancel.Token); }
                 catch (Exception) when (!cancel.IsCancellationRequested) { }

@@ -203,10 +203,35 @@ public sealed partial class RecordingKeptFilesTests
         }
     }
 
+    // A copy kept while the song plays may be a different file; the rest of the song then stays with the source that
+    // served its start, and the next play uses the copy.
+    [Fact]
+    public async Task AKeptCopyOfAnotherLengthWaitsForTheNextPlay()
+    {
+        var capability = RemoteCapability(audio.Length + 3);
+        var registry = RemoteRegistry(capability.Object);
+        var router = new Mock<IProviderRouter>(MockBehavior.Strict);
+        router.Setup(item => item.PlanAsync<IProviderStreamingCapability>(It.IsAny<ProviderRouteRequest>()))
+            .ReturnsAsync((ProviderRouteRequest request) => RemotePlan(request, registry, capability.Object));
+        using var activity = new PlaybackDeliveryActivityStore();
+        var gateway = new ProtocolProviderGateway(router.Object, registry, new ThrowingHttpClientFactory(),
+            playbackActivity: activity, identities: identities, keptFiles: Service(), audioVerifier: FixtureAudioVerifier.Instance);
+        var context = PlaybackContext(ProtocolKind.Jellyfin, owner, "ext-deezer-song-source-track");
+        (await gateway.OpenStreamAsync(context, "deezer", "source-track", ProviderAudioQuality.Any, null))!.Response.Dispose();
+        await Service().PublishAsync(Request());
+
+        using (var rest = (await gateway.OpenStreamAsync(context, "deezer", "source-track", ProviderAudioQuality.Any, "bytes=5-"))!.Response)
+            Assert.Equal(audio.Length + 3, rest.Content.Headers.ContentRange!.Length);
+
+        var next = (await gateway.OpenStreamAsync(context, "deezer", "source-track", ProviderAudioQuality.Any, null))!;
+        next.Response.Dispose();
+        Assert.NotNull(next.ServingManagedFileId);
+    }
+
     [Fact]
     public async Task ReplayUsesTheCompleteKeptOriginalWhenItAppears()
     {
-        var capability = RemoteCapability();
+        var capability = RemoteCapability(audio.Length);
         var registry = RemoteRegistry(capability.Object);
         var router = new Mock<IProviderRouter>(MockBehavior.Strict);
         router.Setup(item => item.PlanAsync<IProviderStreamingCapability>(It.IsAny<ProviderRouteRequest>()))
@@ -431,7 +456,7 @@ public sealed partial class RecordingKeptFilesTests
             throw new InvalidOperationException("Kept playback must not create an HTTP client.");
     }
 
-    private Mock<IProviderStreamingCapability> RemoteCapability()
+    private Mock<IProviderStreamingCapability> RemoteCapability(int length = 12)
     {
         var capability = new Mock<IProviderStreamingCapability>(MockBehavior.Strict);
         capability.SetupGet(item => item.ProviderId).Returns("deezer");
@@ -441,22 +466,22 @@ public sealed partial class RecordingKeptFilesTests
             .ReturnsAsync(ProviderOutcome<ProviderStreamLease>.Success(new ProviderStreamLease(
                 "remote-lease", new Uri("https://media.example.test/deezer"), DateTimeOffset.UtcNow.AddMinutes(1),
                 true, true, new("audio/flac", "flac", "flac"), ProviderStreamRetryBehavior.DoNotRetry,
-                (request, _) => Task.FromResult(RemoteResponse(request)))));
+                (request, _) => Task.FromResult(RemoteResponse(request, length)))));
         return capability;
     }
 
-    private static HttpResponseMessage RemoteResponse(HttpRequestMessage request)
+    private static HttpResponseMessage RemoteResponse(HttpRequestMessage request, int total)
     {
         if (request.Headers.Range?.Ranges.SingleOrDefault() is not { } range)
-            return new(HttpStatusCode.OK) { Content = new ByteArrayContent("remote bytes"u8.ToArray()) };
+            return new(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[total]) };
         var from = range.From ?? 0;
-        var to = range.To ?? 11;
+        var to = range.To ?? total - 1;
         var length = Math.Max(0, to - from + 1);
         var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
         {
             Content = new ByteArrayContent(new byte[checked((int)length)])
         };
-        response.Content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(from, to, 12);
+        response.Content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(from, to, total);
         return response;
     }
 

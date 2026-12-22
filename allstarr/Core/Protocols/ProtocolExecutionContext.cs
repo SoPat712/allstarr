@@ -122,6 +122,9 @@ public sealed record ProtocolExecutionContext
 
     public string? RequestedItemId { get; init; }
 
+    /// <summary>Set while one request plans a route for each song of a listing.</summary>
+    internal allstarr.Core.Routing.ProviderRouteBatch? RouteBatch { get; init; }
+
     public bool IsPreparation { get; init; }
 
     public ProviderAudioQuality PreparationQuality { get; init; } = ProviderAudioQuality.Any;

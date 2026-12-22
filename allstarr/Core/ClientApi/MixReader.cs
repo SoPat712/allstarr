@@ -111,10 +111,15 @@ public sealed class MixReader(PersonalMixService mixes, IDbContextFactory<Allsta
                 (Key: key, Song: await providers.GetStoredSongAsync(execution, key.Provider, key.Id!)))))
                 metadata[entry.Key] = entry.Song;
         var streaming = new Dictionary<string, string?>();
+        var routing = execution with
+        {
+            RouteBatch = new(songs.Where(item => item.Song.ExternalProvider == "allstarr")
+            .Select(item => Guid.TryParse(item.Song.ExternalId, out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty).Distinct().ToArray())
+        };
         foreach (var batch in songs.Where(item => item.Song.ExternalProvider == "allstarr" && item.Song.ExternalId != null)
             .Select(item => item.Song.ExternalId!).Distinct().Chunk(4))
             foreach (var entry in await Task.WhenAll(batch.Select(async id =>
-                (Id: id, Provider: await providers.GetStreamingProviderAsync(execution, "allstarr", id)))))
+                (Id: id, Provider: await providers.GetStreamingProviderAsync(routing, "allstarr", id)))))
                 streaming[entry.Id] = entry.Provider;
         using var serialization = RequestTiming.Current?.Stage("serialize");
         var result = new List<ClientMixItem>(songs.Count);

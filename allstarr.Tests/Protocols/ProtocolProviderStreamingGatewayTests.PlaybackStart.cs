@@ -408,8 +408,10 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             It.IsAny<ProviderStreamLeaseRequest>()), Times.Once);
     }
 
+    // A source that hangs gives up its place at its own limit but is stopped only once another serves the play: on a slow
+    // line it may still be the first to answer.
     [Fact]
-    public async Task PlaybackStartSharedTimeoutStopsTheDownloadAndPendingFallback()
+    public async Task PlaybackStartStopsAHungDownloadOnlyOnceAnotherSourceServes()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
         var abandoned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -436,12 +438,17 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             "deezer", "source-track", ProviderAudioQuality.Any, null);
         try
         {
-            await clock.WaitForTimersAsync(TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(15));
+            await clock.WaitForTimersAsync(TimeSpan.FromSeconds(6));
             clock.Advance(TimeSpan.FromSeconds(6));
             await secondStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
             clock.Advance(TimeSpan.FromSeconds(9));
+            await Task.Delay(50);
+            Assert.False(abandoned.Task.IsCompleted);
+            Assert.False(opening.IsCompleted);
+            finishSecond.TrySetResult();
+            using var response = (await opening.WaitAsync(TimeSpan.FromSeconds(5)))!.Response;
+            Assert.Equal("qobuz", Assert.Single(response.Headers.GetValues("X-Allstarr-Provider")));
             await abandoned.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening.WaitAsync(TimeSpan.FromSeconds(5)));
         }
         finally { finishSecond.TrySetResult(); }
     }

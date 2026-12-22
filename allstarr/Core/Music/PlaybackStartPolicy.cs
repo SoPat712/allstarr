@@ -9,6 +9,12 @@ public static class PlaybackStartPolicy
 {
     private static readonly TimeSpan LosslessPatience = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// How long, from the start of a play, a source of lower quality than the one it races waits before it starts: a
+    /// fast lower-quality copy beats a dead or very slow better one, but not one that is merely a little slower.
+    /// </summary>
+    public static TimeSpan LowerQualityPatience => LosslessPatience;
+
     public static TimeSpan HedgeDelay(string? mode) => TimeSpan.FromSeconds(mode == "BestQuality" ? 6 : 2);
 
     public static bool ShouldHedge(string? mode, ProviderMediaFormat? current, PlaybackStartCandidate next) =>

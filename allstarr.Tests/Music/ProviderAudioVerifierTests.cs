@@ -84,6 +84,33 @@ public sealed class ProviderAudioVerifierTests
         finally { occupied.Dispose(); File.Delete(path); }
     }
 
+    // A play checks up to three sources at once while a listener may be converting a song, with two places for both.
+    [MediaToolsFact]
+    public async Task SeveralSourcesAreCheckedWhileAListenerConvertsASong()
+    {
+        var gate = new MediaConversionGate();
+        using var listener = await gate.EnterAsync(default);
+        async Task<bool> CheckAsync()
+        {
+            using var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(PlaybackAudioFixtures.Wave()) };
+            return (await new ProviderAudioVerifier(gate).VerifyPrefixAsync(response, PlaybackAudioFixtures.WaveMedia, 8, default)).IsSuccess;
+        }
+        Assert.All(await Task.WhenAll(CheckAsync(), CheckAsync(), CheckAsync()), Assert.True);
+    }
+
+    [MediaToolsFact]
+    public async Task APrefixIsRefusedForCapacityOnlyAfterAShortWait()
+    {
+        var gate = new MediaConversionGate();
+        using var one = await gate.EnterAsync(default);
+        using var two = await gate.EnterAsync(default);
+        using var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(PlaybackAudioFixtures.Wave()) };
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        await Assert.ThrowsAsync<LocalCapacityException>(() => new ProviderAudioVerifier(gate).VerifyPrefixAsync(response,
+            PlaybackAudioFixtures.WaveMedia, 8, default).WaitAsync(TimeSpan.FromSeconds(20)));
+        Assert.InRange(started.Elapsed, MediaConversionGate.PlaybackWait - TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(15));
+    }
+
     [MediaToolsFact]
     public async Task VerifiedPrefixReplaysEveryByteWithoutWaitingForTheTail()
     {

@@ -274,6 +274,11 @@ internal sealed class PlaybackFileFacts
     internal bool DurationIsDerived { get; set; }
     internal Action? SourceFailed { get; set; }
     internal bool Failed { get; set; }
+    /// <summary>
+    /// The length of the file the listener was sent, as its source declared it. Unlike <see cref="Size"/> it never
+    /// comes from what was stored about the song before, so it can prove that a later request reads the same file.
+    /// </summary>
+    internal long? DeliveredSize { get; set; }
     private long size = -1;
     public long? Size
     {
@@ -1497,7 +1502,9 @@ public sealed partial class ProtocolProviderGateway(
                     throw new ProtocolProviderUnavailableException(new(ProviderErrorKind.TransientFailure));
                 }
                 if (protocol.IsPreparation) { kept.Response.Dispose(); return null; }
-                return await OpenedAsync(kept, null, null);
+                // A copy kept since the song started may be another file; the rest of this one comes from its own source.
+                if (!resuming || ContinuesServedFile(previous, kept)) return await OpenedAsync(kept, null, null);
+                kept.Response.Dispose();
             }
         }
         var exactRouteMissKey = CacheKeyBuilder.BuildPlaybackRouteNegativeKey(
@@ -1594,6 +1601,11 @@ public sealed partial class ProtocolProviderGateway(
                         candidate.Context.Account?.Revision, cachedTrack.Value))) continue;
                     var cached = await OpenAvailableCacheAsync(protocol, candidate.Context, cachedTrack, quality,
                         rangeStart, true, true, protocol.CancellationToken);
+                    if (cached != null && resuming && !ContinuesServedFile(previous, cached))
+                    {
+                        cached.Response.Dispose();
+                        continue;
+                    }
                     if (cached != null)
                     {
                         if (effectivePolicy?.Preferences.PlaybackStart != "FastStart" && cacheStartFacts.Any(fact =>
@@ -1720,15 +1732,26 @@ public sealed partial class ProtocolProviderGateway(
         async Task NotePausedSourcesAsync()
         {
             if (outcomes == null || protocol.IsReadOnly || protocol.IsPreparation || PlaybackStartTimings.Current is not { Enabled: true }) return;
+            // Sources skipped before any request: paused, rate limited, unwell or waiting for their helper.
             var paused = plan.Decision.Candidates.Where(item => item.Status == ProviderRouteDecisionStatus.Rejected &&
-                item.ReasonCode == "circuit-open" && IsAutomaticProvider(item.ProviderId, effectivePolicy)).ToArray();
+                item.ReasonCode is "circuit-open" or "rate-limit-budget-exhausted" or "health-unavailable" or "health-unauthorized" or
+                    "sidecar-not-ready" && IsAutomaticProvider(item.ProviderId, effectivePolicy)).ToArray();
             if (paused.Length == 0) return;
             // Only a source that would otherwise have been asked counts: one without the song was never a choice.
             var reachable = await router.PlanAsync<IProviderStreamingCapability>(plan.Request with { CacheOnly = true });
             foreach (var item in paused.Where(item => reachable.Candidates.Any(candidate => candidate.Provider.Id == item.ProviderId &&
                 candidate.Context.Account?.AccountId == item.ProviderAccountId)))
-                NoteAttempt(protocol, item.ProviderId, null, paused: true,
-                    wait: outcomes.GetPauseRemaining(item.ProviderId, item.ProviderAccountId, plan.Request.Capability));
+            {
+                var wait = outcomes.GetPauseRemaining(item.ProviderId, item.ProviderAccountId, plan.Request.Capability);
+                switch (item.ReasonCode)
+                {
+                    case "circuit-open": NoteAttempt(protocol, item.ProviderId, null, paused: true, wait: wait); break;
+                    case "rate-limit-budget-exhausted":
+                        NoteAttempt(protocol, item.ProviderId, new(ProviderErrorKind.RateLimited, wait ?? TransientRetryAfter)); break;
+                    case "health-unauthorized": NoteAttempt(protocol, item.ProviderId, new(ProviderErrorKind.Unauthorized)); break;
+                    default: NoteAttempt(protocol, item.ProviderId, new(ProviderErrorKind.CapabilityUnavailable)); break;
+                }
+            }
         }
         await NotePausedSourcesAsync();
         if (plan.Candidates.Count == 0)
@@ -1770,14 +1793,17 @@ public sealed partial class ProtocolProviderGateway(
                 startDeadline = streamOpeningStartedAt.Add(startBudget);
         }
 
-        if (effectivePolicy != null && hasPlaybackIdentity && !resuming && pinnedDownload == null && !headOnly && !protocol.IsReadOnly &&
-            (!protocol.IsOriginalDownload || canonicalDownload) && !protocol.IsPreparation &&
+        if (effectivePolicy != null && hasPlaybackIdentity && pinnedDownload == null && !headOnly && !protocol.IsReadOnly &&
+            (!protocol.IsOriginalDownload || canonicalDownload && !resuming) && !protocol.IsPreparation &&
             (providerId == "allstarr" || IsAutomaticProvider(providerId, effectivePolicy)))
         {
             var boundedStart = boundedDownloadStart || plan.Candidates.Count(candidate => IsAutomaticProvider(candidate.Provider.Id, effectivePolicy)) > 1;
-            if (boundedStart && streamOpeningStartedAt.Add(GetSourceStartTimeout()) < startDeadline)
+            // A play with several sources keeps the whole protocol deadline: each source gets a bounded share of it
+            // (OpenWithStartPreferenceAsync), so one slow source can no longer use up the start. A download's start
+            // keeps its own bound.
+            if (boundedDownloadStart && streamOpeningStartedAt.Add(GetSourceStartTimeout()) < startDeadline)
                 startDeadline = streamOpeningStartedAt.Add(GetSourceStartTimeout());
-            if (!boundedStart && plan.Candidates.Any(candidate => candidate.Implementation is IProviderDownloadStreamingCapability))
+            if (!boundedStart && !resuming && plan.Candidates.Any(candidate => candidate.Implementation is IProviderDownloadStreamingCapability))
                 startDeadline = streamOpeningStartedAt.Add(GetDownloadStreamTimeout());
             var remaining = startDeadline - clock.GetUtcNow();
             if (remaining <= TimeSpan.Zero) throw new OperationCanceledException(protocol.CancellationToken);
@@ -1785,7 +1811,7 @@ public sealed partial class ProtocolProviderGateway(
             if (startDeadline > fallbackLimit) fallbackLimit = startDeadline;
             // A song known at only one source is looked for elsewhere once its start is slow, so a source that keeps the
             // listener waiting and then fails has already been raced by another that has the song.
-            var soleSource = plan.Candidates.Count == 1 && identities != null;
+            var soleSource = plan.Candidates.Count == 1 && identities != null && !resuming;
             Func<CancellationToken, Task<ProviderRoutePlan<IProviderStreamingCapability>?>>? laterSources =
                 laterLookup == null && !soleSource ? null : async token =>
                 {
@@ -1795,7 +1821,7 @@ public sealed partial class ProtocolProviderGateway(
                 };
             // A sole source not known to start quickly is looked for elsewhere as the play begins rather than once its
             // start turns out slow, so a source that has the song is ready to race it when the hedge comes.
-            if (laterSources != null && soleSource && !resuming &&
+            if (laterSources != null && soleSource &&
                 !(outcomes?.GetPlaybackStart(plan.Candidates[0].Context, quality)?.MedianStart <=
                   PlaybackStartPolicy.HedgeDelay(effectivePolicy.Preferences.PlaybackStart ?? "Balanced")))
             {
@@ -1807,8 +1833,9 @@ public sealed partial class ProtocolProviderGateway(
             return await OpenWithStartPreferenceAsync(protocol, plan, trackId, quality,
                 effectivePolicy, startDeadline, DownloadTransferDeadline(streamOpeningStartedAt, protocolDeadline),
                 parsedRange, openingTimeout.Token, streamCancellation, OpenedAsync,
-                async () => await ResolveAvailabilityAsync(afterFailure: true) ? plan : null,
-                laterSources: laterSources);
+                // Another service's copy found now is all but never the file the listener already has part of.
+                async () => (!resuming || previous == null) && await ResolveAvailabilityAsync(afterFailure: true) ? plan : null,
+                laterSources: laterSources, resuming: resuming, served: resuming ? previous : null);
         }
 
         if (!resuming && !headOnly && !protocol.IsReadOnly && !protocol.IsPreparation)
@@ -1817,6 +1844,8 @@ public sealed partial class ProtocolProviderGateway(
         ProviderError? lastFailure = null;
         ProviderError? originalFailure = null;
         ProviderError? cooldownFailure = null;
+        ProviderError? rangeFailure = null;
+        LocalCapacityException? capacityFailure = null;
         var sourceAttempts = 0;
         var attemptedRoutes = new HashSet<(string Provider, Guid? Account, string Track)>();
         for (var candidateIndex = 0; candidateIndex < plan.Candidates.Count; candidateIndex++)
@@ -1829,8 +1858,8 @@ public sealed partial class ProtocolProviderGateway(
             if (protocol.IsPreparation && !ProviderStreamOpener.PreparationProviders.Contains(candidate.Provider.Id)) return null;
             var servingTrack = candidate.TrackId ?? trackId;
             if (!await AllowsCleanPlaybackAsync(protocol, servingTrack, candidate.Context)) continue;
-            var sourceQuality = resuming && previous != null && previous.ProviderId == candidate.Provider.Id &&
-                previous.ExternalId == servingTrack.Value && previous.AccountId == candidate.Context.Account?.AccountId &&
+            var servedStart = resuming && ServedBy(previous, candidate, servingTrack);
+            var sourceQuality = servedStart && previous!.AccountId == candidate.Context.Account?.AccountId &&
                 previous.AccountRevision == candidate.Context.Account?.Revision ? previous.SourceQuality : quality;
             if (!attemptedRoutes.Add((candidate.Provider.Id, candidate.Context.Account?.AccountId, servingTrack.Value))) continue;
             var routeReason = string.Join(':',
@@ -1845,6 +1874,11 @@ public sealed partial class ProtocolProviderGateway(
             if (coordinate && cacheOpening == null) return null;
             var cached = protocol.IsReadOnly ? null : await OpenAvailableCacheAsync(protocol, candidate.Context,
                 servingTrack, sourceQuality, rangeStart, false, parsedRange != null, protocol.CancellationToken);
+            if (cached != null && resuming && !ContinuesServedFile(previous, cached))
+            {
+                cached.Response.Dispose();
+                cached = null;
+            }
             if (cached != null)
             {
                 if (!CanDeliverCached(protocol, cached))
@@ -1856,7 +1890,8 @@ public sealed partial class ProtocolProviderGateway(
                 if (protocol.IsPreparation) { cached.Response.Dispose(); return null; }
                 return await OpenedAsync(cached with { SelectionReason = $"{routeReason}:managed-cache" }, candidate.Context, servingTrack);
             }
-            if (!protocol.IsReadOnly && outcomes?.GetPlaybackCooldownFailure(candidate.Context, servingTrack, quality) is { } coolingDownError)
+            if (!protocol.IsReadOnly && outcomes?.GetPlaybackCooldownFailure(candidate.Context, servingTrack, quality) is { } coolingDownError &&
+                !(servedStart && MayResumePaused(coolingDownError)))
             {
                 NoteCooldown(protocol, candidate.Context, servingTrack, quality, coolingDownError);
                 cooldownFailure ??= coolingDownError;
@@ -1882,7 +1917,7 @@ public sealed partial class ProtocolProviderGateway(
             opening.Token.ThrowIfCancellationRequested();
             using var sourceStartTimeout = new CancellationTokenSource(!resuming && candidateIndex + 1 < plan.Candidates.Count &&
                 !protocol.IsOriginalDownload && !protocol.IsReadOnly
-                ? GetSourceStartTimeout() : Timeout.InfiniteTimeSpan, clock);
+                ? resuming ? candidateRemaining / 2 : GetSourceStartTimeout() : Timeout.InfiniteTimeSpan, clock);
             using var sourceAbandonment = CancellationTokenSource.CreateLinkedTokenSource(sourceStartTimeout.Token, openingTimeout.Token);
             using var sourceStart = CancellationTokenSource.CreateLinkedTokenSource(protocol.CancellationToken, sourceStartTimeout.Token);
             var candidateExecution = new ProviderExecutionContext(
@@ -1988,12 +2023,25 @@ public sealed partial class ProtocolProviderGateway(
             {
                 outcome = ProviderOutcome<(HttpResponseMessage, ProviderStreamLease)>.Failure(new(ProviderErrorKind.TransientFailure));
             }
+            catch (LocalCapacityException error)
+            {
+                capacityFailure ??= error;
+                outcome = ProviderOutcome<(HttpResponseMessage, ProviderStreamLease)>.Failure(ProviderError.LocalCapacity());
+            }
             protocol.CancellationToken.ThrowIfCancellationRequested();
-            if (outcome.Error?.Code == LocalCapacityException.Code) throw new LocalCapacityException();
-            if (!protocol.IsReadOnly && !headOnly && outcome.Error?.Code != "audio-profile-unavailable")
+            if (outcome.Error?.Code == LocalCapacityException.Code)
+            {
+                // Says nothing about the source; another may need no conversion place, or find one free by then.
+                capacityFailure ??= new();
+                if (candidateIndex + 1 < plan.Candidates.Count) continue;
+                throw capacityFailure;
+            }
+            // An offset past this source's file says nothing about its health.
+            var outsideFile = outcome.Error?.Code == "stream-range-unavailable";
+            if (!protocol.IsReadOnly && !headOnly && !outsideFile && outcome.Error?.Code != "audio-profile-unavailable")
                 outcomes?.ObservePlayback(candidateExecution, servingTrack, quality, outcome.Error, Stopwatch.GetElapsedTime(started),
                     outcome.IsSuccess ? outcome.RequireValue().Lease.Media : null);
-            if (!protocol.IsReadOnly && !leaseFailed && outcome.Error?.Code != "audio-profile-unavailable" && (!headOnly || !outcome.IsSuccess))
+            if (!protocol.IsReadOnly && !leaseFailed && !outsideFile && outcome.Error?.Code != "audio-profile-unavailable" && (!headOnly || !outcome.IsSuccess))
                 outcomes?.Observe(candidate.Context, ProviderCapabilityKind.Streaming,
                     outcome.Error, Stopwatch.GetElapsedTime(started));
             // The service itself said this song has no full stream, so search stops offering it.
@@ -2045,7 +2093,7 @@ public sealed partial class ProtocolProviderGateway(
                     }
                     catch { full.Dispose(); throw; }
                 }
-                return await OpenedAsync(new ProtocolProviderStream(response, lease, candidate.Provider.Id,
+                var stream = new ProtocolProviderStream(response, lease, candidate.Provider.Id,
                     servingTrack.Value, candidate.Context.Account?.AccountId,
                     EffectiveQuality: sourceQuality,
                     SelectionReason: $"{routeReason}:remote",
@@ -2053,14 +2101,29 @@ public sealed partial class ProtocolProviderGateway(
                 {
                     FileFacts = sourceFacts,
                     OpenOriginalResponseAsync = headOnly || protocol.IsReadOnly ? null : OpenOriginalResponseAsync
-                }, candidateExecution, servingTrack);
+                };
+                if (!resuming || ContinuesServedFile(previous, stream))
+                    return await OpenedAsync(stream, candidateExecution, servingTrack);
+                stream.Response.Dispose();
+                lastFailure = ProviderError.StreamFileChanged(TransientRetryAfter);
+                fallbackReason = $"fallback-{lastFailure.Code}";
+                continue;
             }
             NoteAttempt(protocol, candidate.Provider.Id, outcome.Error,
                 timedOut: sourceStartTimeout.IsCancellationRequested || openingTimeout.IsCancellationRequested);
+            if (outsideFile)
+            {
+                if (pinnedDownload != null || EndsAtRange(previous, servedStart, servingTrack, trackId, parsedRange) ||
+                    previous == null && candidateIndex + 1 == plan.Candidates.Count && lastFailure == null)
+                    ThrowRouteFailure(outcome.Error!);
+                if (previous == null) rangeFailure ??= outcome.Error;
+                else lastFailure = ProviderError.StreamFileChanged(TransientRetryAfter);
+                fallbackReason = $"fallback-{outcome.Error!.Code}";
+                continue;
+            }
             lastFailure = outcome.Error;
             originalFailure ??= outcome.Error;
             if (pinnedDownload != null) ThrowRouteFailure(outcome.Error!);
-            if (outcome.Error?.Code == "stream-range-unavailable") ThrowRouteFailure(outcome.Error);
             var fallback = router.EvaluateFallback(plan, candidateIndex, outcome.Error!);
             if (fallback?.Disposition == ProviderFallbackDisposition.Advance)
             {
@@ -2082,7 +2145,8 @@ public sealed partial class ProtocolProviderGateway(
         }
 
         if (protocol.IsReadOnly || protocol.IsPreparation) return null;
-        var failure = originalFailure ?? lastFailure ?? cooldownFailure;
+        if (capacityFailure != null) throw capacityFailure;
+        var failure = originalFailure ?? lastFailure ?? rangeFailure ?? cooldownFailure;
         if (failure != null) ThrowRouteFailure(failure);
         throw new ProtocolProviderUnavailableException(new(ProviderErrorKind.TransientFailure));
 
@@ -2090,6 +2154,7 @@ public sealed partial class ProtocolProviderGateway(
             ProviderExecutionContext? execution, ProviderExternalResourceId? servingTrack)
         {
             using var acceptanceTiming = PlaybackStartTimings.Current?.Measure(PlaybackStartPhase.Acceptance, stream.ServingProviderId);
+            stream.FileFacts.DeliveredSize ??= FileLength(stream);
             var selectedTrack = servingTrack ?? new ProviderExternalResourceId(stream.ServingProviderId,
                 ProviderResourceKind.Track, stream.ServingExternalId ?? trackId.Value);
             if (!await AllowsCleanPlaybackAsync(protocol, selectedTrack, execution))
@@ -2773,6 +2838,7 @@ public sealed partial class ProtocolProviderGateway(
     private static Exception RouteFailure(ProviderError error) => error switch
     {
         { Code: LocalCapacityException.Code } => new LocalCapacityException(),
+        { Code: ProviderError.StreamFileChangedCode } => new ProtocolProviderUnavailableException(error),
         { Code: "stream-range-unavailable" } => new HttpRequestException(error.SafeMessage, null,
             HttpStatusCode.RequestedRangeNotSatisfiable),
         { Code: "audio-profile-unavailable" } => new ProviderAudioProfileException(error.SafeMessage),

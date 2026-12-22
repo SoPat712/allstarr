@@ -307,7 +307,7 @@ public sealed class PlaybackStartTimings(TimeProvider clock) : IDisposable
     /// same play (skipped while paused after it refused, or tried again after another source was looked for) keeps its
     /// first entry.
     /// </summary>
-    public void Attempt(string source, string outcome, int? retryAfterSeconds)
+    public void Attempt(string source, string outcome, int? retryAfterSeconds, TimeSpan? elapsed = null)
     {
         if (!Enabled || PlayTraceText.Reference(source) is not { Length: <= 100 } safe) return;
         lock (sync)
@@ -316,7 +316,10 @@ public sealed class PlaybackStartTimings(TimeProvider clock) : IDisposable
             attempts ??= [];
             if (attempts.Any(item => item.Provider == safe) ||
                 attempts.Count >= PlaybackSourceAttempt.MaximumPerRequest) return;
-            attempts.Add(new(safe, outcome, retryAfterSeconds, clock.GetUtcNow()));
+            attempts.Add(new(safe, outcome, retryAfterSeconds, clock.GetUtcNow())
+            {
+                ElapsedMs = elapsed is { } value && value >= TimeSpan.Zero ? Math.Round(value.TotalMilliseconds) : null
+            });
         }
     }
     /// <summary>The sources tried so far that did not serve this play.</summary>

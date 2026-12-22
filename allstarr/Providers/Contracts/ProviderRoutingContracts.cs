@@ -212,6 +212,9 @@ public sealed record ProviderRouteRequest
     public ProviderRoutePurpose Purpose { get; }
 
     public bool CacheOnly { get; init; }
+
+    /// <summary>What this plan shares with the other songs of the same listing.</summary>
+    public ProviderRouteBatch? Batch { get; init; }
 }
 
 public enum ProviderRouteDecisionStatus

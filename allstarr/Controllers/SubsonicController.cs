@@ -319,6 +319,7 @@ public partial class SubsonicController : ControllerBase
                 "Typed provider stream route failed safely for {Provider} ({ExceptionType})",
                 provider,
                 ex.GetType().Name);
+            (ex as ProtocolProviderUnavailableException)?.MarkResponse(Response);
             return StatusCode(error.StatusCode, new { error = error.Message });
         }
     }

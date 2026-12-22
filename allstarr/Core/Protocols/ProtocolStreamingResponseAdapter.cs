@@ -23,6 +23,15 @@ public sealed class ProtocolStreamingResponseAdapter(TimeProvider? timeProvider 
         "X-Content-Duration"
     ];
 
+    private static readonly object SourceStoppedKey = new();
+
+    /// <summary>
+    /// Whether the source behind this response stopped part way through the audio (not the listener leaving). The
+    /// headers have gone out by then, so the request can only end by closing the connection; the app then asks for the
+    /// rest with a range request.
+    /// </summary>
+    public static bool SourceStopped(HttpContext context) => context.Items.ContainsKey(SourceStoppedKey);
+
     public void ForwardRangeRequestHeaders(
         IHeaderDictionary incomingHeaders,
         HttpRequestMessage request)
@@ -162,7 +171,10 @@ public sealed class ProtocolStreamingResponseAdapter(TimeProvider? timeProvider 
             catch (Exception error) when (error is IOException or HttpRequestException or OperationCanceledException)
             {
                 if (!cancellationToken.IsCancellationRequested && !response.HttpContext.RequestAborted.IsCancellationRequested)
+                {
+                    response.HttpContext.Items[SourceStoppedKey] = true;
                     interrupted?.Invoke();
+                }
                 throw;
             }
         }

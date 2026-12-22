@@ -4,6 +4,7 @@ using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApi;
 using allstarr.Core.Identity;
+using allstarr.Core.ManagedFiles;
 using allstarr.Core.Music;
 using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
@@ -18,7 +19,7 @@ public sealed class V2PlaybackReader(V2TrackReader tracks, ProviderStreamOpener 
     JellyfinProxyService jellyfin, IEffectiveProviderPolicyResolver policies, IUpcomingTrackPreparation preparation,
     BackendIdentityResolver identities, IdentityOptions identityOptions, ProtocolStreamingResponseAdapter responses,
     IProviderRegistry registry, TimeProvider clock, MediaConversionGate conversions, V2ServingStreams serving, PlaybackReader current,
-    V2ConvertedDownloads? downloads = null, ILogger<V2PlaybackReader>? logger = null)
+    V2ConvertedDownloads? downloads = null, ILogger<V2PlaybackReader>? logger = null, IKeptRecordingSources? keptRecordings = null)
 {
     private const string ServedFromCopy = "allstarr.v2.stream.copy";
 
@@ -74,7 +75,10 @@ public sealed class V2PlaybackReader(V2TrackReader tracks, ProviderStreamOpener 
         if (!decision.Supported || decision.Media == null) throw new ProviderAudioProfileException("No supported playback format is available.");
         var delivered = decision.Media;
         var converted = decision.SupportsTranscoding;
-        var provider = routed?.ServingProviderId ?? track.Provider?.Id ?? "jellyfin";
+        // A kept copy is served by Allstarr itself, as the recording; it names the service the copy was downloaded from.
+        var provider = routed is { ServingProviderId: "allstarr" } && Guid.TryParse(routed.ServingExternalId, out var kept) && keptRecordings != null
+            ? (await keptRecordings.FindAsync([kept], execution.CancellationToken)).GetValueOrDefault(kept) ?? routed.ServingProviderId
+            : routed?.ServingProviderId ?? track.Provider?.Id ?? "jellyfin";
         var sourceKey = SourceKey(item, track.SourceVersion, inspected, source, routed);
         var key = Hash(JsonSerializer.Serialize(new { track.Id, tier = request.Tier, delivered = Format(delivered), delivered.Channels, sourceKey }));
         var playback = Guid.NewGuid().ToString("N");
@@ -109,7 +113,8 @@ public sealed class V2PlaybackReader(V2TrackReader tracks, ProviderStreamOpener 
         return new($"{http.Request.Scheme}://{http.Request.Host}{http.Request.PathBase}/allstarr/v1/stream/" + tokens.Protect(ticket, expires), expires, playback, key, Format(source), Format(delivered),
             converted, converted ? held?.Length : inspected.Content.Headers.ContentLength is > 0 and var length ? length : null,
             copy != null || !converted && (routed?.IsCached == true || routed?.Lease.SupportsByteRanges == true || inspected.Headers.AcceptRanges.Contains("bytes")) ? "bytes" : "none",
-            track.TrackGainDb, track.AlbumGainDb, new(provider, (registry.TryGet(provider, out var descriptor) ? descriptor!.DisplayName : null) ?? track.Provider?.Name ?? provider), reason, lowered)
+            track.TrackGainDb, track.AlbumGainDb, new(provider, (registry.TryGet(provider, out var descriptor) ? descriptor!.DisplayName : null) ??
+                (provider == track.Provider?.Id ? track.Provider.Name : null) ?? provider), reason, lowered)
         { Serving = await ServingAsync(http, execution, track, item) };
 
         async Task<ProtocolProviderStream?> InspectAsync(bool held)

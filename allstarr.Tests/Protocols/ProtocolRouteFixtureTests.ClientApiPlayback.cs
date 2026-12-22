@@ -153,7 +153,8 @@ public sealed partial class ProtocolRouteFixtureTests
         await AssertClientApiError(response, 404, "not_found");
     }
 
-    private static ProtocolFactory ClientPlaybackFactory(Mock<IProtocolProviderGateway>? gateway = null) => ClientApiFactory(request =>
+    private static ProtocolFactory ClientPlaybackFactory(Mock<IProtocolProviderGateway>? gateway = null,
+        Action<IServiceCollection>? configure = null) => ClientApiFactory(request =>
     {
         var path = BackendRoute(request);
         if (path == "/Users/Me")
@@ -167,6 +168,7 @@ public sealed partial class ProtocolRouteFixtureTests
         throw new InvalidOperationException($"Unexpected upstream request: {request.RequestUri}");
     }, services =>
     {
+        configure?.Invoke(services);
         if (gateway == null) return;
         services.RemoveAll<IProtocolProviderGateway>();
         services.AddSingleton(gateway.Object);
