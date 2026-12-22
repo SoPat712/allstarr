@@ -14,13 +14,19 @@ public sealed partial class MusicCatalogMerge
 {
     // Only the first visit waits, and a library album's own songs are what it is opened for.
     internal static readonly TimeSpan AlbumAdditionsWait = TimeSpan.FromSeconds(1);
-    internal static readonly TimeSpan AskAgainAfter = TimeSpan.FromMinutes(10);
+    // Every question is a search at each service, and services pause somebody who asks too much. An artist's new release,
+    // or an album no service had, is worth looking for within the hour; an album's song list hardly ever changes.
+    internal static readonly TimeSpan AskAgainAfter = TimeSpan.FromHours(1);
+    internal static readonly TimeSpan AlbumAgainAfter = TimeSpan.FromDays(1);
     // Nothing may only mean that the services couldn't be reached.
     internal static readonly TimeSpan AskAgainAfterNothing = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan KeptFor = TimeSpan.FromDays(7);
     private static readonly TimeSpan GatherFor = TimeSpan.FromSeconds(30);
 
-    internal sealed record KeptAdditions<T>(DateTimeOffset At, IReadOnlyList<T> Items);
+    internal sealed record KeptAdditions<T>(DateTimeOffset AskAgain, IReadOnlyList<T> Items);
+
+    /// <summary>What the services gave, and how long that answer stands.</summary>
+    private sealed record Additions<T>(IReadOnlyList<T> Items, TimeSpan Stands);
 
     private readonly ConcurrentDictionary<string, object> _gathering = new(StringComparer.Ordinal);
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
@@ -32,16 +38,16 @@ public sealed partial class MusicCatalogMerge
     /// within <paramref name="wait"/>. What takes longer is there on the next visit.
     /// </summary>
     private async Task<IReadOnlyList<T>> KeptAsync<T>(ProtocolExecutionContext context, string kind, string[] about, TimeSpan wait,
-        Func<ProtocolExecutionContext, Task<IReadOnlyList<T>>> find, Func<IReadOnlyList<T>, IReadOnlyList<T>, IReadOnlyList<T>> keep)
+        Func<ProtocolExecutionContext, Task<Additions<T>>> find, Func<IReadOnlyList<T>, IReadOnlyList<T>, IReadOnlyList<T>> keep)
     {
         if (cache is not { IsEnabled: true } store || context.Actor?.EffectiveUserId is not { } listener || listener == Guid.Empty)
-            return await WithinWaitAsync(context, () => find(context), wait);
+            return await WithinWaitAsync(context, async () => (await find(context)).Items, wait);
         // Another choice of services or of explicit songs, or a change in the library, is another page.
         var sources = (await providers.GetAlbumSourcesAsync(context)).Where(source => source.Playable).Select(source => source.ProviderId);
         var key = $"protocol:metadata:v2:library-additions:{kind}:{listener:N}:" + CanonicalCatalogKeys.Hash(string.Join('\n',
             [string.Join(',', sources), $"{context.Policy?.Preferences.ExplicitFilter}", context.BackendInstanceId, .. about]));
         var kept = await store.GetAsync<KeptAdditions<T>>(key);
-        if (kept != null && _clock.GetUtcNow() - kept.At < (kept.Items.Count == 0 ? AskAgainAfterNothing : AskAgainAfter)) return kept.Items;
+        if (kept != null && _clock.GetUtcNow() < kept.AskAgain) return kept.Items;
         var gathering = ((Lazy<Task<IReadOnlyList<T>>>)_gathering.GetOrAdd(key, _ => new Lazy<Task<IReadOnlyList<T>>>(GatherAsync))).Value;
         if (kept is { Items.Count: > 0 }) return kept.Items;
         return await WithinWaitAsync(context, () => gathering, wait);
@@ -57,9 +63,10 @@ public sealed partial class MusicCatalogMerge
                     {
                         using var stop = new CancellationTokenSource(GatherFor);
                         var background = ClientApiV2.V2AutoplayReader.Bounded(context, DateTimeOffset.UtcNow.Add(GatherFor), stop.Token);
-                        var found = keep(kept?.Items ?? [], await find(background));
-                        await store.SetAsync(key, new KeptAdditions<T>(_clock.GetUtcNow(), found), KeptFor);
-                        return found;
+                        var found = await find(background);
+                        var items = keep(kept?.Items ?? [], found.Items);
+                        await store.SetAsync(key, new KeptAdditions<T>(_clock.GetUtcNow() + found.Stands, items), KeptFor);
+                        return items;
                     }
                     finally { _gathering.TryRemove(key, out _); }
                 });

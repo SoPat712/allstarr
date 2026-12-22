@@ -108,10 +108,25 @@ public sealed class MusicCatalogMergeKeptTests
 
         Assert.Equal(["ext-deezer-song-2", "ext-deezer-song-3"], await AlbumPageAsync());
         leading = "qobuz";
-        _clock.Now += MusicCatalogMerge.AskAgainAfter;
+        _clock.Now += MusicCatalogMerge.AlbumAgainAfter;
         await AlbumPageAsync();
         await GatheredAsync(2, "Grimes Visions");
         Assert.Equal(["ext-deezer-song-2", "ext-deezer-song-3"], await AlbumPageAsync());
+    }
+
+    [Fact]
+    public async Task AlbumSongs_ACompleteAlbumIsntAskedForAgainTheSameDay()
+    {
+        _gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Grimes Visions", 0, 10, 0, null))
+            .ReturnsAsync(new SearchResult { Albums = [Release("deezer", "1", "Visions")] });
+        var single = Release("deezer", "1", "Visions");
+        single.Songs = [Track("deezer", "1", "Oblivion")];
+        _gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "1")).ReturnsAsync(single);
+
+        Assert.Empty(await AlbumPageAsync());
+        _clock.Now += MusicCatalogMerge.AskAgainAfter;
+        Assert.Empty(await AlbumPageAsync());
+        VerifySearches(1, "Grimes Visions");
     }
 
     private async Task<string[]> ArtistPageAsync(params string[] owned) =>

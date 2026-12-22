@@ -103,7 +103,7 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         }
     }
 
-    private async Task<IReadOnlyList<Album>> FindMissingArtistAlbumsAsync(
+    private async Task<Additions<Album>> FindMissingArtistAlbumsAsync(
         ProtocolExecutionContext context,
         string artistName,
         IReadOnlyCollection<Album> libraryAlbums,
@@ -116,9 +116,12 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         var services = linked.Select(link => Service(link.ProviderId)).ToHashSet(StringComparer.Ordinal);
         var albums = (await Task.WhenAll(linked.Select(link => AlbumsAsync(context, link.ProviderId, link.ArtistId))))
             .SelectMany(found => found).ToList();
+        var answered = albums.Count > 0;
         if (searching != null)
         {
-            var candidates = (await searching).Artists
+            var artists = (await searching).Artists;
+            answered |= artists.Count > 0;
+            var candidates = artists
                 .Where(artist => !string.IsNullOrEmpty(artist.ExternalId) && !string.IsNullOrEmpty(artist.ExternalProvider) &&
                                  FuzzyMatcher.NormalizeForMatching(artist.Name) == artistKey && emptyArtists?.IsEmpty(artist) != true).ToArray();
             if (links != null && context.Actor?.EffectiveUserId is { } owner)
@@ -137,10 +140,10 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
                 albums.AddRange(catalog);
             }
         }
-        if (albums.Count == 0) return [];
+        if (albums.Count == 0) return new([], answered ? AskAgainAfter : AskAgainAfterNothing);
         var nativeIds = libraryAlbums.Select(album => album.Id).ToHashSet(StringComparer.Ordinal);
-        return MusicAlbumReleases.WithoutServiceRepeats(MusicAlbumReleases.Collapse(libraryAlbums.Concat(albums)))
-            .Where(album => !album.IsLocal || !nativeIds.Contains(album.Id)).ToList();
+        return new(MusicAlbumReleases.WithoutServiceRepeats(MusicAlbumReleases.Collapse(libraryAlbums.Concat(albums)))
+            .Where(album => !album.IsLocal || !nativeIds.Contains(album.Id)).ToList(), AskAgainAfter);
     }
 
     private async Task<IReadOnlyList<LibraryArtistLink>> SongLinksAsync(ProtocolExecutionContext context, string artistName)
@@ -166,7 +169,7 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
 
     private static string Service(string provider) => ServiceCatalog.Of(provider);
 
-    private async Task<IReadOnlyList<Song>> FindMissingAlbumSongsAsync(
+    private async Task<Additions<Song>> FindMissingAlbumSongsAsync(
         ProtocolExecutionContext context,
         string albumTitle,
         string artistName,
@@ -174,18 +177,18 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
     {
         var titleKey = FuzzyMatcher.NormalizeForMatching(albumTitle);
         var artistKey = FuzzyMatcher.NormalizeForMatching(artistName);
-        if (titleKey.Length == 0 || artistKey.Length == 0) return [];
+        if (titleKey.Length == 0 || artistKey.Length == 0) return new([], AskAgainAfter);
         var result = await providers.SearchAsync(context, $"{artistName} {albumTitle}", 0, 10, 0);
         var match = result.Albums.FirstOrDefault(album => IsAlbumCandidate(album, albumTitle, artistKey));
-        if (match == null) return [];
+        if (match == null) return new([], result.Albums.Count > 0 ? AskAgainAfter : AskAgainAfterNothing);
         var full = await providers.GetAlbumAsync(context, match.ExternalProvider!, match.ExternalId!);
-        if (full == null) return [];
+        if (full == null) return new([], AskAgainAfterNothing);
         // The library's "Back to You" is the service's "Back to You (feat. Bebe Rexha)".
         static string TitleKey(string title) => FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.WithoutCreditNotes(title));
         var owned = librarySongTitles.Select(TitleKey).ToHashSet(StringComparer.Ordinal);
         var missing = full.Songs.Where(song => owned.Add(TitleKey(song.Title))).ToList();
         // A library album only gains songs this listener can play, as search lists them; the rest would fail in the app.
-        return missing.Count == 0 ? missing : await providers.ListPlayableSongsAsync(context, missing);
+        return missing.Count == 0 ? new(missing, AlbumAgainAfter) : new(await providers.ListPlayableSongsAsync(context, missing), AlbumAgainAfter);
     }
 
     private async Task FindAlbumTwinCandidatesAsync(ProtocolExecutionContext context, string albumTitle, string artistName,
