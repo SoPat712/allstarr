@@ -205,8 +205,18 @@ public sealed partial class ProtocolProviderGateway
         var actor = protocol.RequireActor();
         var publicId = $"ext-{providerId}-song-{externalId}";
         if (await identities.ResolveRecordingAsync(actor, publicId, protocol.CancellationToken) is { } known) return known;
-        if (protocol.IsReadOnly || await GetExactSongAsync(protocol, providerId, externalId) is not { } song) return null;
+        if (protocol.IsReadOnly) return null;
         var track = new ProviderExternalResourceId(providerId, ProviderResourceKind.Track, externalId);
+        Song? song;
+        try { song = await GetExactSongAsync(protocol, providerId, externalId); }
+        catch (Exception error) when (error is not UnauthorizedAccessException && !protocol.CancellationToken.IsCancellationRequested)
+        {
+            // Its service is paused or failing: what was shown of the song still names it. Only a song nothing names is
+            // answered with the service's own failure.
+            if (await ShownAsync() is { } shown) return shown;
+            throw;
+        }
+        if (song == null) return await ShownAsync();
         var routed = await PlanExactAsync<IProviderMetadataCapability>(protocol, providerId,
             ProviderCapabilityKind.Metadata, "remember-track", track);
         if (routed.Candidate is not { } candidate) return null;
@@ -219,6 +229,10 @@ public sealed partial class ProtocolProviderGateway
         }
         catch (RecordingMergeConflictException) { }
         return await identities.ResolveRecordingAsync(actor, publicId, protocol.CancellationToken);
+
+        async Task<CanonicalRecordingIdentity?> ShownAsync() =>
+            await RememberFailedSourceAsync(protocol, track, protocol.CancellationToken, askSource: false)
+                ? await identities.ResolveRecordingAsync(actor, publicId, protocol.CancellationToken) : null;
     }
 
     // What a started song is remembered by: its recording, its source and the metadata it was played with. None of it

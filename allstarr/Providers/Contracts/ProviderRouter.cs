@@ -70,7 +70,7 @@ public sealed class ProviderRouter(
         ArgumentNullException.ThrowIfNull(request);
         request = ResolveAliases(request);
         RequireTypedContract<TCapability>(request.Capability);
-        var cacheOnly = request.CacheOnly && request.Capability is ProviderCapabilityKind.Streaming or ProviderCapabilityKind.Lyrics;
+        var cacheOnly = request.AccountOnly || request.CacheOnly && request.Capability is ProviderCapabilityKind.Streaming or ProviderCapabilityKind.Lyrics;
         request.CancellationToken.ThrowIfCancellationRequested();
         if (request.Deadline <= DateTimeOffset.UtcNow)
         {
@@ -533,7 +533,7 @@ public sealed class ProviderRouter(
                 state.ProviderTermsAllowed, state.AllowedAccountScopes)),
             request.SourceTrackId is { } source ? new(Resolve(source.ProviderId), source.ResourceKind, source.Value) : null,
             request.IdempotencyKey, request.CancellationToken, request.Purpose)
-        { CacheOnly = request.CacheOnly, Batch = request.Batch };
+        { CacheOnly = request.CacheOnly, AccountOnly = request.AccountOnly, Batch = request.Batch };
     }
 
     private async Task<ProviderExecutionContext?> CreateSourceContextAsync(ProviderRouteRequest request)

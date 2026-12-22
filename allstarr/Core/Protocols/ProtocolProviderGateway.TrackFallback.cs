@@ -1,5 +1,6 @@
 using allstarr.Core.Capabilities;
 using allstarr.Core.Matching;
+using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
 using allstarr.Models.Domain;
@@ -127,42 +128,28 @@ public sealed partial class ProtocolProviderGateway
     // with. It is remembered here from what is known about it: what its listing showed, or the source's own page when
     // that still answers.
     private async Task<bool> RememberFailedSourceAsync(ProtocolExecutionContext protocol, ProviderExternalResourceId source,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool askSource = true)
     {
         if (identities == null) return false;
         try
         {
-            var routed = await PlanExactAsync<IProviderMetadataCapability>(protocol, source.ProviderId,
-                ProviderCapabilityKind.Metadata, "remember-track", source);
-            ProviderExecutionContext context;
-            var track = source;
-            Song? song;
-            if (routed.Candidate is { } candidate)
+            var route = await SourceAsync<IProviderMetadataCapability>(ProviderCapabilityKind.Metadata);
+            // Its pages can be paused or failing too, and a service that only lists songs may have none. What its listing
+            // showed still names the song: that is read through the source's own account, asking the source nothing.
+            var owner = Owner(route) ?? Owner(await SourceAsync<IProviderStreamingCapability>(ProviderCapabilityKind.Streaming, true)) ??
+                Owner(await SourceAsync<IProviderMetadataCapability>(ProviderCapabilityKind.Metadata, true)) ??
+                Owner(await SourceAsync<IProviderPlaylistCapability>(ProviderCapabilityKind.Playlist, true));
+            if (owner is not { } known) return false;
+            var (context, track) = known;
+            var song = Same(await ReadPlaybackMetadataAsync(context, track)) ??
+                Same(await GetStoredSongAsync(protocol, source.ProviderId, source.Value));
+            if (song == null && route != null && askSource)
             {
-                context = candidate.Context;
-                track = candidate.TrackId ?? source;
-                song = Same(await ReadPlaybackMetadataAsync(context, track));
-                if (song == null)
-                {
-                    var outcome = await candidate.Implementation.GetTrackAsync(context, new(track)).WaitAsync(cancellationToken);
-                    if (outcome.IsSuccess) song = Same(Map(outcome.RequireValue()));
-                }
+                var outcome = await route.Implementation.GetTrackAsync(context, new(track)).WaitAsync(cancellationToken);
+                if (outcome.IsSuccess) song = Same(Map(outcome.RequireValue()));
             }
-            else
-            {
-                // A source that is down for streaming is often down for its pages too. What the listing showed about the
-                // song still names it, read through the source's own account without asking the source anything.
-                var lookup = Request(protocol, protocol.RequireActor(), ProviderCapabilityKind.Streaming, "remember-track",
-                    [source.ProviderId], source);
-                var stored = await router.PlanAsync<IProviderStreamingCapability>(lookup with { CacheOnly = true });
-                if (stored.Candidates.FirstOrDefault(item => item.Provider.Id == source.ProviderId) is not { } owner) return false;
-                context = owner.Context;
-                track = owner.TrackId ?? source;
-                song = Same(await ReadPlaybackMetadataAsync(context, track)) ??
-                    Same(await GetStoredSongAsync(protocol, source.ProviderId, source.Value));
-                if (string.IsNullOrWhiteSpace(song?.Title) || string.IsNullOrWhiteSpace(song.Artist) && song.Isrc == null) return false;
-            }
-            if (song == null) return false;
+            if (string.IsNullOrWhiteSpace(song?.Title) || string.IsNullOrWhiteSpace(song.Artist) && song.Isrc == null) return false;
+            if ((await ResolveEffectivePolicyAsync(protocol))?.Includes(song) == false) return false;
             var scope = context.Account != null && !IsPublicMetadataProvider(track.ProviderId)
                 ? ProviderIdentityScope.Account : ProviderIdentityScope.Catalog;
             var isrc = NormalizeIsrc(song.Isrc);
@@ -175,8 +162,17 @@ public sealed partial class ProtocolProviderGateway
             await identities.RememberPlaybackMetadataAsync(context, track, song, cancellationToken);
             return true;
 
-            Song? Same(Song? known) => known != null && !known.IsLocal && NormalizeProvider(known.ExternalProvider) == track.ProviderId &&
-                known.ExternalId == track.Value ? known : null;
+            Song? Same(Song? found) => found != null && !found.IsLocal && NormalizeProvider(found.ExternalProvider) == track.ProviderId &&
+                found.ExternalId == track.Value ? found : null;
+
+            async Task<ProviderRouteCandidate<TCapability>?> SourceAsync<TCapability>(ProviderCapabilityKind capability, bool accountOnly = false)
+                where TCapability : class, IProviderCapability =>
+                (await router.PlanAsync<TCapability>(Request(protocol, protocol.RequireActor(), capability, "remember-track",
+                    [source.ProviderId], source) with
+                { AccountOnly = accountOnly })).Candidates.FirstOrDefault(item => item.Provider.Id == source.ProviderId);
+
+            (ProviderExecutionContext Context, ProviderExternalResourceId Track)? Owner<TCapability>(ProviderRouteCandidate<TCapability>? candidate)
+                where TCapability : class, IProviderCapability => candidate == null ? null : (candidate.Context, candidate.TrackId ?? source);
         }
         catch (Exception error) when (error is not OperationCanceledException || !protocol.CancellationToken.IsCancellationRequested)
         {

@@ -213,6 +213,10 @@ public sealed record ProviderRouteRequest
 
     public bool CacheOnly { get; init; }
 
+    /// <summary>The plan only names the account the source would be used with. Nothing is asked of the source, so its
+    /// pauses, health and request budget don't leave it out.</summary>
+    public bool AccountOnly { get; init; }
+
     /// <summary>What this plan shares with the other songs of the same listing.</summary>
     public ProviderRouteBatch? Batch { get; init; }
 }
