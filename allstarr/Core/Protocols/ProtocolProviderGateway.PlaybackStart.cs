@@ -135,16 +135,18 @@ public sealed partial class ProtocolProviderGateway
         var race = new PlaybackStartRace<PlaybackStartResult>(clock,
             protocol.IsOriginalDownload ? 2 : MaximumPlaybackStartsInFlight, MaximumPlaybackStarts, Ready, item => item.Dispose(), LongestHedge);
         var (eligible, facts) = await EnqueueAsync(plan.Candidates);
-        // A sole source that has been slow to start, or has not proven itself, is raced at once by another source that
-        // has the song in the same quality, instead of after the usual hedge delay.
-        var soleIsSlow = laterSources != null && Queued() == 1 && (QueuedFact(0).MedianStart > PlaybackStartPolicy.HedgeDelay(mode) ||
-            startsTogether && !QueuedFact(0).IsCached && TrustOf(QueuedCandidate(0).Context) != PlaybackTrust.Proven);
+        // Sources that have all been slow to start or usually fail, and a sole source that has not proven itself, are raced
+        // at once by another source that has the song in the same quality, instead of after the usual hedge delay.
+        var knownCount = Queued();
+        var knownAreSlow = laterSources != null && knownCount > 0 && Enumerable.Range(0, knownCount).All(index =>
+            QueuedFact(index).MedianStart > PlaybackStartPolicy.HedgeDelay(mode) || startsTogether && !QueuedFact(index).IsCached &&
+            TrustOf(QueuedCandidate(index).Context) is var trust && (knownCount == 1 ? trust != PlaybackTrust.Proven : trust == PlaybackTrust.Weak));
         using var laterCancellation = CancellationTokenSource.CreateLinkedTokenSource(protocol.CancellationToken);
         var laterUnderway = false;
-        // A song known at only one source waits for that source alone. When another source is found while it is still
-        // starting, that source races it the way a second known source would.
-        var later = laterSources != null && Queued() == 1
-            ? LaterSourceAsync(soleIsSlow ? TimeSpan.Zero : PlaybackStartPolicy.HedgeDelay(mode), laterCancellation.Token) : null;
+        // When another source is found while the known ones are still starting, it races them the way one more known source
+        // would.
+        var later = laterSources != null && knownCount > 0
+            ? LaterSourceAsync(knownAreSlow ? TimeSpan.Zero : PlaybackStartPolicy.HedgeDelay(mode), laterCancellation.Token) : null;
         (PlaybackStartResult? Winner, int Index) outcome;
         try
         {
@@ -227,11 +229,14 @@ public sealed partial class ProtocolProviderGateway
             return (offeredNow, offeredFacts);
         }
 
+        ProviderMediaFormat? MediaOf(PlaybackStartCandidate fact) =>
+            qualityMode != "FastStart" && PlaybackStartPolicy.CompareQuality(fact.AvailableMedia, fact.Media) > 0
+                ? fact.AvailableMedia : fact.Media;
+
         void Enqueue(ProviderRouteCandidate<IProviderStreamingCapability> candidate, PlaybackStartCandidate fact, TimeSpan notBefore, bool found)
         {
             int position;
-            var media = qualityMode != "FastStart" && PlaybackStartPolicy.CompareQuality(fact.AvailableMedia, fact.Media) > 0
-                ? fact.AvailableMedia : fact.Media;
+            var media = MediaOf(fact);
             // The race numbers its sources as they are added, so a source joins both under one lock.
             lock (queueGate)
             {
@@ -245,7 +250,9 @@ public sealed partial class ProtocolProviderGateway
                 // decided when it was found); a known source waits its hedge delay after the source before it.
                 var hedge = position == 0 || found ? TimeSpan.Zero : HedgeAfter(position);
                 var patience = position == 0 || found ? notBefore : QualityPatience(position);
-                race.Add((token, abandonment) => StartAsync(position, token, abandonment), hedge, patience, SourceLimit(position));
+                // The known sources were slow enough to look for this one, so one that delivers doesn't queue behind them.
+                var ahead = found && (fact.IsCached || TrustOf(candidate.Context) == PlaybackTrust.Proven);
+                race.Add((token, abandonment) => StartAsync(position, token, abandonment), hedge, patience, SourceLimit(position), ahead);
             }
         }
 
@@ -288,13 +295,13 @@ public sealed partial class ProtocolProviderGateway
                 PlaybackStartPolicy.HedgeDelay(mode, quality, QueuedMedia(position), before) <= PlaybackStartPolicy.HedgeDelay(mode))
                 return TimeSpan.Zero;
             // An app that gave up and asked again has already waited: its earlier attempts count.
-            var left = BetterCopyPatience(position) - (asked - firstAsked);
+            var left = BetterCopyPatience(position, QueuedMedia(position)) - (asked - firstAsked);
             return left > TimeSpan.Zero ? left : TimeSpan.Zero;
         }
 
-        // The longest that one of the better copies ahead of this source is worth waiting for.
-        TimeSpan BetterCopyPatience(int position) => Enumerable.Range(0, position)
-            .Where(index => QueuedMedia(index) == null || PlaybackStartPolicy.CompareQuality(QueuedMedia(index), QueuedMedia(position)) > 0)
+        // The longest that one of the better copies among the first sources is worth waiting for.
+        TimeSpan BetterCopyPatience(int count, ProviderMediaFormat? media) => Enumerable.Range(0, count)
+            .Where(index => QueuedMedia(index) == null || PlaybackStartPolicy.CompareQuality(QueuedMedia(index), media) > 0)
             .Where(index => TrustOf(QueuedCandidate(index).Context) != PlaybackTrust.Weak)
             .Select(index => PlaybackStartPolicy.PatienceFor(mode, outcomes?.GetPlaybackStart(QueuedCandidate(index).Context, quality)))
             .Append(PlaybackStartPolicy.PatienceFor(mode, null)).Max();
@@ -396,7 +403,9 @@ public sealed partial class ProtocolProviderGateway
             // A lossy source still waits out the patience a lossless start is given, counted from the start of the play,
             // so a slow search does not add to it.
             var patience = PlaybackStartPolicy.HedgeDelay(mode, quality, fact.Media, QueuedMedia(0));
-            if (soleIsSlow && patience <= PlaybackStartPolicy.HedgeDelay(mode)) patience = TimeSpan.Zero;
+            // Beside several known sources it waits no longer than one of them of its quality would.
+            if (knownCount > 1 && BetterCopyPatience(knownCount, MediaOf(fact)) is var fair && fair < patience) patience = fair;
+            if (knownAreSlow && patience <= PlaybackStartPolicy.HedgeDelay(mode)) patience = TimeSpan.Zero;
             Enqueue(added, fact, patience, found: true);
         }
         async Task<PlaybackStartResult> StartAsync(int index, CancellationToken cancellation, CancellationToken abandonment)

@@ -15,6 +15,8 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
     private readonly List<Running> running = [];
     private readonly long started = clock.GetTimestamp();
     private int next;
+    // Sources that started before their turn, which the ones still waiting then pass over.
+    private readonly HashSet<int> startedAhead = [];
     private int starts;
     private TimeSpan? lastStart;
     private TimeSpan latest;
@@ -24,7 +26,7 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
     private int[] overdue = [];
 
     private sealed record Entry(Func<CancellationToken, CancellationToken, Task<T>> Start, TimeSpan Hedge, TimeSpan NotBefore,
-        TimeSpan? Limit);
+        TimeSpan? Limit, bool Ahead);
 
     private sealed class Running(int index, Task<T> task, CancellationTokenSource cancellation, CancellationTokenSource abandonment,
         TimeSpan? overdueAt)
@@ -59,11 +61,13 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
     /// Adds a source. While another is still starting it waits <paramref name="hedge"/> after the latest start, and
     /// never starts before <paramref name="notBefore"/> from the beginning of the race; alone it starts at once. Once
     /// it has been starting for <paramref name="limit"/> it no longer holds a place or keeps another waiting.
+    /// With <paramref name="ahead"/> only <paramref name="notBefore"/> holds it back: it starts before sources still
+    /// waiting for their turn, and beside as many as are starting.
     /// </summary>
     public void Add(Func<CancellationToken, CancellationToken, Task<T>> start, TimeSpan hedge, TimeSpan notBefore = default,
-        TimeSpan? limit = null)
+        TimeSpan? limit = null, bool ahead = false)
     {
-        lock (sync) entries.Add(new(start, hedge < TimeSpan.Zero ? TimeSpan.Zero : hedge, notBefore, limit));
+        lock (sync) entries.Add(new(start, hedge < TimeSpan.Zero ? TimeSpan.Zero : hedge, notBefore, limit, ahead));
     }
 
     /// <summary>
@@ -201,10 +205,16 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
                     late.Overdue = true;
                     lastStart = null;
                 }
-                var held = running.Count(item => !item.Overdue);
-                if (next >= entries.Count || starts >= maximumStarts || held >= maximumInFlight) return;
-                if (StartsAt(entries[next], held) > Elapsed) return;
-                index = next++;
+                if (starts >= maximumStarts) return;
+                index = Ahead(Elapsed);
+                if (index < 0)
+                {
+                    var held = running.Count(item => !item.Overdue);
+                    if (next >= entries.Count || held >= maximumInFlight || StartsAt(entries[next], held) > Elapsed) return;
+                    index = next;
+                }
+                startedAhead.Add(index);
+                while (startedAhead.Remove(next)) next++;
                 entry = entries[index];
                 starts++;
                 lastStart = latest = startedAt = Elapsed;
@@ -216,6 +226,14 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
             catch (Exception error) { task = Task.FromException<T>(error); }
             lock (sync) running.Add(new(index, task, cancellation, abandonment, startedAt + entry.Limit));
         }
+    }
+
+    // The first source that may start ahead of its turn by now, or -1.
+    private int Ahead(TimeSpan now)
+    {
+        for (var index = next; index < entries.Count; index++)
+            if (entries[index].Ahead && entries[index].NotBefore <= now && !startedAhead.Contains(index)) return index;
+        return -1;
     }
 
     // With no place held the next source starts at once, but not ahead of its own moment while an overdue one is still
@@ -236,6 +254,10 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
             var held = running.Count(item => !item.Overdue);
             if (running.Count > 0 && next < entries.Count && starts < maximumStarts && held < maximumInFlight &&
                 StartsAt(entries[next], held) is var start && (due == null || start < due)) due = start;
+            if (starts < maximumStarts)
+                for (var index = next; index < entries.Count; index++)
+                    if (entries[index].Ahead && !startedAhead.Contains(index) && (due == null || entries[index].NotBefore < due))
+                        due = entries[index].NotBefore;
             if (mayRefill && RefillDue() is { } more && (due == null || more < due)) due = more;
             if (due is not { } at) return null;
             var wait = at - Elapsed;

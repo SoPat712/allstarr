@@ -1730,7 +1730,10 @@ public sealed partial class ProtocolProviderGateway(
                     return alternativeMatch;
                 }
                 alternativeTried = afterFailure;
-                alternativeMatch = TryMatchPlaybackAlternativeAsync(SearchContext(), trackId, availabilityOrder, effectivePolicy, quality);
+                // Beside several known sources only one that isn't among them helps, and one that delivers helps most.
+                var racing = plan.Candidates.Count > 1
+                    ? plan.Candidates.Select(candidate => candidate.Provider.Id).ToHashSet(StringComparer.Ordinal) : null;
+                alternativeMatch = TryMatchPlaybackAlternativeAsync(SearchContext(), trackId, availabilityOrder, effectivePolicy, quality, racing);
                 _ = alternativeMatch.ContinueWith(task => _ = task.Exception, CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 return alternativeMatch;
@@ -1855,11 +1858,18 @@ public sealed partial class ProtocolProviderGateway(
             if (remaining <= TimeSpan.Zero) throw new OperationCanceledException(protocol.CancellationToken);
             openingTimeout.CancelAfter(remaining);
             if (startDeadline > fallbackLimit) fallbackLimit = startDeadline;
-            // A song known at only one source is looked for elsewhere once its start is slow, so a source that keeps the
-            // listener waiting and then fails has already been raced by another that has the song.
+            // A song known at only one source, or only at sources that don't both deliver and start quickly, is looked for
+            // elsewhere once its start is slow, so sources that keep the listener waiting and then fail have already been
+            // raced by another that has the song.
             var soleSource = plan.Candidates.Count == 1 && identities != null && !resuming;
+            bool Quick(ProviderRouteCandidate<IProviderStreamingCapability> candidate) =>
+                outcomes?.GetPlaybackTrust(candidate.Context) == PlaybackTrust.Proven &&
+                outcomes.GetPlaybackStart(candidate.Context, quality)?.MedianStart <=
+                PlaybackStartPolicy.HedgeDelay(effectivePolicy.Preferences.PlaybackStart ?? "Balanced");
+            var noneQuick = identities != null && outcomes != null && !resuming && !protocol.IsOriginalDownload &&
+                plan.Candidates.Count > 1 && !plan.Candidates.Any(Quick);
             Func<CancellationToken, Task<ProviderRoutePlan<IProviderStreamingCapability>?>>? laterSources =
-                laterLookup == null && !soleSource ? null : async token =>
+                laterLookup == null && !soleSource && !noneQuick ? null : async token =>
                 {
                     var found = laterLookup == null ? await MatchAlternativeAsync().WaitAsync(token)
                         : !soleSource ? await laterLookup.WaitAsync(token)
@@ -1868,10 +1878,7 @@ public sealed partial class ProtocolProviderGateway(
                 };
             // A sole source not known to deliver, and to start quickly, is looked for elsewhere as the play begins rather
             // than once its start turns out slow, so a source that has the song can race it.
-            if (laterSources != null && soleSource &&
-                !(outcomes?.GetPlaybackTrust(plan.Candidates[0].Context) == PlaybackTrust.Proven &&
-                  outcomes?.GetPlaybackStart(plan.Candidates[0].Context, quality)?.MedianStart <=
-                  PlaybackStartPolicy.HedgeDelay(effectivePolicy.Preferences.PlaybackStart ?? "Balanced")))
+            if (laterSources != null && soleSource && !Quick(plan.Candidates[0]))
             {
                 var early = laterSources(protocol.CancellationToken);
                 _ = early.ContinueWith(task => _ = task.Exception, CancellationToken.None,

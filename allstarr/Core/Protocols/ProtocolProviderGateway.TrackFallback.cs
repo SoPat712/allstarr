@@ -11,7 +11,7 @@ public sealed partial class ProtocolProviderGateway
 {
     private async Task<bool> TryMatchPlaybackAlternativeAsync(ProtocolExecutionContext protocol,
         ProviderExternalResourceId source, IReadOnlyList<string> order,
-        EffectiveProviderPolicySnapshot? policy, ProviderAudioQuality quality)
+        EffectiveProviderPolicySnapshot? policy, ProviderAudioQuality quality, IReadOnlySet<string>? known = null)
     {
         if (identities == null || protocol.IsReadOnly || protocol.IsPreparation || protocol.IsOriginalDownload) return false;
         var clock = timeProvider ?? TimeProvider.System;
@@ -27,7 +27,14 @@ public sealed partial class ProtocolProviderGateway
             policy?.LocalPreferenceWindow ?? 0.07, policy?.Preferences.ExplicitFilter == "CleanOnly"
                 ? ProviderExplicitContentPolicy.CleanOnly : ProviderExplicitContentPolicy.Allow);
         var rememberTried = false;
-        foreach (var provider in order.Where(provider => provider != source.ProviderId && IsAutomaticProvider(provider, policy)))
+        var asked = order.Where(provider => provider != source.ProviderId && IsAutomaticProvider(provider, policy));
+        if (known != null)
+        {
+            // The listener is waiting on sources that are slow or fail: those that deliver are asked first, in their order.
+            var proven = outcomes?.ProvenPlaybackProviders();
+            asked = asked.Where(provider => !known.Contains(provider)).OrderBy(provider => proven?.Contains(provider) != true);
+        }
+        foreach (var provider in asked)
         {
             protocol.CancellationToken.ThrowIfCancellationRequested();
             if (bounded.IsCancellationRequested) { answers.Add($"{provider}=out-of-time"); break; }

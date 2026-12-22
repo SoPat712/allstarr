@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using allstarr.Core.Playback;
 using allstarr.Core.Providers;
 using allstarr.Core.Providers.Lyrics;
@@ -40,6 +41,9 @@ public interface IProviderOutcomeObserver
 
     /// <summary>Whether this source and account have lately delivered the songs real plays asked them for.</summary>
     PlaybackTrust GetPlaybackTrust(ProviderExecutionContext context) => PlaybackTrust.Unproven;
+
+    /// <summary>The providers that lately delivered real plays with any account, to decide whom to ask first.</summary>
+    IReadOnlySet<string> ProvenPlaybackProviders() => ImmutableHashSet<string>.Empty;
 
     /// <summary>
     /// The source had its full time and another one played the song. That pauses nothing, but it counts against it.
@@ -252,23 +256,33 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
     /// </summary>
     public PlaybackTrust GetPlaybackTrust(ProviderExecutionContext context)
     {
+        lock (_sync) return TrustOf(new(context.ProviderId, context.Account?.AccountId));
+    }
+
+    public IReadOnlySet<string> ProvenPlaybackProviders()
+    {
         lock (_sync)
+            return _playbackDeliveries.Keys.Where(key => TrustOf(key) == PlaybackTrust.Proven).Select(key => key.Provider)
+                .ToHashSet(StringComparer.Ordinal);
+    }
+
+    // Called with the lock held.
+    private PlaybackTrust TrustOf(PlaybackDeliveryKey key)
+    {
+        if (!_playbackDeliveries.TryGetValue(key, out var samples)) return PlaybackTrust.Unproven;
+        var now = _clock.UtcNow;
+        double delivered = 0, missed = 0;
+        foreach (var sample in samples)
         {
-            if (!_playbackDeliveries.TryGetValue(new(context.ProviderId, context.Account?.AccountId), out var samples)) return PlaybackTrust.Unproven;
-            var now = _clock.UtcNow;
-            double delivered = 0, missed = 0;
-            foreach (var sample in samples)
-            {
-                var age = now - sample.At;
-                if (age >= PlaybackDeliveryMemory) continue;
-                var weight = Math.Pow(0.5, Math.Max(0, age / PlaybackDeliveryHalfLife));
-                if (sample.Delivered) delivered += weight;
-                else missed += weight;
-            }
-            // One play alone proves nothing either way.
-            if (delivered > 1 && delivered >= ProvenShare * (delivered + missed)) return PlaybackTrust.Proven;
-            return missed > 1 && missed > delivered ? PlaybackTrust.Weak : PlaybackTrust.Unproven;
+            var age = now - sample.At;
+            if (age >= PlaybackDeliveryMemory) continue;
+            var weight = Math.Pow(0.5, Math.Max(0, age / PlaybackDeliveryHalfLife));
+            if (sample.Delivered) delivered += weight;
+            else missed += weight;
         }
+        // One play alone proves nothing either way.
+        if (delivered > 1 && delivered >= ProvenShare * (delivered + missed)) return PlaybackTrust.Proven;
+        return missed > 1 && missed > delivered ? PlaybackTrust.Weak : PlaybackTrust.Unproven;
     }
 
     // Whether the play counted: a song counts once for each result while it is likely still the same play.

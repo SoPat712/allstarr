@@ -72,6 +72,44 @@ public sealed class PlaybackStartRaceTests
         winner.Dispose();
     }
 
+    // Three sources hang and hold every place while a fourth waits its turn. A source that may start ahead doesn't queue
+    // behind them, and the waiting one still gets its own turn, once.
+    [Fact]
+    public async Task ASourceThatMayStartAheadStartsBesideAFullRaceAndOnce()
+    {
+        var clock = new ManualTimeProvider();
+        var asked = new System.Collections.Concurrent.ConcurrentQueue<int>();
+        var ready = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var race = Race(clock);
+        Func<CancellationToken, CancellationToken, Task<Result>> Hang(int number) => async (token, _) =>
+        {
+            asked.Enqueue(number);
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return new(false);
+        };
+        for (var index = 0; index < 3; index++) race.Add(Hang(index), TimeSpan.Zero, limit: TimeSpan.FromSeconds(6));
+        race.Add(Hang(3), TimeSpan.Zero, limit: TimeSpan.FromSeconds(6));
+        var found = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var opening = race.RunAsync(null, (_, _) => false, null, _ => found.Task, default);
+        await WaitUntilAsync(() => asked.Count == 3);
+
+        race.Add((_, _) => { asked.Enqueue(4); return ready.Task; }, TimeSpan.Zero, limit: TimeSpan.FromSeconds(6), ahead: true);
+        found.SetResult();
+        await WaitUntilAsync(() => asked.Count == 4);
+        Assert.Equal([0, 1, 2, 4], asked);
+
+        await clock.WaitForTimersAsync(TimeSpan.FromSeconds(6));
+        clock.Advance(TimeSpan.FromSeconds(6));
+        await WaitUntilAsync(() => asked.Count == 5);
+        Assert.Equal([0, 1, 2, 4, 3], asked);
+        using var winner = new Result(true);
+        ready.SetResult(winner);
+        var outcome = await opening.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Same(winner, outcome.Winner);
+        Assert.Equal(4, outcome.Index);
+        Assert.Equal(5, asked.Count);
+    }
+
     [Fact]
     public async Task RequestCancellationStopsEveryStartWithoutMarkingAnOrdinaryAbortAsAbandoned()
     {
