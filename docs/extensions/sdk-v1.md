@@ -204,7 +204,7 @@ expiry and may limit how long a session can keep renewing.
 
 For approved `api.zarz.moe` challenges, a Chromium verifier, on by default, completes
 verification when the extension is turned on, when a sign-in expires or its renewal
-reaches the service's lifetime cap, and when an administrator chooses Sign in. `./allstarr.sh disable sessions` turns it off; see
+reaches the service's lifetime cap, and when an administrator chooses Sign in. Two lines in `.env` [turn it off](../operations/deployment-profiles.md#extension-sign-in-helper); see
 [the session verifier](../../sidecars/session-verifier/README.md) for deployment,
 limits, and recovery. Verification uses durable work scoped to the exact package
 and connection revision. Sign-out, removal, or a changed connection discards its

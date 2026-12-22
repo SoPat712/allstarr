@@ -212,7 +212,7 @@ public class AppleMusicController : ControllerBase
                 sizeBytes = file.Length,
                 stagedAt = DateTimeOffset.UtcNow,
                 architecture = "auto",
-                message = "Package uploaded. Run ./allstarr.sh enable apple on the Docker host to verify, build, and start the Apple gateway."
+                message = "Package uploaded. In a copy of Allstarr's repository on the Docker host, run ./allstarr.sh enable apple to verify it, build the Apple gateway and start it."
             });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

@@ -8,6 +8,7 @@
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { appleDownload, ApiError, normalizeResponse, type AppleDownloadStatus } from "$lib/api";
+  import { docsUrl } from "$lib/docs";
   import { toast } from "$lib/toasts";
   import { diagnosticFailureMessage } from "$lib/diagnostics";
 
@@ -207,8 +208,14 @@
         {:else if !gatewayReady}
           <section class="apple-host-action">
             <strong>{upload?.fileName || "Apple Music package"} is staged</strong>
-            <p>Run this on the Docker host to verify the package, build the gateway, and start it.</p>
+            <p>
+              Run this on the Docker host, in a copy of Allstarr's repository. It verifies the package, builds the gateway
+              and starts it.
+            </p>
             <code>./allstarr.sh enable apple</code>
+            <a href={docsUrl("operations/apple-download-provider.md#build-the-gateway")} target="_blank" rel="noreferrer">
+              What to do if you installed with one file
+            </a>
           </section>
         {:else}<p>
             The gateway is already installed. API contract: {status?.api_version || "Not discovered"}.

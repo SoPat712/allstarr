@@ -37,6 +37,7 @@
   import PromotionNamingBuilder from "$lib/components/PromotionNamingBuilder.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
+  import { docsUrl } from "$lib/docs";
   import { formatSize } from "$lib/format-size";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
   import Field from "$lib/components/patterns/Field.svelte";
@@ -618,11 +619,7 @@
               </Button>
             </form>{/if}
           {#if folderError}<p role="status" class="muted">{folderError}</p>{/if}
-          {#if administrator}<a
-              href="https://github.com/SoPat712/allstarr/blob/dev/docs/user-guide.md#adding-to-your-library"
-              target="_blank"
-              rel="noreferrer"
-            >
+          {#if administrator}<a href={docsUrl("user-guide.md#adding-to-your-library")} target="_blank" rel="noreferrer">
               Library setup guide
             </a>{/if}
         </div>{/if}
