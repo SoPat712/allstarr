@@ -52,7 +52,7 @@
     /** A replacement header row, for the rare table whose header is not a plain list of columns. */
     head?: Snippet;
     children: Snippet;
-    /** Below this width the table scrolls sideways instead of squeezing, e.g. "48rem". Phones ignore it. */
+    /** Below this width the table scrolls sideways instead of squeezing, e.g. "48rem". Phones ignore it when columns are hidden there. */
     minWidth?: string;
     /** Use the column widths exactly (table-layout: fixed). */
     fixed?: boolean;
@@ -133,6 +133,7 @@
   <table
     class={`data-table ${className}`}
     class:layout-fixed={fixed || resized}
+    class:narrows={columns.some(column => column.wide)}
     class:resized
     class:resizing={resizing !== null}
     aria-label={label}
@@ -339,7 +340,7 @@
     }
   }
   @media (max-width: 650px) {
-    .data-table {
+    .data-table.narrows {
       min-width: 0;
     }
     .column-edge {
