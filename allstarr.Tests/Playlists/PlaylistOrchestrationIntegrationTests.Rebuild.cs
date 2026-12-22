@@ -127,7 +127,8 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         Assert.Equal(["manual", "local-1", "stale"], _target.LastWrite.OrderedBackendItemIds);
     }
 
-    private PlaylistOrchestrationService JellyfinService(HttpMessageHandler backend, allstarr.Core.Secrets.EncryptedSecretStore? secrets = null)
+    private PlaylistOrchestrationService JellyfinService(HttpMessageHandler backend, allstarr.Core.Secrets.EncryptedSecretStore? secrets = null,
+        IDbContextFactory<AllstarrDbContext>? factory = null)
     {
         var clients = new Mock<IHttpClientFactory>();
         clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(backend, false));
@@ -135,8 +136,8 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         { Url = "https://jellyfin.test", ApiKey = "server-key" }), secrets);
         var resolver = new Mock<IBackendPlaylistTargetResolver>();
         resolver.Setup(item => item.Resolve("jellyfin")).Returns(target);
-        return new(_factory, _source, resolver.Object, new PlaylistMaterializationPlanner(),
-            new allstarr.Core.Matching.TrackMatchDecisionEngine(), _trackMatches, new Clock(_now),
+        return new(factory ?? _factory, _source, resolver.Object, new PlaylistMaterializationPlanner(),
+            new allstarr.Core.Matching.TrackMatchDecisionEngine(), _trackMatches, new Clock(_now + _elapsed),
             new KeyedAsyncLock(), new TestBackendLibraryAccess(_factory, "music"));
     }
 }

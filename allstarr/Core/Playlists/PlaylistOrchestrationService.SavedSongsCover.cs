@@ -12,34 +12,37 @@ public sealed partial class PlaylistOrchestrationService
 
     private sealed record SavedSongsCoverRecord(string Sha256, string ImageTag);
 
-    // The link's playlist needs the saved-songs cover unless this link already put the current one there and the media
-    // server still shows it. A new or recreated playlist always needs it; one whose picture was replaced or removed gets
-    // it back.
+    // Whether this sync puts the saved-songs cover on the link's playlist. A playlist just made, or made again under a new
+    // id, has no record of the cover and gets it; so does one whose picture was removed. A picture that changed since this
+    // link put the cover there was chosen by someone, so it stays, also when the cover itself has a new version.
     private async Task<bool> NeedsSavedSongsCoverAsync(PlaylistLinkRecord link, BackendPlaylistSnapshot? current,
         bool recreating, CancellationToken cancellationToken)
     {
         if (recreating || current?.ArtworkReference == null) return true;
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);
         var marker = await FindSavedSongsCoverAsync(db, link, current.BackendPlaylistId, cancellationToken);
-        if (marker == null || marker.ProviderRevision != SavedSongsCover.Version) return true;
+        if (marker == null) return true;
         SavedSongsCoverRecord? recorded;
         try { recorded = JsonSerializer.Deserialize<SavedSongsCoverRecord>(marker.PayloadJson); }
         catch (JsonException) { return true; }
-        return recorded?.Sha256 != SavedSongsCover.Sha256 ||
-               !string.Equals(recorded.ImageTag, current.ArtworkReference, StringComparison.Ordinal);
+        if (recorded == null) return true;
+        if (!string.Equals(recorded.ImageTag, current.ArtworkReference, StringComparison.Ordinal)) return false;
+        return marker.ProviderRevision != SavedSongsCover.Version || recorded.Sha256 != SavedSongsCover.Sha256;
     }
 
-    // Kept only once the media server reports a picture for the playlist; without one the next sync tries again.
+    // Kept only once the media server reports a picture for the playlist; without one the next sync tries again. The
+    // playlist is already written by now, so a record that can't be kept doesn't fail its sync.
     private async Task RecordSavedSongsCoverAsync(ProtocolExecutionContext execution, PlaylistLinkRecord link,
         BackendPlaylistSnapshot written, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(written.ArtworkReference)) return;
         var payload = JsonSerializer.Serialize(new SavedSongsCoverRecord(SavedSongsCover.Sha256, written.ArtworkReference));
-        await using var db = await _factory.CreateDbContextAsync(cancellationToken);
-        var marker = await FindSavedSongsCoverAsync(db, link, written.BackendPlaylistId, cancellationToken, tracked: true);
-        if (marker == null)
+        try
         {
-            marker = new()
+            await using var db = await _factory.CreateDbContextAsync(cancellationToken);
+            // Stored snapshots never change; each upload adds a version and the latest one counts.
+            var latest = await FindSavedSongsCoverAsync(db, link, written.BackendPlaylistId, cancellationToken);
+            db.ExternalMetadataSnapshots.Add(new()
             {
                 Id = Guid.CreateVersion7(),
                 OwnerUserId = link.OwnerUserId,
@@ -50,28 +53,30 @@ public sealed partial class PlaylistOrchestrationService
                 ProviderId = link.SourceProviderId,
                 ResourceKind = SavedSongsCoverKind,
                 ExternalIdHash = SavedSongsCoverKey(link, written.BackendPlaylistId),
-                SnapshotVersion = 1
-            };
-            db.ExternalMetadataSnapshots.Add(marker);
+                SnapshotVersion = (latest?.SnapshotVersion ?? 0) + 1,
+                ProviderRevision = SavedSongsCover.Version,
+                PayloadJson = payload,
+                PayloadSha256 = Hash(payload),
+                CorrelationId = execution.CorrelationId,
+                RetrievedAt = _clock.UtcNow
+            });
+            await db.SaveChangesAsync(cancellationToken);
         }
-        marker.BackendPrincipalId = execution.VerifiedBackendPrincipalId;
-        marker.ProviderRevision = SavedSongsCover.Version;
-        marker.PayloadJson = payload;
-        marker.PayloadSha256 = Hash(payload);
-        marker.CorrelationId = execution.CorrelationId;
-        marker.RetrievedAt = _clock.UtcNow;
-        await db.SaveChangesAsync(cancellationToken);
+        catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger?.LogWarning("The Liked Songs cover of playlist link {PlaylistLinkId} was uploaded but not recorded ({ErrorType})",
+                link.Id, error.GetType().Name);
+        }
     }
 
     private static Task<ExternalMetadataSnapshotRecord?> FindSavedSongsCoverAsync(AllstarrDbContext db,
-        PlaylistLinkRecord link, string backendPlaylistId,
-        CancellationToken cancellationToken, bool tracked = false)
+        PlaylistLinkRecord link, string backendPlaylistId, CancellationToken cancellationToken)
     {
         var key = SavedSongsCoverKey(link, backendPlaylistId);
-        var markers = tracked ? db.ExternalMetadataSnapshots : db.ExternalMetadataSnapshots.AsNoTracking();
-        return markers.SingleOrDefaultAsync(item => item.OwnerUserId == link.OwnerUserId &&
-            item.ProviderAccountId == link.ProviderAccountId && item.ResourceKind == SavedSongsCoverKind &&
-            item.ProviderId == link.SourceProviderId && item.ExternalIdHash == key && item.SnapshotVersion == 1, cancellationToken);
+        return db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.OwnerUserId == link.OwnerUserId &&
+                item.ProviderAccountId == link.ProviderAccountId && item.ResourceKind == SavedSongsCoverKind &&
+                item.ProviderId == link.SourceProviderId && item.ExternalIdHash == key)
+            .OrderByDescending(item => item.SnapshotVersion).FirstOrDefaultAsync(cancellationToken);
     }
 
     // One record for each playlist a link has given the cover to, so a playlist made again starts without one.
