@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Diagnostics;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Operations;
 using allstarr.Models.Domain;
@@ -110,9 +112,12 @@ public sealed class EffectiveProviderPolicyResolver(IDurableRuntimeSettings sett
     IRuntimeSettingsChangeSignal? changes = null)
     : IEffectiveProviderPolicyResolver
 {
-    private sealed record HouseholdPolicy(long Version, IReadOnlyList<ProviderDescriptor>? Providers,
+    private sealed record KeptPolicy(long Version, IReadOnlyList<ProviderDescriptor>? Providers, long At,
         Lazy<Task<EffectiveProviderPolicySnapshot>> Snapshot);
-    private HouseholdPolicy? household;
+    // One search plans each source on its own, and every plan asks for the listener's settings. The change signal covers
+    // the settings; the short time covers the account itself, which may be switched off meanwhile.
+    private static readonly TimeSpan ListenerFor = TimeSpan.FromSeconds(2);
+    private readonly ConcurrentDictionary<Guid, KeptPolicy> kept = new();
     private static readonly string[] Keys =
     [
         .. ProviderOrderPolicyCatalog.Definitions.Select(item => item.SettingKey),
@@ -121,25 +126,33 @@ public sealed class EffectiveProviderPolicyResolver(IDurableRuntimeSettings sett
         "Matching:LocalPreferencePercent"
     ];
 
-    public async Task<EffectiveProviderPolicySnapshot> ResolveAsync(CancellationToken cancellationToken = default)
+    public Task<EffectiveProviderPolicySnapshot> ResolveAsync(CancellationToken cancellationToken = default) =>
+        KeptAsync(null, cancellationToken);
+
+    public Task<EffectiveProviderPolicySnapshot> ResolveForUserAsync(
+        Guid userId, CancellationToken cancellationToken = default) => KeptAsync(userId, cancellationToken);
+
+    private async Task<EffectiveProviderPolicySnapshot> KeptAsync(Guid? userId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (changes == null) return await ResolveCoreAsync(null, cancellationToken);
-        HouseholdPolicy entry;
+        if (changes == null || userId == Guid.Empty) return await ResolveCoreAsync(userId, cancellationToken);
+        var key = userId ?? Guid.Empty;
+        KeptPolicy entry;
         while (true)
         {
-            var known = Volatile.Read(ref household);
+            var known = kept.GetValueOrDefault(key);
             var version = changes.Version;
             var providers = registry?.Providers;
             if (known != null && known.Version == version && ReferenceEquals(known.Providers, providers) &&
+                (userId == null || Stopwatch.GetElapsedTime(known.At) < ListenerFor) &&
                 (!known.Snapshot.IsValueCreated || !known.Snapshot.Value.IsFaulted && !known.Snapshot.Value.IsCanceled))
             {
                 RequestTiming.Current?.NoteCache(true);
                 entry = known;
                 break;
             }
-            entry = new(version, providers, new(() => ResolveCoreAsync(null, CancellationToken.None)));
-            if (Interlocked.CompareExchange(ref household, entry, known) == known)
+            entry = new(version, providers, Stopwatch.GetTimestamp(), new(() => ResolveCoreAsync(userId, CancellationToken.None)));
+            if (known == null ? kept.TryAdd(key, entry) : kept.TryUpdate(key, entry, known))
             {
                 RequestTiming.Current?.NoteCache(false);
                 break;
@@ -147,10 +160,6 @@ public sealed class EffectiveProviderPolicyResolver(IDurableRuntimeSettings sett
         }
         return await entry.Snapshot.Value.WaitAsync(cancellationToken);
     }
-
-    public Task<EffectiveProviderPolicySnapshot> ResolveForUserAsync(
-        Guid userId, CancellationToken cancellationToken = default) =>
-        ResolveCoreAsync(userId, cancellationToken);
 
     private async Task<EffectiveProviderPolicySnapshot> ResolveCoreAsync(
         Guid? userId, CancellationToken cancellationToken)

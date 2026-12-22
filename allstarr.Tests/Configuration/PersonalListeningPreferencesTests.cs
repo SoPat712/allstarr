@@ -192,6 +192,28 @@ public sealed class PersonalListeningPreferencesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AListenersPolicyIsKeptUntilASettingChanges()
+    {
+        var signal = new RuntimeSettingsChangeSignal();
+        var service = CreateService(signal);
+        var resolver = new EffectiveProviderPolicyResolver(service, changes: signal);
+        var first = await resolver.ResolveForUserAsync(_userA);
+        Assert.Same(first, await resolver.ResolveForUserAsync(_userA));
+        Assert.NotSame(first, await resolver.ResolveForUserAsync(_userB));
+
+        await service.UpdatePreferencesAsync(_userA, new("CleanOnly"), (await service.GetPreferencesAsync(_userA)).Revision);
+        Assert.Equal("CleanOnly", (await resolver.ResolveForUserAsync(_userA)).Preferences.ExplicitFilter);
+        Assert.Equal("All", (await resolver.ResolveForUserAsync(_userB)).Preferences.ExplicitFilter);
+
+        // A refusal isn't kept, and an empty id still isn't taken for the household.
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => resolver.ResolveForUserAsync(_disabledUser));
+        await Assert.ThrowsAsync<ArgumentException>(() => resolver.ResolveForUserAsync(Guid.Empty));
+        await using (var db = await _factory.CreateDbContextAsync())
+            await db.Users.Where(user => user.Id == _disabledUser).ExecuteUpdateAsync(set => set.SetProperty(user => user.Enabled, true));
+        Assert.Equal(_disabledUser, (await resolver.ResolveForUserAsync(_disabledUser)).UserId);
+    }
+
+    [Fact]
     public async Task PlaybackStartIsListenerScopedAndResetUsesTheLatestHouseholdDefault()
     {
         var service = CreateService();
@@ -428,13 +450,13 @@ public sealed class PersonalListeningPreferencesTests : IAsyncLifetime
 
     private static string DefaultLyricsOrder => ProviderOrderPolicyCatalog.Find(allstarr.Core.Capabilities.ProviderCapabilityKind.Lyrics)!.DefaultValue;
 
-    private DurableRuntimeSettingsService CreateService()
+    private DurableRuntimeSettingsService CreateService(RuntimeSettingsChangeSignal? signal = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Jellyfin:ExplicitFilter"] = "All"
         }).Build();
-        return new(_factory, configuration, _clock, new RuntimeSettingsChangeSignal());
+        return new(_factory, configuration, _clock, signal ?? new RuntimeSettingsChangeSignal());
     }
 
     private static UserRecord User(
