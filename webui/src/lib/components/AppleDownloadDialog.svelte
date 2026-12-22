@@ -209,11 +209,15 @@
           <section class="apple-host-action">
             <strong>{upload?.fileName || "Apple Music package"} is staged</strong>
             <p>
-              Run this on the Docker host, in a copy of Allstarr's repository. It verifies the package, builds the gateway
-              and starts it.
+              Run this on the Docker host, in a copy of Allstarr's repository. It verifies the package, builds the
+              gateway and starts it.
             </p>
             <code>./allstarr.sh enable apple</code>
-            <a href={docsUrl("operations/apple-download-provider.md#build-the-gateway")} target="_blank" rel="noreferrer">
+            <a
+              href={docsUrl("operations/apple-download-provider.md#build-the-gateway")}
+              target="_blank"
+              rel="noreferrer"
+            >
               What to do if you installed with one file
             </a>
           </section>
