@@ -13,7 +13,8 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     [InlineData(true)]
     public async Task SearchStreamCompletionTimingPreservesProviderContent(bool neverAnswers)
     {
-        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        // Only stops a hung test. The search's own waits run on the clock below.
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var clock = new ManualTimeProvider();
         using var cutoff = new CancellationTokenSource(TimeSpan.FromMilliseconds(2750), clock);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(guard.Token, cutoff.Token);
