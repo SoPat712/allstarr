@@ -74,6 +74,24 @@ public sealed class DeploymentScriptContractTests : IDisposable
     }
 
     [Theory]
+    [InlineData("allstarr.sh", false)]
+    [InlineData("tools/develop.sh", true)]
+    public async Task OverrideFile_BesideTheComposeFileIsUsed(string script, bool source)
+    {
+        if (source) File.WriteAllText(Path.Combine(root, ".allstarr-mode"), "source\n");
+        Assert.Equal(0, (await RunAsync(script, ["up"])).Code);
+        Assert.DoesNotContain(Commands, line => line.Contains("docker-compose.override.yml", StringComparison.Ordinal));
+
+        File.WriteAllText(Path.Combine(root, "docker-compose.override.yml"), "services: {}\n");
+        Assert.Equal(0, (await RunAsync(script, ["up"])).Code);
+        var start = Commands.Last(line => line.Contains("up -d", StringComparison.Ordinal));
+        var own = start.IndexOf("/docker-compose.override.yml", StringComparison.Ordinal);
+        Assert.True(own > start.IndexOf("/docker-compose.yml", StringComparison.Ordinal));
+        // An image named in the override must not replace the source build.
+        if (source) Assert.True(own < start.IndexOf("docker-compose.source.yml", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task SessionVerifier_EnableAndDisablePreservesSavedConnections(bool source)

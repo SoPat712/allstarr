@@ -873,6 +873,11 @@ else if (!listenAdminAnyIp && Environment.GetEnvironmentVariable("DOTNET_RUNNING
         "ADMIN_TRUSTED_SUBNETS to your network (for example 192.168.1.0/24) in the .env file beside your compose file, " +
         "then restart the container. Music apps are not affected.");
 }
+else if (SetupPendingMusicPortMiddleware.State(builder.Configuration) == SetupPendingMusicPortMiddleware.NotSetUpMessage)
+{
+    app.Logger.LogInformation("Allstarr isn't set up yet. Open http://localhost:5275 on this computer to start. From another " +
+        "computer, run \"ssh -L 5275:127.0.0.1:5275 you@your-server\" there first and open the same address.");
+}
 // The keys that sign dashboard cookies and form tokens sit unencrypted in the data folder on purpose: encrypting them
 // would need another key kept in that same folder, and backups copy them as they are. Said once here, where the framework
 // would warn about it on every new key.

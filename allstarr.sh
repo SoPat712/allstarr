@@ -27,6 +27,8 @@ require_release() {
 
 compose_args() {
   COMPOSE=(-f "$ROOT/docker-compose.yml")
+  # Naming a file stops Compose from reading the override beside it by itself.
+  [[ ! -f "$ROOT/docker-compose.override.yml" ]] || COMPOSE+=(-f "$ROOT/docker-compose.override.yml")
   while IFS= read -r profile; do
     case "$profile" in
       apple) COMPOSE+=(--profile apple) ;;

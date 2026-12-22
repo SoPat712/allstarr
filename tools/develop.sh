@@ -21,7 +21,11 @@ case "$command" in
   *) echo "Usage: ./tools/develop.sh {mode [release|source]|up|update}"; exit 2 ;;
 esac
 if [[ "$mode" == release ]]; then exec bash "$ROOT/allstarr.sh" "$command"; fi
-COMPOSE=(-f "$ROOT/docker-compose.yml" -f "$ROOT/tools/docker-compose.source.yml")
+COMPOSE=(-f "$ROOT/docker-compose.yml")
+# Naming a file stops Compose from reading the override beside it by itself. The source build comes last, so an image named
+# in the override never replaces it.
+[[ ! -f "$ROOT/docker-compose.override.yml" ]] || COMPOSE+=(-f "$ROOT/docker-compose.override.yml")
+COMPOSE+=(-f "$ROOT/tools/docker-compose.source.yml")
 if [[ -f "$ROOT/.allstarr-profiles" ]]; then
   while IFS= read -r profile; do
     case "$profile" in

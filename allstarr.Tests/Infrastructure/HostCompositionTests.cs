@@ -91,6 +91,17 @@ public sealed class HostCompositionTests
             document.Root.Elements().Single(item => item.Name.LocalName == "error").Attribute("message")!.Value);
 
         Assert.Equal(System.Net.HttpStatusCode.OK, (await client.GetAsync("/health")).StatusCode);
+
+        // A person who opens the music port in a browser gets a page that says where setup is.
+        using var visit = new HttpRequestMessage(HttpMethod.Get, "http://music.example.com:5274/");
+        visit.Headers.Accept.ParseAdd("text/html,application/xhtml+xml;q=0.9,*/*;q=0.8");
+        using var page = await client.SendAsync(visit);
+        Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable, page.StatusCode);
+        Assert.Equal("text/html", page.Content.Headers.ContentType?.MediaType);
+        var html = await page.Content.ReadAsStringAsync();
+        Assert.Contains("href=\"http://localhost:5275\"", html, StringComparison.Ordinal);
+        Assert.Contains("ssh -L 5275:127.0.0.1:5275 you@music.example.com<", html, StringComparison.Ordinal);
+        Assert.Contains("<code>http://music.example.com:5274</code>", html, StringComparison.Ordinal);
     }
 
     [Fact]

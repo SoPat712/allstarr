@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using System.Xml.Linq;
 using allstarr.Core.Operations;
@@ -51,6 +52,14 @@ public sealed class SetupPendingMusicPortMiddleware(RequestDelegate next, IConfi
         }
         context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
         context.Response.Headers.RetryAfter = "60";
+        // Music apps never ask for a web page, so this is somebody who opened the music port in a browser.
+        if (HttpMethods.IsGet(context.Request.Method) &&
+            context.Request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.ContentType = "text/html; charset=utf-8";
+            await context.Response.WriteAsync(Page(message, context.Request.Host), context.RequestAborted);
+            return;
+        }
         context.Response.ContentType = "application/problem+json";
         await JsonSerializer.SerializeAsync(context.Response.Body, new
         {
@@ -59,6 +68,20 @@ public sealed class SetupPendingMusicPortMiddleware(RequestDelegate next, IConfi
             status = StatusCodes.Status503ServiceUnavailable,
             detail = message
         }, cancellationToken: context.RequestAborted);
+    }
+
+    private static string Page(string message, HostString host)
+    {
+        if (message == RestartingMessage)
+            return StandalonePage.Render("Allstarr is finishing setup", "Allstarr is finishing setup",
+                "<p>It restarts in a moment. Try again in a minute.</p>");
+        return StandalonePage.Render("Allstarr isn't set up yet", "Allstarr is running, but it isn't set up yet",
+            "<p>This address is for your music apps. Setup happens in the dashboard, which has its own port.</p>" +
+            "<h2>Open the dashboard</h2><ul>" +
+            "<li>On the computer that runs Allstarr, open <a href=\"http://localhost:5275\">http://localhost:5275</a>.</li>" +
+            "<li>From another computer, run this there first. Then open the same link." +
+            $"<pre class=\"command\">ssh -L 5275:127.0.0.1:5275 you@{WebUtility.HtmlEncode(host.Host.Length > 0 ? host.Host : "your-server")}</pre></li></ul>" +
+            $"<p>Once that's done, music apps connect to <code>{WebUtility.HtmlEncode(host.HasValue ? "http://" + host.Value : "this address")}</code>.</p>");
     }
 
     // Subsonic apps show an error's message only from a protocol answer, which servers send with status 200. With no
