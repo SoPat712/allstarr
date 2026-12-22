@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using System.Text.Json;
+using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApi;
 using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
@@ -141,6 +143,14 @@ public sealed class ServiceLyricsSearchTests
         Assert.Equal(["ok", "ok"], body.Providers.Select(provider => provider.State));
         Assert.Equal(200, again.Status);
         Assert.Equal(2, asked);
+
+        // The listener switches one service off: the answer kept from both isn't theirs any more.
+        var changed = new ProtocolExecutionContext(execution.Protocol, execution.BackendInstanceId, execution.VerifiedBackendPrincipalId,
+            execution.Principal, execution.CorrelationId, execution.Deadline, default)
+        { Policy = new(ImmutableDictionary<ProviderCapabilityKind, ImmutableArray<string>>.Empty, ["neteaselyrics"], "High", 0) };
+        var without = Assert.IsType<V2ServiceLyricsSearchResponse>((await search.SearchAsync(http, changed, Query, 10, resolve: false)).Body);
+        Assert.Empty(without.Results);
+        Assert.Equal(["off", "ok"], without.Providers.Select(provider => provider.State));
     }
 
     // A song matched earlier at a source that has since paused (its sign-in needs verifying again, say) is matched

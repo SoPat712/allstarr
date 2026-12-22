@@ -60,7 +60,8 @@ public sealed partial class V2ServiceLyricsSearch(IHttpClientFactory clients, IA
         if (query.Length is < 2 or > 200 || limit is < 1 or > 20 ||
             new[] { "q", "limit", "resolve" }.Any(key => http.Request.Query[key].Count > 1)) return new(400, null);
         var owner = execution.Actor?.EffectiveUserId ?? execution.Principal?.UserId;
-        var hash = CanonicalCatalogKeys.Hash(query.ToLowerInvariant());
+        // An answer kept from before a service was switched on or off is another answer.
+        var hash = CanonicalCatalogKeys.Hash(string.Join(',', Enabled(execution).Select(service => service.Id)) + "\n" + query.ToLowerInvariant());
         var asked = await AskAllAsync(execution, query, limit, $"lyrics:services:hits:v2:{owner}:{limit}:{hash}");
         var (matched, states) = resolve ? await MatchAsync(http, execution, asked, $"lyrics:services:songs:v2:{owner}:{limit}:{hash}")
             : (new V2Track?[asked.Hits.Length], Enumerable.Repeat(Pending, asked.Hits.Length).ToArray());
@@ -74,7 +75,7 @@ public sealed partial class V2ServiceLyricsSearch(IHttpClientFactory clients, IA
     private async Task<Asked> AskAllAsync(ProtocolExecutionContext execution, string query, int limit, string key)
     {
         if (await cache.GetAsync<Asked>(key) is { } cached) return cached;
-        var asked = Services.Where(service => execution.Policy?.IsEnabled(service.Id) != false).ToArray();
+        var asked = Enabled(execution);
         var answers = await Task.WhenAll(asked.Select(async service => (Service: service, Hits: await AskAsync(service, query, execution.CancellationToken))));
         var states = Services.Select(service => answers.FirstOrDefault(answer => answer.Service.Id == service.Id) is { Service.Id: not null } answer
             ? new V2ServiceLyricsProvider(service.Id, service.Name, answer.Hits == null ? "unavailable" : "ok")
@@ -88,6 +89,9 @@ public sealed partial class V2ServiceLyricsSearch(IHttpClientFactory clients, IA
         await cache.SetAsync(key, result, Complete(result) ? Kept : KeptPartly);
         return result;
     }
+
+    private static (string Id, string Name, string Client)[] Enabled(ProtocolExecutionContext execution) =>
+        Services.Where(service => execution.Policy?.IsEnabled(service.Id) != false).ToArray();
 
     private static bool Complete(Asked asked) => asked.Providers.All(state => state.State != "unavailable");
 
