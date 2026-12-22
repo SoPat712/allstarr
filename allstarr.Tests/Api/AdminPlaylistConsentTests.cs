@@ -162,6 +162,26 @@ public sealed partial class AdminPlaylistConsentTests : IAsyncLifetime
         Assert.False(new AdminAuthController.LoginRequest().ManagePlaylists);
     }
 
+    [Fact]
+    public async Task LoginAsksForTheLibraryIndexOnlyOnceTheAllowedPasswordIsSaved()
+    {
+        // An index pass that finds no saved password closes the index job this sign-in queued.
+        var controller = Controller();
+        int? savedWhenAsked = null;
+        var services = new Mock<IServiceProvider>();
+        services.Setup(item => item.GetService(typeof(allstarr.Core.Matching.LibraryIndexRefreshSignal))).Returns(() =>
+        {
+            using var db = _factory.CreateDbContext();
+            savedWhenAsked = db.SecretReferences.Count();
+            return new allstarr.Core.Matching.LibraryIndexRefreshSignal();
+        });
+        controller.HttpContext.RequestServices = services.Object;
+
+        Assert.IsType<OkObjectResult>(await controller.Login(new() { Username = "alice", Password = "fixture-password", ManagePlaylists = true }));
+
+        Assert.Equal(1, savedWhenAsked);
+    }
+
     private AdminAuthController Controller(string? sessionId = null, string backend = "Subsonic")
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

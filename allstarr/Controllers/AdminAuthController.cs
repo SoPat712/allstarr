@@ -632,9 +632,6 @@ public sealed class AdminAuthController : ControllerBase
                 return Conflict(new { error = "This SSO identity or media account is already linked. Disconnect its existing link first." });
             }
         }
-        // The first sign-in after setup creates the listener the library index works for; index now, not at the next
-        // quarter-hour.
-        HttpContext.RequestServices?.GetService<allstarr.Core.Matching.LibraryIndexRefreshSignal>()?.Request();
         if (backend == BackendType.Subsonic && request.ManagePlaylists)
         {
             if (_secrets == null)
@@ -642,6 +639,9 @@ public sealed class AdminAuthController : ControllerBase
             var grant = await _secrets.StoreSubsonicPlaylistGrantAsync(principal, request.Password!, HttpContext.RequestAborted);
             await IndexSubsonicLibraryAsync(principal, grant, HttpContext.RequestAborted);
         }
+        // The first sign-in after setup creates the listener the library index works for; index now, not at the next
+        // quarter-hour. Only once a Subsonic password is saved: a pass that finds none closes the job queued above.
+        HttpContext.RequestServices?.GetService<allstarr.Core.Matching.LibraryIndexRefreshSignal>()?.Request();
         // A new sign-in always gets a new session, and whatever session this browser carried before ends.
         foreach (var previous in _sessionService.ReadSessionIds(Request))
             await _sessionService.RemoveSessionAsync(previous, HttpContext.RequestAborted);
