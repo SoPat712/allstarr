@@ -1,0 +1,86 @@
+using System.Collections.Concurrent;
+using allstarr.Core.Matching;
+using allstarr.Core.Protocols;
+using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Models.Domain;
+
+namespace allstarr.Core.Music;
+
+/// <summary>
+/// Keeps what the services added to a library page. Services answer at different speeds and pause after failures, so
+/// asked anew on every visit the same artist showed 47 more albums, then none, then 66, and every visit waited for them.
+/// </summary>
+public sealed partial class MusicCatalogMerge
+{
+    // Only the first visit waits, and a library album's own songs are what it is opened for.
+    internal static readonly TimeSpan AlbumAdditionsWait = TimeSpan.FromSeconds(1);
+    internal static readonly TimeSpan AskAgainAfter = TimeSpan.FromMinutes(10);
+    // Nothing may only mean that the services couldn't be reached.
+    internal static readonly TimeSpan AskAgainAfterNothing = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan KeptFor = TimeSpan.FromDays(7);
+    private static readonly TimeSpan GatherFor = TimeSpan.FromSeconds(30);
+
+    internal sealed record KeptAdditions<T>(DateTimeOffset At, IReadOnlyList<T> Items);
+
+    private readonly ConcurrentDictionary<string, object> _gathering = new(StringComparer.Ordinal);
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
+    internal bool IsGathering => !_gathering.IsEmpty;
+
+    /// <summary>
+    /// The additions found before, at once, while newer ones are gathered behind the page; without any yet, those found
+    /// within <paramref name="wait"/>. What takes longer is there on the next visit.
+    /// </summary>
+    private async Task<IReadOnlyList<T>> KeptAsync<T>(ProtocolExecutionContext context, string kind, string[] about, TimeSpan wait,
+        Func<ProtocolExecutionContext, Task<IReadOnlyList<T>>> find, Func<IReadOnlyList<T>, IReadOnlyList<T>, IReadOnlyList<T>> keep)
+    {
+        if (cache is not { IsEnabled: true } store || context.Actor?.EffectiveUserId is not { } listener || listener == Guid.Empty)
+            return await WithinWaitAsync(context, () => find(context), wait);
+        // Another choice of services or of explicit songs, or a change in the library, is another page.
+        var sources = (await providers.GetAlbumSourcesAsync(context)).Where(source => source.Playable).Select(source => source.ProviderId);
+        var key = $"protocol:metadata:v2:library-additions:{kind}:{listener:N}:" + CanonicalCatalogKeys.Hash(string.Join('\n',
+            [string.Join(',', sources), $"{context.Policy?.Preferences.ExplicitFilter}", context.BackendInstanceId, .. about]));
+        var kept = await store.GetAsync<KeptAdditions<T>>(key);
+        if (kept != null && _clock.GetUtcNow() - kept.At < (kept.Items.Count == 0 ? AskAgainAfterNothing : AskAgainAfter)) return kept.Items;
+        var gathering = ((Lazy<Task<IReadOnlyList<T>>>)_gathering.GetOrAdd(key, _ => new Lazy<Task<IReadOnlyList<T>>>(GatherAsync))).Value;
+        if (kept is { Items.Count: > 0 }) return kept.Items;
+        return await WithinWaitAsync(context, () => gathering, wait);
+
+        Task<IReadOnlyList<T>> GatherAsync()
+        {
+            // The page may be gone before the services have answered, so this has its own time and no request behind it.
+            using (ExecutionContext.SuppressFlow())
+            {
+                var gathering = Task.Run(async () =>
+                {
+                    try
+                    {
+                        using var stop = new CancellationTokenSource(GatherFor);
+                        var background = ClientApiV2.V2AutoplayReader.Bounded(context, DateTimeOffset.UtcNow.Add(GatherFor), stop.Token);
+                        var found = keep(kept?.Items ?? [], await find(background));
+                        await store.SetAsync(key, new KeptAdditions<T>(_clock.GetUtcNow(), found), KeptFor);
+                        return found;
+                    }
+                    finally { _gathering.TryRemove(key, out _); }
+                });
+                // A visit that had something to show doesn't wait for this, so nobody else looks at its failure.
+                _ = gathering.ContinueWith(late => _ = late.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                return gathering;
+            }
+        }
+    }
+
+    // One service's album gives all of the songs, so they stay that service's while it is one of the listener's.
+    private static IReadOnlyList<Song> KeepAlbumSongs(IReadOnlyList<Song> before, IReadOnlyList<Song> now) =>
+        before.Count == 0 || now.Count > 0 && Source(now[0].ExternalProvider) == Source(before[0].ExternalProvider) ? now : before;
+
+    // A service that didn't answer this time keeps the albums it gave before.
+    private static IReadOnlyList<Album> KeepArtistAlbums(IReadOnlyList<Album> before, IReadOnlyList<Album> now)
+    {
+        var answered = now.Select(album => Source(album.ExternalProvider)).ToHashSet(StringComparer.Ordinal);
+        var silent = before.Where(album => !answered.Contains(Source(album.ExternalProvider))).ToArray();
+        return silent.Length == 0 ? now : MusicAlbumReleases.WithoutServiceRepeats(MusicAlbumReleases.Collapse(now.Concat(silent)));
+    }
+
+    private static string Source(string? provider) => AppleMusicClient.NormalizeProviderId(provider ?? "");
+}

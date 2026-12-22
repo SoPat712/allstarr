@@ -22,6 +22,7 @@ public sealed partial class ProtocolRouteFixtureTests
         const string native = """{ "Items":[{"Id":"native-child","Name":"Oblivion","Type":"Audio","Future":1.00}], "TotalRecordCount":1 }""";
         using var backend = new ConcurrentAlbumBackend(native, listStatus, detailStatus);
         var gateway = JellyfinCatalogGateway("album", true);
+        gateway.Setup(value => value.GetAlbumSourcesAsync(It.IsAny<ProtocolExecutionContext>())).ReturnsAsync([]);
         using var factory = new ProtocolFactory("Jellyfin", _ => throw new InvalidOperationException(), services =>
         {
             services.RemoveAll<IHttpClientFactory>();

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using allstarr.Core.Caching;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Providers.AppleMusicKit;
@@ -14,7 +15,8 @@ namespace allstarr.Core.Music;
 /// discography never leaks in; that shared album only shapes this page and never links the two artists anywhere else.
 /// Every linked service contributes, and names alone never link.
 /// </summary>
-public sealed class MusicCatalogMerge(IProtocolProviderGateway providers, ILibraryArtistLinks? links = null, EmptyServiceArtists? emptyArtists = null)
+public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers, ILibraryArtistLinks? links = null, EmptyServiceArtists? emptyArtists = null,
+    IApplicationCache? cache = null, TimeProvider? clock = null)
 {
     private const int CandidateArtists = 5;
 
@@ -25,11 +27,19 @@ public sealed class MusicCatalogMerge(IProtocolProviderGateway providers, ILibra
     /// </summary>
     internal static readonly TimeSpan AdditionsWait = TimeSpan.FromSeconds(2.5);
 
-    public Task<IReadOnlyList<Album>> MissingArtistAlbumsAsync(
+    public async Task<IReadOnlyList<Album>> MissingArtistAlbumsAsync(
         ProtocolExecutionContext context,
         string artistName,
-        IReadOnlyCollection<Album> libraryAlbums) =>
-        WithinWaitAsync(context, () => FindMissingArtistAlbumsAsync(context, artistName, libraryAlbums));
+        IReadOnlyCollection<Album> libraryAlbums)
+    {
+        if (FuzzyMatcher.NormalizeForMatching(artistName).Length == 0) return [];
+        // A person's answer about who this artist is counts on the next visit, so the links are part of the page.
+        var linked = await SongLinksAsync(context, artistName);
+        return await KeptAsync(context, "artist-albums", [artistName,
+            string.Join(',', linked.Select(link => $"{link.ProviderId}:{link.ArtistId}").Order(StringComparer.Ordinal)),
+            .. libraryAlbums.Select(album => album.Title).Order(StringComparer.Ordinal)], AdditionsWait,
+            during => FindMissingArtistAlbumsAsync(during, artistName, libraryAlbums, linked), KeepArtistAlbums);
+    }
 
     /// <summary>
     /// Provider songs missing from a library album: the provider album must have the same
@@ -41,7 +51,8 @@ public sealed class MusicCatalogMerge(IProtocolProviderGateway providers, ILibra
         string albumTitle,
         string artistName,
         IReadOnlyCollection<string> librarySongTitles) =>
-        WithinWaitAsync(context, () => FindMissingAlbumSongsAsync(context, albumTitle, artistName, librarySongTitles));
+        KeptAsync(context, "album-songs", [albumTitle, artistName, .. librarySongTitles.Order(StringComparer.Ordinal)], AlbumAdditionsWait,
+            during => FindMissingAlbumSongsAsync(during, albumTitle, artistName, librarySongTitles), KeepAlbumSongs);
 
     /// <summary>
     /// Service albums a library album may be, with their songs: the same title, or the same title with an edition
@@ -95,14 +106,13 @@ public sealed class MusicCatalogMerge(IProtocolProviderGateway providers, ILibra
     private async Task<IReadOnlyList<Album>> FindMissingArtistAlbumsAsync(
         ProtocolExecutionContext context,
         string artistName,
-        IReadOnlyCollection<Album> libraryAlbums)
+        IReadOnlyCollection<Album> libraryAlbums,
+        IReadOnlyList<LibraryArtistLink> linked)
     {
         var artistKey = FuzzyMatcher.NormalizeForMatching(artistName);
-        if (artistKey.Length == 0) return [];
         var owned = libraryAlbums.Select(album => FuzzyMatcher.NormalizeForMatching(album.Title)).ToHashSet(StringComparer.Ordinal);
         // The artist search does not depend on the linked albums, so both are read at once.
         var searching = owned.Count > 0 ? providers.SearchAsync(context, artistName, 0, 0, 20) : null;
-        var linked = await SongLinksAsync(context, artistName);
         var services = linked.Select(link => Service(link.ProviderId)).ToHashSet(StringComparer.Ordinal);
         var albums = (await Task.WhenAll(linked.Select(link => AlbumsAsync(context, link.ProviderId, link.ArtistId))))
             .SelectMany(found => found).ToList();
@@ -170,8 +180,10 @@ public sealed class MusicCatalogMerge(IProtocolProviderGateway providers, ILibra
         if (match == null) return [];
         var full = await providers.GetAlbumAsync(context, match.ExternalProvider!, match.ExternalId!);
         if (full == null) return [];
-        var owned = librarySongTitles.Select(FuzzyMatcher.NormalizeForMatching).ToHashSet(StringComparer.Ordinal);
-        var missing = full.Songs.Where(song => owned.Add(FuzzyMatcher.NormalizeForMatching(song.Title))).ToList();
+        // The library's "Back to You" is the service's "Back to You (feat. Bebe Rexha)".
+        static string TitleKey(string title) => FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.WithoutCreditNotes(title));
+        var owned = librarySongTitles.Select(TitleKey).ToHashSet(StringComparer.Ordinal);
+        var missing = full.Songs.Where(song => owned.Add(TitleKey(song.Title))).ToList();
         // A library album only gains songs this listener can play, as search lists them; the rest would fail in the app.
         return missing.Count == 0 ? missing : await providers.ListPlayableSongsAsync(context, missing);
     }

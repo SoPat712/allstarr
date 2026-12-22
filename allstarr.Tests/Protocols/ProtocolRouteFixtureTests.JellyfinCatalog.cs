@@ -87,6 +87,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task JellyfinNativeCatalog_PagesAfterOwnedItemsAndHonorsLabelPreference(string kind, bool showLabel)
     {
         var gateway = JellyfinCatalogGateway(kind, false);
+        gateway.Setup(item => item.GetAlbumSourcesAsync(It.IsAny<ProtocolExecutionContext>())).ReturnsAsync([new("deezer", true, true)]);
         var name = kind == "artist" ? "Visions" : "Oblivion";
         var type = kind == "artist" ? "MusicAlbum" : "Audio";
         var owned = $$"""{"Items":[{"Id":"native-child","Name":"{{name}}","Type":"{{type}}","ProviderIds":{"UPC":"012345678905"} }],"TotalRecordCount":1}""";

@@ -1,0 +1,148 @@
+using allstarr.Core.Identity;
+using allstarr.Core.Music;
+using allstarr.Core.Protocols;
+using allstarr.Models.Domain;
+using allstarr.Models.Search;
+using Moq;
+
+namespace allstarr.Tests;
+
+/// <summary>What services add to a library page is the same on every visit, whichever of them answers this time.</summary>
+public sealed class MusicCatalogMergeKeptTests
+{
+    private static readonly Guid Listener = Guid.CreateVersion7();
+    private readonly ProtocolExecutionContext _context = new(
+        ProtocolKind.Jellyfin, "backend", Listener.ToString(),
+        new AllstarrPrincipal(Listener, "jellyfin", "backend", Listener.ToString(), "Listener", false), "kept-test",
+        DateTimeOffset.UtcNow.AddMinutes(5), CancellationToken.None);
+    private readonly Clock _clock = new();
+    private readonly Mock<IProtocolProviderGateway> _gateway = new();
+    private readonly Dictionary<string, List<Album>?> _catalogs = new(StringComparer.Ordinal)
+    {
+        ["deezer"] = [Release("deezer", "d1", "Visions"), Release("deezer", "d2", "Halfaxa")],
+        ["qobuz"] = [Release("qobuz", "q1", "Visions"), Release("qobuz", "q2", "Art Angels")]
+    };
+    private string[] _sources = ["deezer", "qobuz"];
+    private readonly MusicCatalogMerge _merge;
+
+    public MusicCatalogMergeKeptTests()
+    {
+        _gateway.Setup(item => item.GetAlbumSourcesAsync(It.IsAny<ProtocolExecutionContext>()))
+            .ReturnsAsync(() => _sources.Select(source => new ProtocolAlbumSource(source, true, true)).ToArray());
+        _gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Grimes", 0, 0, 20, null))
+            .ReturnsAsync(() => new SearchResult
+            {
+                Artists = _catalogs.Where(catalog => catalog.Value != null).Select(catalog => new Artist
+                { Id = $"ext-{catalog.Key}-artist-a", Name = "Grimes", ExternalProvider = catalog.Key, ExternalId = "a", AlbumCount = 2 }).ToList()
+            });
+        _gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), "a"))
+            .ReturnsAsync((ProtocolExecutionContext _, string provider, string _) => _catalogs[provider] ?? throw new HttpRequestException("paused"));
+        _gateway.Setup(item => item.ListPlayableSongsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyList<Song>>()))
+            .ReturnsAsync((ProtocolExecutionContext _, IReadOnlyList<Song> songs) => songs);
+        _merge = new MusicCatalogMerge(_gateway.Object, cache: new TestMemoryApplicationCache(), clock: _clock);
+    }
+
+    [Fact]
+    public async Task ArtistAlbums_StayTheSameWhenAServicePauses()
+    {
+        string[] both = ["Art Angels", "Halfaxa"];
+        Assert.Equal(both, await ArtistPageAsync());
+        Assert.Equal(both, await ArtistPageAsync());
+        VerifySearches(1);
+
+        // Every service is paused when the page is looked at much later: it still shows what it showed.
+        var saved = _catalogs["qobuz"];
+        _catalogs["qobuz"] = null;
+        _clock.Now += MusicCatalogMerge.AskAgainAfter;
+        Assert.Equal(both, await ArtistPageAsync());
+        await GatheredAsync(2);
+        Assert.Equal(both, await ArtistPageAsync());
+
+        // Once it answers again, its new album is there on the visit after.
+        _catalogs["qobuz"] = [.. saved!, Release("qobuz", "q3", "Miss Anthropocene")];
+        _clock.Now += MusicCatalogMerge.AskAgainAfter;
+        await ArtistPageAsync();
+        await GatheredAsync(3);
+        Assert.Equal(["Art Angels", "Halfaxa", "Miss Anthropocene"], await ArtistPageAsync());
+        VerifySearches(3);
+    }
+
+    [Fact]
+    public async Task ArtistAlbums_AreAskedForAnewWhenTheListenersServicesOrLibraryChange()
+    {
+        await ArtistPageAsync();
+        _sources = ["deezer"];
+        _catalogs.Remove("qobuz");
+        Assert.Equal(["Halfaxa"], await ArtistPageAsync());
+        Assert.Empty(await ArtistPageAsync("Visions", "Halfaxa"));
+        VerifySearches(3);
+    }
+
+    [Fact]
+    public async Task ArtistAlbums_NothingFoundIsAskedForAgainSoon()
+    {
+        var saved = _catalogs.ToDictionary();
+        _catalogs.Clear();
+        Assert.Empty(await ArtistPageAsync());
+        Assert.Empty(await ArtistPageAsync());
+        VerifySearches(1);
+
+        foreach (var (service, albums) in saved) _catalogs[service] = albums;
+        _clock.Now += MusicCatalogMerge.AskAgainAfterNothing;
+        Assert.Equal(["Art Angels", "Halfaxa"], await ArtistPageAsync());
+    }
+
+    [Fact]
+    public async Task AlbumSongs_StayOneServicesAndLeaveOutALibrarySongCreditedDifferently()
+    {
+        var leading = "deezer";
+        _gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Grimes Visions", 0, 10, 0, null))
+            .ReturnsAsync(() => new SearchResult { Albums = [Release(leading, "1", "Visions")] });
+        _gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), "1"))
+            .ReturnsAsync((ProtocolExecutionContext _, string provider, string _) =>
+            {
+                var album = Release(provider, "1", "Visions");
+                album.Songs = [Track(provider, "1", "Oblivion (feat. Janelle Monáe)"), Track(provider, "2", "Genesis"), Track(provider, "3", "Oblivion (Acoustic)")];
+                return album;
+            });
+
+        Assert.Equal(["ext-deezer-song-2", "ext-deezer-song-3"], await AlbumPageAsync());
+        leading = "qobuz";
+        _clock.Now += MusicCatalogMerge.AskAgainAfter;
+        await AlbumPageAsync();
+        await GatheredAsync(2, "Grimes Visions");
+        Assert.Equal(["ext-deezer-song-2", "ext-deezer-song-3"], await AlbumPageAsync());
+    }
+
+    private async Task<string[]> ArtistPageAsync(params string[] owned) =>
+        (await _merge.MissingArtistAlbumsAsync(_context, "Grimes", (owned.Length == 0 ? ["Visions"] : owned)
+            .Select(title => new Album { Id = "native-" + title, Title = title, Artist = "Grimes", IsLocal = true }).ToArray()))
+        .Select(album => album.Title).Order(StringComparer.Ordinal).ToArray();
+
+    private async Task<string[]> AlbumPageAsync() =>
+        (await _merge.MissingAlbumSongsAsync(_context, "Visions", "Grimes", ["Oblivion"])).Select(song => song.Id).ToArray();
+
+    private void VerifySearches(int times, string query = "Grimes") => _gateway.Verify(item =>
+        item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), query, 0, It.IsAny<int>(), It.IsAny<int>(), null), Times.Exactly(times));
+
+    // The visit that starts a new round doesn't wait for it.
+    private async Task GatheredAsync(int round, string query = "Grimes")
+    {
+        for (var tries = 0; tries < 200 && (_merge.IsGathering || _gateway.Invocations.Count(call =>
+                 call.Method.Name == nameof(IProtocolProviderGateway.SearchAsync) && Equals(call.Arguments[1], query)) < round); tries++)
+            await Task.Delay(25);
+        VerifySearches(round, query);
+    }
+
+    private static Album Release(string service, string id, string title) => new()
+    { Id = $"ext-{service}-album-{id}", Title = title, Artist = "Grimes", ExternalProvider = service, ExternalId = id };
+
+    private static Song Track(string service, string id, string title) => new()
+    { Id = $"ext-{service}-song-{id}", Title = title, Artist = "Grimes", ExternalProvider = service, ExternalId = id };
+
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+}

@@ -167,7 +167,7 @@ public partial class JellyfinController
         if (item.TryGetProperty("Id", out var id) && id.ValueKind == JsonValueKind.String &&
             item.TryGetProperty("Type", out var type) && type.ValueKind == JsonValueKind.String &&
             type.GetString() == "MusicAlbum" && _rememberedNativeCatalogTypes.Add(id.GetString()!))
-            await _cache.SetStringAsync(NativeCatalogTypeKey(id.GetString()!), type.GetString()!, TimeSpan.FromMinutes(15));
+            await _cache.SetStringAsync(NativeCatalogTypeKey(id.GetString()!), type.GetString()!, TimeSpan.FromDays(1));
     }
 
     private async Task<List<JsonNode>?> ReadAllNativeCatalogRowsAsync(string endpoint, JsonObject? envelope, JsonArray original)
