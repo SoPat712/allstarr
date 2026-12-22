@@ -8,12 +8,16 @@ When version 3 starts with version 2's settings (the mounted `.env`, or the old 
 
 - On Jellyfin, it acts as the media server's administrator: the account version 2 named in `JELLYFIN_USER_ID` when that account is an administrator, otherwise the server's only administrator.
 - It is the same import as the one below. Accounts that still sign in are switched on; the others stay off with their reason. Playlists are linked with their schedules, and your personal Last.fm and ListenBrainz accounts go to that administrator.
-- Allstarr then restarts once to load the saved media-server connection. It exits, and Docker's restart policy starts it again; the version 2 Compose file has `restart: unless-stopped`. The import runs before the music and dashboard ports open and the restart follows at once, so no music app is cut off; the first start takes a few seconds longer, and at most a minute longer when a service is slow to answer. If the media server answers only later, the import and its restart happen then, and `/health/ready` answers 503 from the import until the restart.
+- Allstarr then restarts once, inside the same container, to load the saved media-server connection, so it also comes back when your container has no restart policy. The import runs before the music and dashboard ports open and the restart follows at once, so no music app is cut off; the first start takes a few seconds longer, and at most a minute longer when a service is slow to answer. If the media server answers only later, the import and its restart happen then, and `/health/ready` answers 503 from the import until the restart.
+- An account whose service couldn't be reached, for example because the internet wasn't up yet, is checked again for about a day. Once its sign-in is confirmed, Allstarr switches it on and starts the playlists that waited for it. An account whose sign-in was rejected stays off until you sign in again, and anything you changed yourself is left alone.
+- A value that can't be read, such as an empty address for the server you don't use or a Qobuz user ID without its token, is passed over, and the rest is still imported. The container log names each one by its setting and line, never by its value.
 - The container log says what was imported. The setup guide's **Review previous settings** step shows **What was imported**, with each account's state, until an administrator marks it as read. The import's entry in **Activity** opens the same report.
 
 Unfortunately a Subsonic server can't tell Allstarr who its administrator is, so there the first start imports only what belongs to the whole household: the media-server connection, the settings, the shared service accounts (Deezer, Qobuz, Spotify) and extension catalogs. Your personal Last.fm and ListenBrainz accounts, playlists and kept files belong to one listener; they wait, and the log and the setup guide say so. They are brought over when an administrator signs in and runs the import from **Review previous settings**; everything already imported is kept as it is.
 
-It is left for you, with a line in the container log saying why, when the media-server address is missing, when an old setting needs a choice, such as an invalid value, and on Jellyfin when version 2's settings hold no `JELLYFIN_API_KEY` or the media server refuses it, or when the server has several administrators and version 2 named none of them. When the media server doesn't answer yet, Allstarr tries again for about a day.
+The same happens on Jellyfin when Allstarr can't tell who should take the personal part: version 2's settings hold no `JELLYFIN_API_KEY`, the media server refuses it, or the server has several administrators and version 2 named none of them. The old key isn't saved then; the import you run as an administrator checks it and saves it.
+
+It is left for you, with a line in the container log saying why, when the media-server address is missing or the settings file can't be read at all. When the media server doesn't answer yet, Allstarr tries again for about a day.
 
 If you'd rather review the import before anything is saved, add `Setup__AutomaticLegacyImport=false` to the container's environment and import from the dashboard as described below.
 
@@ -36,6 +40,8 @@ One hard rule: version 2 and version 3 must never run against the same cache, do
 ## No `.env` file mounted
 
 The version 2 Compose file mounts `.env` into the container, and **Show what will be imported** reads that copy. If no `.env` is mounted, the import reads the old settings from the container's environment instead. It can then only see what the old Compose file passed into the container, so settings that were only in `.env` and never passed in come over only when you upload the `.env` file.
+
+When both are there, a container made from a version 2 Compose file takes the media-server type and address from `.env`, as version 2 did. An image updater copies the old container's environment, so that can still name a server you changed in version 2's dashboard later. For who may open the dashboard, the container's own values win, so an old line in `.env` never opens a dashboard you closed.
 
 ## What is imported
 

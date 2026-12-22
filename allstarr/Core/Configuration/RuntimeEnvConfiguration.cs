@@ -178,15 +178,31 @@ public static class RuntimeEnvConfiguration
             configuration.Sources.Remove(source);
         var values = LoadDotEnvOverrides(envFilePath).Where(item => IsBootstrapKey(item.Key))
             .ToDictionary(item => item.Key, item => item.Value, StringComparer.OrdinalIgnoreCase);
+        var versionTwo = HasVersionTwoContainerEnvironment();
         foreach (System.Collections.DictionaryEntry variable in Environment.GetEnvironmentVariables())
             foreach (var mapping in MapEnvVarToConfiguration(Convert.ToString(variable.Key, CultureInfo.InvariantCulture) ?? "", Convert.ToString(variable.Value, CultureInfo.InvariantCulture)))
-                if (IsBootstrapKey(mapping.Key)) values[mapping.Key] = mapping.Value;
+                if (IsBootstrapKey(mapping.Key) &&
+                    !(versionTwo && VersionTwoFileKeys.Contains(mapping.Key) && !string.IsNullOrWhiteSpace(values.GetValueOrDefault(mapping.Key))))
+                    values[mapping.Key] = mapping.Value;
         configuration.AddInMemoryCollection(values);
         var backend = values.GetValueOrDefault("Backend:Type") ?? configuration["Backend:Type"] ?? "Jellyfin";
         var endpoint = values.GetValueOrDefault(backend + ":Url");
         configuration["Setup:LegacyBackendConfigured"] =
             OutboundRequestGuard.TryCreateConfiguredServiceUri(endpoint ?? "", out _, out _) ? "true" : "false";
     }
+
+    // Version 2 read the mounted .env file last, and its dashboard saved the media server there without recreating the
+    // container. An image updater copies the old container's variables, so they can still name an earlier server: in a
+    // container made from a version 2 compose file these keys keep coming from the file. The dashboard's network settings
+    // are left out on purpose: the file must not open a dashboard that the container's own variables keep closed.
+    private static readonly HashSet<string> VersionTwoFileKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Backend:Type", "Jellyfin:Url", "Subsonic:Url"
+    };
+
+    // Every version 2 compose file passes the Redis connection, which version 3 never had.
+    private static bool HasVersionTwoContainerEnvironment() =>
+        FirstNonEmptyEnvironmentValue("Redis__ConnectionString", "Redis__Enabled") != null;
 
     private static bool IsBootstrapKey(string key) => BootstrapKeys.Contains(key) ||
         key.StartsWith("ForwardedHeaders:", StringComparison.OrdinalIgnoreCase) ||
@@ -203,7 +219,9 @@ public static class RuntimeEnvConfiguration
         "Extensions:SessionVerification:BaseUrl",
         "Library:DownloadPath", "Library:KeptPath",
         // A deployment's own limit on where added songs may be written; it can only come from the container.
-        "Promotion:AllowedBase"
+        "Promotion:AllowedBase",
+        // Decides whether the import on the first start runs, so it has to be known before anything is saved.
+        AutomaticLegacyImport.SettingKey
     };
 
     public static void AddDotEnvOverrides(
@@ -265,8 +283,9 @@ public static class RuntimeEnvConfiguration
         var processValue = FirstNonEmptyEnvironmentValue("Backend__Type", "BACKEND_TYPE");
         var envFilePath = ResolveEnvFilePath(environment);
         var dotEnvValue = ReadDotEnvValue(envFilePath, "Backend__Type", "BACKEND_TYPE");
-        var hasProcessValue = !string.IsNullOrWhiteSpace(processValue);
         var hasDotEnvValue = !string.IsNullOrWhiteSpace(dotEnvValue);
+        var hasProcessValue = !string.IsNullOrWhiteSpace(processValue) &&
+                              !(hasDotEnvValue && HasVersionTwoContainerEnvironment());
         var source = hasProcessValue
             ? "process-environment"
             : hasDotEnvValue

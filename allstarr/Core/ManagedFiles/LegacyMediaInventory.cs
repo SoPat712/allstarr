@@ -177,7 +177,8 @@ public sealed partial class LegacyMediaInventory(IConfiguration configuration, I
                     {
                         if (after != null && Compare(position, false, after) < 0) continue;
                         if ((attributes & FileAttributes.ReparsePoint) != 0) folders.Add((entry.FullName, position, LinkNotice));
-                        else if ((!root.Kept && entry.Name is "cache" or "transcoded") || roots.Contains(entry.FullName)) continue;
+                        else if ((!root.Kept && entry.Name is "cache" or "transcoded") || roots.Contains(entry.FullName) ||
+                                 entry.Name == ContainerStorageLayout.HiddenDataFolder) continue;
                         else folders.Add((entry.FullName, position, position.Length > MaximumDepth ? DeepNotice : null));
                         continue;
                     }

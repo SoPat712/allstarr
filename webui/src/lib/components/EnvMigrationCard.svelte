@@ -168,13 +168,13 @@
   </PageHeader>
 
   {#if !preview && status?.waitingForAdministrator?.length}
-    <!-- A Subsonic server can't say who its administrator is, so an automatic upgrade brings over only what is shared;
-         what belongs to one person waits here for whoever signs in as administrator. -->
+    <!-- When an automatic upgrade can't tell who the administrator is, it brings over only what is shared; what belongs
+         to one person waits here for whoever signs in as administrator. -->
     <section class="migration-notes waiting-for-you" aria-labelledby="migration-waiting">
       <h4 id="migration-waiting">Waiting for you</h4>
       <p>
-        These were left for an administrator, because a Subsonic server can't tell Allstarr who that is. Importing them
-        makes them yours.
+        These were left for an administrator, because Allstarr couldn't tell who that is during the upgrade. Importing
+        them makes them yours.
       </p>
       <ul class="migration-items">
         {#each status.waitingForAdministrator as part (part.part)}<li>

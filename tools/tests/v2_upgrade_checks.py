@@ -274,11 +274,14 @@ def apply(fixture, response, round_name):
 
 
 def wait_import(work, seconds):
-    path = pathlib.Path(work) / "cache/allstarr-v3/allstarr.db"
+    work = pathlib.Path(work)
     deadline = time.time() + float(seconds)
     counts = None
     while time.time() < deadline:
-        if path.is_file():
+        # An installation without a cache mount keeps its data in a hidden folder of the download mount.
+        path = next((item for item in (work / "cache/allstarr-v3/allstarr.db", work / "downloads/.allstarr-v3/allstarr.db")
+                     if item.is_file()), None)
+        if path:
             try:
                 db = sqlite3.connect(path, timeout=5)
                 try:

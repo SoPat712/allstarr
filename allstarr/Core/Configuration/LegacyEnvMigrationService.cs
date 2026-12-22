@@ -228,7 +228,7 @@ public sealed partial class LegacyEnvMigrationService
     {
         ValidateActor(actor);
         PurgeExpired();
-        var document = LegacyEnvParser.Parse(source);
+        var document = LegacyEnvParser.Parse(source, tolerant: actor.Automatic);
         if (serviceAccessOnly)
         {
             var key = document.Entries.FirstOrDefault(item => item.Key.Equals("JELLYFIN_API_KEY", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(item.Value));
@@ -317,7 +317,7 @@ public sealed partial class LegacyEnvMigrationService
             conflicts.Add("The administrator session is not linked to an Allstarr user.");
         }
 
-        var accountPreviews = BuildProviderPreviews(document, existingProviders, conflicts);
+        var accountPreviews = BuildProviderPreviews(document, existingProviders, conflicts).ToList();
         var identityPlan = BuildBackendIdentityPlan(
             document, actor, existingBackendIdentities, _backendSelection.Type);
         document = document with
@@ -481,6 +481,7 @@ public sealed partial class LegacyEnvMigrationService
             conflicts.Add(error.Message);
         }
 
+        if (actor.Automatic) SkipWhatCannotBeRead(document, previewItems, accountPreviews);
         var rerun = await ReviewRerunAsync(document, previewItems, accountPreviews, backend, cancellationToken);
         var revision = await ComputeRevisionAsync(document.SourceSha256, actor.ActorUserId, actor.Household, cancellationToken);
         var rawToken = Base64Url(RandomNumberGenerator.GetBytes(32));
@@ -1525,6 +1526,31 @@ public sealed partial class LegacyEnvMigrationService
     // nobody has to do anything about it.
     internal const string KeptExistingAction = "kept_existing";
     private const string SavedSettingKept = "Already saved in Allstarr. The saved value is kept, so this one is not used.";
+
+    // A value the import nobody is watching passes over, so one bad line never keeps the rest of version 2's settings
+    // out. The dashboard import still stops at it and says what to correct.
+    internal const string SkippedAction = "skipped_invalid";
+
+    private void SkipWhatCannotBeRead(LegacyEnvDocument document, List<LegacyEnvPreviewItem> items,
+        List<LegacyProviderAccountPreview> accounts)
+    {
+        for (var index = 0; index < accounts.Count; index++)
+            if (accounts[index].Action is "conflict_incomplete" or "conflict_invalid_value")
+                accounts[index] = accounts[index] with { Action = SkippedAction };
+        for (var index = 0; index < items.Count; index++)
+            if (items[index].Action is "conflict_incomplete" or "conflict_invalid_value")
+                items[index] = items[index] with { Action = SkippedAction };
+        // Two old names of one setting: the later line decides, as it did in version 2.
+        foreach (var group in items.Where(item => item.Action == "import_if_absent" && item.DurableKey != null)
+                     .GroupBy(item => item.DurableKey!, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1).ToArray())
+            foreach (var item in group.OrderByDescending(item => item.SourceLine).Skip(1))
+                items[items.IndexOf(item)] = item with { Action = SkippedAction, Reason = "A later line sets the same setting." };
+        // Names and line numbers only: a value could be a credential.
+        foreach (var item in items.Where(item => item.Action == SkippedAction))
+            _logger?.LogWarning("Version 2's {Setting} (line {Line}) was not imported: {Reason}", item.Key, item.SourceLine, item.Reason);
+        foreach (var problem in document.Skipped)
+            _logger?.LogWarning("Part of version 2's settings was passed over: {Problem}", problem);
+    }
 
     // Marks what an import made for the household leaves for an administrator.
     internal const string HouseholdWaitAction = "requires_administrator";

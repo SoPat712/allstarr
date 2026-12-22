@@ -47,7 +47,11 @@ public sealed record LegacyPlaylistHandoff(
 public sealed record LegacyEnvDocument(
     string SourceSha256,
     IReadOnlyList<LegacyEnvEntry> Entries,
-    IReadOnlyList<LegacyPlaylistHandoff> Playlists);
+    IReadOnlyList<LegacyPlaylistHandoff> Playlists)
+{
+    // What a tolerant read passed over, in plain words without any value from the file.
+    public IReadOnlyList<string> Skipped { get; init; } = [];
+}
 
 public sealed class LegacyEnvParseException(string message) : Exception(message);
 
@@ -257,8 +261,13 @@ public static class LegacyEnvParser
     public static IReadOnlyCollection<string> DurableAliasTargets { get; } =
         DurableAliases.Values.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
-    public static LegacyEnvDocument Parse(ReadOnlyMemory<byte> source)
+    /// <summary>
+    /// Reads a version 2 settings file. The dashboard stops at the first line it cannot read, so the person can fix it.
+    /// A tolerant read, for the import nobody is watching, passes over such a line as version 2 did and keeps the rest.
+    /// </summary>
+    public static LegacyEnvDocument Parse(ReadOnlyMemory<byte> source, bool tolerant = false)
     {
+        var skipped = new List<string>();
         if (source.IsEmpty || source.Length > MaxBytes)
         {
             throw new LegacyEnvParseException($"The .env file must contain 1 to {MaxBytes} bytes.");
@@ -268,7 +277,7 @@ public static class LegacyEnvParser
         try
         {
             var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-            var text = new UTF8Encoding(false, true).GetString(bytes);
+            var text = new UTF8Encoding(false, !tolerant).GetString(bytes);
             var entries = new List<LegacyEnvEntry>();
             var entryIndexes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var playlists = new List<LegacyPlaylistHandoff>();
@@ -291,19 +300,19 @@ public static class LegacyEnvParser
                 var separator = trimmed.IndexOf('=');
                 if (separator <= 0)
                 {
-                    throw new LegacyEnvParseException($"Line {index + 1} is not a KEY=VALUE assignment.");
+                    if (Skip($"Line {index + 1} is not a KEY=VALUE assignment.")) continue;
                 }
 
                 var key = trimmed[..separator].Trim();
                 if (!IsValidKey(key))
                 {
-                    throw new LegacyEnvParseException($"Line {index + 1} contains an invalid key.");
+                    if (Skip($"Line {index + 1} contains an invalid key.")) continue;
                 }
 
-                var value = ParseValue(trimmed[(separator + 1)..], index + 1);
+                var value = ParseValue(trimmed[(separator + 1)..], index + 1, tolerant);
                 if (value.Length > MaxValueCharacters)
                 {
-                    throw new LegacyEnvParseException($"The value on line {index + 1} is too large.");
+                    if (Skip($"The value on line {index + 1} is too large.")) continue;
                 }
                 var placeholder = IsExamplePlaceholder(key, value);
                 if (placeholder) value = "";
@@ -311,7 +320,8 @@ public static class LegacyEnvParser
                 assignmentCount++;
                 if (assignmentCount > MaxEntries)
                 {
-                    throw new LegacyEnvParseException($"The .env file contains more than {MaxEntries} settings.");
+                    Skip($"The .env file contains more than {MaxEntries} settings.");
+                    break;
                 }
 
                 var entry = Classify(key, value, index + 1);
@@ -354,13 +364,15 @@ public static class LegacyEnvParser
                 entry.Key.Equals("SPOTIFY_IMPORT_PLAYLISTS", StringComparison.OrdinalIgnoreCase));
             if (playlistEntry is { Value.Length: > 0 })
             {
-                playlists.AddRange(ParsePlaylists(playlistEntry.Value));
+                try { playlists.AddRange(ParsePlaylists(playlistEntry.Value, tolerant ? skipped : null)); }
+                catch (LegacyEnvParseException error) when (tolerant) { skipped.Add(error.Message); }
             }
             if (playlists.Count == 0)
             {
-                playlists.AddRange(ConvertOlderPlaylistLists(entries));
+                try { playlists.AddRange(ConvertOlderPlaylistLists(entries)); }
+                catch (LegacyEnvParseException error) when (tolerant) { skipped.Add(error.Message); }
             }
-            return new LegacyEnvDocument(hash, entries, playlists);
+            return new LegacyEnvDocument(hash, entries, playlists) { Skipped = skipped };
         }
         catch (DecoderFallbackException)
         {
@@ -369,6 +381,13 @@ public static class LegacyEnvParser
         finally
         {
             CryptographicOperations.ZeroMemory(bytes);
+        }
+
+        bool Skip(string problem)
+        {
+            if (!tolerant) throw new LegacyEnvParseException(problem);
+            skipped.Add(problem);
+            return true;
         }
     }
 
@@ -499,7 +518,8 @@ public static class LegacyEnvParser
             "No safe durable migration mapping exists for this key.", LooksSensitive(key));
     }
 
-    private static IReadOnlyList<LegacyPlaylistHandoff> ParsePlaylists(string value)
+    // With a skipped list, an entry that cannot be read is noted there and the others are kept.
+    private static IReadOnlyList<LegacyPlaylistHandoff> ParsePlaylists(string value, List<string>? skipped = null)
     {
         try
         {
@@ -510,16 +530,20 @@ public static class LegacyEnvParser
             }
 
             var result = new List<LegacyPlaylistHandoff>();
+            var number = 0;
             foreach (var item in document.RootElement.EnumerateArray())
             {
+                number++;
                 if (item.ValueKind != JsonValueKind.Array)
                 {
+                    if (Skip("it is not a JSON array")) continue;
                     throw new LegacyEnvParseException("Each legacy Spotify playlist must be a JSON array.");
                 }
 
                 var fields = item.EnumerateArray().ToArray();
                 if (fields.Length < 2 || fields.Length > 6 || fields.Any(field => field.ValueKind != JsonValueKind.String))
                 {
+                    if (Skip("it does not hold 2 to 6 texts")) continue;
                     throw new LegacyEnvParseException("Each legacy Spotify playlist must contain 2 to 6 string fields.");
                 }
 
@@ -527,6 +551,7 @@ public static class LegacyEnvParser
                 var sourceId = fields[1].GetString()?.Trim();
                 if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(sourceId))
                 {
+                    if (Skip("its name or Spotify id is missing")) continue;
                     throw new LegacyEnvParseException("Legacy Spotify playlist name and source ID are required.");
                 }
 
@@ -550,8 +575,11 @@ public static class LegacyEnvParser
                 }
                 catch (CronFormatException)
                 {
-                    throw new LegacyEnvParseException(
-                        $"Legacy Spotify playlist '{name}' has an invalid sync schedule.");
+                    if (skipped == null)
+                        throw new LegacyEnvParseException(
+                            $"Legacy Spotify playlist '{name}' has an invalid sync schedule.");
+                    skipped.Add($"Playlist {number} has a sync schedule that cannot be read, so it uses the default, every day at 08:00.");
+                    schedule = "0 8 * * *";
                 }
 
                 result.Add(new LegacyPlaylistHandoff(
@@ -563,11 +591,21 @@ public static class LegacyEnvParser
                     fields.Length > ownerIndex && !string.IsNullOrWhiteSpace(fields[ownerIndex].GetString())));
                 if (result.Count > 500)
                 {
-                    throw new LegacyEnvParseException("The legacy playlist list contains more than 500 entries.");
+                    if (skipped == null)
+                        throw new LegacyEnvParseException("The legacy playlist list contains more than 500 entries.");
+                    skipped.Add("The playlist list contains more than 500 entries, so only the first 500 are read.");
+                    result.RemoveAt(500);
+                    break;
                 }
             }
 
             return result;
+
+            bool Skip(string problem)
+            {
+                skipped?.Add($"Playlist {number} was passed over: {problem}.");
+                return skipped != null;
+            }
         }
         catch (JsonException)
         {
@@ -714,7 +752,7 @@ public static class LegacyEnvParser
         value?.Trim().Equals("first", StringComparison.OrdinalIgnoreCase) == true ||
         value?.Trim().Equals("last", StringComparison.OrdinalIgnoreCase) == true;
 
-    private static string ParseValue(string raw, int line)
+    private static string ParseValue(string raw, int line, bool tolerant)
     {
         var value = raw.Trim();
         if (value.Length < 2 || (value[0] != '\'' && value[0] != '"'))
@@ -723,6 +761,13 @@ public static class LegacyEnvParser
         }
 
         var quote = value[0];
+        if (value[^1] != quote && tolerant)
+        {
+            // Compose allows a comment after a quoted value; anything else is kept as it stands, as version 2 did.
+            var end = value.IndexOf(quote, 1);
+            if (end < 0 || value[(end + 1)..].TrimStart() is not ['#', ..]) return value;
+            value = value[..(end + 1)];
+        }
         if (value[^1] != quote)
         {
             throw new LegacyEnvParseException($"Line {line} contains an unterminated quoted value.");

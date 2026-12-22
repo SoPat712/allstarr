@@ -24,10 +24,12 @@ public enum AutomaticLegacyImportOutcome
 /// image update keeps its service accounts, playlists and scrobbling without anyone opening the dashboard. It runs only
 /// while nothing was ever imported and nobody has gone through setup, and uses the same import as the dashboard:
 /// accounts that still sign in are switched on, the others stay off with their reason, and the dashboard shows the
-/// result. On Jellyfin it acts as the media server's administrator. A Subsonic server cannot name its administrator,
-/// so there it brings over what belongs to the whole household (the media-server connection, settings and shared
-/// service accounts) and leaves one listener's accounts, playlists and kept files for an administrator's import in the
-/// dashboard. Set Setup:AutomaticLegacyImport to false to review the import first. It is registered after every other
+/// result. On Jellyfin it acts as the media server's administrator. When no administrator can be named (a Subsonic
+/// server never names one; on Jellyfin the old key may be missing or refused, or several administrators exist) it brings
+/// over what belongs to the whole household (the media-server connection, settings and shared service accounts) and
+/// leaves one listener's accounts, playlists and kept files for an administrator's import in the dashboard. Values
+/// that cannot be read are passed over with a log line. Accounts whose service could not be reached are checked again
+/// for about a day. Set Setup:AutomaticLegacyImport to false to review the import first. It is registered after every other
 /// hosted service, so its first attempt runs once they have started and before the web server opens its ports.
 /// </summary>
 public sealed class AutomaticLegacyImport(
@@ -83,8 +85,8 @@ public sealed class AutomaticLegacyImport(
     {
         try
         {
-            if (_firstAttempt != AutomaticLegacyImportOutcome.RetryLater) return;
-            for (var attempt = 0; ; attempt++)
+            var outcome = _firstAttempt;
+            for (var attempt = 0; outcome == AutomaticLegacyImportOutcome.RetryLater; attempt++)
             {
                 if (attempt >= Retries.Length)
                 {
@@ -92,10 +94,36 @@ public sealed class AutomaticLegacyImport(
                     return;
                 }
                 await Task.Delay(Retries[attempt], stoppingToken);
-                if (await RunOnceAsync(stoppingToken) != AutomaticLegacyImportOutcome.RetryLater) return;
+                try { outcome = await RunOnceAsync(stoppingToken); }
+                // An unforeseen error must not stop Allstarr, which an error leaving a background service would do.
+                catch (Exception error) when (!stoppingToken.IsCancellationRequested && error is not OutOfMemoryException)
+                {
+                    logger.LogWarning("Importing version 2's settings failed ({ErrorType}); it is tried again later", error.GetType().Name);
+                }
             }
+            // The restart after an import comes first; the accounts are looked at once Allstarr is back.
+            if (configuration["Setup:RestartPending"] != "true") await RecheckAccountsAsync(stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+    }
+
+    // An update can start before the internet is there. The import then leaves the accounts off, and without anyone in
+    // the dashboard nothing would ever check them again.
+    private async Task RecheckAccountsAsync(CancellationToken token)
+    {
+        foreach (var delay in Retries)
+        {
+            try
+            {
+                if (!await migration.HasUnreachedAccountsAsync(token)) return;
+                await Task.Delay(delay, token);
+                await migration.RecheckUnreachedAccountsAsync(token);
+            }
+            catch (Exception error) when (!token.IsCancellationRequested && error is not OutOfMemoryException)
+            {
+                logger.LogWarning("Checking the imported service accounts again failed ({ErrorType})", error.GetType().Name);
+            }
+        }
     }
 
     public async Task<AutomaticLegacyImportOutcome> RunOnceAsync(CancellationToken token)
@@ -118,9 +146,9 @@ public sealed class AutomaticLegacyImport(
         try
         {
             (bytes, var kind) = await source.ReadWithSourceAsync(token);
-            var document = LegacyEnvParser.Parse(bytes);
+            var document = LegacyEnvParser.Parse(bytes, tolerant: true);
             var key = Value(document, "JELLYFIN_API_KEY");
-            if (key == null) return Leave("version 2's settings hold no media-server key");
+            if (key == null) return await ImportForHouseholdAsync(bytes, kind, "version 2's settings hold no media-server key", token);
 
             IReadOnlyList<AdminOidcBackendUser>? administrators;
             try { administrators = await verifier.ReadAdministratorsAsync(endpoint, key, token); }
@@ -130,15 +158,16 @@ public sealed class AutomaticLegacyImport(
                 logger.LogInformation("Version 2's settings are imported once the media server answers ({ErrorType})", error.GetType().Name);
                 return AutomaticLegacyImportOutcome.RetryLater;
             }
-            if (administrators == null) return Leave("the media server refused version 2's media-server key");
+            if (administrators == null)
+                return await ImportForHouseholdAsync(bytes, kind, "the media server refused version 2's media-server key", token);
             // Version 2 named the account it acted for; that account takes the import when it is an administrator.
             var named = Value(document, "JELLYFIN_USER_ID");
             var administrator = administrators.FirstOrDefault(item => string.Equals(item.UserId, named, StringComparison.OrdinalIgnoreCase))
                                 ?? (administrators.Count == 1 ? administrators[0] : null);
             if (administrator == null)
-                return Leave(administrators.Count == 0
+                return await ImportForHouseholdAsync(bytes, kind, administrators.Count == 0
                     ? "the media server has no administrator account"
-                    : "the media server has several administrators and version 2 named none of them");
+                    : "the media server has several administrators and version 2 named none of them", token);
 
             var principal = await identities.ResolveAsync(new(backend.Type.ToString(), administrator.UserId, administrator.Name, IsAdministrator: true), token);
             if (principal == null) return AutomaticLegacyImportOutcome.RetryLater;
@@ -166,14 +195,7 @@ public sealed class AutomaticLegacyImport(
         try
         {
             (bytes, var kind) = await source.ReadWithSourceAsync(token);
-            LegacyEnvParser.Parse(bytes);
-            var run = Guid.CreateVersion7().ToString("N");
-            var actor = new LegacyEnvMigrationActor("automatic-import:" + run, null, "automatic-import-" + run)
-            {
-                Automatic = true,
-                Household = true
-            };
-            return await ImportAsync(bytes, kind, actor, null, token);
+            return await ImportForHouseholdAsync(bytes, kind, "a Subsonic server cannot name one", token);
         }
         catch (Exception error) when (Settle(error, token) is { } outcome)
         {
@@ -185,8 +207,20 @@ public sealed class AutomaticLegacyImport(
         }
     }
 
+    // Unknown says why no administrator could be named.
+    private Task<AutomaticLegacyImportOutcome> ImportForHouseholdAsync(byte[] bytes, string kind, string unknown, CancellationToken token)
+    {
+        var run = Guid.CreateVersion7().ToString("N");
+        var actor = new LegacyEnvMigrationActor("automatic-import:" + run, null, "automatic-import-" + run)
+        {
+            Automatic = true,
+            Household = true
+        };
+        return ImportAsync(bytes, kind, actor, null, token, unknown);
+    }
+
     private async Task<AutomaticLegacyImportOutcome> ImportAsync(byte[] bytes, string kind, LegacyEnvMigrationActor actor,
-        string? administrator, CancellationToken token)
+        string? administrator, CancellationToken token, string? unknown = null)
     {
         var preview = await migration.PreviewAsync(bytes, actor, token, sourceKind: kind);
         if (!preview.CanApply)
@@ -199,8 +233,8 @@ public sealed class AutomaticLegacyImport(
             administrator ?? "the household", result.SettingsImported, result.AccountChecks.Count, result.AccountChecks.Count(item => item.Enabled),
             result.PlaylistLinksCreated);
         foreach (var waiting in result.WaitingForAdministrator)
-            logger.LogInformation("Version 2's {Part} ({Count}) wait for an administrator: a Subsonic server cannot name one. " +
-                                  "Import the settings again in the dashboard under Setup, Review previous settings.", waiting.Part, waiting.Count);
+            logger.LogInformation("Version 2's {Part} ({Count}) wait for an administrator: {Reason}. " +
+                                  "Import the settings again in the dashboard under Setup, Review previous settings.", waiting.Part, waiting.Count, unknown);
         if (result.RequiresRestart)
         {
             // Readiness reports the coming restart at once. When the import ran during the start, the process stops as soon

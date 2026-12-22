@@ -4,7 +4,7 @@ Allstarr keeps its database, encryption key ring and managed music in one data f
 
 ## The data folder
 
-Compose mounts `./data` at `/app/data`, with or without `.env`. Set `ALLSTARR_DATA_PATH` to use another local folder or a named volume. An unchanged version 2 layout has no `/app/data` mount, so the data folder is `allstarr-v3` inside the old cache folder (`/app/cache/allstarr-v3`); see [imported version 2 media](#imported-version-2-media). Without either mount, Allstarr won't start and asks you for a persistent folder at `/app/data`. The first startup creates the database and key ring.
+Compose mounts `./data` at `/app/data`, with or without `.env`. Set `ALLSTARR_DATA_PATH` to use another local folder or a named volume. An unchanged version 2 layout has no `/app/data` mount, so the data folder is `allstarr-v3` inside the old cache folder (`/app/cache/allstarr-v3`); see [imported version 2 media](#imported-version-2-media). The first version 2 Compose files had no cache folder either; there it is a hidden `.allstarr-v3` folder in the download folder (`/app/downloads/.allstarr-v3`), or in the kept folder when only that is mounted. Without any of these mounts, Allstarr won't start and asks you for a persistent folder at `/app/data`. The first startup creates the database and key ring.
 
 | In the data folder | Contents |
 | --- | --- |

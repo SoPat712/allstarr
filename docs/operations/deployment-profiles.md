@@ -91,7 +91,7 @@ Version 3 reads what it needs from the old setup:
 
 - The media-server type and address (`BACKEND_TYPE`, `JELLYFIN_URL` or `SUBSONIC_URL`), so music apps keep working before you import anything.
 - The dashboard network settings `ADMIN_BIND_ANY_IP` and `ADMIN_TRUSTED_SUBNETS`, with the same effect as in version 2.
-- The cache, download and kept folders. Version 3 keeps its database and key ring in an `allstarr-v3` folder inside the cache folder (`/app/cache/allstarr-v3` in the container). Songs it saves go into an `Allstarr` subfolder of the kept and download folders. See [imported version 2 media](storage.md#imported-version-2-media).
+- The cache, download and kept folders. Version 3 keeps its database and key ring in an `allstarr-v3` folder inside the cache folder (`/app/cache/allstarr-v3` in the container). The first version 2 Compose files had no cache folder; there it uses a hidden `.allstarr-v3` folder inside the download folder. Songs it saves go into an `Allstarr` subfolder of the kept and download folders. See [imported version 2 media](storage.md#imported-version-2-media).
 
 The old Valkey and Spotify-lyrics containers keep running beside it. Version 3 doesn't use them; see [tidy up afterwards](#tidy-up-afterwards).
 
@@ -141,7 +141,7 @@ Run the commands in the folder that holds the version 2 `docker-compose.yml`.
 7. Otherwise, in the **Bring your Allstarr 2 setup over** card, choose **Show what will be imported**. This reads the `.env` that the version 2 Compose file mounts into the container. You can instead choose a saved copy under **Or use another file** and then **Show what will be imported**. If no `.env` is mounted, see [no `.env` file mounted](legacy-env-import.md#no-env-file-mounted).
 8. Read the preview. **Will be imported** lists your media-server connection, accounts, playlists, settings and kept songs. **Needs you after the import** lists what you have to choose or set up yourself. **Not imported** counts the settings that stay in your Compose file, the ones version 3 no longer uses and the empty ones. Don't worry about notes in red that only say a value you already saved wins. An invalid value, an incomplete service sign-in, or a media-server type or address that doesn't match the running one keeps **Import** unavailable until you fix the file.
 9. Choose **Import**. Do this within 15 minutes of the preview, in the same browser session; after that, show the preview again. **Cancel** closes the preview without importing anything.
-10. When the import saved the media-server connection or a setting that needs a restart, Allstarr restarts itself. It exits, and Docker's restart policy starts it again; the version 2 Compose file has `restart: unless-stopped`. The page reloads when Allstarr is back.
+10. When the import saved the media-server connection or a setting that needs a restart, Allstarr restarts itself inside the same container. The page reloads when Allstarr is back.
 11. Read **What was imported** in the card. Each imported account shows **switched on** or **left off** with the reason. The list stays in this step, so you can come back to it after the restart. Then choose **Reviewed, continue** and work through the rest of the guide. **Keep your existing songs** follows the check of your old kept and downloaded files, and **Finish the upgrade** asks for a backup.
 12. Check the upgrade: play a song from your library and a streamed song in a music app, and look in **Activity → Jobs** for **Import existing media** and, from about 15 minutes after the import, **Update playlist**.
 13. In **Settings → Backups**, choose **Back up now**, wait until the status shows the new backup, then **Download** it.
@@ -179,7 +179,7 @@ Each Spotify playlist becomes a playlist link owned by the administrator who ran
 - A sync writes the songs you own into the media-server playlist. Streamed songs appear in the playlist when apps open it through Allstarr. The playlist's name, description and cover stay as they are.
 - Songs follow the source order, including songs that were already in the media-server playlist. Songs that aren't in the source stay, after the source's songs. The old "local tracks first or last" rule is gone.
 - An old entry without a media-server playlist id is linked to the playlist with exactly that name, when there is exactly one. With none or several, it is listed under **Needs you after the import** and is not imported.
-- A playlist whose Spotify account did not pass its check is imported paused, with the reason. Sign in to Spotify again in **Sources → Accounts**, then resume the playlist in **Library → Playlists**; it syncs right away.
+- A playlist whose Spotify account did not pass its check is imported paused, with the reason. If Spotify just couldn't be reached during the upgrade, Allstarr keeps checking for about a day and starts the playlist by itself. Otherwise, sign in to Spotify again in **Sources → Accounts**, then resume the playlist in **Library → Playlists**; it syncs right away.
 - A playlist that needed something the import couldn't find, such as a Spotify account, is listed under **Needs you after the import** and is not imported. Connect the account and run the import again, or add the playlist with **Import playlist** in **Library → Playlists**.
 
 Imported playlists show in **Library → Playlists**, and their schedules in **Activity → Tasks**.
@@ -196,7 +196,7 @@ Keep the imported account rather than removing it: imported playlists are linked
 
 ### If something goes wrong
 
-- **The container stays stopped after the import.** The import is saved before Allstarr restarts. With a restart policy of `no` or `on-failure`, Docker doesn't start it again; run `docker compose up -d --no-deps allstarr`.
+- **The container stays stopped after the import.** The import is saved before Allstarr restarts, and Allstarr normally starts again inside the same container. If it couldn't and your container has no restart policy, run `docker compose up -d --no-deps allstarr`.
 - **The dashboard doesn't open.** Version 3 uses the same `ADMIN_BIND_ANY_IP` and `ADMIN_TRUSTED_SUBNETS` values as version 2, so use the address and computer that worked before. With `ADMIN_BIND_ANY_IP=false`, the version 2 default, an unchanged version 2 Compose file lets no other computer into the dashboard. Open `http://your-server:5275` anyway: a browser gets a page that names the address it came from and offers two ways in.
   - **An access code, for that browser alone.** Choose **Write an access code to the log**, read the code with the command the page shows (`docker compose logs --since 20m allstarr | grep -o '"AccessCode":"[^"]*"' | tail -n 1`), and enter it. The code works once, for 15 minutes. That browser then reaches the dashboard for 30 days and you sign in as usual; nothing in `.env` changes. After 30 days, or in another browser, use a new code.
   - **The two lines, for a whole network.** Set `ADMIN_BIND_ANY_IP=true` and `ADMIN_TRUSTED_SUBNETS` to the network the page shows, for example `192.168.1.0/24`, in `.env`, then run `docker compose up -d --no-deps allstarr`. On Synology, Docker Desktop and rootless Docker, every computer reaches Allstarr from Docker's own network, so the page shows that network and allowing it allows everyone who can reach port 5275. Once `ADMIN_BIND_ANY_IP` is on, access codes are no longer offered or accepted.
@@ -231,7 +231,7 @@ Settings, accounts and playlist links made in version 3 live in its own database
 Nothing has to be removed for version 3 to work. I'd only tidy up once playback, accounts and the first playlist syncs have worked for a while, you have downloaded a verified backup, and you are sure you won't go back: version 2 needs everything below.
 
 - Remove the `valkey` and `spotify-lyrics` services, and the `depends_on` entries for them under `allstarr`, from the Compose file. Then delete the Valkey data folder (`redis-data` by default).
-- Remove the `/var/run/docker.sock` mount. Version 3 restarts by exiting and doesn't use it.
+- Remove the `/var/run/docker.sock` mount. Version 3 restarts itself without it.
 - Remove `.env` lines that the import brought over or left behind. Keep `BACKEND_TYPE`, `JELLYFIN_URL` or `SUBSONIC_URL`, the `ADMIN_` network values and the folder paths; the version 2 Compose file falls back to other defaults without them. If you're unsure about a line, just leave it.
 - Keep the cache folder: it now holds the database and key ring.
 

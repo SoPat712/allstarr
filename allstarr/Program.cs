@@ -849,6 +849,9 @@ builder.Services.AddSingleton<Microsoft.AspNetCore.Cors.Infrastructure.ICorsPoli
 // Last of the hosted services: its first attempt runs once the others have started and before the ports open, so the
 // restart an import may need never cuts off a music app (the web server is started after every hosted service).
 builder.Services.AddHostedService<AutomaticLegacyImport>();
+// By default .NET stops the whole program when one background service fails, which would also cut music apps off from
+// their media server. The failure is logged and the rest keeps running.
+builder.Services.Configure<HostOptions>(options => options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore);
 
 var app = builder.Build();
 if (AdminNetworkBindingPolicy.AnswersOnlyWithGuidance(builder.Configuration))
@@ -979,7 +982,10 @@ static async Task<IResult> StorageReadinessResult(
 app.MapGet("/health/ready", StorageReadinessResult);
 app.MapGet("/health", StorageReadinessResult);
 
+var startAgain = false;
+app.Lifetime.ApplicationStopping.Register(() => startAgain = app.Configuration["Setup:RestartPending"] == "true");
 app.Run();
+if (startAgain) allstarr.Core.Operations.ContainerRestart.StartAgain();
 
 public partial class Program
 {

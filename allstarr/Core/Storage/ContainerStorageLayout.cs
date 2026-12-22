@@ -10,6 +10,18 @@ public static partial class ContainerStorageLayout
 {
     public const string LegacyDataDirectory = "/app/cache/allstarr-v3";
 
+    // The first public compose files mounted only the download folder. A dot folder there is skipped by media-server
+    // scans, and by the import of version 2's own files.
+    public const string HiddenDataFolder = ".allstarr-v3";
+
+    // Where an installation without a data mount keeps its data, in order of preference.
+    private static readonly (string Mount, string Directory)[] LegacyDataDirectories =
+    [
+        ("/app/cache", LegacyDataDirectory),
+        ("/app/downloads", "/app/downloads/" + HiddenDataFolder),
+        ("/app/kept", "/app/kept/" + HiddenDataFolder)
+    ];
+
     // hostPath maps a container path to the path to inspect and environment replaces the process environment; tests
     // point them at fixtures.
     public static void Configure(IConfiguration configuration, bool containerized, IReadOnlyList<string> mounts,
@@ -20,11 +32,17 @@ public static partial class ContainerStorageLayout
         Func<string, string> local = hostPath ?? (path => path);
         var requested = Path.GetFullPath(string.IsNullOrWhiteSpace(configured) ? "/app/data" : configured);
         var legacy = mounts.Contains("/app/kept") || mounts.Contains("/app/downloads");
+        var database = string.IsNullOrWhiteSpace(configuration["Storage:DatabaseFileName"])
+            ? "allstarr.db" : configuration["Storage:DatabaseFileName"]!;
+        var upgraded = LegacyDataDirectories.Select(item => item.Directory)
+            .FirstOrDefault(directory => File.Exists(local(Path.Combine(directory, database))));
         if (!IsPersistent(requested, mounts))
         {
-            if (requested != "/app/data" || !IsPersistent("/app/cache", mounts))
+            var fallback = requested != "/app/data" ? null
+                : LegacyDataDirectories.Where(item => mounts.Contains(item.Mount)).Select(item => item.Directory)
+                    .OrderByDescending(directory => directory == upgraded).FirstOrDefault();
+            requested = fallback ??
                 throw new InvalidOperationException("Mount a persistent local data folder at /app/data before starting Allstarr.");
-            requested = LegacyDataDirectory;
             legacy = true;
         }
         for (var directory = new DirectoryInfo(requested); directory != null; directory = directory.Parent)
@@ -34,13 +52,10 @@ public static partial class ContainerStorageLayout
         }
         // A data mount added after a version 2 upgrade would otherwise start a new, empty installation whose key ring
         // cannot read the credentials saved in the old database.
-        var database = string.IsNullOrWhiteSpace(configuration["Storage:DatabaseFileName"])
-            ? "allstarr.db" : configuration["Storage:DatabaseFileName"]!;
-        if (requested != LegacyDataDirectory && !File.Exists(local(Path.Combine(requested, database))) &&
-            File.Exists(local(Path.Combine(LegacyDataDirectory, database))))
+        if (upgraded != null && requested != upgraded && !File.Exists(local(Path.Combine(requested, database))))
             throw new InvalidOperationException(
-                $"The data folder {requested} has no Allstarr database, but {LegacyDataDirectory} (the cache folder's " +
-                "allstarr-v3 subfolder, used since the upgrade from version 2) has one. Allstarr stopped instead of " +
+                $"The data folder {requested} has no Allstarr database, but {upgraded} (used since the upgrade " +
+                "from version 2) has one. Allstarr stopped instead of " +
                 $"starting a new, empty installation. Remove the {requested} mount and start again to keep using your " +
                 "installation as it is. Moving an upgraded installation to a new data folder is not supported yet: " +
                 "installed extensions, backups and cached songs are recorded with their place in the old folder.");

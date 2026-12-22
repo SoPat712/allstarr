@@ -158,7 +158,7 @@ public sealed partial class LegacyEnvMigrationServiceTests
     [InlineData("several-unnamed")]
     [InlineData("refused-key")]
     [InlineData("no-key")]
-    public async Task Automatic_WhatOnlyAPersonCanSettleIsLeftForTheDashboard(string situation)
+    public async Task Automatic_OnJellyfinWithoutAKnownAdministratorTheHouseholdPartIsStillImported(string situation)
     {
         var verifier = situation == "refused-key"
             ? AutomaticVerifier(null)
@@ -166,14 +166,103 @@ public sealed partial class LegacyEnvMigrationServiceTests
         var source = situation == "no-key"
             ? AutomaticSource.Replace("JELLYFIN_API_KEY=private-backend-key\n", "", StringComparison.Ordinal)
             : AutomaticSource;
+        source += "SPOTIFY_API_SESSION_COOKIE=fixture-spotify-cookie\nSCROBBLING_LISTENBRAINZ_USER_TOKEN=fixture-listenbrainz-token\n" + OnePlaylist + "\n";
         var automatic = AutomaticImporter(BackendConfiguration(), verifier.Object, Mock.Of<IHostApplicationLifetime>(), source);
 
-        Assert.Equal(AutomaticLegacyImportOutcome.LeftForDashboard, await automatic.RunOnceAsync(default));
+        Assert.Equal(AutomaticLegacyImportOutcome.Imported, await automatic.RunOnceAsync(default));
 
         await using var db = await _factory.CreateDbContextAsync();
-        Assert.Empty(await db.LegacyEnvImports.ToArrayAsync());
-        Assert.Empty(await db.RuntimeSettings.ToArrayAsync());
+        Assert.Null((await db.LegacyEnvImports.SingleAsync()).ActorUserId);
+        Assert.Contains("30", (await db.RuntimeSettings.SingleAsync(item => item.Key == "Cache:LyricsDays")).ValueJson);
+        // Nobody is guessed to be the administrator, and the key is not kept without one.
+        Assert.Equal("spotify", (await db.ProviderAccounts.SingleAsync()).ProviderId);
+        Assert.False(await db.RuntimeSettings.AnyAsync(item => item.Key == "Backend:ServiceCredentialReference"));
+        Assert.Empty(await db.PlaylistLinks.ToArrayAsync());
+        Assert.Empty(await db.OnboardingStates.ToArrayAsync());
         Assert.Single(await db.Users.ToArrayAsync());
+        Assert.Equal(["personal_accounts", "playlists"], (await CreateService().GetStatusAsync()).WaitingForAdministrator.Select(item => item.Part));
+    }
+
+    [Theory]
+    [InlineData("SUBSONIC_URL=")]
+    [InlineData("SUBSONIC_URL=navidrome:4533")]
+    [InlineData("QOBUZ_USER_ID=12345")]
+    [InlineData("SPOTIFY_API_SESSION_COOKIE_SET_DATE=someday")]
+    [InlineData("CACHE_GENRE_DAYS=a while")]
+    [InlineData("this line is a note")]
+    [InlineData("CACHE_GENRE_DAYS=\"30")]
+    [InlineData("CORS_ALLOWED_ORIGINS=*\nCORS_ALLOW_CREDENTIALS=true")]
+    [InlineData("APPLE_DOWNLOAD_QUALITY=lossless\nAPPLE_MUSIC_QUALITY=lossless")]
+    [InlineData("SPOTIFY_IMPORT_PLAYLISTS=not json")]
+    public async Task Automatic_OneValueThatCannotBeReadNeverKeepsTheRestOut(string line)
+    {
+        var verifier = AutomaticVerifier(new AdminOidcBackendUser("jellyfin-user-id", "Administrator", true, "private-backend-key"));
+        var automatic = AutomaticImporter(BackendConfiguration(), verifier.Object, Mock.Of<IHostApplicationLifetime>(), AutomaticSource + line + "\n");
+
+        Assert.Equal(AutomaticLegacyImportOutcome.Imported, await automatic.RunOnceAsync(default));
+
+        await using var db = await _factory.CreateDbContextAsync();
+        Assert.Contains("30", (await db.RuntimeSettings.SingleAsync(item => item.Key == "Cache:LyricsDays")).ValueJson);
+        Assert.Contains("backend-fixture:8096", (await db.RuntimeSettings.SingleAsync(item => item.Key == "Backend:Url")).ValueJson);
+        Assert.False(await db.RuntimeSettings.AnyAsync(item => item.Key == "Cache:GenreDays" || item.Key.StartsWith("Cors:")));
+        Assert.Empty(await db.ProviderAccounts.ToArrayAsync());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Automatic_AnAccountWhoseServiceWasOutOfReachIsSwitchedOnLater_WithItsPlaylists(bool syncWasOn)
+    {
+        var outcome = LegacyAccountCheckOutcome.Unreachable;
+        var service = CreateService(verifier: new OutcomeVerifier(() => new(outcome)));
+        var actor = Actor() with { Automatic = true };
+        var preview = await service.PreviewAsync(Source("SPOTIFY_API_SESSION_COOKIE=fixture-spotify-cookie\n" +
+            $"SPOTIFY_IMPORT_ENABLED={syncWasOn}\n" + OnePlaylist + "\n"), actor);
+        await service.ApplyAsync(preview.PreviewToken, preview.Revision, true, actor);
+        Assert.True(await service.HasUnreachedAccountsAsync());
+
+        await service.RecheckUnreachedAccountsAsync();
+        Assert.True(await service.HasUnreachedAccountsAsync());
+        await using (var db = await _factory.CreateDbContextAsync())
+            Assert.False((await db.ProviderAccounts.SingleAsync()).Enabled);
+
+        outcome = LegacyAccountCheckOutcome.Verified;
+        await service.RecheckUnreachedAccountsAsync();
+
+        Assert.False(await service.HasUnreachedAccountsAsync());
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            Assert.True((await db.ProviderAccounts.SingleAsync()).Enabled);
+            // Version 2's own switch still decides whether the playlist runs.
+            Assert.Equal(syncWasOn, (await db.PlaylistLinks.SingleAsync()).Enabled);
+            var schedule = await db.JobSchedules.SingleAsync();
+            Assert.Equal(syncWasOn, schedule.Enabled);
+            Assert.Equal(syncWasOn, schedule.NextRunAt != null);
+        }
+        var status = await service.GetStatusAsync();
+        Assert.True(Assert.Single(status.AccountChecks).Enabled);
+        Assert.Equal(syncWasOn ? "linked" : "linked_paused", Assert.Single(status.LastResult!.PlaylistResults).Outcome);
+    }
+
+    [Theory]
+    [InlineData("refused")]
+    [InlineData("changed")]
+    [InlineData("dashboard")]
+    public async Task Automatic_AnAccountThatWasRefusedChangedOrImportedByAPersonIsNotCheckedAgain(string situation)
+    {
+        var service = CreateService(verifier: new OutcomeVerifier(() => new(situation == "refused"
+            ? LegacyAccountCheckOutcome.SignInRejected : LegacyAccountCheckOutcome.Unreachable)));
+        var actor = Actor() with { Automatic = situation != "dashboard" };
+        var preview = await service.PreviewAsync(Source("DEEZER_ARL=fixture-deezer-arl"), actor);
+        await service.ApplyAsync(preview.PreviewToken, preview.Revision, true, actor);
+        if (situation == "changed")
+        {
+            await using var db = await _factory.CreateDbContextAsync();
+            (await db.ProviderAccounts.SingleAsync()).Revision++;
+            await db.SaveChangesAsync();
+        }
+
+        Assert.False(await service.HasUnreachedAccountsAsync());
     }
 
     // Null stands for a media server that refuses the key.

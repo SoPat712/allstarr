@@ -126,6 +126,38 @@ public sealed class ContainerStorageLayoutTests
         finally { Directory.Delete(fixture, true); }
     }
 
+    [Theory]
+    [InlineData(new[] { "/app/downloads" }, "/app/downloads/.allstarr-v3")]
+    [InlineData(new[] { "/app/downloads", "/app/kept" }, "/app/downloads/.allstarr-v3")]
+    [InlineData(new[] { "/app/kept" }, "/app/kept/.allstarr-v3")]
+    public void EarlyVersionTwoLayout_WithoutACacheMount_KeepsItsDataInAHiddenFolderOfTheMusicMount(string[] mounts, string expected)
+    {
+        var settings = new ConfigurationManager();
+        ContainerStorageLayout.Configure(settings, true, mounts);
+        Assert.Equal(expected, settings["Storage:DataDirectory"]);
+        Assert.Equal("true", settings["Storage:LegacyLayout"]);
+        Assert.Equal(expected + "/cache/audio", ContainerStorageLayout.AudioCacheRoot(settings));
+        Assert.Equal(string.Join(',', mounts), settings["Legacy:AllowedRoots"]);
+    }
+
+    [Fact]
+    public void EarlyVersionTwoLayout_ACacheMountAddedLaterKeepsUsingTheFolderWithTheDatabase()
+    {
+        var fixture = Fixture();
+        try
+        {
+            Write(fixture, "/app/downloads/.allstarr-v3/allstarr.db");
+            var settings = new ConfigurationManager();
+            ContainerStorageLayout.Configure(settings, true, ["/app/cache", "/app/downloads"], Under(fixture));
+            Assert.Equal("/app/downloads/.allstarr-v3", settings["Storage:DataDirectory"]);
+
+            var error = Assert.Throws<InvalidOperationException>(() => ContainerStorageLayout.Configure(new ConfigurationManager(), true,
+                ["/app/data", "/app/downloads"], Under(fixture)));
+            Assert.Contains("/app/downloads/.allstarr-v3", error.Message, StringComparison.Ordinal);
+        }
+        finally { Directory.Delete(fixture, true); }
+    }
+
     [Fact]
     public void UpgradedInstall_CopiedToDataMount_StartsFromTheDataMount()
     {

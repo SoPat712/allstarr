@@ -278,6 +278,21 @@ public sealed class LegacyEnvParserTests
     }
 
     [Fact]
+    public void Parse_ATolerantReadKeepsEveryPlaylistItCanRead()
+    {
+        const string source = "CACHE_LYRICS_DAYS=\"21\" # three weeks\nstray words\n" +
+            "SPOTIFY_IMPORT_PLAYLISTS=[[\"Good\",\"one\",\"target\"],[\"Nameless\",\"\"],[\"Number\",5],[\"Odd time\",\"two\",\"target-2\",\"first\",\"whenever\"]]";
+
+        var document = LegacyEnvParser.Parse(System.Text.Encoding.UTF8.GetBytes(source), tolerant: true);
+
+        Assert.Equal("21", document.Entries.Single(item => item.Key == "CACHE_LYRICS_DAYS").Value);
+        Assert.Equal(["one", "two"], document.Playlists.Select(item => item.SourcePlaylistId));
+        Assert.Equal("0 8 * * *", document.Playlists[1].SyncSchedule);
+        Assert.Equal(4, document.Skipped.Count);
+        Assert.DoesNotContain(document.Skipped, item => item.Contains("stray", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Parse_DuplicateAssignmentsUseTheLastActiveValueAndRecordSourceLines()
     {
         var document = Parse("""

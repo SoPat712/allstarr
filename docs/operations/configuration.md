@@ -37,6 +37,7 @@ Besides the values above, Allstarr reads a few settings from the container envir
 | `Secrets__KeyRingPath` | `/app/data/keyring.json` | Key ring location, for an existing secret mount. It must be writable to apply a restore. |
 | `Library__DownloadPath`, `Library__KeptPath` | `/app/data/downloads`, `/app/data/kept` | Put downloads and kept songs in another mounted folder. |
 | `Storage__DatabaseFileName` | `allstarr.db` | Database file name inside the data folder. |
+| `Setup__AutomaticLegacyImport` | on | `false` stops version 2's settings from being imported on the first start, so you can review them in the dashboard first. See [legacy import](legacy-env-import.md). |
 
 Other product settings from a version 2 `.env` aren't read at startup. They come over once through the [legacy import](legacy-env-import.md), after which you change them in the dashboard.
 

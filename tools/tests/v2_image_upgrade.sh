@@ -19,6 +19,8 @@ WORK_ROOT="${ALLSTARR_QUALIFICATION_DIR:-${RUNNER_TEMP:-${TMPDIR:-$ROOT}}}"
 WORK="$(mktemp -d "$WORK_ROOT/v2-qualification.XXXXXX")"
 # The Subsonic installation's folders; the same compose project, so every cleanup below also removes its container.
 SWORK="$WORK/subsonic"
+# An installation from the first version 2 compose files, moved by an image updater.
+EWORK="$WORK/early"
 # A new installation: version 3's own compose file and an empty data folder, in a compose project of its own.
 FWORK="$WORK/fresh"
 PROJECT="v2-qualification-${GITHUB_RUN_ID:-$$}"
@@ -28,6 +30,7 @@ SUBSONIC_PID=""
 [[ -z "$(docker ps -aq --filter name='^allstarr$')" ]] || { echo 'An allstarr container already exists; refusing.' >&2; exit 2; }
 compose() { docker compose --project-name "$PROJECT" --project-directory "$WORK" -f "$FIXTURE/docker-compose.yml" -f "$WORK/harness.yml" "$@"; }
 compose_subsonic() { docker compose --project-name "$PROJECT" --project-directory "$SWORK" -f "$FIXTURE/docker-compose.yml" -f "$WORK/harness.yml" "$@"; }
+compose_early() { docker compose --project-name "$PROJECT" --project-directory "$EWORK" -f "$FIXTURE/docker-compose.yml" -f "$WORK/harness.yml" -f "$EWORK/early.yml" "$@"; }
 compose_fresh() {
   ALLSTARR_IMAGE="$V3_IMAGE" ALLSTARR_DATA_PATH="$FWORK/data" docker compose --project-name "$FPROJECT" \
     --project-directory "$FWORK" -f "$ROOT/docker-compose.yml" -f "$FWORK/harness.yml" "$@"
@@ -63,7 +66,12 @@ check_relay() {
   curl --fail --silent --show-error http://127.0.0.1:5274/System/Info/Public |
     python3 -c 'import json,sys; assert json.load(sys.stdin)["ServerName"] == "native-fixture"'
 }
-started_at() { docker inspect -f '{{.State.StartedAt}}' "${1:-allstarr}"; }
+# Allstarr restarts itself inside the running container, so a start is the container's own or one its log announces.
+started_at() {
+  local start
+  start="$(docker inspect -f '{{.State.StartedAt}}' "${1:-allstarr}")" || return 1
+  echo "$start $(docker logs "${1:-allstarr}" 2>&1 | grep -c 'starts again inside the same container' || true)"
+}
 # Owned by version 2: the .env file and everything in its cache, download and kept folders except version 3's data folder.
 v2_owned_checksums() {
   (cd "$WORK" && sudo find .env cache downloads kept -type f ! -path 'cache/allstarr-v3/*' -print0 | sort -z | xargs -0 -r sudo sha256sum)
@@ -107,7 +115,7 @@ sign_in_subsonic() {
 subsonic_owned_checksums() {
   (cd "$SWORK" && sudo find .env cache downloads kept -type f ! -path 'cache/allstarr-v3/*' -print0 | sort -z | xargs -0 -r sudo sha256sum)
 }
-# The import ends the process on purpose; restart: unless-stopped brings it back without help.
+# The import ends the process on purpose and starts it again.
 wait_restart() {
   for _ in $(seq 1 90); do
     current="$(started_at "${2:-allstarr}" 2>/dev/null || true)"
@@ -327,6 +335,38 @@ code="$(dashboard_status)"
 [[ "$code" == 403 ]] || { echo "After a restart a browser without the access code got $code." >&2; exit 1; }
 echo 'Dashboard access code: written to the log on request, let one browser in once, and survived a restart.'
 echo 'Upgrade from version 2 passed: import, repeat, rollback to version 2 and return to version 3.'
+
+# The first version 2 compose files mounted only the download folder. This one also has no restart policy, variables
+# older than what version 2's dashboard later saved in .env (an image updater copies them), and values the import
+# cannot use. Nobody is there to fix any of it, and the music app must still work.
+compose down --remove-orphans
+mkdir -p "$EWORK/downloads"
+grep -v '^SUBSONIC_URL=' "$WORK/.env" > "$EWORK/.env"
+printf 'SUBSONIC_URL=\nQOBUZ_USER_ID=12345\n' >> "$EWORK/.env"
+cat > "$EWORK/early.yml" <<'YAML'
+services:
+  allstarr:
+    restart: "no"
+    environment:
+      Backend__Type: Subsonic
+      Jellyfin__Url: http://localhost:8096
+    volumes: !override
+      - ./downloads:/app/downloads
+      - ./.env:/app/.env
+YAML
+phase v3-early-start
+compose_early up -d --no-deps allstarr
+first_start="$(started_at)"
+sudo python3 "$CHECKS" wait-import "$EWORK" 180
+wait_restart "$first_start"
+wait_health
+check_relay
+phase v3-early-app
+python3 "$CHECKS" app "$WORK/fixture.json"
+sudo test -s "$EWORK/downloads/.allstarr-v3/allstarr.db"
+[[ "$(docker inspect -f '{{.RestartCount}}' allstarr)" == 0 ]] || { echo 'Docker restarted a container without a restart policy.' >&2; exit 1; }
+compose_early down --remove-orphans
+echo 'Early version 2 layout: only the download folder, no restart policy, old variables and unusable values passed.'
 
 # A Subsonic installation. Version 2.0.5 runs first in Subsonic mode on its folders, as for Jellyfin above.
 compose down --remove-orphans
