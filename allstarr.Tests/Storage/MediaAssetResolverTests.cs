@@ -140,6 +140,26 @@ public sealed class MediaAssetResolverTests
         Assert.Equal(2, cache.GetKeysByPattern("artwork:payload:v1:*").Count());
     }
 
+    [Fact]
+    public async Task ACoverTooLargeToDecodeWholeIsStillServedSmall()
+    {
+        const int size = 4096;
+        Assert.True(size * size > MediaAssetResolver.MaximumDecodedPixels);
+        using var bitmap = new SKBitmap(new SKImageInfo(size, size, SKColorType.Gray8, SKAlphaType.Opaque));
+        bitmap.Erase(SKColors.Gray);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var encoded = image.Encode(SKEncodedImageFormat.Jpeg, 90);
+        var original = encoded.ToArray();
+        var resolver = new MediaAssetResolver(new TestMemoryApplicationCache(), NullLogger<MediaAssetResolver>.Instance);
+
+        var result = await resolver.ResolveAsync(Identity(Guid.CreateVersion7()) with { Width = 300, Height = 300 },
+            _ => Task.FromResult<MediaAssetSource?>(new(original, "image/jpeg")), 8 * 1024 * 1024);
+
+        using var resized = SKBitmap.Decode(result!.Bytes);
+        Assert.Equal((300, 300), (resized.Width, resized.Height));
+        Assert.True(result.Bytes.Length < original.Length);
+    }
+
     private static MediaAssetIdentity Identity(Guid userId) => new(
         userId,
         null,

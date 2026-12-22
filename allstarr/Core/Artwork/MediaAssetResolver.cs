@@ -264,8 +264,7 @@ public sealed class MediaAssetResolver(
             using var data = SKData.CreateCopy(source.Bytes);
             using var codec = SKCodec.Create(data);
             var info = codec?.Info;
-            if (info is not { Width: > 0, Height: > 0 } ||
-                (long)info.Value.Width * info.Value.Height > MaximumDecodedPixels)
+            if (info is not { Width: > 0, Height: > 0 })
                 return source;
             var scale = Math.Min(
                 identity.Width.HasValue ? identity.Width.Value / (double)info.Value.Width : 1,
@@ -273,7 +272,14 @@ public sealed class MediaAssetResolver(
             if (scale >= 1) return source;
             var width = Math.Max(1, (int)Math.Round(info.Value.Width * scale));
             var height = Math.Max(1, (int)Math.Round(info.Value.Height * scale));
-            using var original = SKBitmap.Decode(codec);
+            // A JPEG or WebP cover decodes straight to a smaller size, so a 5000-pixel cover asked for as a thumbnail
+            // costs a sixty-fourth of the memory and can be served small although it is too large to decode whole.
+            var decoded = Enumerable.Range(1, 8).Select(eighths => codec!.GetScaledDimensions(eighths / 8f))
+                .FirstOrDefault(size => size.Width >= width && size.Height >= height, new(info.Value.Width, info.Value.Height));
+            if ((long)decoded.Width * decoded.Height > MaximumDecodedPixels) return source;
+            using var original = SKBitmap.Decode(codec, new SKImageInfo(decoded.Width, decoded.Height, info.Value.ColorType,
+                info.Value.AlphaType == SKAlphaType.Unpremul ? SKAlphaType.Premul : info.Value.AlphaType));
+            if (original == null) return source;
             using var resized = new SKBitmap(new SKImageInfo(
                 width, height, original.ColorType, original.AlphaType));
             if (!original.ScalePixels(
