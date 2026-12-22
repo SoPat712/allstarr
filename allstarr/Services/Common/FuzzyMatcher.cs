@@ -7,6 +7,19 @@ public static partial class FuzzyMatcher
     public static string StripBestVersionPrefix(string title) => title.TrimStart().TrimStart('⭐', '\uFE0F').TrimStart();
 
     private const int StackallocLevenshteinLimit = 128;
+
+    // Every note in a title begins with a bracket or a dash, and every credit has one of these words. Most titles have
+    // neither, so none of the expressions below can find anything in them: worth a look before running those for each
+    // song of a library.
+    private static readonly System.Buffers.SearchValues<char> NoteMarks = System.Buffers.SearchValues.Create("([-–—");
+    private static readonly System.Buffers.SearchValues<string> CreditWords =
+        System.Buffers.SearchValues.Create(["feat", "ft", "with"], StringComparison.OrdinalIgnoreCase);
+    private static readonly System.Buffers.SearchValues<string> CreditSeparators =
+        System.Buffers.SearchValues.Create([",", "&", ";", "×", "and", "x", "feat", "ft", "with"], StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasNoNotes(string? title) => System.Text.Ascii.IsValid(title) &&
+        !title.AsSpan().ContainsAny(NoteMarks) && !title.AsSpan().ContainsAny(CreditWords);
+
     // Edition labels adapted from V1ck3s/octo-fiesta, revision 7aab826f13830dd8c5518c1a895666efd88394af.
     // Modified 2026-11-12; see docs/architecture/reference-projects.md#track-label-normalization-notice.
     private const string EditionLabelPattern = @"(?:(?:\d{4}\s+)?(?:digital(?:ly)?\s+)?re-?master(?:ed)?(?:\s+version)?(?:\s+\d{4})?(?:\s+version)?|(?:album|single|lp|original)\s+version)";
@@ -264,14 +277,14 @@ public static partial class FuzzyMatcher
         return a.Length > 0 && (a == b || Fits(a, b) || Fits(b, a));
     }
 
+    [System.Text.RegularExpressions.GeneratedRegex(@"\s*(?:,|&|;|×|\band\b|\bx\b|\bfeat(?:uring)?\b\.?|\bft\b\.?|\bwith\b)\s*", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex CreditSeparatorRegex();
+
     public static IReadOnlyList<string> SplitCredits(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return [];
-        return System.Text.RegularExpressions.Regex.Split(
-                value,
-                @"\s*(?:,|&|;|×|\band\b|\bx\b|\bfeat(?:uring)?\b\.?|\bft\b\.?|\bwith\b)\s*",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase |
-                System.Text.RegularExpressions.RegexOptions.CultureInvariant)
+        if (!value.AsSpan().ContainsAny(CreditSeparators)) return [value.Trim()];
+        return CreditSeparatorRegex().Split(value)
             .Select(artist => artist.Trim())
             .Where(artist => artist.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -284,6 +297,7 @@ public static partial class FuzzyMatcher
         {
             return string.Empty;
         }
+        if (HasNoNotes(title)) return title.Trim();
 
         var cleaned = NestedEditionDecoratorRegex().Replace(StripBestVersionPrefix(title), "${prefix}");
 
@@ -307,6 +321,7 @@ public static partial class FuzzyMatcher
     public static string StripDecorators(string title, string? creditedArtists, bool allowTitleFeatures = false)
     {
         if (string.IsNullOrWhiteSpace(title)) return string.Empty;
+        if (HasNoNotes(title)) return title.Trim();
         var artists = SplitCredits(creditedArtists)
             .Select(NormalizeForMatching)
             .ToHashSet(StringComparer.Ordinal);
@@ -338,6 +353,7 @@ public static partial class FuzzyMatcher
     // or the album's own name ("REBOUND! (OFFLINE)" on "OFFLINE!"). On the other copy's album the name only has to appear.
     internal static string WithoutAlbumAnnotation(string title, string? album, bool ownAlbum = true)
     {
+        if (!title.AsSpan().ContainsAny(NoteMarks)) return WhitespaceRegex().Replace(title, " ").Trim();
         var normalizedAlbum = " " + NormalizeForMatching(album ?? "") + " ";
         var soundtrack = normalizedAlbum.Contains(" soundtrack ", StringComparison.Ordinal);
         bool Repeats(string annotation, bool bracketed)
@@ -354,7 +370,7 @@ public static partial class FuzzyMatcher
 
     public static string NormalizeTitleForMatching(
         string title, string? creditedArtists, string? additionalArtists = null) =>
-        NormalizeForMatching(StripDecorators(title, string.Join(", ", creditedArtists, additionalArtists),
+        NormalizeForMatching(HasNoNotes(title) ? title : StripDecorators(title, string.Join(", ", creditedArtists, additionalArtists),
             CanCompareTitleFeatures(creditedArtists, additionalArtists)));
 
     private static bool CanCompareTitleFeatures(string? left, string? right)
@@ -405,6 +421,7 @@ public static partial class FuzzyMatcher
     public static bool TitleAnnotationsMatch(
         string sourceTitle, string? sourceArtist, string candidateTitle, string? candidateArtist)
     {
+        if (HasNoNotes(sourceTitle) && HasNoNotes(candidateTitle)) return true;
         var sourceFromAnnotations = FromAnnotationKeys(sourceTitle);
         var candidateFromAnnotations = FromAnnotationKeys(candidateTitle);
         if (sourceFromAnnotations.Count > 0 && candidateFromAnnotations.Count > 0 &&
@@ -648,6 +665,47 @@ public static partial class FuzzyMatcher
             return string.Empty;
         }
 
+        // Matching asks for the same few names again for every song it compares, and most of them are plain ASCII.
+        return System.Text.Ascii.IsValid(text) ? NormalizeAsciiForMatching(text) : NormalizeAnyForMatching(text);
+    }
+
+    // The same rules as below in one pass over the text: no accents to fold, and only one kind of dash.
+    private static string NormalizeAsciiForMatching(string text)
+    {
+        // "&" becomes a word of three letters, and every word is followed by a space until the last one is cut off.
+        var capacity = text.Length + 4 * text.AsSpan().Count('&') + 1;
+        var output = capacity <= 256 ? stackalloc char[capacity] : new char[capacity];
+        int written = 0, word = 0;
+        foreach (var character in text)
+        {
+            if (char.IsAsciiLetterOrDigit(character)) output[written++] = char.ToLowerInvariant(character);
+            else if (character == '$') output[written++] = 's';
+            else if (character is '-' or '_' || char.IsWhiteSpace(character)) EndWord(output, ref written, ref word);
+            else if (character == '&')
+            {
+                EndWord(output, ref written, ref word);
+                "and".CopyTo(output[written..]);
+                written += 3;
+                EndWord(output, ref written, ref word);
+            }
+        }
+        EndWord(output, ref written, ref word);
+        var normalized = output[..Math.Max(0, written - 1)];
+        return normalized.SequenceEqual(text) ? text : new string(normalized);
+
+        static void EndWord(Span<char> output, ref int written, ref int word)
+        {
+            if (written == word) return;
+            var letters = output[word..written];
+            if (letters.Length >= 4 && letters.ContainsAnyInRange('0', '9') && letters.ContainsAnyInRange('a', 'z'))
+                foreach (ref var letter in letters) letter = FoldLookalike(letter);
+            output[written++] = ' ';
+            word = written;
+        }
+    }
+
+    internal static string NormalizeAnyForMatching(string text)
+    {
         var normalized = text.ToLowerInvariant().Trim();
 
         // Lowercase again once accents are gone: "İ" has no one-character lowercase, so it stays capital until its dot
@@ -669,17 +727,19 @@ public static partial class FuzzyMatcher
         // Limit lookalike folding to mixed words to avoid changing ordinary titles.
         if (word.Length < 4 || !word.Any(char.IsLetter) || !word.Any(char.IsDigit))
             return word;
-        return string.Concat(word.Select(character => character switch
-        {
-            '0' => 'o',
-            '1' => 'i',
-            '3' => 'e',
-            '4' => 'a',
-            '5' => 's',
-            '7' => 't',
-            _ => character
-        }));
+        return string.Concat(word.Select(FoldLookalike));
     }
+
+    private static char FoldLookalike(char character) => character switch
+    {
+        '0' => 'o',
+        '1' => 'i',
+        '3' => 'e',
+        '4' => 'a',
+        '5' => 's',
+        '7' => 't',
+        _ => character
+    };
 
     public static IReadOnlySet<string> SemanticVersionTags(string? title)
     {

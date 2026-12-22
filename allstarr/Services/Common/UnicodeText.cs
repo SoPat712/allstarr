@@ -44,6 +44,7 @@ public static class UnicodeText
     /// </summary>
     public static string FoldAccents(string value)
     {
+        if (Ascii.IsValid(value)) return value;
         var decomposed = Normalize(value, NormalizationForm.FormD);
         var builder = new StringBuilder(decomposed.Length);
         foreach (var rune in decomposed.EnumerateRunes())
