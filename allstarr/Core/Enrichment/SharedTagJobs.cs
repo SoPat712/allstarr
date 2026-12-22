@@ -15,6 +15,7 @@ public sealed record SharedTagPayload(Guid RecordingId, string? ArtistKey = null
 public sealed class SharedTagQueue(IDbContextFactory<AllstarrDbContext> factory, DurableJobQueue jobs, IPlatformClock clock)
 {
     public const string JobType = "recording.tags.refresh";
+    private const int PageSize = 500;
     private readonly SemaphoreSlim listenerRefreshes = new(1, 1);
     public static readonly TimeSpan RefreshAge = TimeSpan.FromDays(30);
 
@@ -62,20 +63,31 @@ public sealed class SharedTagQueue(IDbContextFactory<AllstarrDbContext> factory,
             (item.State == DurableJobState.Pending || item.State == DurableJobState.Running || item.State == DurableJobState.RetryScheduled))
             .Select(item => item.IdempotencyKey).ToArrayAsync(token)).Select(key => key.Split(':')[0]).ToHashSet();
         var queued = 0;
+        var scope = DurableJobQueue.CreateUserScopeKey(owner.Value);
         var pending = db.CanonicalRecordings.AsNoTracking().Where(item => item.MergedIntoId == null);
         if (onlyRecordings != null) pending = pending.Where(item => onlyRecordings.Contains(item.Id));
-        for (var offset = 0; ; offset += 100)
+        // Every recording is looked at every few minutes, so each page starts after the last one's end: skipping over the
+        // pages already read made SQLite read them all again.
+        for (Guid? after = null; ;)
         {
-            var recordings = await pending
-                .OrderBy(item => item.Id).Skip(offset).Take(100).Select(item => new { item.Id, item.UpdatedAt }).ToArrayAsync(token);
+            var next = after is { } last ? pending.Where(item => item.Id.CompareTo(last) > 0) : pending;
+            var recordings = await next.OrderBy(item => item.Id).Take(PageSize).Select(item => new { item.Id, item.UpdatedAt }).ToArrayAsync(token);
             var ids = recordings.Select(item => item.Id).ToArray();
             if (ids.Length == 0) return queued;
+            after = ids[^1];
             var historical = await db.ListeningEvents.AsNoTracking().Where(item => item.CanonicalRecordingId != null &&
                 ids.Contains(item.CanonicalRecordingId.Value) && (item.SourceKind == "import" || item.SourceKind == "protocol" || item.SourceKind == "listenbrainz-api"))
                 .Select(item => item.CanonicalRecordingId!.Value).Distinct().ToHashSetAsync(token);
             var keys = ids.Select(SharedTagStore.RecordingKey).ToArray();
-            var profiles = (await db.SharedTagProfiles.AsNoTracking().Where(item => keys.Contains(item.Key)).ToArrayAsync(token))
-                .ToDictionary(item => item.Key);
+            // SQLite answers these two from the saved text: reading and parsing every song's tags for them cost more than the rest.
+            var profiles = await db.SharedTagProfiles.AsNoTracking().Where(item => keys.Contains(item.Key)).Select(item => new
+            {
+                item.Key,
+                item.RefreshedAt,
+                item.CapturedAt,
+                HasTags = item.PayloadJson.Contains(SharedTagStore.KnownTagText),
+                HistoryCaptured = item.PayloadJson.Contains(SharedTagStore.HistoryCapturedText)
+            }).ToDictionaryAsync(item => item.Key, token);
             var snapshots = await (from snapshot in db.ExternalMetadataSnapshots.AsNoTracking()
                                    join identity in db.ProviderTrackIdentities on snapshot.ProviderTrackIdentityId equals identity.Id
                                    where ids.Contains(identity.CanonicalRecordingId) && identity.Verification == ProviderIdentityVerification.Verified &&
@@ -87,22 +99,28 @@ public sealed class SharedTagQueue(IDbContextFactory<AllstarrDbContext> factory,
             var changes = snapshots.Concat(await db.LibraryTracks.AsNoTracking().Where(item => item.CanonicalRecordingId != null &&
                 ids.Contains(item.CanonicalRecordingId.Value)).Select(item => new { Id = item.CanonicalRecordingId!.Value, At = item.UpdatedAt }).ToArrayAsync(token))
                 .Concat(await db.Set<RecordingKeptRouteEntity>().AsNoTracking().Where(item => ids.Contains(item.CanonicalRecordingId))
-                    .Select(item => new { Id = item.CanonicalRecordingId, At = item.UpdatedAt }).ToArrayAsync(token)).ToArray();
+                    .Select(item => new { Id = item.CanonicalRecordingId, At = item.UpdatedAt }).ToArrayAsync(token)).ToLookup(item => item.Id, item => item.At);
+            var due = new List<(Guid Id, string Key)>();
             foreach (var recording in recordings)
             {
                 var id = recording.Id;
                 if (active.Contains(id.ToString("D"))) continue;
                 var profile = profiles.GetValueOrDefault(SharedTagStore.RecordingKey(id));
-                var document = SharedTagStore.Read(profile);
-                var needsHistory = historical.Contains(id) && !document.HistoryCaptured && !document.Evidence.Any(item => item.CanonicalTag != null);
-                var latest = changes.Where(item => item.Id == id).Select(item => item.At).Append(recording.UpdatedAt).Max();
+                var needsHistory = historical.Contains(id) && profile is not { HistoryCaptured: true } and not { HasTags: true };
+                var latest = changes[id].Append(recording.UpdatedAt).Max();
                 if (profile != null && !needsHistory && profile.CapturedAt >= latest &&
-                    (profile.RefreshedAt > clock.UtcNow - RefreshAge || document.Evidence.Any(item => item.CanonicalTag != null))) continue;
+                    (profile.RefreshedAt > clock.UtcNow - RefreshAge || profile.HasTags)) continue;
                 var key = $"{id:D}:{profile?.RefreshedAt.UtcTicks ?? 0}:{latest.UtcTicks}:{clock.UtcNow.ToUnixTimeSeconds() / 2592000}{(needsHistory ? ":history" : "")}";
+                due.Add((id, key));
+            }
+            // A recording whose job already ran keeps asking until next month; one read answers for the whole page.
+            var dueKeys = due.Select(item => item.Key).ToArray();
+            var asked = dueKeys.Length == 0 ? [] : await db.Jobs.AsNoTracking().Where(item => item.ScopeKey == scope && item.Type == JobType &&
+                dueKeys.Contains(item.IdempotencyKey)).Select(item => item.IdempotencyKey).ToHashSetAsync(token);
+            foreach (var (id, key) in due.Where(item => !asked.Contains(item.Key)))
                 if ((await jobs.EnqueueAsync(new DurableJobEnqueueRequest<SharedTagPayload>(JobType, key, new(id),
                         owner, Priority: -100, MaxAttempts: 3), token)).Created && ++queued >= 100) return queued;
-            }
-            if (ids.Length < 100) return queued;
+            if (ids.Length < PageSize) return queued;
         }
     }
 }

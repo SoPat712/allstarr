@@ -29,6 +29,10 @@ public sealed class SharedTagStore(IDbContextFactory<AllstarrDbContext> factory,
     public static string RecordingKey(Guid id) => $"recording:{id:D}";
     public static string ArtistKey(string id) => "artist:" + (id.StartsWith("musicbrainz:", StringComparison.OrdinalIgnoreCase) &&
         Guid.TryParse(id[12..], out var mbid) ? $"musicbrainz:{mbid:D}" : id);
+    // How a saved document says that a tag is known and that the listening history was used. A quote inside a value is
+    // always written escaped, so neither can be part of one.
+    internal const string KnownTagText = "\"CanonicalTag\":\"";
+    internal const string HistoryCapturedText = "\"HistoryCaptured\":true";
     internal static SharedTagDocument Read(SharedTagProfileRecord? row) => row == null
         ? new([], []) : JsonSerializer.Deserialize<SharedTagDocument>(row.PayloadJson) ?? new([], []);
 
