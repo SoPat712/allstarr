@@ -73,6 +73,7 @@ const history = {
     outsideRetentionRows: 0,
     songs: 12,
   },
+  sourceName: "Spotify",
 };
 
 async function mockViews(page: Page) {

@@ -10434,7 +10434,8 @@
           "duplicateRows",
           "resolvedRows",
           "unresolvedRows",
-          "preview"
+          "preview",
+          "sourceName"
         ],
         "type": "object",
         "properties": {
@@ -10502,6 +10503,9 @@
           },
           "preview": {
             "$ref": "#/components/schemas/ListeningHistoryImportPreview"
+          },
+          "sourceName": {
+            "type": "string"
           }
         }
       },
@@ -14002,6 +14006,13 @@
               "string"
             ],
             "description": "The media server\u0027s id for the mix\u0027s playlist, which /Playlists routes take."
+          },
+          "sourceName": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name to show for the source; present whenever the mix has one."
           },
           "artworkUrls": {
             "type": "array",

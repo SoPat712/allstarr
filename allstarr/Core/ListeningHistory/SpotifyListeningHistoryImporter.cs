@@ -16,6 +16,7 @@ public sealed class SpotifyListeningHistoryImporter : IListeningHistoryImporter
     private const long MaximumExpandedBytes = 1024L * 1024 * 1024;
 
     public string Format => "spotify-extended-streaming-history";
+    public string SourceName => "Spotify";
     public string Revision => ImporterRevision;
 
     public async Task<ListeningHistoryImportScan?> ScanAsync(

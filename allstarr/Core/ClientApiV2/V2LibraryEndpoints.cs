@@ -23,6 +23,7 @@ public sealed class V2LibraryEndpoints(MixReader mixes, ReleaseReader releases, 
         {
             PlaylistLibraryId = mix.PlaylistId,
             Coverage = mix.Coverage,
+            SourceName = mix.SourceName,
             // The mix list names its song covers by media-server image path; v2 serves the same images under its artwork route.
             ArtworkUrls = (mix.ArtworkUrls ?? []).Select(url => V2ArtworkUrls.FromImagePath(url)?.Url).OfType<string>().ToArray()
         }).ToArray()));

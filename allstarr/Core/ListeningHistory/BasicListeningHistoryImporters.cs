@@ -14,6 +14,7 @@ public sealed class SpotifyBasicListeningHistoryImporter : JsonArrayListeningHis
 {
     public const string FormatName = "spotify-basic-streaming-history";
     public override string Format => FormatName;
+    public override string SourceName => "Spotify";
     public override string Revision => "spotify-basic-streaming-history-v1";
 
     protected override bool WantsEntry(string name) =>
@@ -57,6 +58,7 @@ public sealed class YouTubeMusicListeningHistoryImporter : JsonArrayListeningHis
 {
     public const string FormatName = "youtube-music-takeout";
     public override string Format => FormatName;
+    public override string SourceName => "YouTube Music";
     public override string Revision => "youtube-music-takeout-v1";
 
     protected override bool WantsEntry(string name) => name.Equals("watch-history.json", StringComparison.OrdinalIgnoreCase);
@@ -101,6 +103,7 @@ public abstract class JsonArrayListeningHistoryImporter : IListeningHistoryImpor
     private static readonly JsonSerializerOptions JsonOptions = new() { MaxDepth = 16 };
 
     public abstract string Format { get; }
+    public abstract string SourceName { get; }
     public abstract string Revision { get; }
     protected abstract bool WantsEntry(string name);
     protected abstract bool LooksLike(JsonElement element);

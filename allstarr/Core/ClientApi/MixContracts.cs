@@ -34,6 +34,9 @@ public sealed record ClientMix(
 {
     [JsonPropertyName("coverage"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ClientMixCoverage? Coverage { get; init; }
+
+    [JsonPropertyName("sourceName"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SourceName { get; init; }
 }
 
 /// <summary>How many of a synced playlist's songs some source can play, of all its songs.</summary>

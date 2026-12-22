@@ -181,7 +181,7 @@ public sealed partial class PersonalMixService
             }
             if (appsUnavailable == null && projection == null && !nativeReady) appsUnavailable = "Preparing this mix for your apps.";
             result.Add(new(link.Id, "external", PlaylistVirtualizationService.DisplayName(link.SourceProviderId, projection?.Name ?? ExternalName(link)),
-                "From " + ExternalSourceLabel(link), projection?.SnapshotVersion ?? 0,
+                "From " + SourceName(link.SourceProviderId), projection?.SnapshotVersion ?? 0,
                 projection?.RetrievedAt, new(items.Length > 0, items.Length > 0 ? "Your linked playlist is ready." : "Waiting for playable songs from your linked playlist."),
                 link.Enabled, items)
             {
@@ -191,7 +191,7 @@ public sealed partial class PersonalMixService
                 AppsUnavailableReason = appsUnavailable,
                 Coverage = projection == null ? null : new(projection.PlayableCount, projection.TotalCount),
                 PlaylistId = link.TargetPlaylistId ?? nativeAlias ?? PlaylistVirtualizationService.CreateProtocolId(link.Id),
-                SourceLabel = ExternalSourceLabel(link),
+                SourceLabel = SourceName(link.SourceProviderId),
                 ArtworkUrl = projection?.ArtworkReferenceKey == null ? null : ServiceArtworkUrl(link.ProviderAccountId,
                     link.SourceProviderId, link.SourcePlaylistId, projection.ArtworkReferenceKey),
                 Evidence = new(MixRecipes.For("external"), 0, 0, null, null, null, 0, 0,
@@ -202,12 +202,9 @@ public sealed partial class PersonalMixService
         return result;
     }
 
-    internal static PersonalMix PendingExternalMix(PlaylistLinkRecord link) => new(link.Id, "external", ExternalName(link),
-        "From " + ExternalSourceLabel(link), 0, null, new(false, "Matching songs…"), true, [])
-    { SourceLabel = ExternalSourceLabel(link), AppsUnavailableReason = "Preparing this mix for your apps." };
-
-    private static string ExternalSourceLabel(PlaylistLinkRecord link) => link.SourceProviderId switch
-    { "lastfm" => "Last.fm", "listenbrainz" => "ListenBrainz", ProviderIds.Spotify => "Spotify", ProviderIds.AppleMusicKit => "Apple Music", _ => "your music service" };
+    internal static PersonalMix PendingExternalMix(PlaylistLinkRecord link, IProviderRegistry? registry = null) => new(link.Id, "external", ExternalName(link),
+        "From " + SourceName(registry, link.SourceProviderId), 0, null, new(false, "Matching songs…"), true, [])
+    { SourceLabel = SourceName(registry, link.SourceProviderId), AppsUnavailableReason = "Preparing this mix for your apps." };
 
     private static string ExternalName(PlaylistLinkRecord link) => link.SourceProviderId is not ("lastfm" or "listenbrainz") ? "Service playlist" : link.SourceProviderId == "listenbrainz"
         ? link.SourcePlaylistId == Providers.ListenBrainz.ListenBrainzPlaylistCapabilityAdapter.Recommended ? "Recommended for you"

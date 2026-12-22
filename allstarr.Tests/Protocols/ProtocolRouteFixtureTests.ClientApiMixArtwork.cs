@@ -98,6 +98,8 @@ public sealed partial class ProtocolRouteFixtureTests
             var card = Assert.Single(body.RootElement.GetProperty("mixes").EnumerateArray(), item => item.GetProperty("kind").GetString() == "external");
             Assert.True(card.GetProperty("inApps").GetBoolean());
             Assert.Equal(30, card.GetProperty("itemCount").GetInt32());
+            Assert.Equal("spotify", card.GetProperty("source").GetString());
+            Assert.Equal("Spotify", card.GetProperty("sourceName").GetString());
             var cover = card.GetProperty("coverUrl").GetString()!;
             Assert.StartsWith("/allstarr/v1/mixes/mix_", cover);
             // The feed has a cover of its own, so there are no song covers to tile.
@@ -151,6 +153,7 @@ public sealed partial class ProtocolRouteFixtureTests
             card.GetProperty("artworkUrls").EnumerateArray().Select(url => url.GetString()));
         Assert.All(cards.Where(row => row.GetProperty("itemCount").GetInt32() == 0),
             row => Assert.Empty(row.GetProperty("artworkUrls").EnumerateArray()));
+        Assert.False(card.TryGetProperty("sourceName", out _));
         gateway.VerifyNoOtherCalls();
     }
 

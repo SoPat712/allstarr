@@ -26,6 +26,10 @@ public sealed record V2Mix(
      System.ComponentModel.Description("The media server's id for the mix's playlist, which /Playlists routes take.")]
     public string? PlaylistLibraryId { get; init; }
 
+    [JsonPropertyName("sourceName"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     System.ComponentModel.Description("The name to show for the source; present whenever the mix has one.")]
+    public string? SourceName { get; init; }
+
     [JsonPropertyName("artworkUrls"), System.ComponentModel.Description("Covers of the mix's songs, for tiling when the mix has no cover of its own.")]
     public IReadOnlyList<string> ArtworkUrls { get; init; } = [];
 

@@ -1659,6 +1659,7 @@ export type HistoryImport = {
   resolvedRows: number;
   unresolvedRows: number;
   preview: ListeningHistoryImportPreview & { songs: number };
+  sourceName: string;
 };
 
 export type FollowedReleaseArtist = {

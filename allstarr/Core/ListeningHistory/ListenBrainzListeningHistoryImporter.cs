@@ -17,6 +17,7 @@ public sealed class ListenBrainzListeningHistoryImporter : IListeningHistoryImpo
     private const long MaximumDurationMilliseconds = 24L * 60 * 60 * 1000;
 
     public string Format => "listenbrainz-export";
+    public string SourceName => "ListenBrainz";
     public string Revision => ImporterRevision;
 
     public async Task<ListeningHistoryImportScan?> ScanAsync(

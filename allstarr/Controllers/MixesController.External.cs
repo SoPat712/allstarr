@@ -1,4 +1,5 @@
 using System.Text.Json;
+using allstarr.Core.Capabilities;
 using allstarr.Core.Music;
 using allstarr.Core.Providers.ListenBrainz;
 using Microsoft.AspNetCore.Mvc;
@@ -39,7 +40,7 @@ public sealed partial class MixesController
             var initialJobId = value.GetProperty("initialJobId").GetGuid();
             await mixes.SetInAppsAsync(user.Id, id, true, token);
             var link = await db.PlaylistLinks.AsNoTracking().SingleAsync(item => item.Id == id && item.OwnerUserId == user.Id, token);
-            return Created($"/api/admin/mixes/{id}", Card(PersonalMixService.PendingExternalMix(link),
+            return Created($"/api/admin/mixes/{id}", Card(PersonalMixService.PendingExternalMix(link, HttpContext.RequestServices.GetService<IProviderRegistry>()),
                 (bool)(await settings.GetAsync(PersonalMixService.PublishKey, token)).Value, initialJobId));
         }, token);
         return result is OkObjectResult { Value: IActionResult response } ? response : result;

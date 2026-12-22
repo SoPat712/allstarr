@@ -21,23 +21,6 @@ export function historyDateRange(first?: string | null, last?: string | null, ye
   return start === end ? start : `${start}${years ? "–" : " – "}${end}`;
 }
 
-export function historySource(format: string) {
-  return (
-    (
-      {
-        "spotify-extended-streaming-history": "Spotify",
-        "apple-music-play-activity": "Apple Music",
-        "lastfm-recent-tracks": "Last.fm",
-        "listenbrainz-export": "ListenBrainz",
-        "maloja-export": "Maloja",
-        "koito-export-v1": "Koito",
-        "spotify-basic-streaming-history": "Spotify",
-        "youtube-music-takeout": "YouTube Music",
-      } as Record<string, string>
-    )[format] ?? "Other service"
-  );
-}
-
 export function combineHistoryPreviews(items: HistoryImport[]) {
   const total = {
     completed: 0,
@@ -140,7 +123,7 @@ export function importState(item: HistoryImport) {
 }
 
 export function importSummary(item: HistoryImport) {
-  const source = historySource(item.preview.format),
+  const source = item.sourceName,
     range = historyDateRange(item.preview.earliest, item.preview.latest, true);
   const suffix = range === "Date range unavailable" ? "" : ` (${range})`;
   return item.importedRows === item.preview.musicRows

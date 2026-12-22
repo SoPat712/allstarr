@@ -25,6 +25,7 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
     private const int MaximumFieldLength = 4000;
 
     public string Format => "apple-music-play-activity";
+    public string SourceName => "Apple Music";
     public string Revision => ImporterRevision;
 
     public async Task<ListeningHistoryImportScan?> ScanAsync(

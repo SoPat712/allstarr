@@ -5,7 +5,6 @@ import {
   historyBytes,
   historyDateRange,
   historyPlays,
-  historySource,
   importBatchProgress,
   importProgress,
   importState,
@@ -35,9 +34,7 @@ describe("history presentation", () => {
     expect(historyDateRange("2016-01-01T00:00:00Z", "2026-10-28T00:00:00Z", true)).toBe("2016–2026");
     expect(historyDateRange("2026-01-01T00:00:00Z", "2026-10-28T00:00:00Z", true)).toBe("2026");
   });
-  it("presents numeric response states and source names in words", () => {
-    expect(historySource("koito-export-v1")).toBe("Koito");
-    expect(historySource("unknown-format")).toBe("Other service");
+  it("presents numeric response states in words", () => {
     const item = { state: 2, importedRows: 420, duplicateRows: 0, preview: { musicRows: 1000 } } as HistoryImport;
     expect(importProgress(item)).toBe(42);
     expect(importState(item)).toBe("Importing 42%");
@@ -50,6 +47,7 @@ describe("history presentation", () => {
     const item = {
       state: 3,
       importedRows: 50000,
+      sourceName: "Spotify",
       preview: {
         format: "spotify-extended-streaming-history",
         musicRows: 50000,

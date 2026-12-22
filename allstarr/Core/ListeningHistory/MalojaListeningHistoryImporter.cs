@@ -11,6 +11,7 @@ public sealed class MalojaListeningHistoryImporter : IListeningHistoryImporter
     private const int MaximumArtists = 64;
 
     public string Format => "maloja-export";
+    public string SourceName => "Maloja";
     public string Revision => ImporterRevision;
 
     public async Task<ListeningHistoryImportScan?> ScanAsync(

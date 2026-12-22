@@ -750,8 +750,9 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
 
     private static string Times(int count) => count == 1 ? "once" : count == 2 ? "twice" : $"{count} times";
 
-    private string SourceName(string? source) => source != null && registry?.TryGet(source, out var descriptor) == true
-        ? descriptor!.DisplayName : source switch { "Last.fm" or "lastfm" => "Last.fm", ProviderIds.Deezer or "Deezer" => "Deezer", ProviderIds.Spotify => "Spotify", "listenbrainz" or "ListenBrainz" => "ListenBrainz", ProviderIds.Qobuz => "Qobuz", ProviderIds.AppleDownload or ProviderIds.AppleMusicKit => "Apple Music", _ => "your music service" };
+    private string SourceName(string? source) => SourceName(registry, source);
+
+    private static string SourceName(IProviderRegistry? registry, string? source) => ProviderNames.Find(registry, source) ?? "your music service";
 
     private static Song SafeSong(Song song) => new()
     {

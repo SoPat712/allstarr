@@ -12,6 +12,7 @@ public sealed class LastFmListeningHistoryImporter : IListeningHistoryImporter
     private static readonly DateTimeOffset MinimumTimestamp = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     public string Format => "lastfm-recent-tracks";
+    public string SourceName => "Last.fm";
     public string Revision => ImporterRevision;
 
     public async Task<ListeningHistoryImportScan?> ScanAsync(

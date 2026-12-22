@@ -11,7 +11,6 @@
     historyDateRange,
     historyError,
     historyPlays,
-    historySource,
     importBatchProgress,
     importPhase,
     importProgress,
@@ -66,7 +65,7 @@
   const uploadController = new AbortController();
   const active = (item: HistoryImport) => ["pending", "running"].includes(importPhase(item));
   const source = (rows: HistoryImport[]) =>
-    [...new Set(rows.map(item => historySource(item.preview.format)))].join(", ") || "Listening history";
+    [...new Set(rows.map(item => item.sourceName))].join(", ") || "Listening history";
 
   async function openRecheck() {
     recheckOpen = true;

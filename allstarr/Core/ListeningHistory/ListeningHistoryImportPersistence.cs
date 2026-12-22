@@ -122,7 +122,8 @@ public sealed record ListeningHistoryImportPreviewResult(
     long DuplicateRows,
     long ResolvedRows,
     long UnresolvedRows,
-    ListeningHistoryImportPreview Preview);
+    ListeningHistoryImportPreview Preview,
+    string SourceName);
 
 public sealed record ListeningHistoryImportRemovalResult(long RemovedListens);
 
@@ -375,7 +376,7 @@ public sealed class ListeningHistoryImportService(
             });
             await db.SaveChangesAsync(cancellationToken);
             return new(importId, revision, displayFileName, artifact.SizeBytes, expiresAt,
-                ListeningHistoryImportState.Previewed, null, null, null, null, 0, 0, 0, 0, preview);
+                ListeningHistoryImportState.Previewed, null, null, null, null, 0, 0, 0, 0, preview, importers.SourceNameFor(preview.Format));
         }
         catch
         {
@@ -423,12 +424,17 @@ public sealed class ListeningHistoryImportService(
             db.AuditEvents.Add(Audit(record, "reconciled", record.State.ToString().ToLowerInvariant(), now));
             await db.SaveChangesAsync(cancellationToken);
         }
+        return Result(record, job);
+    }
+
+    private ListeningHistoryImportPreviewResult Result(ListeningHistoryImportRecord record, DurableJobRecord? job)
+    {
         var preview = JsonSerializer.Deserialize<ListeningHistoryImportPreview>(record.PreviewJson)
                       ?? throw new InvalidDataException("The saved listening-history preview is invalid.");
         return new(record.Id, record.PreviewRevision, record.DisplayFileName, record.SizeBytes, record.ExpiresAt,
             record.State, record.JobId, job?.State.ToString().ToLowerInvariant(), job?.LastErrorCode,
             job?.LastErrorMessage, record.ImportedRows, record.DuplicateRows, record.ResolvedRows,
-            record.UnresolvedRows, preview);
+            record.UnresolvedRows, preview, importers.SourceNameFor(preview.Format));
     }
 
     public async Task<IReadOnlyList<ListeningHistoryImportPreviewResult>> ListAsync(
@@ -447,17 +453,7 @@ public sealed class ListeningHistoryImportService(
             : await db.Jobs.AsNoTracking().Where(item => jobIds.Contains(item.Id))
                 .ToDictionaryAsync(item => item.Id, cancellationToken);
 
-        return records.Select(record =>
-        {
-            var preview = JsonSerializer.Deserialize<ListeningHistoryImportPreview>(record.PreviewJson)
-                          ?? throw new InvalidDataException("The saved listening-history preview is invalid.");
-            var job = record.JobId is { } jobId ? jobsById.GetValueOrDefault(jobId) : null;
-            return new ListeningHistoryImportPreviewResult(
-                record.Id, record.PreviewRevision, record.DisplayFileName, record.SizeBytes, record.ExpiresAt,
-                record.State, record.JobId, job?.State.ToString().ToLowerInvariant(), job?.LastErrorCode,
-                job?.LastErrorMessage, record.ImportedRows, record.DuplicateRows, record.ResolvedRows,
-                record.UnresolvedRows, preview);
-        }).ToArray();
+        return records.Select(record => Result(record, record.JobId is { } jobId ? jobsById.GetValueOrDefault(jobId) : null)).ToArray();
     }
 
     public Task<ListeningHistoryImportPreviewResult?> ApplyAsync(

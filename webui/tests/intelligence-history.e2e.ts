@@ -45,6 +45,7 @@ const preview: HistoryImport = {
     outsideRetentionRows: 0,
     songs: 3210,
   },
+  sourceName: "Spotify",
 };
 const batchKey = "allstarr.history-import-batches";
 const batchFiles = [

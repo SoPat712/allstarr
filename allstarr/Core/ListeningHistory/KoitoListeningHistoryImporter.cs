@@ -14,6 +14,7 @@ public sealed class KoitoListeningHistoryImporter : IListeningHistoryImporter
     private const int MaximumArtists = 64;
 
     public string Format => "koito-export-v1";
+    public string SourceName => "Koito";
     public string Revision => ImporterRevision;
 
     public async Task<ListeningHistoryImportScan?> ScanAsync(

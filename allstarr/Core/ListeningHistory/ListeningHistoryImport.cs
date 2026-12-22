@@ -57,6 +57,10 @@ public sealed record ListeningHistoryImportScanContext(
 public interface IListeningHistoryImporter
 {
     string Format { get; }
+
+    /// <summary>The service or app the file comes from, as shown to people.</summary>
+    string SourceName { get; }
+
     string Revision { get; }
 
     Task<ListeningHistoryImportScan?> ScanAsync(
@@ -87,6 +91,9 @@ public sealed class ListeningHistoryImporterRegistry(IEnumerable<IListeningHisto
             "history_import_format_unsupported",
             "The file does not match a supported listening-history format.");
     }
+
+    public string SourceNameFor(string format) =>
+        _importers.FirstOrDefault(importer => importer.Format == format)?.SourceName ?? "Other service";
 
     public string RevisionFor(string format) =>
         _importers.FirstOrDefault(importer => importer.Format == format)?.Revision ??

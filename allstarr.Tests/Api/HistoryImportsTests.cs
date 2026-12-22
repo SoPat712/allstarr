@@ -24,11 +24,11 @@ public sealed partial class ListeningHistoryImportIntegrationTests
     private TasteService Taste() => new(_factory, new SharedTagStore(_factory, _clock), _clock);
 
     [Theory]
-    [InlineData("lastfm-recent-tracks")]
-    [InlineData("listenbrainz-export")]
-    [InlineData("koito-export-v1")]
-    [InlineData("maloja-export")]
-    public async Task CoreImport_AppliesTheOtherExistingFormats(string format)
+    [InlineData("lastfm-recent-tracks", "Last.fm")]
+    [InlineData("listenbrainz-export", "ListenBrainz")]
+    [InlineData("koito-export-v1", "Koito")]
+    [InlineData("maloja-export", "Maloja")]
+    public async Task CoreImport_AppliesTheOtherExistingFormats(string format, string sourceName)
     {
         _importers = new([new SpotifyListeningHistoryImporter(), new LastFmListeningHistoryImporter(),
             new ListenBrainzListeningHistoryImporter(), new KoitoListeningHistoryImporter(), new MalojaListeningHistoryImporter()]);
@@ -37,6 +37,7 @@ public sealed partial class ListeningHistoryImportIntegrationTests
         var service = ImportService();
         var preview = await service.PreviewAsync(_scope, "history.json", source, bytes.Length, default);
         Assert.Equal(format, preview.Preview.Format);
+        Assert.Equal(sourceName, preview.SourceName);
         Assert.Equal(1, preview.Preview.Songs);
         await service.ApplyAsync(_scope, preview.ImportId, preview.Revision, default);
         await RunImport();
