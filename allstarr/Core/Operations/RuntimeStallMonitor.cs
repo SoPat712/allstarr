@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace allstarr.Core.Operations;
 
@@ -9,6 +10,8 @@ public sealed class RuntimeStallMonitor(ILogger<RuntimeStallMonitor> logger) : I
     private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan WorthLogging = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan MemoryEvery = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan QuietEvery = TimeSpan.FromMinutes(1);
+    private readonly QuietMemoryRelease release = new();
     private readonly CancellationTokenSource stopping = new();
     private bool settingsLogged;
     private Thread? thread;
@@ -33,6 +36,7 @@ public sealed class RuntimeStallMonitor(ILogger<RuntimeStallMonitor> logger) : I
         var collections = GC.CollectionCount(2);
         var last = clock.Elapsed;
         var memoryAt = TimeSpan.FromMinutes(2) - MemoryEvery;
+        var quietAt = TimeSpan.Zero;
         var poolSent = TimeSpan.Zero;
         var poolAnswered = 0L;
         while (!stopping.Token.WaitHandle.WaitOne(Tick))
@@ -66,8 +70,38 @@ public sealed class RuntimeStallMonitor(ILogger<RuntimeStallMonitor> logger) : I
                 memoryAt = now;
                 LogMemory();
             }
+            if (now - quietAt < QuietEvery) continue;
+            quietAt = now;
+            if (!release.IsDue(now, GC.GetTotalAllocatedBytes())) continue;
+            GiveBack();
+            // This pause was asked for, so the next tick doesn't report it as a stall.
+            last = clock.Elapsed;
+            pause = GC.GetTotalPauseDuration();
+            collections = GC.CollectionCount(2);
+            poolSent = TimeSpan.Zero;
         }
     }
+
+    // The collector fills the gaps that finished work left only with later work, and the system allocator keeps what was
+    // freed for itself. On a server where a job loads much and then nothing happens for hours, both stay in use for nothing.
+    private void GiveBack()
+    {
+        const double Mb = 1024 * 1024;
+        using var process = Process.GetCurrentProcess();
+        var before = process.WorkingSet64;
+        var watch = Stopwatch.StartNew();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        var collected = watch.ElapsedMilliseconds;
+        // Only glibc has this call; elsewhere there is nothing to ask.
+        try { if (OperatingSystem.IsLinux()) _ = TrimSystemAllocator(0); }
+        catch (Exception error) when (error is EntryPointNotFoundException or DllNotFoundException) { }
+        process.Refresh();
+        logger.LogInformation("Runtime memory given back while quiet: process {Before:F0} MB before, {After:F0} MB after; {Collected} ms collecting, {Trimmed} ms trimming",
+            before / Mb, process.WorkingSet64 / Mb, collected, watch.ElapsedMilliseconds - collected);
+    }
+
+    [DllImport("libc", EntryPoint = "malloc_trim")]
+    private static extern int TrimSystemAllocator(nuint keep);
 
     // How much of the process is live data, how much the collector keeps in reserve, and how much is outside it.
     private void LogMemory()
@@ -85,5 +119,31 @@ public sealed class RuntimeStallMonitor(ILogger<RuntimeStallMonitor> logger) : I
             "Runtime memory: process {Process:F0} MB, collector committed {Committed:F0} MB, live {Heap:F0} MB, fragmented {Fragmented:F0} MB, heaps {Heaps}, adaptive {Adaptive}, server mode {Server}",
             process.WorkingSet64 / Mb, info.TotalCommittedBytes / Mb, info.HeapSizeBytes / Mb, info.FragmentedBytes / Mb,
             settings.GetValueOrDefault("HeapCount"), settings.GetValueOrDefault("GCDynamicAdaptationMode"), System.Runtime.GCSettings.IsServerGC);
+    }
+}
+
+/// <summary>
+/// Says when memory is worth giving back: enough work went by since the last time to leave something behind, and nothing
+/// much has happened for two minutes, so nobody waits for the pause it takes.
+/// </summary>
+internal sealed class QuietMemoryRelease
+{
+    internal const long QuietBytesPerMinute = 48L * 1024 * 1024;
+    internal const long WorkBefore = 512L * 1024 * 1024;
+    internal static readonly TimeSpan AtMostEvery = TimeSpan.FromMinutes(15);
+    private long lastAllocated;
+    private long releasedAllocated;
+    private TimeSpan releasedAt;
+    private int quietMinutes;
+
+    /// <summary>Asked once a minute with the bytes the process has allocated since it started.</summary>
+    public bool IsDue(TimeSpan now, long allocated)
+    {
+        quietMinutes = allocated - lastAllocated <= QuietBytesPerMinute ? quietMinutes + 1 : 0;
+        lastAllocated = allocated;
+        if (quietMinutes < 2 || allocated - releasedAllocated < WorkBefore || now - releasedAt < AtMostEvery) return false;
+        releasedAllocated = allocated;
+        releasedAt = now;
+        return true;
     }
 }
