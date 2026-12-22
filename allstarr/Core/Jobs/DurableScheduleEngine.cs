@@ -49,6 +49,10 @@ public sealed class DurableScheduleEngine
     private readonly ILogger _logger;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _preparationFailures = new(StringComparer.Ordinal);
     private static readonly TimeSpan MaximumBackoff = TimeSpan.FromHours(6);
+    // Keeping the built-in schedules in step reads settings that rarely change, so a step that went well runs again a minute
+    // later. Due schedules are looked for on every tick.
+    private static readonly TimeSpan PreparationInterval = TimeSpan.FromMinutes(1);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _prepared = new(StringComparer.Ordinal);
 
     public DurableScheduleEngine(
         IDbContextFactory<AllstarrDbContext> contextFactory,
@@ -135,14 +139,18 @@ public sealed class DurableScheduleEngine
     // still run. The failure is logged when it starts or changes, not every tick.
     private async Task PrepareAsync(string step, Func<CancellationToken, Task> prepare, CancellationToken cancellationToken)
     {
+        var now = _clock.UtcNow;
+        if (_prepared.TryGetValue(step, out var last) && now >= last && now - last < PreparationInterval) return;
         try
         {
             await prepare(cancellationToken);
+            _prepared[step] = now;
             _preparationFailures.TryRemove(step, out _);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception exception)
         {
+            _prepared.TryRemove(step, out _);
             var kind = exception.GetType().Name;
             if (_preparationFailures.TryGetValue(step, out var previous) && previous == kind)
                 _logger.LogDebug("Schedule upkeep for {Step} still fails ({ExceptionType})", step, kind);

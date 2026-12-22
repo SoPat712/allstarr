@@ -116,10 +116,14 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
     }
 
     private static Task<ExternalMetadataSnapshotRecord?> RowAsync(AllstarrDbContext db, UserRecord user, CancellationToken token, string kind = ResourceKind) =>
+        Rows(db, user, kind).FirstOrDefaultAsync(token);
+
+    // The listener's saved versions of one kind, newest first.
+    private static IQueryable<ExternalMetadataSnapshotRecord> Rows(AllstarrDbContext db, UserRecord user, string kind) =>
         db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.OwnerUserId == user.Id && item.Protocol == user.BackendType &&
             item.BackendInstanceId == user.BackendInstanceId && item.BackendPrincipalId == user.BackendPrincipalId &&
             item.ProviderId == "allstarr" && item.ProviderAccountId == null && item.ResourceKind == kind && item.ExternalIdHash == Scope(user))
-            .OrderByDescending(item => item.SnapshotVersion).FirstOrDefaultAsync(token);
+            .OrderByDescending(item => item.SnapshotVersion);
 
     private async Task<PersonalMixDocument> LoadAsync(AllstarrDbContext db, UserRecord user, CancellationToken token, bool publishedOnly = false,
         ExternalMetadataSnapshotRecord? saved = null, PersonalMixDocument? document = null)
@@ -900,25 +904,36 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
             }).ToArray();
     }
 
+    // A listener's saved mixes can be close to a megabyte. SQLite picks the time zone out of them, so they are neither
+    // loaded nor parsed for it.
+    private static async Task<string> TimeZoneAsync(AllstarrDbContext db, UserRecord user, CancellationToken token)
+    {
+        var saved = await Rows(db, user, ResourceKind).Select(item => (Guid?)item.Id).FirstOrDefaultAsync(token);
+        var zone = saved is not { } id ? null : await db.Database.SqlQuery<string?>(
+            $"""SELECT json_extract("PayloadJson", '$.TimeZoneId') AS "Value" FROM "external_metadata_snapshots" WHERE "Id" = {id}""")
+            .FirstOrDefaultAsync(token);
+        return zone ?? new PersonalMixDocument().TimeZoneId;
+    }
+
     public async Task EnsureSchedulesAsync(CancellationToken token)
     {
         await using var db = await factory.CreateDbContextAsync(token);
         var current = new HashSet<Guid>();
         foreach (var user in await db.Users.AsNoTracking().Where(item => item.Enabled && !item.IsSynthetic).ToArrayAsync(token))
         {
-            var state = await RowAsync(db, user, token);
-            var document = state == null ? new PersonalMixDocument() : JsonSerializer.Deserialize<PersonalMixDocument>(state.PayloadJson)!;
+            var timeZone = await TimeZoneAsync(db, user, token);
+            var rows = await db.JobSchedules.Where(item => item.OwnerUserId == user.Id).ToDictionaryAsync(item => item.Id, token);
             foreach (var kind in PersonalMixRules.Kinds.Where(kind => !kind.StartsWith("daily-", StringComparison.Ordinal) || kind == "daily-1"))
             {
                 var id = Id(user, "schedule:" + kind);
                 current.Add(id);
-                var row = await db.JobSchedules.SingleOrDefaultAsync(item => item.Id == id, token);
-                if (row is { Enabled: true } && row.TimeZoneId == document.TimeZoneId && row.CronExpression == PersonalMixRules.Cron(kind)) continue;
+                var row = rows.GetValueOrDefault(id);
+                if (row is { Enabled: true } && row.TimeZoneId == timeZone && row.CronExpression == PersonalMixRules.Cron(kind)) continue;
                 if (row == null) db.JobSchedules.Add(row = new() { Id = id, OwnerUserId = user.Id, CreatedAt = clock.UtcNow });
                 row.JobType = JobType;
                 row.Enabled = true;
                 row.CronExpression = PersonalMixRules.Cron(kind);
-                row.TimeZoneId = document.TimeZoneId;
+                row.TimeZoneId = timeZone;
                 row.PayloadTemplateJson = JsonSerializer.Serialize(Id(user, kind));
                 row.OverlapPolicy = ScheduleOverlapPolicy.Skip;
                 row.MisfirePolicy = ScheduleMisfirePolicy.RunOnce;

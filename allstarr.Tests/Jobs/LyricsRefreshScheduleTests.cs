@@ -64,6 +64,25 @@ public sealed class LyricsRefreshScheduleTests : IAsyncLifetime
         Assert.Equal(LyricsRefreshService.Type, (await db.Jobs.SingleAsync()).Type);
     }
 
+    // The scheduler looks for due work every second. Reading every setting behind the built-in schedules that often kept a
+    // server busy with nobody using it.
+    [Fact]
+    public async Task BuiltInSchedulesAreCheckedAtTheStartAndThenOnceAMinute()
+    {
+        var engine = new DurableScheduleEngine(_factory, Queue(), _clock, lyrics: Helper());
+        await engine.TickAsync();
+        await using var db = await _factory.CreateDbContextAsync();
+        Assert.Equal(1, await db.JobSchedules.ExecuteDeleteAsync());
+
+        _clock.UtcNow = _clock.UtcNow.AddSeconds(59);
+        await engine.TickAsync();
+        Assert.Equal(0, await db.JobSchedules.CountAsync());
+
+        _clock.UtcNow = _clock.UtcNow.AddSeconds(1);
+        await engine.TickAsync();
+        Assert.Equal(1, await db.JobSchedules.CountAsync());
+    }
+
     [Fact]
     public async Task RunNowEnqueuesAProviderFreeHouseholdJobThatReauthorizes()
     {
