@@ -2261,6 +2261,25 @@ public partial class ExtensionHostBridge
         return Array.Empty<byte>();
     }
 
+    /// <summary>
+    /// What a script gets back from a request, under the names scripts read. Few of them read the body as base64, so that
+    /// copy of a response of up to 4 MiB is only made for a script that asks for it.
+    /// </summary>
+    private sealed class HttpAnswer(byte[] bytes)
+    {
+        private string? _base64;
+#pragma warning disable IDE1006 // Scripts read these names.
+        public bool ok { get; init; }
+        public int status { get; init; }
+        public int statusCode => status;
+        public string statusText { get; init; } = "";
+        public string url { get; init; } = "";
+        public string body { get; init; } = "";
+        public string bodyBase64 => _base64 ??= Convert.ToBase64String(bytes);
+        public Dictionary<string, object> headers { get; init; } = [];
+#pragma warning restore IDE1006
+    }
+
     private object HttpCall(string method, string url, string? body, object? headersObj)
     {
         try
@@ -2333,7 +2352,7 @@ public partial class ExtensionHostBridge
             if (response.Content.Headers.ContentLength > 4 * 1024 * 1024)
                 throw new InvalidOperationException("Extension response exceeds 4 MiB.");
             using var responseStream = response.Content.ReadAsStream();
-            using var output = new MemoryStream();
+            using var output = new MemoryStream((int)(response.Content.Headers.ContentLength ?? 0));
             var buffer = new byte[64 * 1024];
             int bytesRead;
             while ((bytesRead = responseStream.Read(buffer, 0, buffer.Length)) > 0)
@@ -2342,7 +2361,7 @@ public partial class ExtensionHostBridge
                     throw new InvalidOperationException("Extension response exceeds 4 MiB.");
                 output.Write(buffer, 0, bytesRead);
             }
-            var bytes = output.ToArray();
+            var bytes = output.Length == output.Capacity ? output.GetBuffer() : output.ToArray();
             var charset = response.Content.Headers.ContentType?.CharSet;
             Encoding bodyEncoding;
             try { bodyEncoding = string.IsNullOrWhiteSpace(charset) ? Encoding.UTF8 : Encoding.GetEncoding(charset); }
@@ -2357,15 +2376,13 @@ public partial class ExtensionHostBridge
                     return values.Length == 1 ? (object)values[0] : values;
                 }, StringComparer.OrdinalIgnoreCase);
 
-            return new
+            return new HttpAnswer(bytes)
             {
                 ok = response.IsSuccessStatusCode,
                 status = (int)response.StatusCode,
-                statusCode = (int)response.StatusCode,
                 statusText = response.ReasonPhrase ?? string.Empty,
                 url = response.RequestMessage?.RequestUri?.AbsoluteUri ?? safeUri.AbsoluteUri,
                 body = bodyText,
-                bodyBase64 = Convert.ToBase64String(bytes),
                 headers = respHeaders
             };
         }
