@@ -319,6 +319,7 @@ public sealed class ComposeContractTests
         Assert.Contains("node:22.23.1-alpine3.23@sha256:", dockerfile, StringComparison.Ordinal);
         Assert.Contains("COPY webui/package.json webui/package-lock.json", dockerfile, StringComparison.Ordinal);
         Assert.Contains("COPY --from=webui /src/webui/build ./wwwroot/", dockerfile, StringComparison.Ordinal);
+        Assert.Contains("COPY --from=published /app/publish .", dockerfile, StringComparison.Ordinal);
         Assert.DoesNotContain("postgres", dockerfile, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("ca-certificates curl", dockerfile, StringComparison.Ordinal);
         Assert.Contains("/app/data/backups", dockerfile, StringComparison.Ordinal);

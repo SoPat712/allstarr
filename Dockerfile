@@ -33,19 +33,30 @@ COPY allstarr/ allstarr/
 RUN dotnet publish allstarr/allstarr.csproj -c Release --no-restore -o /app/publish -p:UseAppHost=false
 COPY .env.example /app/publish/
 
+# The packages bring their native libraries for every system .NET runs on, close to half a gigabyte. The image keeps
+# the ones for its own processor.
+FROM --platform=$BUILDPLATFORM build AS published
+ARG TARGETARCH
+RUN case "$TARGETARCH" in amd64) keep=linux-x64 ;; arm64) keep=linux-arm64 ;; *) exit 0 ;; esac \
+    && test -d "/app/publish/runtimes/$keep" \
+    && find /app/publish/runtimes -mindepth 1 -maxdepth 1 ! -name "$keep" -exec rm -rf {} +
+
 # Runtime stage
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.9@sha256:7644f992230d35cf230017189d4038c0ae0f7388b13f4f7ae1900a155bafb597
 ARG ALLSTARR_VERSION
 LABEL org.opencontainers.image.version="${ALLSTARR_VERSION}"
 WORKDIR /app
 
+# ffmpeg's package asks for a graphics driver and its compiler, 180 MB that only video output to a screen would load.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg \
+    && dpkg --purge --force-depends $(dpkg-query -W -f='${Package}\n' 'libllvm*' mesa-libgallium) \
+    && ffmpeg -hide_banner -loglevel error -f lavfi -i sine=duration=1 -c:a flac -f null - \
     && rm -rf /var/lib/apt/lists/*
 
 RUN install -d /app/data /app/data/downloads /app/data/kept /app/data/cache /app/data/extensions /app/data/backups
 
-COPY --from=build /app/publish .
+COPY --from=published /app/publish .
 COPY --from=webui /src/webui/build ./wwwroot/
 
 # Program.cs owns both listeners. Clear the base image's default HTTP_PORTS value
