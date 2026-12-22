@@ -232,6 +232,13 @@ public sealed class ProtocolProviderUnavailableException(ProviderError error)
     /// <summary>When the cause clears by itself (a source that is unwell or rate limited), how long to wait first.</summary>
     public TimeSpan? RetryAfter => error.RetryAfter;
 
+    /// <summary>Tells the app when to ask again, when that is known.</summary>
+    internal void MarkResponse(HttpResponse response)
+    {
+        if (RetryAfter is { } wait)
+            response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     /// <summary>
     /// The song can't play until someone changes a setting: no source may play it (each is off, manual-only or has no
     /// account), or Apple needs a sign-in or a gateway update. Asking again soon won't help, so apps can skip it.

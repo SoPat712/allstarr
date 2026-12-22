@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using allstarr.Core.Operations;
+using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
@@ -73,11 +74,14 @@ public class GlobalExceptionHandler : IExceptionHandler
         var jellyfin = !subsonic && httpContext.Connection.LocalPort != 5275;
         var (statusCode, subsonicErrorCode, errorMessage) = MapExceptionToResponse(exception);
         if (jellyfin && exception is UnauthorizedAccessException) statusCode = StatusCodes.Status403Forbidden;
+        if (exception is LocalCapacityException) LocalCapacityException.MarkResponse(httpContext.Response);
+        (exception as ProtocolProviderUnavailableException)?.MarkResponse(httpContext.Response);
         var routePattern = (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? "unmatched";
-        // An answer in the 400s blames the request, and a gateway timeout means the request ran out of time rather
-        // than hit a fault, so both are warnings. The log keeps no stack, so the line names the code it came from.
+        // An answer in the 400s blames the request, a gateway timeout means the request ran out of time rather than hit
+        // a fault, and a paused source recovers by itself, so all are warnings. The log keeps no stack, so the line names
+        // the code it came from.
         _logger.Log(
-            statusCode < 500 || statusCode == StatusCodes.Status504GatewayTimeout ? LogLevel.Warning : LogLevel.Error,
+            statusCode < 500 || RequestFailure.ExpectedUnavailability(httpContext, exception) ? LogLevel.Warning : LogLevel.Error,
             exception,
             "Unhandled {ErrorKind} on route {RoutePattern}; returning {StatusCode} (from {Origin})",
             exception.GetType().Name,
@@ -119,6 +123,9 @@ public class GlobalExceptionHandler : IExceptionHandler
             Microsoft.AspNetCore.Http.BadHttpRequestException bad => (bad.StatusCode, 10,
                 bad.StatusCode == StatusCodes.Status413PayloadTooLarge ? "Request body too large" : "Invalid request"),
 
+            // Allstarr itself is full for the moment (503)
+            LocalCapacityException busy => (503, 0, busy.SafeMessage),
+
             // Not Found errors (404)
             FileNotFoundException => (404, 70, "Resource not found"),
             DirectoryNotFoundException => (404, 70, "Directory not found"),
@@ -131,6 +138,9 @@ public class GlobalExceptionHandler : IExceptionHandler
             ArgumentException => (400, 10, "Invalid request"),
             FormatException => (400, 10, "Invalid format"),
             InvalidOperationException => (400, 10, "Operation not valid"),
+
+            // A source that is paused, signed out or rate limited (503), as playback and the client API answer it
+            ProtocolProviderUnavailableException unavailable => (503, 0, unavailable.Message),
 
             // External service errors (502)
             HttpRequestException => (502, 0, "External service unavailable"),

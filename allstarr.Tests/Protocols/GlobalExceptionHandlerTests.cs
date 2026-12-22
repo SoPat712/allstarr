@@ -85,6 +85,41 @@ public sealed class GlobalExceptionHandlerTests
         Assert.Equal([LogLevel.Warning], logger.Levels);
     }
 
+    [Theory]
+    [InlineData("/Items/ext-artistgrid-album-fixture", 12.2, "13")]
+    [InlineData("/Items/ext-artistgrid-album-fixture", null, null)]
+    [InlineData("/rest/getAlbum", 12.2, "13")]
+    public async Task APausedSourceIsA503WithTheTimeToAskAgain(string path, double? seconds, string? retryAfter)
+    {
+        var logger = new LevelLogger();
+        var handler = new GlobalExceptionHandler(logger);
+        var context = new DefaultHttpContext();
+        context.Request.Path = path;
+        context.Response.Body = new MemoryStream();
+        var paused = new ProtocolProviderUnavailableException(new(allstarr.Core.Capabilities.ProviderErrorKind.CapabilityUnavailable,
+            seconds is { } wait ? TimeSpan.FromSeconds(wait) : null));
+
+        Assert.True(await handler.TryHandleAsync(context, paused, default));
+
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, context.Response.StatusCode);
+        Assert.Equal(retryAfter, context.Response.Headers.RetryAfter.FirstOrDefault());
+        Assert.Equal([LogLevel.Warning], logger.Levels);
+    }
+
+    [Fact]
+    public async Task ABusyServerIsA503NotABadRequest()
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/Items/fixture-item";
+        context.Response.Body = new MemoryStream();
+
+        Assert.True(await new GlobalExceptionHandler(NullLogger<GlobalExceptionHandler>.Instance)
+            .TryHandleAsync(context, new allstarr.Core.Playback.LocalCapacityException(), default));
+
+        Assert.Equal(StatusCodes.Status503ServiceUnavailable, context.Response.StatusCode);
+        Assert.Equal("5", context.Response.Headers.RetryAfter.FirstOrDefault());
+    }
+
     [Fact]
     public async Task ExpectedClientApiUnavailabilityIsAWarningAndFaultsStayErrors()
     {

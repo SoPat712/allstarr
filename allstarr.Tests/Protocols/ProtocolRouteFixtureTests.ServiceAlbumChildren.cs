@@ -99,9 +99,12 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"The page waited {watch.Elapsed} on a source that is cooling down.");
         if (!stored)
         {
-            // The source's own error, at once: the global handler answers a source that is unavailable as 502.
-            Assert.Equal(HttpStatusCode.BadGateway, album.StatusCode);
-            Assert.Equal(HttpStatusCode.BadGateway, children.StatusCode);
+            // The source's own answer, at once, with the time to ask again.
+            Assert.All([album, children], answer =>
+            {
+                Assert.Equal(HttpStatusCode.ServiceUnavailable, answer.StatusCode);
+                Assert.Equal(TimeSpan.FromMinutes(1), answer.Headers.RetryAfter?.Delta);
+            });
             return;
         }
         Assert.True(album.StatusCode == HttpStatusCode.OK, $"{album.StatusCode}: {await album.Content.ReadAsStringAsync()}; asked {string.Join(", ", gateway.Invocations.Select(call => call.Method.Name))}");

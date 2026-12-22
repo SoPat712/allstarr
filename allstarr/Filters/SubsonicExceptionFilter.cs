@@ -20,7 +20,10 @@ public sealed class SubsonicExceptionFilter(
         var error = Map(
             context.Exception,
             context.HttpContext.RequestAborted.IsCancellationRequested);
-        logger.LogError(
+        (context.Exception as ProtocolProviderUnavailableException)?.MarkResponse(context.HttpContext.Response);
+        // A source that is paused or a mistake in the request is no fault of the server.
+        logger.Log(error.StatusCode < 500 || Middleware.RequestFailure.ExpectedUnavailability(context.HttpContext, context.Exception)
+                ? LogLevel.Warning : LogLevel.Error,
             "Subsonic request failed safely ({ExceptionType}, code {ErrorCode})",
             context.Exception.GetType().Name,
             error.Code);
