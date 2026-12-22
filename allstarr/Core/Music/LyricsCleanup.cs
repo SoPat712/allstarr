@@ -142,6 +142,7 @@ internal static partial class LyricsCleanup
 
     private static string[] CleanParts(string[] parts, string? context = null)
     {
+        if (IsClean(parts, context)) return parts;
         var characters = new List<(char Value, int Part)>();
         var position = 0;
         for (var part = 0; part < parts.Length; part++)
@@ -150,12 +151,12 @@ internal static partial class LyricsCleanup
             if (start >= position)
             {
                 foreach (var value in context![position..start])
-                    if (value is not (>= '\u200b' and <= '\u200d' or '\u2060' or '\ufeff'))
+                    if (!IsInvisible(value))
                         characters.Add((value is '’' or '‘' or '`' ? '\'' : value, -1));
                 position = start + parts[part].Length;
             }
             foreach (var value in parts[part])
-                if (value is not (>= '\u200b' and <= '\u200d' or '\u2060' or '\ufeff'))
+                if (!IsInvisible(value))
                     characters.Add((value is '’' or '‘' or '`' ? '\'' : value, part));
         }
         var joined = string.Concat(characters.Select(item => item.Value));
@@ -179,6 +180,32 @@ internal static partial class LyricsCleanup
         }
         return output.Select(builder => builder.ToString()).ToArray();
     }
+
+    // Nearly every line is clean already, and whole libraries are read again for search, so those lines are only looked at.
+    private static bool IsClean(string[] parts, string? context)
+    {
+        var position = 0;
+        var space = false;
+        foreach (var part in parts)
+        {
+            var start = context?.IndexOf(part, position, StringComparison.Ordinal) ?? -1;
+            if (start >= position)
+            {
+                foreach (var value in context.AsSpan(position, start - position))
+                    if (!IsInvisible(value)) space = char.IsWhiteSpace(value);
+                position = start + part.Length;
+            }
+            foreach (var value in part)
+            {
+                if (value == ' ' ? space : value is '’' or '‘' or '`' || char.IsWhiteSpace(value) ||
+                    IsInvisible(value) || Latin(value) != value) return false;
+                space = value == ' ';
+            }
+        }
+        return true;
+    }
+
+    private static bool IsInvisible(char value) => value is >= '\u200b' and <= '\u200d' or '\u2060' or '\ufeff';
 
     internal static bool IsInstrumental(string text) => !text.Any(char.IsLetterOrDigit) || IsBreak(text) || Marker().IsMatch(text.Trim()) ||
         Instrumental().IsMatch(text);

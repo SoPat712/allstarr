@@ -1,3 +1,4 @@
+using allstarr.Core.Capabilities;
 using allstarr.Core.Music;
 using allstarr.Core.Providers.Lyrics;
 using allstarr.Models.Lyrics;
@@ -37,6 +38,25 @@ public sealed class LyricsCreditsTests
         Assert.Equal("[00:11.000]Check me", LyricsCleanup.Clean(new LyricsInfo { SyncedLyrics = synced }).SyncedLyrics);
         Assert.Equal("Check me\nOut", LyricsCleanup.Clean(new LyricsInfo
         { PlainLyrics = "Check - FLO\nLyrics by：Ryan Ashley\nOP：Label\n\nCheck me\nOut" }).PlainLyrics);
+    }
+
+    [Theory]
+    [InlineData("Don't stop", "Don't stop")]
+    [InlineData("Don’t  stop", "Don't stop")]
+    [InlineData("Don\u200bt\tstop", "Dont stop")]
+    [InlineData("Dоn't stop", "Don't stop")]
+    [InlineData("Не вставай", "Не вставай")]
+    public void OnlyLinesThatNeedItAreRewritten(string sung, string shown)
+    {
+        Assert.Equal(shown, LyricsCleanup.Clean(new LyricsInfo { PlainLyrics = sung }).PlainLyrics);
+        var words = sung.Split(' ', 2);
+        var timed = LyricsCleanup.Clean(new LyricsInfo
+        {
+            TimedLines = [new(sung, TimeSpan.FromSeconds(1), segments: words.Select((word, index) =>
+                new ProviderLyricsTimedSegment(word, TimeSpan.FromSeconds(index), null, false, false)).ToArray())]
+        }).TimedLines!;
+        Assert.Equal(shown, Assert.Single(timed).Text);
+        Assert.Equal(shown.Replace(" ", ""), string.Concat(timed[0].Segments!.Select(segment => segment.Text)).Replace(" ", ""));
     }
 
     [Fact]
