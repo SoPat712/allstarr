@@ -16,10 +16,13 @@ public sealed class ProgressiveCachingStream : Stream
 {
     internal static readonly TimeSpan SeekWaitTimeout = TimeSpan.FromSeconds(8);
     internal static readonly TimeSpan InitialReadWaitTimeout = TimeSpan.FromSeconds(60);
+    // Well under the seconds of silence after which apps give up on a connection.
+    internal static readonly TimeSpan PlaybackEndWait = TimeSpan.FromSeconds(3);
     private readonly Stream source;
     private readonly Func<ProgressiveCacheReadState> readState;
     private readonly Func<ProgressiveCacheReadState>? downloadState;
-    private bool downloadCompletion;
+    private readonly Func<ProgressiveCacheReadState>? playbackState;
+    private bool? downloadCompletion;
     private readonly Action closed;
     private readonly Action? started;
     private readonly TimeSpan waitTimeout;
@@ -39,7 +42,8 @@ public sealed class ProgressiveCachingStream : Stream
         TimeSpan? initialWaitTimeout = null,
         TimeProvider? timeProvider = null,
         TimeSpan? maximumWaitTimeout = null,
-        Func<ProgressiveCacheReadState>? downloadState = null)
+        Func<ProgressiveCacheReadState>? downloadState = null,
+        Func<ProgressiveCacheReadState>? playbackState = null)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(state);
@@ -55,6 +59,7 @@ public sealed class ProgressiveCachingStream : Stream
         source = file;
         readState = state;
         this.downloadState = downloadState;
+        this.playbackState = playbackState;
         this.closed = closed;
         this.waitTimeout = waitTimeout;
         this.initialWaitTimeout = initialWaitTimeout ?? waitTimeout;
@@ -65,7 +70,11 @@ public sealed class ProgressiveCachingStream : Stream
 
     internal void UseDownloadCompletion(bool enabled = true) => downloadCompletion = enabled;
 
-    private ProgressiveCacheReadState State() => downloadCompletion && downloadState != null ? downloadState() : readState();
+    // Nobody asked for a particular ending: the bytes go to an app as they are.
+    private bool Playback => downloadCompletion == null && playbackState != null;
+
+    private ProgressiveCacheReadState State() => Playback ? playbackState!()
+        : downloadCompletion == true && downloadState != null ? downloadState() : readState();
 
     public override bool CanRead => Volatile.Read(ref disposed) == 0 && source.CanRead;
 
@@ -155,7 +164,12 @@ public sealed class ProgressiveCachingStream : Stream
             }
             if (snapshot.Finished)
             {
-                await AwaitCompletionAsync(snapshot.Completion, cancellationToken);
+                if (!Playback) await AwaitCompletionAsync(snapshot.Completion, cancellationToken);
+                // An app that was given no length only learns that the song is over when the answer ends. Checking and
+                // saving the copy get a moment, so a cut-off song still ends in an error and the app asks again, but on
+                // a slow server they take longer than apps wait.
+                else if (!snapshot.Completion.IsCompleted &&
+                    await CompletedInTimeAsync(snapshot.Completion, cancellationToken)) continue;
                 return 0;
             }
             var timeout = observedLength == 0 ? initialWaitTimeout : waitTimeout;
@@ -252,6 +266,16 @@ public sealed class ProgressiveCachingStream : Stream
         {
             throw FailedTransfer();
         }
+    }
+
+    private async ValueTask<bool> CompletedInTimeAsync(Task completion, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await completion.WaitAsync(PlaybackEndWait, timeProvider, cancellationToken);
+            return true;
+        }
+        catch (TimeoutException) { return false; }
     }
 
     private void InvokeStarted()

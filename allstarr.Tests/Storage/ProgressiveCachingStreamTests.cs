@@ -55,6 +55,59 @@ public sealed class ProgressiveCachingStreamTests
     }
 
     [Fact]
+    public async Task PlaybackEndsSoonAfterTheLastByteEvenWhileTheCopyIsStillBeingSaved()
+    {
+        var clock = new ManualTimeProvider();
+        await using var file = FixtureFile([1, 2]);
+        var saving = Signal();
+        await using var reader = new ProgressiveCachingStream(file,
+            () => new(2, 2, false, false, NeverCompletingTask(), saving.Task), static () => { },
+            TimeSpan.FromSeconds(8), timeProvider: clock,
+            playbackState: () => new(2, 2, true, false, NeverCompletingTask(), saving.Task));
+        Assert.Equal(2, await reader.ReadAsync(new byte[2]));
+        var end = reader.ReadAsync(new byte[1]).AsTask();
+        Assert.Equal(ProgressiveCachingStream.PlaybackEndWait, await clock.NextTimerAsync());
+        Assert.False(end.IsCompleted);
+        clock.Advance(ProgressiveCachingStream.PlaybackEndWait);
+        Assert.Equal(0, await end.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PlaybackEndsInAnErrorWhenTheCheckFindsACutOffSongInTime(bool cutOff)
+    {
+        await using var file = FixtureFile([1]);
+        var saving = Signal();
+        var failed = false;
+        await using var reader = new ProgressiveCachingStream(file,
+            () => new(1, 1, false, false, NeverCompletingTask(), saving.Task), static () => { }, TimeSpan.FromSeconds(8),
+            playbackState: () => new(1, 1, true, Volatile.Read(ref failed), NeverCompletingTask(), saving.Task));
+        Assert.Equal(1, await reader.ReadAsync(new byte[1]));
+        var end = reader.ReadAsync(new byte[1]).AsTask();
+        Assert.False(end.IsCompleted);
+        Volatile.Write(ref failed, cutOff);
+        saving.SetResult();
+        if (cutOff) await Assert.ThrowsAsync<IOException>(() => end);
+        else Assert.Equal(0, await end);
+    }
+
+    [Fact]
+    public async Task AConversionStillWaitsForTheCheckedCopy()
+    {
+        await using var file = FixtureFile([]);
+        var saving = Signal();
+        await using var reader = new ProgressiveCachingStream(file,
+            () => new(0, 0, true, false, NeverCompletingTask(), saving.Task), static () => { }, TimeSpan.FromSeconds(8),
+            playbackState: () => new(0, 0, true, false, NeverCompletingTask(), Task.CompletedTask));
+        reader.UseDownloadCompletion(false);
+        var end = reader.ReadAsync(new byte[1]).AsTask();
+        Assert.False(end.IsCompleted);
+        saving.SetResult();
+        Assert.Equal(0, await end);
+    }
+
+    [Fact]
     public async Task InitialPreparationWindowIsSeparateFromTheSeekWaitBudget()
     {
         var clock = new ManualTimeProvider();

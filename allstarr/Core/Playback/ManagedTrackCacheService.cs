@@ -577,6 +577,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
         private int readers;
         private bool finished;
         private bool downloaded;
+        private bool sound;
         private bool failed;
         private bool retired;
         public ProviderMediaFormat Media { get; private set; }
@@ -647,7 +648,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
                 return new ProgressiveCachingStream(file, Snapshot, Closed,
                     ProgressiveCachingStream.SeekWaitTimeout, Activate, ProgressiveCachingStream.InitialReadWaitTimeout,
                     timeProvider: owner.clock, maximumWaitTimeout: ProgressiveCachingStream.SeekWaitTimeout,
-                    downloadState: DownloadSnapshot);
+                    downloadState: DownloadSnapshot, playbackState: PlaybackSnapshot);
             }
         }
 
@@ -700,6 +701,13 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
         {
             lock (gate) return new(available, total, downloaded || finished, failed, changed.Task,
                 downloaded ? Task.CompletedTask : complete.Task, failure);
+        }
+
+        // An app has the whole song with its last byte. Whatever fails once the audio was checked, such as saving the
+        // copy, is no fault of the song.
+        private ProgressiveCacheReadState PlaybackSnapshot()
+        {
+            lock (gate) return new(available, total, downloaded || finished, failed && !sound, changed.Task, complete.Task, failure);
         }
 
         private void Advance(bool end = false, bool failure = false)
@@ -792,6 +800,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
                 catch (Exception) when (!cancel.IsCancellationRequested) { }
                 var expectedSeconds = FileFacts.ExpectedDurationSeconds ?? FileFacts.Measured?.DurationSeconds ?? song?.PreciseDuration?.TotalSeconds ?? song?.Duration;
                 var measured = await owner.mediaVerifier.VerifyFileAsync(path, Media, expectedSeconds, cancel.Token, FileFacts.DurationIsDerived);
+                lock (gate) sound = true;
                 // Service copies rarely carry ReplayGain tags, and apps level songs by it, so a complete copy is measured once.
                 // The same pass finds where the song fades in and out, which no tag carries.
                 if ((measured.ReplayGain == null || measured.Transitions == null) && owner.loudness != null && !originalDownload)
