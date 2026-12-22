@@ -227,6 +227,8 @@ public sealed class LyricsTranslation(IHttpClientFactory clients, IApplicationCa
         var before = Words(source);
         var after = Words(translated);
         if (after.Length == 0 || string.Concat(before) == string.Concat(after)) return false;
+        // A service that is given "la la la" may answer with one "la" more.
+        if (before.ToHashSet(StringComparer.Ordinal).SetEquals(after)) return false;
         if (before.Length < 3 || before.Length != after.Length) return true;
         var changed = -1;
         for (var index = 0; index < before.Length; index++)

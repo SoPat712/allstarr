@@ -121,6 +121,8 @@ public sealed class LyricsTranslationTests
     [InlineData("uno dos amor", "uno dos amur")]
     [InlineData("uno dos amor", "uno dos amor")]
     [InlineData("uno dos amor", "")]
+    [InlineData("(La la la, la la la la)", "(La la la la, la la la la)")]
+    [InlineData("Na-na-na-na, na-na-na", "Na na na")]
     public async Task UnchangedEmptyAndNearIdenticalWordsAreHidden(string source, string translated)
     {
         var service = Service(_ => Google(translated, "es"));
