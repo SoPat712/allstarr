@@ -1,4 +1,5 @@
 using allstarr.Core.Configuration;
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using allstarr.Core.Identity;
@@ -13,15 +14,23 @@ using Microsoft.Extensions.Options;
 
 namespace allstarr.Core.Matching;
 
-public sealed record LibraryCatalogScanRequest(string? BackendLibraryId, Guid? CredentialReferenceId = null, int PageSize = 200);
+/// <param name="OnlyIfChanged">A library the media server says is as it was at its last complete listing is not listed again.</param>
+public sealed record LibraryCatalogScanRequest(string? BackendLibraryId, Guid? CredentialReferenceId = null, int PageSize = 200,
+    bool OnlyIfChanged = false);
 /// <summary>
 /// What one pass over the media server's listing did. <paramref name="SkippedPathless"/> songs have no file path the
 /// index can stand on; <paramref name="SkippedMalformed"/> songs lacked an id, a title or a date, or were refused by the
 /// index. <paramref name="IndexedWithoutArtist"/> songs were indexed although neither they nor their album name an
-/// artist. Every pass reads the whole listing, so a skipped song is looked at again on the next one.
+/// artist. A listing is always read whole, so a skipped song is looked at again on the next one. A library that did
+/// not change counts as its last listing did, with no pages read.
 /// </summary>
 public sealed record LibraryCatalogScanResult(int Seen, int Indexed, int SkippedPathless, int SkippedMalformed, int Pages,
-    int IndexedWithoutArtist = 0);
+    int IndexedWithoutArtist = 0)
+{
+    internal LibraryCatalogScanResult Plus(LibraryCatalogScanResult other) => new(Seen + other.Seen, Indexed + other.Indexed,
+        SkippedPathless + other.SkippedPathless, SkippedMalformed + other.SkippedMalformed, Pages + other.Pages,
+        IndexedWithoutArtist + other.IndexedWithoutArtist);
+}
 
 public interface IBackendLibraryCatalogScanner
 {
@@ -46,8 +55,28 @@ public sealed class BackendLibraryCatalogScannerResolver(IEnumerable<IBackendLib
 
 public abstract class JsonLibraryCatalogScanner(ILibraryIndexService index, IPlatformClock clock)
 {
+    // Reading a library costs the media server and Allstarr a minute or more for several thousand songs, while asking
+    // whether anything changed takes milliseconds. A library is still listed whole once in a while, for a change its
+    // server doesn't report.
+    internal static readonly TimeSpan ListAgainAfter = TimeSpan.FromHours(24);
+    private readonly ConcurrentDictionary<string, CompleteListing> _listings = new(StringComparer.Ordinal);
+
+    protected sealed record CompleteListing(DateTimeOffset StartedAt, DateTimeOffset ServerTime, LibraryCatalogScanResult Result);
+
     protected ILibraryIndexService Index { get; } = index;
     protected IPlatformClock Clock { get; } = clock;
+    protected static string ListingKey(params object[] parts) => JsonSerializer.Serialize(parts);
+    protected void Remember(string key, CompleteListing listing) => _listings[key] = listing;
+    protected CompleteListing? LastListing(string key) =>
+        _listings.TryGetValue(key, out var listing) && Clock.UtcNow - listing.StartedAt < ListAgainAfter ? listing : null;
+
+    /// <summary>The songs of an unchanged library count as seen now, as a listing would have left them.</summary>
+    protected async Task<LibraryCatalogScanResult> KeepAsync(ProtocolExecutionContext context, string libraryId, CompleteListing listing,
+        CancellationToken cancellationToken)
+    {
+        await Index.KeepListedAsync(context, libraryId, listing.StartedAt, cancellationToken);
+        return listing.Result with { Pages = 0 };
+    }
     protected static string? Text(JsonElement root, string name) => root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
     protected static long? Number(JsonElement root, string name) => root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var value) && value.TryGetInt64(out var number) ? number : null;
     protected static string[] Strings(JsonElement root, string name) => root.ValueKind == JsonValueKind.Object &&
@@ -111,9 +140,16 @@ public sealed class JellyfinLibraryCatalogScanner : JsonLibraryCatalogScanner, I
         if (request.BackendLibraryId is not null && !libraries.Contains(request.BackendLibraryId, StringComparer.Ordinal))
             throw new InvalidOperationException("The requested Jellyfin music library is unavailable or not selected.");
         if (request.BackendLibraryId is not null) libraries = [request.BackendLibraryId];
-        var seen = 0; var indexed = 0; var pathless = 0; var malformed = 0; var pages = 0; var withoutArtist = 0;
+        var result = new LibraryCatalogScanResult(0, 0, 0, 0, 0);
         foreach (var libraryId in libraries)
         {
+            if (request.OnlyIfChanged && await UnchangedAsync(context, viewerId, libraryId, cancellationToken) is { } unchanged)
+            {
+                result = result.Plus(await KeepAsync(context, libraryId, unchanged, cancellationToken));
+                continue;
+            }
+            var seen = 0; var indexed = 0; var pathless = 0; var malformed = 0; var pages = 0; var withoutArtist = 0;
+            var started = Clock.UtcNow; DateTimeOffset? serverTime = null;
             var offset = 0;
             while (true)
             {
@@ -123,6 +159,7 @@ public sealed class JellyfinLibraryCatalogScanner : JsonLibraryCatalogScanner, I
                 message.Headers.TryAddWithoutValidation("Authorization", AuthHeaderHelper.CreateAuthHeader(_settings.ApiKey, "Allstarr", "Server", "allstarr-server", AppVersion.Version));
                 using var response = await _http.SendAsync(message, cancellationToken);
                 response.EnsureSuccessStatusCode();
+                serverTime ??= response.Headers.Date;
                 using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(cancellationToken));
                 var items = document.RootElement.TryGetProperty("Items", out var data) && data.ValueKind == JsonValueKind.Array ? data.EnumerateArray().ToArray() : [];
                 pages++; seen += items.Length;
@@ -160,11 +197,37 @@ public sealed class JellyfinLibraryCatalogScanner : JsonLibraryCatalogScanner, I
                 }
                 offset += items.Length;
                 var total = Number(document.RootElement, "TotalRecordCount");
-                if (items.Length == 0 || items.Length < request.PageSize || total.HasValue && offset >= total) break;
+                if (items.Length != 0 && items.Length >= request.PageSize && !(total.HasValue && offset >= total)) continue;
+                var listing = new LibraryCatalogScanResult(seen, indexed, pathless, malformed, pages, withoutArtist);
+                // Only a listing that held as many songs as the server counts is one to compare with later.
+                if (total == offset) Remember(ListingKey(context.BackendInstanceId, libraryId, offset), new(started, serverTime ?? started, listing));
+                result = result.Plus(listing);
+                break;
             }
         }
-        var result = new LibraryCatalogScanResult(seen, indexed, pathless, malformed, pages, withoutArtist);
         return result;
+    }
+
+    // Library rows are shared by the listeners who can open the library, so listeners who see the same number of songs
+    // share a listing too. Times are the server's own, with room for a save that was under way.
+    private async Task<CompleteListing?> UnchangedAsync(ProtocolExecutionContext context, string viewerId, string libraryId,
+        CancellationToken cancellationToken)
+    {
+        if (await CountAsync(viewerId, libraryId, null, cancellationToken) is not { } total ||
+            LastListing(ListingKey(context.BackendInstanceId, libraryId, total)) is not { } listing) return null;
+        return await CountAsync(viewerId, libraryId, listing.ServerTime.AddMinutes(-2), cancellationToken) == 0 ? listing : null;
+    }
+
+    private async Task<int?> CountAsync(string viewerId, string libraryId, DateTimeOffset? savedSince, CancellationToken cancellationToken)
+    {
+        var since = savedSince is { } time ? "&MinDateLastSaved=" + Uri.EscapeDataString(time.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)) : "";
+        using var message = new HttpRequestMessage(HttpMethod.Get, new Uri(new Uri(_settings.Url!.TrimEnd('/') + "/"),
+            $"Items?UserId={viewerId}&Recursive=true&IncludeItemTypes=Audio&ParentId={Uri.EscapeDataString(libraryId)}&Limit=1&EnableImages=false&EnableUserData=false{since}"));
+        message.Headers.TryAddWithoutValidation("Authorization", AuthHeaderHelper.CreateAuthHeader(_settings.ApiKey!, "Allstarr", "Server", "allstarr-server", AppVersion.Version));
+        using var response = await _http.SendAsync(message, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(cancellationToken));
+        return (int?)Number(document.RootElement, "TotalRecordCount");
     }
 
     public async Task<IReadOnlySet<string>> GoneAsync(ProtocolExecutionContext context, string backendLibraryId,
@@ -229,9 +292,18 @@ public sealed class SubsonicLibraryCatalogScanner : JsonLibraryCatalogScanner, I
         if (request.BackendLibraryId is not null && !libraries.Contains(request.BackendLibraryId, StringComparer.Ordinal))
             throw new InvalidOperationException("The requested Subsonic music library is unavailable or not selected.");
         if (request.BackendLibraryId is not null) libraries = [request.BackendLibraryId];
-        var seen = 0; var indexed = 0; var pathless = 0; var malformed = 0; var pages = 0; var withoutArtist = 0;
+        var result = new LibraryCatalogScanResult(0, 0, 0, 0, 0);
         foreach (var libraryId in libraries)
         {
+            var modifiedAt = await ModifiedAsync(authentication, libraryId, cancellationToken);
+            var key = ListingKey(context.BackendInstanceId, context.VerifiedBackendPrincipalId, libraryId, modifiedAt ?? 0);
+            if (request.OnlyIfChanged && modifiedAt.HasValue && LastListing(key) is { } unchanged)
+            {
+                result = result.Plus(await KeepAsync(context, libraryId, unchanged, cancellationToken));
+                continue;
+            }
+            var seen = 0; var indexed = 0; var pathless = 0; var malformed = 0; var pages = 0; var withoutArtist = 0;
+            var started = Clock.UtcNow;
             var offset = 0;
             while (true)
             {
@@ -280,10 +352,35 @@ public sealed class SubsonicLibraryCatalogScanner : JsonLibraryCatalogScanner, I
                 offset += items.Length;
                 if (items.Length < request.PageSize) break;
             }
+            var listing = new LibraryCatalogScanResult(seen, indexed, pathless, malformed, pages, withoutArtist);
+            if (modifiedAt.HasValue) Remember(key, new(started, started, listing));
+            result = result.Plus(listing);
         }
-        var scan = new LibraryCatalogScanResult(seen, indexed, pathless, malformed, pages, withoutArtist);
-        return scan;
+        return result;
     }
+
+    // When the server last changed this music folder. Asked with the current time, it answers without the listing itself.
+    // A server that doesn't say gets its songs listed every time, as before.
+    private async Task<long?> ModifiedAsync(BackendPlaylistAuthentication authentication, string libraryId, CancellationToken cancellationToken)
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(_settings.Url!.TrimEnd('/') + "/"), "rest/getIndexes.view"))
+        {
+            Content = new FormUrlEncodedContent(new List<KeyValuePair<string, string>>(authentication.FormParameters)
+            { new("f", "json"), new("musicFolderId", libraryId), new("ifModifiedSince", Clock.UtcNow.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)) })
+        };
+        foreach (var header in authentication.Headers) message.Headers.TryAddWithoutValidation(header.Key, header.Value);
+        try
+        {
+            using var response = await _http.SendAsync(message, cancellationToken);
+            if (!response.IsSuccessStatusCode) return null;
+            using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(cancellationToken));
+            var envelope = document.RootElement.TryGetProperty("subsonic-response", out var value) ? value : document.RootElement;
+            return Text(envelope, "status") == "ok" && envelope.TryGetProperty("indexes", out var indexes) &&
+                Number(indexes, "lastModified") is > 0 and var modified ? modified : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
     // A song is gone only when the server says it has no such song (error 70) while still listing the music folder.
     // Each is one request, so a pass asks about a bounded number.
     public async Task<IReadOnlySet<string>> GoneAsync(ProtocolExecutionContext context, string backendLibraryId,
@@ -331,7 +428,8 @@ public sealed record LibraryIndexJobPayload(
     string BackendInstanceId,
     string BackendPrincipalId,
     Guid? CredentialReferenceId = null,
-    int PageSize = 200);
+    int PageSize = 200,
+    bool OnlyIfChanged = false);
 
 public sealed class LibraryIndexJobHandler(IDbContextFactory<AllstarrDbContext> factory,
     BackendLibraryCatalogScannerResolver scanners, IPlatformClock clock, LibraryIndexDiagnostics? diagnostics = null,
@@ -383,7 +481,7 @@ public sealed class LibraryIndexJobHandler(IDbContextFactory<AllstarrDbContext> 
             var started = clock.UtcNow;
             var result = await scanners.Resolve(protocol).ScanAsync(
                 execution,
-                new(payload.BackendLibraryId, payload.CredentialReferenceId, payload.PageSize),
+                new(payload.BackendLibraryId, payload.CredentialReferenceId, payload.PageSize, payload.OnlyIfChanged),
                 cancellationToken);
             if (goneTracks != null)
             {
@@ -605,7 +703,7 @@ public sealed class LibraryIndexMaintenanceService(
             {
                 if (credentials.TryGetValue(identity.Id, out var credential)) credentialReferenceId = credential;
             }
-            var payload = new LibraryIndexJobPayload(null, identity.BackendInstanceId, identity.BackendPrincipalId, credentialReferenceId, 200);
+            var payload = new LibraryIndexJobPayload(null, identity.BackendInstanceId, identity.BackendPrincipalId, credentialReferenceId, 200, OnlyIfChanged: true);
             var execution = LibraryIndexExecution.Create(identity, credentialReferenceId, "library-index-maintenance", clock, cancellationToken);
             var access = identity.BackendType == "subsonic" && !credentialReferenceId.HasValue
                 ? new BackendLibraryAccess(false, [], "library_index_credential_unavailable")

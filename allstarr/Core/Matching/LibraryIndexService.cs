@@ -63,6 +63,10 @@ public interface ILibraryIndexService
         LibraryTrackIndexInput input,
         CancellationToken cancellationToken = default);
 
+    /// <summary>The songs of this library that a listing begun at <paramref name="listedAt"/> held count as seen again now.</summary>
+    Task KeepListedAsync(ProtocolExecutionContext executionContext, string backendLibraryId, DateTimeOffset listedAt,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<IndexedLibraryTrack>> ListAsync(
         ProtocolExecutionContext executionContext,
         string backendLibraryId,
@@ -194,6 +198,22 @@ public sealed partial class LibraryIndexService : ILibraryIndexService
                 // Another scanner may have won the identity race; re-read and apply the observation.
             }
         }
+    }
+
+    public async Task KeepListedAsync(ProtocolExecutionContext executionContext, string backendLibraryId, DateTimeOffset listedAt,
+        CancellationToken cancellationToken = default)
+    {
+        var principal = RequireScope(executionContext, backendLibraryId);
+        EnsureStorageReady();
+        var access = await _libraryAccess.ResolveAsync(executionContext, cancellationToken);
+        if (!access.Allows(backendLibraryId)) throw new BackendLibraryAccessException(access);
+        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken);
+        _ = await RequireUserAsync(db, principal, cancellationToken);
+        var now = _clock.UtcNow;
+        await LibraryTrackAccess.Query(db, executionContext, access)
+            .Where(track => track.BackendLibraryId == backendLibraryId && track.IndexedAt >= listedAt &&
+                (track.Protocol == "jellyfin" || track.OwnerUserId == principal.UserId))
+            .ExecuteUpdateAsync(update => update.SetProperty(track => track.IndexedAt, now), cancellationToken);
     }
 
     private async Task<IndexedLibraryTrack> UpsertCoreAsync(

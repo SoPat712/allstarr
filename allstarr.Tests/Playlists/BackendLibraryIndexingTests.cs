@@ -422,6 +422,9 @@ public sealed class BackendLibraryIndexingTests
                 input.SourceModifiedAt, 0));
         }
 
+        public Task KeepListedAsync(ProtocolExecutionContext executionContext, string backendLibraryId, DateTimeOffset listedAt,
+            CancellationToken cancellationToken = default) => Task.CompletedTask;
+
         public Task<IReadOnlyList<IndexedLibraryTrack>> ListAsync(ProtocolExecutionContext executionContext, string backendLibraryId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<IndexedLibraryTrack>>([]);
 
