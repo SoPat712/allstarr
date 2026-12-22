@@ -37,6 +37,13 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
     // A lookup the page stopped waiting for goes on this long in the background, so the next page has its answer.
     private static readonly TimeSpan BackgroundBudget = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan NeighboursKept = TimeSpan.FromMinutes(10);
+    // A list that was cut short, that a service failed to give or that came back empty is asked again this soon. It is
+    // kept that long so pages don't wait on a service that just failed again and again.
+    private static readonly TimeSpan ShortKept = TimeSpan.FromMinutes(1);
+    // The sources of a page whose seed was slow to read still get this long, so such a page never passes them by unasked.
+    private static readonly TimeSpan LeastForSources = TimeSpan.FromMilliseconds(500);
+    // How long before the page stops waiting for its sources it goes on without the library's own list.
+    private static readonly TimeSpan LibraryReserve = TimeSpan.FromMilliseconds(200);
     // What a page keeps back before AnswerBy to shape the songs its sources found.
     private static readonly TimeSpan RenderReserve = TimeSpan.FromMilliseconds(750);
     // A page answers this long after its request came in at the latest, with the songs that are ready by then.
@@ -53,6 +60,8 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
         private int pending = int.MaxValue;
 
         public DateTimeOffset FirstBy { get; init; }
+
+        public DateTimeOffset LibraryBy { get; init; }
 
         public bool Late { get; set; }
 
@@ -145,7 +154,15 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
         if (execution.Deadline < deadline) deadline = execution.Deadline;
         var answerBy = started + AnswerBy < deadline ? started + AnswerBy : deadline;
         var sourcesBy = answerBy - RenderReserve;
-        var arrivals = new Arrivals { FirstBy = started + FirstAnswer < sourcesBy ? started + FirstAnswer : sourcesBy };
+        var firstBy = started + FirstAnswer;
+        var least = clock.GetUtcNow() + LeastForSources;
+        if (sourcesBy < least)
+        {
+            sourcesBy = least < deadline ? least : deadline;
+            firstBy = sourcesBy - LibraryReserve;
+            if (answerBy < sourcesBy) answerBy = sourcesBy;
+        }
+        var arrivals = new Arrivals { FirstBy = firstBy < sourcesBy ? firstBy : sourcesBy, LibraryBy = sourcesBy - LibraryReserve };
         using var timeout = new CancellationTokenSource(Remaining(deadline), clock);
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, execution.CancellationToken);
         using var neighbourStop = CancellationTokenSource.CreateLinkedTokenSource(caller.Token);
@@ -288,8 +305,9 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
         }
         // A page that ran out of time without a single song moves past the source that held it, so a source that never
         // answers in time cannot keep returning empty pages that each point back at it. A lookup that goes on in the
-        // background is the exception: it answers within its own budget, and the next page reads it.
-        if (partial && result.Count == 0 && stage == cursor.Source && offset == cursor.Offset && stage < 4 && waiting != stage)
+        // background is the exception: it answers within its own budget, and the next page reads it. So is a source this
+        // page never came to ask.
+        if (partial && lookups[cursor.Source] != null && result.Count == 0 && stage == cursor.Source && offset == cursor.Offset && stage < 4 && waiting != stage)
         {
             stage++;
             offset = 0;
@@ -347,7 +365,7 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
         string externalId, string publicId, Arrivals arrivals)
     {
         if (routes == null || context.Actor?.EffectiveUserId is not { } user)
-            return RadioAsync(headers, Bounded(context, arrivals.FirstBy, context.CancellationToken), provider, externalId, publicId);
+            return Songs(RadioAsync(headers, Bounded(context, arrivals.FirstBy, context.CancellationToken), provider, externalId, publicId));
         var key = RadioKey(user, publicId);
         if (routes.TryRemembered(key, out Candidate[] known))
         {
@@ -360,28 +378,31 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
             var budget = clock.GetUtcNow().Add(BackgroundBudget);
             try
             {
-                // The radio keeps what it gathered when its budget runs out rather than failing.
-                var found = (await RadioAsync(copy, Bounded(context, budget, CancellationToken.None), provider, externalId, publicId)).ToArray();
-                routes.Remember(key, found, NeighboursKept);
+                // The radio keeps what it gathered when its budget runs out or its service fails, and says so.
+                var (found, complete) = await RadioAsync(copy, Bounded(context, budget, CancellationToken.None), provider, externalId, publicId);
+                routes.Remember(key, found, Kept(found, complete));
                 return found;
             }
             catch (Exception error)
             {
                 logger.LogInformation("Autoplay could not read a service song's radio ({ErrorType})", error.GetType().Name);
-                // Kept briefly, so pages don't wait on a radio that just failed again and again.
-                routes.Remember(key, Array.Empty<Candidate>(), TimeSpan.FromMinutes(1));
+                routes.Remember(key, Array.Empty<Candidate>(), ShortKept);
                 return [];
             }
         });
-        return WaitBrieflyAsync(key, 0, running, context, arrivals);
+        return WaitBrieflyAsync(key, 0, running, context, arrivals, arrivals.FirstBy);
+
+        static async Task<IReadOnlyList<Candidate>> Songs(Task<(Candidate[] Found, bool Complete)> radio) => (await radio).Found;
     }
 
-    // Waits for a lookup that goes on in the background until the page's first answer is due. One not back by then
+    private static TimeSpan Kept(Candidate[] found, bool complete) => complete && found.Length > 0 ? NeighboursKept : ShortKept;
+
+    // Waits for a lookup that goes on in the background until the page has to go on (due). One not back by then
     // marks the list late, so the page that later reads it starts it from its top, and the page goes on without it.
     private async Task<IReadOnlyList<Candidate>> WaitBrieflyAsync(string key, int stage, Task<Candidate[]> running, ProtocolExecutionContext context,
-        Arrivals arrivals)
+        Arrivals arrivals, DateTimeOffset due)
     {
-        var answerBy = context.Deadline < arrivals.FirstBy ? context.Deadline : arrivals.FirstBy;
+        var answerBy = context.Deadline < due ? context.Deadline : due;
         using var timeout = new CancellationTokenSource(Remaining(answerBy), clock);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, timeout.Token);
         try
@@ -400,16 +421,16 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
     }
 
     // Autoplay goes on after the seed the listener already has, so its radio neither checks nor leads with the seed.
-    private async Task<IReadOnlyList<Candidate>> RadioAsync(IHeaderDictionary headers, ProtocolExecutionContext context, string provider, string externalId,
+    private async Task<(Candidate[] Found, bool Complete)> RadioAsync(IHeaderDictionary headers, ProtocolExecutionContext context, string provider, string externalId,
         string publicId)
     {
         var radio = await mixes.RadioAsync(context, provider, "song", externalId, publicId, 50, new NativeSearch(headers, context, jellyfin),
             continuation: true);
-        return radio.Select(row => (row.Native?.Id ?? row.Song?.Id) is { } id
+        return (radio.Select(row => (row.Native?.Id ?? row.Song?.Id) is { } id
                 ? new Candidate(id, row.Song?.Title ?? row.Origin?.Title ?? row.Native?.Name, row.Song?.Artist ?? row.Origin?.Artist ?? row.Native?.ArtistText,
                     row.Song?.Isrc ?? row.Origin?.Isrc)
                 : null)
-            .OfType<Candidate>().ToArray();
+            .OfType<Candidate>().ToArray(), radio.Complete);
     }
 
     private async Task<IReadOnlyList<Candidate>> SimilarAsync(ProtocolExecutionContext context, string provider, string externalId, string publicId) =>
@@ -429,8 +450,7 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
         try
         {
             using (RequestTiming.Current?.Stage("library"))
-                library = await NativeCandidatesAsync(http, context, $"Items/{Uri.EscapeDataString(source)}/{(stage == 0 ? "InstantMix" : "Similar")}",
-                    new() { ["userId"] = context.VerifiedBackendPrincipalId, ["limit"] = SourceLimit.ToString(CultureInfo.InvariantCulture) });
+                library = await LibraryListAsync(http, context, source, stage, arrivals);
         }
         catch (OperationCanceledException)
         {
@@ -454,6 +474,48 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
         static bool Same(string id, string other) => id == other || Guid.TryParse(id, out var first) && Guid.TryParse(other, out var second) && first == second;
     }
 
+    // The library's own list, read apart from the page: a media server slow to make it doesn't hold back the service's
+    // songs, and its songs come with the next page. A list in time belongs to its page only, so another autoplay from the
+    // same song gets a fresh mix; one a page went on without is kept for the following pages.
+    private async Task<IReadOnlyList<Candidate>> LibraryListAsync(HttpContext http, ProtocolExecutionContext context, string source, int stage,
+        Arrivals arrivals)
+    {
+        var path = $"Items/{Uri.EscapeDataString(source)}/{(stage == 0 ? "InstantMix" : "Similar")}";
+        var query = new Dictionary<string, string> { ["userId"] = context.VerifiedBackendPrincipalId, ["limit"] = SourceLimit.ToString(CultureInfo.InvariantCulture) };
+        if (routes == null || context.Actor?.EffectiveUserId is not { } user) return await NativeCandidatesAsync(http, context, path, query);
+        var key = $"library-mix:{user:N}:{stage}:{source}";
+        if (routes.TryRemembered(key, out Candidate[] known))
+        {
+            arrivals.Late |= Arrived(key);
+            return known;
+        }
+        var headers = Copy(http.Request.Headers);
+        var running = routes.Continue(key, async () =>
+        {
+            var budget = clock.GetUtcNow().Add(BackgroundBudget);
+            using var timeout = new CancellationTokenSource(BackgroundBudget, clock);
+            try
+            {
+                var found = (await NativeCandidatesAsync(headers, Bounded(context, budget, timeout.Token), path, query)).ToArray();
+                if (WentOnWithout()) routes.Remember(key, found, Kept(found, true));
+                return found;
+            }
+            catch (Exception error)
+            {
+                if (WentOnWithout()) routes.Remember(key, Array.Empty<Candidate>(), ShortKept);
+                // A page still waiting sees the failure itself; its own time running out means something else to it.
+                if (error is OperationCanceledException) throw new HttpRequestException("Library mix is unavailable.", error);
+                throw;
+            }
+        });
+        // Seen here too, for a failure that comes after the page has gone.
+        _ = running.ContinueWith(task => _ = task.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return await WaitBrieflyAsync(key, stage, running, context, arrivals, arrivals.LibraryBy);
+
+        bool WentOnWithout() => routes.TryRemembered(key + ":late", out object _);
+    }
+
     // The service list is worked out once per listener, song and source and kept for the following pages. A page waits
     // for it only briefly; a list not back by then is finished in the background, and the page goes on with the
     // library's own mix.
@@ -471,7 +533,7 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
         var headers = Copy(http.Request.Headers);
         var librarySeed = LibrarySeed(seed, source);
         var running = routes.Continue(key, () => ServiceMixInBackgroundAsync(headers, context, librarySeed, stage, key));
-        return await WaitBrieflyAsync(key, stage, running, context, arrivals);
+        return await WaitBrieflyAsync(key, stage, running, context, arrivals, arrivals.FirstBy);
     }
 
     private async Task<Candidate[]> ServiceMixInBackgroundAsync(IHeaderDictionary headers, ProtocolExecutionContext page, AutoplayLibrarySeed seed,
@@ -485,19 +547,18 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
             var found = await routes!.FindAsync(context, [seed], search: true, timeout.Token);
             // The radio and similar songs keep what they gathered when the budget runs out rather than failing.
             var gathering = Bounded(page, budget, CancellationToken.None);
-            Candidate[] result = !found.TryGetValue(seed.Source, out var song) ? []
-                : (stage == 0 ? await RadioAsync(headers, gathering, song.Provider, song.ExternalId, song.Id)
-                    : await SimilarAsync(gathering, song.Provider, song.ExternalId, song.Id)).ToArray();
+            var (result, complete) = !found.TryGetValue(seed.Source, out var song) ? ([], true)
+                : stage == 0 ? await RadioAsync(headers, gathering, song.Provider, song.ExternalId, song.Id)
+                    : ((await SimilarAsync(gathering, song.Provider, song.ExternalId, song.Id)).ToArray(), true);
             // A list cut short is kept only briefly, so a later page soon asks the service again.
-            routes.Remember(key, result, clock.GetUtcNow() < budget ? NeighboursKept : TimeSpan.FromMinutes(1));
+            routes.Remember(key, result, Kept(result, complete && clock.GetUtcNow() < budget));
             return result;
         }
         catch (Exception error)
         {
             if (error is not OperationCanceledException)
                 logger.LogInformation("Autoplay could not use the service copy of a library song ({ErrorType})", error.GetType().Name);
-            // Kept briefly, so pages don't wait on a lookup that just failed again and again.
-            routes!.Remember(key, Array.Empty<Candidate>(), TimeSpan.FromMinutes(1));
+            routes!.Remember(key, Array.Empty<Candidate>(), ShortKept);
             return [];
         }
     }

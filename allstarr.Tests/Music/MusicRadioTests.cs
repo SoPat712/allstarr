@@ -452,7 +452,45 @@ public sealed class MusicRadioTests
             });
     }
 
-    private static Task<IReadOnlyList<MusicSearchEntry<string>>> Radio(MusicMixService service,
+    // The radio says when it isn't all it could be: its time ran out, or its service failed.
+    [Theory]
+    [InlineData("answers", 50, true)]
+    [InlineData("fails", 50, false)]
+    [InlineData("hangs", 50, false)]
+    [InlineData("stops", 50, false)]
+    [InlineData("hangs", 1, false)]
+    public async Task SongRadio_SaysWhetherItIsComplete(string similar, int limit, bool complete)
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var gateway = Gateway();
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", It.IsAny<int>()))
+            .Returns(async (ProtocolExecutionContext context, string _, string _, int _) =>
+            {
+                asked.TrySetResult();
+                if (similar == "fails") throw new HttpRequestException("down");
+                if (similar == "hangs") await new TaskCompletionSource().Task;
+                // A service that heeds the budget ends with it.
+                if (similar == "stops") await Task.Delay(Timeout.InfiniteTimeSpan, context.CancellationToken);
+                return [Song("one")];
+            });
+        using var service = new MusicMixService(gateway.Object, timeProvider: clock);
+        var context = new ProtocolExecutionContext(ProtocolKind.Jellyfin, "backend", "listener", null, "radio", clock.GetUtcNow().AddMinutes(1), default);
+
+        var pending = Radio(service, context, limit);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        if (similar is "hangs" or "stops") clock.Advance(TimeSpan.FromSeconds(5));
+        var radio = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal("ext-deezer-song-seed", radio[0].Song!.Id);
+        Assert.Equal(complete, radio.Complete);
+        // A cut-short radio is asked again at once; one whose service failed only after a minute.
+        await Radio(service, context, limit, new CancellationTokenSource(TimeSpan.FromMilliseconds(200)).Token).ContinueWith(_ => { });
+        gateway.Verify(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", It.IsAny<int>()),
+            Times.Exactly(similar is "hangs" or "stops" ? 2 : 1));
+    }
+
+    private static Task<MusicRadio<string>> Radio(MusicMixService service,
         ProtocolExecutionContext context, int limit, CancellationToken token = default) =>
         service.RadioAsync(context, "deezer", "song", "seed", "ext-deezer-song-seed", limit, Native(), token);
 

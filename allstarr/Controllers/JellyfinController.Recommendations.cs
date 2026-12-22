@@ -10,6 +10,28 @@ public partial class JellyfinController
 {
     private sealed record RecommendationResponse(string Body, string ContentType, int Status);
 
+    // A radio ends within its own budget with the songs it has; one still being written out when the answer is due gets
+    // this much longer, so a short stall doesn't turn a song's radio into an empty mix.
+    private static readonly TimeSpan RadioGrace = TimeSpan.FromSeconds(1);
+
+    // How close to its deadline an answer may come and still count as one the deadline didn't cut short: a timer can
+    // fire just before the clock reaches the time it was set for.
+    private static readonly TimeSpan DeadlineMargin = TimeSpan.FromMilliseconds(100);
+
+    // What the radio behind this request's answer said about itself; null when the answer isn't a radio.
+    private bool? _radioKeepable;
+
+    // A radio that was cut short, whose service failed or that found nothing beside its seed is never kept here. The mix
+    // service remembers the songs it found for a minute, which spares a service that is down.
+    private async Task<List<Dictionary<string, object?>>> RadioSongsAsync(string provider, string resourceType, string externalId, string itemId, int limit)
+    {
+        _radioKeepable = false;
+        var radio = await _musicMix.RadioAsync(HttpContext.RequireProtocolExecutionContext(), provider, resourceType,
+            externalId, itemId, limit, MixNativeSearch(), HttpContext.RequestAborted);
+        _radioKeepable = radio.Complete && radio.Count > 1;
+        return radio.Select(RenderSearchEntry).ToList();
+    }
+
     private async Task<IActionResult> ReadRecommendationAsync(string itemId, int limit, string? fields, string? userId,
         string kind, Func<Task<IActionResult>> read)
     {
@@ -54,7 +76,14 @@ public partial class JellyfinController
             var pending = read();
             _ = pending.ContinueWith(task => { _ = task.Exception; }, CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            var result = await pending.WaitAsync(linked.Token);
+            IActionResult result;
+            try { result = await pending.WaitAsync(linked.Token); }
+            catch (OperationCanceledException) when (_radioKeepable != null && !pending.IsCompleted && !aborted.IsCancellationRequested)
+            {
+                using var grace = new CancellationTokenSource(RadioGrace, clock);
+                using var last = CancellationTokenSource.CreateLinkedTokenSource(aborted, grace.Token);
+                result = await pending.WaitAsync(last.Token);
+            }
             var options = HttpContext.RequestServices.GetService<IOptions<JsonOptions>>()?.Value.JsonSerializerOptions;
             var response = result switch
             {
@@ -63,9 +92,10 @@ public partial class JellyfinController
                     JsonSerializer.Serialize(json.Value, json.SerializerSettings as JsonSerializerOptions ?? options), json.ContentType ?? "application/json", 200),
                 _ => null
             };
-            // An answer that used the whole budget may be one the budget cut short (a radio of only its seed); keeping it
-            // for six hours would leave the listener that short list every time, so only answers in time are kept.
-            if (response != null && !linked.IsCancellationRequested && clock.GetUtcNow() < bounded.Deadline)
+            // An answer that used the whole budget may be one the budget cut short; keeping it for six hours would leave
+            // the listener that short list every time, so only answers well in time are kept, and only complete radios.
+            if (response != null && _radioKeepable != false && !linked.IsCancellationRequested &&
+                clock.GetUtcNow() < bounded.Deadline - DeadlineMargin)
             {
                 using var body = JsonDocument.Parse(response.Body);
                 if (body.RootElement.TryGetProperty("Items", out var items) && items.GetArrayLength() > 0 &&

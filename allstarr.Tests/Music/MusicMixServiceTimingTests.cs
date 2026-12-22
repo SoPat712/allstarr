@@ -211,6 +211,27 @@ public sealed class MusicMixServiceTimingTests
         { Songs = [new Song { Id = $"found-{index}", Artist = "Artist", Title = $"Track {index}" }] });
     }
 
+    // A failed service answers with nothing too, so an empty list is asked again after a minute, not after six hours.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SimilarAndInstantMix_AnEmptyListIsAskedAgainAfterAMinute(bool album)
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var gateway = Gateway();
+        gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed")).ReturnsAsync((Song?)null);
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed")).ReturnsAsync((Album?)null);
+        using var service = new MusicMixService(gateway.Object, timeProvider: clock, applicationCache: new TestMemoryApplicationCache());
+
+        Assert.Empty(await Read(service, Context(clock), album));
+        clock.Advance(TimeSpan.FromSeconds(59));
+        Assert.Empty(await Read(service, Context(clock), album));
+        AssertReads(gateway, album, 1);
+        clock.Advance(TimeSpan.FromSeconds(2));
+        await Read(service, Context(clock), album);
+        AssertReads(gateway, album, 2);
+    }
+
     private static Mock<IProtocolProviderGateway> Gateway()
     {
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);

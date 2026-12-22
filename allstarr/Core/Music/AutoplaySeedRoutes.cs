@@ -26,7 +26,7 @@ public sealed record AutoplayServiceSong(string Provider, string ExternalId)
 /// automatically are chosen. Answers are kept for a while, so the following pages of one autoplay ask once.
 /// </summary>
 public sealed class AutoplaySeedRoutes(IDbContextFactory<AllstarrDbContext> factory, IProtocolProviderGateway providers,
-    ILogger<AutoplaySeedRoutes> logger) : IDisposable
+    ILogger<AutoplaySeedRoutes> logger, TimeProvider? timeProvider = null) : IDisposable
 {
     private static readonly TimeSpan Found = TimeSpan.FromMinutes(30), NotFound = TimeSpan.FromMinutes(10);
     private readonly MemoryCache cache = new(new MemoryCacheOptions { SizeLimit = 4096 });
@@ -68,13 +68,17 @@ public sealed class AutoplaySeedRoutes(IDbContextFactory<AllstarrDbContext> fact
     internal bool TryRemembered<T>(string key, out T value) where T : class
     {
         value = null!;
-        if (!cache.TryGetValue(key, out T? found) || found == null) return false;
-        value = found;
+        if (!cache.TryGetValue(key, out Remembered? found) || found is not { Value: T kept } || found.Until <= Clock.GetUtcNow()) return false;
+        value = kept;
         return true;
     }
 
     internal void Remember<T>(string key, T value, TimeSpan duration) where T : class =>
-        cache.Set(key, value, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = duration });
+        cache.Set(key, new Remembered(value, Clock.GetUtcNow() + duration), new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = duration });
+
+    private TimeProvider Clock => timeProvider ?? TimeProvider.System;
+
+    private sealed record Remembered(object Value, DateTimeOffset Until);
 
     internal void Forget(string key) => cache.Remove(key);
 

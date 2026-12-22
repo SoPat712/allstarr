@@ -228,8 +228,9 @@ public sealed partial class MusicMixService(IProtocolProviderGateway providers, 
                 var songs = Copy(await read(bounded));
                 if (songs.Count > 0 || !timeout.IsCancellationRequested)
                 {
-                    itemMixCache[key] = new(clock.GetUtcNow().AddHours(6), songs);
-                    if (applicationCache != null)
+                    // A service that failed also answers with nothing, so an empty list is asked again soon.
+                    itemMixCache[key] = new(clock.GetUtcNow().Add(songs.Count > 0 ? TimeSpan.FromHours(6) : TimeSpan.FromMinutes(1)), songs);
+                    if (applicationCache != null && songs.Count > 0)
                         await applicationCache.SetAsync(persistedKey, new StoredItemMix(songs.ToArray(),
                             songs.Select(song => song.PreciseDuration).ToArray(), songs.Select(song => song.SearchRoutes.ToArray()).ToArray()), TimeSpan.FromHours(6));
                     if (itemMixCache.Count > 256)

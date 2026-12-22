@@ -167,33 +167,8 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.VerifyNoOtherCalls();
     }
 
-    [Fact]
-    public async Task ExternalSongRadio_CutShortByItsBudgetIsNotKeptForTheNextRequest()
-    {
-        var seed = RadioSong("42", "Seed");
-        var slow = new TaskCompletionSource<List<Song>>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
-        gateway.Setup(service => service.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "42"))
-            .ReturnsAsync(seed);
-        gateway.Setup(service => service.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "42", 50))
-            .Returns(() => slow.Task);
-        gateway.Setup(service => service.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>()))
-            .ReturnsAsync(true);
-        using var factory = RadioFactory("Jellyfin", gateway);
-        using var client = factory.CreateClient();
-        const string path = "/Items/ext-deezer-song-42/InstantMix?Limit=50&api_key=fixture-key";
-
-        // The similar songs never arrive within the budget, so the first answer is the seed alone.
-        using (var first = await client.GetAsync(path))
-            Assert.Equal([seed.Id], ReadRadioIds(await first.Content.ReadAsStringAsync(), "Jellyfin", "json", ""));
-        slow.SetResult([RadioSong("43", "Similar")]);
-        using var second = await client.GetAsync(path);
-
-        Assert.Equal([seed.Id, "ext-deezer-song-43"], ReadRadioIds(await second.Content.ReadAsStringAsync(), "Jellyfin", "json", ""));
-        gateway.Verify(service => service.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "42", 50), Times.Exactly(2));
-    }
-
-    private static ProtocolFactory RadioFactory(string backend, Mock<IProtocolProviderGateway> gateway)
+    private static ProtocolFactory RadioFactory(string backend, Mock<IProtocolProviderGateway> gateway, TimeProvider? clock = null,
+        Action<IReadOnlyList<Dictionary<string, object?>>>? shaping = null)
     {
         var index = new Mock<ILibraryIndexService>(MockBehavior.Strict);
         index.Setup(service => service.FindKnownRecordingTracksAsync(It.IsAny<ProtocolExecutionContext>(),
@@ -202,7 +177,11 @@ public sealed partial class ProtocolRouteFixtureTests
         var interaction = new Mock<IJellyfinInteractionProtocolAdapter>(MockBehavior.Strict);
         interaction.Setup(adapter => adapter.CanRunOptionalUserWork(It.IsAny<ProtocolExecutionContext?>())).Returns(true);
         interaction.Setup(adapter => adapter.ShapeInstantMix(It.IsAny<IReadOnlyList<Dictionary<string, object?>>>()))
-            .Returns((IReadOnlyList<Dictionary<string, object?>> items) => new JellyfinInteractionProtocolAdapter().ShapeInstantMix(items));
+            .Returns((IReadOnlyList<Dictionary<string, object?>> items) =>
+            {
+                shaping?.Invoke(items);
+                return new JellyfinInteractionProtocolAdapter().ShapeInstantMix(items);
+            });
         return new ProtocolFactory(backend,
             request => RadioAuthenticationResponse(request) ?? throw new InvalidOperationException($"Unexpected upstream request: {request.RequestUri}"),
             services =>
@@ -213,6 +192,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 services.AddSingleton(index.Object);
                 services.RemoveAll<IJellyfinInteractionProtocolAdapter>();
                 services.AddSingleton(interaction.Object);
+                if (clock != null) services.AddSingleton(clock);
             }, new Dictionary<string, string?>
             {
                 ["Playback:LastFmSimilarEnabled"] = "false",

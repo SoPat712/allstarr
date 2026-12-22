@@ -17,9 +17,10 @@ public sealed partial class MusicMixService : IDisposable
     /// A radio from a service song or artist. With <paramref name="continuation"/> the radio goes on after a song the
     /// listener already has, as autoplay does: the seed is neither checked nor put first and its copies are left out,
     /// and a song that search would list (its source streams to the listener now and it isn't known not to play) is
-    /// taken without resolving a stream for it first; other songs are still checked in full.
+    /// taken without resolving a stream for it first; other songs are still checked in full. The answer says whether it
+    /// is complete, so nothing keeps a radio that was cut short or whose service failed.
     /// </summary>
-    public async Task<IReadOnlyList<MusicSearchEntry<TPayload>>> RadioAsync<TPayload>(
+    public async Task<MusicRadio<TPayload>> RadioAsync<TPayload>(
         ProtocolExecutionContext context, string providerId, string resourceType, string externalId,
         string publicId, int limit, INativeMusicSearch<TPayload> native, CancellationToken cancellationToken = default,
         bool continuation = false)
@@ -30,7 +31,7 @@ public sealed partial class MusicMixService : IDisposable
         var started = clock.GetTimestamp();
         var deadline = clock.GetUtcNow().AddSeconds(5);
         if (context.Deadline < deadline) deadline = context.Deadline;
-        if (deadline <= clock.GetUtcNow()) return [];
+        if (deadline <= clock.GetUtcNow()) return new([], false);
         var budgetDuration = deadline - clock.GetUtcNow();
         using var timeout = new CancellationTokenSource(budgetDuration > TimeSpan.Zero ? budgetDuration : TimeSpan.Zero, clock);
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(caller.Token, timeout.Token);
@@ -58,6 +59,8 @@ public sealed partial class MusicMixService : IDisposable
         // The songs found are remembered for the next minute only when every source answered or the list filled up; a
         // source the budget cut off is asked again next time instead of leaving a short list for a minute.
         var cutShort = false;
+        // The service's own songs could not be read. The songs others found are still remembered for that minute.
+        var failed = false;
         using var checkSlots = new SemaphoreSlim(RadioChecks);
         // Ends the reads and checks once the list is full or the answer goes out.
         using var enough = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -89,6 +92,7 @@ public sealed partial class MusicMixService : IDisposable
             {
                 cached = true;
                 seedArtist = previous.SeedArtist;
+                failed = previous.Failed;
                 if (continuation) seedSong = previous.Seed;
                 await GatherAsync(previous.Songs.Chunk(50).Select((batch, index) => OfferAsync(batch, index)).ToArray());
             }
@@ -96,7 +100,7 @@ public sealed partial class MusicMixService : IDisposable
             {
                 Song? seed;
                 using (RequestTiming.Current?.Stage("sources")) seed = await providers.GetSongAsync(context, providerId, externalId).WaitAsync(token);
-                if (seed == null) return [];
+                if (seed == null) return new([], false);
                 seedArtist = seed.Artist;
                 // The song the radio starts from still leads, and only when it plays; but its check, which for a download
                 // source resolves a stream and could use the whole budget, runs alongside the other songs' reads.
@@ -112,7 +116,7 @@ public sealed partial class MusicMixService : IDisposable
             else if (resourceType == "artist")
             {
                 var seed = await providers.GetArtistAsync(context, providerId, externalId).WaitAsync(token);
-                if (seed == null) return [];
+                if (seed == null) return new([], false);
                 await GatherAsync(ArtistAsync());
             }
         }
@@ -120,7 +124,7 @@ public sealed partial class MusicMixService : IDisposable
         {
             budgetCanceled = true;
         }
-        catch (Exception) when (!token.IsCancellationRequested) { }
+        catch (Exception) when (!token.IsCancellationRequested) { failed = true; }
 
         accepted.AddRange(taken.Select(item => item.Song));
         result.AddRange(taken.Select(item => item.Row));
@@ -140,7 +144,7 @@ public sealed partial class MusicMixService : IDisposable
         }
 
         if (!cached && cacheKey != null && candidates.Count > 0 && (full || !cutShort))
-            radioCache.Set(cacheKey, new CachedRadio(clock.GetUtcNow().AddMinutes(1), candidates.ToArray(), seedArtist, seedSong),
+            radioCache.Set(cacheKey, new CachedRadio(clock.GetUtcNow().AddMinutes(1), candidates.ToArray(), seedArtist, seedSong, failed),
                 new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1) });
         if (taste != null && context.Actor?.EffectiveUserId is { } listener && accepted.Count > 0)
         {
@@ -149,11 +153,11 @@ public sealed partial class MusicMixService : IDisposable
                 if (!budgetCanceled && !timeout.IsCancellationRequested && clock.GetUtcNow() < deadline)
                 {
                     var ranked = await taste.RankAsync(listener, accepted, seedArtist, token);
-                    return ranked.Select(song =>
+                    return new(ranked.Select(song =>
                     {
                         var row = result[accepted.FindIndex(item => item.Id == song.Id)];
                         return row with { TasteReason = song.TasteReason, Song = row.Song?.WithTasteReason(song.TasteReason) };
-                    }).ToArray();
+                    }).ToArray(), IsComplete());
                 }
             }
             catch (OperationCanceledException) when (!IsCallerAbort())
@@ -170,7 +174,12 @@ public sealed partial class MusicMixService : IDisposable
                 publicId, (long)elapsed.TotalMilliseconds, result.Count);
         }
 
-        return result;
+        return new(result, IsComplete());
+
+        // A full list is complete whatever was still being read; any other needs every read to have answered in time.
+        // The budget's own timer counts as well as the clock, because it can fire just before the deadline.
+        bool IsComplete() => !budgetCanceled && !failed &&
+            (full || !cutShort && !timeout.IsCancellationRequested && clock.GetUtcNow() < deadline);
 
         // The seed goes first once its check says it plays, in place of any copy of it already taken, and the list keeps
         // its limit.
@@ -228,7 +237,7 @@ public sealed partial class MusicMixService : IDisposable
         {
             IReadOnlyList<Song> similar;
             using (RequestTiming.Current?.Stage("sources"))
-                similar = await ReadSourceAsync(providers.GetSimilarSongsAsync(context, providerId, externalId, limit)) ?? [];
+                similar = await ReadSourceAsync(providers.GetSimilarSongsAsync(context, providerId, externalId, limit), main: true) ?? [];
             await OfferAsync(similar, 0);
         }
 
@@ -243,7 +252,7 @@ public sealed partial class MusicMixService : IDisposable
                         Math.Min(limit, SuggestionLookups), enough.Token).WaitAsync(enough.Token)).Suggestions;
             }
             catch (OperationCanceledException) when (enough.IsCancellationRequested && !IsCallerAbort()) { cutShort = true; return; }
-            catch (Exception) when (!IsCallerAbort()) { return; }
+            catch (Exception) when (!IsCallerAbort()) { failed = true; return; }
             // The suggestions are looked up a few at a time, and each one's songs are checked as soon as it is found.
             using var lookupSlots = new SemaphoreSlim(4);
             await Task.WhenAll(suggestions.Select(async (suggestion, index) =>
@@ -267,7 +276,7 @@ public sealed partial class MusicMixService : IDisposable
 
         async Task ArtistAsync()
         {
-            await OfferAsync((await ReadSourceAsync(providers.GetArtistTracksAsync(context, providerId, externalId)) ?? [])
+            await OfferAsync((await ReadSourceAsync(providers.GetArtistTracksAsync(context, providerId, externalId), main: true) ?? [])
                 .Take(10).ToArray(), 0);
             if (enough.IsCancellationRequested) { cutShort = true; return; }
             var related = await ReadSourceAsync(providers.GetSimilarArtistsAsync(context, providerId, externalId, 5)) ?? [];
@@ -281,18 +290,24 @@ public sealed partial class MusicMixService : IDisposable
             }
         }
 
-        // A source's answer, or nothing once the reads end; a source that had not answered by then marks the list short.
-        async Task<T?> ReadSourceAsync<T>(Task<T> read)
+        // A source's answer, or nothing once the reads end. A source that had not answered by then marks the list short,
+        // also when it stopped because the reads ended; the main source failing on its own marks the radio failed.
+        async Task<T?> ReadSourceAsync<T>(Task<T> read, bool main = false)
         {
             var value = await ReadRadioSourceAsync(read, enough.Token);
-            if (!read.IsCompleted) cutShort = true;
+            if (!read.IsCompletedSuccessfully)
+            {
+                if (enough.IsCancellationRequested) cutShort = true;
+                else if (main) failed = true;
+            }
             return value;
         }
 
         // One source's songs, ranked by taste, each checked and taken when it plays.
         async Task OfferAsync(IReadOnlyList<Song> songs, int source)
         {
-            if (enough.IsCancellationRequested || songs.Count == 0) return;
+            if (songs.Count == 0) return;
+            if (enough.IsCancellationRequested) { cutShort = true; return; }
             lock (gate) candidates.AddRange(songs.Take(50));
             if (taste != null && context.Actor?.EffectiveUserId is { } user)
             {
@@ -407,5 +422,5 @@ public sealed partial class MusicMixService : IDisposable
 
     public void Dispose() => radioCache.Dispose();
 
-    private sealed record CachedRadio(DateTimeOffset ExpiresAt, IReadOnlyList<Song> Songs, string? SeedArtist, Song? Seed);
+    private sealed record CachedRadio(DateTimeOffset ExpiresAt, IReadOnlyList<Song> Songs, string? SeedArtist, Song? Seed, bool Failed);
 }

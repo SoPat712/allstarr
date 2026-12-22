@@ -1266,11 +1266,10 @@ public partial class JellyfinController : ControllerBase
         [FromQuery] int limit = 50,
         [FromQuery] string? fields = null,
         [FromQuery] string? userId = null)
-        => ReadRecommendationAsync(itemId, limit, fields, userId, "instant", () => GetInstantMixCoreAsync(itemId, limit, fields, userId));
+        => ReadRecommendationAsync(itemId, limit, fields, userId, "instant", () => GetInstantMixCoreAsync(itemId, limit));
 
-    private async Task<IActionResult> GetInstantMixCoreAsync(string itemId, int limit, string? fields, string? userId)
+    private async Task<IActionResult> GetInstantMixCoreAsync(string itemId, int limit)
     {
-        fields = QueryList("Fields", fields);
         if (JellyfinMusicEndpointPolicy.IsSynthesizedPlaylistId(itemId))
         {
             return await RelaySynthesizedPlaylistTargetAsync(
@@ -1298,8 +1297,7 @@ public partial class JellyfinController : ControllerBase
             try
             {
                 var shuffledMix = resourceType is "song" or "artist"
-                    ? (await _musicMix.RadioAsync(HttpContext.RequireProtocolExecutionContext(), provider!, resourceType!,
-                        externalId!, itemId, limit, MixNativeSearch(), HttpContext.RequestAborted)).Select(RenderSearchEntry).ToList()
+                    ? await RadioSongsAsync(provider!, resourceType, externalId!, itemId, limit)
                     : await ProjectMixSongsAsync(await _musicMix.InstantMixAsync(
                         HttpContext.RequireProtocolExecutionContext(), provider!, resourceType!, externalId!, itemId, limit));
 
