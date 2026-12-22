@@ -182,7 +182,8 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.True(many.Commands.Count == few.Commands.Count, report);
         // The library access check (a listener reads only songs of libraries open to them) adds a fixed two reads, and
         // each built-in source that needs an account adds one read to the playback plan (the user and its accounts).
-        Assert.True(many.Commands.Count <= 45, report);
+        // Damaged library files are one more read for all the songs together.
+        Assert.True(many.Commands.Count <= 46, report);
         // Library hits need no media server read beyond the one that checks they are visible.
         Assert.Equal(new[] { "/Items" }, many.Calls);
         Assert.Equal(new[] { "/Items" }, few.Calls);

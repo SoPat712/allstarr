@@ -1306,13 +1306,13 @@ public class AdminUiController : ControllerBase
             "scrobble" => "scrobble",
             "provider-route" => "streaming",
             "track-identity" or "track-match" or "matching-rollout" => "matching",
-            "library-index" or "library-promotion" => "library",
+            "library-index" or "library-promotion" or "library-file-check" => "library",
             _ => "administration"
         };
         var providerId = ActivityPresentation.SafeText(AuditDetail(item.DetailsJson, "providerId") ?? AuditDetail(item.DetailsJson, "selectedProviderId"), 200);
         var source = providerId ?? (category == "health-check" ? "Health" : category == "background-task" ? "Maintenance" :
             category == "lyrics" ? "Lyrics" : category == "matching-rollout" || MatchingUpkeepCategories.Contains(category) ? "Matching" :
-            category == "onboarding" ? "Setup" : item.Category);
+            category == "onboarding" ? "Setup" : category == "library-file-check" ? "Library" : item.Category);
         (string Label, string Detail) setup = category == "onboarding" ? SetupActivity(item.Action, item.DetailsJson) : ("", "");
         var upkeep = MatchingUpkeepActivity(category, item.Action, item.DetailsJson);
         var detail = category switch
@@ -1341,6 +1341,7 @@ public class AdminUiController : ControllerBase
             "background-task" => ActivityPresentation.SafeText(AuditDetail(item.DetailsJson, "name"), 200) ?? "Background maintenance",
             "health-check" when item.Action == "configured" => "Health monitoring updated",
             "health-check" => "Health check",
+            "library-file-check" => "Damaged library file",
             "scrobble" => "Scrobble recorded",
             "configuration-migration" when item.Action == "legacy-env.apply" => "Allstarr 2 settings imported",
             "library-index" when item.Action == allstarr.Core.Matching.LibraryIndexDiagnostics.WaitingForSubsonicAccessAction =>

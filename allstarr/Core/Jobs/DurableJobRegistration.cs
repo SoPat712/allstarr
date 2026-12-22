@@ -20,6 +20,8 @@ public static class DurableJobRegistration
         // One library scan for better copies, and one approved swap, at a time.
         options.TypeConcurrencyLimits[allstarr.Core.Matching.LibraryBetterCopies.ScanJobType] = 1;
         options.TypeConcurrencyLimits[allstarr.Core.Matching.LibraryBetterCopies.ReplaceJobType] = 1;
+        // Reading a played file for damage uses the disk or the media server playback needs too.
+        options.TypeConcurrencyLimits[allstarr.Core.Music.LibraryFileCheckJobHandler.Type] = 1;
         options.Validate();
         services.AddSingleton(options);
         services.AddSingleton<JobPayloadPolicy>();

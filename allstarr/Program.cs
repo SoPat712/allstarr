@@ -122,6 +122,7 @@ builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Matching.Library
 if (allstarr.Core.Matching.LibraryBetterCopies.Offered)
     builder.Services.AddUpkeepTask<allstarr.Core.Matching.LibraryBetterCopyScanUpkeep>();
 builder.Services.AddSingleton<allstarr.Core.Music.LibraryFileLyrics>();
+builder.Services.AddLibraryFileDamage();
 builder.Services.AddSingleton<allstarr.Core.Music.JellyfinItemLyrics>();
 builder.Services.AddSingleton<allstarr.Core.Music.AddedSongLyrics>();
 builder.Services.AddSingleton<allstarr.Core.Music.ChosenLyricsFiles>();

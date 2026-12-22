@@ -12540,6 +12540,42 @@
           }
         }
       },
+      "V2FileDamage": {
+        "required": [
+          "checkedAt",
+          "ranges"
+        ],
+        "type": "object",
+        "properties": {
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ranges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2FileDamageRange"
+            }
+          }
+        }
+      },
+      "V2FileDamageRange": {
+        "required": [
+          "startMs",
+          "endMs"
+        ],
+        "type": "object",
+        "properties": {
+          "startMs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "endMs": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "V2FollowedLabel": {
         "required": [
           "label",
@@ -16830,6 +16866,21 @@
                 "type": "null"
               }
             ]
+          },
+          "fileDamage": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "description": "The parts of the library file that can\u0027t be read, once Allstarr has found some; absent otherwise. A player that stops at one can go on after it.",
+                "$ref": "#/components/schemas/V2FileDamage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -17032,6 +17083,21 @@
               "number"
             ],
             "format": "double"
+          },
+          "fileDamage": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "description": "The parts of the library file that can\u0027t be read, once Allstarr has found some; absent otherwise. A player that stops at one can go on after it.",
+                "$ref": "#/components/schemas/V2FileDamage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

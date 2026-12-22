@@ -117,7 +117,8 @@ public sealed class PlaybackSignalPipeline(
 public sealed class PlaybackSignalJobHandler(
     IScopedPlaybackScrobbleDelivery scrobbles, IPlaybackLyricsPrefetch lyrics,
     IDbContextFactory<AllstarrDbContext> factory, IPlaybackTrackResolver? tracks = null,
-    DurableJobQueue? recoveryJobs = null, allstarr.Core.Music.TasteService? taste = null) : IDurableJobHandler, IDurableJobRecoveryHandler
+    DurableJobQueue? recoveryJobs = null, allstarr.Core.Music.TasteService? taste = null,
+    allstarr.Core.Music.LibraryFileDamage? libraryFiles = null) : IDurableJobHandler, IDurableJobRecoveryHandler
 {
     private DateTimeOffset? recoveredAt;
     public string JobType => PlaybackSignalPipeline.JobType;
@@ -190,6 +191,9 @@ public sealed class PlaybackSignalJobHandler(
             if (retainHistory)
                 await RecordOccurrenceAsync(payload, track, cancellationToken);
             if (payload.Transition is PlaybackTransition.Start or PlaybackTransition.InferredStart) await lyrics.PrefetchAsync(payload, cancellationToken);
+            // Before the scrobble, which may fail for good. A play reported after the fact never had a start of its own.
+            if (libraryFiles != null && (payload.Dated || payload.Transition is PlaybackTransition.Start or PlaybackTransition.InferredStart or PlaybackTransition.Submission))
+                await libraryFiles.QueuePlayedAsync(payload.Scope.OwnerUserId, payload.ItemId, cancellationToken);
             if (payload.RelayExternally)
                 await scrobbles.DeliverAsync(payload with { SubmittedTrack = track }, cancellationToken);
             return DurableJobCompletion.Success();

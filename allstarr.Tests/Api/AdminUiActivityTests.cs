@@ -68,6 +68,43 @@ public sealed partial class AdminUiActivityTests
     }
 
     [Fact]
+    public async Task ADamagedLibraryFileIsShownByItsSongAndTheReadItselfIsRoutine()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new Factory(database.Options);
+        var owner = Guid.CreateVersion7();
+        var message = allstarr.Core.Music.LibraryFileDamage.Sentence(new() { Title = "Song", Artist = "Artist" }, [new(21180, 29910)]);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Users.Add(new() { Id = owner, DisplayName = "Listener", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.AuditEvents.Add(new()
+            {
+                Id = Guid.CreateVersion7(),
+                ActorUserId = owner,
+                Category = "library-file-check",
+                Action = "damage.found",
+                Outcome = "succeeded",
+                SubjectType = "library-file-check",
+                SubjectId = Guid.NewGuid().ToString("N"),
+                CreatedAt = DateTimeOffset.UtcNow,
+                DetailsJson = JsonSerializer.Serialize(new { message, title = "Song", artist = "Artist", backendItemId = "track-1" })
+            });
+            await db.SaveChangesAsync();
+        }
+        var matches = new TrackMatchCommandService(factory, new TrackMatchDecisionEngine(), new ProviderAccountResolver(factory), new SystemPlatformClock(), Mock.Of<IBackendLibraryAccessResolver>());
+
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(await Controller(factory, matches, owner).GetDashboardActivity()).Value));
+
+        var row = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
+        Assert.Equal("Damaged library file", Text(row, "Label"));
+        Assert.Equal(message, Text(row, "Detail"));
+        Assert.Equal("library", Text(row, "Kind"));
+        Assert.Equal("info", Text(row, "Severity"));
+        Assert.True(allstarr.Services.Admin.ActivityPresentation.IsRoutine("Check a library file", "succeeded", "info", "library.file-check"));
+        Assert.False(allstarr.Services.Admin.ActivityPresentation.IsRoutine("Damaged library file", "succeeded", "info", "damage.found"));
+    }
+
+    [Fact]
     public async Task Empty_playlist_source_attention_shows_kept_songs_message_in_activity()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();

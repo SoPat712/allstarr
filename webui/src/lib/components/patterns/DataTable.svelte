@@ -52,7 +52,7 @@
     /** A replacement header row, for the rare table whose header is not a plain list of columns. */
     head?: Snippet;
     children: Snippet;
-    /** Below this width the table scrolls sideways instead of squeezing, e.g. "48rem". */
+    /** Below this width the table scrolls sideways instead of squeezing, e.g. "48rem". Phones ignore it. */
     minWidth?: string;
     /** Use the column widths exactly (table-layout: fixed). */
     fixed?: boolean;
@@ -138,11 +138,12 @@
     aria-label={label}
     style={resized ? `--data-table-min:${resizedWidth}px` : minWidth ? `--data-table-min:${minWidth}` : undefined}
   >
-    {#if resized || columns.some(column => column.width)}<colgroup>
-        {#each columns as column (column.key)}<col
-            style={columnWidth(column) ? `width:${columnWidth(column)}` : undefined}
-          />{/each}
-      </colgroup>{/if}
+    <colgroup>
+      {#each columns as column (column.key)}<col
+          class:wide={column.wide}
+          style={columnWidth(column) ? `width:${columnWidth(column)}` : undefined}
+        />{/each}
+    </colgroup>
     <thead>
       {#if head}{@render head()}{:else}<tr>
           {#each columns as column, index (column.key)}<th
@@ -338,12 +339,16 @@
     }
   }
   @media (max-width: 650px) {
+    .data-table {
+      min-width: 0;
+    }
     .column-edge {
       display: none;
     }
     .data-table :global(:is(th, td)) {
       padding: var(--space-2) var(--space-3);
     }
+    /* The columns' own widths go with them, or the columns still shown would take them over. */
     .data-table :global(.wide),
     .data-table :global(td.wide) {
       display: none;

@@ -23,6 +23,21 @@ public sealed class BoundedOperationGateTests
     }
 
     [Fact]
+    public async Task HasRoom_TellsWhetherAPlaceIsFreeWithoutTakingIt()
+    {
+        var gate = new BoundedOperationGate(1);
+        Assert.True(gate.HasRoom);
+        Assert.True(gate.HasRoom);
+
+        var only = await gate.TryEnterAsync();
+        Assert.NotNull(only);
+        Assert.False(gate.HasRoom);
+
+        only.Dispose();
+        Assert.True(gate.HasRoom);
+    }
+
+    [Fact]
     public async Task TryEnterAsync_ObservesCancellation()
     {
         var gate = new BoundedOperationGate(1);

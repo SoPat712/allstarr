@@ -24,7 +24,8 @@ public sealed class V2TrackReader(
     ILibraryIndexService libraryIndex,
     ILibraryItemAccess libraryAccess,
     V2LibraryArtists? libraryArtists = null,
-    V2RowIds? rowIds = null)
+    V2RowIds? rowIds = null,
+    Music.LibraryFileDamage? fileDamage = null)
 {
     internal const string LibraryFields = "MediaSources,ProviderIds";
     private static readonly HashSet<string> LosslessCodecs = new(StringComparer.OrdinalIgnoreCase)
@@ -139,6 +140,10 @@ public sealed class V2TrackReader(
         if (libraryRecordings.Length > 0 && identities is ITrackMediaFactsStore transitionsStore)
             using (RequestTiming.Current?.Stage("transitions"))
                 libraryTransitions = await transitionsStore.ReadRecordingTransitionsAsync(libraryRecordings, token);
+        IReadOnlyDictionary<string, Music.LibraryFileDamageMark>? damaged = null;
+        if (library.Count > 0 && fileDamage != null)
+            using (RequestTiming.Current?.Stage("damage"))
+                damaged = await fileDamage.ReadAsync(execution, library.Keys, token);
 
         var tracks = new List<V2Track>();
         var albums = includeAlbums ? new Dictionary<string, V2AlbumSummary>(StringComparer.Ordinal) : null;
@@ -158,6 +163,7 @@ public sealed class V2TrackReader(
                 missing.Add(id);
                 continue;
             }
+            if (damaged?.GetValueOrDefault(target!) is { } damage) built = built with { FileDamage = V2FileDamage.From(damage) };
             var aliases = Aliases(built.Id, id, sources[id], target!, item!.CanonicalRecordingId);
             // Two spellings of one song return it once, answering to both.
             if (returned.TryGetValue(built.Id, out var index))
@@ -210,6 +216,8 @@ public sealed class V2TrackReader(
         var (read, songs) = await details.ReadWithSongsAsync(http, execution, sources.Values.Select(ReadAs).Distinct(StringComparer.Ordinal).ToArray(),
             resolveServingProvider: true);
         var facts = read.Items.ToDictionary(item => item.Id, StringComparer.Ordinal);
+        // One read for the whole list, and only songs the facts say this listener may see are in it.
+        var damaged = fileDamage == null ? null : await fileDamage.ReadAsync(execution, facts.Keys.Where(id => !IsExternal(id)).ToArray(), execution.CancellationToken);
         var tracks = new List<V2TrackFacts>();
         var returned = new Dictionary<string, int>(StringComparer.Ordinal);
         var missing = new List<string>();
@@ -238,7 +246,8 @@ public sealed class V2TrackReader(
                 Provider(item.Provider), externalIds,
                 item.Audio is { } audio ? FormatOf(null, audio.Codec, audio.Bitrate, audio.SampleRate, audio.BitDepth, null) : null,
                 item.Explicit, item.Saved, item.PlayCount, V2TrackShape.Timestamp(item.LastPlayedAt), Keep(item.Keep), Match(item.Match), Lyrics(item.Lyrics),
-                Finite(songs.GetValueOrDefault(ReadAs(source))?.ReplayGain?.TrackGain), Finite(songs.GetValueOrDefault(ReadAs(source))?.ReplayGain?.AlbumGain)));
+                Finite(songs.GetValueOrDefault(ReadAs(source))?.ReplayGain?.TrackGain), Finite(songs.GetValueOrDefault(ReadAs(source))?.ReplayGain?.AlbumGain))
+            { FileDamage = V2FileDamage.From(damaged?.GetValueOrDefault(ReadAs(source))) });
         }
         return new(tracks, missing);
     }

@@ -17,6 +17,12 @@ public sealed class BoundedOperationGate
 
     public BoundedOperationGate(Func<int> capacity) => this.capacity = capacity;
 
+    /// <summary>Whether a caller would get in right now. Asking takes no place, so it never turns anyone else away.</summary>
+    public bool HasRoom
+    {
+        get { lock (gate) return active < Math.Max(1, capacity()); }
+    }
+
     public ValueTask<IDisposable?> TryEnterAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

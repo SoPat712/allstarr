@@ -61,6 +61,7 @@
     { id: "kept", label: "Kept", href: "#/library/kept" },
     { id: "to-library", label: "To library", href: "#/library/to-library" },
     { id: "duplicates", label: "Duplicates", href: "#/library/duplicates" },
+    { id: "damaged", label: "Damaged", href: "#/library/damaged" },
     { id: "better-copies", label: "Better copies", href: "#/library/better-copies" },
     { id: "wanted", label: "Wanted", href: "#/library/wanted" },
     { id: "import", label: "Move your music", href: "#/library/import" },
@@ -198,7 +199,8 @@
         ].includes(route)) ||
         route === "/library/cached" ||
         route === "/library/kept" ||
-        route === "/library/duplicates"),
+        route === "/library/duplicates" ||
+        route === "/library/damaged"),
   );
   $effect(() => {
     if (session?.authenticated && page.params.path === "intelligence") {
@@ -393,6 +395,7 @@
     if (path === "/library/to-library") return import("$lib/components/LibraryPromotionsView.svelte");
     if (path === "/library/wanted") return import("$lib/components/WantedView.svelte");
     if (path === "/library/duplicates") return import("$lib/components/LibraryDuplicatesView.svelte");
+    if (path === "/library/damaged") return import("$lib/components/LibraryDamagedFilesView.svelte");
     if (path === "/library/better-copies" && BETTER_COPIES_OFFERED)
       return import("$lib/components/LibraryBetterCopiesView.svelte");
     if (path === "/library/smart") return import("$lib/components/SmartPlaylistsView.svelte");

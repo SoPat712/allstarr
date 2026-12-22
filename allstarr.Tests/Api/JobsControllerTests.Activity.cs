@@ -163,6 +163,7 @@ public sealed partial class JobsControllerTests
     [InlineData("lyrics.refresh", "Look for better lyrics")]
     [InlineData("listening-history.import", "History import")]
     [InlineData("downloads.quality-check", "Audio quality check")]
+    [InlineData("library.file-check", "Check a library file")]
     [InlineData("extension.session.verify", "Verify source sign-in")]
     [InlineData("problem-alert.delivery", "Send problem alert")]
     [InlineData("recommendation.generate", "Generate recommendations")]

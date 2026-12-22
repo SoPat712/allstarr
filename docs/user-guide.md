@@ -477,6 +477,14 @@ Open a song to see every copy, the kept one first, with its file, format, length
 
 **Held copies** lists what was moved aside and when. **Restore** puts a copy back where it was; playlists, plays and hearts stay with the kept copy. Restoring is refused if another file has taken its place. Delete held copies from the holding folder yourself once you don't want them any more. The rules behind the list are in [duplicate songs](operations/storage.md#duplicate-songs).
 
+### Damaged files
+
+Sometimes a music file is broken in the middle: a few seconds can't be read, often after a bad copy or a tired disk. Some players skip that part. Others, every app that uses Apple's own player among them, take it for the end of the song and jump to the next one, which looks like the app's fault or mine.
+
+So when somebody plays a song from your library, Allstarr reads its file once in the background and remembers whether parts of it are missing. If they are, **Library → Damaged** lists the song with the times that can't be read and where the file is, and **Activity → Events** shows **Damaged library file**. A file is checked again only after it changes, so putting a good copy in its place clears the mark the next time it's played; **Check again** does it right away. If you can live with a file as it is, hide it from the list in its **More** menu. Songs nobody plays aren't checked, and Allstarr never changes, replaces or deletes the file: a fresh rip or download is up to you.
+
+I'd rather miss a damaged file than blame a good one. Some files don't say enough about themselves to be sure, and Allstarr keeps quiet about those. What it looks for in each format is in [damaged files](operations/storage.md#damaged-files).
+
 ### Backups and health
 
 **Backups.** **Settings → Backups** shows the last verified backup, its size and the next run. Daily backups are on by default at **03:00 UTC**, keeping 14 daily, 8 weekly and 10 manual copies. You can change **Backup time (your time)**, which you enter in your own time zone and Allstarr saves in UTC, **Daily copies**, **Weekly copies**, the **Backup folder** and **Manual copies** in **Backup schedule**. **Back up now** makes a snapshot in the background; wait for it to finish before you **Download** it. A saved backup's **More** menu has **Restore…** and **Remove…**; removing deletes that backup's file from the backup folder.

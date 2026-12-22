@@ -182,6 +182,24 @@ Administrators use this from **Library → Duplicates**; see the [user guide](..
 
 Only copies Allstarr placed can be acted on. `POST …/duplicates/{key}/quarantine` moves them, with their lyrics sidecar, to `.allstarr-quarantine/<id>/` inside the same library folder, where media servers do not look; nothing is deleted. Playlists, matches, plays and hearts move to the kept copy. What kept the held file as Allstarr's (the addition that placed it, hearts) moves to the kept copy when Allstarr placed that one too, and is let go when the kept copy is the media server's own file. Every other copy is listed with its path and what to do by hand. `GET …/duplicates/quarantine` lists held copies and `POST …/duplicates/quarantine/{id}/restore` puts one back where it was, with what kept it, refusing when another file has taken its place. Delete held copies yourself once you no longer want them.
 
+### Damaged files
+
+Every library song that is played has its file read once in the background, one at a time and at the lowest priority, waiting while playback is busy converting. A mounted music folder is read directly. Otherwise the original file is fetched from the media server into `cache/file-checks` in the data folder, checked, and deleted. A file over 1 GiB isn't fetched and stays unknown until it changes, and a fetch stops when it would leave the disk under 512 MB free; a file in a mounted folder has no size limit. For a fetch, the listener's stored sign-in is used on Subsonic and the server's access on Jellyfin. Files are only ever read. The result is kept with the file's size and modification time, so a file is read again only when it changed.
+
+A file counts as damaged when audio is missing inside the song, or when it ends at least a second before the length its own headers give:
+
+| Format | Counts as damage | Stays unknown |
+| --- | --- | --- |
+| FLAC | A jump between the sample numbers of two good frames; a frame that fails its own checksum counts as missing | A length that is too long on a file that ends in a whole frame, as after trimming without re-encoding |
+| AAC and ALAC in M4A | Frames the file's index lists that don't decode, or audio data cut short | Files without an index |
+| MP3 | Unreadable bytes between frames, when the frame count in the header is short by about as much | Unreadable bytes in a file without a frame count |
+| Opus and Vorbis in Ogg | Numbered pages missing between two good ones | A cut end, since the file doesn't say how long it is |
+| WAV and AIFF | Less audio data than the header says | Everything inside the audio, which has nothing to check |
+
+Other formats are never marked. Neither are tags after the audio, encoder delay, cover art or a decoder's warnings.
+
+`GET /api/admin/library/damaged-files` lists the damaged files with their paths, for administrators. `POST …/damaged-files/{id}/check` reads one again, and `POST …/damaged-files/{id}/hide` marks one as `hidden` in the list until the file changes or `POST …/damaged-files/{id}/show` brings it back.
+
 ### Better copies
 
 Better copies, which would swap a library song for a better-quality copy, aren't part of version 3.0. The weekly scan does not run, the dashboard has no Library → Better copies tab, and every `/api/admin/library/better-copies` route answers 404. Proposals and held originals that a 3.0 beta stored stay where they are; nothing in your library changes.

@@ -19,6 +19,8 @@ internal static class ActivityPresentation
             action is "run-completed" ||
             // Upkeep of the library index: each indexed song and each pass that links library songs to recordings.
             action is "recording.library-link" or "library-recording-link.complete" or "track.create" or "track.update" ||
+            // One per library song played for the first time; a damaged file has its own event.
+            action is Core.Music.LibraryFileCheckJobHandler.Type ||
             // Recording bookkeeping keeps its plain title ("Recording added") and stays routine by its action.
             action?.StartsWith("canonical-recording.", StringComparison.Ordinal) == true ||
             action?.StartsWith("track-identity.", StringComparison.Ordinal) == true ||

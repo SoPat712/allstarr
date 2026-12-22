@@ -48,6 +48,7 @@ public sealed class LocalCapacityException(string resource = "media-conversion")
 public sealed class MediaConversionGate(MediaCapacityLimits? limits = null)
 {
     private readonly BoundedOperationGate gate = new(() => limits?.Conversions ?? 2);
+    public bool HasRoom => gate.HasRoom;
     public async ValueTask<IDisposable> EnterAsync(CancellationToken token) =>
         await gate.TryEnterAsync(token) ?? throw new LocalCapacityException();
 

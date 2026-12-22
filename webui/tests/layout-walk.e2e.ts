@@ -17,6 +17,7 @@ const pages = [
   "#/library/kept",
   "#/library/to-library",
   "#/library/duplicates",
+  "#/library/damaged",
   "#/library/wanted",
   "#/library/import",
   "#/for-you",

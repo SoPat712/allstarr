@@ -49,6 +49,9 @@ public sealed record V2Track(
      Description("Where the song fades in and out and how loud its first and last seconds are, once Allstarr has measured a complete copy; absent until then.")]
     public V2TrackTransitions? Transitions { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("fileDamage"), Description(V2FileDamage.Meaning)]
+    public V2FileDamage? FileDamage { get; init; }
+
     internal string? SourceVersion { get; init; }
 }
 
@@ -71,6 +74,21 @@ public sealed record V2TrackTransitions(
         new(value.SoundStartMs, value.FadeInEndMs, value.FadeOutStartMs, value.SoundEndMs, value.DurationMs, value.StepMs,
             value.StartLoudness, value.EndLoudness);
 }
+
+/// <summary>The parts of a library song's file that can't be read, in order. Times are milliseconds from the start of the file.</summary>
+public sealed record V2FileDamage(
+    [property: JsonPropertyName("checkedAt")] DateTimeOffset CheckedAt,
+    [property: JsonPropertyName("ranges")] IReadOnlyList<V2FileDamageRange> Ranges)
+{
+    internal const string Meaning = "The parts of the library file that can't be read, once Allstarr has found some; absent otherwise. A player that stops at one can go on after it.";
+
+    internal static V2FileDamage? From(allstarr.Core.Music.LibraryFileDamageMark? mark) => mark == null ? null :
+        new(mark.CheckedAt, mark.Ranges.Select(range => new V2FileDamageRange(range.StartMs, range.EndMs)).ToArray());
+}
+
+public sealed record V2FileDamageRange(
+    [property: JsonPropertyName("startMs")] long StartMs,
+    [property: JsonPropertyName("endMs")] long EndMs);
 
 /// <summary>A named reference; <c>id</c> is null when the source names something it can't identify.</summary>
 public sealed record V2Ref(
@@ -469,7 +487,11 @@ public sealed record V2TrackFacts(
     [property: JsonPropertyName("match")] V2Match? Match,
     [property: JsonPropertyName("lyrics")] V2LyricsAvailability Lyrics,
     [property: JsonPropertyName("trackGainDb"), Description("A service song's measured gain at the −18 LUFS reference, or null; library songs carry their media server's own.")] double? TrackGainDb = null,
-    [property: JsonPropertyName("albumGainDb")] double? AlbumGainDb = null);
+    [property: JsonPropertyName("albumGainDb")] double? AlbumGainDb = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("fileDamage"), Description(V2FileDamage.Meaning)]
+    public V2FileDamage? FileDamage { get; init; }
+}
 
 public sealed record V2TrackFactsResponse(
     [property: JsonPropertyName("tracks")] IReadOnlyList<V2TrackFacts> Tracks,

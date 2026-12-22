@@ -375,6 +375,7 @@ internal static class ActivityJobPresentation
     private static string DisplayName(string type) => type.ToLowerInvariant() switch
     {
         "library.refresh" => "Library refresh",
+        Core.Music.LibraryFileCheckJobHandler.Type => "Check a library file",
         "library.promote" => "Promote song to library",
         "health.smoke" => "Health check",
         "health.cleanup" => "Health cleanup",
