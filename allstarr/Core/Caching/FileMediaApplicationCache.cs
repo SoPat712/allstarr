@@ -420,6 +420,41 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
         }
     }
 
+    /// <summary>
+    /// Removes what has expired and what is over the limits, from the index alone. The full cleanup reads every
+    /// sidecar, with writes waiting, to find what the index can't know: leftovers and files changed behind the cache.
+    /// </summary>
+    internal async Task<int> RemoveExpiredAsync(CancellationToken cancellationToken)
+    {
+        await CountEntriesAsync(cancellationToken);
+        await FlushWritesAsync().WaitAsync(cancellationToken);
+        await WaitForWriteAsync(cancellationToken);
+        try
+        {
+            var now = _clock.UtcNow;
+            var expired = await ReadIndexAsync(index => index.Entries
+                .Where(item => item.Value.ExpiresAt is null || item.Value.ExpiresAt <= now)
+                .Select(item => item.Key).ToArray(), cancellationToken);
+            foreach (var key in expired) DeleteFiles(key);
+            var deleted = expired.Length + await TrimToQuotaAsync();
+            NoteCleanup(deleted);
+            return deleted;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(exception, "Disk media cache cleanup failed");
+            return 0;
+        }
+        finally { _gate.Release(); }
+    }
+
+    private void NoteCleanup(int deleted)
+    {
+        Interlocked.Add(ref _evictions, deleted);
+        Volatile.Write(ref _lastCleanupDeletedEntries, deleted);
+        Interlocked.Exchange(ref _lastCleanupUnixMilliseconds, _clock.UtcNow.ToUnixTimeMilliseconds());
+    }
+
     public async Task<int> CleanupAsync(CancellationToken cancellationToken = default)
     {
         await FlushWritesAsync().WaitAsync(cancellationToken);
@@ -442,11 +477,7 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
             // trim below counts the folder afresh and the index starts again from what is there.
             ResetIndex();
             deleted += await TrimToQuotaAsync();
-            Interlocked.Add(ref _evictions, deleted);
-            Volatile.Write(ref _lastCleanupDeletedEntries, deleted);
-            Interlocked.Exchange(
-                ref _lastCleanupUnixMilliseconds,
-                _clock.UtcNow.ToUnixTimeMilliseconds());
+            NoteCleanup(deleted);
             return deleted;
         }
         catch (Exception exception)
@@ -1034,6 +1065,15 @@ public sealed partial class HybridApplicationCache(
             references.ScanLimitReached || unreferenced.ScanLimitReached, Now);
     }
 
+    /// <summary>What the regular cleanup does between two full ones: no sidecar is read.</summary>
+    internal async Task<int> RemoveExpiredAsync(CancellationToken cancellationToken)
+    {
+        var deleted = 0;
+        foreach (var entry in metadata.Snapshot().Where(item => item.ExpiresAt <= Now).ToArray())
+            if (await metadata.DeleteAsync(entry.Key)) deleted++;
+        return deleted + await media.RemoveExpiredAsync(cancellationToken);
+    }
+
     public async Task<int> CleanupAsync(CancellationToken cancellationToken = default)
     {
         var candidates = await MaintenanceCandidatesAsync(cancellationToken);
@@ -1119,19 +1159,25 @@ public sealed partial class HybridApplicationCache(
         ApplicationCachePolicyRegistry.TryClassify(key, out _) && ApplicationCachePolicyRegistry.IsEnabled(key, _settings);
     private TimeSpan EffectiveExpiry(string key, TimeSpan? expiry) => expiry ?? ApplicationCachePolicyRegistry.Resolve(key, _settings).FreshFor;
     internal TimeSpan CleanupInterval => media.CleanupInterval;
+    internal Task CountMediaEntriesAsync(CancellationToken cancellationToken) => media.CountEntriesAsync(cancellationToken);
 }
 
 public sealed class ApplicationCacheMaintenanceService(
     HybridApplicationCache cache,
     ILogger<ApplicationCacheMaintenanceService> logger, allstarr.Core.Operations.BackgroundTaskActivity? taskActivity = null) : BackgroundService
 {
-    public async Task<int> RunOnceAsync(CancellationToken cancellationToken = default)
+    // The full cleanup reads every sidecar several times. What it finds beyond expired entries only takes up space.
+    internal static readonly TimeSpan FullEvery = TimeSpan.FromHours(6);
+
+    public Task<int> RunOnceAsync(CancellationToken cancellationToken = default) => RunOnceAsync(true, cancellationToken);
+
+    internal async Task<int> RunOnceAsync(bool full, CancellationToken cancellationToken)
     {
         taskActivity?.Register("media-cache-cleanup", "Media cache cleanup", cache.CleanupInterval, false);
         taskActivity?.Started("media-cache-cleanup");
         try
         {
-            var deleted = await cache.CleanupAsync(cancellationToken);
+            var deleted = full ? await cache.CleanupAsync(cancellationToken) : await cache.RemoveExpiredAsync(cancellationToken);
             if (taskActivity != null) await taskActivity.CompletedAsync("media-cache-cleanup", true, cancellationToken);
             return deleted;
         }
@@ -1145,10 +1191,18 @@ public sealed class ApplicationCacheMaintenanceService(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         taskActivity?.Register("media-cache-cleanup", "Media cache cleanup", cache.CleanupInterval, false);
-        using var timer = new PeriodicTimer(cache.CleanupInterval);
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        // A full cache on a busy disk takes a quarter of a minute to count. The first write after a start would do it
+        // with every other write waiting, and the cache page would wait for it too.
+        try { await cache.CountMediaEntriesAsync(stoppingToken); }
+        catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            var deleted = await RunOnceAsync(stoppingToken);
+            logger.LogDebug(exception, "The media cache could not be counted at the start; the first write counts it");
+        }
+        using var timer = new PeriodicTimer(cache.CleanupInterval);
+        var fullRuns = Math.Max(1, (int)(FullEvery / cache.CleanupInterval));
+        for (var run = 0; await timer.WaitForNextTickAsync(stoppingToken); run++)
+        {
+            var deleted = await RunOnceAsync(run % fullRuns == 0, stoppingToken);
             if (deleted > 0)
             {
                 logger.LogDebug("Removed {Count} expired, orphaned, or over-quota cache entries", deleted);

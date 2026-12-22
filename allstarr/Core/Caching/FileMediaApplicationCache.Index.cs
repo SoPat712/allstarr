@@ -69,6 +69,9 @@ public sealed partial class FileMediaApplicationCache
             item => new ApplicationCacheCategoryUsage(item.Value.Entries, item.Value.Bytes)));
     }
 
+    /// <summary>Counts the folder unless that has been done; writes and reads go on meanwhile.</summary>
+    internal Task CountEntriesAsync(CancellationToken cancellationToken) => ReadIndexAsync(_ => true, cancellationToken);
+
     // Test seam: the index as it stands, in key order, to compare with a fresh count from disk.
     internal async Task<(string Key, long PayloadBytes, DateTimeOffset? ExpiresAt, DateTimeOffset LastAccessAt,
         ApplicationCacheCategory Category)[]> IndexedEntriesAsync()

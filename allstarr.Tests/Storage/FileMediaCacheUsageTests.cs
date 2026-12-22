@@ -108,6 +108,28 @@ public sealed class FileMediaCacheUsageTests(ITestOutputHelper output) : IDispos
     }
 
     [Fact]
+    public async Task TheRegularCleanupRemovesExpiredEntriesWithoutCountingTheFolderAgain()
+    {
+        var options = new FileMediaCacheOptions(_root, MaximumBytes: 1000, MaximumEntryBytes: 64);
+        using (var before = new FileMediaApplicationCache(options, _clock, NullLogger<FileMediaApplicationCache>.Instance))
+        {
+            Assert.True(await before.SetStringAsync("artwork:payload:v1:short", "short", TimeSpan.FromMinutes(5)));
+            Assert.True(await before.SetStringAsync("artwork:payload:v1:long", "long", TimeSpan.FromHours(5)));
+        }
+
+        using var cache = new FileMediaApplicationCache(options, _clock, NullLogger<FileMediaApplicationCache>.Instance);
+        await cache.CountEntriesAsync(default);
+        Assert.Equal(0, await cache.RemoveExpiredAsync(default));
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(10);
+        Assert.Equal(1, await cache.RemoveExpiredAsync(default));
+        Assert.Equal("long", await cache.GetStringAsync("artwork:payload:v1:long"));
+        Assert.Single(Directory.GetFiles(_root, "*.payload", SearchOption.AllDirectories));
+        var usage = await cache.GetUsageAsync();
+        Assert.Equal((1L, 4L), (usage.EntryCount, usage.PayloadBytes));
+        Assert.Equal(1, cache.IndexRebuilds);
+    }
+
+    [Fact]
     public async Task OneIndexMatchesAFreshCountAfterWritesDeletesExpiryTrimAndPurge()
     {
         // A quota small enough that writes trim, so the index serves the totals and the trim alike.
