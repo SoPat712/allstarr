@@ -354,9 +354,23 @@ public sealed partial class DurableRuntimeSettingsService : BackgroundService, I
     {
         var definition = RuntimeSettingCatalog.Require(key);
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);
-        var record = await db.RuntimeSettings.AsNoTracking()
-            .SingleOrDefaultAsync(item => item.OwnerUserId == null && item.Key == definition.Key, cancellationToken);
+        var record = await SavedOrAsync(null, () => db.RuntimeSettings.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.OwnerUserId == null && item.Key == definition.Key, cancellationToken));
         return record == null ? FromBootstrap(definition) : FromRecord(record, definition);
+    }
+
+    // A first start on a full disk leaves a database without tables. Nothing can be saved in it, so the values Allstarr
+    // started with apply, and music apps still reach their media server.
+    private static async Task<T> SavedOrAsync<T>(T nothing, Func<Task<T>> read)
+    {
+        try
+        {
+            return await read();
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException exception) when (exception.Message.Contains("no such table", StringComparison.Ordinal))
+        {
+            return nothing;
+        }
     }
 
     public async Task<IReadOnlyDictionary<string, EffectiveRuntimeSetting>> GetManyAsync(
@@ -365,9 +379,9 @@ public sealed partial class DurableRuntimeSettingsService : BackgroundService, I
         var definitions = keys.Select(RuntimeSettingCatalog.Require).DistinctBy(item => item.Key, StringComparer.OrdinalIgnoreCase).ToArray();
         var canonical = definitions.Select(item => item.Key).ToArray();
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);
-        var records = await db.RuntimeSettings.AsNoTracking()
+        var records = await SavedOrAsync([], () => db.RuntimeSettings.AsNoTracking()
             .Where(item => item.OwnerUserId == null && canonical.Contains(item.Key))
-            .ToListAsync(cancellationToken);
+            .ToListAsync(cancellationToken));
         var byKey = records.ToDictionary(item => item.Key, StringComparer.OrdinalIgnoreCase);
         return definitions.ToDictionary(item => item.Key,
             item => byKey.TryGetValue(item.Key, out var record) ? FromRecord(record, item) : FromBootstrap(item),
@@ -744,10 +758,10 @@ public sealed partial class DurableRuntimeSettingsService : BackgroundService, I
         AllstarrDbContext db, Guid? userId, CancellationToken cancellationToken)
     {
         var lockKey = userId.HasValue ? CleanOnlyLockKeys.ForUser(userId.Value) : null;
-        var rows = await db.RuntimeSettings.AsNoTracking()
+        var rows = await SavedOrAsync([], () => db.RuntimeSettings.AsNoTracking()
             .Where(item => (item.OwnerUserId == null || userId.HasValue && item.OwnerUserId == userId) &&
                            (ListeningPreferenceKeys.All.Contains(item.Key) || item.OwnerUserId == null && item.Key == lockKey))
-            .ToListAsync(cancellationToken);
+            .ToListAsync(cancellationToken));
         var lockRow = rows.SingleOrDefault(item => item.Key == lockKey);
         var cleanOnlyLocked = lockRow != null && (bool)FromRecord(lockRow, RuntimeSettingCatalog.Require(lockRow.Key)).Value;
         var householdRows = rows.Where(item => item.OwnerUserId == null && item.Key != lockKey)

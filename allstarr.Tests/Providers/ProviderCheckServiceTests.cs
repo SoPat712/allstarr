@@ -4,6 +4,7 @@ using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 
 namespace allstarr.Tests;
 
@@ -57,6 +58,24 @@ public sealed class ProviderCheckServiceTests
         await runner.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await service.StopAsync(default);
         Assert.True(runner.Canceled);
+    }
+
+    [Fact]
+    public async Task Start_GoesOnWhenTheEarlierResultsCannotBeRead()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new Factory(database.Options);
+        var time = new ManualTimeProvider();
+        var runner = new Mock<IProviderCheckRunner>();
+        runner.Setup(item => item.RestoreAsync(It.IsAny<CancellationToken>())).ThrowsAsync(new InvalidOperationException("no such table"));
+        using var service = new ProviderCheckService(runner.Object, new ProviderCheckRequests(),
+            new BackgroundTaskActivity(factory, time, NullLogger<BackgroundTaskActivity>.Instance),
+            new ConfigurationBuilder().Build(), time, NullLogger<ProviderCheckService>.Instance);
+
+        await service.StartAsync(default);
+
+        Assert.Equal(TimeSpan.FromMinutes(2), await time.NextTimerAsync());
+        await service.StopAsync(default);
     }
 
     [Fact]

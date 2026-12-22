@@ -41,6 +41,20 @@ public sealed class DurableRuntimeSettingsTests : IAsyncLifetime
         Assert.Equal("24", (await restarted.GetAsync("Library:CacheDurationHours")).NormalizedValue);
     }
 
+    [Fact]
+    public async Task ADatabaseThatCouldNotBeCreatedAnswersWithTheValuesFromTheStart()
+    {
+        // What a first start on a full disk leaves behind: a database file without any table.
+        var path = Path.Combine(_database.StorageOptions.DataDirectory, "without-tables.db");
+        var factory = new TestFactory(new DbContextOptionsBuilder<AllstarrDbContext>().UseSqlite($"Data Source={path};Pooling=False").Options);
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Cache:LyricsDays"] = "21" }).Build();
+        var service = new DurableRuntimeSettingsService(factory, configuration, _clock, new RuntimeSettingsChangeSignal());
+
+        Assert.Equal("21", (await service.GetAsync("Cache:LyricsDays")).NormalizedValue);
+        Assert.Equal("21", (await service.GetManyAsync(["Cache:LyricsDays"]))["Cache:LyricsDays"].NormalizedValue);
+        Assert.NotNull(await service.GetPreferencesAsync(null));
+    }
+
     public async Task InitializeAsync()
     {
         _database = await SqliteTestDatabase.CreateAsync();

@@ -71,6 +71,25 @@ public sealed class DurableStorageTests : IAsyncLifetime
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Initializer_ContinuesAfterAStartWasKilledWhilePreparingTheDatabase(bool prepared)
+    {
+        if (prepared) await Initialize(_database.StorageOptions);
+        await using (var context = new AllstarrDbContext(_database.Options))
+        {
+            await context.Database.ExecuteSqlRawAsync(
+                "CREATE TABLE IF NOT EXISTS \"__EFMigrationsLock\" (\"Id\" INTEGER NOT NULL CONSTRAINT \"PK___EFMigrationsLock\" PRIMARY KEY, \"Timestamp\" TEXT NOT NULL);");
+            await context.Database.ExecuteSqlRawAsync(
+                "INSERT INTO \"__EFMigrationsLock\" (\"Id\", \"Timestamp\") VALUES (1, '2026-01-01 00:00:00+00:00');");
+        }
+
+        var state = await Initialize(_database.StorageOptions).WaitAsync(TimeSpan.FromSeconds(60));
+
+        Assert.Equal(DurableStorageReadiness.Ready, state.GetSnapshot().Readiness);
+    }
+
     [Fact]
     public async Task AutoMigrateDisabled_WithPendingSchema_RemainsUnready()
     {
@@ -152,6 +171,9 @@ public sealed class DurableStorageTests : IAsyncLifetime
     [InlineData(DriveType.Fixed, "cifs", true)]
     [InlineData(DriveType.Fixed, "ext4", false)]
     [InlineData(DriveType.Fixed, "apfs", false)]
+    [InlineData(DriveType.Network, "fuseblk", false)]
+    [InlineData(DriveType.Network, "ecryptfs", false)]
+    [InlineData(DriveType.Unknown, "fuse.shfs", false)]
     public void NetworkStorage_IsRejected(DriveType type, string format, bool rejected) =>
         Assert.Equal(rejected, DurableStorageInitializer.IsNetworkFileSystem(type, format));
 

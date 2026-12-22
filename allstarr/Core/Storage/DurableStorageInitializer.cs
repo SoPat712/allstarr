@@ -41,6 +41,7 @@ public sealed class DurableStorageInitializer(
                 SetIncompatible(before);
                 return;
             }
+            if (options.AutoMigrate) await ClearAbandonedMigrationLockAsync(context, cancellationToken);
             if (options.AutoMigrate && before.AppliedSchemaVersion == "none")
             {
                 await using var creating = ForInitialCreate(context);
@@ -80,6 +81,18 @@ public sealed class DurableStorageInitializer(
         }
     }
 
+    // EF Core marks a running migration with a row in the database and waits without end while one is there. A process
+    // that is killed meanwhile, or loses power, leaves its row behind, and no later start would get past it. Only one
+    // process may use a data folder, so a row found at startup belongs to one that is gone.
+    private async Task ClearAbandonedMigrationLockAsync(AllstarrDbContext context, CancellationToken cancellationToken)
+    {
+        await using var command = context.Database.GetDbConnection().CreateCommand();
+        command.CommandText = "SELECT count(*) FROM sqlite_master WHERE name = '__EFMigrationsLock';";
+        if (Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture) == 0) return;
+        if (await context.Database.ExecuteSqlRawAsync("DELETE FROM \"__EFMigrationsLock\";", cancellationToken) > 0)
+            logger.LogWarning("An earlier start was stopped while it prepared the database; this start continues it");
+    }
+
     // A new database is built by running every migration from the first. EF Core warns, once per migration, that a
     // table rebuild or a step outside a transaction could leave data half changed; an empty database has none to lose, so
     // on that first start the notes are logged at debug. An upgrade of an existing database keeps them as warnings.
@@ -111,8 +124,14 @@ public sealed class DurableStorageInitializer(
         }
     }
 
-    internal static bool IsNetworkFileSystem(DriveType type, string format) =>
-        type == DriveType.Network || format.ToLowerInvariant() is "nfs" or "nfs4" or "cifs" or "smb" or "smbfs" or "smb2" or "smb3";
+    // .NET counts a few local filesystems as network ones: NTFS and exFAT disks mounted through FUSE, and the encrypted
+    // folders a Synology NAS offers.
+    internal static bool IsNetworkFileSystem(DriveType type, string format) => format.ToLowerInvariant() switch
+    {
+        "nfs" or "nfs4" or "cifs" or "smb" or "smbfs" or "smb2" or "smb3" => true,
+        "fuseblk" or "ecryptfs" => false,
+        _ => type == DriveType.Network
+    };
 
     private void SetIncompatible(DurableSchemaCompatibilitySnapshot compatibility) =>
         state.Set(DurableStorageReadiness.SchemaIncompatible, compatibility.AppliedSchemaVersion,

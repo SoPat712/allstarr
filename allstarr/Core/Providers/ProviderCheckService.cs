@@ -41,7 +41,13 @@ public sealed class ProviderCheckService(
 
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
-        await runner.RestoreAsync(cancellationToken);
+        // The earlier results only save a wait. Without them, or without a database when the disk is full, Allstarr still
+        // has to start: music apps reach the media server through it.
+        try { await runner.RestoreAsync(cancellationToken); }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is not OutOfMemoryException)
+        {
+            logger.LogWarning("Earlier provider check results could not be read ({ErrorType}); the next check replaces them", exception.GetType().Name);
+        }
         activity.Register("provider-checks", "Provider checks", interval, initialDelay: initialDelay);
         await base.StartAsync(cancellationToken);
     }
