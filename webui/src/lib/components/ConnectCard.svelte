@@ -4,11 +4,17 @@
   import CopyButton from "$lib/components/patterns/CopyButton.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import Notice from "$lib/components/patterns/Notice.svelte";
-  import { listenerSupport, musicClientUrl, type ListenerContext } from "$lib/support";
+  import { settings } from "$lib/api";
+  import { listenerSupport, musicClientUrl, suggestedMusicClientUrl, type ListenerContext } from "$lib/support";
 
   // What a music app asks for when it is added: the server address and the listener's username. An administrator
-  // sees it beside the household's address setting, so theirs follows that setting; `revision` changes when it is saved.
-  let { administrator = false, revision = undefined }: { administrator?: boolean; revision?: unknown } = $props();
+  // sees it beside the household's address setting, so theirs follows that setting; `revision` changes when it is saved,
+  // and `onsaved` reloads that setting after the suggested address is taken from here.
+  let {
+    administrator = false,
+    revision = undefined,
+    onsaved = undefined,
+  }: { administrator?: boolean; revision?: unknown; onsaved?: () => unknown } = $props();
   let context = $state<ListenerContext | null>(null);
   let failed = $state(false);
   let address = $state("");
@@ -17,6 +23,9 @@
   const usableAddress = $derived(musicClientUrl(address));
   const kind = $derived(context?.backend === "Subsonic" ? "Subsonic" : "Jellyfin");
   const unset = $derived(context?.addressSource === "unconfigured");
+  const suggested = $derived(administrator && onsaved ? suggestedMusicClientUrl(window.location) : null);
+  let saving = $state(false);
+  let saveError = $state("");
 
   async function load() {
     try {
@@ -28,6 +37,20 @@
     } catch {
       context = null;
       failed = true;
+    }
+  }
+  async function useSuggested() {
+    if (saving || !suggested) return;
+    saving = true;
+    saveError = "";
+    try {
+      await settings.save({ PUBLIC_LISTENER_URL: suggested });
+      await onsaved?.();
+      await load();
+    } catch (cause) {
+      saveError = cause instanceof Error ? cause.message : "The address could not be saved.";
+    } finally {
+      saving = false;
     }
   }
   onMount(() => void load());
@@ -52,11 +75,24 @@
       </div>
     </header>
     {#if unset}
-      <Notice class="notice-info">
-        {administrator
-          ? "Set the music-client address above, for example http://192.0.2.10:5274: this server's address and port 5274, or your HTTPS address. Everyone copies it from their own settings."
-          : "No address has been set for music apps. Enter the one your administrator gave you; it only changes what you copy."}
-      </Notice>
+      <div class="card-notice">
+        {#if suggested}
+          <Notice>
+            Music apps on your network can probably use <strong>{suggested}</strong>. If you have an HTTPS address,
+            enter it above instead.{#if saveError}
+              {saveError}{/if}
+            {#snippet action()}<Button size="sm" disabled={saving} onclick={useSuggested}>
+                Use this address
+              </Button>{/snippet}
+          </Notice>
+        {:else}
+          <Notice>
+            {administrator
+              ? "Set the music-client address above, for example http://192.0.2.10:5274: this server's address and port 5274, or your HTTPS address. Everyone copies it from their own settings."
+              : "No address has been set for music apps. Enter the one your administrator gave you; it only changes what you copy."}
+          </Notice>
+        {/if}
+      </div>
     {/if}
     <div class="settings-row">
       <div><label for="connect-address"><strong>Server address</strong></label></div>
@@ -74,9 +110,9 @@
         <CopyButton label="Copy server address" value={usableAddress} select={addressField} />
       </span>
     </div>
-    {#if address && !usableAddress}<p class="notice-info" role="status">
-        Use an HTTP or HTTPS address without sign-in details, a query or a fragment.
-      </p>{/if}
+    {#if address && !usableAddress}<div class="card-notice">
+        <Notice tone="warn">Use an HTTP or HTTPS address without sign-in details, a query or a fragment.</Notice>
+      </div>{/if}
     <div class="settings-row">
       <div><label for="connect-username"><strong>Username</strong></label></div>
       <span class="connect-value">

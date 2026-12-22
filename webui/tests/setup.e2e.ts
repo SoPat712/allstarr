@@ -292,7 +292,7 @@ for (const width of [390, 1280])
       // A first visit is not greeted as a return.
       await expect(page.getByText(/^Set up Allstarr one step at a time/)).toBeVisible();
       await expect(page.getByText(/setup again/)).toHaveCount(0);
-      await guide.getByRole("button", { name: "Reviewed, continue" }).focus();
+      await guide.getByRole("button", { name: "Continue", exact: true }).focus();
       await page.keyboard.press("Enter");
       // Focus follows to the next step's heading; routine progress shows no notification over the buttons.
       await expect(guide.getByRole("heading", { name: "Review previous settings", exact: true })).toBeFocused();
@@ -374,9 +374,7 @@ test("The review steps say when there is nothing to review yet", async ({ page }
   await expect(page.getByRole("link", { name: "Open Matches", exact: true })).toBeVisible();
 });
 
-test("The source order step opens both the source order and the sound quality, and the apps step opens Apps", async ({
-  page,
-}) => {
+test("The source order step opens both the source order and the sound quality", async ({ page }) => {
   await guideFixture(page, false, [
     guideSteps[0],
     {
@@ -385,13 +383,6 @@ test("The source order step opens both the source order and the sound quality, a
       explanation: "Choose which service Allstarr tries first.",
       required: false,
       href: "#/settings/quality",
-    },
-    {
-      id: "apps",
-      title: "Connect your music apps",
-      explanation: "Set the address your listeners enter in their music apps.",
-      required: false,
-      href: "#/settings/apps",
     },
   ]);
   await page.goto("#/settings/setup");
@@ -404,8 +395,91 @@ test("The source order step opens both the source order and the sound quality, a
     "href",
     "#/settings/quality",
   );
+});
+
+test("A new installation is asked for three things, and the apps step suggests the address and saves it", async ({
+  page,
+  baseURL,
+}, testInfo) => {
+  // Opened over the network, as from another computer: the same dashboard, answered under an address of its own.
+  const network = "http://192.0.2.10:5275";
+  await page.route(`${network}/**`, async route =>
+    route.fulfill({
+      response: await route.fetch({ url: route.request().url().replace(network, baseURL!.replace(/\/$/, "")) }),
+    }),
+  );
+  const writes: Record<string, string>[] = [];
+  const address = () => writes.at(-1)?.PUBLIC_LISTENER_URL ?? "";
+  await guideFixture(page, false, [
+    guideSteps[0],
+    {
+      id: "sources",
+      title: "Connect music sources",
+      explanation: "Connect a streaming account or install an extension to search and play music you do not own.",
+      required: false,
+      href: "#/sources/services",
+    },
+    {
+      id: "apps",
+      title: "Connect your music apps",
+      explanation: "Music apps connect to Allstarr instead of your media server.",
+      required: false,
+      href: "#/settings/apps",
+    },
+  ]);
+  await page.route("**/api/admin/ui/schema", route =>
+    route.fulfill({
+      json: {
+        configSections: [
+          {
+            id: "client-address",
+            label: "Music-client address",
+            fields: [
+              {
+                key: "PUBLIC_LISTENER_URL",
+                label: "Music-client address",
+                type: "text",
+                valuePath: "operatorSettings.Gateway:PublicListenerUrl",
+                requiresRestart: false,
+              },
+            ],
+          },
+        ],
+        providers: [],
+        priorityGroups: [],
+      },
+    }),
+  );
+  await page.route("**/api/admin/config", route => {
+    if (route.request().method() !== "POST")
+      return route.fulfill({ json: { operatorSettings: { "Gateway:PublicListenerUrl": address() } } });
+    writes.push(route.request().postDataJSON().updates);
+    return route.fulfill({ json: { updatedKeys: ["PUBLIC_LISTENER_URL"], requiresRestart: false } });
+  });
+  await page.route("**/api/admin/ui/listener-context", route =>
+    route.fulfill({
+      json: {
+        backend: "Jellyfin",
+        username: "Fixture",
+        musicClientUrl: address() || null,
+        addressSource: address() ? "configured" : "unconfigured",
+      },
+    }),
+  );
+  await page.goto(`${network}/#/settings/setup`);
+  await expect(page.getByRole("navigation", { name: "Setup steps" }).getByRole("button")).toHaveCount(3);
+  await expect(page.getByText(/already have sensible defaults/)).toBeVisible();
   await page.getByRole("button", { name: /Connect your music apps Optional/ }).click();
-  await expect(page.getByRole("link", { name: "Open Apps", exact: true })).toHaveAttribute("href", "#/settings/apps");
+  const card = page.getByRole("region", { name: "Connect a music app", exact: true });
+  await expect(card).toContainText("http://192.0.2.10:5274");
+  await page.screenshot({ path: testInfo.outputPath("setup-apps-step.png"), fullPage: true });
+  await card.getByRole("button", { name: "Use this address", exact: true }).click();
+  await expect(card.getByLabel("Server address", { exact: true })).toHaveValue("http://192.0.2.10:5274");
+  expect(writes).toEqual([{ PUBLIC_LISTENER_URL: "http://192.0.2.10:5274" }]);
+  await expect(page.getByRole("textbox", { name: "Music-client address", exact: true })).toHaveValue(
+    "http://192.0.2.10:5274",
+  );
+  await expect(page.getByRole("button", { name: "Use this address", exact: true })).toHaveCount(0);
 });
 
 test("Mounted import explains changes and queues originals only after review", async ({ page }) => {
@@ -601,7 +675,7 @@ test("Guide revision conflict preserves the step and supports reload", async ({ 
     route.fulfill({ status: 409, json: { error: "Setup changed in another tab. Reload the guide and try again." } }),
   );
   await page.goto("#/settings/setup");
-  await page.getByRole("button", { name: "Reviewed, continue" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("another tab");
   await page.getByRole("button", { name: "Try again", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
@@ -761,7 +835,7 @@ test("The setup guide asks whether to use the SpotiFLAC extension catalog and ad
   });
   await page.goto("#/");
   const guide = page.getByRole("region", { name: "Set up Allstarr" });
-  await guide.getByRole("button", { name: "Reviewed, continue" }).click();
+  await guide.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(guide.getByRole("heading", { name: "Review previous settings", exact: true })).toBeVisible();
   await guide.getByRole("button", { name: "Skip for now" }).click();
   await expect(guide.getByRole("heading", { name: "Choose your sources", exact: true })).toBeVisible();
@@ -831,7 +905,7 @@ test("The setup guide asks whether to use the SpotiFLAC extension catalog and ad
   );
   await expect(rows.last()).toContainText("SoundCloud");
   await expect(rows.last()).toContainText("Not on yet");
-  await expect(addedHere).toContainText("In the next step, choose which source Allstarr asks first.");
+  await expect(addedHere).toContainText("You can choose which source Allstarr asks first in Settings, Music sources.");
   await hint.screenshot({ path: "test-results/catalog-offer-added.png" });
   // The one waiting for its review points to Sources, where its review and the switch to turn it on are.
   await expect(addedHere.getByRole("link", { name: "Review SoundCloud in Sources", exact: true })).toHaveAttribute(
@@ -855,7 +929,7 @@ test("Reviewing the last step finishes setup and returns Home", async ({ page })
     .getByRole("button", { name: /Choose your sources/ })
     .first()
     .click();
-  await guide.getByRole("button", { name: "Reviewed, continue" }).click();
+  await guide.getByRole("button", { name: "Continue", exact: true }).click();
   await expect.poll(() => completeCalls.length).toBe(1);
   await expect(page).toHaveURL(/#\/$/);
   // Home no longer asks to continue setup.
@@ -1010,7 +1084,7 @@ test("The import report link opens the import step, and reviewing it marks the a
   await page.goto("#/settings/setup?step=legacy-environment");
   const guide = page.getByRole("region", { name: "Set up Allstarr" });
   await expect(guide.getByRole("heading", { name: "Review previous settings", exact: true })).toBeVisible();
-  await guide.getByRole("button", { name: "Reviewed, continue" }).click();
+  await guide.getByRole("button", { name: "Continue", exact: true }).click();
   await expect.poll(() => acknowledged).toEqual(["import-1"]);
 });
 
@@ -1093,7 +1167,6 @@ test("A step already reviewed offers continuing or undoing, and a finished guide
     .click();
   await expect(guide.getByRole("heading", { name: "Your media server", exact: true })).toBeVisible();
   await expect(guide.getByRole("button", { name: "Continue", exact: true })).toBeVisible();
-  await expect(guide.getByRole("button", { name: "Reviewed, continue" })).toHaveCount(0);
   await expect(guide.getByRole("button", { name: "Skip for now" })).toHaveCount(0);
   await expect(guide.getByRole("button", { name: "Finish setup", exact: true })).toHaveCount(0);
   // The page status says the setup is finished, so the guide doesn't repeat it.

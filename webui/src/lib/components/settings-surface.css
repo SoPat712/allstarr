@@ -74,9 +74,6 @@
   color: var(--color-ink-muted);
 }
 /* A notice inside a settings card keeps the rows' inset and the card's own surface around it. */
-.card-notice {
-  padding: var(--space-3) var(--space-4);
-}
 .settings-surface .settings-card footer {
   padding: var(--space-3) var(--space-4);
 }

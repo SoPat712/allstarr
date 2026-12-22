@@ -194,21 +194,21 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
     {
         await EnableIdentity(_firstUserId);
         var first = await _onboarding.SetStepAsync(_firstUserId, "sources", "review", 0, "review-sources");
-        var skipped = await _onboarding.SetStepAsync(_firstUserId, "apple", "skip", first.Revision, "skip-apple");
-        Assert.Contains("apple", skipped.SkippedSteps);
+        var skipped = await _onboarding.SetStepAsync(_firstUserId, "apps", "skip", first.Revision, "skip-apps");
+        Assert.Contains("apps", skipped.SkippedSteps);
         Assert.Equal("reviewed", skipped.Steps.Single(item => item.Id == "sources").State);
         Assert.False(skipped.Completed);
         var restarted = new OnboardingStateService(_factory, new FixedClock(DateTimeOffset.UtcNow));
         var resumed = await restarted.GetAsync(_firstUserId);
         Assert.Equal(skipped.Revision, resumed.Revision);
-        Assert.Equal("skipped", resumed.Steps.Single(item => item.Id == "apple").State);
+        Assert.Equal("skipped", resumed.Steps.Single(item => item.Id == "apps").State);
         Assert.All((await restarted.GetAsync(_secondUserId)).Steps, step => Assert.Equal("pending", step.State));
-        var reset = await restarted.SetStepAsync(_firstUserId, "apple", "reset", resumed.Revision, "reset-apple");
+        var reset = await restarted.SetStepAsync(_firstUserId, "apps", "reset", resumed.Revision, "reset-apps");
         Assert.Empty(reset.SkippedSteps);
-        Assert.Equal("pending", reset.Steps.Single(item => item.Id == "apple").State);
+        Assert.Equal("pending", reset.Steps.Single(item => item.Id == "apps").State);
         var completed = await restarted.CompleteAsync(_firstUserId, "finish");
         Assert.True(completed.Completed);
-        Assert.Contains("apple", completed.SkippedSteps);
+        Assert.Contains("apps", completed.SkippedSteps);
         Assert.DoesNotContain("sources", completed.SkippedSteps);
     }
 
@@ -219,7 +219,7 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
         await EnableIdentity(_firstUserId);
         var saved = await _onboarding.SetStepAsync(_firstUserId, "sources", "review", 0, "first-tab");
         var stale = await Assert.ThrowsAsync<OnboardingStateException>(() =>
-            _onboarding.SetStepAsync(_firstUserId, "apple", "skip", 0, "stale-tab"));
+            _onboarding.SetStepAsync(_firstUserId, "apps", "skip", 0, "stale-tab"));
         Assert.Equal("setup_changed", stale.Code);
         await using (var db = await _factory.CreateDbContextAsync())
         {
@@ -228,7 +228,7 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
             await db.SaveChangesAsync();
         }
         var denied = await Assert.ThrowsAsync<OnboardingStateException>(() =>
-            _onboarding.SetStepAsync(_firstUserId, "apple", "skip", saved.Revision, "revoked-tab"));
+            _onboarding.SetStepAsync(_firstUserId, "apps", "skip", saved.Revision, "revoked-tab"));
         Assert.Equal("backend_identity_required", denied.Code);
         Assert.Equal(saved.Revision, (await _onboarding.GetAsync(_firstUserId)).Revision);
         Assert.IsType<ConflictObjectResult>(await Controller(Session(_firstUserId)).Complete());
@@ -252,13 +252,13 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
     [Fact]
     public async Task StepEndpoint_ReturnsSharedGuideAndRequiresTheAdministratorScope()
     {
-        var request = new OnboardingController.SetupStepRequest("apple", "skip", 0);
+        var request = new OnboardingController.SetupStepRequest("apps", "skip", 0);
         Assert.IsType<UnauthorizedObjectResult>(await Controller(null).SetStep(request));
         Assert.Equal(403, Assert.IsType<ObjectResult>(await Controller(Session(_firstUserId, false)).SetStep(request)).StatusCode);
         await EnableIdentity(_firstUserId);
         var result = Assert.IsType<OkObjectResult>(await Controller(Session(_firstUserId)).SetStep(request));
         var state = Payload(result.Value);
-        Assert.Contains(state.GetProperty("skippedSteps").EnumerateArray(), item => item.GetString() == "apple");
+        Assert.Contains(state.GetProperty("skippedSteps").EnumerateArray(), item => item.GetString() == "apps");
         Assert.Equal(SetupGuide.NewInstallSteps.Count, state.GetProperty("steps").GetArrayLength());
         var stale = Assert.IsType<ConflictObjectResult>(await Controller(Session(_firstUserId)).SetStep(request));
         Assert.Equal("setup_changed", Payload(stale.Value).GetProperty("code").GetString());
@@ -270,12 +270,9 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
         await EnableIdentity(_firstUserId);
         var status = Payload(Assert.IsType<OkObjectResult>(await Controller(Session(_firstUserId)).GetStatus()).Value);
         var steps = status.GetProperty("steps").EnumerateArray().ToArray();
-        var ids = steps.Select(step => step.GetProperty("Id").GetString()).ToArray();
-        Assert.Equal(10, ids.Length);
-        Assert.DoesNotContain("original-media", ids);
-        Assert.DoesNotContain("deployment", ids);
-        // A new installation has no import step; the import itself stays under Settings, Backups and health.
-        Assert.DoesNotContain(OnboardingStateService.LegacyEnvironmentStep, ids);
+        var ids = steps.Select(step => step.GetProperty("Id").GetString()!).ToArray();
+        // Only what it takes to hear music in an app; everything else has a default and a page of its own.
+        Assert.Equal([OnboardingStateService.BackendIdentityStep, "sources", "apps"], ids);
         Assert.DoesNotContain(steps, step => step.GetProperty("Explanation").GetString()!.Contains("SquidWTF"));
         Assert.DoesNotContain(steps, step => step.GetProperty("Explanation").GetString()!.Contains("version 2", StringComparison.OrdinalIgnoreCase));
         Assert.Equal(
@@ -298,14 +295,14 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
             _onboarding.SetStepAsync(_firstUserId, OnboardingStateService.LegacyEnvironmentStep, "skip", 0, "skip-import"));
         Assert.Equal("unknown_step", importRefused.Code);
         var skipped = await _onboarding.SetStepAsync(_firstUserId, "sources", "skip", 0, "skip-sources");
-        Assert.Equal(10, skipped.Steps.Count);
+        Assert.Equal(3, skipped.Steps.Count);
         var completed = await _onboarding.CompleteAsync(_firstUserId, "finish");
         Assert.True(completed.Completed);
-        Assert.Equal(10, completed.Steps.Count);
+        Assert.Equal(3, completed.Steps.Count);
         Assert.All(completed.Steps, step => Assert.NotEqual("pending", step.State));
         Assert.DoesNotContain("deployment", completed.SkippedSteps);
         Assert.DoesNotContain("original-media", completed.SkippedSteps);
-        Assert.Equal(10, (await _onboarding.GetAsync(_firstUserId)).Steps.Count);
+        Assert.Equal(3, (await _onboarding.GetAsync(_firstUserId)).Steps.Count);
         Assert.DoesNotContain(OnboardingStateService.LegacyEnvironmentStep, completed.SkippedSteps);
     }
 

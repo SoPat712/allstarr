@@ -28,19 +28,23 @@ public static class SetupGuide
     public static IReadOnlySet<string> UpgradeOnlySteps { get; } =
         new HashSet<string>(["original-media", "deployment"], StringComparer.Ordinal);
 
-    // A new installation never ran version 2, so its guide has no import step: anyone who still has an old .env file
-    // to bring over finds the same import on Settings, Setup guide. Steps keep version 2 out of their text.
+    // A new installation is asked only for what it takes to hear music in an app. Quality, playlists, lyrics and the rest
+    // have defaults and pages of their own. It never ran version 2, so it has no import step either: anyone who still has
+    // an old .env file to bring over finds the same import on Settings, Setup guide.
+    private static readonly HashSet<string> NewInstallStepIds =
+        new([OnboardingStateService.BackendIdentityStep, "sources", "apps"], StringComparer.Ordinal);
+
     public static IReadOnlyList<SetupGuideStep> NewInstallSteps { get; } = Array.AsReadOnly(Steps
-        .Where(step => !UpgradeOnlySteps.Contains(step.Id) && step.Id != OnboardingStateService.LegacyEnvironmentStep)
+        .Where(step => NewInstallStepIds.Contains(step.Id))
         .Select(step => step.Id switch
         {
             "sources" => step with
             {
                 Explanation = "Connect a streaming account or install an extension to search and play music you do not own. Your own library works without one."
             },
-            "lyrics-kept" => step with
+            "apps" => step with
             {
-                Explanation = "Choose where lyrics come from. Songs you heart and playlists set to keep copies can be saved for everyone on this server."
+                Explanation = "Music apps connect to Allstarr instead of your media server. In your app, add a server with the address below and sign in with your usual media-server account."
             },
             _ => step
         }).ToArray());

@@ -915,8 +915,7 @@
           {:else}
             <PageHeader
               title={setupStarted ? "Continue setting up Allstarr" : "Set up Allstarr"}
-              description={(setupStarted ? "Your progress is saved." : "A few optional steps:") +
-                " Review sources, playlists and household settings when you are ready."}
+              description={setupStarted ? "Your progress is saved. Next up:" : "Next up:"}
             >
               {#snippet status()}<ul class="m-0 list-none p-0 text-sm text-ink-muted">
                   {#each (onboardingState?.steps ?? [])

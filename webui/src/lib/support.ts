@@ -172,6 +172,12 @@ export function musicClientUrl(value: string) {
     return null;
   }
 }
+/** The address music apps can probably use: the one this dashboard was opened at, on the apps' port. A loopback address
+ *  only works on this computer, and an HTTPS one belongs to a proxy whose other addresses nobody here knows. */
+export function suggestedMusicClientUrl(at: Pick<Location, "protocol" | "hostname">) {
+  const local = /(^|\.)localhost$|^127\.|^\[::1\]$/.test(at.hostname);
+  return at.protocol === "http:" && at.hostname && !local ? `http://${at.hostname}:5274` : null;
+}
 export function newReportRequestId() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6] & 15) | 64;

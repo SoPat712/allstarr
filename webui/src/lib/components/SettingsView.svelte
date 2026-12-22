@@ -735,7 +735,7 @@
           {#if !libraryGroups.some(item => item.id === "downloads")}{@render downloadPacing()}{/if}
         {:else if active === "apps"}
           {#each appsGroups as item (item.id)}<SettingsFields section={item} {config} onChanged={refresh} />{/each}
-          <ConnectCard administrator revision={config} />
+          <ConnectCard administrator revision={config} onsaved={refresh} />
           {#if browserOrigins.fields.length}<SettingsFields section={browserOrigins} {config} onChanged={refresh}>
               {#snippet footer()}{#if browserAdvanced.fields.length}<AdvancedFold
                     label="Advanced: methods, headers and credentials"

@@ -214,14 +214,7 @@ const onboardingStatus = {
   steps: [
     guideStep("backend-identity", "Your media server", "Your media-server account decides what you can see and play. Once it is connected, your apps keep working while you finish the other steps.", null, "reviewed"),
     guideStep("sources", "Choose your sources", "Connect a streaming account or install an extension to search and play music you do not own. Your own library works without one.", "#/sources/services"),
-    guideStep("routing-quality", "Set source order and quality", "Choose which service Allstarr tries first for song details, playback, downloads and lyrics. Set the highest quality you want and whether a lower quality is acceptable when that is all a service has. Your own songs always play from your library.", "#/settings/quality"),
-    guideStep("playlists", "Review playlists", "Check the playlists you follow. A playlist can be copied once or kept in sync, into a new playlist or one you already have. Songs keep the order they have on the service, and a sync only removes songs that Allstarr added itself.", "#/library/playlists"),
-    guideStep("matching", "Review matches", "Allstarr plays your own file for a playlist song whenever you have it. Look through the matches it was not sure about and correct any that are wrong.", "#/library/matches"),
-    guideStep("lyrics-kept", "Lyrics and kept songs", "Choose where lyrics come from. Songs you heart and playlists set to keep copies can be saved for everyone on this server.", "#/settings/sources"),
-    guideStep("scrobbling", "Listening history and scrobbling", "Connect Last.fm, ListenBrainz or another history service if you want your plays sent there. A play that may not have arrived is shown for you to check; it is not sent a second time on its own.", "#/sources/accounts"),
-    guideStep("listeners", "Listener choices", "People sign in with their media-server account, and its role decides what they may do. Choose whether they can connect their own service accounts and which shared settings they can change for themselves.", "#/settings/people"),
-    guideStep("apps", "Connect your music apps", "Set the address your listeners enter in their music apps, usually this server's address with port 5274. Then add a Jellyfin or Subsonic server in each app with that address and the usual media-server sign-in. Apps made for Allstarr, such as Songbird, also need Apps built for Allstarr turned on.", "#/settings/apps"),
-    guideStep("apple", "Optional Apple downloads", "Apple downloads are off unless you turn them on, and an Apple account works without them. To turn them on, check the add-on in Sources, run the command shown there on the server, then finish the connection checks.", "#/sources/services/apple-musickit"),
+    guideStep("apps", "Connect your music apps", "Music apps connect to Allstarr instead of your media server. In your app, add a server with the address below and sign in with your usual media-server account.", "#/settings/apps"),
   ],
 };
 

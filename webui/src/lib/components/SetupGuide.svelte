@@ -34,6 +34,8 @@
       ? steps.find(step => step.id === "legacy-environment" && step.state === "pending")
       : undefined,
   );
+  // Only the upgrade guide has a step about the older version's files; a new installation gets the short guide.
+  const newInstall = $derived(!steps.some(step => step.id === "deployment"));
   const nextStep = $derived(upgrade ?? steps.find(step => step.state === "pending"));
   const current = $derived(steps.find(step => step.id === selected) ?? nextStep ?? steps[0]);
   // The import step needs the administrator while the automatic import holds things back for them.
@@ -280,6 +282,8 @@
           {#if current.id === "legacy-environment"}<EnvMigrationCard />
           {:else if current.id === "backend-identity"}
             {#await import("./SetupMediaServerStep.svelte") then { default: MediaServer }}<MediaServer />{/await}
+          {:else if current.id === "apps"}
+            {#await import("./SetupAppsStep.svelte") then { default: Apps }}<Apps />{/await}
           {:else if current.id === "original-media"}<StorageVerificationCard />
           {:else if current.id === "deployment"}{#await import("./UpgradeChecklist.svelte") then { default: UpgradeChecklist }}<UpgradeChecklist
               />{/await}
@@ -308,7 +312,7 @@
                     onclick={() => save("skip")}
                   >
                     Skip for now
-                  </Button>{/if}<Button disabled={busy} onclick={() => save("review")}>Reviewed, continue</Button>
+                  </Button>{/if}<Button disabled={busy} onclick={() => save("review")}>Continue</Button>
               {:else}{#if !current.required}<Button variant="text" disabled={busy} onclick={() => save("reset")}>
                     Review again later
                   </Button>{/if}<Button disabled={busy} onclick={() => save("review")}>Continue</Button>{/if}
@@ -332,7 +336,11 @@
         }}
       />{/await}{/if}
   {#if !guideState.completed}<footer class="setup-finish">
-      <p>Finishing marks the optional steps as skipped. You can come back any time.</p>
+      <p>
+        {newInstall
+          ? "Sound quality, playlists, lyrics and listening history already have sensible defaults. Change them any time in Settings and Sources."
+          : "Finishing marks the optional steps as skipped. You can come back any time."}
+      </p>
       <Button variant="outline" disabled={busy} onclick={finish}>Finish setup</Button>{#if !embedded}<Button
           variant="text"
           href="#/"

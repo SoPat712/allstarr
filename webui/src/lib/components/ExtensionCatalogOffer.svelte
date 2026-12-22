@@ -143,8 +143,8 @@
           </div>{/each}
       </div>
       {#if added.on.length}<p class="catalog-next">
-          Allstarr checks new sources by itself; open one to see how it's doing. In the next step, choose which source
-          Allstarr asks first.
+          Allstarr checks new sources by itself; open one to see how it's doing. You can choose which source Allstarr
+          asks first in Settings, Music sources.
         </p>{/if}
     </section>{/if}
 </section>
