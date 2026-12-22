@@ -8,6 +8,7 @@ using Moq;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
+using Microsoft.Data.Sqlite;
 
 namespace allstarr.Tests;
 
@@ -99,6 +100,39 @@ public sealed class LyricsSearchIndexTests
         Assert.Equal(recording, pending.RecordingId);
         Assert.Empty(changes.TakeRecordings());
         await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task LyricsSearch_AnOlderIndexKeepsWhatItReadAndForgetsSongsThatAreGone()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "lyrics-search-" + Guid.NewGuid().ToString("N"));
+        var options = new StorageOptions { DataDirectory = root };
+        var kept = Guid.NewGuid();
+        var gone = Guid.NewGuid();
+        try
+        {
+            using (var index = new LyricsSearchIndex(options))
+            {
+                Directory.CreateDirectory(root);
+                using var older = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = index.DatabasePath, Pooling = false }.ToString());
+                older.Open();
+                using var write = older.CreateCommand();
+                write.CommandText = $"CREATE TABLE library_state(id TEXT PRIMARY KEY,revision INTEGER NOT NULL);INSERT INTO library_state VALUES('{kept:N}',5),('{gone:N}',6)";
+                write.ExecuteNonQuery();
+            }
+            using (var index = new LyricsSearchIndex(options))
+            {
+                Assert.Equal((5L, 0L), (await index.StampsAsync(default))[kept]);
+                await index.MarkLibraryAsync(kept, 7, default);
+                await index.KeepStampsAsync(new HashSet<Guid> { kept }, default);
+                Assert.Equal(kept, Assert.Single(await index.StampsAsync(default)).Key);
+            }
+            using var reopened = new LyricsSearchIndex(options);
+            var stamp = Assert.Single(await reopened.StampsAsync(default)).Value;
+            Assert.Equal(7, stamp.Revision);
+            Assert.True(stamp.ReadAt > DateTimeOffset.UtcNow.AddMinutes(-5).UtcTicks);
+        }
+        finally { Directory.Delete(root, recursive: true); }
     }
 
     [Fact]

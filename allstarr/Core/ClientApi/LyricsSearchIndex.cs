@@ -23,7 +23,7 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<long, IndexedLyricsDocument> _documents = [];
-    private readonly Dictionary<Guid, long> _libraryStamps = [];
+    private readonly Dictionary<Guid, (long Revision, long ReadAt)> _libraryStamps = [];
     private long _revision;
     private long Revision => Interlocked.Read(ref _revision);
     internal MemoryCache ListenerCache { get; } = new(new MemoryCacheOptions { SizeLimit = 500_000 });
@@ -368,7 +368,7 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
         try
         {
             Open();
-            return _libraryStamps.TryGetValue(id, out var current) && current == revision;
+            return _libraryStamps.TryGetValue(id, out var current) && current.Revision == revision;
         }
         finally { _transaction = null; _gate.Release(); }
     }
@@ -379,11 +379,51 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
         try
         {
             Open();
-            Execute("INSERT INTO library_state(id,revision) VALUES($id,$revision) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision",
-                ("$id", id.ToString("N")), ("$revision", revision));
-            _libraryStamps[id] = revision;
+            var readAt = DateTimeOffset.UtcNow.UtcTicks;
+            Execute("INSERT INTO library_state(id,revision,read_at) VALUES($id,$revision,$read) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,read_at=excluded.read_at",
+                ("$id", id.ToString("N")), ("$revision", revision), ("$read", readAt));
+            _libraryStamps[id] = (revision, readAt);
         }
         finally { _transaction = null; _gate.Release(); }
+    }
+
+    /// <summary>What the index last read of each song, and when: a library song under its own id, a service song under <see cref="StampId"/>.</summary>
+    internal async Task<IReadOnlyDictionary<Guid, (long Revision, long ReadAt)>> StampsAsync(CancellationToken token)
+    {
+        await _gate.WaitAsync(token);
+        try
+        {
+            Open();
+            return new Dictionary<Guid, (long Revision, long ReadAt)>(_libraryStamps);
+        }
+        finally { _transaction = null; _gate.Release(); }
+    }
+
+    /// <summary>One id for a listener's song, whichever services and pages it is known from.</summary>
+    internal static Guid StampId(Guid owner, Guid recording)
+    {
+        Span<byte> both = stackalloc byte[32];
+        owner.TryWriteBytes(both);
+        recording.TryWriteBytes(both[16..]);
+        return new(System.Security.Cryptography.SHA256.HashData(both).AsSpan(0, 16));
+    }
+
+    /// <summary>Forgets the songs that no longer exist, a part at a time so a search never waits long for it.</summary>
+    internal async Task KeepStampsAsync(IReadOnlySet<Guid> known, CancellationToken token)
+    {
+        foreach (var part in (await StampsAsync(token)).Keys.Where(id => !known.Contains(id)).Chunk(2000))
+        {
+            await _gate.WaitAsync(token);
+            try
+            {
+                using var transaction = Open().BeginTransaction();
+                _transaction = transaction;
+                foreach (var id in part) Execute("DELETE FROM library_state WHERE id=$id", ("$id", id.ToString("N")));
+                transaction.Commit();
+                foreach (var id in part) _libraryStamps.Remove(id);
+            }
+            finally { _transaction = null; _gate.Release(); }
+        }
     }
 
     internal static string? ItemKey(Song song)
@@ -427,12 +467,16 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
                 recording TEXT,source TEXT NOT NULL,format TEXT NOT NULL,song TEXT NOT NULL,lyrics BLOB NOT NULL,signature TEXT NOT NULL,provenance TEXT NOT NULL,public_catalog INTEGER NOT NULL,shared_source INTEGER NOT NULL,updated_at INTEGER NOT NULL,
                 UNIQUE(owner,backend,item,source));
             CREATE VIRTUAL TABLE IF NOT EXISTS lines USING fts5(text,doc UNINDEXED,ordinal UNINDEXED,prefix='2 3');
-            CREATE TABLE IF NOT EXISTS library_state(id TEXT PRIMARY KEY,revision INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS library_state(id TEXT PRIMARY KEY,revision INTEGER NOT NULL,read_at INTEGER NOT NULL DEFAULT 0);
             CREATE TEMP TABLE eligible(id INTEGER PRIMARY KEY);
             """);
-        using (var checkpoints = Command("SELECT id,revision FROM library_state"))
+        // An index made before read times were kept: its songs count as read long ago.
+        using (var dated = Command("SELECT COUNT(*) FROM pragma_table_info('library_state') WHERE name='read_at'"))
+            if ((long)dated.ExecuteScalar()! == 0) Execute("ALTER TABLE library_state ADD COLUMN read_at INTEGER NOT NULL DEFAULT 0");
+        using (var checkpoints = Command("SELECT id,revision,read_at FROM library_state"))
         using (var checkpointReader = checkpoints.ExecuteReader())
-            while (checkpointReader.Read()) _libraryStamps[Guid.Parse(checkpointReader.GetString(0))] = checkpointReader.GetInt64(1);
+            while (checkpointReader.Read())
+                _libraryStamps[Guid.Parse(checkpointReader.GetString(0))] = (checkpointReader.GetInt64(1), checkpointReader.GetInt64(2));
         using var command = Command("SELECT id,owner,backend,item,recording,source,format,song,provenance,public_catalog,shared_source,updated_at FROM documents");
         using var reader = command.ExecuteReader();
         while (reader.Read())

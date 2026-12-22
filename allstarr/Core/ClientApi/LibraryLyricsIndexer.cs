@@ -5,6 +5,7 @@ using System.Text;
 using System.Security.Cryptography;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Threading.Channels;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
@@ -37,7 +38,7 @@ public sealed class LyricsSearchChanges(TimeProvider? timeProvider = null) : IAp
         _changes.Writer.TryWrite(new(id));
     }
     private readonly ConcurrentDictionary<(Guid User, Guid Recording), long> _recordings = new();
-    private int _refreshAll = 1;
+    private int _refreshAll;
     public void RecordingChanged(Guid user, Guid recording)
     {
         Interlocked.Increment(ref _version);
@@ -61,7 +62,8 @@ public sealed class LyricsSearchChanges(TimeProvider? timeProvider = null) : IAp
     }
     private readonly ConcurrentDictionary<(Guid User, string Item), long> _songs = new();
     private readonly object _watchGate = new();
-    private readonly Dictionary<string, List<(Guid User, string Item)>> _watched = new(StringComparer.Ordinal);
+    // Hashes of the cache keys: with a few hundred thousand of them the keys themselves would take hundreds of megabytes.
+    private readonly Dictionary<long, (Guid User, string Item)[]> _watched = [];
     private int _watchBindings;
     public void SongChanged(Guid user, string item)
     {
@@ -86,19 +88,24 @@ public sealed class LyricsSearchChanges(TimeProvider? timeProvider = null) : IAp
     }
     public void WatchCacheKey(string key, Guid user, string item)
     {
+        var hash = WatchHash(key);
         lock (_watchGate)
         {
-            if (_watched.TryGetValue(key, out var targets) && targets.Contains((user, item))) return;
-            if (_watchBindings >= 500_000) { Interlocked.Exchange(ref _refreshAll, 1); return; }
-            if (targets == null) _watched[key] = targets = [];
-            targets.Add((user, item));
+            var targets = _watched.GetValueOrDefault(hash) ?? [];
+            // A song past the limit is still read again by the regular sweep.
+            if (_watchBindings >= 500_000 || targets.Contains((user, item))) return;
+            _watched[hash] = [.. targets, (user, item)];
             _watchBindings++;
         }
     }
+
+    private static long WatchHash(string key) => BinaryPrimitives.ReadInt64LittleEndian(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
+
     public void Written(string key)
     {
+        var hash = WatchHash(key);
         (Guid User, string Item)[] targets;
-        lock (_watchGate) targets = _watched.TryGetValue(key, out var watched) ? watched.ToArray() : [];
+        lock (_watchGate) targets = _watched.GetValueOrDefault(hash) ?? [];
         foreach (var target in targets) SongChanged(target.User, target.Item);
     }
     public bool TakeRefreshAll() => Interlocked.Exchange(ref _refreshAll, 0) != 0;
@@ -112,6 +119,18 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
     LyricsRefreshStore? refreshStore = null) : BackgroundService
 {
     public static readonly TimeSpan Pace = TimeSpan.FromMilliseconds(250);
+
+    // Stored lyrics change without a notice reaching the index now and then, so every song is read again after this long.
+    internal static readonly TimeSpan ReadAgainAfter = TimeSpan.FromDays(7);
+    // A sweep with much to read stops here and the next one goes on, starting with what is new by then.
+    private static readonly TimeSpan SweepFor = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan SourcesFor = TimeSpan.FromSeconds(30);
+
+    private sealed record ListenerSources(DateTimeOffset At, IReadOnlyList<ProviderAccountRecord> Accounts,
+        IReadOnlyList<ProviderAccountRecord> Selected, EffectiveProviderPolicySnapshot Policy, string Endpoint);
+
+    private readonly ConcurrentDictionary<Guid, ListenerSources> _sources = new();
+    private long _readAllAfter;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -128,9 +147,7 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
                         await SweepAsync(stoppingToken);
                         nextSweep = DateTimeOffset.UtcNow.AddMinutes(5);
                     }
-                    for (var pending = 0; pending < 128 && changes.Reader.TryRead(out var change); pending++)
-                        if (change.LibraryTrackId != Guid.Empty) await SafelyAsync(() => ProcessAsync(change.LibraryTrackId, stoppingToken), stoppingToken);
-                    await DrainRecordingsAsync(stoppingToken);
+                    await DrainAsync(stoppingToken);
                 }
                 await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
             }
@@ -163,49 +180,81 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
         }
     }
 
+    /// <summary>
+    /// Reads what the index doesn't have yet: library songs that are new or changed, then the songs known from services.
+    /// What was read is remembered across restarts, so a restart goes on from there; each song is read again after
+    /// <see cref="ReadAgainAfter"/>, or right away once so many changes came in that they weren't kept one by one.
+    /// </summary>
     public async Task SweepAsync(CancellationToken token)
     {
-        var refreshAll = changes.TakeRefreshAll();
-        var offset = 0;
-        while (true)
+        if (changes.TakeRefreshAll()) _readAllAfter = DateTimeOffset.UtcNow.UtcTicks;
+        var readAfter = Math.Max(_readAllAfter, (DateTimeOffset.UtcNow - ReadAgainAfter).UtcTicks);
+        var known = new HashSet<Guid>();
+        await SweepLibraryAsync(readAfter, known, token);
+        await SweepServiceSongsAsync(readAfter, known, token);
+        await index.KeepStampsAsync(known, token);
+    }
+
+    private async Task SweepLibraryAsync(long readAfter, HashSet<Guid> known, CancellationToken token)
+    {
+        var stamps = await index.StampsAsync(token);
+        for (var offset = 0; ; offset += 128)
         {
             await using var db = await factory.CreateDbContextAsync(token);
             var page = await db.LibraryTracks.AsNoTracking().Where(track => track.Protocol == "jellyfin")
                 .OrderBy(track => track.Id).Skip(offset).Take(128).ToArrayAsync(token);
             foreach (var track in page)
-                if (refreshAll || !await index.LibraryIsCurrentAsync(track.Id, LibraryRevision(track), token))
-                    await SafelyAsync(() => ProcessAsync(track.Id, token, storedOnly: refreshAll), token);
-            for (var pending = 0; pending < 128 && changes.Reader.TryRead(out var change); pending++)
             {
-                if (change.LibraryTrackId != Guid.Empty) await SafelyAsync(() => ProcessAsync(change.LibraryTrackId, token), token);
+                known.Add(track.Id);
+                if (!stamps.TryGetValue(track.Id, out var stamp) || stamp.Revision != LibraryRevision(track) || stamp.ReadAt < readAfter)
+                    await SafelyAsync(() => ProcessAsync(track.Id, token, storedOnly: true), token);
             }
-            await DrainRecordingsAsync(token);
-            if (page.Length < 128) break;
-            offset += page.Length;
+            await DrainAsync(token);
+            if (page.Length < 128) return;
         }
-        offset = 0;
-        while (true)
+    }
+
+    // A song has an entry for each service and page that showed it, hundreds for some; it is read once for all of them.
+    // Songs never read come first, the newest of them leading, then the ones read longest ago.
+    private async Task SweepServiceSongsAsync(long readAfter, HashSet<Guid> known, CancellationToken token)
+    {
+        await using var db = await factory.CreateDbContextAsync(token);
+        var songs = await db.ExternalMetadataSnapshots.AsNoTracking()
+            .Where(snapshot => snapshot.Protocol == "jellyfin" && (snapshot.ResourceKind == "track" || snapshot.ResourceKind == "playback-metadata"))
+            .Join(db.ProviderTrackIdentities, snapshot => snapshot.ProviderTrackIdentityId, link => (Guid?)link.Id,
+                (snapshot, link) => new { snapshot.OwnerUserId, link.CanonicalRecordingId, snapshot.RetrievedAt })
+            .GroupBy(song => new { song.OwnerUserId, song.CanonicalRecordingId })
+            .Select(group => new { group.Key.OwnerUserId, group.Key.CanonicalRecordingId, RetrievedAt = group.Max(song => song.RetrievedAt) })
+            .ToArrayAsync(token);
+        var stamps = await index.StampsAsync(token);
+        var due = new List<(Guid Owner, Guid Recording, Guid Stamp, long Revision, long ReadAt)>();
+        foreach (var song in songs)
         {
-            await using var db = await factory.CreateDbContextAsync(token);
-            var page = await db.ExternalMetadataSnapshots.AsNoTracking().Where(snapshot => snapshot.Protocol == "jellyfin" &&
-                    snapshot.ProviderTrackIdentityId != null && (snapshot.ResourceKind == "track" || snapshot.ResourceKind == "playback-metadata"))
-                .OrderBy(snapshot => snapshot.Id).Skip(offset).Take(128).Select(snapshot => new
-                {
-                    snapshot.Id,
-                    snapshot.OwnerUserId,
-                    snapshot.RetrievedAt,
-                    Recording = db.ProviderTrackIdentities.Where(link => link.Id == snapshot.ProviderTrackIdentityId)
-                        .Select(link => link.CanonicalRecordingId).FirstOrDefault()
-                }).ToArrayAsync(token);
-            foreach (var snapshot in page)
-            {
-                if (snapshot.Recording == Guid.Empty || !refreshAll && await index.LibraryIsCurrentAsync(snapshot.Id, snapshot.RetrievedAt.UtcTicks, token)) continue;
-                if (await SafelyAsync(() => RefreshRecordingAsync(snapshot.OwnerUserId, snapshot.Recording, token), token))
-                    await index.MarkLibraryAsync(snapshot.Id, snapshot.RetrievedAt.UtcTicks, token);
-            }
-            if (page.Length < 128) break;
-            offset += page.Length;
+            if (song.CanonicalRecordingId == Guid.Empty) continue;
+            var id = LyricsSearchIndex.StampId(song.OwnerUserId, song.CanonicalRecordingId);
+            known.Add(id);
+            var stamp = stamps.GetValueOrDefault(id);
+            if (stamp.Revision != song.RetrievedAt.UtcTicks || stamp.ReadAt < readAfter)
+                due.Add((song.OwnerUserId, song.CanonicalRecordingId, id, song.RetrievedAt.UtcTicks, stamp.ReadAt));
         }
+        var started = Stopwatch.GetTimestamp();
+        var read = 0;
+        foreach (var song in due.OrderBy(song => song.ReadAt).ThenByDescending(song => song.Revision))
+        {
+            if (Stopwatch.GetElapsedTime(started) > SweepFor) break;
+            if (await SafelyAsync(() => RefreshRecordingAsync(song.Owner, song.Recording, token, sweeping: true), token))
+                await index.MarkLibraryAsync(song.Stamp, song.Revision, token);
+            // New changes don't wait for a long sweep.
+            if (++read % 32 == 0) await DrainAsync(token);
+        }
+        if (due.Count > 0) logger.LogDebug("Lyrics search read {Read} of {Due} songs from services", read, due.Count);
+    }
+
+    private async Task DrainAsync(CancellationToken token)
+    {
+        for (var pending = 0; pending < 128 && changes.Reader.TryRead(out var change); pending++)
+            if (change.LibraryTrackId != Guid.Empty) await SafelyAsync(() => ProcessAsync(change.LibraryTrackId, token), token);
+        await DrainRecordingsAsync(token);
     }
 
     public async Task ProcessAsync(Guid id, CancellationToken token, bool storedOnly = false)
@@ -234,7 +283,8 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
         if (current && storedOnly)
         {
             await Task.Delay(Pace, token);
-            await ReadStoredAsync(context, song, track.CanonicalRecordingId, token);
+            await ReadStoredAsync(context, song, track.CanonicalRecordingId, token, sweeping: true);
+            await index.MarkLibraryAsync(id, LibraryRevision(track), token);
             return;
         }
         await Task.Delay(Pace, token);
@@ -263,7 +313,7 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
         await index.MarkLibraryAsync(id, LibraryRevision(track), token);
     }
 
-    private async Task RefreshRecordingAsync(Guid owner, Guid recording, CancellationToken token)
+    private async Task RefreshRecordingAsync(Guid owner, Guid recording, CancellationToken token, bool sweeping = false)
     {
         await using var db = await factory.CreateDbContextAsync(token);
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(user => user.Id == owner && user.Enabled && user.BackendType == "jellyfin", token);
@@ -274,11 +324,11 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
         foreach (var song in songs.Take(50))
         {
             await Task.Delay(Pace, token);
-            await ReadStoredAsync(context, song, recording, token);
+            await ReadStoredAsync(context, song, recording, token, sweeping);
         }
         var native = (await index.SnapshotAsync(context)).Where(document => document.RecordingId == recording && document.Song.IsLocal)
             .DistinctBy(document => document.ItemId).Take(50).ToArray();
-        foreach (var document in native) await ReadStoredAsync(context, document.Song, recording, token);
+        foreach (var document in native) await ReadStoredAsync(context, document.Song, recording, token, sweeping);
     }
 
     private async Task RefreshSongAsync(Guid owner, string itemId, CancellationToken token)
@@ -325,24 +375,37 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
         await ReadStoredAsync(context, song, recording ?? song.CanonicalRecordingId, token);
     }
 
-    private async Task ReadStoredAsync(ProtocolExecutionContext context, Song song, Guid? recording, CancellationToken token)
+    // Who a listener's lyrics come from: their accounts, their settings and the account each service would use. A sweep
+    // reads thousands of songs for the same few listeners, so it looks this up once in a while; a single change always
+    // reads it afresh. An account replaced in between is caught when the lyrics are stored.
+    private async Task<ListenerSources> SourcesAsync(ProtocolExecutionContext context, bool sweeping, CancellationToken token)
     {
-        await using var db = await factory.CreateDbContextAsync(token);
         var owner = context.Principal!.UserId;
+        if (sweeping && _sources.TryGetValue(owner, out var recent) && DateTimeOffset.UtcNow - recent.At < SourcesFor) return recent;
+        await using var db = await factory.CreateDbContextAsync(token);
         var accounts = await db.ProviderAccounts.AsNoTracking().Where(account => account.Enabled &&
             (account.OwnerUserId == null || account.OwnerUserId == owner) &&
             (account.SecretReferenceId == null || db.SecretReferences.Any(secret => secret.Id == account.SecretReferenceId && secret.RevokedAt == null))).ToArrayAsync(token);
-        var links = await db.ProviderTrackIdentities.AsNoTracking().Where(link => link.CanonicalRecordingId == recording &&
-            (link.ProviderAccountId == null || accounts.Select(account => account.Id).Contains(link.ProviderAccountId.Value))).ToArrayAsync(token);
         var policy = await policies.ResolveForUserAsync(owner, token);
         var endpoint = (await runtime.GetAsync("LyricsPlus:BaseUrl", token)).NormalizedValue;
-        var selectedAccounts = new List<ProviderAccountRecord>();
+        var selected = new List<ProviderAccountRecord>();
         foreach (var provider in accounts.Select(account => account.ProviderId).Distinct(StringComparer.Ordinal))
         {
             var plan = await router.PlanAsync<IProviderLyricsCapability>(LyricsSearchIndex.SourceRequest(context, provider));
             if (plan.Candidates.FirstOrDefault()?.Context.Account is { } account)
-                selectedAccounts.AddRange(accounts.Where(candidate => candidate.Id == account.AccountId));
+                selected.AddRange(accounts.Where(candidate => candidate.Id == account.AccountId));
         }
+        return _sources[owner] = new(DateTimeOffset.UtcNow, accounts, selected, policy, endpoint);
+    }
+
+    private async Task ReadStoredAsync(ProtocolExecutionContext context, Song song, Guid? recording, CancellationToken token, bool sweeping = false)
+    {
+        var owner = context.Principal!.UserId;
+        var (_, accounts, selectedAccounts, policy, endpoint) = await SourcesAsync(context, sweeping, token);
+        await using var db = await factory.CreateDbContextAsync(token);
+        var accountIds = accounts.Select(account => account.Id).ToArray();
+        var links = await db.ProviderTrackIdentities.AsNoTracking().Where(link => link.CanonicalRecordingId == recording &&
+            (link.ProviderAccountId == null || accountIds.Contains(link.ProviderAccountId.Value))).ToArrayAsync(token);
         var stored = new List<RichLyrics>();
         var itemId = LyricsSearchIndex.ItemKey(song);
         var observedCache = new ObservedLyricsCache(cache, key =>
