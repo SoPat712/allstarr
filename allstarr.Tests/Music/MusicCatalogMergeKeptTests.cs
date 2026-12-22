@@ -129,6 +129,21 @@ public sealed class MusicCatalogMergeKeptTests
         VerifySearches(1, "Grimes Visions");
     }
 
+    [Fact]
+    public async Task AlbumSongs_AServiceThatFailsIsntAskedOnEveryVisit()
+    {
+        _gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Grimes Visions", 0, 10, 0, null))
+            .ReturnsAsync(new SearchResult { Albums = [Release("deezer", "1", "Visions")] });
+        _gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "1")).ThrowsAsync(new HttpRequestException("paused"));
+
+        Assert.Empty(await AlbumPageAsync());
+        Assert.Empty(await AlbumPageAsync());
+        VerifySearches(1, "Grimes Visions");
+        _clock.Now += MusicCatalogMerge.AskAgainAfterNothing;
+        Assert.Empty(await AlbumPageAsync());
+        VerifySearches(2, "Grimes Visions");
+    }
+
     private async Task<string[]> ArtistPageAsync(params string[] owned) =>
         (await _merge.MissingArtistAlbumsAsync(_context, "Grimes", (owned.Length == 0 ? ["Visions"] : owned)
             .Select(title => new Album { Id = "native-" + title, Title = title, Artist = "Grimes", IsLocal = true }).ToArray()))

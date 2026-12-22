@@ -63,7 +63,10 @@ public sealed partial class MusicCatalogMerge
                     {
                         using var stop = new CancellationTokenSource(GatherFor);
                         var background = ClientApiV2.V2AutoplayReader.Bounded(context, DateTimeOffset.UtcNow.Add(GatherFor), stop.Token);
-                        var found = await find(background);
+                        Additions<T> found;
+                        try { found = await find(background); }
+                        // A service that fails is as silent as one that isn't there; asking it on every visit doesn't help it.
+                        catch (Exception) { found = new([], AskAgainAfterNothing); }
                         var items = keep(kept?.Items ?? [], found.Items);
                         await store.SetAsync(key, new KeptAdditions<T>(_clock.GetUtcNow() + found.Stands, items), KeptFor);
                         return items;
