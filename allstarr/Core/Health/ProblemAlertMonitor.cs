@@ -81,10 +81,12 @@ public sealed class ProblemAlertMonitor(IDbContextFactory<AllstarrDbContext> fac
 
     public async Task SampleAsync(CancellationToken token)
     {
+        await using var db = await factory.CreateDbContextAsync(token);
+        var isNew = await alerts.NewEvidenceAsync(db, token);
+        Task ObserveAsync(ProblemAlertEvidence evidence) => isNew(evidence) ? alerts.ObserveAsync(evidence, token) : Task.CompletedTask;
         if (readiness != null && clock.UtcNow >= _startedAt.AddMinutes(1) &&
             ReadinessEvidence(await readiness.CheckAsync(token), clock.UtcNow) is { } readinessEvidence)
-            await alerts.ObserveAsync(readinessEvidence, token);
-        await using var db = await factory.CreateDbContextAsync(token);
+            await ObserveAsync(readinessEvidence);
         var accounts = await db.ProviderAccounts.AsNoTracking().Where(item => item.Enabled).ToDictionaryAsync(item => item.Id, token);
         var observations = health.Snapshot().Where(item => statuses.IsAlertObservationEnabled(item.Key) &&
             (item.Key.ProviderAccountId is not { } id || accounts.TryGetValue(id, out var account) && account.Revision == item.Value.AccountRevision)).ToArray();
@@ -102,24 +104,24 @@ public sealed class ProblemAlertMonitor(IDbContextFactory<AllstarrDbContext> fac
             var currentTime = ReferenceEquals(currentByKey[key], sample) ? clock.UtcNow : (DateTimeOffset?)null;
             if (ProviderEvidence(resource, owner, sample, currentTime) is { } evidence &&
                 (evidence.Active || statuses.CanProveAccountAuthentication(key)))
-                await alerts.ObserveAsync(evidence, token);
+                await ObserveAsync(evidence);
             if (sample.ReauthenticationRequired && ProviderEvidence(resource, owner,
                     sample with { ReauthenticationRequired = false }, currentTime) is { Kind: "source-failure" } failure)
-                await alerts.ObserveAsync(failure, token);
+                await ObserveAsync(failure);
             if (sample.Health == ProviderHealthState.Healthy && !ProviderRuntimeStatus.IsNeutralReason(sample.ReasonCode) && !recoveryBlocked.Contains(resource))
-                await alerts.ObserveAsync(new("source-failure", resource, owner, false, "warning", sample.ObservedAt, RecoverAfter: 2), token);
+                await ObserveAsync(new("source-failure", resource, owner, false, "warning", sample.ObservedAt, RecoverAfter: 2));
         }
         if (health.AppleDownloadSnapshot is { } apple && health.AppleDownloadObservedAt is { } appleAt &&
             apple.State is Services.AppleMusic.AppleDownloadEndpointState.Available or Services.AppleMusic.AppleDownloadEndpointState.NeedsAuthentication)
-            await alerts.ObserveAsync(new("provider-login", ProviderIds.AppleDownload, null,
-                apple.State == Services.AppleMusic.AppleDownloadEndpointState.NeedsAuthentication, "warning", appleAt), token);
+            await ObserveAsync(new("provider-login", ProviderIds.AppleDownload, null,
+                apple.State == Services.AppleMusic.AppleDownloadEndpointState.NeedsAuthentication, "warning", appleAt));
         var thresholds = ProblemAlertService.ParseThresholds(await db.ProblemAlertConfigurations.AsNoTracking().SingleOrDefaultAsync(token));
         foreach (var sample in disks.Sample())
         {
             var open = await db.ProblemIncidents.AsNoTracking().AnyAsync(item => item.Kind == "disk-space" &&
                 item.Resource == sample.Filesystem && item.State == "open", token);
             if (DiskEvidence(sample.Filesystem, sample.FreeBytes, sample.TotalBytes, thresholds, clock.UtcNow, open) is { } evidence)
-                await alerts.ObserveAsync(evidence with { Detail = new(sample.Roots, sample.FreeBytes, sample.TotalBytes) }, token);
+                await ObserveAsync(evidence with { Detail = new(sample.Roots, sample.FreeBytes, sample.TotalBytes) });
         }
     }
 

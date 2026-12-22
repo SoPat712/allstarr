@@ -110,6 +110,25 @@ public sealed class ProblemAlertTests : IAsyncLifetime
         Assert.Equal(3, await db.NotificationDeliveries.CountAsync());
     }
 
+    // The monitor sees the same samples in every round; only what can change an incident is worth a write.
+    [Fact]
+    public async Task OnlyEvidenceThatCanChangeAnIncidentIsNew()
+    {
+        await using var db = await _factory.CreateDbContextAsync();
+        var isNew = await _service.NewEvidenceAsync(db, default);
+        Assert.False(isNew(Evidence(false)));
+        Assert.True(isNew(Evidence()));
+        // The incident exists from here on, so its recovery in the same round counts.
+        Assert.True(isNew(Evidence(false)));
+
+        await _service.ObserveAsync(Evidence(), default);
+        isNew = await _service.NewEvidenceAsync(db, default);
+        Assert.False(isNew(Evidence()));
+        Assert.False(isNew(Evidence(false)));
+        _now = _now.AddSeconds(30);
+        Assert.True(isNew(Evidence(false)));
+    }
+
     [Fact]
     public async Task RecoveryDuringReopeningCooldownUpdatesStateWithoutAnExtraMessage()
     {

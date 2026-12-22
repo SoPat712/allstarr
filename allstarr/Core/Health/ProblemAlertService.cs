@@ -303,6 +303,27 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
         }).ToArray();
     }
 
+    /// <summary>
+    /// Tells the evidence that can change an incident from what is known already. The monitor sees the same samples in
+    /// every round, and each one it reports takes the database's write lock.
+    /// </summary>
+    internal async Task<Func<ProblemAlertEvidence, bool>> NewEvidenceAsync(AllstarrDbContext db, CancellationToken token)
+    {
+        var known = await db.ProblemIncidents.AsNoTracking().Select(item => new { item.ScopeKey, item.Resource, item.Kind, item.LastObservedAt })
+            .ToDictionaryAsync(item => (item.ScopeKey, item.Resource, item.Kind), item => item.LastObservedAt, token);
+        var reported = new HashSet<(string, string, string)>();
+        return evidence =>
+        {
+            var key = (Scope(evidence.OwnerUserId), evidence.Resource, evidence.Kind);
+            if (!reported.Contains(key) && (known.TryGetValue(key, out var last) ? last >= evidence.ObservedAt : !evidence.Active)) return false;
+            // What was reported in this round changed the incident, so the next sample is judged by the incident itself.
+            reported.Add(key);
+            return true;
+        };
+    }
+
+    private string Scope(Guid? owner) => Deployment + ":" + (owner?.ToString("N") ?? "household");
+
     public async Task ObserveAsync(ProblemAlertEvidence evidence, CancellationToken token)
     {
         await _gate.WaitAsync(token);
@@ -322,7 +343,7 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
         if (evidence.Kind is not ("provider-login" or "source-failure" or "disk-space" or "health-check") ||
             evidence.Resource.Length is < 1 or > 300 || evidence.Severity is not ("warning" or "critical"))
             throw new ArgumentException("Invalid problem observation.");
-        var scope = Deployment + ":" + (evidence.OwnerUserId?.ToString("N") ?? "household");
+        var scope = Scope(evidence.OwnerUserId);
         var row = await db.ProblemIncidents.SingleOrDefaultAsync(item => item.ScopeKey == scope &&
             item.Resource == evidence.Resource && item.Kind == evidence.Kind, token);
         if (row == null)
