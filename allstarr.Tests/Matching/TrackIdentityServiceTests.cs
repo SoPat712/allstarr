@@ -460,7 +460,7 @@ public sealed partial class TrackIdentityServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task MultipleTargetIdsInSameScope_AreReportedAsAmbiguous()
+    public async Task ARecordingWithSeveralCopiesAtOneServicePlaysTheSameOneHoweverItIsAskedFor()
     {
         var actor = Actor(_userA);
         var recording = await _service.CreateRecordingAsync(actor, "ambiguous-target");
@@ -476,8 +476,9 @@ public sealed partial class TrackIdentityServiceTests : IAsyncLifetime
             deezer,
             new ProviderTrackIdentityTarget("deezer"));
 
-        Assert.Equal(TrackIdentityTranslationStatus.TargetAmbiguous, translated.Status);
-        Assert.Null(translated.Target);
+        Assert.Equal(TrackIdentityTranslationStatus.Translated, translated.Status);
+        var asked = await _service.ResolveTargetAsync(deezer, recording.Recording.Id, new ProviderTrackIdentityTarget("deezer"));
+        Assert.Equal(asked!.ExternalId.Value, translated.Target!.ExternalId.Value);
     }
 
     [Fact]

@@ -21,8 +21,7 @@ public enum TrackIdentityTranslationStatus
 {
     Translated,
     SourceNotLinked,
-    TargetNotLinked,
-    TargetAmbiguous
+    TargetNotLinked
 }
 
 public sealed record CanonicalRecordingIdentity(
@@ -663,20 +662,15 @@ public sealed partial class TrackIdentityService : ITrackIdentityService, ITrack
                   item.Scope == ProviderIdentityScope.Account &&
                   item.ProviderAccountId == targetAccount.Id)))
             .ToListAsync(cancellationToken);
-        var preferred = PreferAccountScope(candidates, targetAccount?.Id);
-        if (preferred.Count == 0)
+        // A service often has one recording on two albums. Either copy is the song, so the one it plays by its own id
+        // (ResolveTargetAsync) is taken here too.
+        var preferred = CatalogIdentityPolicy.OrderForPlayback(PreferAccountScope(
+            candidates.Where(CatalogIdentityPolicy.IsPlaybackEligible).ToArray(), targetAccount?.Id)).FirstOrDefault() ??
+            PreferAccountScope(candidates, targetAccount?.Id).FirstOrDefault();
+        if (preferred == null)
         {
             return new TrackIdentityTranslationResult(
                 TrackIdentityTranslationStatus.TargetNotLinked,
-                source.CanonicalRecordingId,
-                source,
-                null);
-        }
-
-        if (preferred.Count > 1)
-        {
-            return new TrackIdentityTranslationResult(
-                TrackIdentityTranslationStatus.TargetAmbiguous,
                 source.CanonicalRecordingId,
                 source,
                 null);
@@ -686,7 +680,7 @@ public sealed partial class TrackIdentityService : ITrackIdentityService, ITrack
             TrackIdentityTranslationStatus.Translated,
             source.CanonicalRecordingId,
             source,
-            await WithRecordingAsync(context, preferred[0], cancellationToken));
+            await WithRecordingAsync(context, preferred, cancellationToken));
     }
 
     private async Task<TrackIdentityLinkResult> CompleteExistingLinkAsync(

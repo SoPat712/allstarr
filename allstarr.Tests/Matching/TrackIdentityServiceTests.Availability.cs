@@ -1,5 +1,6 @@
 using System.Net;
 using allstarr.Core.Identity;
+using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Routing;
 using Microsoft.Extensions.Configuration;
@@ -99,6 +100,25 @@ public sealed partial class TrackIdentityServiceTests
         context.ProviderAccounts.Add(account);
         await context.SaveChangesAsync();
         return account;
+    }
+
+    // One recording on two albums of a service is still a song that service has. It used to be left out, so the search for
+    // another source skipped a service that could play it.
+    [Fact]
+    public async Task RecordingAvailabilityEvidence_NamesAServiceThatHasTheRecordingTwice()
+    {
+        var actor = Actor(_userA);
+        var recording = (await _service.CreateRecordingAsync(actor, "availability-two-copies", "USRC17607840")).Recording;
+        await Link(recording.Id, Context(actor, "qobuz"), "verified-track");
+        await Link(recording.Id, Context(actor, "deezer"), "album-copy");
+        await Link(recording.Id, Context(actor, "deezer"), "deluxe-copy");
+        await SeedAvailabilitySnapshot("verified-track");
+
+        var evidence = await _service.GetRecordingAvailabilityAsync(Context(actor, "pandora"), recording.PublicId);
+
+        var target = await _service.ResolveTargetAsync(Context(actor, "deezer"), recording.Id, new ProviderTrackIdentityTarget("deezer"));
+        Assert.Equal(target!.ExternalId.Value, evidence!.ProviderIds["deezer"]);
+        Assert.Equal("verified-track", evidence.ProviderIds["qobuz"]);
     }
 
     [Fact]

@@ -103,8 +103,8 @@ public sealed partial class TrackIdentityService
         // The sources already linked for the asking account: another account's link doesn't route through this one.
         var providerIds = verified.Where(item => item.Scope == ProviderIdentityScope.Catalog ||
                 account != null && item.ProviderAccountId == account.Id && execution.Policy.AllowsProvider(item.ProviderId))
-            .GroupBy(item => item.ProviderId).Where(group => group.Count() == 1)
-            .ToDictionary(group => group.Key, group => group.Single().ExternalId);
+            .GroupBy(item => item.ProviderId)
+            .ToDictionary(group => group.Key, group => CatalogIdentityPolicy.OrderForPlayback(group).First().ExternalId);
         foreach (var snapshot in snapshots.Where(item => verifiedIds.Contains(item.ProviderTrackIdentityId!.Value)))
         {
             try
