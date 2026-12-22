@@ -9,6 +9,7 @@ fake servers. A blocked live check is not a pass, so please don't count it as on
 | Tool | Purpose and caller |
 | --- | --- |
 | `live_jellyfin_smoke.sh` | Direct-server versus proxy comparison; manual live qualification. |
+| `live_jellyfin_client_replay.py` | Replays what Feishin, Finamp, Jellyfin Web, Streamyfin, Fintunes and Symfonium ask, once straight to Jellyfin and once through Allstarr, and lists every difference in status, headers and body. It writes only playlists it creates and the favourites and play state of the account you give it, so use a test account. Addresses and sign-in come from the environment; `--help` lists them. |
 | `live_jellyfin_audio.py` | Full audio verification, called by the Jellyfin harness only when `TEST_FULL_AUDIO=1`. |
 | `live_jellyfin_websocket_smoke.py` | Manual direct/proxy WebSocket checks; requires Python `websockets`. |
 | `live_subsonic_smoke.py` | Manual Subsonic/OpenSubsonic comparison, with optional playlist writes. |
@@ -25,7 +26,8 @@ fake servers. A blocked live check is not a pass, so please don't count it as on
 | `fixtures/jellyfin-smoke.json` | Recorded input for `test_live_jellyfin_smoke.py`. |
 
 Offline Python checks beside the tools are `test_live_jellyfin_smoke.py`,
-`test_live_jellyfin_audio.py`, `test_live_subsonic_smoke.py`,
+`test_live_jellyfin_audio.py`, `test_live_jellyfin_client_replay.py`,
+`test_live_subsonic_smoke.py`,
 `test_listener_capacity.py`, `test_release_channels.py` and
 `test_release_manifest.py`. Run a relevant file directly, for example:
 
