@@ -89,4 +89,9 @@ public sealed class PromotionModelTests(ITestOutputHelper output)
     public Task AnAdditionResumedAfterItsDownloadWasRemovedDownloadsAgain() =>
         PromotionModel.ReplayAsync(new(3, false, false, SourceMode.Succeed, SourceMode.Succeed),
             [new(Op.Start), new(Op.Pass), new(Op.Download), new(Op.Cancel), new(Op.WeekPasses), new(Op.Resume), new(Op.Settle, 1, 1)], "Placed");
+
+    [Fact]
+    public Task AFailedAdditionsPrivateCopiesAreRemovedAndItCanStillBeResumed() =>
+        PromotionModel.ReplayAsync(new(3, false, false, SourceMode.Succeed, SourceMode.Succeed),
+            [new(Op.Start), new(Op.Pass), new(Op.Download), new(Op.Pass), new(Op.Fail), new(Op.WeekPasses), new(Op.Resume), new(Op.Settle, 1, 1)], "Placed");
 }

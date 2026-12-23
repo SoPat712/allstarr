@@ -28,8 +28,8 @@ internal enum Op
 {
     Start, StartAgain, StartNewKey, Pass, Download, Drain, Source, Advance, Cancel, Resume, Skip, TryNext, AddAnyway,
     ReplayGain, Restart, CrashPass, CrashDownload, CancelDuringPass, SkipDuringPass, ResumeDuringPass, Settle,
-    // Only in fixed lists: a week goes by and the hourly cleanup of finished downloads runs.
-    WeekPasses
+    // Only in fixed lists: a pass ends in an error, and a week goes by and the hourly cleanup of finished downloads runs.
+    Fail, WeekPasses
 }
 
 // How a download service answers from now on.
@@ -315,6 +315,7 @@ internal sealed class PromotionModelWorld : IAsyncDisposable
             Op.SkipDuringPass => await DuringPassAsync("a skip", () => ReviewAsync("skip", step.A)),
             Op.ResumeDuringPass => await DuringPassAsync("a resume", ResumeAsync),
             Op.Settle => await SettleAsync(step),
+            Op.Fail => await FailAsync(),
             Op.WeekPasses => await WeekPassesAsync(),
             _ => throw new ArgumentOutOfRangeException(nameof(step))
         };
@@ -437,13 +438,32 @@ internal sealed class PromotionModelWorld : IAsyncDisposable
         return $"+{seconds}s";
     }
 
+    private string PrivateCopies => Path.Combine(directory, "workspaces", "promotions", runId!.Value.ToString("N"));
+
+    // What a pass leaves that stopped at a full disk, for example: the addition failed, and its private copies are there.
+    private async Task<string> FailAsync()
+    {
+        await using var db = factory.CreateDbContext();
+        var run = await db.Set<PromotionRunRecord>().SingleAsync(item => item.Id == runId);
+        var job = await db.Jobs.SingleAsync(item => item.Id == run.JobId);
+        (run.Outcome, run.Reason) = ("Failed", "The disk is full.");
+        (job.State, job.CompletedAt) = (DurableJobState.Failed, clock.UtcNow);
+        await db.SaveChangesAsync();
+        Expect(Directory.Exists(PrivateCopies), "the failed addition has no private copies to keep");
+        return "failed";
+    }
+
     // A download goes once its song is in the library or its addition ended, and stays while its song waits for it.
     private async Task<string> WeekPassesAsync()
     {
         clock.Advance(TimeSpan.FromDays(8));
+        var held = Directory.Exists(PrivateCopies);
+        var copies = await promotions.DeleteEndedCopiesAsync(clock.UtcNow.AddDays(-7));
         var result = await artifacts.DeleteFinishedWorkspacesAsync(clock.UtcNow);
-        Expect(result.Failed == 0, $"{result.Failed} finished downloads could not be removed");
+        Expect(result.Failed + copies.Failed == 0, $"{result.Failed + copies.Failed} finished downloads could not be removed");
         var run = await GetAsync();
+        Expect(Directory.Exists(PrivateCopies) == (held && run.Outcome is "Queued" or "Running" or "Needs review"),
+            $"the private copies of a {run.Outcome} addition are {(Directory.Exists(PrivateCopies) ? "still there" : "gone")}");
         await using var db = factory.CreateDbContext();
         foreach (var file in await db.ProviderDownloadArtifacts.AsNoTracking().ToListAsync())
         {

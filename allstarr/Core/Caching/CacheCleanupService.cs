@@ -1,4 +1,5 @@
 using allstarr.Core.Downloads;
+using allstarr.Core.Enrichment;
 using allstarr.Core.Playback;
 using Microsoft.Extensions.Options;
 using allstarr.Models.Settings;
@@ -14,6 +15,7 @@ public class CacheCleanupService : BackgroundService
     private readonly allstarr.Core.Operations.BackgroundTaskActivity? _taskActivity;
     private readonly ManagedTrackCacheService _audio;
     private readonly ProviderDownloadArtifactResolver _downloads;
+    private readonly LibraryPromotionService _additions;
     private readonly SubsonicSettings _subsonicSettings;
     private readonly ILogger<CacheCleanupService> _logger;
     private bool _cleanupFailed;
@@ -22,11 +24,13 @@ public class CacheCleanupService : BackgroundService
     public CacheCleanupService(
         ManagedTrackCacheService audio,
         ProviderDownloadArtifactResolver downloads,
+        LibraryPromotionService additions,
         IOptions<SubsonicSettings> subsonicSettings,
         ILogger<CacheCleanupService> logger, allstarr.Core.Operations.BackgroundTaskActivity? taskActivity = null)
     {
         _audio = audio;
         _downloads = downloads;
+        _additions = additions;
         _taskActivity = taskActivity;
         _subsonicSettings = subsonicSettings.Value;
         _logger = logger;
@@ -75,7 +79,10 @@ public class CacheCleanupService : BackgroundService
     {
         try
         {
-            var result = await _downloads.DeleteFinishedWorkspacesAsync(DateTimeOffset.UtcNow, cancellationToken);
+            var now = DateTimeOffset.UtcNow;
+            var copies = await _additions.DeleteEndedCopiesAsync(now - ProviderDownloadArtifactResolver.FinishedWorkspaceAge, cancellationToken);
+            var result = await _downloads.DeleteFinishedWorkspacesAsync(now, cancellationToken);
+            result = new(result.Removed + copies.Removed, result.Bytes + copies.Bytes, result.Failed + copies.Failed, result.Error ?? copies.Error);
             if (result.Removed > 0)
                 _logger.LogInformation("Removed {Count} finished downloads nothing needs any more ({Megabytes:0.#} MB)",
                     result.Removed, result.Bytes / 1_000_000d);

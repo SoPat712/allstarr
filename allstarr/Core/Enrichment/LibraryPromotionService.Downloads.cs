@@ -1,4 +1,5 @@
 using System.Text.Json;
+using allstarr.Core.Downloads;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,5 +32,45 @@ public sealed partial class LibraryPromotionService
             }
         }
         return (jobs, artifacts);
+    }
+
+    /// <summary>
+    /// Deletes the private copies of additions that ended before <paramref name="endedBefore"/>. A placed or cancelled one
+    /// removes its own; a failed one keeps them, so that resuming it soon needs no new download.
+    /// </summary>
+    public async Task<ProviderDownloadCleanup> DeleteEndedCopiesAsync(DateTimeOffset endedBefore, CancellationToken token = default)
+    {
+        var root = new DirectoryInfo(Path.Combine(Path.GetFullPath(workspaces.RootPath), "promotions"));
+        var result = new ProviderDownloadCleanup();
+        if (!root.Exists) return result;
+        PromotionRoots.RejectLinks(root.FullName);
+        foreach (var folder in root.EnumerateDirectories())
+        {
+            if (!Guid.TryParseExact(folder.Name, "N", out var id)) continue;
+            // Held as a resume holds it: the addition is either resumed before this looks, or finds its copies gone.
+            await changes.WaitAsync(token);
+            try
+            {
+                if (passing?.Run == id) continue;
+                await using var db = await factory.CreateDbContextAsync(token);
+                var ended = await (from run in db.Set<PromotionRunRecord>()
+                                   join job in db.Jobs on run.JobId equals job.Id
+                                   where run.Id == id && run.Outcome != "Needs review" && job.CompletedAt < endedBefore &&
+                                       (run.Outcome == "Placed" || run.Outcome == "Failed" || run.Outcome == "Cancelled" ||
+                                        job.State == DurableJobState.Failed || job.State == DurableJobState.Cancelled)
+                                   select run.Id).AnyAsync(token);
+                if (!ended) continue;
+                var bytes = folder.EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })
+                    .Sum(file => file.Length);
+                Cleanup(id);
+                result = result with { Removed = result.Removed + 1, Bytes = result.Bytes + bytes };
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                result = result with { Failed = result.Failed + 1, Error = error };
+            }
+            finally { changes.Release(); }
+        }
+        return result;
     }
 }

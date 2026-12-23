@@ -53,7 +53,7 @@ The audio limit covers finished cache files, songs still filling, and temporary 
 
 A listener's stream limit counts opening and active service streams, including downloads, seeks and HLS segments. Media-server streams don't count.
 
-A song you keep, heart or add to your library is first downloaded into `cache/download-workspaces` in the data folder, then copied to where it belongs. The download stays there for a week after its job ended, or longer while an addition, a check or a kept song still needs it, and is then removed. This happens with **Cache played songs** off too. If you resume a stopped addition after that, songs that never made it to your library may be downloaded again.
+A song you keep, heart or add to your library is first downloaded into `cache/download-workspaces` in the data folder, then copied to where it belongs. The download stays there for a week after its job ended, or longer while an addition, a check or a kept song still needs it, and is then removed. The working copies of an addition that failed go after the same week. This happens with **Cache played songs** off too. If you resume a stopped addition after that, songs that never made it to your library may be downloaded again.
 
 Cache cleanup never removes songs that are being played, kept songs, downloads, your media server's files, files it doesn't recognise, changed files or symbolic links. Older cache files without a verified owner stay readable and still count towards the limit. Please don't delete unfamiliar files to free space; raise the limit or use the cache controls under **Advanced: cache times, file checks and cleanup**.
 

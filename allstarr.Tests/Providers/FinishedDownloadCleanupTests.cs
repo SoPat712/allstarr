@@ -158,7 +158,9 @@ public sealed class FinishedDownloadCleanupTests : IAsyncLifetime
     public async Task TheHourlyCleanupRemovesFinishedDownloadsWithTheSongCacheOff()
     {
         await EndAsync(DurableJobState.Succeeded, LongAgo);
-        using var service = new CacheCleanupService(null!, fixture.Resolver, Options.Create(new SubsonicSettings { StorageMode = StorageMode.Permanent }),
+        var additions = new LibraryPromotionService(null!, null!, null!, fixture.Resolver, new ProviderDownloadWorkspaceOptions { RootPath = fixture.Root },
+            null!, null!, null!, null!);
+        using var service = new CacheCleanupService(null!, fixture.Resolver, additions, Options.Create(new SubsonicSettings { StorageMode = StorageMode.Permanent }),
             NullLogger<CacheCleanupService>.Instance);
 
         await service.StartAsync(CancellationToken.None);
