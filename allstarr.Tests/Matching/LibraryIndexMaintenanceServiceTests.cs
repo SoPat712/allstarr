@@ -437,6 +437,34 @@ public sealed class LibraryIndexMaintenanceServiceTests : IAsyncLifetime
         Assert.Single(results.Select(result => result.JobId).Distinct());
     }
 
+    [Fact]
+    public async Task DurableJobLibraryIndex_AWaitingLookForChangesDoesNotStandInForAFullRefresh()
+    {
+        var identity = Identity(Guid.CreateVersion7(), "jellyfin", "listener");
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            db.Users.Add(identity);
+            await db.SaveChangesAsync();
+        }
+        var queue = Queue();
+        Task<DurableJobEnqueueResult> EnqueueAsync(string key, bool onlyIfChanged) => queue.EnqueueLibraryIndexAsync(
+            new DurableJobEnqueueRequest<LibraryIndexJobPayload>("library.index", key,
+                new(null, identity.BackendInstanceId, identity.BackendPrincipalId, OnlyIfChanged: onlyIfChanged), identity.Id), default);
+
+        var look = await EnqueueAsync("look", true);
+        var full = await EnqueueAsync("full", false);
+        Assert.True(full.Created);
+        // A full refresh covers a look for changes, and one of each is enough.
+        Assert.Contains((await EnqueueAsync("look-again", true)).JobId, new[] { look.JobId, full.JobId });
+        Assert.Equal(full.JobId, (await EnqueueAsync("full-again", false)).JobId);
+
+        await queue.ReconcileLibraryIndexesAsync(default);
+        await using var after = await _factory.CreateDbContextAsync();
+        var jobs = await after.Jobs.ToDictionaryAsync(job => job.Id, job => job.State);
+        Assert.Equal(DurableJobState.Pending, jobs[full.JobId]);
+        Assert.Equal(DurableJobState.Cancelled, jobs[look.JobId]);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized, DurableJobCompletionKind.Failed)]
     [InlineData(HttpStatusCode.Forbidden, DurableJobCompletionKind.Failed)]

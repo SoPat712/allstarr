@@ -66,6 +66,50 @@ public sealed class LibraryListingChangesTests
         Assert.Equal(2, _server.Listings);
     }
 
+    [Fact]
+    public async Task ASongAddedAndDeletedAgainIsNotKeptByAnEarlierListingOfAsManySongs()
+    {
+        var scanner = Scanner(ProtocolKind.Jellyfin);
+        await ScanAsync(scanner, ProtocolKind.Jellyfin);
+        // A listener who sees fewer songs has a listing of their own, which the change makes just as old.
+        _server.HiddenFrom = "second";
+        await ScanAsync(scanner, ProtocolKind.Jellyfin, principal: "second");
+        _clock.UtcNow += TimeSpan.FromMinutes(15);
+        _server.Songs.Add(_clock.UtcNow);
+        _clock.UtcNow += TimeSpan.FromMinutes(5);
+        await ScanAsync(scanner, ProtocolKind.Jellyfin);
+        Assert.Equal(3, _server.Listings);
+
+        _server.Songs.RemoveAt(2);
+        _clock.UtcNow += TimeSpan.FromMinutes(15);
+        await ScanAsync(scanner, ProtocolKind.Jellyfin);
+        Assert.Equal(4, _server.Listings);
+        await ScanAsync(scanner, ProtocolKind.Jellyfin, principal: "second");
+        Assert.Equal(5, _server.Listings);
+        _index.Verify(index => index.KeepListedAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<DateTimeOffset>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("scanning", 2)]
+    [InlineData("silent", 2)]
+    [InlineData("placeholder", 2)]
+    [InlineData("more songs", 2)]
+    [InlineData("idle", 1)]
+    public async Task ASubsonicListingStandsOnlyWhileTheServersScanIsDone(string server, int listings)
+    {
+        if (server == "scanning") _server.Scanning = true;
+        if (server == "silent") _server.SaysScanState = false;
+        if (server == "placeholder") _server.LastModified = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        if (server == "more songs") _server.LastModified = _clock.UtcNow.AddDays(-1);
+        var scanner = Scanner(ProtocolKind.Subsonic);
+        await ScanAsync(scanner, ProtocolKind.Subsonic);
+        if (server == "more songs") _server.Songs.Add(_clock.UtcNow);
+        _clock.UtcNow += TimeSpan.FromMinutes(15);
+        await ScanAsync(scanner, ProtocolKind.Subsonic);
+        Assert.Equal(listings, _server.Listings);
+    }
+
     [Theory]
     [InlineData(ProtocolKind.Jellyfin)]
     [InlineData(ProtocolKind.Subsonic)]
@@ -137,6 +181,9 @@ public sealed class LibraryListingChangesTests
         public List<DateTimeOffset> Songs { get; } = [clock.UtcNow.AddDays(-1), clock.UtcNow.AddDays(-1)];
         public bool SaysWhatChanged { get; set; } = true;
         public string? HiddenFrom { get; set; }
+        public bool Scanning { get; set; }
+        public bool SaysScanState { get; set; } = true;
+        public DateTimeOffset? LastModified { get; set; }
         public int Listings { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -148,7 +195,10 @@ public sealed class LibraryListingChangesTests
                 "Items" => Items(query),
                 "getMusicFolders.view" => Envelope(new { status = "ok", musicFolders = new { musicFolder = new[] { new { id = "music" } } } }),
                 "getIndexes.view" => SaysWhatChanged
-                    ? Envelope(new { status = "ok", indexes = new { lastModified = Songs.Max().ToUnixTimeMilliseconds() } })
+                    ? Envelope(new { status = "ok", indexes = new { lastModified = (LastModified ?? Songs.Max()).ToUnixTimeMilliseconds() } })
+                    : Envelope(new { status = "failed", error = new { code = 0 } }),
+                "getScanStatus.view" => SaysScanState
+                    ? Envelope(new { status = "ok", scanStatus = new { scanning = Scanning, count = Songs.Count } })
                     : Envelope(new { status = "failed", error = new { code = 0 } }),
                 _ => Search()
             };

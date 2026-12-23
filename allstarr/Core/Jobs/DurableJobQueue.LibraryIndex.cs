@@ -26,7 +26,9 @@ public sealed partial class DurableJobQueue
                     job.ScopeKey == scopeKey && job.CancellationRequestedAt == null &&
                     (job.State == DurableJobState.Pending || job.State == DurableJobState.Running || job.State == DurableJobState.RetryScheduled))
                     .OrderBy(job => job.CreatedAt).ToArrayAsync(cancellationToken);
-                var existing = active.FirstOrDefault(job => SameLibraryScope(job.PayloadJson, request.Payload));
+                // A refresh that may find nothing changed does not stand in for one that lists everything.
+                var existing = active.FirstOrDefault(job => SameLibraryScope(job.PayloadJson, request.Payload) &&
+                    (request.Payload.OnlyIfChanged || ReadLibraryIndexPayload(job.PayloadJson) is { OnlyIfChanged: false }));
                 var result = existing != null ? new DurableJobEnqueueResult(existing.Id, false) :
                     await EnqueueInExistingTransactionAsync(db, request, cancellationToken);
                 await db.SaveChangesAsync(cancellationToken);
@@ -46,9 +48,10 @@ public sealed partial class DurableJobQueue
             .OrderByDescending(job => job.State == DurableJobState.Running).ThenBy(job => job.CreatedAt).ThenBy(job => job.Id)
             .ToArrayAsync(cancellationToken);
         var scopes = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var job in active)
+        // The one that lists everything is kept, so no request for it is lost.
+        foreach (var (job, payload) in active.Select(job => (Job: job, Payload: ReadLibraryIndexPayload(job.PayloadJson)))
+                     .OrderBy(item => item.Payload?.OnlyIfChanged == true))
         {
-            var payload = ReadLibraryIndexPayload(job.PayloadJson);
             if (payload != null && !scopes.Add(LibraryIndexDiagnostics.Scope(job.OwnerUserId, payload)))
                 await RequestCancellationAsync(job.Id, job.OwnerUserId, cancellationToken);
         }

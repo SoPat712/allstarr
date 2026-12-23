@@ -59,16 +59,51 @@ public abstract class JsonLibraryCatalogScanner(ILibraryIndexService index, IPla
     // whether anything changed takes milliseconds. A library is still listed whole once in a while, for a change its
     // server doesn't report.
     internal static readonly TimeSpan ListAgainAfter = TimeSpan.FromHours(24);
-    private readonly ConcurrentDictionary<string, CompleteListing> _listings = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, LibraryListings> _libraries = new(StringComparer.Ordinal);
 
     protected sealed record CompleteListing(DateTimeOffset StartedAt, DateTimeOffset ServerTime, LibraryCatalogScanResult Result);
+
+    // A library's complete listings, each under what its server said about it then (its state), and the state each
+    // listener last saw. Listeners who see the same state share a listing. Once a listener sees another state the
+    // library has changed, and no earlier listing is right any more: a song added and deleted again brings back the old
+    // number of songs, and that song was never in the listing made before it.
+    private sealed class LibraryListings
+    {
+        private readonly Dictionary<string, CompleteListing> _byState = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _seen = new(StringComparer.Ordinal);
+
+        public CompleteListing? Last(string viewer, string state)
+        {
+            lock (_seen)
+            {
+                See(viewer, state);
+                return _byState.GetValueOrDefault(state);
+            }
+        }
+
+        public void Keep(string viewer, string state, CompleteListing listing)
+        {
+            lock (_seen)
+            {
+                See(viewer, state);
+                _byState[state] = listing;
+            }
+        }
+
+        private void See(string viewer, string state)
+        {
+            if (_seen.TryGetValue(viewer, out var before) && before != state) _byState.Clear();
+            _seen[viewer] = state;
+        }
+    }
 
     protected ILibraryIndexService Index { get; } = index;
     protected IPlatformClock Clock { get; } = clock;
     protected static string ListingKey(params object[] parts) => JsonSerializer.Serialize(parts);
-    protected void Remember(string key, CompleteListing listing) => _listings[key] = listing;
-    protected CompleteListing? LastListing(string key) =>
-        _listings.TryGetValue(key, out var listing) && Clock.UtcNow - listing.StartedAt < ListAgainAfter ? listing : null;
+    protected void Remember(string library, string viewer, string state, CompleteListing listing) =>
+        _libraries.GetOrAdd(library, _ => new()).Keep(viewer, state, listing);
+    protected CompleteListing? LastListing(string library, string viewer, string state) =>
+        _libraries.GetOrAdd(library, _ => new()).Last(viewer, state) is { } listing && Clock.UtcNow - listing.StartedAt < ListAgainAfter ? listing : null;
 
     /// <summary>The songs of an unchanged library count as seen now, as a listing would have left them.</summary>
     protected async Task<LibraryCatalogScanResult> KeepAsync(ProtocolExecutionContext context, string libraryId, CompleteListing listing,
@@ -200,7 +235,8 @@ public sealed class JellyfinLibraryCatalogScanner : JsonLibraryCatalogScanner, I
                 if (items.Length != 0 && items.Length >= request.PageSize && !(total.HasValue && offset >= total)) continue;
                 var listing = new LibraryCatalogScanResult(seen, indexed, pathless, malformed, pages, withoutArtist);
                 // Only a listing that held as many songs as the server counts is one to compare with later.
-                if (total == offset) Remember(ListingKey(context.BackendInstanceId, libraryId, offset), new(started, serverTime ?? started, listing));
+                if (total == offset)
+                    Remember(ListingKey(context.BackendInstanceId, libraryId), viewerId, State(offset), new(started, serverTime ?? started, listing));
                 result = result.Plus(listing);
                 break;
             }
@@ -214,9 +250,11 @@ public sealed class JellyfinLibraryCatalogScanner : JsonLibraryCatalogScanner, I
         CancellationToken cancellationToken)
     {
         if (await CountAsync(viewerId, libraryId, null, cancellationToken) is not { } total ||
-            LastListing(ListingKey(context.BackendInstanceId, libraryId, total)) is not { } listing) return null;
+            LastListing(ListingKey(context.BackendInstanceId, libraryId), viewerId, State(total)) is not { } listing) return null;
         return await CountAsync(viewerId, libraryId, listing.ServerTime.AddMinutes(-2), cancellationToken) == 0 ? listing : null;
     }
+
+    private static string State(int songs) => songs.ToString(CultureInfo.InvariantCulture);
 
     private async Task<int?> CountAsync(string viewerId, string libraryId, DateTimeOffset? savedSince, CancellationToken cancellationToken)
     {
@@ -295,9 +333,10 @@ public sealed class SubsonicLibraryCatalogScanner : JsonLibraryCatalogScanner, I
         var result = new LibraryCatalogScanResult(0, 0, 0, 0, 0);
         foreach (var libraryId in libraries)
         {
-            var modifiedAt = await ModifiedAsync(authentication, libraryId, cancellationToken);
-            var key = ListingKey(context.BackendInstanceId, context.VerifiedBackendPrincipalId, libraryId, modifiedAt ?? 0);
-            if (request.OnlyIfChanged && modifiedAt.HasValue && LastListing(key) is { } unchanged)
+            var state = await StateAsync(authentication, libraryId, cancellationToken);
+            var viewer = context.VerifiedBackendPrincipalId;
+            var key = ListingKey(context.BackendInstanceId, viewer, libraryId);
+            if (request.OnlyIfChanged && state != null && LastListing(key, viewer, state) is { } unchanged)
             {
                 result = result.Plus(await KeepAsync(context, libraryId, unchanged, cancellationToken));
                 continue;
@@ -353,20 +392,37 @@ public sealed class SubsonicLibraryCatalogScanner : JsonLibraryCatalogScanner, I
                 if (items.Length < request.PageSize) break;
             }
             var listing = new LibraryCatalogScanResult(seen, indexed, pathless, malformed, pages, withoutArtist);
-            if (modifiedAt.HasValue) Remember(key, new(started, started, listing));
+            if (state != null) Remember(key, viewer, state, new(started, started, listing));
             result = result.Plus(listing);
         }
         return result;
     }
 
-    // When the server last changed this music folder. Asked with the current time, it answers without the listing itself.
-    // A server that doesn't say gets its songs listed every time, as before.
-    private async Task<long?> ModifiedAsync(BackendPlaylistAuthentication authentication, string libraryId, CancellationToken cancellationToken)
+    // A time before this is a placeholder for a server that doesn't keep track, not when its music last changed.
+    private static readonly long EarliestChange = new DateTimeOffset(2010, 1, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+
+    // When the server last changed this music folder and how many songs it has scanned. A server that is scanning, or
+    // that doesn't say both, gets its songs listed every time: what is listed during a scan is only part of the library,
+    // and the server may date the change to the scan's beginning.
+    private async Task<string?> StateAsync(BackendPlaylistAuthentication authentication, string libraryId, CancellationToken cancellationToken)
     {
-        using var message = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(_settings.Url!.TrimEnd('/') + "/"), "rest/getIndexes.view"))
+        // Asked with the current time, it answers without the listing itself.
+        var modified = await AskAsync(authentication, "rest/getIndexes.view", [new("musicFolderId", libraryId),
+            new("ifModifiedSince", Clock.UtcNow.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture))],
+            answer => answer.TryGetProperty("indexes", out var indexes) ? Number(indexes, "lastModified") : null, cancellationToken);
+        if (modified is not { } changedAt || changedAt < EarliestChange) return null;
+        var songs = await AskAsync(authentication, "rest/getScanStatus.view", [],
+            answer => answer.TryGetProperty("scanStatus", out var scan) && scan.ValueKind == JsonValueKind.Object &&
+                scan.TryGetProperty("scanning", out var scanning) && scanning.ValueKind == JsonValueKind.False ? Number(scan, "count") : null, cancellationToken);
+        return songs is { } count ? $"{changedAt}:{count}" : null;
+    }
+
+    private async Task<long?> AskAsync(BackendPlaylistAuthentication authentication, string path, KeyValuePair<string, string>[] about,
+        Func<JsonElement, long?> read, CancellationToken cancellationToken)
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(_settings.Url!.TrimEnd('/') + "/"), path))
         {
-            Content = new FormUrlEncodedContent(new List<KeyValuePair<string, string>>(authentication.FormParameters)
-            { new("f", "json"), new("musicFolderId", libraryId), new("ifModifiedSince", Clock.UtcNow.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)) })
+            Content = new FormUrlEncodedContent(new List<KeyValuePair<string, string>>(authentication.FormParameters) { new("f", "json") }.Concat(about))
         };
         foreach (var header in authentication.Headers) message.Headers.TryAddWithoutValidation(header.Key, header.Value);
         try
@@ -375,8 +431,7 @@ public sealed class SubsonicLibraryCatalogScanner : JsonLibraryCatalogScanner, I
             if (!response.IsSuccessStatusCode) return null;
             using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(cancellationToken));
             var envelope = document.RootElement.TryGetProperty("subsonic-response", out var value) ? value : document.RootElement;
-            return Text(envelope, "status") == "ok" && envelope.TryGetProperty("indexes", out var indexes) &&
-                Number(indexes, "lastModified") is > 0 and var modified ? modified : null;
+            return Text(envelope, "status") == "ok" ? read(envelope) : null;
         }
         catch (JsonException) { return null; }
     }
