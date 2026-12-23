@@ -279,7 +279,19 @@ public sealed partial class ProtocolProviderGateway
                     (found || startsTogether && !passedAhead && position > 0 && (patience > TimeSpan.Zero || NoneProven(position)));
                 passedAhead |= ahead && !found;
                 race.Add((token, abandonment) => StartAsync(position, token, abandonment), hedge, patience, SourceLimit(position), ahead);
+                // A lower quality that waits anyway doesn't start a moment before a better copy found meanwhile is ready.
+                if (found && ahead && !IsBelow(quality, media) && media != null && UsuallyReadyBy(candidate.Context, patience) is { } ready)
+                    race.HoldBackFor(position, ready, index => IsBelow(quality, QueuedMedia(index)));
             }
+        }
+
+        // When a source that starts now is usually ready, but no later than its copy is worth waiting for.
+        TimeSpan? UsuallyReadyBy(ProviderExecutionContext context, TimeSpan notBefore)
+        {
+            if (resuming || mode == "FastStart" || outcomes?.GetPlaybackStart(context, quality) is not { UpperStart: { } usual } start) return null;
+            var ready = (race.Elapsed > notBefore ? race.Elapsed : notBefore) + usual;
+            var longest = PlaybackStartPolicy.PatienceFor(mode, start) - (asked - firstAsked);
+            return ready < longest ? ready : longest;
         }
 
         // How long the source before this one is given to answer before this one starts beside it.

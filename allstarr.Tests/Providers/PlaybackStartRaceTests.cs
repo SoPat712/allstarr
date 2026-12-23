@@ -253,6 +253,56 @@ public sealed class PlaybackStartRaceTests
         better.TrySetResult(new Result(true));
     }
 
+    // A better copy found while a lower one waits holds it back a little longer: until it is ready, until its time is up,
+    // or until it fails.
+    [Theory]
+    [InlineData("ready", 2, 2)]
+    [InlineData("slow", 1, 3)]
+    [InlineData("fails", 1, 2)]
+    public async Task ALowerQualityIsHeldBackForABetterCopyFoundMeanwhile(string outcome, int wins, int seconds)
+    {
+        var clock = new ManualTimeProvider();
+        var better = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var found = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lowerStarted = 0;
+        var betterStarted = 0;
+        var race = Race(clock);
+        race.Add(async (token, _) =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return new(false);
+        }, TimeSpan.Zero);
+        race.Add((_, _) =>
+        {
+            Interlocked.Increment(ref lowerStarted);
+            return Task.FromResult(new Result(true));
+        }, TimeSpan.Zero, notBefore: TimeSpan.FromSeconds(2), ahead: true);
+        var opening = race.RunAsync(null, (_, _) => false, null, _ => found.Task, default);
+        await clock.WaitForTimersAsync(TimeSpan.FromSeconds(2));
+
+        race.Add((_, _) =>
+        {
+            Interlocked.Increment(ref betterStarted);
+            return better.Task;
+        }, TimeSpan.Zero, ahead: true);
+        race.HoldBackFor(2, TimeSpan.FromSeconds(3), index => index == 1);
+        found.SetResult();
+        await WaitUntilAsync(() => Volatile.Read(ref betterStarted) == 1);
+        await clock.WaitForTimersAsync(TimeSpan.FromSeconds(3));
+        clock.Advance(TimeSpan.FromSeconds(2));
+        await Task.Delay(50);
+        Assert.Equal(0, Volatile.Read(ref lowerStarted));
+        if (outcome == "slow") clock.Advance(TimeSpan.FromSeconds(1));
+        else better.SetResult(new Result(outcome == "ready"));
+
+        var (winner, index) = await opening.WaitAsync(TimeSpan.FromSeconds(5));
+
+        using var opened = winner;
+        Assert.Equal(wins, index);
+        Assert.Equal(TimeSpan.FromSeconds(seconds), race.Elapsed);
+        better.TrySetResult(new Result(true));
+    }
+
     // When every known source failed, the race asks once for more; when none come it ends with no winner.
     [Theory]
     [InlineData(false)]

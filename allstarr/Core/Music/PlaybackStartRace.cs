@@ -26,6 +26,10 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
     private int[] abandoned = [];
     private int[] overdue = [];
     private readonly Dictionary<int, TimeSpan> ran = [];
+    // Sources held back a little longer for one that may still answer, which is -1 when there is none.
+    private readonly HashSet<int> heldBack = [];
+    private int heldFor = -1;
+    private TimeSpan heldUntil;
 
     private sealed record Entry(Func<CancellationToken, CancellationToken, Task<T>> Start, TimeSpan Hedge, TimeSpan NotBefore,
         TimeSpan? Limit, bool Ahead);
@@ -74,6 +78,23 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
         TimeSpan? limit = null, bool ahead = false)
     {
         lock (sync) entries.Add(new(start, hedge < TimeSpan.Zero ? TimeSpan.Zero : hedge, notBefore, limit, ahead));
+    }
+
+    /// <summary>
+    /// Keeps those of the sources given by <paramref name="which"/> that still wait for their moment from starting before
+    /// <paramref name="until"/> from the beginning of the race, unless the source at <paramref name="index"/> fails first.
+    /// </summary>
+    public void HoldBackFor(int index, TimeSpan until, Func<int, bool> which)
+    {
+        lock (sync)
+        {
+            if (heldFor >= 0 && until <= heldUntil) return;
+            (heldFor, heldUntil) = (index, until);
+            heldBack.Clear();
+            for (var waiting = next; waiting < entries.Count; waiting++)
+                if (waiting != index && !startedAhead.Contains(waiting) && entries[waiting].NotBefore > Elapsed && which(waiting))
+                    heldBack.Add(waiting);
+        }
     }
 
     /// <summary>
@@ -145,7 +166,7 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
                         Release(done);
                         cancellationToken.ThrowIfCancellationRequested();
                         if (!faulted(done.Index, error)) throw;
-                        Freed();
+                        Freed(done.Index);
                         continue;
                     }
                     if (isReady(result))
@@ -156,7 +177,7 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
                     Release(done);
                     try { failed?.Invoke(done.Index, result); }
                     finally { discard(result); }
-                    Freed();
+                    Freed(done.Index);
                 }
             }
         }
@@ -185,12 +206,15 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
     }
 
     // A failure frees its place: the next source starts without waiting out a hedge delay.
-    private void Freed()
+    private void Freed(int index)
     {
         lock (sync)
         {
             lastStart = null;
             anyFailed = true;
+            if (index != heldFor) return;
+            heldFor = -1;
+            heldBack.Clear();
         }
     }
 
@@ -217,7 +241,7 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
                 if (index < 0)
                 {
                     var held = running.Count(item => !item.Overdue);
-                    if (next >= entries.Count || held >= maximumInFlight || StartsAt(entries[next], held) > Elapsed) return;
+                    if (next >= entries.Count || held >= maximumInFlight || StartsAt(next, held) > Elapsed) return;
                     index = next;
                 }
                 startedAhead.Add(index);
@@ -240,19 +264,23 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
     private int Ahead(TimeSpan now)
     {
         for (var index = next; index < entries.Count; index++)
-            if (entries[index].Ahead && entries[index].NotBefore <= now && !startedAhead.Contains(index)) return index;
+            if (entries[index].Ahead && NotBefore(index) <= now && !startedAhead.Contains(index)) return index;
         return -1;
     }
 
     // With no place held the next source starts at once, but not ahead of its own moment while an overdue one is still
     // starting: a lower-quality copy goes on waiting for a slow better one.
-    private TimeSpan StartsAt(Entry entry, int held) => held > 0 ? Due(entry) : running.Count > 0 ? entry.NotBefore : TimeSpan.Zero;
+    private TimeSpan StartsAt(int index, int held) => held > 0 ? Due(index) : running.Count > 0 ? NotBefore(index) : TimeSpan.Zero;
 
-    private TimeSpan Due(Entry entry)
+    private TimeSpan Due(int index)
     {
-        var due = lastStart is { } last ? last + entry.Hedge : TimeSpan.Zero;
-        return due > entry.NotBefore ? due : entry.NotBefore;
+        var due = lastStart is { } last ? last + entries[index].Hedge : TimeSpan.Zero;
+        var earliest = NotBefore(index);
+        return due > earliest ? due : earliest;
     }
+
+    private TimeSpan NotBefore(int index) =>
+        heldBack.Contains(index) && heldUntil > entries[index].NotBefore ? heldUntil : entries[index].NotBefore;
 
     private TimeSpan? NextDue(bool mayRefill)
     {
@@ -261,11 +289,11 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
             var due = running.Where(item => !item.Overdue).Min(item => item.OverdueAt);
             var held = running.Count(item => !item.Overdue);
             if (running.Count > 0 && next < entries.Count && starts < maximumStarts && held < maximumInFlight &&
-                StartsAt(entries[next], held) is var start && (due == null || start < due)) due = start;
+                StartsAt(next, held) is var start && (due == null || start < due)) due = start;
             if (starts < maximumStarts)
                 for (var index = next; index < entries.Count; index++)
-                    if (entries[index].Ahead && !startedAhead.Contains(index) && (due == null || entries[index].NotBefore < due))
-                        due = entries[index].NotBefore;
+                    if (entries[index].Ahead && !startedAhead.Contains(index) && (due == null || NotBefore(index) < due))
+                        due = NotBefore(index);
             if (mayRefill && RefillDue() is { } more && (due == null || more < due)) due = more;
             if (due is not { } at) return null;
             var wait = at - Elapsed;

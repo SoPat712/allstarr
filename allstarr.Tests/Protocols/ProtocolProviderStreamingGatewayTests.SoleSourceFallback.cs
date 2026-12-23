@@ -386,6 +386,30 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(found ? 1 : 2, fixture.Searches);
     }
 
+    // The MP3 waits two seconds for a source that rarely works. A service that delivers was found to have the song and
+    // is almost ready by then, so it gets the time it usually needs, and no more than that.
+    [Theory]
+    [InlineData(2300, "qobuz")]
+    [InlineData(20000, "community-source")]
+    public async Task SoleSourceFallback_ALowerCopyDoesNotStartAMomentBeforeTheBetterOneFoundIsReady(int readyAfterMs, string served)
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.FromMilliseconds(100), alsoHanging: ["community-two"], sourceDelivers: true,
+            lossy: true, householdStartsAfterMs: readyAfterMs);
+        fixture.ProveSource();
+        fixture.ProveHousehold();
+        fixture.RarelyDelivers("community-two");
+        fixture.RecordStarts(TimeSpan.FromMilliseconds(400), new("audio/mpeg", "mp3", "mp3", 320000, 44100));
+        fixture.RecordHouseholdStarts(TimeSpan.FromMilliseconds(2600), new("audio/flac", "flac", "flac", null, 44100, 16));
+        var started = Stopwatch.StartNew();
+
+        var opened = await fixture.Open(TimeSpan.FromSeconds(30));
+
+        Assert.NotNull(opened);
+        opened.Response.Dispose();
+        Assert.Equal(served, opened.ServingProviderId);
+        Assert.InRange(started.Elapsed, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(3.9));
+    }
+
     // Services that take long to say whether they have the song come before the one that does. Asked in turn they would
     // use up the search's time and the play would fail.
     [Fact]
@@ -494,7 +518,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         internal SoleSourceFixture(TimeSpan sourceFailsAfter, bool found = true, bool sourceRejected = false, bool sourceKnown = true,
             ProviderError? failure = null, string[]? alsoHanging = null, bool sourceDelivers = false, bool foundLast = false,
             string[]? slowToAnswer = null, string? failsAfterFound = null, bool manual = false,
-            int foundFailsAfterMs = 600, bool lossy = false, bool householdOnlyLossy = false)
+            int foundFailsAfterMs = 600, bool lossy = false, bool householdOnlyLossy = false, int householdStartsAfterMs = 0)
         {
             others = alsoHanging ?? [];
             source = new Mock<IProviderStreamingCapability>(MockBehavior.Strict);
@@ -517,12 +541,13 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                     // What the community download source answers once its download stops by its time limit.
                     return ProviderOutcome<ProviderStreamLease>.Failure(failure ?? ProviderError.ServiceUnavailable());
                 });
-            var household = Streaming("qobuz", (request, _) =>
+            var household = Streaming("qobuz", async (request, token) =>
             {
-                if (request.Headers.Range == null) return Task.FromResult(AudioResponse());
+                if (householdStartsAfterMs > 0) await Task.Delay(householdStartsAfterMs, token);
+                if (request.Headers.Range == null) return AudioResponse();
                 var rest = new HttpResponseMessage(System.Net.HttpStatusCode.PartialContent) { Content = new ByteArrayContent([3, 4]) };
                 rest.Content.Headers.ContentRange = new(2, 3, 4);
-                return Task.FromResult(rest);
+                return rest;
             });
             if (householdOnlyLossy)
                 household.As<IProviderAudioFormatSource>().Setup(item => item.PreferredFormat(It.IsAny<ProviderAudioQuality>()))
@@ -717,6 +742,24 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             foreach (var provider in others.Prepend(Source))
                 for (var index = 0; index < 3; index++)
                     health.ObservePlaybackStart(ContextOf(provider), PausedQuality(), elapsed, provider == Source ? sourceMedia : null);
+        }
+
+        internal void RecordHouseholdStarts(TimeSpan elapsed, ProviderMediaFormat media)
+        {
+            for (var index = 0; index < 5; index++)
+                health.ObservePlaybackStart(ContextOf("qobuz"), PausedQuality(), elapsed, media);
+        }
+
+        /// <summary>The source played one song lately, losslessly, and kept the listener waiting for the others.</summary>
+        internal void RarelyDelivers(string provider)
+        {
+            health.ObservePlaybackStart(ContextOf(provider), PausedQuality(), TimeSpan.FromSeconds(8),
+                new("audio/flac", "flac", "flac", null, 44100, 16));
+            health.ObservePlayback(ContextOf(provider), new(provider, ProviderResourceKind.Track, "played"), PausedQuality(), null,
+                TimeSpan.FromSeconds(8), null);
+            for (var song = 0; song < 5; song++)
+                health.ObserveSlowPlayback(ContextOf(provider), new(provider, ProviderResourceKind.Track, $"slow-{song}"), PausedQuality(),
+                    TimeSpan.FromSeconds(6));
         }
 
         internal void ProveHousehold()
