@@ -1,0 +1,44 @@
+using allstarr.Models.Domain;
+
+namespace allstarr.Services.Common;
+
+public static partial class SearchRelevanceRanker
+{
+    private const int SongsThatNameAnArtist = 3;
+    // Four of the five-point steps: behind the artist's songs with the longest titles, ahead of what hardly fits.
+    private const double OtherArtistStep = 20;
+
+    /// <summary>
+    /// The artist whose name was typed, when the songs found bear it out: at least three are by that artist, and at least
+    /// half as many as other artists have songs of that title. Services fill their answer with an artist's songs when they
+    /// take the word for a name, so "queen" and "journey" are the bands, while "halo" and "poison" stay titles, though bands
+    /// are called that too. Of a longer name ("charli" for "Charli XCX") a third of all songs found have to be the artist's.
+    /// </summary>
+    public static string? NamedArtist(string query, IEnumerable<(string Title, string? Artist, string? AlbumArtist)> songs)
+    {
+        var typed = FuzzyMatcher.NormalizeForMatching(query);
+        if (typed.Length == 0) return null;
+        var found = songs.Select(song => (Title: RecordingTitle(song.Title, song.Artist, song.AlbumArtist), Artist: MainArtist(song.Artist, song.AlbumArtist)))
+            .Distinct().ToArray();
+        return found.Where(song => song.Artist == typed || song.Artist.StartsWith(typed + " ", StringComparison.Ordinal))
+            .GroupBy(song => song.Artist, StringComparer.Ordinal)
+            .Where(songs => songs.Count() >= SongsThatNameAnArtist && (songs.Key == typed || songs.Count() * 3 >= found.Length) &&
+                songs.Count() * 2 >= found.Count(song => song.Title == typed && song.Artist != songs.Key))
+            .OrderByDescending(songs => songs.Key == typed).ThenByDescending(songs => songs.Count())
+            .FirstOrDefault()?.Key;
+    }
+
+    /// <inheritdoc cref="NamedArtist(string, IEnumerable{ValueTuple{string, string, string}})"/>
+    public static string? NamedArtist(string query, IEnumerable<Song> songs) =>
+        NamedArtist(query, songs.Select(song => (song.Title, (string?)song.Artist, song.AlbumArtist)));
+
+    /// <summary>
+    /// A service's song by somebody else steps back when an artist was named. Songs of the library never do, and the artist's
+    /// own keep their score, so they don't pass the artist in a list of both.
+    /// </summary>
+    public static double ForNamedArtist(double score, string? named, string? artist, string? albumArtist) =>
+        named == null || MainArtist(artist, albumArtist) == named ? score : Math.Max(0, score - OtherArtistStep);
+
+    private static string MainArtist(string? artist, string? albumArtist) => FuzzyMatcher.NormalizeForMatching(
+        FuzzyMatcher.SplitCredits(string.IsNullOrWhiteSpace(artist) ? albumArtist : artist).FirstOrDefault() ?? "");
+}

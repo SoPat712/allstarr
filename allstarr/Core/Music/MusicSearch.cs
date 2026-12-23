@@ -638,10 +638,11 @@ public sealed partial class MusicSearchService(
         string query, MusicSearchResult<TPayload> result)
     {
         var knownDurationTitles = KnownDurationTitles(result.Songs);
+        var named = NamedArtist(query, result.Songs);
         return result.Artists.Concat(result.Albums).Concat(result.Songs)
             .OrderByDescending(entry => entry switch
             {
-                { Native.Kind: MusicItemKind.Song } or { Song: not null } => SongScore(query, entry, knownDurationTitles),
+                { Native.Kind: MusicItemKind.Song } or { Song: not null } => SongScore(query, entry, knownDurationTitles, named),
                 { Native: { } native } => SearchRelevanceRanker.Score(query, native.Name, native.ArtistText),
                 { Album: { } album } => SearchRelevanceRanker.ScoreAlbum(query, album),
                 { Artist: { } artist } => SearchRelevanceRanker.Score(query, artist.Name),
@@ -656,9 +657,14 @@ public sealed partial class MusicSearchService(
     {
         var rows = entries.ToList();
         var knownDurationTitles = KnownDurationTitles(rows);
-        return rows.OrderByDescending(entry => SongScore(query, entry, knownDurationTitles))
+        var named = NamedArtist(query, rows);
+        return rows.OrderByDescending(entry => SongScore(query, entry, knownDurationTitles, named))
             .ThenBy(entry => entry.Native == null).ToList();
     }
+
+    private static string? NamedArtist<TPayload>(string query, IEnumerable<MusicSearchEntry<TPayload>> songs) =>
+        SearchRelevanceRanker.NamedArtist(query, songs.Select(entry => (entry.Native?.Name ?? entry.Song!.Title,
+            entry.Native?.ArtistText ?? entry.Song?.Artist, entry.Native?.AlbumArtistText ?? entry.Song?.AlbumArtist)));
 
     private static HashSet<string> KnownDurationTitles<TPayload>(IEnumerable<MusicSearchEntry<TPayload>> entries) =>
         entries.Where(entry => entry.Native?.DurationSeconds is > 0 || entry.Song?.Duration is > 0)
@@ -670,7 +676,7 @@ public sealed partial class MusicSearchService(
             entry.Native?.ArtistText ?? entry.Song?.Artist, entry.Native?.AlbumArtistText ?? entry.Song?.AlbumArtist);
 
     private static double SongScore<TPayload>(string query, MusicSearchEntry<TPayload> entry,
-        IReadOnlySet<string> knownDurationTitles)
+        IReadOnlySet<string> knownDurationTitles, string? named)
     {
         var knownDuration = knownDurationTitles.Contains(RecordingTitle(entry));
         double NativeScore(NativeMusicItem<TPayload> native, string text) => SearchRelevanceRanker.ScoreSong(text, native.Name,
@@ -678,7 +684,8 @@ public sealed partial class MusicSearchService(
             hasKnownDurationVersion: knownDuration);
         return entry.Native is { } item
             ? Math.Max(NativeScore(item, query), item.LibrarySpelling is { } spelling ? NativeScore(item, spelling) : 0)
-            : SearchRelevanceRanker.ScoreSong(query, entry.Song!, knownDuration);
+            : SearchRelevanceRanker.ForNamedArtist(SearchRelevanceRanker.ScoreSong(query, entry.Song!, knownDuration),
+                named, entry.Song!.Artist, entry.Song.AlbumArtist);
     }
 
     // The library check gets what is left of a two-second search, never under 300 ms, so quick services leave it room

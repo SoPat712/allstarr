@@ -346,4 +346,54 @@ public sealed class SearchRelevanceRankerTests
     [Fact]
     public void Fits_CountsATitleTheServiceAlsoGivesTheSong() =>
         Assert.True(SearchRelevanceRanker.Fits("night flower", new Song { Title = "夜の花", Artist = "Artist", AlternateTitles = ["Night Flower"] }));
+
+    private static readonly Song[] QueenResults =
+    [
+        new() { Title = "Queen", Artist = "Loren Gray" },
+        new() { Title = "Queen", Artist = "Perfume Genius" },
+        new() { Title = "Another One Bites The Dust (Remastered 2011)", Artist = "Queen" },
+        new() { Title = "Dancing Queen", Artist = "ABBA" },
+        new() { Title = "Bohemian Rhapsody", Artist = "Queen" },
+        new() { Title = "Under Pressure", Artist = "Queen & David Bowie" }
+    ];
+
+    [Fact]
+    public void AnArtistsNameListsTheArtistsSongsBeforeSongsTitledLikeIt()
+    {
+        var named = SearchRelevanceRanker.NamedArtist("queen", QueenResults);
+        Assert.Equal("queen", named);
+
+        var ranked = QueenResults.OrderByDescending(song => SearchRelevanceRanker.ForNamedArtist(
+            SearchRelevanceRanker.ScoreSong("queen", song), named, song.Artist, song.AlbumArtist)).ToArray();
+
+        Assert.All(ranked.Take(3), song => Assert.StartsWith("Queen", song.Artist, StringComparison.Ordinal));
+        // They don't pass the artist in a list that has both.
+        Assert.All(ranked.Take(3), song => Assert.True(SearchRelevanceRanker.ScoreSong("queen", song) < SearchRelevanceRanker.Score("queen", "Queen")));
+    }
+
+    [Fact]
+    public void AWordStaysATitleWhenFewOfTheSongsFoundAreByAnArtistOfThatName()
+    {
+        // Two songs, one of them listed twice, don't make the word a name.
+        Song[] results = [new() { Title = "Hello", Artist = "Adele" }, new() { Title = "Hello", Artist = "Lionel Richie" },
+            new() { Title = "Morning", Artist = "Hello" }, new() { Title = "Morning", Artist = "Hello" }, new() { Title = "Evening", Artist = "Hello" }];
+        Assert.Null(SearchRelevanceRanker.NamedArtist("hello", results));
+        Assert.Equal(100, SearchRelevanceRanker.ForNamedArtist(100, null, "Adele", null));
+    }
+
+    [Theory]
+    [InlineData(5, 10, "halo")]
+    [InlineData(5, 11, null)]
+    public void ATitleManyArtistsShareOutweighsTheFewSongsOfAnArtistOfThatName(int own, int others, string? expected) =>
+        Assert.Equal(expected, SearchRelevanceRanker.NamedArtist("Halo", Enumerable.Range(1, own)
+            .Select(number => new Song { Title = $"Song {(char)('a' + number)}", Artist = "Halo" })
+            .Concat(Enumerable.Range(1, others).Select(number => new Song { Title = "Halo", Artist = $"Band {(char)('a' + number)}" }))));
+
+    [Theory]
+    [InlineData(3, 3, "charli xcx")]
+    [InlineData(3, 9, null)]
+    public void TheBeginningOfANameNeedsMostSongsToBeByThatArtist(int own, int others, string? expected) =>
+        Assert.Equal(expected, SearchRelevanceRanker.NamedArtist("charli", Enumerable.Range(1, own)
+            .Select(number => new Song { Title = $"Song {(char)('a' + number)}", Artist = number == 1 ? "Charli XCX" : "Charli xcx" })
+            .Concat(Enumerable.Range(1, others).Select(number => new Song { Title = "Charli", Artist = $"Band {(char)('a' + number)}" }))));
 }

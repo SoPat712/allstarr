@@ -613,14 +613,16 @@ public sealed partial class ProtocolProviderGateway(
         var knownDurationTitles = songs.Where(song => song.Duration is > 0)
             .Select(song => SearchRelevanceRanker.RecordingTitle(song.Title, song.Artist, song.AlbumArtist))
             .ToHashSet(StringComparer.Ordinal);
+        var named = SearchRelevanceRanker.NamedArtist(query, songs);
         // Of rows that match equally well, one that plays by itself comes before one that has to be picked.
         var rowOrder = providerOrder.OrderBy(provider => !IsAutomaticProvider(NormalizeProvider(provider), effectivePolicy)).ToArray();
         return new SearchResult
         {
             Incomplete = awaited.Any(index => !answered[index] || searchTasks[index].Result.Snapshot is not { Error: null }),
             Songs = MergeSearch(songs, songLimit, item => Key(item.ExternalProvider, item.ExternalId, item.Id),
-                item => item.ExternalProvider, item => SearchRelevanceRanker.ScoreSong(query, item,
-                    knownDurationTitles.Contains(SearchRelevanceRanker.RecordingTitle(item.Title, item.Artist, item.AlbumArtist))), rowOrder),
+                item => item.ExternalProvider, item => SearchRelevanceRanker.ForNamedArtist(SearchRelevanceRanker.ScoreSong(query, item,
+                    knownDurationTitles.Contains(SearchRelevanceRanker.RecordingTitle(item.Title, item.Artist, item.AlbumArtist))),
+                    named, item.Artist, item.AlbumArtist), rowOrder),
             Albums = MergeSearch(CleanAlbums(MusicAlbumReleases.Collapse(routed.Albums), effectivePolicy), albumLimit, item => Key(item.ExternalProvider, item.ExternalId, item.Id),
                 item => item.ExternalProvider, item => SearchRelevanceRanker.ScoreAlbum(query, item), rowOrder),
             Artists = MergeSearch(routed.Artists, artistLimit, item => Key(item.ExternalProvider, item.ExternalId, item.Id),

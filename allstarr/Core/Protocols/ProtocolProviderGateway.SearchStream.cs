@@ -111,14 +111,16 @@ public sealed partial class ProtocolProviderGateway
                 var collapsed = await CollapseVerifiedSearchTracksAsync(tracks, lookups, playable, searchOrder, policy, protocol).WaitAsync(token);
                 var knownDurationTitles = collapsed.Where(song => (song.PreciseDuration?.TotalSeconds ?? song.Duration) is > 0)
                     .Select(song => SearchRelevanceRanker.RecordingTitle(song.Title, song.Artist, song.AlbumArtist)).ToHashSet(StringComparer.Ordinal);
+                var named = SearchRelevanceRanker.NamedArtist(query, collapsed);
                 // The shared scorer gives exact/prefix matches 95–100 and accepts token fits from 70.
                 const double minimumArtistScore = 70;
                 var rankedArtists = result.Artists.Select(artist => (Artist: artist, Score: SearchRelevanceRanker.Score(query, artist.Name)))
                     .OrderByDescending(item => item.Score);
                 return (new SearchResult
                 {
-                    Songs = collapsed.OrderByDescending(song => SearchRelevanceRanker.ScoreSong(query, song,
-                        knownDurationTitles.Contains(SearchRelevanceRanker.RecordingTitle(song.Title, song.Artist, song.AlbumArtist)))).Take(limit).ToList(),
+                    Songs = collapsed.OrderByDescending(song => SearchRelevanceRanker.ForNamedArtist(SearchRelevanceRanker.ScoreSong(query, song,
+                        knownDurationTitles.Contains(SearchRelevanceRanker.RecordingTitle(song.Title, song.Artist, song.AlbumArtist))),
+                        named, song.Artist, song.AlbumArtist)).Take(limit).ToList(),
                     Albums = CleanAlbums(result.Albums, policy).OrderByDescending(album => SearchRelevanceRanker.ScoreAlbum(query, album)).Take(limit).ToList(),
                     Artists = rankedArtists.Where((item, index) => index == 0 || item.Score >= minimumArtistScore)
                         .Take(limit).Select(item => item.Artist).ToList()

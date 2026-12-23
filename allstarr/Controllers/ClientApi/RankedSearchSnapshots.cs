@@ -408,6 +408,8 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         LabelEditions();
         var knownDurationTitles = all.Where(row => (row.Song?.PreciseDuration?.TotalSeconds ?? row.Song?.Duration ?? row.Native?.DurationSeconds) is > 0)
             .Select(row => row.RecordingTitle).ToHashSet(StringComparer.Ordinal);
+        var named = SearchRelevanceRanker.NamedArtist(query, all.Where(row => row.Song != null || row.Native?.Kind == MusicItemKind.Song)
+            .Select(row => (row.Song?.Title ?? row.Native!.Name, row.Song?.Artist ?? row.Native?.ArtistText, row.Song?.AlbumArtist ?? row.Native?.AlbumArtistText)));
         var added = fresh.ToHashSet(ReferenceEqualityComparer.Instance);
         double DurationScore(RankedSearchRow row, double score)
         {
@@ -422,6 +424,8 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
             var score = row.ScoreFor(query, token);
             if (spelled != null) score = Math.Max(score, row.ScoreFor(spelled, token));
             score = DurationScore(row, score);
+            if (row.Native == null && row.LibraryCopy == null)
+                score = SearchRelevanceRanker.ForNamedArtist(score, named, row.Song?.Artist, row.Song?.AlbumArtist);
             if (row.Score != score && !added.Contains(row)) resetOrder = true;
             row.Item["score"] = score;
         }
@@ -442,8 +446,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         }
         var included = mixed.ToHashSet(ReferenceEqualityComparer.Instance);
         var newcomers = all.Where(row => !included.Contains(row))
-            .OrderByDescending(row => row.Song != null || row.Native?.Kind == MusicItemKind.Song
-                ? DurationScore(row, row.ScoreFor(query, token)) : row.ScoreFor(query, token))
+            .OrderByDescending(row => row.Song != null || row.Native?.Kind == MusicItemKind.Song ? row.Score : row.ScoreFor(query, token))
             .ThenBy(row => row.Native == null)
             .ThenBy(row => row.Section switch { "artists" => 0, "albums" => 1, "playlists" => 2, _ => 3 })
             .ThenBy(RowRank).ToArray();

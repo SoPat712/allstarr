@@ -264,6 +264,27 @@ public sealed class RankedSearchSnapshotsTests
         }
     }
 
+    [Fact]
+    public async Task RankedSnapshotsListANamedArtistsSongsFirstAndKeepTheArtistAboveThem()
+    {
+        var clock = new ManualTimeProvider();
+        var emitted = Channel.CreateUnbounded<JsonNode>();
+        var snapshots = new RankedSearchSnapshots("queen", 10, ["songs", "artists"], null, clock,
+            (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; });
+        Song Titled(string title, string artist) => new() { Id = title + artist, Title = title, Artist = artist, Duration = 200 };
+        var running = snapshots.RunAsync(CancellationToken.None);
+        await snapshots.AddAsync("apple", [ServiceRow("titled", "apple", Titled("Queen", "Loren Gray")),
+            Row("band", "artists", SearchRelevanceRanker.Score("queen", "Queen"), "Queen")], CancellationToken.None);
+        await snapshots.AddAsync("deezer", [ServiceRow("one", "deezer", Titled("Bohemian Rhapsody", "Queen")),
+            ServiceRow("two", "deezer", Titled("Under Pressure", "Queen")), ServiceRow("three", "deezer", Titled("Don't Stop Me Now", "Queen"))], CancellationToken.None);
+        snapshots.Complete([]);
+        await running.WaitAsync(TimeSpan.FromSeconds(5));
+
+        JsonNode last = await emitted.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        while (last["late"] == null) last = await emitted.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(["band", "one", "two", "three", "titled"], last["items"]!.AsArray().Select(item => item!["Id"]!.GetValue<string>()));
+    }
+
     private static RankedSearchRow ServiceRow(string id, string source, Song song)
     {
         var item = new JsonObject { ["Id"] = id, ["Name"] = song.Title, ["source"] = source, ["sourceName"] = source };
