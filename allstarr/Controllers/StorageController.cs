@@ -153,6 +153,17 @@ public sealed class StorageController(DurableStorageState storageState, DurableB
         return await StageAsync(() => Task.FromResult(backup.OpenReadStream()), cancellationToken);
     }
 
+    /// <summary>Restarts Allstarr so a staged restore takes effect; every start applies one before it opens the database.</summary>
+    [HttpPost("restore/restart")]
+    public IActionResult RestartForRestore()
+    {
+        if (RequireAdministrator() is { } error) return error;
+        if (!backupService.HasPendingRestore)
+            return Conflict(new { error = "restore_missing", message = "No restore is waiting. Choose a backup first." });
+        AdminProcessRestart.Schedule(HttpContext);
+        return Ok(new { message = "Allstarr is restarting to finish the restore." });
+    }
+
     private async Task<IActionResult> StageAsync(Func<Task<Stream>> open, CancellationToken cancellationToken)
     {
         try

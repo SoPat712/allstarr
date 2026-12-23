@@ -2,8 +2,8 @@ import type { Session } from "$lib/api";
 import { adminUrl } from "$lib/admin-url";
 
 // A pending response belongs to the old process, even if it still serves health.
-export async function waitForRestart(signal?: AbortSignal): Promise<void> {
-  const deadline = Date.now() + 60_000;
+export async function waitForRestart(signal?: AbortSignal, minutes = 1): Promise<void> {
+  const deadline = Date.now() + minutes * 60_000;
   while (Date.now() < deadline) {
     if (signal?.aborted) throw new Error("Restart check cancelled.");
     await new Promise(resolve => setTimeout(resolve, 1000));
@@ -20,7 +20,7 @@ export async function waitForRestart(signal?: AbortSignal): Promise<void> {
     }
   }
   throw new Error(
-    'Settings are saved, but Allstarr has not come back after a minute. If its container has stopped, start it again, then reload this page. It only restarts by itself when its restart policy is "unless-stopped" or "always".',
+    `Your change is saved, but Allstarr has not come back after ${minutes === 1 ? "a minute" : `${minutes} minutes`}. If its container has stopped, start it again, then reload this page. It only restarts by itself when its restart policy is "unless-stopped" or "always".`,
   );
 }
 

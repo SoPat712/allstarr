@@ -2267,6 +2267,7 @@ export const settings = {
     json<{ restartRequired: true; message: string }>(`/api/admin/storage/backups/${encodeURIComponent(id)}/restore`, {
       method: "POST",
     }),
+  restartForRestore: () => json<{ message: string }>("/api/admin/storage/restore/restart", { method: "POST" }),
   removeBackup: (id: string) =>
     json<void>(`/api/admin/storage/backups/${encodeURIComponent(id)}`, { method: "DELETE" }),
   backupDownloadUrl: (id: string) => adminUrl(`/api/admin/storage/backups/${encodeURIComponent(id)}/download`),

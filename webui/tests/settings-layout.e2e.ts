@@ -310,6 +310,18 @@ test("Maintenance stages a backup restore only after keyboard confirmation", asy
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth))
     .toBe(true);
+
+  await page.route("**/health", route => route.fulfill({ body: "Healthy" }));
+  await page.route("**/api/admin/storage/restore/restart", route => {
+    restorePending = false;
+    return route.fulfill({ json: { message: "Allstarr is restarting to finish the restore." } });
+  });
+  await page.getByRole("button", { name: "Restart now", exact: true }).click();
+  const restart = page.getByRole("alertdialog", { name: "Restart Allstarr to finish the restore?", exact: true });
+  await expect(restart).toContainText("Music that is playing stops.");
+  await restart.getByRole("button", { name: "Restart and restore", exact: true }).click();
+  await expect(page.getByText("A restore is staged.")).toHaveCount(0);
+  await expect(card.getByLabel("Backup ZIP file")).toBeEnabled();
 });
 
 test("Audio quality labels choose a step and the track follows", async ({ page }) => {

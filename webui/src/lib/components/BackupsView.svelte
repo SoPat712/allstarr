@@ -12,6 +12,7 @@
     type StorageOverview,
     type StorageBackup,
   } from "$lib/api";
+  import { savedBeforeRestart, waitForRestart } from "$lib/restart";
   import { toast } from "$lib/toasts";
   import { localTimeToUtc, utcTimeToLocal } from "$lib/settings";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
@@ -118,6 +119,9 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   const ready = $derived(data?.storage.readiness?.toLowerCase() === "ready");
   const pending = $derived(data?.restorePending === true);
+  let restartOpen = $state(false);
+  let restartError = $state("");
+  const restartWait = new AbortController();
   const status = $derived(data?.backupStatus);
   const active = $derived(Boolean(status?.activeJobId) || status?.state === "queued" || status?.state === "running");
   const directoryUnavailable = $derived(
@@ -336,11 +340,30 @@
       action = "";
     }
   }
+  async function restart() {
+    if (action) return;
+    action = "restart";
+    restartError = "";
+    try {
+      try {
+        await settings.restartForRestore();
+      } catch (cause) {
+        if (!savedBeforeRestart(cause)) throw cause;
+      }
+      // The start checks and copies the whole database before it answers.
+      await waitForRestart(restartWait.signal, 15);
+      window.location.reload();
+    } catch (cause) {
+      restartError = message(cause, "Allstarr could not be restarted from here. Restart its container instead.");
+      action = "";
+    }
+  }
   onMount(() => {
     void refresh();
     const unsubscribe = liveUpdates.subscribe(scheduler.schedule);
     return () => {
       disposed = true;
+      restartWait.abort();
       clearTimeout(timer);
       clearTimeout(saveTimer);
       scheduler.cancel();
@@ -401,6 +424,9 @@
       </div>
       {#if pending}<Notice>
           A restore is staged. Restart Allstarr to finish replacing saved state and credentials.
+          {#snippet action()}<Button disabled={Boolean(action)} onclick={() => (restartOpen = true)}>
+              Restart now
+            </Button>{/snippet}
         </Notice>{/if}
       {#if failed && status?.lastFailure}<ErrorState
           title="Last backup failed"
@@ -665,7 +691,7 @@
   <AppDialog
     bind:open={restoreOpen}
     title={selectedBackup ? `Restore the ${date(selectedBackup.createdAt)} backup?` : "Restore a backup?"}
-    description={`${selectedBackup ? `${size(selectedBackup.bytes)} · ${selectedBackup.status}.` : (restoreFile?.name ?? "")} Allstarr goes back to how it was when this backup was made.`}
+    description={`${selectedBackup ? `${size(selectedBackup.bytes)} · ${selectedBackup.status}.` : restoreFile ? `${restoreFile.name}.` : ""} Allstarr goes back to how it was when this backup was made.`}
     closeLabel="Close restore"
     class="settings-flow-dialog"
     busy={action === "restore"}
@@ -707,8 +733,8 @@
         </div>
       </div>
       <Notice>
-        Changes since this backup are lost when the restore takes effect. The backup is staged for the next restart.
-        Allstarr does not restart automatically.
+        Changes since this backup are lost when the restore takes effect. The backup is staged for the next restart,
+        which you can start here afterwards. Allstarr does not restart automatically.
       </Notice>
       <label class="backup-first">
         <Checkbox
@@ -741,6 +767,21 @@
         {action === "restore" ? (backupFirst ? "Backing up and staging…" : "Staging…") : "Restore on restart"}
       </Button>{/snippet}
   </AppDialog>
+  <ConfirmDialog
+    bind:open={
+      () => restartOpen,
+      value => {
+        if (action !== "restart") restartOpen = value;
+      }
+    }
+    title="Restart Allstarr to finish the restore?"
+    description="Music that is playing stops. Allstarr is usually back after a minute, later with a large database, and this page reconnects by itself. You may have to sign in again."
+    confirmLabel={action === "restart" ? "Restoring…" : "Restart and restore"}
+    closeOnConfirm={false}
+    disabled={action === "restart"}
+    error={restartError}
+    onConfirm={restart}
+  />
   <ConfirmDialog
     bind:open={
       () => removing.length > 0,

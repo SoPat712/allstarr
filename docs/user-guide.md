@@ -491,7 +491,7 @@ I'd rather miss a damaged file than blame a good one. Some files don't say enoug
 
 A backup holds the database and encryption keys, including the keys that protect extension sign-ins, so PLEASE keep downloaded ZIP files private. Audio, kept songs, the track cache and installed extensions aren't included, so back those up separately. A different backup folder must already exist inside the container; mount synchronized storage first.
 
-To restore, choose **Restore…** on a saved backup or **Restore from a file**, then type `RESTORE`. You're offered **Back up the current state first**, and I'd take it. The restore takes effect the next time Allstarr restarts; it doesn't restart on its own. Details are in [storage operations](operations/storage.md).
+To restore, choose **Restore…** on a saved backup or **Restore from a file**, then type `RESTORE`. You're offered **Back up the current state first**, and I'd take it. The restore takes effect the next time Allstarr restarts; it doesn't restart on its own, so choose **Restart now** on that page when it suits you. Details are in [storage operations](operations/storage.md).
 
 **Health checks.** **Settings → Health** holds the checks, the support bundle and the one-off tests. Scheduled checks are off until you turn on **Enable scheduled checks**. They run every 30 minutes by default, and **Run now** works even with scheduling off.
 

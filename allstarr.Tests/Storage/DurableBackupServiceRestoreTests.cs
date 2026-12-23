@@ -202,6 +202,7 @@ public sealed partial class DurableBackupServiceTests
         var controller = Controller(true);
         var artifact = await Service().CreateAsync();
         Assert.IsType<NotFoundObjectResult>(await controller.StageSavedRestore(Guid.NewGuid()));
+        Assert.IsType<ConflictObjectResult>(controller.RestartForRestore());
         Assert.Equal(403, Assert.IsType<ObjectResult>(await Controller(false).StageSavedRestore(artifact.Id)).StatusCode);
 
         Assert.IsType<OkObjectResult>(await controller.StageSavedRestore(artifact.Id));
@@ -209,6 +210,8 @@ public sealed partial class DurableBackupServiceTests
         Assert.True(Directory.Exists(Path.Combine(_options.DataDirectory, "restore-pending")));
         Assert.True(File.Exists(Path.Combine(_options.BackupDirectory, artifact.FileName)));
         Assert.IsType<ConflictObjectResult>(await controller.StageSavedRestore(artifact.Id));
+        Assert.Equal(403, Assert.IsType<ObjectResult>(Controller(false).RestartForRestore()).StatusCode);
+        Assert.IsType<OkObjectResult>(controller.RestartForRestore());
     }
 
     private async Task StageAsync(DurableBackupService service, BackupArtifact artifact)
