@@ -162,6 +162,8 @@ class BoundedProcessRunner:
                         raise ProcessFailure("worker_failed")
                     _log_preparation(json.dumps(payload.get("preparation")), quality,
                         (time.monotonic() - started) * 1000)
+                    if isinstance(reason := payload.get("asked_again"), str) and reason.isidentifier():
+                        logger.warning("Audio asked for again song=%s reason=%s", song_id, reason[:64])
                     try:
                         first = await anext(chunks)
                     except StopAsyncIteration:

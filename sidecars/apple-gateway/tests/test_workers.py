@@ -21,8 +21,17 @@ def send(kind, value):
     data = value if isinstance(value, bytes) else json.dumps(value).encode()
     sys.stdout.buffer.write(kind + struct.pack(">I", len(data)) + data)
     sys.stdout.buffer.flush()
+warm = 0
 for line in sys.stdin:
     request = json.loads(line)
+    if request.get("mode") == "warm":
+        warm += 1
+        continue
+    if request["song_id"] == "warmth":
+        send(b"H", {})
+        send(b"D", f"{os.getpid()}:{warm}:{request['song_id']}".encode())
+        send(b"E", {})
+        continue
     if request["song_id"] == "crash":
         os._exit(1)
     if request["song_id"] == "stuck":
@@ -93,6 +102,36 @@ async def test_last_reader_cancellation_kills_worker_and_releases_slot(settings,
         assert first[0] != second[0]
     finally:
         await pool.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("given_up", ["canceled", "failed"])
+async def test_a_song_given_up_on_leaves_the_next_one_a_worker_that_is_signed_in(settings, command, given_up):
+    pool = WorkerPool(settings, command=command)
+    try:
+        if given_up == "canceled":
+            async with pool.open({"song_id": "tail", "token": "fixture-token", "storefront": "us"}) as (_, chunks):
+                await anext(chunks)
+        else:
+            with pytest.raises(ProcessFailure):
+                await consume(pool, "failure")
+        await asyncio.gather(*pool._replacing)
+        waiting = [item.process.pid for item in pool._workers]
+        assert len(waiting) == 1
+        assert await consume(pool, "warmth") == [str(waiting[0]), "1", "warmth"]
+        assert await consume(pool, "warmth") == [str(waiting[0]), "1", "warmth"]
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_a_closed_pool_starts_no_worker_for_the_song_it_gave_up(settings, command):
+    pool = WorkerPool(settings, command=command)
+    async with pool.open({"song_id": "tail", "token": "fixture-token", "storefront": "us"}) as (_, chunks):
+        await anext(chunks)
+    await pool.close()
+    await asyncio.sleep(0)
+    assert not pool._workers and not pool._replacing
 
 
 @pytest.mark.asyncio

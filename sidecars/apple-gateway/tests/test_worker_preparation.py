@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import io
+import json
 import socket
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,8 +13,11 @@ from gamdl.interface import AppleMusicBaseInterface, AppleMusicSongInterface
 from gamdl.interface.enums import CoverFormat
 from gamdl.interface.types import StreamInfo, StreamInfoAv
 
+from apple_gateway import worker
+from apple_gateway.progressive import AudioHeader
 from apple_gateway.sessions import AccountSessions
 from apple_gateway.worker import prepare
+from test_gateway import settings
 
 
 WORD_TTML = (Path(__file__).parent / "fixtures" / "word-lyrics.ttml").read_text()
@@ -126,3 +131,32 @@ async def test_lyrics_prefer_syllables_and_fall_back_to_catalog(syllable):
             apple.get_song.assert_not_awaited()
         else:
             apple.get_song.assert_awaited_once_with("103")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("drops,answers", [(1, ["H", "D", "E"]), (2, ["F"])])
+async def test_a_dropped_connection_is_tried_once_more_before_the_song_is_given_up(settings, monkeypatch, drops, answers):
+    sent = []
+    media = SimpleNamespace(media_metadata={}, lyrics=None)
+    prepared = AsyncMock(side_effect=[httpx.ReadError("dropped by fixture-token")] * drops + [(media, None, {"elapsed_ms": 1, "phases": []})])
+
+    async def chunks(*args, **kwargs):
+        yield AudioHeader("audio/flac", ".flac", None, None)
+        yield b"fixture-audio"
+
+    monkeypatch.setattr(worker, "prepare", prepared)
+    monkeypatch.setattr(worker, "audio_chunks", chunks)
+    monkeypatch.setattr(worker, "send", lambda kind, payload: sent.append((kind.decode(), payload)))
+    monkeypatch.setattr(worker.Settings, "from_env", lambda: settings)
+    monkeypatch.setattr(worker.sys, "stdin", io.StringIO(json.dumps({"song_id": "101", "quality": "alac",
+        "token": "fixture-token", "storefront": "us"}) + "\n"))
+
+    await worker.serve()
+
+    assert [kind for kind, _ in sent] == answers
+    assert prepared.await_count == 2
+    if answers == ["F"]:
+        assert sent[0][1]["code"] == "download_failed"
+        assert "fixture-token" not in json.dumps(sent[0][1])
+    else:
+        assert sent[0][1]["asked_again"] == "ReadError"

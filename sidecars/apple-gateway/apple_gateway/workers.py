@@ -52,6 +52,7 @@ class WorkerPool:
         self._lock = asyncio.Lock()
         self._workers = []
         self._closed = False
+        self._replacing = set()
 
     async def _diagnostics(self, stream):
         retained = bytearray()
@@ -80,6 +81,20 @@ class WorkerPool:
         async with self._lock:
             if not self._closed and not self._workers:
                 await self._start()
+
+    # A song given up on takes its worker with it, and the next song would wait for a new one to load and sign in. The
+    # replacement starts at once and opens the same account; it says nothing about it, so a song can be sent to it any time.
+    async def _replace(self, account, request):
+        try:
+            async with self._lock:
+                if self._closed or any(not item.busy and item.process.returncode is None for item in self._workers):
+                    return
+                worker = await self._start()
+                worker.account = account
+                worker.process.stdin.write((json.dumps({"mode": "warm", "token": request["token"],
+                    "storefront": request["storefront"]}) + "\n").encode())
+        except (OSError, ValueError):
+            pass
 
     @asynccontextmanager
     async def open(self, request):
@@ -150,9 +165,13 @@ class WorkerPool:
                     async with self._lock:
                         if worker in self._workers:
                             self._workers.remove(worker)
+                    replacing = asyncio.create_task(self._replace(account, request))
+                    self._replacing.add(replacing)
+                    replacing.add_done_callback(self._replacing.discard)
                 worker.busy = False
 
     async def close(self):
+        await asyncio.gather(*self._replacing, return_exceptions=True)
         async with self._lock:
             self._closed = True
             for worker in self._workers:

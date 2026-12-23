@@ -182,11 +182,16 @@ async def serve():
             chunks = None
             try:
                 request = json.loads(line)
+                if request.get("mode") == "warm":
+                    with contextlib.suppress(Exception):
+                        await sessions.get(request["token"], request["storefront"])
+                    continue
                 if request.get("mode") == "lyrics":
                     send(b"H", {"lyrics": await prepare_lyrics(sessions, request)})
                     send(b"E", {})
                     continue
                 with tempfile.TemporaryDirectory(prefix="audio-", dir=settings.data_root / "temporary") as work:
+                    asked_again = None
                     for attempt in range(2):
                         try:
                             media, base, preparation = await prepare(sessions, request)
@@ -204,9 +209,21 @@ async def serve():
                                 "artifact_missing", "audio_artifact_missing", "manifest_invalid"}:
                                 raise
                             request = {**request, "quality": "aac-web"}
+                        except AccountFailure:
+                            raise
+                        except Exception as exc:
+                            # A dropped connection, mostly. Asked once more the song still streams; given up on, it
+                            # would be downloaded whole before its first sound.
+                            if chunks is not None:
+                                await chunks.aclose()
+                                chunks = None
+                            if attempt:
+                                raise
+                            asked_again = type(exc).__name__
                     duration = media.media_metadata.get("attributes", {}).get("durationInMillis")
                     header.update(duration_seconds=duration / 1000 if type(duration) in (int, float) else None,
-                        lyrics=media.lyrics.synced if media.lyrics else None, preparation=preparation)
+                        lyrics=media.lyrics.synced if media.lyrics else None, preparation=preparation,
+                        asked_again=asked_again)
                     send(b"H", header)
                     send(b"D", first)
                     async for chunk in chunks:
@@ -215,8 +232,9 @@ async def serve():
             except (ProcessFailure, AccountFailure) as exc:
                 send(b"F", {"code": exc.code, "stage": getattr(exc, "stage", None),
                     "stderr": diagnostic_tail(getattr(exc, "stderr", ""), request.get("token", ""))})
-            except Exception:
-                send(b"F", {"code": "download_failed"})
+            except Exception as exc:
+                send(b"F", {"code": "download_failed",
+                    "stderr": diagnostic_tail(f"{type(exc).__name__}: {exc}", request.get("token", ""))})
             finally:
                 if chunks is not None:
                     with contextlib.suppress(Exception):
