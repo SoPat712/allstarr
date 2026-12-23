@@ -76,18 +76,26 @@ public sealed class ProviderStreamOpener(
         }
     }
 
+    /// <summary>
+    /// What an app that asks before it plays is told. A song whose own source can't be asked right now counts as
+    /// playable: another source may have it, which only a play finds out, and an app that is told no never starts one.
+    /// </summary>
     public async Task<ProviderAudioDeliveryDecision> InspectAsync(
         ProtocolExecutionContext context,
         string providerId,
         string externalId,
         ProviderAudioDeliveryRequest request)
     {
-        var routed = await InspectSourceAsync(context, providerId, externalId, request.Quality);
-        if (routed == null) return request.Evaluate(null);
-        using var response = routed.Response;
-        return response.IsSuccessStatusCode
-            ? request.Decide(routed.FileFacts.Media ?? routed.Lease.Media, response.Content.Headers.ContentLength)
-            : request.Evaluate(null);
+        ProtocolProviderStream? routed = null;
+        try { routed = await InspectSourceAsync(context, providerId, externalId, request.Quality); }
+        catch (Exception error) when (!context.CancellationToken.IsCancellationRequested)
+        {
+            logger?.LogInformation("A {Provider} song's format isn't known before it plays ({ErrorType})", providerId, error.GetType().Name);
+        }
+        using var response = routed?.Response;
+        return response is { IsSuccessStatusCode: true }
+            ? request.Decide(routed!.FileFacts.Media ?? routed.Lease.Media, response.Content.Headers.ContentLength)
+            : request.DecideUnknown();
     }
 
     /// <summary>

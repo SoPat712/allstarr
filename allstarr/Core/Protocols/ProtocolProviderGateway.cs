@@ -967,7 +967,16 @@ public sealed partial class ProtocolProviderGateway(
             identities != null && await identities.ResolveRecordingAsync(
                 protocol.Actor ?? new ProviderActorContext(ProviderActorKind.PublicRead, null),
                 $"ext-{routedProviderId}-song-{externalId}", protocol.CancellationToken) != null)
-            return await GetKnownSongAsync(protocol, routedProviderId, externalId) ?? stored;
+        {
+            // Its sources are only asked for the album's id here. What is already known names the song without them, and an
+            // app that is refused the song's facts never starts it, though another source may play it.
+            try { return await GetKnownSongAsync(protocol, routedProviderId, externalId) ?? stored; }
+            catch (Exception error) when (stored != null && !protocol.CancellationToken.IsCancellationRequested)
+            {
+                logger?.LogDebug("A {Provider} song is shown from what is known about it ({ErrorType})", routedProviderId, error.GetType().Name);
+                return stored;
+            }
+        }
         if (stored != null) return stored;
         if (routedProviderId == "allstarr") return await GetKnownSongAsync(protocol, routedProviderId, externalId);
         var routed = await PlanExactAsync<IProviderMetadataCapability>(

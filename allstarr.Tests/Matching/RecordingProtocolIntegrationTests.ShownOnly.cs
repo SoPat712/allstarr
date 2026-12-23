@@ -27,7 +27,7 @@ public sealed partial class TrackIdentityServiceTests
         if (state != "unnamed")
         {
             await using var db = await _factory.CreateDbContextAsync();
-            const string payload = """{"Title":"The Black Dog","Artist":"Taylor Swift","Artists":["Taylor Swift"],"DurationMilliseconds":238000}""";
+            const string payload = """{"Title":"The Black Dog","Artist":"Taylor Swift","Artists":["Taylor Swift"],"Album":"The Tortured Poets Department","DurationMilliseconds":238000}""";
             db.ExternalMetadataSnapshots.Add(new()
             {
                 Id = Guid.CreateVersion7(),
@@ -77,6 +77,8 @@ public sealed partial class TrackIdentityServiceTests
             .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("qobuz", [
                 new(new("qobuz", ProviderResourceKind.Track, "found"), "The Black Dog", [new("Taylor Swift")],
                     duration: TimeSpan.FromSeconds(238))])));
+        catalog.Setup(item => item.GetTrackAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderTrackLookupRequest>()))
+            .ReturnsAsync(ProviderOutcome<ProviderTrackMetadata>.Failure(ProviderError.ServiceUnavailable()));
         static ProviderCapabilityDescriptor Descriptor(ProviderCapabilityKind kind, ProviderAccountRequirement requirement) =>
             new(kind, ProviderCapabilitySupportState.Supported, requirement, "1", kind switch
             {
@@ -126,6 +128,10 @@ public sealed partial class TrackIdentityServiceTests
         stream.Response.Dispose();
         var recording = await _service.ResolveRecordingAsync(Actor(_userA), "ext-spotify-song-shown");
         Assert.NotNull(recording);
+        // An app that asks for the song first is answered from what is known about it.
+        var known = await gateway.GetSongAsync(protocol, "spotify", "shown");
+        Assert.Equal("The Black Dog", known?.Title);
+        Assert.Equal("The Tortured Poets Department", known?.Album);
         // The song stays the listener's own: it was named through their account.
         Assert.Null(await _service.ResolveAsync(Context(Actor(_userB), "spotify"), Track("spotify", "shown")));
     }

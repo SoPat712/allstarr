@@ -57,15 +57,18 @@ public sealed record ProviderAudioDeliveryRequest
         var direct = Evaluate(media, size);
         if (direct.Supported || media == null || ProviderAudioTranscoder.Plan(this, media) is not { } conversion) return direct;
         return new(conversion.Media, false, false, null)
-        { SupportsTranscoding = true, Hls = conversion.Hls, StartTimeTicks = StartTimeTicks };
+        { SupportsTranscoding = true, Hls = conversion.Hls, StartTimeTicks = StartTimeTicks, Request = this };
     }
+
+    /// <summary>The answer for a song no source says anything about yet: it plays unless the request itself is wrong.</summary>
+    public ProviderAudioDeliveryDecision DecideUnknown() => RequestError != null ? Evaluate(null)
+        : new(null, EnableDirectPlay, EnableDirectStream || !EnableDirectPlay, null) { StartTimeTicks = StartTimeTicks, Request = this };
 
     public ProviderAudioDeliveryDecision Evaluate(ProviderMediaFormat? media, long? size = null)
     {
         string? reason = RequestError;
         if (reason == null && media == null) reason = "No verified playback source is available.";
-        if (reason == null && MaxBitrate is > 0 && media!.Bitrate == null &&
-            (BitrateCeiling(media) is not { } ceiling || ceiling > MaxBitrate))
+        if (reason == null && MaxBitrate is > 0 && media!.Bitrate == null && BitrateCeiling(media) > MaxBitrate)
             reason = "The requested bitrate requires a bounded audio conversion.";
         if (reason == null && (Profiles != null && !Profiles.Any(profile => Matches(profile, media!)) ||
             Formats != null && !Formats.Any(profile => Matches(profile, media!)))) reason = "The source codec or container is not supported by this audio profile.";
@@ -76,7 +79,8 @@ public sealed record ProviderAudioDeliveryRequest
             reason = "The source does not meet the requested audio limits.";
         if (reason == null && !Conditions.All(condition => Matches(condition, media!))) reason = "The source violates the audio codec conditions.";
         if (reason == null && !EnableDirectPlay && !EnableDirectStream) reason = "Direct audio delivery is disabled.";
-        return new(media, reason == null && EnableDirectPlay, reason == null && EnableDirectStream, reason) { Size = size, StartTimeTicks = StartTimeTicks };
+        return new(media, reason == null && EnableDirectPlay, reason == null && EnableDirectStream, reason)
+        { Size = size, StartTimeTicks = StartTimeTicks, Request = this };
     }
 
     internal bool AcceptsConversion(ProviderMediaFormat media, bool hls = false)
@@ -112,15 +116,14 @@ public sealed record ProviderAudioDeliveryRequest
 
     private static bool Within(long? actual, long? limit) => !limit.HasValue || !actual.HasValue || actual <= limit;
 
-    private static long? BitrateCeiling(ProviderMediaFormat media) => media.Codec switch
+    private static long BitrateCeiling(ProviderMediaFormat media) => media.Codec switch
     {
         "mp3" => 320000,
         "opus" => 510000,
         "aac" => (media.SampleRate ?? 192000) * (long)(media.Channels ?? 32) * 6,
-        "flac" or "alac" or "pcm_s16le" or "pcm_s24le" or "pcm_s32le" when
-            media.SampleRate is { } rate && media.Channels is { } channels && media.BitDepth is { } depth =>
-            (long)Math.Ceiling(rate * (double)channels * depth * 1.1),
-        _ => null
+        // Lossless, or a format its source only learns while it fetches the song. What isn't known counts with the most a
+        // song can have.
+        _ => (long)Math.Ceiling((media.SampleRate ?? 192000) * (double)(media.Channels ?? 8) * (media.BitDepth ?? 32) * 1.1)
     };
 
     private static bool Unknown(string value) => value.Equals("unknown", StringComparison.OrdinalIgnoreCase);
@@ -177,6 +180,8 @@ public sealed record ProviderAudioDeliveryDecision(
 {
     public long? Size { get; init; }
     public long StartTimeTicks { get; init; }
+    /// <summary>What the app asked for, whose limits also count for a source that serves the song later.</summary>
+    public ProviderAudioDeliveryRequest? Request { get; init; }
     public bool Supported => SupportsDirectPlay || SupportsDirectStream || SupportsTranscoding;
     public bool SupportsTranscoding { get; init; }
     public bool Hls { get; init; }

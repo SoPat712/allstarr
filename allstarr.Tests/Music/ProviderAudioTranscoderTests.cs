@@ -32,8 +32,12 @@ public sealed class ProviderAudioTranscoderTests
     [InlineData("alac", "mp4")]
     public void GenerousBitrateCapsKeepUnknownLosslessPropertiesInherited(string codec, string container)
     {
-        var request = new ProviderAudioDeliveryRequest { MaxBitrate = 140000000 };
+        var request = new ProviderAudioDeliveryRequest { MaxBitrate = 20000000 };
         var source = new ProviderMediaFormat(container == "flac" ? "audio/flac" : "audio/mp4", container, codec);
+        // No song is above the limit Jellyfin's own apps send, so nothing has to be known about it.
+        Assert.Null(ProviderAudioTranscoder.Plan(request with { MaxBitrate = 140000000 }, source));
+        Assert.Null(ProviderAudioTranscoder.Plan(request with { MaxBitrate = 140000000 }, new("application/octet-stream", "unknown", "unknown")));
+        Assert.NotNull(ProviderAudioTranscoder.Plan(request with { MaxBitrate = 320000 }, new("application/octet-stream", "unknown", "unknown")));
 
         var plan = Assert.IsType<ProviderAudioConversion>(ProviderAudioTranscoder.Plan(request, source));
 
@@ -61,7 +65,7 @@ public sealed class ProviderAudioTranscoderTests
             var converted = Path.Combine(directory, "converted.flac");
             await File.WriteAllBytesAsync(input, Wave(2));
             await ExtensionDownloadDecryptionTests.RunAsync("ffmpeg", ["-v", "error", "-y", "-i", input, "-threads", "1", "-ar", "96000", "-ac", "1", "-sample_fmt", "s32", "-c:a", "flac", original]);
-            var request = new ProviderAudioDeliveryRequest { MaxBitrate = 140000000 };
+            var request = new ProviderAudioDeliveryRequest { MaxBitrate = 20000000 };
             var plan = ProviderAudioTranscoder.Plan(request, new("audio/flac", "flac", "flac"))!;
             using var response = Source(await File.ReadAllBytesAsync(original));
             await ProviderAudioTranscoder.ApplyAsync(response, new DefaultHttpContext().Response, plan, null, default, durationSeconds: 2);

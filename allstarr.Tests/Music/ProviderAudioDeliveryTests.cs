@@ -39,6 +39,50 @@ public sealed class ProviderAudioDeliveryTests
         Assert.False(Assert.Single(Assert.IsType<Dictionary<string, object?>[]>(source["MediaStreams"])).ContainsKey("Codec"));
     }
 
+    [Fact]
+    public void TheAddressOfASongWhoseFormatIsNotKnownYetNamesWhatTheAppPlays()
+    {
+        var source = new Dictionary<string, object?>
+        { ["MediaStreams"] = new Dictionary<string, object?>[] { new() { ["Type"] = "Audio" } } };
+        ProviderAudioDeliveryRequest app = new()
+        {
+            MaxBitrate = 140000000,
+            Profiles = [new(["mp3"], [], ["http"]), new(["mp4", "m4a"], ["aac", "alac"], ["http"])]
+        };
+        var decision = app.Decide(new("application/octet-stream", "unknown", "unknown"));
+        Assert.True(decision.SupportsDirectPlay);
+        Assert.False(decision.SupportsTranscoding);
+        allstarr.Services.Jellyfin.JellyfinAudioDeliveryShape.Apply(source, "ext-deezer-song-42", decision);
+
+        var url = Assert.IsType<string>(source["DirectStreamUrl"]);
+        Assert.StartsWith("/Audio/ext-deezer-song-42/universal?", url);
+        var played = ProviderAudioDeliveryRequests.Jellyfin(new Microsoft.AspNetCore.Http.QueryCollection(
+            Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(url[url.IndexOf('?')..])), universal: true);
+        Assert.True(played.Evaluate(new("audio/mpeg", "mp3", "mp3")).SupportsDirectPlay);
+        Assert.True(played.Evaluate(new("audio/mp4", "mp4", "aac", 256000)).SupportsDirectPlay);
+        var opus = played.Decide(new("audio/webm", "webm", "opus", 130000));
+        Assert.False(opus.SupportsDirectPlay);
+        Assert.Equal("aac", opus.Media!.Codec);
+    }
+
+    [Fact]
+    public void TheAddressOfAnOriginalKeepsTheAppsLimitsNotTheAnnouncedBitrate()
+    {
+        var source = new Dictionary<string, object?>
+        { ["MediaStreams"] = new Dictionary<string, object?>[] { new() { ["Type"] = "Audio" } } };
+        allstarr.Services.Jellyfin.JellyfinAudioDeliveryShape.Apply(source, "ext-deezer-song-42",
+            new ProviderAudioDeliveryRequest { MaxBitrate = 140000000, MaxChannels = 2 }.Decide(new("audio/mpeg", "mp3", "mp3", 128000, 44100, channels: 2)));
+
+        Assert.Equal(128000, source["Bitrate"]);
+        var url = Assert.IsType<string>(source["DirectStreamUrl"]);
+        Assert.Contains("MaxStreamingBitrate=140000000", url);
+        Assert.Contains("MaxAudioChannels=2", url);
+        Assert.DoesNotContain("AudioSampleRate", url);
+        // The same song from a source that doesn't say its bitrate still goes out as it is.
+        var query = new Microsoft.AspNetCore.Http.QueryCollection(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(url[url.IndexOf('?')..]));
+        Assert.True(ProviderAudioDeliveryRequests.Jellyfin(query, container: "mp3").Evaluate(new("audio/mpeg", "mp3", "mp3")).SupportsDirectPlay);
+    }
+
     [Theory]
     [InlineData("bitrate")]
     [InlineData("sampleRate")]

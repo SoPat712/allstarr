@@ -65,6 +65,30 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
+    public async Task SubsonicTranscodeDecision_ASongWhoseOwnSourceIsDownStaysPlayable()
+    {
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        gateway.Setup(service => service.OpenStreamAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "42", ProviderAudioQuality.Lossless, null, true))
+            .ThrowsAsync(new ProtocolProviderUnavailableException(ProviderError.ServiceUnavailable()));
+        using var factory = new ProtocolFactory("Subsonic", _ => Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}"""), services =>
+        {
+            services.RemoveAll<IProtocolProviderGateway>();
+            services.AddSingleton(gateway.Object);
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await client.PostAsync(
+            "/rest/getTranscodeDecision.view?u=fixture&p=secret&v=1.13.0&c=Feishin&f=json&mediaId=ext-deezer-song-42&mediaType=song",
+            new StringContent(FeishinClientInfo, Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var decision = document.RootElement.GetProperty("subsonic-response").GetProperty("transcodeDecision");
+        Assert.True(decision.GetProperty("canDirectPlay").GetBoolean());
+        Assert.False(decision.TryGetProperty("errorReason", out _));
+    }
+
+    [Fact]
     public async Task SubsonicTranscodeDecision_NativeSongIsRelayedWithTheClientProfile()
     {
         const string decision = """{"subsonic-response":{"status":"ok","version":"1.16.1","transcodeDecision":{"canDirectPlay":false,"canTranscode":true,"transcodeParams":"native"}}}""";

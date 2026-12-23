@@ -6,6 +6,9 @@ namespace allstarr.Core.Music;
 
 public static class ProviderAudioDeliveryRequests
 {
+    private static readonly ProviderAudioProfile[] EveryAppPlays =
+        [new(["mp3"], ["mp3"], ["http"]), new(["flac"], ["flac"], ["http"]), new(["mp4"], ["aac"], ["http"]), new(["aac"], ["aac"], ["http"])];
+
     public static ProviderAudioDeliveryRequest Jellyfin(IQueryCollection query, JsonElement? body = null,
         string? container = null, bool universal = false)
     {
@@ -50,6 +53,15 @@ public static class ProviderAudioDeliveryRequests
         }
         else if (!string.IsNullOrWhiteSpace(Value(values, "AudioCodec")))
             formats = [new([], Split(Value(values, "AudioCodec")), ["http"])];
+        // static=true asks for the file as it is, and the format in the address is only what the app was told beforehand.
+        // When another source serves the song in another format every app plays, it goes out as it is: a converted song
+        // has no length and can't be sought.
+        var named = "";
+        if (formats != null && !universal && Value(values, "Static").Equals("true", StringComparison.OrdinalIgnoreCase))
+        {
+            formats = [.. formats, .. EveryAppPlays];
+            named = (Split(Value(values, "AudioCodec")).FirstOrDefault() ?? expression ?? "").ToLowerInvariant();
+        }
         var conditions = new List<ProviderAudioCondition>();
         if (Property(profile, "CodecProfiles") is { ValueKind: JsonValueKind.Array } codecs)
             foreach (var codec in codecs.EnumerateArray().Where(entry => Text(entry, "Type").Equals("Audio", StringComparison.OrdinalIgnoreCase)))
@@ -64,6 +76,7 @@ public static class ProviderAudioDeliveryRequests
             TranscodingProfiles = transcoding,
             AllowHls = true,
             Formats = formats,
+            PreferredCodec = named is "mp3" or "flac" ? named : "aac",
             Conditions = conditions,
             MaxBitrate = Minimum(Number(values, "MaxStreamingBitrate"), Number(values, "AudioBitRate"), Positive(Text(profile, "MaxStreamingBitrate")), Positive(Text(profile, "MaxStaticBitrate"))),
             MaxSampleRate = Limit(values, "MaxAudioSampleRate"),

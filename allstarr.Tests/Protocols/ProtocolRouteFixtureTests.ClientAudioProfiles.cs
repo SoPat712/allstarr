@@ -23,7 +23,8 @@ public sealed partial class ProtocolRouteFixtureTests
                     yield return [profile, codec, knownFacts];
     }
 
-    [MediaToolsTheory]
+    // These limits, 140 Mbit/s in Jellyfin's own apps, are above any song, so one that doesn't say its rate yet fits too.
+    [Theory]
     [MemberData(nameof(PlaybackInfoClientProfiles))]
     public async Task JellyfinPlaybackInfo_RealClientRequestsAllowSupportedOriginalAudio(string profileName, string codec, bool knownFacts)
     {
@@ -43,11 +44,10 @@ public sealed partial class ProtocolRouteFixtureTests
         var root = document.RootElement;
         Assert.Equal(JsonValueKind.Null, root.GetProperty("ErrorCode").ValueKind);
         var source = Assert.Single(root.GetProperty("MediaSources").EnumerateArray());
-        var converts = codec == "flac" && !knownFacts && profileName != "finamp";
-        Assert.Equal(!converts, source.GetProperty("SupportsDirectPlay").GetBoolean());
-        Assert.Equal(!converts, source.GetProperty("SupportsDirectStream").GetBoolean());
-        Assert.Equal(converts, source.GetProperty("SupportsTranscoding").GetBoolean());
-        Assert.Equal(converts, source.TryGetProperty("TranscodingUrl", out _));
+        Assert.True(source.GetProperty("SupportsDirectPlay").GetBoolean());
+        Assert.True(source.GetProperty("SupportsDirectStream").GetBoolean());
+        Assert.False(source.GetProperty("SupportsTranscoding").GetBoolean());
+        Assert.False(source.TryGetProperty("TranscodingUrl", out _));
         Assert.Equal(container, source.GetProperty("Container").GetString());
         var audio = Assert.Single(source.GetProperty("MediaStreams").EnumerateArray(),
             stream => stream.GetProperty("Type").GetString() == "Audio");
@@ -57,14 +57,47 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.False(source.TryGetProperty("Bitrate", out _));
             Assert.False(audio.TryGetProperty("SampleRate", out _));
             Assert.False(audio.TryGetProperty("BitDepth", out _));
-            Assert.Equal(converts && profileName == "web", audio.TryGetProperty("Channels", out _));
-            if (converts && profileName == "web") Assert.Equal(2, audio.GetProperty("Channels").GetInt32());
+            Assert.False(audio.TryGetProperty("Channels", out _));
         }
-        using var stream = await client.GetAsync(source.GetProperty(converts ? "TranscodingUrl" : "DirectStreamUrl").GetString() + "&ApiKey=fixture-key");
+        using var stream = await client.GetAsync(source.GetProperty("DirectStreamUrl").GetString() + "&ApiKey=fixture-key");
         Assert.Equal(HttpStatusCode.OK, stream.StatusCode);
-        var delivered = await stream.Content.ReadAsByteArrayAsync();
-        if (converts) Assert.Equal("flac", AudioMediaFacts.ReadPrefix(delivered, delivered.Length)!.Media.Codec);
-        else Assert.Equal(DeliveryBytes(codec), delivered);
+        Assert.Equal(DeliveryBytes(codec), await stream.Content.ReadAsByteArrayAsync());
+    }
+
+    // An app that is told a song can't be played never asks for it, and then no other source gets its turn.
+    [Theory]
+    [InlineData("web", false)]
+    [InlineData("web", true)]
+    [InlineData("finamp", false)]
+    [InlineData("finamp", true)]
+    public async Task JellyfinPlaybackInfo_ASongWhoseOwnSourceIsDownStaysPlayable(string profileName, bool refused)
+    {
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        gateway.Setup(service => service.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "applemusic", "42"))
+            .ReturnsAsync(new Song { Id = "ext-applemusic-song-42", ExternalProvider = "applemusic", ExternalId = "42", Title = "Fixture", Duration = 180 });
+        gateway.Setup(service => service.OpenStreamAsync(It.Is<ProtocolExecutionContext>(context => context.IsReadOnly), "applemusic", "42",
+            It.IsAny<ProviderAudioQuality>(), null, true)).Returns(() => refused
+                ? Task.FromException<ProtocolProviderStream?>(new ProtocolProviderUnavailableException(ProviderError.ServiceUnavailable()))
+                : Task.FromResult<ProtocolProviderStream?>(null));
+        using var factory = DeliveryFactory("Jellyfin", gateway);
+        using var client = factory.CreateClient();
+        var profile = ClientAudioProfiles.GetProperty(profileName);
+        const string path = "/Items/ext-applemusic-song-42/PlaybackInfo?ApiKey=fixture-key";
+        using var response = profileName == "finamp"
+            ? await client.GetAsync(path + "&" + profile.GetProperty("query").GetString())
+            : await client.PostAsync(path, new StringContent(JsonSerializer.Serialize(new { DeviceProfile = profile.GetProperty("deviceProfile") }),
+                Encoding.UTF8, "application/json"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("ErrorCode").ValueKind);
+        var source = Assert.Single(document.RootElement.GetProperty("MediaSources").EnumerateArray());
+        Assert.True(source.GetProperty("SupportsDirectPlay").GetBoolean());
+        Assert.True(source.GetProperty("SupportsDirectStream").GetBoolean());
+        // Whichever source plays it later, the address says what the app plays.
+        var address = source.GetProperty("DirectStreamUrl").GetString();
+        if (profileName == "finamp") Assert.StartsWith("/Audio/ext-applemusic-song-42/stream?static=true", address);
+        else Assert.StartsWith("/Audio/ext-applemusic-song-42/universal?Container=", address);
     }
 
     [Theory]
@@ -90,9 +123,9 @@ public sealed partial class ProtocolRouteFixtureTests
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("ErrorCode").ValueKind);
         var source = Assert.Single(document.RootElement.GetProperty("MediaSources").EnumerateArray());
-        Assert.False(source.GetProperty("SupportsDirectPlay").GetBoolean());
-        Assert.False(source.GetProperty("SupportsDirectStream").GetBoolean());
-        Assert.True(source.GetProperty("SupportsTranscoding").GetBoolean());
+        Assert.True(source.GetProperty("SupportsDirectPlay").GetBoolean());
+        Assert.True(source.GetProperty("SupportsDirectStream").GetBoolean());
+        Assert.False(source.GetProperty("SupportsTranscoding").GetBoolean());
         Assert.Equal("flac", source.GetProperty("Container").GetString());
     }
 
@@ -112,8 +145,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var response = await client.GetAsync($"/Audio/ext-applemusic-song-42/universal?{query}&apiKey=fixture-key");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        if (compatible && (codec != "flac" || knownFacts)) Assert.Equal(DeliveryBytes(codec), await response.Content.ReadAsByteArrayAsync());
-        else if (compatible) Assert.Equal("flac", AudioMediaFacts.ReadPrefix(await response.Content.ReadAsByteArrayAsync(), null)!.Media.Codec);
+        if (compatible) Assert.Equal(DeliveryBytes(codec), await response.Content.ReadAsByteArrayAsync());
         else
         {
             var converted = await response.Content.ReadAsByteArrayAsync();
@@ -190,7 +222,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = DeliveryFactory("Subsonic", ClientProfileGateway("flac", "flac", knownFacts));
         using var client = factory.CreateClient();
         var profile = JsonNode.Parse(ClientAudioProfiles.GetProperty("feishinSubsonic").GetProperty("clientInfo").GetRawText())!;
-        profile["maxAudioBitrate"] = 140000000;
+        profile["maxAudioBitrate"] = 1000000;
         profile["codecProfiles"] = JsonNode.Parse("""[{"type":"AudioCodec","name":"flac","limitations":[{"name":"audioBitdepth","comparison":"LessThanEqual","values":["8"],"required":true}]}]""");
         using var response = await client.PostAsync($"/rest/getTranscodeDecision.view?u=fixture&p=secret&v=1.13.0&c=Feishin&f={format}&mediaId=ext-applemusic-song-42&mediaType=song",
             new StringContent(profile.ToJsonString(), Encoding.UTF8, "application/json"));
