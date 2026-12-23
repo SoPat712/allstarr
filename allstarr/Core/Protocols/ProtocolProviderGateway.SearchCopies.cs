@@ -55,20 +55,23 @@ public sealed partial class ProtocolProviderGateway
     /// Joins the copies search found to the song about to play, once, so the play can be planned over all of them. Each is
     /// remembered the way playing it would: one that disagrees with what is already known about the song is left out.
     /// </summary>
-    private async Task JoinSearchCopiesAsync(ProtocolExecutionContext protocol, string itemId, string trackItemId,
+    private Task JoinSearchCopiesAsync(ProtocolExecutionContext protocol, string itemId, string trackItemId,
         EffectiveProviderPolicySnapshot? policy, ProviderAudioQuality quality)
     {
-        if (identities == null || protocol.RequireActor() is not { EffectiveUserId: { } user } actor) return;
+        if (identities == null || protocol.RequireActor() is not { EffectiveUserId: { } user } actor) return Task.CompletedTask;
         var key = (user, itemId);
-        if (!searchCopies.TryGetValue(key, out var kept) && !searchCopies.TryGetValue(key = (user, trackItemId), out kept)) return;
-        // They stay until all are joined: a second request for the song that arrives meanwhile needs them as well, and so
-        // does the next one when this one is cut short.
-        if ((timeProvider ?? TimeProvider.System).GetUtcNow() - kept.At <= SearchCopyLifetime) await JoinAsync(kept.Copies);
-        searchCopies.TryRemove(new(key, kept));
+        if (!searchCopies.TryGetValue(key, out var kept) && !searchCopies.TryGetValue(key = (user, trackItemId), out kept))
+            return Task.CompletedTask;
+        // On a thread of its own: SQLite answers its asynchronous calls before they return, so the start would otherwise
+        // sit through every copy, a tenth of a second each, before it could stop waiting for them.
+        return Task.Run(JoinAsync, CancellationToken.None);
 
-        async Task JoinAsync(SearchCopy[] copies)
+        async Task JoinAsync()
         {
-            foreach (var copy in copies.Where(copy => IsAutomaticProvider(copy.Track.ProviderId, policy)))
+            // They stay until all are joined: a second request for the song that arrives meanwhile needs them as well, and
+            // so does the next one when this one is cut short.
+            var fresh = (timeProvider ?? TimeProvider.System).GetUtcNow() - kept.At <= SearchCopyLifetime;
+            foreach (var copy in kept.Copies.Where(copy => fresh && IsAutomaticProvider(copy.Track.ProviderId, policy)))
             {
                 try
                 {
@@ -76,8 +79,11 @@ public sealed partial class ProtocolProviderGateway
                         "playback-search-copy", [copy.Track.ProviderId], null, quality, allowManagedDownloads: true,
                         correlationId: protocol.CorrelationId, deadline: protocol.Deadline, cancellationToken: protocol.CancellationToken));
                     if (plan.Candidates.FirstOrDefault()?.Context is not { } context) continue;
-                    await identities.RememberSourceAsync(context, copy.Track, itemId, context.Account != null && !IsPublicMetadataProvider(context.ProviderId)
-                        ? ProviderIdentityScope.Account : ProviderIdentityScope.Catalog, copy.Isrc, protocol.CancellationToken);
+                    // Mostly the song was searched and played before, and nothing about this copy is new.
+                    var known = await identities.GetRememberedSourcesAsync(context, [(copy.Track, copy.Isrc)], protocol.CancellationToken);
+                    if (known?.ContainsKey(copy.Track) != true)
+                        await identities.RememberSourceAsync(context, copy.Track, itemId, context.Account != null && !IsPublicMetadataProvider(context.ProviderId)
+                            ? ProviderIdentityScope.Account : ProviderIdentityScope.Catalog, copy.Isrc, protocol.CancellationToken);
                     if (await ReadPlaybackMetadataAsync(context, copy.Track) is { IsLocal: false } song && CopyTrack(song) == copy.Track)
                         await identities.RememberPlaybackMetadataAsync(context, copy.Track, song, protocol.CancellationToken);
                 }
@@ -86,6 +92,7 @@ public sealed partial class ProtocolProviderGateway
                     logger?.LogDebug("A copy search found at {Provider} was left out ({ErrorType})", copy.Track.ProviderId, error.GetType().Name);
                 }
             }
+            searchCopies.TryRemove(new(key, kept));
         }
     }
 }

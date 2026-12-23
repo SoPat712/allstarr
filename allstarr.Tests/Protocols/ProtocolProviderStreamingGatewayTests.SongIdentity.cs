@@ -128,6 +128,48 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(["deezer:d-1", "qobuz:q-1"], fixture.Joined.Order().ToArray());
     }
 
+    // SQLite answers its asynchronous calls before they return, so a slow database holds the thread that asks.
+    [Fact]
+    public async Task SongIdentity_ASlowDatabaseHoldsAFirstPlayUpOnlyBriefly()
+    {
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var fixture = new SongIdentityFixture("deezer,qobuz");
+        fixture.Deezer.Answer();
+        fixture.Qobuz.Answer();
+        await fixture.SearchAsync().WaitAsync(guard.Token);
+        using var slow = new ManualResetEventSlim();
+        fixture.HoldJoining = slow;
+        try
+        {
+            var opening = Task.Run(() => fixture.OpenAsync("deezer", "d-1"));
+            while (!opening.IsCompleted)
+            {
+                await Task.Delay(10, guard.Token);
+                fixture.Clock.Advance(TimeSpan.FromMilliseconds(20));
+            }
+            using var stream = (await opening)!.Response;
+            Assert.Empty(fixture.Joined);
+        }
+        finally { slow.Set(); }
+
+        // The copies are still joined, for the plays after this one.
+        while (fixture.JoinedCount < 2) await Task.Delay(10, guard.Token);
+    }
+
+    [Fact]
+    public async Task SongIdentity_ACopyThatIsKnownIsNotRememberedAgain()
+    {
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var fixture = new SongIdentityFixture("deezer,qobuz") { Known = "qobuz" };
+        fixture.Deezer.Answer();
+        fixture.Qobuz.Answer();
+        await fixture.SearchAsync().WaitAsync(guard.Token);
+
+        using var stream = (await fixture.OpenAsync("deezer", "d-1").WaitAsync(guard.Token))!.Response;
+
+        Assert.Equal(["deezer:d-1"], fixture.Joined);
+    }
+
     /// <summary>Two services list one song under different IDs; the streaming order is Qobuz, then Deezer.</summary>
     private sealed class SongIdentityFixture
     {
@@ -177,6 +219,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                     {
                         // What played is remembered too, beside the audio; only the copies from search are counted.
                         if (execution.OperationId != "playback-search-copy") return;
+                        HoldJoining?.Wait(CancellationToken.None);
                         StopWhileJoining?.Cancel();
                         StopWhileJoining?.Token.ThrowIfCancellationRequested();
                         linked = true;
@@ -187,6 +230,10 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                         }
                     })
                 .ReturnsAsync(Guid.NewGuid());
+            identities.Setup(item => item.GetRememberedSourcesAsync(It.IsAny<ProviderExecutionContext>(),
+                    It.IsAny<IReadOnlyCollection<(ProviderExternalResourceId, string?)>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((ProviderExecutionContext execution, IReadOnlyCollection<(ProviderExternalResourceId Track, string? Isrc)> songs, CancellationToken _) =>
+                    songs.Where(_ => execution.ProviderId == Known).ToDictionary(song => song.Track, _ => Guid.NewGuid()));
             var policies = new Mock<IEffectiveProviderPolicyResolver>();
             policies.Setup(item => item.ResolveForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new EffectiveProviderPolicySnapshot(
@@ -208,6 +255,9 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         internal IdentitySource Deezer { get; } = new("deezer", "d-1");
         internal IdentitySource Qobuz { get; } = new("qobuz", "q-1");
         internal CancellationTokenSource? StopWhileJoining { get; set; }
+        internal ManualResetEventSlim? HoldJoining { get; set; }
+        internal string? Known { get; init; }
+        internal int JoinedCount { get { lock (Joined) return Joined.Count; } }
         internal List<string> Joined { get; } = [];
         internal List<string> JoinedAs { get; } = [];
         internal List<string> Opened { get; } = [];
