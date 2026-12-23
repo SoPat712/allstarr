@@ -488,6 +488,15 @@ internal static class TrackMatchSignals
         FuzzyMatcher.TitleAnnotationsMatch(source.Title, source.Artist, candidate.Title, candidate.Artist) &&
         FuzzyMatcher.RecordingVersionsMatch(source.Title, source.Album, candidate.Title, candidate.Album);
 
+    // Two codes name two recordings, unless everything a listener would tell them apart by is the same.
+    public static bool SameReleaseUnderAnotherCode(ExternalTrackMatchSnapshot source, LocalTrackMatchCandidate candidate) =>
+        !string.IsNullOrWhiteSpace(source.Isrc) && !string.IsNullOrWhiteSpace(candidate.Isrc) &&
+        !FuzzyMatcher.IdentifiersEqual(source.Isrc, candidate.Isrc) &&
+        source.DurationMilliseconds is > 0 && candidate.DurationMilliseconds is > 0 &&
+        Math.Abs(source.DurationMilliseconds.Value - candidate.DurationMilliseconds.Value) <= 2_000 &&
+        TrackMatchDecisionEngine.SameAlbumEdition(source.Album, candidate.Album) == true &&
+        ExactRecordingFieldsMatch(source, candidate);
+
     public static bool SourceAlbumIsSingle(ExternalTrackMatchSnapshot source) =>
         !string.IsNullOrWhiteSpace(source.Album) &&
         FuzzyMatcher.NormalizeAlbumForMatching(FuzzyMatcher.StripDecorators(source.Album, source.Artist)) ==

@@ -141,6 +141,8 @@ public sealed record ProviderRecordingAvailabilityRequest(
     IReadOnlyDictionary<string, string> ProviderIds)
 {
     public int? ExplicitContentLyrics { get; init; }
+
+    public string? Album { get; init; }
 }
 
 public sealed record ProviderRecordingAvailability(ProviderExternalResourceId? TrackId, string? Reason = null);

@@ -103,6 +103,12 @@ public sealed partial class ProtocolProviderGateway
                             !(sourceSnapshot.IsExplicit == false && song.ExplicitContentLyrics == 1)).ToArray();
                     var candidates = songs.Select(song => TrackMatchPlayableSearch.ToCandidate(song, scope)).ToArray();
                     var decision = matcher.Decide(scope, sourceSnapshot, candidates, providerPriority: order);
+                    // One release can carry another code at each service, and then no copy has the code looked for. The song
+                    // itself, on the same album and with the same length, still plays; the matcher keeps its other vetoes.
+                    var release = sourceSnapshot with { Album = evidence.Album };
+                    if (decision.State != TrackMatchReviewState.Accepted &&
+                        candidates.FirstOrDefault(candidate => TrackMatchSignals.SameReleaseUnderAnotherCode(release, candidate)) is { } copy)
+                        decision = matcher.Decide(scope, release with { Isrc = null }, [copy], providerPriority: order);
                     if (decision.State != TrackMatchReviewState.Accepted || decision.RequiresReview || decision.SelectedLibraryTrackId == null) return false;
                     var selected = songs.First(song => TrackMatchPlayableSearch.CandidateId(song.ExternalProvider!, song.ExternalId!) == decision.SelectedLibraryTrackId);
                     var track = new ProviderExternalResourceId(provider, ProviderResourceKind.Track, selected.ExternalId!);

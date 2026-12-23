@@ -132,7 +132,8 @@ public sealed partial class TrackIdentityService
                     providerIds)
                 {
                     ExplicitContentLyrics = recording.IsExplicit is { } isExplicit ? isExplicit ? 1 : 0 :
-                        (int?)Number("explicitContentLyrics")
+                        (int?)Number("explicitContentLyrics"),
+                    Album = Text("album")
                 };
             }
             catch (JsonException) { }

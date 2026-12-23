@@ -67,6 +67,27 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         if (restriction is "disabled" or "manual") Assert.Equal(0, fixture.Searches);
     }
 
+    // The label gave the release another code at the other service, which lists three copies of it.
+    [Theory]
+    [InlineData("Afrique Victime", 210, "Song", true)]
+    [InlineData("Afrique Victime", 211, "Song", true)]
+    [InlineData("Live in Niamey", 210, "Song", false)]
+    [InlineData("Afrique Victime", 216, "Song", false)]
+    [InlineData("Afrique Victime", 210, "Song (Live)", false)]
+    [InlineData(null, 210, "Song", false)]
+    public async Task TrackFallback_TheSameReleaseUnderAnotherCodePlays(string? album, int seconds, string title, bool plays)
+    {
+        var fixture = new TrackFallbackFixture(otherCode: ["matched", "second", "third"], otherAlbum: album, otherSeconds: seconds, otherTitle: title);
+        if (!plays)
+        {
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => fixture.Open());
+            Assert.Empty(fixture.Links);
+            return;
+        }
+        using var opened = (await fixture.Open())!.Response;
+        Assert.Equal("matched", Assert.Single(fixture.Links).ExternalId.Value);
+    }
+
     [Fact]
     public async Task TrackFallback_UnresponsiveSearchIsBoundedAndPreservesOriginalRefusal()
     {
@@ -106,7 +127,8 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         private readonly ProtocolProviderGateway gateway;
 
         internal TrackFallbackFixture(bool isrc = true, string? restriction = null, string? quality = null, bool stalled = false,
-            IProviderOutcomeObserver? outcomes = null, bool startPreference = true)
+            IProviderOutcomeObserver? outcomes = null, bool startPreference = true, string[]? otherCode = null, string? otherAlbum = null,
+            int otherSeconds = 210, string otherTitle = "Song")
         {
             var first = Capability("deezer", ProviderOutcome<ProviderStreamLease>.Failure(
                 ProviderError.TrackUnavailable(ProviderErrorKind.Forbidden)));
@@ -126,10 +148,13 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                 .Callback(() => Searches++).Returns<ProviderExecutionContext, ProviderIsrcLookupRequest>(async (context, _) =>
                 {
                     if (stalled) await Task.Delay(Timeout.InfiniteTimeSpan, context.CancellationToken);
-                    return ProviderOutcome<ProviderTrackMetadata>.Success(matched);
+                    return otherCode == null ? ProviderOutcome<ProviderTrackMetadata>.Success(matched)
+                        : ProviderOutcome<ProviderTrackMetadata>.Failure(new ProviderError(ProviderErrorKind.NotFound));
                 });
+            var copies = otherCode?.Select(id => new ProviderTrackMetadata(new("qobuz", ProviderResourceKind.Track, id), otherTitle,
+                [new ProviderArtistCredit("Artist")], albumTitle: otherAlbum, duration: TimeSpan.FromSeconds(otherSeconds), isrc: "USAAA2499999")).ToArray();
             metadata.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
-                .Callback(() => Searches++).ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("qobuz", [matched])));
+                .Callback(() => Searches++).ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("qobuz", copies ?? [matched])));
             var descriptors = MetadataRegistry(metadata.Object);
             var sourceRegistry = Registry(first.Object);
             var registry = new ProviderRegistry([
@@ -156,7 +181,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             identities.Setup(item => item.GetRecordingAvailabilityAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ProviderRecordingAvailabilityRequest(RecordingId.ToString("D"), "Song", ["Artist"], isrc ? "USAAA2400001" : null, 210000,
                     new Dictionary<string, string> { ["deezer"] = "source" })
-                { ExplicitContentLyrics = 0 });
+                { ExplicitContentLyrics = 0, Album = "Afrique Victime" });
             identities.Setup(item => item.LinkAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<TrackIdentityLinkRequest>(), It.IsAny<CancellationToken>()))
                 .Callback<ProviderExecutionContext, TrackIdentityLinkRequest, CancellationToken>((_, request, _) => Links.Add(request))
                 .ReturnsAsync(new TrackIdentityLinkResult(TrackIdentityLinkStatus.Created, RecordingId, Guid.NewGuid(), null));
