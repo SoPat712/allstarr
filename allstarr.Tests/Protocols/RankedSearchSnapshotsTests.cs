@@ -389,6 +389,38 @@ public sealed class RankedSearchSnapshotsTests
         Assert.Equal("Queen Lizzy", Ids(last, "songs")[5]);
     }
 
+    [Fact]
+    public async Task RankedSnapshotsListANamedArtistsAlbumsFirstOnceSongsShowThatOneWasNamed()
+    {
+        var clock = new ManualTimeProvider();
+        var emitted = Channel.CreateUnbounded<JsonNode>();
+        var snapshots = new RankedSearchSnapshots("queen", 10, ["songs", "albums"], null, clock,
+            (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; });
+        RankedSearchRow Album(string title, string artist)
+        {
+            var album = new Album { Id = title, Title = title, Artist = artist };
+            return Row(title, "albums", SearchRelevanceRanker.ScoreAlbum("queen", album), album: album);
+        }
+        Song By(string title, string artist) => new() { Id = title, Title = title, Artist = artist, Duration = 200 };
+        var running = snapshots.RunAsync(CancellationToken.None);
+        await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
+        await snapshots.AddAsync("deezer", [Album("Queen (Bonus Version)", "Nicki Minaj"), Album("Greatest Hits", "Queen"),
+            ServiceRow("one", "deezer", By("Queen", "Perfume Genius"))], CancellationToken.None);
+        await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
+        clock.Advance(TimeSpan.FromMilliseconds(400));
+        var first = await emitted.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(["Queen (Bonus Version)", "Greatest Hits"], Ids(first, "albums"));
+
+        await snapshots.AddAsync("qobuz", [ServiceRow("two", "qobuz", By("Bohemian Rhapsody", "Queen")),
+            ServiceRow("three", "qobuz", By("Don't Stop Me Now", "Queen")), ServiceRow("four", "qobuz", By("Radio Ga Ga", "Queen"))],
+            CancellationToken.None);
+        snapshots.Complete([]);
+        await running.WaitAsync(TimeSpan.FromSeconds(5));
+        var last = await emitted.Reader.ReadAsync();
+        while (emitted.Reader.TryRead(out var later)) last = later;
+        Assert.Equal(["Greatest Hits", "Queen (Bonus Version)"], Ids(last, "albums"));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

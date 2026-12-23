@@ -667,6 +667,47 @@ public sealed class MusicSearchServiceTests
         Assert.Equal(["Queen Lizzy", "Queen of Hearts"], ranked[5..].Order(StringComparer.Ordinal));
     }
 
+    // An app may ask for albums alone; then only the albums can tell that an artist was named.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ANamedArtistsAlbumsComeBeforeOthersExceptOneOfTheLibraryTitledAsTyped(bool withSongs)
+    {
+        Album Album(string title, string artist = "Queen") => new()
+        { Id = $"ext-deezer-album-{title}", Title = title, Artist = artist, ExternalProvider = "deezer", ExternalId = title };
+        Song Song(string title) => new()
+        { Id = $"ext-deezer-song-{title}", Title = title, Artist = "Queen", Duration = 200, ExternalProvider = "deezer", ExternalId = title };
+        var gateway = Gateway(new SearchResult
+        {
+            Songs = withSongs ? [Song("Bohemian Rhapsody"), Song("Radio Ga Ga"), Song("Under Pressure")] : [],
+            Albums = [Album("Queen (Bonus Version)", "Nicki Minaj"), Album("Queen of the Clouds", "Tove Lo"), Album("Greatest Hits"),
+                Album("A Night at the Opera"), Album("News of the World")]
+        });
+        NativeMusicItem<string> Library(string title, string artist) => new(MusicItemKind.Album, title, title, artist, "native");
+
+        var result = await new MusicSearchService(gateway.Object).SearchAsync(_context,
+            new("queen", withSongs ? new(20) : MusicSearchWindow.None, new(20), MusicSearchWindow.None, MusicSearchWindow.None),
+            new FakeNative([Library("Queen Radio", "Nicki Minaj"), Library("Queen", "Nicki Minaj")]));
+
+        Assert.Equal("Queen", result.Albums[0].Native!.Name);
+        Assert.Equal(["A Night at the Opera", "Greatest Hits", "News of the World"],
+            result.Albums.Skip(1).Take(3).Select(entry => entry.Album!.Title).Order(StringComparer.Ordinal));
+        Assert.Equal(["Queen (Bonus Version)", "Queen Radio", "Queen of the Clouds"],
+            result.Albums.Skip(4).Select(entry => entry.Native?.Name ?? entry.Album!.Title).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task FilesAMacLeavesBesideSongsAreNotFoundAsSongs()
+    {
+        NativeMusicItem<string> Library(string title) => new(MusicItemKind.Song, title, title, "Charli xcx", "native");
+
+        var result = await new MusicSearchService(Gateway(new SearchResult()).Object).SearchAsync(_context,
+            new("charli", new(20), MusicSearchWindow.None, MusicSearchWindow.None, MusicSearchWindow.None),
+            new FakeNative([Library("._Charli_XCX_-_Dreamer"), Library("Dreamer")]));
+
+        Assert.Equal(["Dreamer"], result.Songs.Select(entry => entry.Native!.Name));
+    }
+
     [Fact]
     public void EachNameKeepsOneStreamingArtist()
     {

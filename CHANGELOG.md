@@ -39,7 +39,8 @@
 - Syncing a long playlist again takes a fraction of the time. Songs that were already in it are checked together, not one by one, so a playlist of a thousand songs no longer holds up everything else that wants to save something.
 - Covers of a synced playlist's songs are found right away. They were looked up under the wrong key, so after every sync and every start Allstarr asked the service about hundreds of songs whose covers it already had.
 - The first play of a song you just searched for starts up to half a second sooner. Allstarr noted down every service's copy of the song before it began; it now waits for that only briefly, and skips copies it already knew.
-- Searching for an artist lists their songs before unrelated songs that only share the name: "queen" starts with Queen, not with eight songs titled "Queen".
+- Searching for an artist lists their songs and albums before unrelated ones that only share the name: "queen" starts with Queen, not with eight songs and three albums titled "Queen".
+- Search leaves out the "._" files a Mac puts beside songs it copies to another disk. They hold no music, but a media server can list them as songs.
 - Well-known songs come first in a search again. A song that is on several albums could stand far below lesser-known songs with the same title: Beyoncé's "Halo" was eleventh, though the service lists it first.
 - Search results keep the same order whichever service answers first, and a song that only has your letters in the middle of a word ("halo" in "Alphalove") no longer shows up as the top result. When you search for an artist, songs of your own library that only share the name come after theirs too, unless the title is exactly what you typed.
 - Searching for an artist in a Jellyfin app shows that artist first. The list was sorted by name, so "queen" began with "Avu-chan (Queen Bee)", and an app that shows only a few artists never got to Queen.

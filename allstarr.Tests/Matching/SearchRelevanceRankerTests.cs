@@ -472,4 +472,18 @@ public sealed class SearchRelevanceRankerTests
         Assert.Equal(expected, SearchRelevanceRanker.NamedArtist("charli", Enumerable.Range(1, own)
             .Select(number => new Song { Title = $"Song {(char)('a' + number)}", Artist = number == 1 ? "Charli XCX" : "Charli xcx" })
             .Concat(Enumerable.Range(1, others).Select(number => new Song { Title = "Charli", Artist = $"Band {(char)('a' + number)}" }))));
+
+    // Counts from real searches: many artists have an album called "Queen", and few have one called "News of the World".
+    [Theory]
+    [InlineData(6, 14, "queen")]
+    [InlineData(4, 15, "queen")]
+    [InlineData(10, 61, null)]
+    [InlineData(2, 2, null)]
+    public void AlbumsAloneNameAnArtistWithFewerOfTheirOwn(int own, int others, string? expected)
+    {
+        static string Name(int number) => $"{(char)('a' + number % 26)}{(char)('a' + number / 26)}";
+        Assert.Equal(expected, SearchRelevanceRanker.NamedArtist("Queen", Array.Empty<Song>(), Enumerable.Range(1, own)
+            .Select(number => new Album { Title = $"Album {Name(number)}", Artist = "Queen" })
+            .Concat(Enumerable.Range(1, others).Select(number => new Album { Title = "Queen", Artist = $"Band {Name(number)}" }))));
+    }
 }

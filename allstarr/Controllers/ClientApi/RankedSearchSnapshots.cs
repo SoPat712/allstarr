@@ -23,6 +23,8 @@ internal sealed record RankedSearchRow(JsonObject Item, string Section, Song? So
     /// best placed of its copies. A service lists the well-known song first, whichever copy of it the row shows.
     /// </summary>
     internal (int Service, int Index) Place { get; set; }
+    /// <summary>How well an album fits what was typed, before another artist's album steps back for the one named.</summary>
+    internal double? AlbumFit { get; set; }
     private string? recordingTitle;
     internal string RecordingTitle => recordingTitle ??= SearchRelevanceRanker.RecordingTitle(Song?.Title ?? Native!.Name,
         Song?.Artist ?? Native?.ArtistText, Song?.AlbumArtist ?? Native?.AlbumArtistText);
@@ -429,8 +431,8 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         LabelEditions();
         var knownDurationTitles = all.Where(row => (row.Song?.PreciseDuration?.TotalSeconds ?? row.Song?.Duration ?? row.Native?.DurationSeconds) is > 0)
             .Select(row => row.RecordingTitle).ToHashSet(StringComparer.Ordinal);
-        var named = SearchRelevanceRanker.NamedArtist(query, all.Where(row => row.Song != null || row.Native?.Kind == MusicItemKind.Song)
-            .Select(row => (row.Song?.Title ?? row.Native!.Name, row.Song?.Artist ?? row.Native?.ArtistText, row.Song?.AlbumArtist ?? row.Native?.AlbumArtistText)));
+        var named = all.Any(IsSong) ? SearchRelevanceRanker.NamedArtist(query, all.Where(IsSong).Select(Credits))
+            : SearchRelevanceRanker.ArtistNamedByAlbums(query, all.Where(IsAlbum).Select(Credits));
         var added = fresh.ToHashSet(ReferenceEqualityComparer.Instance);
         double DurationScore(RankedSearchRow row, double score)
         {
@@ -441,14 +443,16 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         foreach (var row in all)
         {
             token.ThrowIfCancellationRequested();
-            if (row.Song == null && row.Native?.Kind != MusicItemKind.Song) continue;
-            var score = row.ScoreFor(query, token);
-            if (spelled != null) score = Math.Max(score, row.ScoreFor(spelled, token));
-            score = DurationScore(row, score);
+            if (!IsSong(row) && !IsAlbum(row)) continue;
+            var score = IsAlbum(row) ? row.AlbumFit ??= row.Score : row.ScoreFor(query, token);
+            if (IsSong(row))
+            {
+                if (spelled != null) score = Math.Max(score, row.ScoreFor(spelled, token));
+                score = DurationScore(row, score);
+            }
             if (named != null)
             {
-                var (title, artist, albumArtist) = (row.Song?.Title ?? row.Native!.Name, row.Song?.Artist ?? row.Native?.ArtistText,
-                    row.Song?.AlbumArtist ?? row.Native?.AlbumArtistText);
+                var (title, artist, albumArtist) = Credits(row);
                 score = SearchRelevanceRanker.ForNamedArtist(score, named, artist, albumArtist, (row.Native != null || row.LibraryCopy != null) &&
                     (SearchRelevanceRanker.IsTitled(query, title, artist, albumArtist) ||
                      spelled != null && SearchRelevanceRanker.IsTitled(spelled, title, artist, albumArtist)));
@@ -473,7 +477,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         }
         var included = mixed.ToHashSet(ReferenceEqualityComparer.Instance);
         var newcomers = all.Where(row => !included.Contains(row))
-            .OrderByDescending(row => row.Song != null || row.Native?.Kind == MusicItemKind.Song ? row.Score : row.ScoreFor(query, token))
+            .OrderByDescending(row => IsSong(row) || IsAlbum(row) ? row.Score : row.ScoreFor(query, token))
             .ThenBy(row => row.Native == null)
             .ThenBy(row => row.Section switch { "artists" => 0, "albums" => 1, "playlists" => 2, _ => 3 })
             .ThenBy(row => row.Place).ToArray();
@@ -512,6 +516,14 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         ++revision;
         await publish(new(revision, providers.ToArray(), top, mixed.Take(limit).ToArray(), visible, late), waiting);
     }
+
+    private static bool IsSong(RankedSearchRow row) => row.Song != null || row.Native?.Kind == MusicItemKind.Song;
+
+    private static bool IsAlbum(RankedSearchRow row) => row.Album != null || row.Native?.Kind == MusicItemKind.Album;
+
+    private static (string Title, string? Artist, string? AlbumArtist) Credits(RankedSearchRow row) => (
+        row.Song?.Title ?? row.Album?.Title ?? row.Native!.Name, row.Song?.Artist ?? row.Album?.Artist ?? row.Native?.ArtistText,
+        row.Song?.AlbumArtist ?? row.Native?.AlbumArtistText);
 
     // Below a mistyped name ("bohemain rapsody" scores 65), above letters found inside another word.
     private const double FittingScore = 60;

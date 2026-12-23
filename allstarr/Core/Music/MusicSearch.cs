@@ -487,7 +487,7 @@ public sealed partial class MusicSearchService(
         Func<IReadOnlyList<string>, CancellationToken, Task<IReadOnlyList<string>>>? keep = null)
     {
         var words = FindLibraryWordsAsync(context, query, Math.Min(limit, LibraryWordMatches), cancellationToken);
-        var found = await searched;
+        var found = (await searched).Where(item => !IsMacLeftover(item)).ToArray();
         var matches = await words;
         if (matches.Length == 0) return found;
         var spellings = matches.Where(match => match.Spelling != null).DistinctBy(match => match.BackendItemId, StringComparer.Ordinal)
@@ -506,10 +506,15 @@ public sealed partial class MusicSearchService(
         // The backend's own results stand without them.
         catch (Exception) when (!cancellationToken.IsCancellationRequested) { added = []; }
         var order = missing.Select((id, index) => (id, index)).ToDictionary(item => item.id, item => item.index, StringComparer.Ordinal);
-        return found.Select(Spelled).Concat(added.Where(item => item.Kind == MusicItemKind.Song && order.ContainsKey(item.Id))
+        return found.Select(Spelled).Concat(added.Where(item => item.Kind == MusicItemKind.Song && order.ContainsKey(item.Id) && !IsMacLeftover(item))
                 .DistinctBy(item => item.Id, StringComparer.Ordinal).OrderBy(item => order[item.Id]).Select(Spelled))
             .ToArray();
     }
+
+    // A Mac that copies music to another disk leaves a "._" file beside each song. It holds no audio, and a media server
+    // that picks it up lists it as a song under its file name.
+    private static bool IsMacLeftover<TPayload>(NativeMusicItem<TPayload> item) =>
+        item.Kind == MusicItemKind.Song && item.Name.StartsWith("._", StringComparison.Ordinal);
 
     // The library index answers from memory and never waits for its own build; search goes on without it when it fails.
     private async Task<LibraryWordMatch[]> FindLibraryWordsAsync(ProtocolExecutionContext context, string query, int limit,
@@ -616,16 +621,19 @@ public sealed partial class MusicSearchService(
             .Any(owned => MusicAlbumReleases.Compatible(owned, album)));
         var mergedAlbums = MusicAlbumReleases.Collapse(unownedAlbums.Concat(nativeAlbums.Select(item => item.AlbumMetadata).OfType<Album>()))
             .Where(album => !album.IsLocal || !nativeAlbumIds.Contains(album.Id));
+        var songRows = native.Where(item => item.Kind == MusicItemKind.Song).Select(item => new MusicSearchEntry<TPayload> { Native = item })
+            .Concat(providerSongs.Select(song => new MusicSearchEntry<TPayload> { Song = song })).ToList();
+        var serviceAlbums = mergedAlbums.ToArray();
+        var named = NamedArtist(query, songRows, nativeAlbums.Select(item => new MusicSearchEntry<TPayload> { Native = item })
+            .Concat(serviceAlbums.Select(album => new MusicSearchEntry<TPayload> { Album = album })));
         return new MusicSearchResult<TPayload>(
-            RankSongs(query, native.Where(item => item.Kind == MusicItemKind.Song)
-                .Select(item => new MusicSearchEntry<TPayload> { Native = item })
-                .Concat(providerSongs.Select(song => new MusicSearchEntry<TPayload> { Song = song }))),
-            Rank(query, nativeAlbums, mergedAlbums.Select(album => (
+            RankSongs(query, songRows, named),
+            Rank(query, nativeAlbums, serviceAlbums.Select(album => (
                     new MusicSearchEntry<TPayload> { Album = album },
-                    SearchRelevanceRanker.ScoreAlbum(query, album)))
+                    ServiceAlbumScore(query, album, named)))
                 .Concat(playlists.Select(playlist => (
                     new MusicSearchEntry<TPayload> { Playlist = playlist },
-                    SearchRelevanceRanker.Score(query, playlist.Name, playlist.CuratorName))))),
+                    SearchRelevanceRanker.Score(query, playlist.Name, playlist.CuratorName)))), named),
             // Beside the library artist, each name has one streaming artist.
             Rank(query, nativeArtists, OneServiceArtistPerName(artists.Where(artist => !IsLinked(artist, linkedProviderArtists)))
                 .Select(artist => (
@@ -638,13 +646,13 @@ public sealed partial class MusicSearchService(
         string query, MusicSearchResult<TPayload> result)
     {
         var knownDurationTitles = KnownDurationTitles(result.Songs);
-        var named = NamedArtist(query, result.Songs);
+        var named = NamedArtist(query, result.Songs, result.Albums);
         return result.Artists.Concat(result.Albums).Concat(result.Songs)
             .OrderByDescending(entry => entry switch
             {
                 { Native.Kind: MusicItemKind.Song } or { Song: not null } => SongScore(query, entry, knownDurationTitles, named),
-                { Native: { } native } => LibraryScore(query, native),
-                { Album: { } album } => SearchRelevanceRanker.ScoreAlbum(query, album),
+                { Native: { } native } => LibraryScore(query, native, named),
+                { Album: { } album } => ServiceAlbumScore(query, album, named),
                 { Artist: { } artist } => SearchRelevanceRanker.ScoreArtist(query, artist.Name),
                 { Playlist: { } playlist } => SearchRelevanceRanker.Score(query, playlist.Name, playlist.CuratorName),
                 _ => 0
@@ -653,18 +661,21 @@ public sealed partial class MusicSearchService(
     }
 
     private static List<MusicSearchEntry<TPayload>> RankSongs<TPayload>(
-        string query, IEnumerable<MusicSearchEntry<TPayload>> entries)
+        string query, List<MusicSearchEntry<TPayload>> rows, string? named)
     {
-        var rows = entries.ToList();
         var knownDurationTitles = KnownDurationTitles(rows);
-        var named = NamedArtist(query, rows);
         return rows.OrderByDescending(entry => SongScore(query, entry, knownDurationTitles, named))
             .ThenBy(entry => entry.Native == null).ToList();
     }
 
-    private static string? NamedArtist<TPayload>(string query, IEnumerable<MusicSearchEntry<TPayload>> songs) =>
-        SearchRelevanceRanker.NamedArtist(query, songs.Select(entry => (entry.Native?.Name ?? entry.Song!.Title,
-            entry.Native?.ArtistText ?? entry.Song?.Artist, entry.Native?.AlbumArtistText ?? entry.Song?.AlbumArtist)));
+    private static string? NamedArtist<TPayload>(string query, IReadOnlyCollection<MusicSearchEntry<TPayload>> songs,
+        IEnumerable<MusicSearchEntry<TPayload>> albums)
+    {
+        static (string, string?, string?) Credits(MusicSearchEntry<TPayload> entry) => (entry.Native?.Name ?? entry.Song?.Title ?? entry.Album!.Title,
+            entry.Native?.ArtistText ?? entry.Song?.Artist ?? entry.Album?.Artist, entry.Native?.AlbumArtistText ?? entry.Song?.AlbumArtist);
+        return songs.Count > 0 ? SearchRelevanceRanker.NamedArtist(query, songs.Select(Credits))
+            : SearchRelevanceRanker.ArtistNamedByAlbums(query, albums.Where(entry => entry.Playlist == null).Select(Credits));
+    }
 
     private static HashSet<string> KnownDurationTitles<TPayload>(IEnumerable<MusicSearchEntry<TPayload>> entries) =>
         entries.Where(entry => entry.Native?.DurationSeconds is > 0 || entry.Song?.Duration is > 0)
@@ -839,18 +850,25 @@ public sealed partial class MusicSearchService(
         }
     }
 
-    private static double LibraryScore<TPayload>(string query, NativeMusicItem<TPayload> item) => item.Kind == MusicItemKind.Artist
-        ? SearchRelevanceRanker.ScoreArtist(query, item.Name, item.ArtistText)
-        : SearchRelevanceRanker.Score(query, item.Name, item.ArtistText);
+    private static double LibraryScore<TPayload>(string query, NativeMusicItem<TPayload> item, string? named = null) => item.Kind switch
+    {
+        MusicItemKind.Artist => SearchRelevanceRanker.ScoreArtist(query, item.Name, item.ArtistText),
+        MusicItemKind.Album => SearchRelevanceRanker.ForNamedArtist(SearchRelevanceRanker.Score(query, item.Name, item.ArtistText), named,
+            item.ArtistText, item.AlbumArtistText, SearchRelevanceRanker.IsTitled(query, item.Name, item.ArtistText, item.AlbumArtistText)),
+        _ => SearchRelevanceRanker.Score(query, item.Name, item.ArtistText)
+    };
+
+    private static double ServiceAlbumScore(string query, Album album, string? named) =>
+        SearchRelevanceRanker.ForNamedArtist(SearchRelevanceRanker.ScoreAlbum(query, album), named, album.Artist, null);
 
     private static List<MusicSearchEntry<TPayload>> Rank<TPayload>(
         string query,
         IEnumerable<NativeMusicItem<TPayload>> native,
-        IEnumerable<(MusicSearchEntry<TPayload> Entry, double Score)> provided) =>
+        IEnumerable<(MusicSearchEntry<TPayload> Entry, double Score)> provided, string? named = null) =>
         SearchRelevanceRanker.Merge(
                 native.Select(item => (
                     Entry: new MusicSearchEntry<TPayload> { Native = item },
-                    Score: LibraryScore(query, item))),
+                    Score: LibraryScore(query, item, named))),
                 provided,
                 item => item.Score)
             .Select(item => item.Entry)
