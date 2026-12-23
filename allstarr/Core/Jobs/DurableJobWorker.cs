@@ -213,12 +213,10 @@ public sealed class DurableJobWorker : BackgroundService
                 }
                 else
                 {
+                    var progress = new JobProgressPace(TimeProvider.System, (update, cancellationToken) =>
+                        _queue.ReportProgressAsync(claim, update, cancellationToken));
                     completion = await handler.ExecuteAsync(
-                        new DurableJobExecutionContext(claim, _services)
-                        {
-                            ReportProgressAsync = (update, cancellationToken) =>
-                                _queue.ReportProgressAsync(claim, update, cancellationToken)
-                        },
+                        new DurableJobExecutionContext(claim, _services) { ReportProgressAsync = progress.ReportAsync },
                         executionCancellation.Token);
                 }
             }

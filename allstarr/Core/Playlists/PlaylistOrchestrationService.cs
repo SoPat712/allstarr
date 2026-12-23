@@ -127,7 +127,18 @@ public sealed class ProviderPlaylistSourceGateway(
             actor, providerContext.ProviderId, link.ProviderAccountId.HasValue ? providerContext.Account : null,
             providerContext.Policy, link.ProviderAccountId.HasValue ? providerContext.OperationId : "playlist-source-identity",
             providerContext.CorrelationId, identityDeadline, cancellationToken);
+        // A playlist's songs are mostly the ones of the last sync, so those are read and linked together. One at a time
+        // they took a write lock and a look through the library each, minutes for a thousand songs that hadn't changed.
         var remembered = new Dictionary<ProviderExternalResourceId, Guid?>();
+        if (link.SourceProviderId != PlaylistFiles.ProviderId)
+        {
+            var songs = collected.Entries.Where(entry => entry.TrackId != null).Select(entry => (entry.TrackId!, entry.Isrc)).ToArray();
+            var known = await identities.GetRememberedSourcesAsync(identityContext, songs, cancellationToken);
+            if (known is { Count: > 0 } && (await identities.LinkLibraryRecordingsAsync(actor, providerContext.CorrelationId,
+                    known.Values.ToArray(), cancellationToken)) is { Linked: > 0 })
+                known = await identities.GetRememberedSourcesAsync(identityContext, songs, cancellationToken);
+            foreach (var (track, recording) in known ?? new Dictionary<ProviderExternalResourceId, Guid>()) remembered[track] = recording;
+        }
         var entries = new List<CollectedPlaylistSourceEntry>(collected.Entries.Count);
         foreach (var entry in collected.Entries)
         {

@@ -22,6 +22,24 @@ public sealed partial class TrackIdentityService
             item => item.Value == null ? null : ToIdentity(item.Value), StringComparer.Ordinal);
     }
 
+    public async Task<IReadOnlyDictionary<ProviderExternalResourceId, Guid>> GetRememberedSourcesAsync(ProviderExecutionContext execution,
+        IReadOnlyCollection<(ProviderExternalResourceId Track, string? Isrc)> songs, CancellationToken cancellationToken = default)
+    {
+        var remembered = new Dictionary<ProviderExternalResourceId, Guid>();
+        foreach (var some in songs.DistinctBy(song => song.Track).Chunk(500))
+        {
+            var links = await ResolveManyAsync(some.Select(song => new TrackIdentityLookup(execution, song.Track)).ToArray(), cancellationToken);
+            var ids = links.OfType<TrackIdentityResolution>().Select(link => link.CanonicalRecordingId).Distinct().ToArray();
+            await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken);
+            var coded = (await db.RecordingIdentifiers.AsNoTracking().Where(item => item.Kind == RecordingIdentifierKinds.Isrc &&
+                EF.Parameter(ids).Contains(item.RecordingId)).Select(item => item.RecordingId).ToArrayAsync(cancellationToken)).ToHashSet();
+            for (var index = 0; index < some.Length; index++)
+                if (links[index] is { } link && (string.IsNullOrWhiteSpace(some[index].Isrc) || coded.Contains(link.CanonicalRecordingId)))
+                    remembered[some[index].Track] = link.CanonicalRecordingId;
+        }
+        return remembered;
+    }
+
     private async Task<IReadOnlyDictionary<string, CanonicalRecordingRecord?>> FindRecordingsByPublicIdsAsync(
         AllstarrDbContext db, ProviderActorContext actor, IReadOnlyCollection<string> publicIds,
         CancellationToken cancellationToken)

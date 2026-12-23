@@ -17,9 +17,26 @@ public sealed partial class TrackIdentityService
     private const int LibraryLinkBatchSize = 25;
     private const int LibraryLinkQuietRetries = 3;
 
-    public async Task<LibraryRecordingLinkResult> LinkLibraryRecordingsAsync(ProviderActorContext actor,
+    public Task<LibraryRecordingLinkResult> LinkLibraryRecordingsAsync(ProviderActorContext actor,
         string correlationId, Guid? recordingId = null, Guid? libraryTrackId = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        LinkLibraryRecordingsAsync(actor, correlationId, recordingId, libraryTrackId, null, cancellationToken);
+
+    public async Task<LibraryRecordingLinkResult> LinkLibraryRecordingsAsync(ProviderActorContext actor,
+        string correlationId, IReadOnlyCollection<Guid> recordingIds, CancellationToken cancellationToken = default)
+    {
+        var all = new LibraryRecordingLinkResult(0, 0, 0);
+        foreach (var some in recordingIds.Distinct().Chunk(500))
+        {
+            var result = await LinkLibraryRecordingsAsync(actor, correlationId, null, null, some, cancellationToken);
+            all = new(all.Scanned + result.Scanned, all.Linked + result.Linked, all.Conflicts + result.Conflicts);
+        }
+        return all;
+    }
+
+    private async Task<LibraryRecordingLinkResult> LinkLibraryRecordingsAsync(ProviderActorContext actor,
+        string correlationId, Guid? recordingId, Guid? libraryTrackId, Guid[]? onlyRecordings,
+        CancellationToken cancellationToken)
     {
         EnsureStorageReady();
         _ = actor.EffectiveUserId ?? throw new UnauthorizedAccessException("Library linking requires a user.");
@@ -32,7 +49,7 @@ public sealed partial class TrackIdentityService
         {
             discovery.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
             await ValidateActorAsync(discovery, actor, cancellationToken);
-            candidates = await ReadLibraryLinkCandidatesAsync(discovery, actor, recordingId, libraryTrackId, null, null, access, cancellationToken);
+            candidates = await ReadLibraryLinkCandidatesAsync(discovery, actor, recordingId, libraryTrackId, onlyRecordings, null, access, cancellationToken);
             var prepared = new List<LibraryLinkPlan>();
             foreach (var recording in candidates.Recordings)
             {

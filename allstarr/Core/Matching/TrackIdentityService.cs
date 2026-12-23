@@ -110,6 +110,11 @@ public interface ITrackIdentityService
         Guid? recordingId = null, Guid? libraryTrackId = null, CancellationToken cancellationToken = default) =>
         Task.FromResult(new LibraryRecordingLinkResult(0, 0, 0));
 
+    /// <summary>Links these recordings to the library songs they are, all in one pass.</summary>
+    Task<LibraryRecordingLinkResult> LinkLibraryRecordingsAsync(ProviderActorContext actor, string correlationId,
+        IReadOnlyCollection<Guid> recordingIds, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new LibraryRecordingLinkResult(0, 0, 0));
+
     Task<IReadOnlyList<allstarr.Models.Domain.Song>> GetStoredSongsAsync(
         ProviderActorContext actor, string publicId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<allstarr.Models.Domain.Song>>([]);
@@ -124,6 +129,14 @@ public interface ITrackIdentityService
 
     Task<Uri?> GetStoredArtworkUriAsync(ProviderExternalResourceId resource,
         CancellationToken cancellationToken = default) => Task.FromResult<Uri?>(null);
+
+    /// <summary>
+    /// The recordings of those songs that remembering again would leave as they are: the source is linked, and the
+    /// recording already has an ISRC when the song comes with one. Songs left out still have something to learn.
+    /// </summary>
+    Task<IReadOnlyDictionary<ProviderExternalResourceId, Guid>> GetRememberedSourcesAsync(ProviderExecutionContext execution,
+        IReadOnlyCollection<(ProviderExternalResourceId Track, string? Isrc)> songs, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyDictionary<ProviderExternalResourceId, Guid>>(new Dictionary<ProviderExternalResourceId, Guid>());
 
     Task<string?> GetStoredMetadataAsync(ProviderActorContext actor, ProviderExternalResourceId resource,
         CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
