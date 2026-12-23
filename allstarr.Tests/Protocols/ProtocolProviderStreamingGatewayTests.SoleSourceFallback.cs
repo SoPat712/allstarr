@@ -361,6 +361,31 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(searches, fixture.Searches);
     }
 
+    // The quick source is known to have only an MP3, and the play waits for one that may have better but hangs. A service
+    // that delivers is asked for the song meanwhile, so the better copy plays right away instead of the next time.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SoleSourceFallback_ABetterCopyIsLookedForWhileTheQuickLowerOneWaits(bool found)
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.FromMilliseconds(100), found: found, alsoHanging: ["community-two"],
+            sourceDelivers: true, lossy: true);
+        fixture.ProveSource();
+        fixture.ProveHousehold();
+        fixture.RecordStarts(TimeSpan.FromMilliseconds(400), new("audio/mpeg", "mp3", "mp3", 320000, 44100));
+        var started = Stopwatch.StartNew();
+
+        var opened = await fixture.Open(TimeSpan.FromSeconds(30));
+
+        Assert.NotNull(opened);
+        opened.Response.Dispose();
+        Assert.Equal(found ? "qobuz" : "community-source", opened.ServingProviderId);
+        if (found) Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(3));
+        await fixture.WhenRememberedAsync();
+        // By its code, and by its name when that finds nothing. The search beside the audio doesn't ask again.
+        Assert.Equal(found ? 1 : 2, fixture.Searches);
+    }
+
     // Services that take long to say whether they have the song come before the one that does. Asked in turn they would
     // use up the search's time and the play would fail.
     [Fact]
@@ -687,11 +712,11 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             new(Source, ProviderResourceKind.Track, "tidal:1"), PausedQuality(), ProviderError.ServiceUnavailable(), TimeSpan.FromSeconds(15));
 
         // Starts the source made earlier, which the start order and hedge read.
-        internal void RecordStarts(TimeSpan elapsed)
+        internal void RecordStarts(TimeSpan elapsed, ProviderMediaFormat? sourceMedia = null)
         {
             foreach (var provider in others.Prepend(Source))
                 for (var index = 0; index < 3; index++)
-                    health.ObservePlaybackStart(ContextOf(provider), PausedQuality(), elapsed, null);
+                    health.ObservePlaybackStart(ContextOf(provider), PausedQuality(), elapsed, provider == Source ? sourceMedia : null);
         }
 
         internal void ProveHousehold()

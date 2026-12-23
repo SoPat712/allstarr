@@ -1635,8 +1635,9 @@ public sealed partial class ProtocolProviderGateway(
             protocol.CancellationToken.ThrowIfCancellationRequested();
         }
         var plan = await router.PlanAsync<IProviderStreamingCapability>(streamRequest);
+        var alternatives = new AlternativeAnswers();
         if (effectivePolicy is { } listener && !resuming && !headOnly && !protocol.IsOriginalDownload && !protocol.IsReadOnly && !protocol.IsPreparation)
-            lookForBetterCopy = played => LookForBetterCopyBesideTheAudio(protocol, trackId, played, plan.Candidates, availabilityOrder, listener, quality);
+            lookForBetterCopy = played => LookForBetterCopyBesideTheAudio(protocol, trackId, played, plan.Candidates, availabilityOrder, listener, quality, alternatives);
         routeTiming?.Dispose();
         using var selectionTiming = PlaybackStartTimings.Current?.Selecting();
         if (pinnedDownload != null)
@@ -1726,7 +1727,6 @@ public sealed partial class ProtocolProviderGateway(
         var fallbackLimit = protocolDeadline;
         Task<bool>? alternativeMatch = null;
         var alternativeTried = false;
-        var alternatives = new AlternativeAnswers();
         var alternativeGate = new object();
         if (plan.Candidates.Count == 1 && !resuming && !headOnly && !protocol.IsOriginalDownload &&
             !protocol.IsReadOnly && !protocol.IsPreparation && hasPlaybackIdentity && identities != null && applicationCache?.IsEnabled == true &&
@@ -1944,10 +1944,23 @@ public sealed partial class ProtocolProviderGateway(
                 PlaybackStartPolicy.HedgeDelay(effectivePolicy.Preferences.PlaybackStart ?? "Balanced");
             var noneQuick = identities != null && outcomes != null && !resuming && !protocol.IsOriginalDownload &&
                 plan.Candidates.Count > 1 && !plan.Candidates.Any(Quick);
+            // Quick, but only with a lower quality than asked for: a service that delivers may have a better copy, and it can
+            // still join while the play waits for the known ones that might.
+            var better = laterLookup != null || soleSource || noneQuick || resuming || protocol.IsOriginalDownload ||
+                plan.Candidates.Any(candidate => Quick(candidate) && !IsBelow(quality, outcomes?.GetPlaybackStart(candidate.Context, quality)?.Media))
+                ? [] : BetterServices(plan.Candidates, availabilityOrder, quality);
+            Task<bool> LookForBetterAsync()
+            {
+                var looking = FindBetterCopyAsync(SearchContext(), trackId, better, LinksOf(plan.Candidates), effectivePolicy, quality, alternatives);
+                _ = looking.ContinueWith(task => _ = task.Exception, CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                return looking;
+            }
             Func<CancellationToken, Task<ProviderRoutePlan<IProviderStreamingCapability>?>>? laterSources =
-                laterLookup == null && !soleSource && !noneQuick ? null : async token =>
+                laterLookup == null && !soleSource && !noneQuick && better.Length == 0 ? null : async token =>
                 {
-                    var found = laterLookup == null ? await MatchAlternativeAsync().WaitAsync(token)
+                    var found = better.Length > 0 ? await LookForBetterAsync().WaitAsync(token)
+                        : laterLookup == null ? await MatchAlternativeAsync().WaitAsync(token)
                         : !soleSource ? await laterLookup.WaitAsync(token)
                         : await PlaybackStartRace.FirstFoundAsync([() => laterLookup, () => MatchAlternativeAsync()], 2, LinkedSourcePatience, clock, token);
                     if (!(alternatives.TakeFound() || found)) return null;

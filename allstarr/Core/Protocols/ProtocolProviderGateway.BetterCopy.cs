@@ -25,25 +25,47 @@ public sealed partial class ProtocolProviderGateway
         !IsBelow(ProviderAudioQuality.Lossless, (streaming as IProviderAudioFormatSource)?.PreferredFormat(ProviderAudioQuality.Lossless));
 
     /// <summary>
+    /// The services worth asking for a better copy of a song: those that have been delivering, aren't among its sources and
+    /// don't say they only have lossy audio. None when one of its sources is known to deliver it lossless.
+    /// </summary>
+    private string[] BetterServices(IReadOnlyList<ProviderRouteCandidate<IProviderStreamingCapability>> sources,
+        IReadOnlyList<string> order, ProviderAudioQuality quality)
+    {
+        if (identities == null || outcomes == null || applicationCache is not { IsEnabled: true } ||
+            sources.Any(source => outcomes.GetPlaybackTrust(source.Context) == PlaybackTrust.Proven &&
+                PlaybackStartPolicy.IsLossless(outcomes.GetPlaybackStart(source.Context, quality)?.Media))) return [];
+        var known = sources.Select(source => source.Provider.Id).ToHashSet(StringComparer.Ordinal);
+        var proven = outcomes.ProvenPlaybackProviders();
+        return order.Where(provider => proven.Contains(provider) && !known.Contains(provider) && MayBeBetter(provider)).ToArray();
+    }
+
+    /// <summary>
+    /// Asks these services for the song, once a day for each listener and song, and sooner when one of them didn't answer.
+    /// </summary>
+    private async Task<bool> FindBetterCopyAsync(ProtocolExecutionContext context, ProviderExternalResourceId track, string[] services,
+        ProviderExternalResourceId[] linked, EffectiveProviderPolicySnapshot policy, ProviderAudioQuality quality, AlternativeAnswers answers)
+    {
+        var key = CacheKeyBuilder.BuildBetterCopyAskedKey(context.RequireActor().EffectiveUserId, track.ProviderId, track.Value);
+        // Without a note of it, every play of the song would ask again.
+        if (await applicationCache!.ExistsAsync(key) || !await applicationCache.SetStringAsync(key, "1", BetterCopyTriedAgainAfter)) return false;
+        var found = await TryMatchPlaybackAlternativeAsync(context, track, services, policy, quality, answers, linked);
+        if (answers.Settled(services)) await applicationCache.SetStringAsync(key, "1", BetterCopyAskedAgainAfter);
+        return found;
+    }
+
+    /// <summary>
     /// Looks for a better copy of a song that just started in a lower quality than asked for, beside the audio, so the next
-    /// play has one to start from. Only when none of its sources is known to deliver lossless, only at services that have
-    /// been delivering, and once a day for each listener and song (sooner when a service didn't answer).
+    /// play has one to start from.
     /// </summary>
     private void LookForBetterCopyBesideTheAudio(ProtocolExecutionContext protocol, ProviderExternalResourceId track,
         ProtocolProviderStream played, IReadOnlyList<ProviderRouteCandidate<IProviderStreamingCapability>> sources,
-        IReadOnlyList<string> order, EffectiveProviderPolicySnapshot policy, ProviderAudioQuality quality)
+        IReadOnlyList<string> order, EffectiveProviderPolicySnapshot policy, ProviderAudioQuality quality, AlternativeAnswers answers)
     {
-        if (identities == null || outcomes == null || applicationCache is not { IsEnabled: true } cache ||
-            !IsBelow(quality, played.FileFacts.Media ?? played.Lease.Media) ||
-            sources.Any(source => outcomes.GetPlaybackTrust(source.Context) == PlaybackTrust.Proven &&
-                PlaybackStartPolicy.IsLossless(outcomes.GetPlaybackStart(source.Context, quality)?.Media))) return;
-        var known = sources.Select(source => source.Provider.Id).Append(played.ServingProviderId).ToHashSet(StringComparer.Ordinal);
-        var proven = outcomes.ProvenPlaybackProviders();
-        var services = order.Where(provider => proven.Contains(provider) && !known.Contains(provider) && MayBeBetter(provider)).ToArray();
+        if (!IsBelow(quality, played.FileFacts.Media ?? played.Lease.Media)) return;
+        var services = BetterServices(sources, order, quality).Where(provider => provider != played.ServingProviderId).ToArray();
         if (services.Length == 0) return;
         var clock = timeProvider ?? TimeProvider.System;
         var linked = LinksOf(sources);
-        var key = CacheKeyBuilder.BuildBetterCopyAskedKey(protocol.RequireActor().EffectiveUserId, track.ProviderId, track.Value);
         // What the play itself teaches about the song is stored first, since the search goes by it. Other searches aren't waited for.
         var remembered = Task.WhenAll(_remembering.Where(item => item.Value != SearchForBetterCopy).Select(item => item.Key));
         Task running;
@@ -54,15 +76,11 @@ public sealed partial class ProtocolProviderGateway
                 try
                 {
                     await remembered.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-                    // Without a note of it, every play of the song would ask again.
-                    if (await cache.ExistsAsync(key) || !await cache.SetStringAsync(key, "1", BetterCopyTriedAgainAfter)) return;
                     using var timeout = new CancellationTokenSource(BetterCopySearchTime, clock);
                     var context = new ProtocolExecutionContext(protocol.Protocol, protocol.BackendInstanceId, protocol.VerifiedBackendPrincipalId,
                         protocol.Principal, protocol.CorrelationId, clock.GetUtcNow() + BetterCopySearchTime, timeout.Token, protocol.Client)
                     { Policy = protocol.Policy, RequestedItemId = protocol.RequestedItemId };
-                    var answers = new AlternativeAnswers();
-                    await TryMatchPlaybackAlternativeAsync(context, track, services, policy, quality, answers, linked);
-                    if (answers.Settled(services)) await cache.SetStringAsync(key, "1", BetterCopyAskedAgainAfter);
+                    await FindBetterCopyAsync(context, track, services, linked, policy, quality, answers);
                 }
                 catch (Exception error) when (error is not OutOfMemoryException)
                 { logger?.LogDebug("A better copy could not be looked for ({ErrorType})", error.GetType().Name); }
