@@ -39,6 +39,11 @@ public class CacheSettings
     /// default: a cold service often takes two to three and a half seconds for its first answer.
     /// </summary>
     public static readonly TimeSpan SearchAppColdWait = TimeSpan.FromMilliseconds(3500);
+    /// <summary>
+    /// How much longer an app's search waits when the services that have answered had other songs than the one typed: most
+    /// services answer within a second. A misspelled search, which fits nothing, takes this much longer too.
+    /// </summary>
+    public static readonly TimeSpan SearchAppFitWait = TimeSpan.FromMilliseconds(600);
     public TimeSpan SearchFirstAnswer => TimeSpan.FromMilliseconds(Math.Clamp(SearchFirstAnswerMilliseconds, 100, 30000));
     public TimeSpan SearchBackgroundWindow => TimeSpan.FromSeconds(Math.Clamp(SearchBackgroundSeconds, 1, 120));
     public TimeSpan SearchFailureCooldown => TimeSpan.FromSeconds(Math.Clamp(SearchFailureCooldownSeconds, 1, 3600));

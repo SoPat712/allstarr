@@ -5,6 +5,9 @@ public static partial class SearchRelevanceRanker
     [System.Text.RegularExpressions.GeneratedRegex(@"(?:[#(\[]|\s[-–—:]\s)([^)\]]+)")]
     private static partial System.Text.RegularExpressions.Regex VersionSegmentRegex();
 
+    [System.Text.RegularExpressions.GeneratedRegex(@"\b(edit|demo|outtake)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex OtherVersionRegex();
+
     public static double Score(string query, string name, string? artist = null, string? album = null,
         string? albumArtist = null, CancellationToken cancellationToken = default) => Score(query, name, artist, album, albumArtist, null, cancellationToken);
 
@@ -113,6 +116,20 @@ public static partial class SearchRelevanceRanker
         return FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.SearchQuery(title));
     }
 
+    /// <summary>
+    /// Whether this is what was typed: every word of it is in the title or the artists, the last one perhaps not finished
+    /// yet, and it isn't a live, demo or other version nobody asked for. The album doesn't count: tribute albums carry the
+    /// name of the artist they cover.
+    /// </summary>
+    public static bool Fits(string query, string name, string? artist = null, string? albumArtist = null)
+    {
+        var typed = FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.StripDecorators(query)).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var words = Tokens(string.Join(' ', name, artist, albumArtist));
+        return typed.Length > 0 && typed[..^1].All(words.Contains) &&
+            words.Any(word => word.StartsWith(typed[^1], StringComparison.Ordinal)) &&
+            !VariantTags(name, requireDecoration: true).Except(VariantTags(query, requireDecoration: false)).Any();
+    }
+
     private static HashSet<string> Tokens(string text) =>
         FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.StripDecorators(text))
             .Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
@@ -127,8 +144,10 @@ public static partial class SearchRelevanceRanker
             : [text];
         foreach (var segment in segments)
         {
-            tags.UnionWith(FuzzyMatcher.SemanticVersionTags(segment)
-                .Where(tag => tag != "original mix" && !tag.StartsWith("remix:", StringComparison.Ordinal)).Select(Compact));
+            var named = FuzzyMatcher.SemanticVersionTags(segment);
+            tags.UnionWith(named.Where(tag => tag != "original mix" && !tag.StartsWith("remix:", StringComparison.Ordinal)).Select(Compact));
+            // A plain "(Edit)" or "(Demo)" is another version too, though matching has no name for it.
+            if (named.Count == 0 && OtherVersionRegex().Match(segment) is { Success: true } version) tags.Add(version.Value.ToLowerInvariant());
         }
         return tags;
     }

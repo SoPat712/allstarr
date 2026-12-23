@@ -1,3 +1,4 @@
+using allstarr.Models.Domain;
 using allstarr.Services.Common;
 
 namespace allstarr.Tests;
@@ -316,4 +317,33 @@ public sealed class SearchRelevanceRankerTests
         Assert.True(SearchRelevanceRanker.Score("Get Lucky", "Get Lucky", "Daft Punk") >
                     SearchRelevanceRanker.Score("Get Lucky", title, "Daft Punk"));
     }
+
+    [Theory]
+    [InlineData("hovvdy true love", "True Love", "Hovvdy", null, true)]
+    [InlineData("true love hov", "True Love", "Hovvdy", null, true)]
+    [InlineData("hovvdy true love", "Can't Take My Eyes Off You", "Hovvdy", null, false)]
+    [InlineData("phoebe bridgers motion sickness", "Motion Sickness", "Midnite String Quartet", "MSQ Performs Phoebe Bridgers", false)]
+    [InlineData("aldous harding the barrel", "The Barrel (Edit)", "Aldous Harding", null, false)]
+    [InlineData("motion sickness", "Motion Sickness (Demo)", "Phoebe Bridgers", null, false)]
+    [InlineData("motion sickness demo", "Motion Sickness (Demo)", "Phoebe Bridgers", null, true)]
+    [InlineData("motoin sickness", "Motion Sickness", "Phoebe Bridgers", null, false)]
+    [InlineData("phoebe bridgers", "Motion Sickness", "Phoebe Bridgers", null, true)]
+    [InlineData("", "Motion Sickness", "Phoebe Bridgers", null, false)]
+    public void Fits_IsWhatWasTypedAndNoOtherVersion(string query, string title, string artist, string? album, bool fits) =>
+        Assert.Equal(fits, SearchRelevanceRanker.Fits(query, new Song { Title = title, Artist = artist, Album = album ?? "" }));
+
+    [Theory]
+    [InlineData("The Barrel (Edit)", "edit")]
+    [InlineData("The Barrel (Demo - Bonus Track)", "demo")]
+    public void AnEditOrDemoComesAfterTheSongItselfUnlessItWasAskedFor(string version, string asking)
+    {
+        const string song = "aldous harding the barrel";
+        Assert.True(SearchRelevanceRanker.Score(song, "The Barrel", "Aldous Harding") > SearchRelevanceRanker.Score(song, version, "Aldous Harding"));
+        Assert.True(SearchRelevanceRanker.Score($"{song} {asking}", version, "Aldous Harding") >=
+            SearchRelevanceRanker.Score($"{song} {asking}", "The Barrel", "Aldous Harding"));
+    }
+
+    [Fact]
+    public void Fits_CountsATitleTheServiceAlsoGivesTheSong() =>
+        Assert.True(SearchRelevanceRanker.Fits("night flower", new Song { Title = "夜の花", Artist = "Artist", AlternateTitles = ["Night Flower"] }));
 }

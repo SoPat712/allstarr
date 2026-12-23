@@ -4,6 +4,10 @@ namespace allstarr.Services.Common;
 
 public static partial class SearchRelevanceRanker
 {
+    /// <inheritdoc cref="Fits(string, string, string?, string?)"/>
+    public static bool Fits(string query, Song song) => song.AlternateTitles.Prepend(song.Title)
+        .Any(title => !string.IsNullOrWhiteSpace(title) && Fits(query, title, song.Artist, song.AlbumArtist));
+
     public static double ScoreSong(string query, Song song, bool hasKnownDurationVersion = false, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

@@ -532,6 +532,16 @@ public sealed partial class ProtocolProviderGateway(
         var awaited = Enumerable.Range(0, searchTasks.Length)
             .Where(index => IsAutomaticProvider(NormalizeProvider(plan.Candidates[index].Provider.Id), effectivePolicy)).ToArray();
         if (awaited.Length == 0) awaited = Enumerable.Range(0, searchTasks.Length).ToArray();
+        // An app's search goes out early only with what was typed in it, not with whatever one service had instead.
+        var fitting = new bool?[searchTasks.Length];
+        bool Fits(int index)
+        {
+            if (!Useful(index)) return false;
+            var found = searchTasks[index].Result.Snapshot!.Result;
+            return fitting[index] ??= songLimit > 0 ? found.Songs.Any(song => SearchRelevanceRanker.Fits(query, song))
+                : found.Albums.Any(album => SearchRelevanceRanker.Fits(query, album.Title, album.Artist)) ||
+                    found.Artists.Any(artist => SearchRelevanceRanker.Fits(query, artist.Name));
+        }
         bool Useful(int index)
         {
             if (!searchTasks[index].IsCompletedSuccessfully || searchTasks[index].Result.Snapshot is not { } answer) return false;
@@ -541,7 +551,7 @@ public sealed partial class ProtocolProviderGateway(
         // The preferred source and two others are plenty, so a search answered from cache doesn't sit out the window.
         await WaitForFirstAnswersAsync(awaited.Select(index => (Task)searchTasks[index]).ToArray(), () => awaited.Any(Useful), settings,
             protocol.CancellationToken, () => awaited.Length > 0 && searchTasks[awaited[0]].IsCompleted && awaited.Count(Useful) >= 3, answerBy,
-            app == null ? null : app.ServiceAnswered);
+            app == null ? null : () => app.ServiceAnswered(awaited.Any(Fits)));
         // Once every automatic source has answered, one still at work (a manual-only source answering from its cache, say)
         // gets a moment more, never longer.
         var unawaited = searchTasks.Where((task, index) => !task.IsCompleted && !awaited.Contains(index)).ToArray();
@@ -603,16 +613,18 @@ public sealed partial class ProtocolProviderGateway(
         var knownDurationTitles = songs.Where(song => song.Duration is > 0)
             .Select(song => SearchRelevanceRanker.RecordingTitle(song.Title, song.Artist, song.AlbumArtist))
             .ToHashSet(StringComparer.Ordinal);
+        // Of rows that match equally well, one that plays by itself comes before one that has to be picked.
+        var rowOrder = providerOrder.OrderBy(provider => !IsAutomaticProvider(NormalizeProvider(provider), effectivePolicy)).ToArray();
         return new SearchResult
         {
             Incomplete = awaited.Any(index => !answered[index] || searchTasks[index].Result.Snapshot is not { Error: null }),
             Songs = MergeSearch(songs, songLimit, item => Key(item.ExternalProvider, item.ExternalId, item.Id),
                 item => item.ExternalProvider, item => SearchRelevanceRanker.ScoreSong(query, item,
-                    knownDurationTitles.Contains(SearchRelevanceRanker.RecordingTitle(item.Title, item.Artist, item.AlbumArtist))), providerOrder),
+                    knownDurationTitles.Contains(SearchRelevanceRanker.RecordingTitle(item.Title, item.Artist, item.AlbumArtist))), rowOrder),
             Albums = MergeSearch(CleanAlbums(MusicAlbumReleases.Collapse(routed.Albums), effectivePolicy), albumLimit, item => Key(item.ExternalProvider, item.ExternalId, item.Id),
-                item => item.ExternalProvider, item => SearchRelevanceRanker.ScoreAlbum(query, item), providerOrder),
+                item => item.ExternalProvider, item => SearchRelevanceRanker.ScoreAlbum(query, item), rowOrder),
             Artists = MergeSearch(routed.Artists, artistLimit, item => Key(item.ExternalProvider, item.ExternalId, item.Id),
-                item => item.ExternalProvider, item => SearchRelevanceRanker.Score(query, item.Name), providerOrder)
+                item => item.ExternalProvider, item => SearchRelevanceRanker.Score(query, item.Name), rowOrder)
         };
     }
 

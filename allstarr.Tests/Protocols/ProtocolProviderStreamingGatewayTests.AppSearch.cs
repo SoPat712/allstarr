@@ -42,6 +42,20 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(["artistgrid", "deezer"], SearchProviders(result).Order(StringComparer.Ordinal));
     }
 
+    [Theory]
+    [InlineData(ProviderUseMode.ManualOnly, "deezer", "artistgrid")]
+    [InlineData(ProviderUseMode.Automatic, "artistgrid", "deezer")]
+    public async Task MetadataSearch_ListsASourceThatPlaysByItselfBeforeAnEquallyGoodManualOnlyOne(ProviderUseMode mode, string first, string second)
+    {
+        var (gateway, _) = SearchRankingGateway("artistgrid,deezer", "artistgrid,deezer",
+            DelayedSearchProvider("artistgrid", TimeProvider.System, TimeSpan.Zero).Object,
+            DelayedSearchProvider("deezer", TimeProvider.System, TimeSpan.Zero).Object);
+
+        var result = await gateway.SearchAsync(DisplayPolicyContext(ProtocolKind.Jellyfin, "artistgrid", mode), "Track", 10, 0, 0);
+
+        Assert.Equal([first, second], SearchProviders(result));
+    }
+
     [Fact]
     public async Task AppSearch_AnswersWhenItsWaitEndsAndLateSourcesFillTheNextSearch()
     {
@@ -106,6 +120,37 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         }
         var result = await search.WaitAsync(guard.Token);
         Assert.Equal(["deezer"], SearchProviders(result));
+    }
+
+    // The first service to answer had something else: the search answered with that alone, and the song that was typed,
+    // which the next service had a moment later, only showed when the listener searched again.
+    [Theory]
+    [InlineData("Another Song", 500, true)]
+    [InlineData("Track", 300, false)]
+    public async Task AppSearch_WaitsALittleLongerWhenWhatHasArrivedIsNotWhatWasTyped(string firstHas, int answersAfterMs, bool withTheSecond)
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var gateway = UseModeGateway(clock, [], DelayedSearchProvider("deezer", clock, TimeSpan.Zero, firstHas).Object,
+            DelayedSearchProvider("qobuz", clock, TimeSpan.FromMilliseconds(500)).Object,
+            DelayedSearchProvider("tidal", clock, TimeSpan.FromSeconds(8)).Object);
+
+        Task<SearchResult> search;
+        using (ProtocolProviderGateway.AnswerAppBy(AppSearchAnswer.Start(Task.FromResult(false), TimeSpan.FromMilliseconds(300), clock, guard.Token)))
+            search = gateway.SearchAsync(Context(), "Track", 10, 0, 0);
+        await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(300));
+        await clock.WaitForTimersAsync(TimeSpan.FromSeconds(8));
+        var waited = 0;
+        while (!search.IsCompleted && waited < 3000)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(100));
+            waited += 100;
+            await Task.Delay(30, guard.Token);
+        }
+
+        var result = await search.WaitAsync(guard.Token);
+        Assert.Equal(withTheSecond, SearchProviders(result).Contains("qobuz"));
+        Assert.InRange(waited, answersAfterMs, answersAfterMs + 200);
     }
 
     [Fact]

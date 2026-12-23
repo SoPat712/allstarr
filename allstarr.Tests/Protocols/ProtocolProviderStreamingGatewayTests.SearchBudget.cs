@@ -687,7 +687,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         .Concat(result.Albums.Select(item => item.ExternalProvider!))
         .Concat(result.Artists.Select(item => item.ExternalProvider!)).ToArray();
 
-    private static Mock<IProviderMetadataCapability> DelayedSearchProvider(string id, TimeProvider clock, TimeSpan delay)
+    private static Mock<IProviderMetadataCapability> DelayedSearchProvider(string id, TimeProvider clock, TimeSpan delay, string title = "Track")
     {
         var provider = new Mock<IProviderMetadataCapability>(MockBehavior.Strict);
         provider.SetupGet(item => item.ProviderId).Returns(id);
@@ -699,7 +699,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         }
         provider.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
             .Returns((ProviderExecutionContext context, ProviderMetadataSearchRequest _) => Page(context,
-                new ProviderTrackMetadata(new(id, ProviderResourceKind.Track, "track"), "Track", [new("Artist")])));
+                new ProviderTrackMetadata(new(id, ProviderResourceKind.Track, "track"), title, [new("Artist")])));
         provider.Setup(item => item.SearchAlbumsAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
             .Returns((ProviderExecutionContext context, ProviderMetadataSearchRequest _) => Page(context,
                 new ProviderAlbumMetadata(new(id, ProviderResourceKind.Album, "album"), "Track", [new("Artist")])));
