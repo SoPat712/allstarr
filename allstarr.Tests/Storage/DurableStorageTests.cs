@@ -250,7 +250,7 @@ public sealed class DurableStorageTests : IAsyncLifetime
         await DamageAsync(options);
         var note = DatabaseCleanStop.PathOf(options);
         if (reason == "changed since") File.SetLastWriteTimeUtc(options.DatabasePath, DateTime.UtcNow.AddSeconds(5));
-        if (reason == "other length") await File.WriteAllTextAsync(note, (await File.ReadAllTextAsync(note)).Replace("\"Length\":", "\"Length\":1", StringComparison.Ordinal));
+        if (reason == "other length") await File.WriteAllTextAsync(note, "1" + await File.ReadAllTextAsync(note));
         if (reason == "unreadable") await File.WriteAllTextAsync(note, "{");
         if (reason == "missing") File.Delete(note);
 

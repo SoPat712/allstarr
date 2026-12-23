@@ -53,6 +53,7 @@ public sealed class RuntimeFileOwnershipContractTests
             ["Core/Music/ProviderAudioTranscoder.cs"] = "request-scoped temporary conversion input",
             ["Core/Music/ProviderAudioVerifier.cs"] = "bounded temporary audio verification",
             ["Core/Operations/PlatformReadinessService.cs"] = "temporary readiness probe",
+            ["Core/Storage/DatabaseCleanStop.cs"] = "note beside the database that it was closed properly",
             ["Core/Storage/DurableBackupService.cs"] = "backup archive",
             ["Core/Storage/DurableBackupService.Restore.cs"] = "staged restore and previous database/key ring",
             ["Core/Storage/DurableBackupService.DataProtection.cs"] = "data-protection keys restored from a backup, never replacing a key the server has",

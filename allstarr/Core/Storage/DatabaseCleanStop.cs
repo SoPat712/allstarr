@@ -1,4 +1,4 @@
-using System.Text.Json;
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 
 namespace allstarr.Core.Storage;
@@ -11,8 +11,6 @@ namespace allstarr.Core.Storage;
 internal static class DatabaseCleanStop
 {
     internal static readonly TimeSpan CheckEvery = TimeSpan.FromDays(7);
-
-    private sealed record Note(long Length, DateTime ModifiedAt, DateTimeOffset CheckedAt);
 
     internal static string PathOf(StorageOptions options) => options.DatabasePath + ".closed";
 
@@ -29,13 +27,13 @@ internal static class DatabaseCleanStop
             var text = File.ReadAllText(path);
             File.Delete(path);
             var database = new FileInfo(options.DatabasePath);
-            return JsonSerializer.Deserialize<Note>(text) is { } note && database.Exists &&
-                database.Length == note.Length && database.LastWriteTimeUtc == note.ModifiedAt &&
-                now - note.CheckedAt is var age && age >= TimeSpan.Zero && age < CheckEvery &&
-                new FileInfo(options.DatabasePath + "-wal") is not { Exists: true, Length: > 0 }
-                    ? note.CheckedAt : null;
+            var note = text.Split(' ');
+            if (note.Length != 3 || !database.Exists || Describe(database) != $"{note[0]} {note[1]}" ||
+                new FileInfo(options.DatabasePath + "-wal") is { Exists: true, Length: > 0 } ||
+                !DateTimeOffset.TryParseExact(note[2], "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var checkedAt)) return null;
+            return now - checkedAt is var age && age >= TimeSpan.Zero && age < CheckEvery ? checkedAt : null;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return null;
         }
@@ -57,14 +55,16 @@ internal static class DatabaseCleanStop
                 using var command = connection.CreateCommand();
                 command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
                 // The first column says whether something still held the database.
-                if (Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) != 0) return;
+                if (Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) != 0) return;
             }
-            var database = new FileInfo(options.DatabasePath);
-            File.WriteAllText(PathOf(options), JsonSerializer.Serialize(new Note(database.Length, database.LastWriteTimeUtc, checkedAt)));
+            File.WriteAllText(PathOf(options), $"{Describe(new FileInfo(options.DatabasePath))} {checkedAt:O}");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException)
         {
             // Without the note the next start reads the whole database, as after a crash.
         }
     }
+
+    private static string Describe(FileInfo database) =>
+        string.Create(CultureInfo.InvariantCulture, $"{database.Length} {database.LastWriteTimeUtc.Ticks}");
 }
