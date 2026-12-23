@@ -584,9 +584,37 @@ public sealed partial class ListeningHistoryResolutionTests(Xunit.Abstractions.I
             new allstarr.Services.MusicBrainz.MusicBrainzRecording { Id = mbid, Genres = [new() { Name = "Pop", Count = 1 }] });
         var settings = new Mock<Microsoft.Extensions.Options.IOptionsMonitor<allstarr.Models.Settings.ScrobblingSettings>>();
         settings.SetupGet(item => item.CurrentValue).Returns(new allstarr.Models.Settings.ScrobblingSettings());
-        var handler = new SharedTagJobHandler(factory, tags, new(catalog.Object, Mock.Of<IHttpClientFactory>(MockBehavior.Strict), settings.Object, clock), clock);
+        await using (var db = factory.CreateDbContext())
+        {
+            db.ExternalMetadataSnapshots.Add(new()
+            {
+                Id = Guid.NewGuid(),
+                OwnerUserId = owner,
+                Protocol = Scope.Protocol,
+                BackendInstanceId = Scope.BackendInstanceId,
+                BackendPrincipalId = "listener",
+                ProviderId = "allstarr",
+                ResourceKind = "personal-mixes",
+                ExternalIdHash = ListeningHistoryImportService.Hash("mixes"),
+                SnapshotVersion = 1,
+                RetrievedAt = clock.UtcNow,
+                PayloadJson = "{}",
+                PayloadSha256 = ListeningHistoryImportService.Hash("{}")
+            });
+            await db.SaveChangesAsync();
+        }
+        var handler = new SharedTagJobHandler(factory, tags, new(catalog.Object, Mock.Of<IHttpClientFactory>(MockBehavior.Strict), settings.Object, clock), clock,
+            new SharedTagQueue(factory, jobs, clock));
         Assert.Equal(DurableJobCompletionKind.Succeeded, (await handler.ExecuteAsync(new(claim, services), default)).Kind);
+        // The song's first tags have the mixes made again; looking at it again later, as after every play, doesn't.
+        clock.UtcNow += TimeSpan.FromMinutes(15);
+        var rebuild = Assert.IsType<DurableJobClaim>(await jobs.ClaimNextAsync("mixes", [allstarr.Core.Music.PersonalMixService.JobType]));
+        await jobs.CompleteAsync(rebuild, DurableJobCompletion.Success());
+        clock.UtcNow += TimeSpan.FromMinutes(15);
         Assert.Equal(DurableJobCompletionKind.Succeeded, (await handler.ExecuteAsync(new(claim, services), default)).Kind);
+        await using (var db = factory.CreateDbContext())
+            Assert.Single(await db.Jobs.Where(item => item.Type == allstarr.Core.Music.PersonalMixService.JobType).ToArrayAsync());
+        clock.UtcNow -= TimeSpan.FromMinutes(30);
         catalog.Verify(item => item.LookupByMbidAsync(mbid, It.IsAny<CancellationToken>()), Times.Once);
         var profile = await taste.GetAsync(owner);
         Assert.Equal("pop", Assert.Single(profile.Usually.Tags).Name);

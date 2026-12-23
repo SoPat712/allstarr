@@ -28,6 +28,7 @@ public sealed class SharedTagQueue(IDbContextFactory<AllstarrDbContext> factory,
         return jobs.EnqueueAsync(new DurableJobEnqueueRequest<SharedTagPayload>(JobType, key, payload, owner, Priority: -100), token);
     }
 
+    /// <summary>Has the mixes of everyone who heard a song made again now that its tags are different.</summary>
     internal async Task RefreshListenersAsync(Guid recording, CancellationToken token)
     {
         await listenerRefreshes.WaitAsync(token);
@@ -155,6 +156,7 @@ public sealed class SharedTagJobHandler(IDbContextFactory<AllstarrDbContext> fac
                 .SingleOrDefaultAsync(item => item.Id == payload.RecordingId, token);
             if (recording == null || recording.MergedIntoId != null) return DurableJobCompletion.Success();
             var key = SharedTagStore.RecordingKey(recording.Id);
+            var tagsBefore = await TagsAsync(recording.Id, token);
             var profile = await db.SharedTagProfiles.AsNoTracking().SingleOrDefaultAsync(item => item.Key == key, token);
             var snapshots = await (from snapshot in db.ExternalMetadataSnapshots.AsNoTracking()
                                    join identity in db.ProviderTrackIdentities on snapshot.ProviderTrackIdentityId equals identity.Id
@@ -209,7 +211,9 @@ public sealed class SharedTagJobHandler(IDbContextFactory<AllstarrDbContext> fac
                 snapshots.Select(item => item.RetrievedAt).Append(recording.UpdatedAt)
                     .Append(library?.UpdatedAt ?? DateTimeOffset.MinValue).Append(kept?.UpdatedAt ?? DateTimeOffset.MinValue).Max(),
                 historyCaptured: history != null && (refreshed || knownTags));
-            if (queue != null) await queue.RefreshListenersAsync(recording.Id, token);
+            // Every play has its song looked at again, and making the mixes again reads the whole history. A song that has the
+            // tags it had gives them nothing new.
+            if (queue != null && !tagsBefore.SetEquals(await TagsAsync(recording.Id, token))) await queue.RefreshListenersAsync(recording.Id, token);
             return DurableJobCompletion.Success();
         }
         catch (MusicBrainzLookupException error)
@@ -225,6 +229,9 @@ public sealed class SharedTagJobHandler(IDbContextFactory<AllstarrDbContext> fac
         }
         finally { collection.Release(); }
     }
+
+    private async Task<HashSet<string>> TagsAsync(Guid recording, CancellationToken token) =>
+        (await store.GetTags(recording, token)).Tags.Select(item => item.Tag).ToHashSet(StringComparer.OrdinalIgnoreCase);
 }
 
 public sealed class SharedTagDiscoveryService(SharedTagQueue queue, DurableStorageState storage,
