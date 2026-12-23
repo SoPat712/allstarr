@@ -594,9 +594,8 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         var scheduled = key.StartsWith("schedule:", StringComparison.Ordinal);
         var manual = key.StartsWith("mix-refresh:", StringComparison.Ordinal);
         var afterNewHistory = key.StartsWith("history-resolution:", StringComparison.Ordinal);
-        // A scheduled or history-driven refresh has nobody waiting on it, so its searches give way to listeners' and are
-        // paced against a source that pushed back; a refresh someone asked for searches as they would.
-        using var background = manual ? null : ProtocolProviderGateway.BackgroundSearches();
+        // A refresh someone asked for searches as they would. A scheduled or history-driven one has nobody waiting on it.
+        using var waiting = manual ? allstarr.Core.Capabilities.ProviderRequestPriority.SomebodyWaits() : null;
         await GenerateAsync(claim.OwnerUserId!.Value, request.MixId == Guid.Empty ? null : request.MixId,
             request.DryRun, request.TimeZoneId, token, scheduled: scheduled,
             allowProviderReads: (claim.AttemptNumber == 1 || job.LastErrorCode?.StartsWith("mix-source-read-", StringComparison.Ordinal) == true) &&

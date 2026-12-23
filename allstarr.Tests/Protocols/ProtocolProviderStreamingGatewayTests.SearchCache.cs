@@ -13,7 +13,13 @@ namespace allstarr.Tests;
 public sealed partial class ProtocolProviderStreamingGatewayTests
 {
     private readonly Xunit.Abstractions.ITestOutputHelper searchOutput;
-    public ProtocolProviderStreamingGatewayTests(Xunit.Abstractions.ITestOutputHelper output) => searchOutput = output;
+
+    public ProtocolProviderStreamingGatewayTests(Xunit.Abstractions.ITestOutputHelper output)
+    {
+        searchOutput = output;
+        // These tests search as an app does, and an app waits for its answer. What nobody waits for is background work.
+        _ = ProviderRequestPriority.SomebodyWaits();
+    }
 
     [Fact]
     public async Task ProviderSearchStartsAllSourcesBeforeAnySourceCompletes()

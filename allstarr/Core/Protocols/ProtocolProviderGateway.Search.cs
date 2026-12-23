@@ -117,7 +117,7 @@ public sealed partial class ProtocolProviderGateway
         var key = CacheKeyBuilder.BuildProviderSearchKey(candidate.Provider.Id, context.Account?.AccountId,
             context.Account?.Revision, scope, query, limit, songs, albums, artists);
         var history = Intelligence.HistoryRequestBudget.Current != null;
-        backgroundWork |= history || BackgroundSearchScope.Value;
+        backgroundWork |= history || ProviderRequestPriority.IsBackground;
         // Background work is held off on its own schedule, so a listener never waits on (or shares the skip of) its search.
         var workKey = history ? key + ":history" : backgroundWork ? key + ":background" : key;
         // Some sources do real work before their first await, so each starts on its own and can't hold up the others.
@@ -491,8 +491,9 @@ public sealed partial class ProtocolProviderGateway
         ProviderError? Error = null);
 
     /// <summary>
-    /// Search pauses for one source account. Listeners' searches and background work (matching, history) keep separate
-    /// failure counts, so a batch job that trips a source never takes it away from the search box.
+    /// Search pauses for one source account. Listeners' searches and background work (matching, history, everything no app or
+    /// dashboard page waits for) keep separate failure counts, so a batch that trips a source never takes it away from the
+    /// search box.
     /// </summary>
     // Background searches against a source that pushed back within the last hour (a rate limit, or a cooldown after
     // repeated failures) are spaced to a few a minute, so matching, mixes and feeds cannot use up what the source allows
@@ -502,7 +503,6 @@ public sealed partial class ProtocolProviderGateway
     internal static readonly TimeSpan BackgroundSearchSpacing = TimeSpan.FromSeconds(15);
     internal static readonly TimeSpan BackgroundPacingMemory = TimeSpan.FromHours(1);
 
-    private static readonly AsyncLocal<bool> BackgroundSearchScope = new();
     private static readonly AsyncLocal<AppSearchAnswer?> AppAnswerScope = new();
 
     /// <summary>
@@ -520,23 +520,6 @@ public sealed partial class ProtocolProviderGateway
     private sealed class AppAnswerMark(AppSearchAnswer? previous) : IDisposable
     {
         public void Dispose() => AppAnswerScope.Value = previous;
-    }
-
-    /// <summary>
-    /// Marks the searches started in the calling flow, until disposed, as background work: they wait behind listeners'
-    /// searches and are paced against a source that pushed back. For durable jobs whose searches otherwise look like a
-    /// listener's.
-    /// </summary>
-    internal static IDisposable BackgroundSearches()
-    {
-        var previous = BackgroundSearchScope.Value;
-        BackgroundSearchScope.Value = true;
-        return new BackgroundSearchMark(previous);
-    }
-
-    private sealed class BackgroundSearchMark(bool previous) : IDisposable
-    {
-        public void Dispose() => BackgroundSearchScope.Value = previous;
     }
 
     /// <summary>How long a search waits for its turn: zero to go now, null to skip it.</summary>
