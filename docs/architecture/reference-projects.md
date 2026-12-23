@@ -97,6 +97,10 @@ Updated on 2026-11-12 in `Providers/Deezer/DeezerDecryptedStream.cs` and
 the stream reuses its cipher and resets CBC state for each encrypted chunk,
 retaining in-place buffering and the selected alternative's decryption ID.
 
+Updated on 2026-12-23 in `Providers/Deezer/DeezerMediaClient.cs` and
+`DeezerHttpClient.cs`: requests are counted per host, background work
+leaves room for searches and those for plays, and a sign-in serves the plays of the next ten minutes.
+
 These adaptations are distributed under Allstarr's [GPL-3.0 license](../../LICENSE),
 with their corresponding source in this repository. Optional provider services
 and their media remain separately operated upstream resources.
