@@ -41,7 +41,7 @@
   .notice {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    align-items: start;
+    align-items: first baseline;
     gap: var(--space-3);
     border-radius: var(--radius-md);
     padding: var(--space-3);
@@ -67,8 +67,12 @@
     background: var(--md-sys-color-error-container);
     color: var(--md-sys-color-on-error-container);
   }
+  /* The icon follows the first line of text, which moves down when a taller action sits beside it. It is taller than the
+     line, so it reaches below it instead of pushing it down. */
   .notice :global(.notice-icon) {
-    margin-top: 1px;
+    position: relative;
+    top: 4px;
+    margin-top: -4px;
   }
   /* The action sits beside the text while the text keeps at least 16rem, and moves under it in a narrower notice (a
      phone, or a box beside a side panel), so a long action label never squeezes the text to a sliver. */
