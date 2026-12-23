@@ -59,8 +59,8 @@ public sealed class PlaybackStartMemoryRestoreTests
         _time.Advance(TimeSpan.FromHours(2));
         await PlayAsync(store, () => before.ObservePlayback(Context(), Track, ProviderAudioQuality.Lossless, null, TimeSpan.FromSeconds(1), Flac));
 
-        // Eleven hours after the first start, it has under an hour left.
-        _time.Advance(TimeSpan.FromHours(9));
+        // Forty-seven hours after the first start, it has an hour left.
+        _time.Advance(TimeSpan.FromHours(45));
         var after = Health();
         Assert.Equal(2, await Restore(factory, after).RestoreAsync(default));
         Assert.Equal(TimeSpan.FromSeconds(3), after.GetPlaybackStart(Context(), ProviderAudioQuality.Lossless)!.MedianStart);
@@ -135,8 +135,8 @@ public sealed class PlaybackStartMemoryRestoreTests
         Assert.Equal(PlaybackTrust.Weak, before.GetPlaybackTrust(Context()));
 
         var after = Health();
-        // The failures teach no start time, and the two starts are too old to.
-        Assert.Equal(0, await Restore(factory, after).RestoreAsync(default));
+        // The failures teach no start time; the five pieces of the two songs that played still do.
+        Assert.Equal(5, await Restore(factory, after).RestoreAsync(default));
         Assert.Equal(PlaybackTrust.Weak, after.GetPlaybackTrust(Context()));
         _time.Advance(ProviderRuntimeHealth.PlaybackDeliveryMemory);
         Assert.Equal(PlaybackTrust.Unproven, after.GetPlaybackTrust(Context()));

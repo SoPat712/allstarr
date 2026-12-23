@@ -16,18 +16,22 @@ public static class PlaybackStartPolicy
     /// </summary>
     public static TimeSpan LowerQualityPatience => LosslessPatience;
 
-    /// <summary>The wait for a better copy whose source has not been timed, or usually needs longer than anyone waits.</summary>
+    /// <summary>The wait for a better copy whose source has not been timed.</summary>
     public static TimeSpan ShortestPatience { get; } = TimeSpan.FromSeconds(4);
+
+    /// <summary>A source that usually needs longer than this isn't waited for when a lower quality can start sooner.</summary>
+    private static readonly TimeSpan LongestUsualStart = TimeSpan.FromSeconds(6);
 
     /// <summary>
     /// How long a better copy is worth waiting for: twice what its source usually needs, between the shortest and the
-    /// longest wait. A source that usually needs longer than the longest wait would only add silence before the lower
-    /// quality plays anyway, so it gets the shortest one. Best quality always waits the longest.
+    /// longest wait. A source that usually needs longer than anyone waits would only add silence before the lower
+    /// quality plays anyway, so it gets no more than the usual delay. Best quality always waits the longest.
     /// </summary>
     public static TimeSpan PatienceFor(string? mode, PlaybackStartObservation? better)
     {
         if (mode == "BestQuality") return LowerQualityPatience;
-        if (better?.UpperStart is not { } usual || better.MedianStart >= LowerQualityPatience) return ShortestPatience;
+        if (better?.UpperStart is not { } usual) return ShortestPatience;
+        if (better.MedianStart >= LongestUsualStart) return HedgeDelay(mode);
         var wait = usual * 2;
         return wait < ShortestPatience ? ShortestPatience : wait > LowerQualityPatience ? LowerQualityPatience : wait;
     }

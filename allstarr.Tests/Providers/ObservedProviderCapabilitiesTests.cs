@@ -23,6 +23,23 @@ public sealed class ObservedProviderCapabilitiesTests
         Assert.Equal(downloadBacked, wrapped is IProviderDownloadStreamingCapability);
     }
 
+    // A source that says it only has a lossy format isn't waited for as if it could be lossless.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Streaming_PassesOnTheFormatASourceDeclares(bool declares, bool downloadBacked)
+    {
+        var format = new ProviderMediaFormat("audio/ogg", "ogg", "opus");
+        var capability = Capability<IProviderStreamingCapability>(ProviderCapabilityKind.Streaming);
+        if (downloadBacked) capability.As<IProviderDownloadStreamingCapability>();
+        if (declares) capability.As<IProviderAudioFormatSource>().Setup(item => item.PreferredFormat(ProviderAudioQuality.Lossless)).Returns(format);
+
+        var wrapped = ObservedProviderCapabilities.Wrap(capability.Object, new RecordingObserver());
+
+        Assert.Equal(declares ? format : null, Assert.IsAssignableFrom<IProviderAudioFormatSource>(wrapped).PreferredFormat(ProviderAudioQuality.Lossless));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

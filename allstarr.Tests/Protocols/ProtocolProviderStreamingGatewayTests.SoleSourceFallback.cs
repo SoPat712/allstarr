@@ -115,6 +115,23 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(1, fixture.SourceStarts);
     }
 
+    // A song a mix or a playlist brought in has Allstarr's own id and may never have been opened anywhere. The service it
+    // is linked to says what it is, so the others can be asked for it. Its own id names no service, and that ended the search.
+    [Fact]
+    public async Task SoleSourceFallback_ASongUnderAllstarrsOwnIdIsNamedByAServiceItIsLinkedTo()
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.Zero, sourceKnown: false) { PlaysOwnId = true };
+
+        var opened = await fixture.Open(TimeSpan.FromSeconds(30));
+
+        Assert.NotNull(opened);
+        using var response = opened.Response;
+        Assert.Equal("qobuz", opened.ServingProviderId);
+        Assert.Equal("matched", Assert.Single(fixture.Links).ExternalId.Value);
+        Assert.Equal(1, fixture.RememberedSongs);
+        Assert.Equal(1, fixture.SourceReads);
+    }
+
     // A remaster or another release has a code of its own, and another source can have the song under any of them.
     [Theory]
     [InlineData("GBAYE1600192", "USUG12400910")]
@@ -258,11 +275,11 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     }
 
     // Search listed the song at several community sources, and all of them hang. They are no better than a sole source that
-    // does: a source that delivers is looked for while they start, and doesn't queue behind them.
+    // does: a source that delivers is looked for at once while they start, and doesn't queue behind them.
     [Theory]
-    [InlineData(false, 1500, 4000)]
-    [InlineData(true, 0, 1500)]
-    public async Task SoleSourceFallback_SeveralSlowSourcesAreRacedByOneThatDelivers(bool knownToBeSlow, int notBeforeMs, int withinMs)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SoleSourceFallback_SeveralSlowSourcesAreRacedByOneThatDelivers(bool knownToBeSlow)
     {
         var fixture = new SoleSourceFixture(TimeSpan.FromSeconds(12), alsoHanging: ["community-two", "community-three", "community-four"]);
         fixture.ProveHousehold();
@@ -274,7 +291,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.NotNull(opened);
         using var response = opened.Response;
         Assert.Equal("qobuz", opened.ServingProviderId);
-        Assert.InRange(started.Elapsed, TimeSpan.FromMilliseconds(notBeforeMs), TimeSpan.FromMilliseconds(withinMs));
+        Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromMilliseconds(1500));
         // The sources already asked are not searched again.
         Assert.Equal(1, fixture.Searches);
     }
@@ -314,6 +331,34 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         using var response = opened.Response;
         Assert.Equal("community-source", opened.ServingProviderId);
         Assert.Equal(0, fixture.Searches);
+    }
+
+    // The quick source has the song only as an MP3. It plays at once, and a service that delivers is asked for the song
+    // beside the audio, so the next play has a better copy to start from. One that doesn't have it isn't asked again today,
+    // and one that only has lossy audio itself isn't asked at all.
+    [Theory]
+    [InlineData(true, false, 1, 1)]
+    [InlineData(false, false, 0, 2)]
+    [InlineData(true, true, 0, 0)]
+    public async Task SoleSourceFallback_ASongThatPlayedInLowerQualityIsLookedForBesideTheAudio(bool found, bool onlyLossy, int links, int searches)
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.FromMilliseconds(100), found: found, alsoHanging: ["community-two"],
+            sourceDelivers: true, lossy: true, householdOnlyLossy: onlyLossy);
+        fixture.ProveSource();
+        fixture.ProveHousehold();
+        fixture.RecordStarts(TimeSpan.FromMilliseconds(400));
+
+        for (var play = 0; play < 2; play++)
+        {
+            var opened = await fixture.Open(TimeSpan.FromSeconds(30));
+            Assert.NotNull(opened);
+            opened.Response.Dispose();
+            if (play == 0 || links == 0) Assert.Equal("community-source", opened.ServingProviderId);
+            await fixture.WhenRememberedAsync();
+        }
+
+        Assert.True(links == fixture.Links.Count, string.Join('\n', fixture.Log.Lines));
+        Assert.Equal(searches, fixture.Searches);
     }
 
     // Services that take long to say whether they have the song come before the one that does. Asked in turn they would
@@ -397,6 +442,9 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     {
         private const string Source = "community-source";
         public string[] Codes { get; init; } = ["USUG12400910"];
+        /// <summary>Plays the song by Allstarr's own id for it, which the source is linked to.</summary>
+        public bool PlaysOwnId { get; init; }
+        private readonly Guid recording = Guid.NewGuid();
         private int sourceStarts;
         private int searches;
         private int firstFoundSearches;
@@ -421,7 +469,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         internal SoleSourceFixture(TimeSpan sourceFailsAfter, bool found = true, bool sourceRejected = false, bool sourceKnown = true,
             ProviderError? failure = null, string[]? alsoHanging = null, bool sourceDelivers = false, bool foundLast = false,
             string[]? slowToAnswer = null, string? failsAfterFound = null, bool manual = false,
-            int foundFailsAfterMs = 600)
+            int foundFailsAfterMs = 600, bool lossy = false, bool householdOnlyLossy = false)
         {
             others = alsoHanging ?? [];
             source = new Mock<IProviderStreamingCapability>(MockBehavior.Strict);
@@ -435,6 +483,10 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                     try { await Task.Delay(sourceFailsAfter, context.CancellationToken); }
                     catch (OperationCanceledException)
                     { return ProviderOutcome<ProviderStreamLease>.Failure(new ProviderError(ProviderErrorKind.Canceled)); }
+                    if (sourceDelivers && lossy)
+                        return ProviderOutcome<ProviderStreamLease>.Success(new("lease", new("https://media.example.test/audio"),
+                            DateTimeOffset.UtcNow.AddMinutes(1), true, true, new("audio/mpeg", "mp3", "mp3", 320000, 44100),
+                            ProviderStreamRetryBehavior.DoNotRetry, (_, _) => Task.FromResult(AudioResponse())));
                     if (sourceDelivers)
                         return await Streaming(Source, (_, _) => Task.FromResult(AudioResponse())).Object.GetStreamLeaseAsync(context, request);
                     // What the community download source answers once its download stops by its time limit.
@@ -447,6 +499,9 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                 rest.Content.Headers.ContentRange = new(2, 3, 4);
                 return Task.FromResult(rest);
             });
+            if (householdOnlyLossy)
+                household.As<IProviderAudioFormatSource>().Setup(item => item.PreferredFormat(It.IsAny<ProviderAudioQuality>()))
+                    .Returns(new ProviderMediaFormat("audio/ogg", "ogg", "opus"));
             var metadata = new Mock<IProviderMetadataCapability>(MockBehavior.Strict);
             metadata.SetupGet(item => item.ProviderId).Returns("qobuz");
             metadata.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Metadata);
@@ -525,7 +580,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                     if (request.Deadline <= DateTimeOffset.UtcNow) throw new TimeoutException("The provider route deadline has expired.");
                     if (request.SourceTrackId == null)
                         return Plan(request, registry, asked.Single(item => item.Id == request.ProviderPriority.Single()).Stream);
-                    if (request.SourceTrackId.ProviderId != Source) return Matched(Plan(request, registry, household.Object));
+                    if (request.SourceTrackId.ProviderId != Source && !PlaysOwnId) return Matched(Plan(request, registry, household.Object));
                     var linked = Links.Count > 0;
                     var copies = asked.Where(item => Linked(item.Id)).Select(item => item.Stream).ToArray();
                     if (sourceRejected)
@@ -533,7 +588,8 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                         if (!linked) return SourceRejectedPlan(request);
                         return Matched(Plan(request, registry, copies));
                     }
-                    return linked ? Matched(Plan(request, registry, foundLast ? [.. known, .. copies] : [.. copies, .. known])) : Plan(request, registry, known);
+                    return linked || PlaysOwnId ? Matched(Plan(request, registry, foundLast ? [.. known, .. copies] : [.. copies, .. known]))
+                        : Plan(request, registry, known);
                 });
             router.Setup(item => item.PlanAsync<IProviderMetadataCapability>(It.IsAny<ProviderRouteRequest>()))
                 .ReturnsAsync((ProviderRouteRequest request) => MetadataPlan(request, registry,
@@ -542,7 +598,6 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             router.Setup(item => item.EvaluateFallback(It.IsAny<ProviderRoutePlan<IProviderStreamingCapability>>(), It.IsAny<int>(), It.IsAny<ProviderError>()))
                 .Returns((ProviderRoutePlan<IProviderStreamingCapability> plan, int index, ProviderError error) => new ProviderFallbackDecision<IProviderStreamingCapability>(
                     index + 1 < plan.Candidates.Count ? ProviderFallbackDisposition.Advance : ProviderFallbackDisposition.Exhausted, error.Code, null));
-            var recording = Guid.NewGuid();
             var identities = new Mock<ITrackIdentityService>();
             // A song only ever listed at the source and never opened has no recording and no stored metadata, so nothing
             // names it until it is remembered from what is known about it.
@@ -592,7 +647,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                 ["ProtocolExecution:DownloadStreamTimeoutSeconds"] = "30"
             }).Build();
             gateway = new(router.Object, registry, new HttpClientFactory(), configuration, identities: identities.Object,
-                effectivePolicies: policies.Object, outcomes: health, audioVerifier: FixtureAudioVerifier.Instance, logger: Log,
+                applicationCache: lossy ? new TestMemoryApplicationCache() : null, effectivePolicies: policies.Object, outcomes: health, audioVerifier: FixtureAudioVerifier.Instance, logger: Log,
                 playbackActivity: remembersServed);
 
             bool Linked(string provider) { lock (Links) return Links.Any(link => link.ExternalId.ProviderId == provider); }
@@ -610,7 +665,9 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             ProviderRoutePlan<IProviderStreamingCapability> Matched(ProviderRoutePlan<IProviderStreamingCapability> plan) => plan with
             {
                 Candidates = plan.Candidates.Select(candidate => Linked(candidate.Provider.Id)
-                    ? candidate with { TrackId = new(candidate.Provider.Id, ProviderResourceKind.Track, "matched") } : candidate).ToArray()
+                    ? candidate with { TrackId = new(candidate.Provider.Id, ProviderResourceKind.Track, "matched") }
+                    : PlaysOwnId && candidate.Provider.Id == Source ? candidate with { TrackId = new(Source, ProviderResourceKind.Track, "tidal:1") }
+                    : candidate).ToArray()
             };
 
             static ProviderRoutePlan<IProviderStreamingCapability> SourceRejectedPlan(ProviderRouteRequest request) => new(request, [],
@@ -667,7 +724,8 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             var context = new ProtocolExecutionContext(listener.Protocol, listener.BackendInstanceId, listener.VerifiedBackendPrincipalId,
                 listener.Principal, listener.CorrelationId, DateTimeOffset.UtcNow.Add(deadline), CancellationToken.None, listener.Client)
             { IsOriginalDownload = download, RetainOriginalMedia = download };
-            return gateway.OpenStreamAsync(context, Source, "tidal:1", ProviderAudioQuality.Any, range);
+            return PlaysOwnId ? gateway.OpenStreamAsync(context, "allstarr", recording.ToString("D"), ProviderAudioQuality.Any, range)
+                : gateway.OpenStreamAsync(context, Source, "tidal:1", ProviderAudioQuality.Any, range);
         }
     }
 

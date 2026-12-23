@@ -75,6 +75,7 @@ public static class ApplicationCachePolicyRegistry
         if (StartsWithAny(
                 key,
                 "negative:playback:metadata:v1:",
+                "negative:playback:better:v1:",
                 "negative:playback:route:v1:",
                 "negative:musicbrainz:",
                 "playback:availability:",

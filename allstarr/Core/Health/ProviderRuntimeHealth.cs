@@ -45,6 +45,12 @@ public interface IProviderOutcomeObserver
     /// <summary>Whether the source is weak and none of the plays remembered of it worked, so nothing is worth waiting for.</summary>
     bool NeverDelivers(ProviderExecutionContext context) => false;
 
+    /// <summary>
+    /// Whether more than one play of the source is remembered and all of them failed, however long ago within that memory.
+    /// A single failure can be a hiccup of a source that is well worth waiting for.
+    /// </summary>
+    bool OnlyFails(ProviderExecutionContext context) => false;
+
     /// <summary>The providers that lately delivered real plays with any account, to decide whom to ask first.</summary>
     IReadOnlySet<string> ProvenPlaybackProviders() => ImmutableHashSet<string>.Empty;
 
@@ -105,9 +111,9 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
     public event Action<string, Guid?>? LyricsRecovered;
     private const int MaximumObservations = 4096;
     internal const int MaximumDownloadPauseSeconds = 15 * 60;
-    // Start times outlive health samples by far: which source a song starts from should hold through a day's
-    // listening, not move with whichever source happened to play in the last few minutes.
-    internal static readonly TimeSpan PlaybackStartMemory = TimeSpan.FromHours(12);
+    // Start times outlive health samples by far: which source a song starts from should hold from one evening's
+    // listening to the next, not move with whichever source happened to play in the last few minutes.
+    internal static readonly TimeSpan PlaybackStartMemory = TimeSpan.FromHours(48);
     internal const int PlaybackStartSamples = 15;
     // Whether a source delivers changes within a day, so an old play counts for less: half after half a day.
     internal static readonly TimeSpan PlaybackDeliveryMemory = TimeSpan.FromHours(48);
@@ -268,6 +274,16 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
         lock (_sync)
             return TrustOf(key) == PlaybackTrust.Weak &&
                 !_playbackDeliveries[key].Any(sample => sample.Delivered && _clock.UtcNow - sample.At < PlaybackDeliveryMemory);
+    }
+
+    public bool OnlyFails(ProviderExecutionContext context)
+    {
+        lock (_sync)
+        {
+            if (!_playbackDeliveries.TryGetValue(new(context.ProviderId, context.Account?.AccountId), out var samples)) return false;
+            var remembered = samples.Where(sample => _clock.UtcNow - sample.At < PlaybackDeliveryMemory).ToArray();
+            return remembered.Length > 1 && !remembered.Any(sample => sample.Delivered);
+        }
     }
 
     public IReadOnlySet<string> ProvenPlaybackProviders()

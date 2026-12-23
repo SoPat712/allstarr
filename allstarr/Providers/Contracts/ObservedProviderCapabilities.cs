@@ -243,8 +243,12 @@ public static class ObservedProviderCapabilities
     }
 
     private class Streaming(IProviderStreamingCapability implementation, IProviderOutcomeObserver observer)
-        : ObservedCapability<IProviderStreamingCapability>(implementation, observer), IProviderStreamingCapability
+        : ObservedCapability<IProviderStreamingCapability>(implementation, observer), IProviderStreamingCapability, IProviderAudioFormatSource
     {
+        // What a source says it can deliver decides how long a start waits for it, so it has to be readable from here.
+        public ProviderMediaFormat? PreferredFormat(ProviderAudioQuality quality) =>
+            (Implementation as IProviderAudioFormatSource)?.PreferredFormat(quality);
+
         public Task<ProviderOutcome<ProviderStreamLease>> GetStreamLeaseAsync(
             ProviderExecutionContext context, ProviderStreamLeaseRequest request) =>
             InvokeAsync(context, () => Implementation.GetStreamLeaseAsync(context, request), observeSuccess: false);

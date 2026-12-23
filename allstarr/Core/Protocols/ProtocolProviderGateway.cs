@@ -1558,6 +1558,8 @@ public sealed partial class ProtocolProviderGateway(
         var hasPlaybackIdentity = canonicalDownload || !protocol.IsOriginalDownload &&
             (!string.IsNullOrWhiteSpace(protocol.Client.DeviceId) ||
              protocol.Protocol == ProtocolKind.Subsonic && !string.IsNullOrWhiteSpace(protocol.Client.ClientId));
+        // Set once the song's sources are known; a copy the household keeps isn't replaced.
+        Action<ProtocolProviderStream>? lookForBetterCopy = null;
         // Legacy provider requests without a device retain their direct provider route across ranges.
         if ((hasPlaybackIdentity || providerId == "allstarr" || protocol.IsOriginalDownload) &&
             (pinnedDownload == null || pinnedDownload.ManagedFileId != null) &&
@@ -1633,6 +1635,8 @@ public sealed partial class ProtocolProviderGateway(
             protocol.CancellationToken.ThrowIfCancellationRequested();
         }
         var plan = await router.PlanAsync<IProviderStreamingCapability>(streamRequest);
+        if (effectivePolicy is { } listener && !resuming && !headOnly && !protocol.IsOriginalDownload && !protocol.IsReadOnly && !protocol.IsPreparation)
+            lookForBetterCopy = played => LookForBetterCopyBesideTheAudio(protocol, trackId, played, plan.Candidates, availabilityOrder, listener, quality);
         routeTiming?.Dispose();
         using var selectionTiming = PlaybackStartTimings.Current?.Selecting();
         if (pinnedDownload != null)
@@ -1793,7 +1797,7 @@ public sealed partial class ProtocolProviderGateway(
                 var racing = plan.Candidates.Count > 1
                     ? plan.Candidates.Select(candidate => candidate.Provider.Id).ToHashSet(StringComparer.Ordinal) : null;
                 alternativeMatch = TryMatchPlaybackAlternativeAsync(SearchContext(), trackId, availabilityOrder, effectivePolicy, quality,
-                    alternatives, racing, waiting: afterFailure || racing != null);
+                    alternatives, LinksOf(plan.Candidates), racing, waiting: afterFailure || racing != null);
                 _ = alternativeMatch.ContinueWith(task => _ = task.Exception, CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 return alternativeMatch;
@@ -2385,6 +2389,7 @@ public sealed partial class ProtocolProviderGateway(
             }
             if (!(measuredCache && providerId == "allstarr") && !protocol.IsOriginalDownload && !protocol.IsReadOnly && !headOnly && !protocol.IsPreparation && execution != null && servingTrack != null)
                 RememberPlayedTrackBesideTheAudio(execution, servingTrack, knownAs);
+            lookForBetterCopy?.Invoke(stream);
             if (!protocol.IsOriginalDownload && !protocol.IsReadOnly && !headOnly && stream.ServingProviderId == "monochrome" && !stream.Lease.SupportsByteRanges &&
                 execution != null && identities != null)
             {

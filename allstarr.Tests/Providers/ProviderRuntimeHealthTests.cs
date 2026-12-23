@@ -97,6 +97,31 @@ public sealed partial class ProviderRuntimeHealthTests
         Assert.Same(success, health.GetLyrics(Key(capability: ProviderCapabilities.Lyrics), context.Account.Revision, currentConfiguration));
     }
 
+    // Failures fade by the hour, so a source that failed yesterday isn't Weak today, but it still never delivered.
+    [Fact]
+    public void ASourceOnlyFailsUntilItDeliversOrItsFailuresAreForgotten()
+    {
+        var store = Store();
+        var context = Context();
+        void Play(string song, bool failed) => store.ObservePlayback(context, new("deezer", ProviderResourceKind.Track, song),
+            ProviderAudioQuality.Lossless, failed ? new ProviderError(ProviderErrorKind.TransientFailure) : null, TimeSpan.FromSeconds(1));
+
+        Play("hiccup", failed: true);
+        Assert.False(store.OnlyFails(context));
+        Play("first", failed: true);
+        _clock.UtcNow += TimeSpan.FromHours(30);
+        Assert.Equal(PlaybackTrust.Unproven, store.GetPlaybackTrust(context));
+        Assert.True(store.OnlyFails(context));
+        _clock.UtcNow += TimeSpan.FromHours(18);
+        Assert.False(store.OnlyFails(context));
+
+        Play("second", failed: true);
+        Play("third", failed: true);
+        Assert.True(store.OnlyFails(context));
+        Play("fourth", failed: false);
+        Assert.False(store.OnlyFails(context));
+    }
+
     [Fact]
     public void PlaybackStartMedianUsesRecentSuccessfulSamplesForTheExactAccountRevisionAndQuality()
     {
@@ -114,10 +139,10 @@ public sealed partial class ProviderRuntimeHealthTests
         Assert.Equal(measured, store.GetPlaybackStart(context, ProviderAudioQuality.Lossless));
         Assert.Null(store.GetPlaybackStart(context, ProviderAudioQuality.HighResolution));
         Assert.Null(store.GetPlaybackStart(Context(revision: 5), ProviderAudioQuality.Lossless));
-        // A start time holds through a day's listening, well past the few minutes a health sample counts for.
-        _clock.UtcNow += TimeSpan.FromMinutes(6);
+        // A start time holds from one evening's listening to the next, well past the few minutes a health sample counts for.
+        _clock.UtcNow += TimeSpan.FromHours(26);
         Assert.Equal(measured, store.GetPlaybackStart(context, ProviderAudioQuality.Lossless));
-        _clock.UtcNow += TimeSpan.FromHours(12);
+        _clock.UtcNow += TimeSpan.FromHours(22);
         Assert.Null(store.GetPlaybackStart(context, ProviderAudioQuality.Lossless));
     }
 

@@ -104,7 +104,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     [InlineData(null, 4)]
     [InlineData(1, 4)]
     [InlineData(3, 6)]
-    [InlineData(12, 4)]
+    [InlineData(12, 3)]
     public async Task SourceRace_AFastLowerQualityCopyServesWhenTheBetterSourceHangs(int? usualSeconds, int waitSeconds)
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);

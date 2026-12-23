@@ -1,5 +1,6 @@
 using allstarr.Core.Capabilities;
 using allstarr.Core.Health;
+using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using Moq;
 
@@ -179,6 +180,66 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         using var response = (await opening)!.Response;
         Assert.Equal("qobuz", Assert.Single(response.Headers.GetValues("X-Allstarr-Provider")));
         Assert.InRange(elapsed, TimeSpan.FromSeconds(notBefore), TimeSpan.FromSeconds(within));
+    }
+
+    // With best quality first, a source that says it has the song in 24 bits stood before the lossless one that works on
+    // every play, although it had never delivered anything.
+    [Fact]
+    public async Task SourceTrust_BestQualityDoesNotBeginWithASourceThatOnlyClaimsMore()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var context = RaceContext("BestQuality", clock, "deezer", "qobuz");
+        var health = new ProviderRuntimeHealth();
+        Played(health, context, "deezer", 3, 7, failed: true);
+        Played(health, context, "qobuz", 4, 0.5, media: new ProviderMediaFormat("audio/flac", "flac", "flac", sampleRate: 44100, bitDepth: 16));
+        var claims = Slow("deezer", clock, 600);
+        claims.As<IProviderAudioFormatSource>().Setup(item => item.PreferredFormat(It.IsAny<ProviderAudioQuality>()))
+            .Returns(new ProviderMediaFormat("audio/flac", "flac", "flac", sampleRate: 96000, bitDepth: 24));
+        var gateway = RaceGateway(clock, health, claims, Slow("qobuz", clock, 0.5));
+
+        var opening = gateway.OpenStreamAsync(context, "deezer", "source-track", ProviderAudioQuality.Any, null);
+        var elapsed = await AdvanceUntilAsync(clock, opening);
+
+        using var response = (await opening)!.Response;
+        Assert.Equal("qobuz", Assert.Single(response.Headers.GetValues("X-Allstarr-Provider")));
+        Assert.InRange(elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(1.25));
+    }
+
+    // Three sources that say they have the song lossless took every place in the race and hung for six seconds each, while
+    // the one that nearly always works waited behind them. It gets a place of its own once the wait for a better copy is over:
+    // two seconds when all they did yesterday was fail, four when nothing is known about them.
+    [Theory]
+    [InlineData(3, 2, 3.25)]
+    [InlineData(0, 4, 5.25)]
+    public async Task SourceTrust_SourcesThatHangCannotHoldEveryPlaceAgainstOneThatDelivers(int failedBefore, double notBefore, double within)
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var context = RaceContext("Balanced", clock, "deezer", "qobuz", "tidal", "spotify");
+        var now = DateTimeOffset.UtcNow;
+        var today = new Mock<IPlatformClock>();
+        today.SetupGet(item => item.UtcNow).Returns(() => now);
+        var health = new ProviderRuntimeHealth(clock: today.Object);
+        var flac = new ProviderMediaFormat("audio/flac", "flac", "flac", sampleRate: 44100, bitDepth: 16);
+        var mp3 = new ProviderMediaFormat("audio/mpeg", "mp3", "mp3", 320000, 44100);
+        var hanging = new[] { "deezer", "qobuz", "tidal" };
+        foreach (var name in hanging) Played(health, context, name, failedBefore, 7, failed: true);
+        now += TimeSpan.FromHours(30);
+        Played(health, context, "spotify", 4, 0.5, media: mp3);
+        var gateway = RaceGateway(clock, health, [.. hanging.Select(name => Offering(name, 600, flac)), Offering("spotify", 0.5, mp3)]);
+
+        var opening = gateway.OpenStreamAsync(context, "deezer", "source-track", ProviderAudioQuality.Any, null);
+        var elapsed = await AdvanceUntilAsync(clock, opening);
+
+        using var response = (await opening)!.Response;
+        Assert.Equal("spotify", Assert.Single(response.Headers.GetValues("X-Allstarr-Provider")));
+        Assert.InRange(elapsed, TimeSpan.FromSeconds(notBefore), TimeSpan.FromSeconds(within));
+
+        Mock<IProviderStreamingCapability> Offering(string name, double seconds, ProviderMediaFormat media)
+        {
+            var source = Slow(name, clock, seconds);
+            source.As<IProviderAudioFormatSource>().Setup(item => item.PreferredFormat(It.IsAny<ProviderAudioQuality>())).Returns(media);
+            return source;
+        }
     }
 
     // A listener who skips a song that isn't starting tells as much about its source as another source winning does, once

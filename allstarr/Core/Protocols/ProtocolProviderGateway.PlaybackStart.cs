@@ -37,7 +37,11 @@ public sealed partial class ProtocolProviderGateway
                 media = new(AudioMediaFacts.Mime(song.Container ?? "unknown"), song.Container ?? "unknown", song.Codec,
                     song.Bitrate, song.SampleRate, song.BitDepth, song.Channels);
         }
-        media ??= cached ?? (candidate.Implementation as IProviderAudioFormatSource)?.PreferredFormat(quality);
+        media ??= cached;
+        // What a source says it delivers counts until it has been heard, but lossless from one that only fails is no
+        // reason to put it before a source that works.
+        if (media == null && (candidate.Implementation as IProviderAudioFormatSource)?.PreferredFormat(quality) is { } declared &&
+            !(PlaybackStartPolicy.IsLossless(declared) && outcomes?.OnlyFails(candidate.Context) == true)) media = declared;
         if (cached != null && HasFailingPlaybackHealth(protocol, candidate)) media = cached;
         var paused = cached == null && outcomes?.IsPlaybackCoolingDown(candidate.Context, track, quality) == true;
         if (paused && servedStart)
@@ -134,13 +138,13 @@ public sealed partial class ProtocolProviderGateway
             : playbackActivity?.FirstAsked(protocol, protocol.RequestedItemId ?? ProtocolItemId(requestedTrack), quality, asked) ?? asked;
         var race = new PlaybackStartRace<PlaybackStartResult>(clock,
             protocol.IsOriginalDownload ? 2 : MaximumPlaybackStartsInFlight, MaximumPlaybackStarts, Ready, item => item.Dispose(), LookFurtherAfter);
+        var passedAhead = false;
         var (eligible, facts) = await EnqueueAsync(plan.Candidates);
-        // Sources that have all been slow to start or usually fail, and a sole source that has not proven itself, are raced
-        // at once by another source that has the song in the same quality, instead of after the usual hedge delay.
+        // Sources that have all been slow to start, or of which none is known to deliver what the listener asked for, are
+        // raced at once by another source that has the song, instead of after the usual hedge delay.
         var knownCount = Queued();
         var knownAreSlow = laterSources != null && knownCount > 0 && Enumerable.Range(0, knownCount).All(index =>
-            QueuedFact(index).MedianStart > PlaybackStartPolicy.HedgeDelay(mode) || startsTogether && !QueuedFact(index).IsCached &&
-            TrustOf(QueuedCandidate(index).Context) is var trust && (knownCount == 1 ? trust != PlaybackTrust.Proven : trust == PlaybackTrust.Weak));
+            QueuedFact(index).MedianStart > PlaybackStartPolicy.HedgeDelay(mode) || startsTogether && !Satisfies(index));
         using var laterCancellation = CancellationTokenSource.CreateLinkedTokenSource(protocol.CancellationToken);
         var laterUnderway = false;
         // When another source is found while the known ones are still starting, it races them the way one more known source
@@ -180,7 +184,8 @@ public sealed partial class ProtocolProviderGateway
         // So does one that lost after the wait a better copy gets, and later than it usually answers. The winner often
         // ends that wait before the source's full time, and with nothing remembered every play would wait for it again.
         foreach (var index in race.Abandoned.Except(race.Overdue))
-            if (race.RanFor(index) is var ran && ran >= PlaybackStartPolicy.ShortestPatience &&
+            if (race.RanFor(index) is var ran && ran >= (outcomes?.OnlyFails(QueuedCandidate(index).Context) == true
+                    ? PlaybackStartPolicy.HedgeDelay(mode) : PlaybackStartPolicy.ShortestPatience) &&
                 !(outcomes?.GetPlaybackStart(QueuedCandidate(index).Context, quality)?.UpperStart >= ran)) Slow(index);
         var stream = result.TakeStream();
         var movedFrom = failedProvider ?? (outcome.Index > 0 ? QueuedCandidate(0).Provider.Id : null);
@@ -194,6 +199,10 @@ public sealed partial class ProtocolProviderGateway
             return selected;
         }
         catch { stream.Response.Dispose(); throw; }
+
+        // A saved file, or a source that delivers what the listener asked for.
+        bool Satisfies(int index) => QueuedFact(index).IsCached ||
+            TrustOf(QueuedCandidate(index).Context) == PlaybackTrust.Proven && (knownCount == 1 || !IsBelow(quality, QueuedMedia(index)));
 
         static bool Ready(PlaybackStartResult item) => item.Stream != null || item.EndsPlay;
 
@@ -264,7 +273,11 @@ public sealed partial class ProtocolProviderGateway
                 var hedge = position == 0 || found ? TimeSpan.Zero : HedgeAfter(position);
                 var patience = position == 0 || found ? notBefore : QualityPatience(position);
                 // The known sources were slow enough to look for this one, so one that delivers doesn't queue behind them.
-                var ahead = found && (fact.IsCached || TrustOf(candidate.Context) == PlaybackTrust.Proven);
+                // Nor does the first known one that delivers once its wait for a better copy is over, or when nobody can vouch
+                // for the sources before it: those can hang, and hold every place in the race while they do.
+                var ahead = (fact.IsCached || TrustOf(candidate.Context) == PlaybackTrust.Proven) &&
+                    (found || startsTogether && !passedAhead && position > 0 && (patience > TimeSpan.Zero || NoneProven(position)));
+                passedAhead |= ahead && !found;
                 race.Add((token, abandonment) => StartAsync(position, token, abandonment), hedge, patience, SourceLimit(position), ahead);
             }
         }
@@ -289,9 +302,11 @@ public sealed partial class ProtocolProviderGateway
 
         // Sources start together up to and including the first one that has proven itself, so a play never rests on a
         // source nobody can vouch for. Best quality keeps a lower-quality source from winning that way.
-        bool StartsBeside(int position) => startsTogether && Enumerable.Range(0, position).All(index => !QueuedFact(index).IsCached &&
-            TrustOf(QueuedCandidate(index).Context) != PlaybackTrust.Proven) &&
+        bool StartsBeside(int position) => startsTogether && NoneProven(position) &&
             (mode != "BestQuality" || PlaybackStartPolicy.CompareQuality(QueuedMedia(position), QueuedMedia(position - 1)) >= 0);
+
+        bool NoneProven(int count) => Enumerable.Range(0, count).All(index => !QueuedFact(index).IsCached &&
+            TrustOf(QueuedCandidate(index).Context) != PlaybackTrust.Proven);
 
         // A source below the quality of the one it races waits, from the start of the play, until a better copy has
         // had a fair chance; one of the same quality or better does not.
@@ -321,8 +336,16 @@ public sealed partial class ProtocolProviderGateway
         TimeSpan BetterCopyPatience(int count, ProviderMediaFormat? media) => Enumerable.Range(0, count)
             .Where(index => QueuedMedia(index) == null || PlaybackStartPolicy.CompareQuality(QueuedMedia(index), media) > 0)
             .Where(index => TrustOf(QueuedCandidate(index).Context) != PlaybackTrust.Weak)
-            .Select(index => PlaybackStartPolicy.PatienceFor(mode, outcomes?.GetPlaybackStart(QueuedCandidate(index).Context, quality)))
-            .Append(PlaybackStartPolicy.PatienceFor(mode, null)).Max();
+            .Select(WorthWaiting).DefaultIfEmpty(mode == "BestQuality" ? PlaybackStartPolicy.LowerQualityPatience : PlaybackStartPolicy.HedgeDelay(mode)).Max();
+
+        // A source that only failed lately is given the usual delay to surprise. Its failures count for less by the hour, and
+        // without this each evening began with the long wait again.
+        TimeSpan WorthWaiting(int index)
+        {
+            var context = QueuedCandidate(index).Context;
+            return mode != "BestQuality" && outcomes?.OnlyFails(context) == true
+                ? PlaybackStartPolicy.HedgeDelay(mode) : PlaybackStartPolicy.PatienceFor(mode, outcomes?.GetPlaybackStart(context, quality));
+        }
 
         // How long a source may keep its place in the race. It goes on starting after that, beside the next one, so one
         // never timed is given the shortest limit: a few hanging sources must not keep a working one waiting.

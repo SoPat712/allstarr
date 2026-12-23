@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using allstarr.Core.Capabilities;
+using allstarr.Core.Health;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Routing;
@@ -12,6 +13,7 @@ namespace allstarr.Core.Protocols;
 public sealed partial class ProtocolProviderGateway
 {
     private const int MaxAlternativeCodes = 3;
+    private const int MaxNamingSources = 3;
 
     /// <summary>
     /// What the listener's other services answered about one play's song. Each is asked once per play: a search made
@@ -47,10 +49,19 @@ public sealed partial class ProtocolProviderGateway
             lock (taken) return Asked.Where(item => Found(item.Value)).Count(item => taken.Add(item.Key)) > 0;
         }
 
+        /// <summary>Whether one of these services has the song, or all of them said that they don't.</summary>
+        internal bool Settled(IEnumerable<string> services) => Asked.Values.Any(Found) || services.All(provider =>
+            Asked.TryGetValue(provider, out var answer) && answer is { IsCompletedSuccessfully: true, Result.Outcome: "no-match" or "filtered" or "already-linked" });
+
         private static bool Found(Task<AlternativeAnswer> answer) => answer is { IsCompletedSuccessfully: true, Result.Found: true };
     }
 
     private sealed record AlternativeAnswer(bool Found, string Outcome);
+
+    /// <summary>The song at each source that is linked to it, those of sources that deliver first: any can say what the song is.</summary>
+    private ProviderExternalResourceId[] LinksOf(IReadOnlyList<ProviderRouteCandidate<IProviderStreamingCapability>> sources) =>
+        sources.Where(source => source.TrackId != null).OrderBy(source => outcomes?.GetPlaybackTrust(source.Context) != PlaybackTrust.Proven)
+            .Select(source => source.TrackId!).ToArray();
 
     private TrackMatchDecisionEngine PlaybackMatcher(EffectiveProviderPolicySnapshot? policy) =>
         (playbackMatcher ?? new TrackMatchDecisionEngine()).WithLocalPriorityWindow(
@@ -60,7 +71,8 @@ public sealed partial class ProtocolProviderGateway
     /// <param name="waiting">The listener hears nothing meanwhile, so the services that deliver are asked first.</param>
     private async Task<bool> TryMatchPlaybackAlternativeAsync(ProtocolExecutionContext protocol,
         ProviderExternalResourceId source, IReadOnlyList<string> order, EffectiveProviderPolicySnapshot? policy,
-        ProviderAudioQuality quality, AlternativeAnswers answers, IReadOnlySet<string>? known = null, bool waiting = false)
+        ProviderAudioQuality quality, AlternativeAnswers answers, IReadOnlyList<ProviderExternalResourceId> linked,
+        IReadOnlySet<string>? known = null, bool waiting = false)
     {
         if (identities is not { } recordings || protocol.IsReadOnly || protocol.IsPreparation) return false;
         var clock = timeProvider ?? TimeProvider.System;
@@ -123,7 +135,7 @@ public sealed partial class ProtocolProviderGateway
             var authorized = streaming.Candidates.FirstOrDefault();
             if (authorized == null) return new(false, "not-routable");
             var evidence = await recordings.GetRecordingAvailabilityAsync(authorized.Context, ProtocolItemId(source), bounded.Token);
-            if (evidence == null && await answers.NameAsync(() => RememberFailedSourceAsync(protocol, source, bounded.Token)))
+            if (evidence == null && await answers.NameAsync(NameAsync))
                 evidence = await recordings.GetRecordingAvailabilityAsync(authorized.Context, ProtocolItemId(source), bounded.Token);
             if (evidence == null || !Guid.TryParse(evidence.SampleId, out var recordingId)) return new(false, "no-recording");
             if (evidence.ProviderIds.ContainsKey(provider)) return new(false, "already-linked");
@@ -197,6 +209,12 @@ public sealed partial class ProtocolProviderGateway
                 return true;
             }
         }
+
+        // Allstarr's own id names no service to ask. A song that came with a mix or a playlist may never have been opened
+        // anywhere, and then only the services it is linked to can say what it is. The first answer will do.
+        Task<bool> NameAsync() => source.ProviderId != "allstarr" ? RememberFailedSourceAsync(protocol, source, bounded.Token)
+            : PlaybackStartRace.FirstFoundAsync(linked.Take(MaxNamingSources).Select(track => (Func<Task<bool>>)(() =>
+                RememberFailedSourceAsync(protocol, track, bounded.Token))).ToArray(), SourceLookupsAtOnce, SourceLookupHeadStart, clock, bounded.Token);
 
         void NoneFound(string why) =>
             logger?.LogInformation("No other source found for a {SourceProvider} song ({Outcomes})", source.ProviderId, why);

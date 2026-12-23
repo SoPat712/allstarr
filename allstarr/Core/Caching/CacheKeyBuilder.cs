@@ -25,6 +25,9 @@ public static class CacheKeyBuilder
     public static string BuildPlaybackMetadataNegativeKey(string provider, string itemId) =>
         $"negative:playback:metadata:v1:{Normalize(provider)}:{Digest(itemId.Trim())}";
 
+    public static string BuildBetterCopyAskedKey(Guid? userId, string provider, string itemId) =>
+        $"negative:playback:better:v1:{DigestIdentity(userId, provider, itemId)}";
+
     public static string BuildPlaybackRouteNegativeKey(
         Guid? userId,
         string provider,
