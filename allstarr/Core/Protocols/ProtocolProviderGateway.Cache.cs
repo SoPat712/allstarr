@@ -100,7 +100,7 @@ public sealed partial class ProtocolProviderGateway
                 retainOriginalMedia: true, completeOnly: true);
             if (original != null)
             {
-                if (CanDeliverCached(protocol, original)) return original;
+                if (PlaysSavedOriginal(protocol, original.Lease.Media) && CanDeliverCached(protocol, original)) return original;
                 original.Response.Dispose();
             }
         }
@@ -123,8 +123,14 @@ public sealed partial class ProtocolProviderGateway
                 new(execution.Account?.AccountId, variant), token, execution.Account?.Revision);
             if (media != null) return media;
         }
-        return await managedTrackCache.ReadCachedMediaAsync(track,
+        var original = await managedTrackCache.ReadCachedMediaAsync(track,
             new(execution.Account?.AccountId, ProviderAudioQuality.Any, DownloadedSongRepresentation.Original, execution.Account?.Revision),
             token, execution.Account?.Revision);
+        return original != null && PlaysSavedOriginal(protocol, original) ? original : null;
     }
+
+    // A download is saved as its service keeps it, which for Apple Music can be Apple Lossless. Browsers and the apps built
+    // on them can't play that, so a play that doesn't name its formats gets the song fetched in one that every app plays.
+    private static bool PlaysSavedOriginal(ProtocolExecutionContext protocol, ProviderMediaFormat media) =>
+        media.Codec != "alac" || protocol.AudioDelivery is { } delivery && (delivery.Formats ?? delivery.Profiles) != null;
 }

@@ -146,4 +146,39 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         }
         finally { release.TrySetResult(); }
     }
+
+    // Browsers, and apps built on them, can't play Apple Lossless, so a download saved in it is only handed to a play that
+    // says it can.
+    [MediaToolsTheory]
+    [InlineData(null, 1)]
+    [InlineData("", 1)]
+    [InlineData("mp4|alac", 0)]
+    public async Task RetainedOriginalGateway_ASavedAppleLosslessFileOnlyPlaysWhereItIsAskedFor(string? named, int fetched)
+    {
+        await using var fixture = await RetainedOriginalCacheFixture.CreateAsync();
+        var lossless = AppleProgressiveFixtures.Bytes("alac-24-48000-original.m4a");
+        var saved = fixture.Response(lossless);
+        saved.Content.Headers.ContentType = new("audio/mp4");
+        var download = fixture.Stream(saved) with
+        {
+            Lease = new("original", new Uri("https://media.example.test/original"), fixture.Context.Deadline, true, true,
+                new("audio/mp4", "mp4", "alac"), ProviderStreamRetryBehavior.DoNotRetry)
+        };
+        await fixture.WrapAsync(download);
+        using (download.Response) await download.Response.Content.CopyToAsync(Stream.Null);
+        await fixture.Cache.TransferCompletionAsync(fixture.Track, fixture.OriginalScope, 7, originalDownload: true).WaitAsync(TimeSpan.FromSeconds(5));
+        using (var again = (await fixture.OpenAsync())!.Response) Assert.Equal("audio/mp4", again.Content.Headers.ContentType?.MediaType);
+
+        var play = fixture.Context with
+        {
+            IsOriginalDownload = false,
+            RetainOriginalMedia = false,
+            AudioDelivery = named == null ? null : named.Length == 0 ? new()
+                : new() { Formats = [new([named.Split('|')[0]], [named.Split('|')[1]], ["http"])] }
+        };
+        var gateway = fixture.Gateway((_, _) => Task.FromResult(fixture.Response()));
+        var opened = (await gateway.OpenStreamAsync(play, "deezer", "original-track", ProviderAudioQuality.Any, "bytes=0-"))!;
+        using (opened.Response) Assert.Equal(fetched == 1 ? "flac" : "alac", opened.Lease.Media.Codec);
+        Assert.Equal(fetched, fixture.LeaseCalls);
+    }
 }
