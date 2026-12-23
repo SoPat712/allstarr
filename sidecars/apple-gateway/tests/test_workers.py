@@ -106,7 +106,7 @@ async def test_last_reader_cancellation_kills_worker_and_releases_slot(settings,
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("given_up", ["canceled", "failed"])
+@pytest.mark.parametrize("given_up", ["canceled", "crashed"])
 async def test_a_song_given_up_on_leaves_the_next_one_a_worker_that_is_signed_in(settings, command, given_up):
     pool = WorkerPool(settings, command=command)
     try:
@@ -115,7 +115,7 @@ async def test_a_song_given_up_on_leaves_the_next_one_a_worker_that_is_signed_in
                 await anext(chunks)
         else:
             with pytest.raises(ProcessFailure):
-                await consume(pool, "failure")
+                await consume(pool, "crash")
         await asyncio.gather(*pool._starting)
         waiting = [item.process.pid for item in pool._workers]
         assert len(waiting) == 1
@@ -170,12 +170,13 @@ async def test_worker_limit_applies_until_stream_completion(settings, command):
 
 
 @pytest.mark.asyncio
-async def test_worker_reports_stage_failure_and_next_song_can_recover(settings, command):
+async def test_worker_reports_stage_failure_and_goes_on_with_the_next_song(settings, command):
     pool = WorkerPool(settings, command=command)
     try:
+        before = await consume(pool, "101")
         with pytest.raises(ProcessFailure, match="segment_download_failed"):
             await consume(pool, "failure")
-        assert (await consume(pool, "102"))[1:] == ["1", "102"]
+        assert await consume(pool, "102") == [before[0], "2", "102"]
     finally:
         await pool.close()
 

@@ -4,12 +4,15 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import signal
 import sys
 from contextlib import asynccontextmanager
 
 from .runner import ProcessFailure
+
+logger = logging.getLogger("uvicorn.error")
 
 
 class _Worker:
@@ -61,7 +64,7 @@ class WorkerPool:
             del retained[:-self._settings.max_process_output_bytes]
         return retained.decode("utf-8", errors="replace")
 
-    async def _start(self):
+    async def _start(self, reason):
         settings = self._settings
         environment = {**os.environ, "APPLE_GATEWAY_DATA_ROOT": str(settings.data_root),
             "APPLE_GATEWAY_WRAPPER_URL": settings.wrapper_url,
@@ -75,12 +78,13 @@ class WorkerPool:
             start_new_session=True, env=environment)
         worker = _Worker(process, asyncio.create_task(self._diagnostics(process.stderr)))
         self._workers.append(worker)
+        logger.info("Audio worker started reason=%s workers=%d", reason, len(self._workers))
         return worker
 
     async def warm_up(self):
         async with self._lock:
             if not self._closed and not self._workers:
-                await self._start()
+                await self._start("startup")
 
     # A listener who skips needs the next song while the last one still loads, or after it took its worker with it, and
     # a new worker takes about two seconds to load and sign in. So one always waits, already in the account that plays,
@@ -96,7 +100,7 @@ class WorkerPool:
                 if self._closed or len(self._workers) >= self._settings.max_concurrency or any(
                         not item.busy and item.process.returncode is None for item in self._workers):
                     return
-                worker = await self._start()
+                worker = await self._start("waiting")
                 worker.account = account
                 worker.process.stdin.write((json.dumps({"mode": "warm", "token": request["token"],
                     "storefront": request["storefront"]}) + "\n").encode())
@@ -116,14 +120,17 @@ class WorkerPool:
                         self._workers.remove(dead)
                 available = [item for item in self._workers if not item.busy]
                 worker = next((item for item in available if item.account == account), None)
-                worker = worker or (available[0] if available else await self._start())
+                worker = worker or (available[0] if available else await self._start("needed"))
                 worker.busy, worker.account = True, account
             complete = False
             deadline = asyncio.get_running_loop().time() + self._settings.subprocess_timeout_seconds
 
             async def receive():
+                nonlocal complete
                 kind, payload = await worker.frame(deadline)
                 if kind == b"F":
+                    # The worker says so itself and is ready for the next song.
+                    complete = True
                     failure = {}
                     try:
                         failure = json.loads(payload)
@@ -170,6 +177,7 @@ class WorkerPool:
                 raise ProcessFailure("worker_failed") from None
             finally:
                 if not complete:
+                    logger.info("Audio worker stopped during=%s", request.get("mode") or "song")
                     await worker.stop()
                     async with self._lock:
                         if worker in self._workers:
