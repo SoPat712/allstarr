@@ -118,6 +118,9 @@ public sealed class TrackRematchAllService(
                     item.Decision != null &&
                     item.Decision.MatcherVersion != TrackMatchDecisionEngine.AlgorithmVersion)
                 .ToArray();
+            // A song this version could not decide, because that takes a person, is not tried again every ten minutes.
+            if (targets.Length > 0 && await ReadSettledRowsAsync(db, ownerUserId, cancellationToken) is { Count: > 0 } settled)
+                targets = targets.Where(item => !settled.Contains(RowHash(item.Snapshot.Id))).ToArray();
             if (targets.Length == 0) continue;
             var requestKey =
                 $"algorithm:{TrackMatchDecisionEngine.AlgorithmVersion}:{Guid.CreateVersion7():N}";
@@ -311,13 +314,29 @@ public sealed class TrackRematchAllService(
                            item.Outcome.StartsWith("skipped_"))
             .Select(item => item.DetailsJson)
             .ToArrayAsync(cancellationToken);
+        return RowHashes(details, _ => true);
+    }
+
+    private static async Task<HashSet<string>> ReadSettledRowsAsync(AllstarrDbContext db, Guid ownerUserId, CancellationToken cancellationToken)
+    {
+        var details = await db.AuditEvents.AsNoTracking()
+            .Where(item => item.Category == "track-rematch" && item.ActorUserId == ownerUserId && item.Outcome.StartsWith("skipped_") &&
+                item.DetailsJson.Contains(TrackMatchDecisionEngine.AlgorithmVersion))
+            .Select(item => item.DetailsJson)
+            .ToArrayAsync(cancellationToken);
+        return RowHashes(details, root => root.TryGetProperty("version", out var version) &&
+            version.ValueKind == JsonValueKind.String && version.GetString() == TrackMatchDecisionEngine.AlgorithmVersion);
+    }
+
+    private static HashSet<string> RowHashes(IEnumerable<string> details, Func<JsonElement, bool> counts)
+    {
         var hashes = new HashSet<string>(StringComparer.Ordinal);
         foreach (var json in details)
         {
             try
             {
                 using var document = JsonDocument.Parse(json);
-                if (document.RootElement.TryGetProperty("row", out var row) &&
+                if (counts(document.RootElement) && document.RootElement.TryGetProperty("row", out var row) &&
                     row.GetString() is { Length: 24 } hash)
                     hashes.Add(hash);
             }
@@ -667,7 +686,8 @@ public sealed class TrackRematchAllJobHandler(
             DetailsJson = JsonSerializer.Serialize(new
             {
                 row = item.RowHash,
-                decisionVersion
+                decisionVersion,
+                version = TrackMatchDecisionEngine.AlgorithmVersion
             }),
             CreatedAt = clock.UtcNow
         };

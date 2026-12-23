@@ -119,6 +119,10 @@ public sealed partial class TrackRematchAllIntegrationTests
         await using var saved = factory.CreateDbContext();
         Assert.Contains(await saved.AuditEvents.Where(item => item.Category == "track-rematch").Select(item => item.Outcome).ToArrayAsync(),
             outcome => outcome == (lasting ? "skipped_conflict" : "retry_conflict"));
+
+        // The same version comes to the same answer, so the next scan leaves the settled song alone.
+        await saved.Jobs.ExecuteUpdateAsync(update => update.SetProperty(item => item.State, DurableJobState.Failed));
+        Assert.Equal(lasting ? 0 : 1, await rematches.QueueAlgorithmUpgradesAsync());
     }
 
     [Theory]
