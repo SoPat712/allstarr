@@ -116,6 +116,11 @@ public static class RuntimeSettingCatalog
     public static IReadOnlyDictionary<string, RuntimeSettingDefinition> Definitions { get; } =
         new ReadOnlyDictionary<string, RuntimeSettingDefinition>(DefinitionsInternal);
 
+    /// <summary>Whether this version has the setting. A database can hold ones it doesn't: from an earlier version that
+    /// still had them, or a later one that was tried and left again.</summary>
+    public static bool IsKnown(string key) => !string.IsNullOrWhiteSpace(key) &&
+        (CleanOnlyLockKeys.IsLockKey(key.Trim()) || DefinitionsInternal.ContainsKey(key.Trim()));
+
     public static RuntimeSettingDefinition Require(string key)
     {
         if (!string.IsNullOrWhiteSpace(key) && CleanOnlyLockKeys.IsLockKey(key.Trim()))

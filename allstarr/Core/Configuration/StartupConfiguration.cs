@@ -26,8 +26,14 @@ public static class StartupConfiguration
         if (state.GetSnapshot().Readiness == DurableStorageReadiness.Ready)
         {
             await using var db = await scope.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync(token);
-            var saved = (await db.RuntimeSettings.AsNoTracking().Where(item => item.OwnerUserId == null).ToListAsync(token))
+            var rows = await db.RuntimeSettings.AsNoTracking().Where(item => item.OwnerUserId == null).ToListAsync(token);
+            // A saved setting this version no longer has does nothing, and must not keep Allstarr from starting.
+            var saved = rows.Where(item => RuntimeSettingCatalog.IsKnown(item.Key))
                 .Select(DurableRuntimeSettingsService.ProjectStoredRecord).ToDictionary(item => item.Key, StringComparer.OrdinalIgnoreCase);
+            if (rows.Count > saved.Count)
+                scope.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(StartupConfiguration).FullName!).LogInformation(
+                    "Saved settings this version no longer has are left alone: {Settings}",
+                    string.Join(", ", rows.Where(item => !saved.ContainsKey(item.Key)).Select(item => item.Key).Order(StringComparer.Ordinal)));
             foreach (var item in saved.Values)
             {
                 configuration[item.Key] = item.NormalizedValue;

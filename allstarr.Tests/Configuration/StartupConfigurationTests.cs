@@ -29,6 +29,37 @@ public sealed class StartupConfigurationTests
     }
 
     [Fact]
+    public async Task Prepare_StartsWithASavedSettingThisVersionNoLongerHas()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var configuration = Configuration(database);
+        var store = new DurableRuntimeSettingsService(new Factory(database.Options), configuration,
+            new SystemPlatformClock(), new RuntimeSettingsChangeSignal());
+        await store.ApplyBatchAsync([new("Cache:LyricsDays", "35")], "fixture");
+        await using (var db = new AllstarrDbContext(database.Options))
+        {
+            // Earlier betas let the media cache folder be saved.
+            db.RuntimeSettings.Add(new RuntimeSettingRecord
+            {
+                Id = Guid.CreateVersion7(),
+                Key = "Cache:MediaDirectory",
+                ValueType = RuntimeSettingValueType.String,
+                ValueJson = "\"/app/data/my-cache\"",
+                Source = "admin-ui",
+                CreatedAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var state = await StartupConfiguration.PrepareAsync(configuration, Mock.Of<IHostEnvironment>());
+
+        Assert.Equal(DurableStorageReadiness.Ready, state.GetSnapshot().Readiness);
+        Assert.Equal("35", configuration["Cache:LyricsDays"]);
+        Assert.NotEqual("/app/data/my-cache", configuration["Cache:MediaDirectory"]);
+    }
+
+    [Fact]
     public async Task Prepare_LoadsSavedHouseholdValuesBeforeCompositionAndNeverPersonalOverrides()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
