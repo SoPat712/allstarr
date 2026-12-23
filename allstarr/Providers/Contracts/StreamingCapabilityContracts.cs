@@ -141,6 +141,9 @@ public sealed record ProviderRecordingAvailabilityRequest(
     public int? ExplicitContentLyrics { get; init; }
 
     public string? Album { get; init; }
+
+    // Every code the recording is known by: a remaster or another release often has one of its own.
+    public IReadOnlyList<string> Isrcs { get; init; } = Isrc == null ? [] : [Isrc];
 }
 
 public sealed record ProviderRecordingAvailability(ProviderExternalResourceId? TrackId, string? Reason = null);

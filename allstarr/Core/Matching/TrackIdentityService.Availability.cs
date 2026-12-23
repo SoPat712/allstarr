@@ -133,11 +133,17 @@ public sealed partial class TrackIdentityService
             .ToArrayAsync(cancellationToken);
         if (await HasAvailabilityAuthorityConflictAsync(db, links, execution.Actor.EffectiveUserId, cancellationToken)) return null;
         var linkIds = links.Select(item => item.Id).ToArray();
+        // The copy asked for describes itself best: the same recording on another album has that album's facts.
+        var askedIds = links.Where(item => publicId.EndsWith("-song-" + item.ExternalId, StringComparison.Ordinal))
+            .Select(item => item.Id).ToHashSet();
         var linkAccounts = links.Where(item => item.ProviderAccountId != null).Select(item => item.ProviderAccountId!.Value).ToHashSet();
         var snapshots = (await db.ExternalMetadataSnapshots.AsNoTracking().Where(item =>
             item.ProviderTrackIdentityId != null && linkIds.Contains(item.ProviderTrackIdentityId.Value))
             .OrderByDescending(item => item.RetrievedAt).ToArrayAsync(cancellationToken))
-            .Where(item => item.ProviderAccountId == null || linkAccounts.Contains(item.ProviderAccountId.Value)).ToArray();
+            .Where(item => item.ProviderAccountId == null || linkAccounts.Contains(item.ProviderAccountId.Value))
+            .OrderByDescending(item => askedIds.Contains(item.ProviderTrackIdentityId!.Value)).ToArray();
+        var isrcs = recording.Identifiers.Where(item => item.Kind == RecordingIdentifierKinds.Isrc)
+            .OrderBy(item => item.CreatedAt).Select(item => item.Value).ToArray();
         var verified = links.Where(item => item.Verification == ProviderIdentityVerification.Verified &&
             CatalogIdentityPolicy.IsPlaybackEligible(item)).ToArray();
         var verifiedIds = verified.Select(item => item.Id).ToHashSet();
@@ -167,14 +173,17 @@ public sealed partial class TrackIdentityService
                     }
                 var title = string.IsNullOrWhiteSpace(recording.Title) ? Text("title") : recording.Title;
                 if (string.IsNullOrWhiteSpace(title) || artists.Count == 0) continue;
-                return new(recording.Id.ToString("D"), title, artists.Distinct().ToArray(),
-                    Identifier(recording, RecordingIdentifierKinds.Isrc) ?? Text("isrc"),
+                var own = Text("isrc");
+                string[] codes = isrcs.Length == 0 ? own == null ? [] : [own]
+                    : [.. isrcs.OrderByDescending(value => value.Equals(own, StringComparison.OrdinalIgnoreCase))];
+                return new(recording.Id.ToString("D"), title, artists.Distinct().ToArray(), codes.FirstOrDefault(),
                     recording.DurationMilliseconds ?? Number("durationMilliseconds") ?? Number("durationMs") ?? Number("duration") * 1000,
                     providerIds)
                 {
                     ExplicitContentLyrics = recording.IsExplicit is { } isExplicit ? isExplicit ? 1 : 0 :
                         (int?)Number("explicitContentLyrics"),
-                    Album = Text("album")
+                    Album = Text("album"),
+                    Isrcs = codes
                 };
             }
             catch (JsonException) { }

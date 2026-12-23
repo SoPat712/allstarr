@@ -11,6 +11,8 @@ namespace allstarr.Core.Protocols;
 
 public sealed partial class ProtocolProviderGateway
 {
+    private const int MaxAlternativeCodes = 3;
+
     /// <summary>
     /// What the listener's other services answered about one play's song. Each is asked once per play: a search made
     /// after the source it found failed too goes on with those still answering and those not asked yet.
@@ -143,10 +145,13 @@ public sealed partial class ProtocolProviderGateway
             var scope = new TrackMatchScope(protocol.RequireActor().EffectiveUserId!.Value,
                 protocol.BackendInstanceId, authorized.Context.Account?.AccountId, 1, 1, new HashSet<string>());
             var tracks = new List<ProviderTrackMetadata>();
-            if (!string.IsNullOrWhiteSpace(evidence.Isrc))
+            // A recording can be known by several codes, and a source has it under any one of them.
+            var codes = evidence.Isrcs.Take(MaxAlternativeCodes).ToArray();
+            if (codes.Length > 0)
             {
-                var exact = await metadata.Implementation.LookupByIsrcAsync(metadata.Context, new(evidence.Isrc)).WaitAsync(bounded.Token);
-                if (exact.IsSuccess) tracks.Add(exact.RequireValue());
+                foreach (var exact in await Task.WhenAll(codes.Select(code =>
+                    metadata.Implementation.LookupByIsrcAsync(metadata.Context, new(code)))).WaitAsync(bounded.Token))
+                    if (exact.IsSuccess) tracks.Add(exact.RequireValue());
                 if (await AcceptAsync()) return Found("isrc");
             }
             if (string.IsNullOrWhiteSpace(evidence.Title) || evidence.ArtistNames.Count == 0) return new(false, "no-match");
@@ -172,7 +177,9 @@ public sealed partial class ProtocolProviderGateway
                     .Select(Map).Where(song => policy?.Includes(song) != false &&
                         !(sourceSnapshot.IsExplicit == false && song.ExplicitContentLyrics == 1)).ToArray();
                 var candidates = songs.Select(song => TrackMatchPlayableSearch.ToCandidate(song, scope)).ToArray();
-                var decision = matcher.Decide(scope, sourceSnapshot, candidates, providerPriority: order);
+                var decisions = evidence.Isrcs.Select(code => sourceSnapshot with { Isrc = code }).DefaultIfEmpty(sourceSnapshot)
+                    .Select(known => matcher.Decide(scope, known, candidates, providerPriority: order)).ToArray();
+                var decision = decisions.FirstOrDefault(item => item.State == TrackMatchReviewState.Accepted && !item.RequiresReview) ?? decisions[0];
                 // One release can carry another code at each service, and then no copy has the code looked for. The song
                 // itself, on the same album and with the same length, still plays; the matcher keeps its other vetoes.
                 var release = sourceSnapshot with { Album = evidence.Album };

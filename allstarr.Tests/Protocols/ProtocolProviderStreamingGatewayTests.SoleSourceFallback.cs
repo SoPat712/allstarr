@@ -115,6 +115,31 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(1, fixture.SourceStarts);
     }
 
+    // A remaster or another release has a code of its own, and another source can have the song under any of them.
+    [Theory]
+    [InlineData("GBAYE1600192", "USUG12400910")]
+    [InlineData("USUG12400910", "GBAYE1600192")]
+    public async Task SoleSourceFallback_ASongKnownByTwoCodesIsFoundUnderEither(string first, string second)
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.Zero) { Codes = [first, second] };
+
+        var opened = await fixture.Open(TimeSpan.FromSeconds(30));
+
+        Assert.NotNull(opened);
+        opened.Response.Dispose();
+        Assert.Equal("qobuz", opened.ServingProviderId);
+        Assert.Equal("matched", Assert.Single(fixture.Links).ExternalId.Value);
+    }
+
+    [Fact]
+    public async Task SoleSourceFallback_ACopyWithACodeTheSongIsNotKnownByIsNotPlayed()
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.Zero) { Codes = ["GBAYE1600192", "GBAYE1600193"] };
+
+        await Assert.ThrowsAsync<ProtocolProviderUnavailableException>(() => fixture.Open(TimeSpan.FromSeconds(30)));
+        Assert.Empty(fixture.Links);
+    }
+
     // A song an app saves comes from its own source, and from another only when that one gives nothing. The rest of the
     // file then comes from where its beginning came from, so two files are never joined.
     [Theory]
@@ -371,6 +396,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     private sealed class SoleSourceFixture
     {
         private const string Source = "community-source";
+        public string[] Codes { get; init; } = ["USUG12400910"];
         private int sourceStarts;
         private int searches;
         private int firstFoundSearches;
@@ -429,10 +455,10 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                 duration: TimeSpan.FromSeconds(238), isrc: found ? "USUG12400910" : null, isExplicit: false);
             metadata.Setup(item => item.LookupByIsrcAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderIsrcLookupRequest>()))
                 .Callback(() => Interlocked.Increment(ref searches))
-                .Returns(async () =>
+                .Returns(async (ProviderExecutionContext _, ProviderIsrcLookupRequest asked) =>
                 {
                     if (failsAfterFound != null) await Task.Delay(500);
-                    return found ? ProviderOutcome<ProviderTrackMetadata>.Success(matched)
+                    return found && asked.Isrc == "USUG12400910" ? ProviderOutcome<ProviderTrackMetadata>.Success(matched)
                         : ProviderOutcome<ProviderTrackMetadata>.Failure(new ProviderError(ProviderErrorKind.NotFound));
                 });
             metadata.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
@@ -540,9 +566,9 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                 .Returns(Task.CompletedTask);
             identities.Setup(item => item.GetRecordingAvailabilityAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => !sourceKnown && RememberedSongs == 0 ? null : new ProviderRecordingAvailabilityRequest(recording.ToString("D"),
-                    "The Black Dog", ["Taylor Swift"], "USUG12400910", 238000,
+                    "The Black Dog", ["Taylor Swift"], Codes[0], 238000,
                     asked.Where(item => Linked(item.Id)).ToDictionary(item => item.Id, _ => "matched").Append(new(Source, "tidal:1")).ToDictionary())
-                { ExplicitContentLyrics = 0 });
+                { ExplicitContentLyrics = 0, Isrcs = Codes });
             identities.Setup(item => item.LinkAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<TrackIdentityLinkRequest>(), It.IsAny<CancellationToken>()))
                 .Callback<ProviderExecutionContext, TrackIdentityLinkRequest, CancellationToken>((_, request, _) => { lock (Links) Links.Add(request); })
                 .ReturnsAsync(new TrackIdentityLinkResult(TrackIdentityLinkStatus.Created, recording, Guid.NewGuid(), null));

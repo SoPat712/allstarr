@@ -205,6 +205,37 @@ public sealed partial class TrackIdentityServiceTests
         Assert.Equal("verified-track", evidence.ProviderIds["qobuz"]);
     }
 
+    // The same recording on another album has that album's facts and often a code of its own.
+    [Fact]
+    public async Task RecordingAvailabilityEvidence_DescribesTheCopyAskedForAndKnowsEveryCode()
+    {
+        var actor = Actor(_userA);
+        var recording = (await _service.CreateRecordingAsync(actor, "availability-two-codes", "GBAYE1600192")).Recording;
+        await Link(recording.Id, Context(actor, "qobuz"), "album-copy");
+        await Link(recording.Id, Context(actor, "qobuz"), "compilation-copy");
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            db.RecordingIdentifiers.Add(new()
+            {
+                Id = Guid.CreateVersion7(),
+                RecordingId = recording.Id,
+                Kind = RecordingIdentifierKinds.Isrc,
+                Value = "GBAYE0200772",
+                Source = "test",
+                CreatedAt = _clock.UtcNow.AddDays(1)
+            });
+            await db.SaveChangesAsync();
+        }
+        await SeedAvailabilitySnapshot("album-copy", album: "The album", isrc: "GBAYE0200772");
+        await SeedAvailabilitySnapshot("compilation-copy", album: "A compilation", isrc: "GBAYE1600192", retrievedAfter: TimeSpan.FromDays(1));
+
+        var evidence = await _service.GetRecordingAvailabilityAsync(Context(actor, "pandora"), "ext-qobuz-song-album-copy");
+
+        Assert.Equal("The album", evidence!.Album);
+        Assert.Equal("GBAYE0200772", evidence.Isrc);
+        Assert.Equal(["GBAYE0200772", "GBAYE1600192"], evidence.Isrcs);
+    }
+
     [Fact]
     public async Task RecordingAvailabilityEvidence_ExcludesSuggestionsAndPrivateSnapshots()
     {
@@ -401,11 +432,12 @@ public sealed partial class TrackIdentityServiceTests
         Assert.Equal(1, persisted.DecisionVersion);
     }
 
-    private async Task<ExternalMetadataSnapshotRecord> SeedAvailabilitySnapshot(string externalId, string title = "Retained title")
+    private async Task<ExternalMetadataSnapshotRecord> SeedAvailabilitySnapshot(string externalId, string title = "Retained title",
+        string? album = null, string? isrc = null, TimeSpan retrievedAfter = default)
     {
         await using var db = await _factory.CreateDbContextAsync();
         var identity = await db.ProviderTrackIdentities.SingleAsync(item => item.ExternalId == externalId);
-        var payload = System.Text.Json.JsonSerializer.Serialize(new { Title = title, Artist = "Retained artist", Duration = 180 });
+        var payload = System.Text.Json.JsonSerializer.Serialize(new { Title = title, Artist = "Retained artist", Duration = 180, Album = album, Isrc = isrc });
         var snapshot = new ExternalMetadataSnapshotRecord
         {
             Id = Guid.CreateVersion7(),
@@ -419,7 +451,7 @@ public sealed partial class TrackIdentityServiceTests
             ProviderRevision = "1",
             PayloadJson = payload,
             PayloadSha256 = Hash(payload),
-            RetrievedAt = _clock.UtcNow
+            RetrievedAt = _clock.UtcNow + retrievedAfter
         };
         db.ExternalMetadataSnapshots.Add(snapshot);
         await db.SaveChangesAsync();
