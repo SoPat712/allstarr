@@ -2225,7 +2225,7 @@ public sealed partial class ProtocolProviderGateway(
                     var complete = await OpenCandidateAsync(
                         () => candidate.Implementation.GetStreamLeaseAsync(ResumeExecution(candidateExecution, token), new(servingTrack, sourceQuality)),
                         selected => OpenLeaseAtAsync(selected, null, null, token), false, null, token,
-                        sourceFacts.ExpectedDurationSeconds);
+                        sourceFacts.ExpectedDurationSeconds, timingProvider: candidate.Provider.Id);
                     if (!complete.IsSuccess) ThrowRouteFailure(complete.Error!);
                     var full = complete.RequireValue().Response;
                     sourceFacts.Measured = PrefetchedStream.Facts(full.Content);

@@ -47,7 +47,8 @@ public sealed partial class ProtocolProviderGateway
                         using var request = new HttpRequestMessage(HttpMethod.Get, lease.ProtectedSourceUri);
                         return lease.ProtectedResponseFactory != null ? await lease.ProtectedResponseFactory(request, token)
                             : await httpClientFactory.CreateClient(StreamingClientName).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
-                    }, false, null, token, await ExpectedPlaybackDurationAsync(execution, source, requestedTrack));
+                    }, false, null, token, await ExpectedPlaybackDurationAsync(execution, source, requestedTrack),
+                    timingProvider: candidate.Provider.Id);
                 if (!outcome.IsSuccess) continue;
                 var opened = outcome.RequireValue();
                 if (PlaybackStartPolicy.CompareQuality(opened.Lease.Media, cached.Media) <= 0)
