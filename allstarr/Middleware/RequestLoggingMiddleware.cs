@@ -186,6 +186,9 @@ public class RequestLoggingMiddleware
 
     private static readonly TimeSpan SlowAnswer = TimeSpan.FromSeconds(3);
 
+    // An app that stops waiting for a server has waited longer than this; sooner, it only moved on.
+    private static readonly TimeSpan MovedOn = TimeSpan.FromSeconds(1);
+
     /// <summary>
     /// Set by an answer that refuses on purpose with a 5xx status, such as the music port's "finish setup first" while
     /// setup is unfinished: whoever answers that way logs it once itself, so here it is a debug line, not a warning.
@@ -200,9 +203,11 @@ public class RequestLoggingMiddleware
         if (string.Equals(context.Request.Headers.Upgrade, "websocket", StringComparison.OrdinalIgnoreCase)) return;
         var waited = (int)Stopwatch.GetElapsedTime(started, answered ?? Stopwatch.GetTimestamp()).TotalMilliseconds;
         if (answered == null && context.RequestAborted.IsCancellationRequested)
-            // A dashboard page that is left before its reads finish cancels them; only a music app giving up is news.
-            _logger.Log(context.Connection.LocalPort == 5275 && (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
-                    ? LogLevel.Debug : LogLevel.Warning,
+            // A page that is left before its reads finish cancels them: in the dashboard always, and in a music app within
+            // a moment, such as the covers of a list scrolled past. Only an app that waited and gave up is a warning.
+            _logger.Log(!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method) ? LogLevel.Warning
+                    : context.Connection.LocalPort == 5275 ? LogLevel.Debug
+                    : waited < MovedOn.TotalMilliseconds ? LogLevel.Information : LogLevel.Warning,
                 "Client gave up on {Method} {Path} after {WaitedMs} ms", context.Request.Method,
                 SafeOperationalText.Sanitize(context.Request.Path.Value), waited);
         else if (context.Response.StatusCode >= 500 || waited >= SlowAnswer.TotalMilliseconds)

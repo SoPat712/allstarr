@@ -252,27 +252,29 @@ public sealed class RequestLoggingMiddlewareTests
     }
 
     [Fact]
-    public async Task ADashboardPageLeftBeforeItsReadsFinishIsNotAWarning()
+    public async Task APageLeftBeforeItsReadsFinishIsNotAWarning_WhileAnAppThatWaitedIsOne()
     {
         var logger = new StructuredLogger();
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>()).Build();
-        async Task Run(int port, string method, string path)
+        async Task Run(int port, string method, string path, int waited = 0)
         {
             var context = new DefaultHttpContext();
             context.Connection.LocalPort = port;
             context.Request.Method = method;
             context.Request.Path = path;
             context.RequestAborted = new CancellationToken(true);
-            await new RequestLoggingMiddleware(_ => Task.CompletedTask, logger, configuration).InvokeAsync(context);
+            await new RequestLoggingMiddleware(_ => Task.Delay(waited), logger, configuration).InvokeAsync(context);
         }
 
         await Run(5275, "GET", "/api/admin/library/stats");
         await Run(5275, "POST", "/api/admin/library/scan");
-        await Run(8080, "GET", "/Items");
+        await Run(8080, "GET", "/Items/song/Images/Primary");
+        await Run(8080, "POST", "/Sessions/Playing");
+        await Run(8080, "GET", "/Items", waited: 1100);
         var gaveUp = logger.Entries.Where(entry => entry.Message.StartsWith("Client gave up", StringComparison.Ordinal))
             .Select(entry => (entry.Level, Path: entry.Values["Path"]?.ToString())).ToArray();
-        Assert.Equal([(LogLevel.Debug, "/api/admin/library/stats"), (LogLevel.Warning, "/api/admin/library/scan"), (LogLevel.Warning, "/Items")],
-            gaveUp);
+        Assert.Equal([(LogLevel.Debug, "/api/admin/library/stats"), (LogLevel.Warning, "/api/admin/library/scan"),
+            (LogLevel.Information, "/Items/song/Images/Primary"), (LogLevel.Warning, "/Sessions/Playing"), (LogLevel.Warning, "/Items")], gaveUp);
     }
 
     [Fact]
