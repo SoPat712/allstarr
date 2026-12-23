@@ -152,6 +152,26 @@ public sealed class ExtensionExecutionLimitTests : IDisposable
         Assert.False(handler.OnPoolThread);
     }
 
+    // Another source was quicker, or the listener moved on: that is no failure of the service, and each search logged one.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Fetch_OnlyARequestThatRanOutOfTimeIsWarnedAbout(bool stoppedByCaller)
+    {
+        var handler = new HangingHandler();
+        var (sandbox, _) = CreateWithNetwork(handler, stoppedByCaller ? null : TimeSpan.FromMilliseconds(500));
+        using var caller = new CancellationTokenSource();
+
+        var running = OnOwnThread(() => sandbox.InvokeJson("searchTracks", "{}", caller.Token));
+        await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        if (stoppedByCaller) await caller.CancelAsync();
+        await Record.ExceptionAsync(() => running.WaitAsync(TimeSpan.FromSeconds(30)));
+
+        var warnings = logger.Entries.Where(entry => entry.Message.StartsWith("Extension fetch failed", StringComparison.Ordinal)).ToArray();
+        if (stoppedByCaller) Assert.Empty(warnings);
+        else Assert.EndsWith("GET catalog.example.test: Request timed out.", Assert.Single(warnings).Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task InvokeJson_CallerThatGivesUpStopsQueueingForTheEngine()
     {
@@ -183,7 +203,7 @@ public sealed class ExtensionExecutionLimitTests : IDisposable
             new(new(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true), ProviderExplicitContentPolicy.Allow,
                 true, false, true, ["fixture"]), "search", "search", DateTimeOffset.UtcNow.AddMinutes(1), default);
 
-    private (ExtensionSandbox Sandbox, ExtensionSdkManifest Manifest) CreateWithNetwork(HttpMessageHandler handler)
+    private (ExtensionSandbox Sandbox, ExtensionSdkManifest Manifest) CreateWithNetwork(HttpMessageHandler handler, TimeSpan? timeout = null)
     {
         Directory.CreateDirectory(root);
         const string manifest = """
@@ -197,7 +217,7 @@ public sealed class ExtensionExecutionLimitTests : IDisposable
             }});
             """, new HandlerFactory(handler), logger,
             new ExtensionRuntimePermissionSet(new HashSet<string>(["https://catalog.example.test/"]), new HashSet<string>(), new HashSet<string>()),
-            runtimeStateDirectory: root), ExtensionSdkV1.ParseManifest(manifest));
+            runtimeStateDirectory: root, hookTimeout: timeout), ExtensionSdkV1.ParseManifest(manifest));
     }
 
     private ExtensionSandbox Create(string script, TimeSpan? timeout = null)
@@ -259,6 +279,18 @@ public sealed class ExtensionExecutionLimitTests : IDisposable
             Entered.TrySetResult();
             if (hold != null) await hold;
             return new(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+        }
+    }
+
+    private sealed class HangingHandler : HttpMessageHandler
+    {
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new InvalidOperationException("A request that hangs never answers.");
         }
     }
 

@@ -18,6 +18,8 @@ internal sealed class ExtensionInvocationBudget : IDisposable
 
     public static ExtensionInvocationBudget? Current => Ambient.Value;
     public CancellationToken Token => cancellation.Token;
+    /// <summary>Whoever asked doesn't need the answer any more, while the call still had time.</summary>
+    public bool StoppedByCaller => cancellation.IsCancellationRequested && !timeout.IsCancellationRequested;
     public bool FetchFailed { get; private set; }
     public bool IsDownload { get; }
     public bool IsHealthProbe { get; }

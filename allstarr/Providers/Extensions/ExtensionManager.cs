@@ -2469,13 +2469,15 @@ public partial class ExtensionHostBridge
 
     private void LogHttpFailure(string method, string url, Exception exception)
     {
+        // A listener who moved on, or another source that was quicker, says nothing about this service.
+        if (exception is OperationCanceledException && ExtensionInvocationBudget.Current?.StoppedByCaller == true) return;
         var host = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.IdnHost : "unknown";
         var reason = exception switch
         {
             UnauthorizedAccessException => "Network permission refused.",
             FormatException => "Invalid request format.",
             ArgumentException => "Invalid request argument.",
-            OperationCanceledException => "Request canceled or timed out.",
+            OperationCanceledException => "Request timed out.",
             HttpRequestException => "HTTP transport failed.",
             _ => "Request preparation or response processing failed."
         };
