@@ -15,29 +15,48 @@ from .runner import ProcessFailure
 logger = logging.getLogger("uvicorn.error")
 
 
+STOP_SECONDS = 1
+
+
 class _Worker:
     def __init__(self, process, stderr):
         self.process = process
         self.stderr = stderr
         self.account = None
         self.busy = False
+        self.prefix = None
 
     async def stop(self):
         with contextlib.suppress(ProcessLookupError):
             os.killpg(self.process.pid, signal.SIGKILL)
         await asyncio.gather(self.process.wait(), self.process.stdout.read(), self.stderr)
 
+    async def leave_song(self):
+        """Has the worker drop its song and reads past what it had already sent. False when it doesn't answer in time."""
+        try:
+            self.process.stdin.write(b'{"mode": "stop"}\n')
+            deadline = asyncio.get_running_loop().time() + STOP_SECONDS
+            while (await self.frame(deadline))[0] != b"S":
+                pass
+            return True
+        except (ProcessFailure, OSError):
+            return False
+
     async def frame(self, deadline):
         remaining = deadline - asyncio.get_running_loop().time()
         if remaining <= 0:
             raise ProcessFailure("process_timeout")
 
+        # A reader that leaves between a frame's prefix and its payload keeps the prefix for whoever reads on.
         async def read():
-            prefix = await self.process.stdout.readexactly(5)
-            length = int.from_bytes(prefix[1:], "big")
+            if self.prefix is None:
+                self.prefix = await self.process.stdout.readexactly(5)
+            length = int.from_bytes(self.prefix[1:], "big")
             if length > 4 * 1024 * 1024:
                 raise ProcessFailure("worker_failed")
-            return prefix[:1], await self.process.stdout.readexactly(length)
+            payload = await self.process.stdout.readexactly(length)
+            kind, self.prefix = self.prefix[:1], None
+            return kind, payload
 
         try:
             return await asyncio.wait_for(read(), remaining)
@@ -122,12 +141,16 @@ class WorkerPool:
                 worker = next((item for item in available if item.account == account), None)
                 worker = worker or (available[0] if available else await self._start("needed"))
                 worker.busy, worker.account = True, account
-            complete = False
+            complete = broken = False
             deadline = asyncio.get_running_loop().time() + self._settings.subprocess_timeout_seconds
 
             async def receive():
-                nonlocal complete
-                kind, payload = await worker.frame(deadline)
+                nonlocal complete, broken
+                try:
+                    kind, payload = await worker.frame(deadline)
+                except ProcessFailure:
+                    broken = True
+                    raise
                 if kind == b"F":
                     # The worker says so itself and is ready for the next song.
                     complete = True
@@ -176,7 +199,7 @@ class WorkerPool:
             except (BrokenPipeError, ConnectionResetError):
                 raise ProcessFailure("worker_failed") from None
             finally:
-                if not complete:
+                if not complete and (broken or not await worker.leave_song()):
                     logger.info("Audio worker stopped during=%s", request.get("mode") or "song")
                     await worker.stop()
                     async with self._lock:

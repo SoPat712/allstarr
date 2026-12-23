@@ -166,10 +166,77 @@ async def prepare_lyrics(sessions, request):
     return await sessions.prepare(request["token"], request["storefront"], operation)
 
 
+STOP = '{"mode": "stop"}'
+
+
 def send(kind, payload):
     data = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
     sys.stdout.buffer.write(kind + struct.pack(">I", len(data)) + data)
     sys.stdout.buffer.flush()
+
+
+async def answer(line, sessions, settings):
+    chunks = None
+    request = {}
+    try:
+        request = json.loads(line)
+        if request.get("mode") == "warm":
+            with contextlib.suppress(Exception):
+                await sessions.get(request["token"], request["storefront"])
+            return
+        if request.get("mode") == "lyrics":
+            send(b"H", {"lyrics": await prepare_lyrics(sessions, request)})
+            send(b"E", {})
+            return
+        with tempfile.TemporaryDirectory(prefix="audio-", dir=settings.data_root / "temporary") as work:
+            asked_again = None
+            for attempt in range(2):
+                try:
+                    media, base, preparation = await prepare(sessions, request)
+                    chunks = audio_chunks(media, base, settings, Path(work), ceiling=request.get("ceiling"),
+                        original_container=request.get("original_container", False),
+                        force_flac=request.get("force_flac", False))
+                    header = asdict(await anext(chunks))
+                    first = await anext(chunks)
+                    break
+                except ProcessFailure as exc:
+                    if chunks is not None:
+                        await chunks.aclose()
+                        chunks = None
+                    if attempt or request["quality"] == "aac-web" or exc.code not in {
+                        "artifact_missing", "audio_artifact_missing", "manifest_invalid"}:
+                        raise
+                    request = {**request, "quality": "aac-web"}
+                except AccountFailure:
+                    raise
+                except Exception as exc:
+                    # A dropped connection, mostly. Asked once more the song still streams; given up on, it
+                    # would be downloaded whole before its first sound.
+                    if chunks is not None:
+                        await chunks.aclose()
+                        chunks = None
+                    if attempt:
+                        raise
+                    asked_again = type(exc).__name__
+            duration = media.media_metadata.get("attributes", {}).get("durationInMillis")
+            header.update(duration_seconds=duration / 1000 if type(duration) in (int, float) else None,
+                lyrics=media.lyrics.synced if media.lyrics else None, preparation=preparation,
+                asked_again=asked_again)
+            send(b"H", header)
+            send(b"D", first)
+            async for chunk in chunks:
+                send(b"D", chunk)
+            send(b"E", {})
+    except (ProcessFailure, AccountFailure) as exc:
+        send(b"F", {"code": exc.code, "stage": getattr(exc, "stage", None),
+            "stderr": diagnostic_tail(getattr(exc, "stderr", ""), request.get("token", ""))})
+    except Exception as exc:
+        send(b"F", {"code": "download_failed",
+            "stderr": diagnostic_tail(f"{type(exc).__name__}: {exc}", request.get("token", ""))})
+    finally:
+        if chunks is not None:
+            with contextlib.suppress(Exception):
+                await chunks.aclose()
 
 
 async def serve():
@@ -177,69 +244,34 @@ async def serve():
     settings.prepare()
     sessions = AccountSessions(settings.data_root / "web-token",
         factory=lambda token, storefront: create_session(settings, token, storefront))
-    try:
+    lines = asyncio.Queue()
+    song = None
+
+    # Reads on while a song plays, so a listener who skips it can have it dropped and the worker kept.
+    async def listen():
         while line := await asyncio.to_thread(sys.stdin.readline):
-            chunks = None
-            try:
-                request = json.loads(line)
-                if request.get("mode") == "warm":
-                    with contextlib.suppress(Exception):
-                        await sessions.get(request["token"], request["storefront"])
-                    continue
-                if request.get("mode") == "lyrics":
-                    send(b"H", {"lyrics": await prepare_lyrics(sessions, request)})
-                    send(b"E", {})
-                    continue
-                with tempfile.TemporaryDirectory(prefix="audio-", dir=settings.data_root / "temporary") as work:
-                    asked_again = None
-                    for attempt in range(2):
-                        try:
-                            media, base, preparation = await prepare(sessions, request)
-                            chunks = audio_chunks(media, base, settings, Path(work), ceiling=request.get("ceiling"),
-                                original_container=request.get("original_container", False),
-                                force_flac=request.get("force_flac", False))
-                            header = asdict(await anext(chunks))
-                            first = await anext(chunks)
-                            break
-                        except ProcessFailure as exc:
-                            if chunks is not None:
-                                await chunks.aclose()
-                                chunks = None
-                            if attempt or request["quality"] == "aac-web" or exc.code not in {
-                                "artifact_missing", "audio_artifact_missing", "manifest_invalid"}:
-                                raise
-                            request = {**request, "quality": "aac-web"}
-                        except AccountFailure:
-                            raise
-                        except Exception as exc:
-                            # A dropped connection, mostly. Asked once more the song still streams; given up on, it
-                            # would be downloaded whole before its first sound.
-                            if chunks is not None:
-                                await chunks.aclose()
-                                chunks = None
-                            if attempt:
-                                raise
-                            asked_again = type(exc).__name__
-                    duration = media.media_metadata.get("attributes", {}).get("durationInMillis")
-                    header.update(duration_seconds=duration / 1000 if type(duration) in (int, float) else None,
-                        lyrics=media.lyrics.synced if media.lyrics else None, preparation=preparation,
-                        asked_again=asked_again)
-                    send(b"H", header)
-                    send(b"D", first)
-                    async for chunk in chunks:
-                        send(b"D", chunk)
-                    send(b"E", {})
-            except (ProcessFailure, AccountFailure) as exc:
-                send(b"F", {"code": exc.code, "stage": getattr(exc, "stage", None),
-                    "stderr": diagnostic_tail(getattr(exc, "stderr", ""), request.get("token", ""))})
-            except Exception as exc:
-                send(b"F", {"code": "download_failed",
-                    "stderr": diagnostic_tail(f"{type(exc).__name__}: {exc}", request.get("token", ""))})
-            finally:
-                if chunks is not None:
-                    with contextlib.suppress(Exception):
-                        await chunks.aclose()
+            if line.strip() == STOP:
+                while not lines.empty():
+                    lines.get_nowait()
+                if song is not None:
+                    song.cancel()
+            lines.put_nowait(line)
+        lines.put_nowait(None)
+
+    listening = asyncio.create_task(listen())
+    try:
+        while (line := await lines.get()) is not None:
+            if line.strip() == STOP:
+                send(b"S", {})
+                continue
+            song = asyncio.create_task(answer(line, sessions, settings))
+            await asyncio.wait([song])
+            if not song.cancelled():
+                song.result()
+            song = None
     finally:
+        listening.cancel()
+        await asyncio.gather(listening, return_exceptions=True)
         await sessions.close()
 
 

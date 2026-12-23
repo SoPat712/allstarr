@@ -28,6 +28,9 @@ for line in sys.stdin:
     if request.get("mode") == "warm":
         warm += 1
         continue
+    if request.get("mode") == "stop":
+        send(b"S", {})
+        continue
     if request["song_id"] == "warmth":
         send(b"H", {})
         send(b"D", f"{os.getpid()}:{warm}:{request['song_id']}".encode())
@@ -194,16 +197,29 @@ async def test_worker_failure_frame_preserves_bounded_stage_diagnostics(settings
 
 
 @pytest.mark.asyncio
-async def test_cancellation_drains_full_stdout_pipe_before_reaping_worker(settings, command):
+async def test_a_skipped_song_leaves_its_worker_to_the_next_one(settings, command):
     pool = WorkerPool(settings, command=command)
 
-    async def abandon():
+    async def skip(read_on):
         async with pool.open({"song_id": "flood", "token": "fixture-token", "storefront": "us"}) as (_, chunks):
-            await anext(chunks)
-            await asyncio.sleep(0.05)
+            first = (await anext(chunks)).decode().split(":")
+            reading = asyncio.create_task(consume_all(chunks) if read_on else asyncio.sleep(60))
+            await asyncio.sleep(0.005 if read_on else 0.05)
+            reading.cancel()
+            await asyncio.gather(reading, return_exceptions=True)
+            return first
+
+    async def consume_all(chunks):
+        async for _ in chunks:
+            pass
 
     try:
-        await asyncio.wait_for(abandon(), 3)
-        assert (await consume(pool, "102"))[1:] == ["1", "102"]
+        # What it had already sent is read past, wherever in it the listener left.
+        worker = None
+        for count in range(1, 7):
+            first = await asyncio.wait_for(skip(read_on=count % 2 == 0), 3)
+            worker = worker or first[0]
+            assert first == [worker, str(count), "flood"]
+        assert await consume(pool, "102") == [worker, "7", "102"]
     finally:
         await pool.close()

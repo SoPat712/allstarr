@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import io
 import json
+import queue
 import socket
 from pathlib import Path
 from types import SimpleNamespace
@@ -160,3 +162,44 @@ async def test_a_dropped_connection_is_tried_once_more_before_the_song_is_given_
         assert "fixture-token" not in json.dumps(sent[0][1])
     else:
         assert sent[0][1]["asked_again"] == "ReadError"
+
+
+@pytest.mark.asyncio
+async def test_a_skipped_song_is_dropped_and_the_next_one_plays(settings, monkeypatch):
+    sent, lines, closed = [], queue.Queue(), asyncio.Event()
+    first_sound = asyncio.Event()
+    media = SimpleNamespace(media_metadata={}, lyrics=None)
+
+    async def chunks(*args, **kwargs):
+        yield AudioHeader("audio/flac", ".flac", None, None)
+        yield b"fixture-audio"
+        if prepared.await_count == 1:
+            try:
+                await asyncio.Event().wait()
+            finally:
+                closed.set()
+
+    def send(kind, payload):
+        sent.append(kind.decode())
+        if kind == b"D":
+            first_sound.set()
+
+    prepared = AsyncMock(return_value=(media, None, {"elapsed_ms": 1, "phases": []}))
+    monkeypatch.setattr(worker, "prepare", prepared)
+    monkeypatch.setattr(worker, "audio_chunks", chunks)
+    monkeypatch.setattr(worker, "send", send)
+    monkeypatch.setattr(worker.Settings, "from_env", lambda: settings)
+    monkeypatch.setattr(worker.sys, "stdin", SimpleNamespace(readline=lines.get))
+    song = json.dumps({"song_id": "101", "quality": "alac", "token": "fixture-token", "storefront": "us"}) + "\n"
+
+    serving = asyncio.create_task(worker.serve())
+    lines.put(song)
+    await asyncio.wait_for(first_sound.wait(), 5)
+    lines.put(worker.STOP + "\n")
+    await asyncio.wait_for(closed.wait(), 5)
+    lines.put(song)
+    lines.put("")
+    await asyncio.wait_for(serving, 5)
+
+    assert sent == ["H", "D", "S", "H", "D", "E"]
+    assert not list((settings.data_root / "temporary").glob("audio-*"))

@@ -180,6 +180,40 @@ async def test_send_disconnect_cancels_producer_and_removes_partial(settings):
 
 
 @pytest.mark.asyncio
+async def test_listener_who_leaves_before_the_first_audio_stops_the_song(settings):
+    from contextlib import asynccontextmanager
+    from fastapi import HTTPException
+    from starlette.requests import Request
+
+    opened, closed, left = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    class SlowRunner(ProgressiveRunner):
+        @asynccontextmanager
+        async def open_audio(self, *args, **kwargs):
+            opened.set()
+            try:
+                await asyncio.Event().wait()
+                yield
+            finally:
+                closed.set()
+
+    async def receive():
+        await left.wait()
+        return {"type": "http.disconnect"}
+
+    app = create_app(settings, FakeWrapper(), SlowRunner())
+    playing = asyncio.create_task(endpoint(app)("101", "alac-16-44", ACCOUNT,
+        request=Request({"type": "http", "method": "GET"}, receive)))
+    await asyncio.wait_for(opened.wait(), 1)
+    assert not playing.done()
+    left.set()
+    with pytest.raises(HTTPException) as failure:
+        await asyncio.wait_for(playing, 1)
+    assert failure.value.status_code == 499
+    assert closed.is_set()
+
+
+@pytest.mark.asyncio
 async def test_completed_stream_route_uses_cached_file_and_range_support(settings):
     runner = ProgressiveRunner()
     runner.release.set()
@@ -203,7 +237,7 @@ async def test_materialized_request_returns_structured_error_on_late_failure(set
     app = create_app(settings, FakeWrapper(), runner)
     if kind == "head":
         pending = asyncio.create_task(endpoint(app)("101", "alac-16-44", ACCOUNT,
-            request=Request({"type": "http", "method": "HEAD"})))
+            request=Request({"type": "http", "method": "HEAD"}, asyncio.Event().wait)))
     else:
         pending = asyncio.create_task(endpoint(app, "download")("101", "alac-16-44", ACCOUNT))
     await asyncio.wait_for(runner.waiting.wait(), 1)

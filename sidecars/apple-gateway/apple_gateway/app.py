@@ -427,6 +427,25 @@ def create_app(
 
         return await coalesce("audio:" + key, prepare_and_cache)
 
+    # A listener who skips before the first audio is gone, and the song would go on being prepared for nobody, in the
+    # place of the next one.
+    async def while_wanted(request, work):
+        async def left():
+            while (await request.receive())["type"] != "http.disconnect":
+                pass
+
+        working, leaving = asyncio.create_task(work), asyncio.create_task(left())
+        try:
+            await asyncio.wait({working, leaving}, return_when=asyncio.FIRST_COMPLETED)
+            if working.done():
+                return working.result()
+            raise HTTPException(status_code=499, detail="listener_left")
+        finally:
+            leaving.cancel()
+            if not working.done():
+                working.cancel()
+            await asyncio.gather(working, leaving, return_exceptions=True)
+
     @application.api_route("/api/audio/{song_id}", methods=["GET", "HEAD"])
     async def audio_song(
         song_id: str, quality: str = "alac-16-44", account: MediaAccount = Depends(_account),
@@ -442,8 +461,9 @@ def create_app(
 
         cached = cached_source(key, audio_file=True, original_container=original_container)
         if cached is None and hasattr(process_runner, "open_audio"):
-            entry, header, content, release = await progressive_audio(account, song_id, quality,
-                original_container=original_container)
+            preparing = progressive_audio(account, song_id, quality, original_container=original_container)
+            entry, header, content, release = await (
+                preparing if request is None else while_wanted(request, preparing))
             if request is not None and request.method == "HEAD":
                 try:
                     async for _ in content:
