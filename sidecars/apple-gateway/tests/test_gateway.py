@@ -851,14 +851,14 @@ async def test_runner_concurrent_accounts_get_distinct_cookie_files(settings, tm
 @pytest.mark.asyncio
 async def test_runner_cancellation_reaps_subprocess(settings, tmp_path):
     pid_file = tmp_path / "child.pid"
-    program = f"import os,time; open({str(pid_file)!r}, 'w').write(str(os.getpid())); time.sleep(30)"
+    program = f"import os,time; f=open({str(pid_file)!r}, 'w'); f.write(str(os.getpid())); f.close(); time.sleep(30)"
     runner = BoundedProcessRunner(settings)
     task = asyncio.create_task(runner.execute([sys.executable, "-c", program], tmp_path))
-    for _ in range(100):
-        if pid_file.is_file():
+    # The file is there a moment before its content is, and a busy machine needs a while to start a process.
+    for _ in range(1000):
+        if pid_file.is_file() and pid_file.stat().st_size:
             break
         await asyncio.sleep(0.01)
-    assert pid_file.is_file()
     pid = int(pid_file.read_text())
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
