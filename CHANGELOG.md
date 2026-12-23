@@ -42,6 +42,7 @@
 - Searching for an artist lists their songs before unrelated songs that only share the name: "queen" starts with Queen, not with eight songs titled "Queen".
 - Well-known songs come first in a search again. A song that is on several albums could stand far below lesser-known songs with the same title: Beyoncé's "Halo" was eleventh, though the service lists it first.
 - Search results keep the same order whichever service answers first, and a song that only has your letters in the middle of a word ("halo" in "Alphalove") no longer shows up as the top result. When you search for an artist, songs of your own library that only share the name come after theirs too, unless the title is exactly what you typed.
+- Songs and albums from an extension that names an artist without an id show that artist in Jellyfin apps, and the name opens their page. They stood there without one.
 - Jellyfin hears that a library song is playing when songs from services are in the queue too. Apps such as Feishin send the whole queue along, and Jellyfin refused every one of those reports.
 - Allstarr starts faster once its database has grown. Every start read all of it to look for damage, about ten seconds for 2 GB and much longer on a slow disk. After a clean stop it now does that once a week, and still always after a crash or a power cut.
 - Updating works when an earlier beta had saved a setting that's gone now. With your own media cache folder saved, Allstarr restarted over and over after the update.

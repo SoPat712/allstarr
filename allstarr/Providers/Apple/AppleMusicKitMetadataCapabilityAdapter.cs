@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 
@@ -116,7 +115,7 @@ public sealed class AppleMusicKitMetadataCapabilityAdapter : IProviderMetadataCa
     private async Task<ProviderOutcome<ProviderPage<T>>> CreditArtistItemsAsync<T>(ProviderExecutionContext context,
         ProviderArtistItemsRequest request, Func<ProviderArtistItemsRequest, Task<ProviderOutcome<ProviderPage<T>>>> read)
     {
-        if (CreditName(request.Id.Value) is not { } name) return await read(request);
+        if (ProviderArtistCreditId.Name(request.Id.Value) is not { } name) return await read(request);
         var resolved = await CreditArtistAsync(context, name);
         return resolved.IsSuccess ? await read(new(resolved.RequireValue(), request.Page))
             : ProviderOutcome<ProviderPage<T>>.Failure(resolved.Error!);
@@ -164,7 +163,7 @@ public sealed class AppleMusicKitMetadataCapabilityAdapter : IProviderMetadataCa
     public async Task<ProviderOutcome<ProviderArtistMetadata>> GetArtistAsync(
         ProviderExecutionContext context, ProviderArtistLookupRequest request)
     {
-        if (CreditName(request.Id.Value) is not { } name)
+        if (ProviderArtistCreditId.Name(request.Id.Value) is not { } name)
             return await LookupAsync(context, request.Id, ProviderResourceKind.Artist, "artists", request.ExpectedSnapshotVersion, MapArtist);
         var resolved = await CreditArtistAsync(context, name);
         if (!resolved.IsSuccess) return ProviderOutcome<ProviderArtistMetadata>.Failure(resolved.Error!);
@@ -176,18 +175,8 @@ public sealed class AppleMusicKitMetadataCapabilityAdapter : IProviderMetadataCa
             artist.Biography, artist.ProviderIds, artist.LastFmUrl, artist.Genres));
     }
 
-    // Apple names some song artists without giving their artist id. Their stand-in id carries the name, so opening one
-    // finds the catalog artist of exactly that name. Older stand-ins held only a hash of the name and can't be opened.
-    private const string CreditNamePrefix = "credit:n.";
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Id, DateTimeOffset At)> _creditArtists =
         new(StringComparer.OrdinalIgnoreCase);
-
-    private static string? CreditName(string id)
-    {
-        if (!id.StartsWith(CreditNamePrefix, StringComparison.Ordinal)) return null;
-        try { return Encoding.UTF8.GetString(System.Buffers.Text.Base64Url.DecodeFromChars(id.AsSpan(CreditNamePrefix.Length))); }
-        catch (FormatException) { return null; }
-    }
 
     private async Task<ProviderOutcome<ProviderExternalResourceId>> CreditArtistAsync(ProviderExecutionContext context, string name)
     {
@@ -402,8 +391,8 @@ public sealed class AppleMusicKitMetadataCapabilityAdapter : IProviderMetadataCa
         new(AppleMusicKitPlaylistCapabilityAdapter.StableProviderId, kind, Required(item, "id"));
 
     private static ProviderArtistCredit ArtistCredit(string name, string? id = null) =>
-        new(name, new(AppleMusicKitPlaylistCapabilityAdapter.StableProviderId, ProviderResourceKind.Artist,
-            id ?? CreditNamePrefix + System.Buffers.Text.Base64Url.EncodeToString(Encoding.UTF8.GetBytes(name))));
+        new(name, (id ?? ProviderArtistCreditId.For(name)) is { } known
+            ? new(AppleMusicKitPlaylistCapabilityAdapter.StableProviderId, ProviderResourceKind.Artist, known) : null);
 
     private static bool IsAppleArtworkHost(string host) =>
         host.Equals("mzstatic.com", StringComparison.OrdinalIgnoreCase) ||

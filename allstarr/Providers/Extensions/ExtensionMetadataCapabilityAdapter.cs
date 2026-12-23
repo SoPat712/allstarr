@@ -68,25 +68,51 @@ public sealed class ExtensionMetadataCapabilityAdapter : ExtensionCapabilityAdap
     public Task<ProviderOutcome<ProviderPage<ProviderArtistMetadata>>> SearchArtistsAsync(
         ProviderExecutionContext context, ProviderMetadataSearchRequest request) =>
         InvokeAsync(context, "searchArtists", SearchRequest(request), value => MapPage(value, MapArtist));
-    public Task<ProviderOutcome<ProviderArtistMetadata>> GetArtistAsync(
+    public async Task<ProviderOutcome<ProviderArtistMetadata>> GetArtistAsync(
         ProviderExecutionContext context, ProviderArtistLookupRequest request)
     {
         context.RequireResourceOwner(request.Id, ProviderResourceKind.Artist);
-        return InvokeAsync(context, "getArtist", new { id = request.Id.Value, request.ExpectedSnapshotVersion }, MapArtist);
+        if (ProviderArtistCreditId.Name(request.Id.Value) is not { } name)
+            return await InvokeAsync(context, "getArtist", new { id = request.Id.Value, request.ExpectedSnapshotVersion }, MapArtist);
+        var found = await ArtistOfNameAsync(context, name);
+        if (!found.IsSuccess) return ProviderOutcome<ProviderArtistMetadata>.Failure(found.Error!);
+        // The artist keeps the id it was opened with. Without one of that name, the page still says whose song it was.
+        return ProviderOutcome<ProviderArtistMetadata>.Success(found.RequireValue().Items is [var artist, ..]
+            ? new(request.Id, artist.Name, artist.Artwork, artist.SnapshotVersion, artist.Biography, artist.ProviderIds, artist.LastFmUrl, artist.Genres)
+            : new(request.Id, name));
     }
 
     public Task<ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>> GetArtistAlbumsAsync(
-        ProviderExecutionContext context, ProviderArtistItemsRequest request)
-    {
-        context.RequireResourceOwner(request.Id, ProviderResourceKind.Artist);
-        return InvokeAsync(context, "getArtistAlbums", ArtistItemsRequest(request), value => MapPage(value, MapAlbum));
-    }
+        ProviderExecutionContext context, ProviderArtistItemsRequest request) =>
+        ArtistItemsAsync(context, request, "getArtistAlbums", MapAlbum);
 
     public Task<ProviderOutcome<ProviderPage<ProviderTrackMetadata>>> GetArtistTracksAsync(
-        ProviderExecutionContext context, ProviderArtistItemsRequest request)
+        ProviderExecutionContext context, ProviderArtistItemsRequest request) =>
+        ArtistItemsAsync(context, request, "getArtistTracks", MapTrack);
+
+    private async Task<ProviderOutcome<ProviderPage<T>>> ArtistItemsAsync<T>(ProviderExecutionContext context,
+        ProviderArtistItemsRequest request, string method, Func<JsonElement, T> map)
     {
         context.RequireResourceOwner(request.Id, ProviderResourceKind.Artist);
-        return InvokeAsync(context, "getArtistTracks", ArtistItemsRequest(request), value => MapPage(value, MapTrack));
+        if (ProviderArtistCreditId.Name(request.Id.Value) is { } name)
+        {
+            var found = await ArtistOfNameAsync(context, name);
+            if (!found.IsSuccess) return ProviderOutcome<ProviderPage<T>>.Failure(found.Error!);
+            if (found.RequireValue().Items is not [var artist, ..]) return ProviderOutcome<ProviderPage<T>>.Success(new(ProviderId, []));
+            request = new(artist.Id, request.Page);
+        }
+        return await InvokeAsync(context, method, ArtistItemsRequest(request), value => MapPage(value, map));
+    }
+
+    // Holds the service's artist of exactly this name, or nothing when it has none or can't search for artists.
+    private async Task<ProviderOutcome<ProviderPage<ProviderArtistMetadata>>> ArtistOfNameAsync(ProviderExecutionContext context, string name)
+    {
+        var found = await SearchArtistsAsync(context, new ProviderMetadataSearchRequest(name, new ProviderPageRequest(10)));
+        if (!found.IsSuccess && found.Error!.Kind is not (ProviderErrorKind.NotFound or ProviderErrorKind.NotSupported or
+            ProviderErrorKind.CapabilityUnavailable)) return found;
+        return ProviderOutcome<ProviderPage<ProviderArtistMetadata>>.Success(new(ProviderId, !found.IsSuccess ? [] :
+            found.RequireValue().Items.Where(artist => artist.Name.Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                ProviderArtistCreditId.Name(artist.Id.Value) == null).Take(1).ToArray()));
     }
 
     private static object SearchRequest(ProviderMetadataSearchRequest request) =>
@@ -147,7 +173,8 @@ public sealed class ExtensionMetadataCapabilityAdapter : ExtensionCapabilityAdap
     private IReadOnlyList<ProviderArtistCredit> Artists(JsonElement value, string name = "artists") =>
         value.TryGetProperty(name, out var artists) && artists.ValueKind == JsonValueKind.Array
             ? artists.EnumerateArray().Select(item => new ProviderArtistCredit(Text(item, "name"),
-                ResourceValue(item, "id") is { } id ? Id(ProviderResourceKind.Artist, id) : null)).ToArray() : [];
+                (ResourceValue(item, "id") ?? ProviderArtistCreditId.For(Text(item, "name"))) is { } id
+                    ? Id(ProviderResourceKind.Artist, id) : null)).ToArray() : [];
 
     private static string? ResourceValue(JsonElement value, string name) =>
         value.TryGetProperty(name, out var item) && item.ValueKind is JsonValueKind.String or JsonValueKind.Number

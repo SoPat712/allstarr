@@ -2460,6 +2460,33 @@ public sealed partial class ExtensionCapabilityAdapterTests
         Assert.Equal(320_000, track.Bitrate);
     }
 
+    [Theory]
+    [InlineData("Sable Coast", "artist-2", "Second album")]
+    [InlineData("Nobody Here", null, null)]
+    public async Task Metadata_AnArtistNamedWithoutAnIdOpensAsTheOneOfThatName(string name, string? opens, string? expectedAlbum)
+    {
+        var manifest = Manifest(ProviderCapabilityKind.Metadata, "searchAlbums", "searchArtists", "getArtist", "getArtistAlbums");
+        var sandbox = Sandbox(manifest, """
+            registerExtension({
+              searchAlbums: function(request) { return { items: [{ id: 'album-1', title: 'First album', artists: [{ name: request.query }] }] }; },
+              searchArtists: function() { return { items: [{ id: 'artist-1', name: 'Sable Coast Trio' }, { id: 'artist-2', name: 'sable coast' }] }; },
+              getArtist: function() { throw new Error('a stand-in id is not one of the service'); },
+              getArtistAlbums: function(request) { return { items: [{ id: 'album-of-' + request.id, title: 'Second album', artists: [{ id: request.id, name: 'Sable Coast' }] }] }; }
+            });
+            """);
+        var adapter = new ExtensionMetadataCapabilityAdapter(sandbox, manifest);
+
+        var album = Assert.Single((await adapter.SearchAlbumsAsync(Context(), new(name, new ProviderPageRequest(10)))).RequireValue().Items);
+        var credit = Assert.Single(album.Artists).ArtistId!;
+        var artist = (await adapter.GetArtistAsync(Context(), new(credit))).RequireValue();
+        var albums = (await adapter.GetArtistAlbumsAsync(Context(), new(credit, new ProviderPageRequest(10)))).RequireValue().Items;
+
+        Assert.Equal(credit, artist.Id);
+        Assert.Equal(name, artist.Name, ignoreCase: true);
+        Assert.Equal(opens == null ? [] : ["album-of-" + opens], albums.Select(item => item.Id.Value));
+        Assert.Equal(expectedAlbum, albums.FirstOrDefault()?.Title);
+    }
+
     [Fact]
     public async Task Metadata_OneMalformedItemIsLeftOutOfItsPage()
     {
