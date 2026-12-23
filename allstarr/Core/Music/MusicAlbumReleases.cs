@@ -64,13 +64,18 @@ internal static class MusicAlbumReleases
     }
 
     /// <summary>
-    /// The first albums up to this many titles, with every service's copy of each, so copies of one album don't use up the
+    /// The first albums up to this many, with the other services' copies of each, so copies of one album don't use up the
     /// places of others before they are joined.
     /// </summary>
     internal static List<Album> Within(IEnumerable<Album> albums, int limit)
     {
-        var titles = new HashSet<string>(StringComparer.Ordinal);
-        return albums.Where(album => RepeatKey(album) is var title && (titles.Contains(title) || titles.Count < limit && titles.Add(title))).ToList();
+        var rows = albums.ToList();
+        if (rows.Count <= limit) return rows;
+        var listed = WithoutServiceRepeats(rows);
+        var beyond = listed.Skip(limit).ToHashSet<Album>(ReferenceEqualityComparer.Instance);
+        var kept = listed.Take(limit).ToLookup(RepeatKey, StringComparer.Ordinal);
+        return rows.Where(album => !beyond.Contains(album) && kept[RepeatKey(album)].Any(first =>
+            ReferenceEquals(first, album) || StandsFor(first, album, listedOnce: true))).ToList();
     }
 
     /// <summary>Whether one of two albums with the same <see cref="RepeatKey"/> can be shown for the other, a service's.</summary>

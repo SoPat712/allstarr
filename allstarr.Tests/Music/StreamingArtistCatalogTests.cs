@@ -239,6 +239,10 @@ public sealed class StreamingArtistCatalogTests
 
         Assert.Equal(["a1", "dz1", "a2", "dz2"], MusicAlbumReleases.Within(found, 2).Select(album => album.ExternalId));
         Assert.Empty(MusicAlbumReleases.Within(found, 0));
+
+        // The explicit and the clean version of one title are two albums and take two places.
+        (found[0].IsExplicit, found[1].IsExplicit) = (true, false);
+        Assert.Equal(["a1", "dz1"], MusicAlbumReleases.Within(found, 2).Select(album => album.ExternalId));
     }
 
     [Fact]
