@@ -255,6 +255,61 @@ public sealed class SearchRelevanceRankerTests
                     SearchRelevanceRanker.Score($"Espresso {label}", "Espresso", "Sabrina Carpenter"));
     }
 
+    [Theory]
+    [InlineData("currents tame impala", "Eventually", "Tame Impala", "Currents", "Tame Impala - Currents (Full)", "Night Uploads")]
+    [InlineData("tame impala currents", "Eventually", "Tame Impala", "Currents", "Tame Impala - Powerlines (Currents Collector's Edition)", "Night Uploads")]
+    [InlineData("taylor swift 1989", "Style", "Taylor Swift", "1989 (Deluxe)", "1989 full album - taylor swift", "Night Uploads")]
+    [InlineData("beatles abbey road", "Something", "The Beatles", "Abbey Road (Remastered)", "Beatles-Abbey Road (side 2)", "Night Guitar")]
+    [InlineData("lana del rey norman rockwell", "Mariners Apartment Complex", "Lana Del Rey", "Norman F*****g Rockwell!", "Lana Del Rey - Norman Rockwell full", "Night Uploads")]
+    public void SongsOfANamedAlbumComeBeforeUploadsThatOnlyCarryBothNames(string query, string title, string artist, string album, string upload, string uploader)
+    {
+        var song = SearchRelevanceRanker.ScoreSong(query, title, artist, album, artist, 240);
+        Assert.True(song > SearchRelevanceRanker.ScoreSong(query, upload, uploader, durationSeconds: 240));
+        Assert.True(song > SearchRelevanceRanker.ScoreSong(query, title, artist, "Another Record", artist, 240));
+        Assert.True(song > SearchRelevanceRanker.ScoreSong(query, title, "Night Tributes", album, "Night Tributes", 240));
+    }
+
+    [Fact]
+    public void TheSongThatWasTypedComesBeforeTheAlbumOfThatNameAndLongerTitles()
+    {
+        var typed = SearchRelevanceRanker.ScoreSong("drake views", "Views", "Drake", "Views", durationSeconds: 240);
+        var album = SearchRelevanceRanker.ScoreSong("drake views", "Childs Play", "Drake", "Views", durationSeconds: 240);
+        var longer = SearchRelevanceRanker.ScoreSong("drake views", "Views From the 6", "Drake", durationSeconds: 240);
+        Assert.True(typed > album);
+        Assert.True(typed > longer);
+        // A label isn't part of the title.
+        Assert.Equal(typed, SearchRelevanceRanker.ScoreSong("drake views", "Views (Remastered)", "Drake", durationSeconds: 240));
+    }
+
+    [Fact]
+    public void SongsOfANamedAlbumComeBeforeConcertRecordingsNamedAfterIt()
+    {
+        var album = SearchRelevanceRanker.ScoreSong("taylor swift 1989", "Style", "Taylor Swift", "1989", durationSeconds: 240, provenRecording: true);
+        Assert.True(album > SearchRelevanceRanker.ScoreSong("taylor swift 1989", "Welcome To New York - Taylor Swift - 1989 Tour", "Taylor Swift", durationSeconds: 240));
+    }
+
+    [Theory]
+    [InlineData("beatles come together", "Come Together", "The Beatles")]
+    [InlineData("the beatles come together", "Come Together", "The Beatles")]
+    [InlineData("weeknd blinding lights", "Blinding Lights", "The Weeknd")]
+    public void TheMayBeLeftOutOfAnArtistsName(string query, string title, string artist) =>
+        Assert.Equal(130, SearchRelevanceRanker.Score(query, title, artist));
+
+    [Theory]
+    [InlineData("beatles", "The Beatles", 100)]
+    [InlineData("The Beatles", "The Beatles", 100)]
+    [InlineData("the the", "The The", 100)]
+    public void AnArtistFitsWithoutTheAsWell(string query, string name, double expected) =>
+        Assert.Equal(expected, SearchRelevanceRanker.ScoreArtist(query, name));
+
+    [Theory]
+    [InlineData("beatles")]
+    [InlineData("the beatles")]
+    public void AnArtistIsNamedWithoutTheAsWell(string query) =>
+        Assert.Equal("the beatles", SearchRelevanceRanker.NamedArtist(query,
+            new[] { "Something", "Help!", "Yesterday" }.Select(title => (title, (string?)"The Beatles", (string?)null))
+                .Append(("Beatles", "Night Guitar", null))));
+
     [Fact]
     public void ArtistAndTitleAreMatchedTogetherRegardlessOfQueryOrder()
     {

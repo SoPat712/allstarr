@@ -114,7 +114,7 @@ public sealed partial class ProtocolProviderGateway
                 var named = SearchRelevanceRanker.NamedArtist(query, collapsed);
                 // The shared scorer gives exact/prefix matches 95–100 and accepts token fits from 70.
                 const double minimumArtistScore = 70;
-                var rankedArtists = result.Artists.Select(artist => (Artist: artist, Score: SearchRelevanceRanker.Score(query, artist.Name)))
+                var rankedArtists = result.Artists.Select(artist => (Artist: artist, Score: SearchRelevanceRanker.ScoreArtist(query, artist.Name)))
                     .OrderByDescending(item => item.Score);
                 return (new SearchResult
                 {

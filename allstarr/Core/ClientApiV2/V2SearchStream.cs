@@ -257,7 +257,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                             ? RankedSearchRow.WithKnownDuration(score) : score;
                 }
                 double AlbumScore(Album album) => Cached(album, () => SearchRelevanceRanker.ScoreAlbum(query, album, cancellation));
-                double ArtistScore(Artist artist) => Cached(artist, () => SearchRelevanceRanker.Score(query, artist.Name, cancellationToken: cancellation));
+                double ArtistScore(Artist artist) => Cached(artist, () => SearchRelevanceRanker.ScoreArtist(query, artist.Name, cancellationToken: cancellation));
                 double PlaylistScore(ExternalPlaylist playlist) => Cached(playlist, () => SearchRelevanceRanker.Score(query, playlist.Name, playlist.CuratorName, cancellationToken: cancellation));
                 var items = new List<RankedSearchRow>();
                 var alsoOn = new List<(string Id, JsonObject Entry)>();
@@ -477,9 +477,9 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         if (requested.Contains("MusicArtist"))
         {
             var artists = owned.Where(item => item.Kind == MusicItemKind.Artist);
-            foreach (var artist in artists.OrderByDescending(a => Best(a, q => SearchRelevanceRanker.Score(q, a.Name, a.ArtistText, cancellationToken: token))).Take(limit))
+            foreach (var artist in artists.OrderByDescending(a => Best(a, q => SearchRelevanceRanker.ScoreArtist(q, a.Name, a.ArtistText, cancellationToken: token))).Take(limit))
             {
-                var score = Best(artist, q => SearchRelevanceRanker.Score(q, artist.Name, artist.ArtistText, cancellationToken: token));
+                var score = Best(artist, q => SearchRelevanceRanker.ScoreArtist(q, artist.Name, artist.ArtistText, cancellationToken: token));
                 var itemNode = JsonSerializer.SerializeToNode(artist.Payload)!.AsObject();
                 itemNode["score"] = score;
                 itemNode["source"] = source.Id;

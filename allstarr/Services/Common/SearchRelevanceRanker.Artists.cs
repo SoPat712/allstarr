@@ -13,6 +13,7 @@ public static partial class SearchRelevanceRanker
     /// half as many as other artists have songs of that title. Services fill their answer with an artist's songs when they
     /// take the word for a name, so "queen" and "journey" are the bands, while "halo" and "poison" stay titles, though bands
     /// are called that too. Of a longer name ("charli" for "Charli XCX") a third of all songs found have to be the artist's.
+    /// "The" may be left out: "beatles" is The Beatles.
     /// </summary>
     public static string? NamedArtist(string query, IEnumerable<(string Title, string? Artist, string? AlbumArtist)> songs)
     {
@@ -20,13 +21,24 @@ public static partial class SearchRelevanceRanker
         if (typed.Length == 0) return null;
         var found = songs.Select(song => (Title: RecordingTitle(song.Title, song.Artist, song.AlbumArtist), Artist: MainArtist(song.Artist, song.AlbumArtist)))
             .Distinct().ToArray();
-        return found.Where(song => song.Artist == typed || song.Artist.StartsWith(typed + " ", StringComparison.Ordinal))
+        var name = WithoutThe(typed);
+        return found.Where(song => WithoutThe(song.Artist) is var artist && (artist == name || artist.StartsWith(name + " ", StringComparison.Ordinal)))
             .GroupBy(song => song.Artist, StringComparer.Ordinal)
-            .Where(songs => songs.Count() >= SongsThatNameAnArtist && (songs.Key == typed || songs.Count() * 3 >= found.Length) &&
+            .Where(songs => songs.Count() >= SongsThatNameAnArtist && (WithoutThe(songs.Key) == name || songs.Count() * 3 >= found.Length) &&
                 songs.Count() * 2 >= found.Count(song => song.Title == typed && song.Artist != songs.Key))
-            .OrderByDescending(songs => songs.Key == typed).ThenByDescending(songs => songs.Count())
+            .OrderByDescending(songs => songs.Key == typed).ThenByDescending(songs => WithoutThe(songs.Key) == name).ThenByDescending(songs => songs.Count())
             .FirstOrDefault()?.Key;
     }
+
+    /// <summary>How well an artist fits what was typed. "The" may be left out of the name.</summary>
+    public static double ScoreArtist(string query, string name, string? alsoKnownAs = null, CancellationToken cancellationToken = default)
+    {
+        var score = Score(query, name, alsoKnownAs, cancellationToken: cancellationToken);
+        var typed = FuzzyMatcher.NormalizeForMatching(query);
+        return typed.Length > 0 && WithoutThe(FuzzyMatcher.NormalizeForMatching(name)) == typed ? Math.Max(score, 100) : score;
+    }
+
+    private static string WithoutThe(string name) => name.StartsWith("the ", StringComparison.Ordinal) ? name[4..] : name;
 
     /// <inheritdoc cref="NamedArtist(string, IEnumerable{ValueTuple{string, string, string}})"/>
     public static string? NamedArtist(string query, IEnumerable<Song> songs) =>

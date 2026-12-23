@@ -630,7 +630,7 @@ public sealed partial class MusicSearchService(
             Rank(query, nativeArtists, OneServiceArtistPerName(artists.Where(artist => !IsLinked(artist, linkedProviderArtists)))
                 .Select(artist => (
                     new MusicSearchEntry<TPayload> { Artist = artist },
-                    SearchRelevanceRanker.Score(query, artist.Name)))));
+                    SearchRelevanceRanker.ScoreArtist(query, artist.Name)))));
     }
 
     /// <summary>Ranks all kinds together for clients with one combined result limit.</summary>
@@ -643,9 +643,9 @@ public sealed partial class MusicSearchService(
             .OrderByDescending(entry => entry switch
             {
                 { Native.Kind: MusicItemKind.Song } or { Song: not null } => SongScore(query, entry, knownDurationTitles, named),
-                { Native: { } native } => SearchRelevanceRanker.Score(query, native.Name, native.ArtistText),
+                { Native: { } native } => LibraryScore(query, native),
                 { Album: { } album } => SearchRelevanceRanker.ScoreAlbum(query, album),
-                { Artist: { } artist } => SearchRelevanceRanker.Score(query, artist.Name),
+                { Artist: { } artist } => SearchRelevanceRanker.ScoreArtist(query, artist.Name),
                 { Playlist: { } playlist } => SearchRelevanceRanker.Score(query, playlist.Name, playlist.CuratorName),
                 _ => 0
             })
@@ -839,6 +839,10 @@ public sealed partial class MusicSearchService(
         }
     }
 
+    private static double LibraryScore<TPayload>(string query, NativeMusicItem<TPayload> item) => item.Kind == MusicItemKind.Artist
+        ? SearchRelevanceRanker.ScoreArtist(query, item.Name, item.ArtistText)
+        : SearchRelevanceRanker.Score(query, item.Name, item.ArtistText);
+
     private static List<MusicSearchEntry<TPayload>> Rank<TPayload>(
         string query,
         IEnumerable<NativeMusicItem<TPayload>> native,
@@ -846,7 +850,7 @@ public sealed partial class MusicSearchService(
         SearchRelevanceRanker.Merge(
                 native.Select(item => (
                     Entry: new MusicSearchEntry<TPayload> { Native = item },
-                    Score: SearchRelevanceRanker.Score(query, item.Name, item.ArtistText))),
+                    Score: LibraryScore(query, item))),
                 provided,
                 item => item.Score)
             .Select(item => item.Entry)

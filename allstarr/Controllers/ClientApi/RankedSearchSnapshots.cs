@@ -36,9 +36,10 @@ internal sealed record RankedSearchRow(JsonObject Item, string Section, Song? So
             { Song: { } song } => SearchRelevanceRanker.ScoreSong(query, song, cancellationToken: token),
             { Native: { Kind: MusicItemKind.Song } native } => SearchRelevanceRanker.ScoreSong(query, native.Name, native.ArtistText,
                 native.AlbumText, native.AlbumArtistText, native.DurationSeconds, provenRecording: true, cancellationToken: token),
+            { Native: { Kind: MusicItemKind.Artist } native } => SearchRelevanceRanker.ScoreArtist(query, native.Name, native.ArtistText, token),
             { Native: { } native } => SearchRelevanceRanker.Score(query, native.Name, native.ArtistText, cancellationToken: token),
             { Album: { } album } => SearchRelevanceRanker.ScoreAlbum(query, album, token),
-            { Artist: { } artist } => SearchRelevanceRanker.Score(query, artist.Name, cancellationToken: token),
+            { Artist: { } artist } => SearchRelevanceRanker.ScoreArtist(query, artist.Name, cancellationToken: token),
             { Playlist: { } playlist } => SearchRelevanceRanker.Score(query, playlist.Name, playlist.CuratorName, cancellationToken: token),
             _ => 0
         };
