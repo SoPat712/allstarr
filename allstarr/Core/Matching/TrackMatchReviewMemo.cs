@@ -15,7 +15,11 @@ public sealed class TrackMatchReviewMemo(IPlatformClock clock) : IQuietMemoryHol
 
     private sealed record Entry(string Revision, DateTimeOffset Expires, Lazy<Task<object>> Rows);
 
-    void IQuietMemoryHolder.LetGo() => DropExpired(clock.UtcNow);
+    bool IQuietMemoryHolder.LetGo()
+    {
+        DropExpired(clock.UtcNow);
+        return false;
+    }
 
     private void DropExpired(DateTimeOffset now)
     {

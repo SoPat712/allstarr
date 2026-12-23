@@ -365,10 +365,11 @@ public sealed partial class TrackMatchCommandService : IQuietMemoryHolder
     private readonly ConcurrentDictionary<string, SharedLibrary> _sharedLibraries = new(StringComparer.Ordinal);
     private sealed record SharedLibrary(string Fingerprint, DateTimeOffset LoadedAt, TrackMatchLibrarySnapshot Snapshot);
 
-    void IQuietMemoryHolder.LetGo()
+    bool IQuietMemoryHolder.LetGo()
     {
         var before = clock.UtcNow - SharedLibraryLifetime;
         foreach (var stale in _sharedLibraries.Where(item => item.Value.LoadedAt <= before).ToArray()) _sharedLibraries.TryRemove(stale);
+        return false;
     }
 
     private async Task<TrackMatchLibrarySnapshot> SharedLibraryAsync(AllstarrDbContext db, string key,

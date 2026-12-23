@@ -729,10 +729,11 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
             : _controlPlane.WriteLogAsync(packageId, "warning", "session.failed",
                 $"Sign-in did not complete ({view.ReasonCode}).", "extension-session");
 
-    void IQuietMemoryHolder.LetGo()
+    bool IQuietMemoryHolder.LetGo()
     {
         var rested = _sandboxes.Values.Sum(sandbox => sandbox.RestIdleEngines());
         if (rested > 0) _logger.LogInformation("{Engines} extension engines nobody has used for a while start afresh", rested);
+        return rested > 0;
     }
 
     public ExtensionStorageUsageSnapshot GetStorageUsage()

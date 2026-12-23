@@ -4,12 +4,13 @@ using System.Runtime.InteropServices;
 namespace allstarr.Core.Operations;
 
 /// <summary>
-/// Something that keeps what it worked out to answer the next request sooner. Told once the server has been quiet for a
-/// few minutes, it lets go of what has expired or hasn't been used for a while.
+/// Something that keeps what it worked out to answer the next request sooner. Asked each minute the server is quiet, it
+/// lets go of what has expired or hasn't been used for a while.
 /// </summary>
 public interface IQuietMemoryHolder
 {
-    void LetGo();
+    /// <summary>Whether that was so much that it is worth collecting right away.</summary>
+    bool LetGo();
 }
 
 // Every request slows down when the whole process stalls, and nothing else says why. This watches from a thread of its
@@ -81,8 +82,7 @@ public sealed class RuntimeStallMonitor(ILogger<RuntimeStallMonitor> logger, IEn
             }
             if (now - quietAt < QuietEvery) continue;
             quietAt = now;
-            if (!release.IsDue(now, GC.GetTotalAllocatedBytes())) continue;
-            LetGo();
+            if (!release.IsDue(now, GC.GetTotalAllocatedBytes(), LetGo)) continue;
             GiveBack();
             // This pause was asked for, so the next tick doesn't report it as a stall.
             last = clock.Elapsed;
@@ -92,15 +92,21 @@ public sealed class RuntimeStallMonitor(ILogger<RuntimeStallMonitor> logger, IEn
         }
     }
 
-    private void LetGo()
+    private bool LetGo()
     {
+        var much = false;
         foreach (var holder in holders ?? [])
             // On the pool and bounded, because a holder may run an extension's own start.
-            try { Task.Run(holder.LetGo).Wait(TimeSpan.FromSeconds(30)); }
+            try
+            {
+                var letting = Task.Run(holder.LetGo);
+                much |= letting.Wait(TimeSpan.FromSeconds(30)) && letting.Result;
+            }
             catch (Exception error)
             {
                 logger.LogDebug(error, "{Holder} kept its memory", holder.GetType().Name);
             }
+        return much;
     }
 
     // The collector fills the gaps that finished work left only with later work, and the system allocator keeps what was
@@ -158,8 +164,11 @@ internal sealed class QuietMemoryRelease
     private TimeSpan releasedAt;
     private int quietMinutes;
 
-    /// <summary>Asked once a minute with the bytes the process has allocated since it started.</summary>
-    public bool IsDue(TimeSpan now, long allocated)
+    /// <summary>
+    /// Asked once a minute with the bytes the process has allocated since it started. <paramref name="letGo"/> runs while
+    /// it is quiet and says whether that alone is reason enough: what a busy stretch left is often let go of much later.
+    /// </summary>
+    public bool IsDue(TimeSpan now, long allocated, Func<bool>? letGo = null)
     {
         var minute = allocated - lastAllocated;
         lastAllocated = allocated;
@@ -169,7 +178,8 @@ internal sealed class QuietMemoryRelease
             quietMinutes = 0;
             return false;
         }
-        if (++quietMinutes < 2 || work < WorkBefore || now - releasedAt < AtMostEvery) return false;
+        if (++quietMinutes < 2 || now - releasedAt < AtMostEvery) return false;
+        if (letGo?.Invoke() != true && work < WorkBefore) return false;
         work = 0;
         releasedAt = now;
         return true;
