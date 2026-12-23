@@ -1733,11 +1733,12 @@ public sealed partial class ProtocolProviderGateway(
                             return await TryResolvePlaybackAvailabilityAsync(known, availabilityOrder, trackId,
                                 exactRouteMissKey, effectivePolicy, quality);
                         }
-                        // A source that delivers, and lossless, has nothing to gain from a moment's wait for another, nor from
-                        // the database writes the lookup begins with.
+                        // A source that delivers, and lossless, has nothing to gain from a moment's wait for another.
                         var enough = outcomes?.GetPlaybackTrust(candidate.Context) == PlaybackTrust.Proven &&
                             PlaybackStartPolicy.IsLossless(outcomes.GetPlaybackStart(candidate.Context, quality)?.Media);
-                        var lookup = enough ? Task.Run(LookUpAsync, protocol.CancellationToken) : LookUpAsync();
+                        // It begins with database writes, which are over before their task is returned, so only a thread of its
+                        // own keeps the wait below to its limit.
+                        var lookup = Task.Run(LookUpAsync, protocol.CancellationToken);
                         _ = lookup.ContinueWith(task => _ = task.Exception, CancellationToken.None,
                             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                         if (!lookup.IsCompleted && (enough || await Task.WhenAny(lookup, Task.Delay(QuickAvailabilityWait,

@@ -484,6 +484,21 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Single(fixture.Links);
     }
 
+    // SQLite answers its asynchronous calls before they return, so a slow database holds the thread that asks.
+    [Fact]
+    public async Task RecordingAvailability_ASlowDatabaseHoldsTheOnlyKnownSourceUpOnlyBriefly()
+    {
+        using var slow = new ManualResetEventSlim();
+        var fixture = new AvailabilityFixture("qobuz,pandora", verifiedFirst: true) { HoldNoting = slow };
+        await fixture.RememberSongAsync("qobuz", "target-track");
+        try
+        {
+            using var response = (await Task.Run(() => fixture.Open()).WaitAsync(TimeSpan.FromSeconds(15)))!.Response;
+            Assert.Empty(fixture.Links);
+        }
+        finally { slow.Set(); }
+    }
+
     private sealed class AvailabilityDownloadHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -503,6 +518,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         public Guid RecordingId { get; } = Guid.CreateVersion7();
         public List<TrackIdentityLinkRequest> Links { get; } = [];
         public bool Linked { get; set; }
+        public ManualResetEventSlim? HoldNoting { get; set; }
         public bool ProbeMediaKnown { get; set; } = true;
         public bool ProbeAvailable { get; set; } = true;
         public ProviderErrorKind? ProbeError { get; set; }
@@ -593,6 +609,9 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                     return new(conflict ? TrackIdentityLinkStatus.Conflict : TrackIdentityLinkStatus.Created, RecordingId,
                         Guid.CreateVersion7(), conflict ? Guid.CreateVersion7() : null);
                 });
+            identities.Setup(item => item.RememberPlaybackMetadataAsync(It.IsAny<ProviderExecutionContext>(),
+                    It.IsAny<ProviderExternalResourceId>(), It.IsAny<Song>(), It.IsAny<CancellationToken>()))
+                .Callback(() => HoldNoting?.Wait(CancellationToken.None)).Returns(Task.CompletedTask);
             var accounts = new Mock<IProviderRouteAccountResolver>();
             if (restriction == "account")
                 accounts.Setup(item => item.ResolveAsync(It.IsAny<ProviderRouteAccountRequest>(), It.IsAny<CancellationToken>()))
