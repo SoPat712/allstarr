@@ -217,6 +217,69 @@ public sealed class DurableStorageTests : IAsyncLifetime
         Assert.False(context.Database.HasPendingModelChanges());
     }
 
+    [Fact]
+    public async Task Initializer_LooksForDamageAfterACrashAndNotAfterACleanStop()
+    {
+        var options = _database.StorageOptions;
+        var checkedAt = (await Initialize(options)).IntegrityCheckedAt;
+        Assert.NotNull(checkedAt);
+        DatabaseCleanStop.Record(options, checkedAt.Value);
+        await DamageAsync(options);
+
+        // The note says the file is as it was left, so this start doesn't read all of it.
+        var trusting = await Initialize(options);
+        Assert.Equal(DurableStorageReadiness.Ready, trusting.GetSnapshot().Readiness);
+        Assert.Equal(checkedAt, trusting.IntegrityCheckedAt);
+
+        // That start used the note up and never stopped cleanly.
+        var suspicious = await Initialize(options);
+        Assert.Equal("database_integrity_check_failed", suspicious.GetSnapshot().ErrorCode);
+    }
+
+    [Theory]
+    [InlineData("a week ago")]
+    [InlineData("changed since")]
+    [InlineData("other length")]
+    [InlineData("unreadable")]
+    [InlineData("missing")]
+    public async Task Initializer_LooksForDamageWhenTheCleanStopSaysTooLittle(string reason)
+    {
+        var options = _database.StorageOptions;
+        await Initialize(options);
+        DatabaseCleanStop.Record(options, DateTimeOffset.UtcNow - (reason == "a week ago" ? DatabaseCleanStop.CheckEvery : TimeSpan.Zero));
+        await DamageAsync(options);
+        var note = DatabaseCleanStop.PathOf(options);
+        if (reason == "changed since") File.SetLastWriteTimeUtc(options.DatabasePath, DateTime.UtcNow.AddSeconds(5));
+        if (reason == "other length") await File.WriteAllTextAsync(note, (await File.ReadAllTextAsync(note)).Replace("\"Length\":", "\"Length\":1", StringComparison.Ordinal));
+        if (reason == "unreadable") await File.WriteAllTextAsync(note, "{");
+        if (reason == "missing") File.Delete(note);
+
+        Assert.Equal("database_integrity_check_failed", (await Initialize(options)).GetSnapshot().ErrorCode);
+        Assert.False(File.Exists(note));
+    }
+
+    // Overwrites the first page of a table no start reads, and keeps the file's length and time as failing disks do.
+    private static async Task DamageAsync(StorageOptions options)
+    {
+        long page, size;
+        await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={options.DatabasePath};Mode=ReadOnly;Pooling=False"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'library_file_checks';";
+            page = Convert.ToInt64(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
+            command.CommandText = "PRAGMA page_size;";
+            size = Convert.ToInt64(await command.ExecuteScalarAsync(), System.Globalization.CultureInfo.InvariantCulture);
+        }
+        var modified = File.GetLastWriteTimeUtc(options.DatabasePath);
+        await using (var file = new FileStream(options.DatabasePath, FileMode.Open, FileAccess.Write))
+        {
+            file.Position = (page - 1) * size;
+            await file.WriteAsync(Enumerable.Repeat((byte)0xEE, (int)size).ToArray());
+        }
+        File.SetLastWriteTimeUtc(options.DatabasePath, modified);
+    }
+
     private async Task<DurableStorageState> Initialize(StorageOptions options)
     {
         var state = new DurableStorageState(options);

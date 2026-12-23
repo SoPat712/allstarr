@@ -996,7 +996,10 @@ app.MapGet("/health", StorageReadinessResult);
 
 var startAgain = false;
 app.Lifetime.ApplicationStopping.Register(() => startAgain = app.Configuration["Setup:RestartPending"] == "true");
+var closing = (Options: app.Services.GetRequiredService<StorageOptions>(), State: app.Services.GetRequiredService<DurableStorageState>());
 app.Run();
+if (closing.State is { IntegrityCheckedAt: { } checkedAt } && closing.State.GetSnapshot().Readiness == DurableStorageReadiness.Ready)
+    DatabaseCleanStop.Record(closing.Options, checkedAt);
 if (startAgain) allstarr.Core.Operations.ContainerRestart.StartAgain();
 
 public partial class Program

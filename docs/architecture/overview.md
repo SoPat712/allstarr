@@ -323,7 +323,7 @@ Ordinary queued work has an explicit initiating user, including scheduled work u
 
 Enqueue and each execution attempt verify that the user is active and the exact saved account remains enabled, owned or Shared, at the saved revision, registered for the requested capability, and bound to a valid credential purpose. Retries never substitute another account. The encrypted secret store rechecks the account and credential again when opening a lease. Listener activity, progress, and event feeds use the recorded user; a shared correlation ID grants no access. Revoked sessions close their live event stream. Each playback report is its own job; finished playback jobs and their ledger history expire with the event-log retention period (see [storage](../operations/storage.md#event-log-and-job-retention)).
 
-Startup opens the SQLite file on local disk, enables WAL, applies pending migrations, and checks schema compatibility and integrity before marking storage ready. Every connection enables foreign keys, normal synchronization, and a five-second busy timeout. Durable workers wait for readiness. Run one application process per deployment; network filesystems aren't supported.
+Startup opens the SQLite file on local disk, enables WAL, applies pending migrations, and checks schema compatibility and integrity before marking storage ready. A note beside the database (`allstarr.db.closed`) lets a start after a clean stop skip the full integrity read for up to a week. Every connection enables foreign keys, normal synchronization, and a five-second busy timeout. Durable workers wait for readiness. Run one application process per deployment; network filesystems aren't supported.
 
 ### Backups
 

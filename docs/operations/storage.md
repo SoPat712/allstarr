@@ -137,7 +137,7 @@ If a file needs review, restore its original bytes and path, then choose **Verif
 
 ## Database readiness
 
-At startup Allstarr turns on SQLite write-ahead logging, applies pending migrations and runs an integrity check before storage is ready. An unknown schema version or a damaged database leaves stored features unavailable while music apps keep reaching the media server. Startup never replaces damaged data or switches to another database.
+At startup Allstarr turns on SQLite write-ahead logging, applies pending migrations and runs an integrity check before storage is ready. The check reads the whole database, which takes a while when it's large, so after a clean stop Allstarr only repeats it once a week. After a crash, a power cut, an update that changes the database or a restore it always runs. An unknown schema version or a damaged database leaves stored features unavailable while music apps keep reaching the media server. Startup never replaces damaged data or switches to another database.
 
 ### Consistency checks
 

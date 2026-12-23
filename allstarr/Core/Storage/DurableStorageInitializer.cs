@@ -31,6 +31,8 @@ public sealed class DurableStorageInitializer(
                 return;
             }
 
+            var restoring = backups.HasPendingRestore;
+            var checkedAt = DatabaseCleanStop.Take(options, DateTimeOffset.UtcNow);
             await backups.ApplyPendingRestoreAsync(cancellationToken);
             await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
             await context.Database.OpenConnectionAsync(cancellationToken);
@@ -56,14 +58,22 @@ public sealed class DurableStorageInitializer(
                 return;
             }
 
-            await using var check = context.Database.GetDbConnection().CreateCommand();
-            check.CommandText = "PRAGMA quick_check;";
-            if (!string.Equals(await check.ExecuteScalarAsync(cancellationToken) as string, "ok", StringComparison.Ordinal))
+            if (checkedAt == null || restoring || before.AppliedSchemaVersion != current.AppliedSchemaVersion)
             {
-                state.Set(DurableStorageReadiness.Unavailable, errorCode: "database_integrity_check_failed");
-                logger.LogError("SQLite startup integrity check failed");
-                return;
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
+                await using var check = context.Database.GetDbConnection().CreateCommand();
+                check.CommandText = "PRAGMA quick_check;";
+                if (!string.Equals(await check.ExecuteScalarAsync(cancellationToken) as string, "ok", StringComparison.Ordinal))
+                {
+                    state.Set(DurableStorageReadiness.Unavailable, errorCode: "database_integrity_check_failed");
+                    logger.LogError("SQLite startup integrity check failed");
+                    return;
+                }
+                checkedAt = DateTimeOffset.UtcNow;
+                logger.LogInformation("Looked through the whole database for damage in {Seconds:0.0} s",
+                    System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds);
             }
+            state.IntegrityCheckedAt = checkedAt;
             await allstarr.Core.Settings.RetiredProviderSettings.RemoveAsync(context, cancellationToken);
             await GatherStatisticsAsync(context, cancellationToken);
             state.Set(DurableStorageReadiness.Ready, current.CurrentSchemaVersion);
@@ -75,9 +85,9 @@ public sealed class DurableStorageInitializer(
         }
         catch (Exception exception)
         {
-            var restoring = backups.HasPendingRestore;
-            state.Set(DurableStorageReadiness.Unavailable, errorCode: restoring ? "restore_application_failed" : "database_initialization_failed");
-            logger.LogError("SQLite storage initialization failed ({ExceptionType}); restore pending: {RestorePending}", exception.GetType().Name, restoring);
+            var restorePending = backups.HasPendingRestore;
+            state.Set(DurableStorageReadiness.Unavailable, errorCode: restorePending ? "restore_application_failed" : "database_initialization_failed");
+            logger.LogError("SQLite storage initialization failed ({ExceptionType}); restore pending: {RestorePending}", exception.GetType().Name, restorePending);
         }
     }
 

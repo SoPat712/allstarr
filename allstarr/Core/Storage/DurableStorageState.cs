@@ -30,6 +30,9 @@ public sealed class DurableStorageState
             DateTimeOffset.UtcNow);
     }
 
+    /// <summary>When the whole database was last read to look for damage; a clean stop passes it on to the next start.</summary>
+    internal DateTimeOffset? IntegrityCheckedAt { get; set; }
+
     public DurableStorageSnapshot GetSnapshot()
     {
         lock (_gate)
