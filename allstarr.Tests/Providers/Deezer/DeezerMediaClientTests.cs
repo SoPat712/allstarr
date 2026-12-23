@@ -50,6 +50,38 @@ public sealed class DeezerMediaClientTests
         Assert.Equal(1, authenticationCalls);
     }
 
+    // The next song asks for its own page and stream only. A sign-in Deezer no longer takes is made again once, and a
+    // download, which checks what the account may have, always signs in.
+    [Fact]
+    public async Task ASignInServesTheNextSongsUntilItIsRefused()
+    {
+        var signIns = 0;
+        var refuse = false;
+        using var fixture = new Fixture(request =>
+        {
+            if (IsAuth(request)) { signIns++; refuse = false; return Auth(); }
+            if (request.RequestUri!.AbsolutePath.StartsWith("/track/", StringComparison.Ordinal))
+                return Track(request.RequestUri.AbsolutePath["/track/".Length..], "token", true);
+            return refuse ? new(HttpStatusCode.Forbidden) : Media();
+        });
+        Task<DeezerMediaClient.DeezerDownloadResult> Play(string id, string account = "account-a", bool download = false) =>
+            fixture.Client.ResolveDownloadAsync(id, account, null, "FLAC", CancellationToken.None, requireAccountQuality: download);
+
+        Assert.Equal("42", (await Play("42")).TrackId);
+        Assert.Equal("43", (await Play("43")).TrackId);
+        Assert.Equal(1, signIns);
+
+        await Play("43", "account-b");
+        Assert.Equal(2, signIns);
+
+        refuse = true;
+        Assert.Equal("44", (await Play("44")).TrackId);
+        Assert.Equal(3, signIns);
+
+        await Play("45", download: true);
+        Assert.Equal(4, signIns);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.NotFound)]

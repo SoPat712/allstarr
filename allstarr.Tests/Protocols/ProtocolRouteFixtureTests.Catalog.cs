@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Xml.Linq;
+using allstarr.Core.Capabilities;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;
@@ -26,8 +27,11 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("xml")]
     public async Task SubsonicNativeArtist_AppendsProviderAlbumsFromTheArtistThatSharesAnAlbum(string format)
     {
+        // Somebody waits for what an app's request asks the services.
+        var background = new System.Collections.Concurrent.ConcurrentBag<bool>();
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Grimes", 0, 0, 20, null))
+            .Callback(() => background.Add(ProviderRequestPriority.IsBackground))
             .ReturnsAsync(new SearchResult
             {
                 Artists =
@@ -39,6 +43,7 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "namesake"))
             .ReturnsAsync([CatalogAlbum("n1", "Grimes Plays the Hits")]);
         gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "real"))
+            .Callback(() => background.Add(ProviderRequestPriority.IsBackground))
             .ReturnsAsync([CatalogAlbum("r1", "Visions"), CatalogAlbum("r2", "Art Angels"), CatalogAlbum("r3", "Miss Anthropocene")]);
         var observed = new List<ObservedRequest>();
         using var factory = CatalogFactory(observed, gateway.Object, _ => CatalogNative(format, NativeArtistJson, NativeArtistXml));
@@ -48,6 +53,7 @@ public sealed partial class ProtocolRouteFixtureTests
             $"/rest/getArtist.view?u=fixture&p=secret&v=1.16.1&c=fixture&f={format}&id=native-artist");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal([false, false], background);
         var body = await response.Content.ReadAsStringAsync();
         string[] expected = ["native-album-1", "ext-deezer-album-r2", "ext-deezer-album-r3"];
         if (format == "json")

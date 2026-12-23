@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using allstarr.Core.Capabilities;
 using allstarr.Core.Providers.Deezer;
 
 namespace allstarr.Tests;
@@ -180,7 +181,7 @@ public sealed class DeezerHttpClientTests
     }
 
     [Fact]
-    public async Task AllRequests_ShareMinimumSpacing()
+    public async Task BackgroundRequests_ShareMinimumSpacing()
     {
         var clock = new TestClock();
         var starts = new List<DateTimeOffset>();
@@ -197,6 +198,86 @@ public sealed class DeezerHttpClientTests
 
         Assert.Equal(TimeSpan.FromMilliseconds(200), starts[1] - starts[0]);
         Assert.Equal(TimeSpan.FromMilliseconds(200), starts[2] - starts[1]);
+    }
+
+    // Matching a library in the background filled the queue for minutes, so searches went without Deezer's songs and a song
+    // someone tapped waited behind all of it.
+    [Fact]
+    public async Task WhatAListenerWaitsForGoesAheadOfTheQueuedBackgroundWork()
+    {
+        var sent = new List<string>();
+        using var stop = new CancellationTokenSource();
+        using var http = new HttpClient(new Handler((request, _) =>
+        {
+            lock (sent) sent.Add(request.RequestUri!.AbsolutePath);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
+        }));
+        // Time stands still, so whatever has to wait for its turn waits for good.
+        var client = new DeezerHttpClient(http, 200, (_, token) => Task.Delay(Timeout.Infinite, token), () => DateTimeOffset.UnixEpoch);
+
+        var queued = Enumerable.Range(0, 4).Select(index => client.GetAsync($"https://api.deezer.com/matching/{index}", stop.Token)).ToArray();
+        using (ProviderRequestPriority.SomebodyWaits())
+        {
+            foreach (var path in new[] { "search/track", "search/album", "search/artist" })
+                (await client.GetAsync($"https://api.deezer.com/{path}", stop.Token).WaitAsync(TimeSpan.FromSeconds(5))).Dispose();
+            (await client.GetAsync("https://api.deezer.com/track/42", stop.Token, urgent: true).WaitAsync(TimeSpan.FromSeconds(5))).Dispose();
+        }
+
+        Assert.Equal(["/matching/0", "/search/track", "/search/album", "/search/artist", "/track/42"], sent);
+        await stop.CancelAsync();
+        foreach (var request in queued.Skip(1)) await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
+    }
+
+    [Theory]
+    [InlineData(false, false, 20)]
+    [InlineData(true, false, 35)]
+    [InlineData(true, true, 45)]
+    public async Task EveryKindOfRequestLeavesRoomInWhatDeezerTakes(bool waitedFor, bool play, int most)
+    {
+        var clock = new TestClock();
+        using var http = new HttpClient(new Handler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") })));
+        var client = new DeezerHttpClient(http, 0, clock.DelayAsync, () => clock.Now);
+        using var waiting = waitedFor ? ProviderRequestPriority.SomebodyWaits() : null;
+
+        for (var index = 0; index < most; index++) (await client.GetAsync("https://api.deezer.com/track/42", CancellationToken.None, play)).Dispose();
+        Assert.Empty(clock.Delays);
+        (await client.GetAsync("https://api.deezer.com/track/42", CancellationToken.None, play)).Dispose();
+
+        Assert.Equal([TimeSpan.FromSeconds(5)], clock.Delays);
+        // Another host has a limit of its own, so nothing sent here holds it up.
+        (await client.GetAsync("https://media.deezer.com/v1/get_url", CancellationToken.None, play)).Dispose();
+        Assert.Single(clock.Delays);
+    }
+
+    // A search is answered without the services still at work; what they do from then on nobody waits for.
+    [Fact]
+    public async Task WorkThatOutlivesItsRequestTurnsIntoBackgroundWork()
+    {
+        Assert.True(ProviderRequestPriority.IsBackground);
+        var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var started = new SemaphoreSlim(0);
+        Task<(bool Before, bool After)> late, apart;
+        async Task<(bool, bool)> WorkAsync()
+        {
+            var before = ProviderRequestPriority.IsBackground;
+            started.Release();
+            await answered.Task;
+            return (before, ProviderRequestPriority.IsBackground);
+        }
+        using (ProviderRequestPriority.SomebodyWaits())
+        {
+            late = Task.Run(WorkAsync);
+            var work = ProviderRequestPriority.StillWaitedFor(WorkAsync);
+            using (ExecutionContext.SuppressFlow()) apart = Task.Run(work);
+            using (ProviderRequestPriority.BackgroundWork()) Assert.True(ProviderRequestPriority.IsBackground);
+            Assert.False(ProviderRequestPriority.IsBackground);
+            for (var index = 0; index < 2; index++) await started.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        answered.SetResult();
+
+        Assert.Equal((false, true), await late);
+        Assert.Equal((false, true), await apart);
+        Assert.True(ProviderRequestPriority.IsBackground);
     }
 
     [Fact]

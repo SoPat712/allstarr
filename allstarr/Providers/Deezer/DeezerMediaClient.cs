@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using allstarr.Services.Deezer;
@@ -17,6 +19,9 @@ namespace allstarr.Core.Providers.Deezer;
 public sealed class DeezerMediaClient(DeezerHttpClient http, ILogger<DeezerMediaClient> logger)
 {
     private const string ApiBase = "https://api.deezer.com";
+    // A sign-in lasts for hours. One made for a play serves the plays soon after it, which then ask for the song at once.
+    private static readonly TimeSpan SessionKept = TimeSpan.FromMinutes(10);
+    private readonly ConcurrentDictionary<string, (Session Session, DateTimeOffset Until)> sessions = new(StringComparer.Ordinal);
 
     internal async Task<DeezerDownloadResult> ResolveDownloadAsync(
         string trackId,
@@ -51,27 +56,47 @@ public sealed class DeezerMediaClient(DeezerHttpClient http, ILogger<DeezerMedia
         CancellationToken cancellationToken,
         bool requireAccountQuality)
     {
-        var session = await InitializeAsync(arl, cancellationToken);
         var formats = AllowedFormats(quality);
+        // Somebody waits for a play. A download checks what the account may have, so it signs in every time.
+        var urgent = !requireAccountQuality;
+        var reading = GetTrackAsync(requestedId, requireId: false, cancellationToken, urgent);
+        _ = reading.ContinueWith(task => _ = task.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        var account = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(arl)));
+        if (urgent && sessions.TryGetValue(account, out var kept) && kept.Until > DateTimeOffset.UtcNow &&
+            await reading is { Readable: not false } known && !string.IsNullOrWhiteSpace(known.Token))
+        {
+            try
+            {
+                if (await TryResolveMediaAsync(known, kept.Session, formats, cancellationToken, urgent) is { } quick) return quick;
+            }
+            catch (HttpRequestException exception) when (exception.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            {
+                logger.LogDebug("Deezer no longer accepts a kept sign-in; signing in again.");
+            }
+        }
+        sessions.TryRemove(account, out _);
+        var session = await InitializeAsync(arl, cancellationToken, urgent);
+        sessions[account] = (session, DateTimeOffset.UtcNow + SessionKept);
         // A download that would quietly step down to a lower format is refused when the account no longer has the
         // format it is set to; playback steps down as before.
         if (requireAccountQuality && AccountDowngrade(formats[0], session) is { } downgrade)
             throw new ProviderAccountDowngradedException(downgrade);
-        var original = await GetTrackAsync(requestedId, requireId: false, cancellationToken) ?? throw NotFound();
+        var original = await reading ?? throw NotFound();
         var selected = original;
         if (original.Readable == false || string.IsNullOrWhiteSpace(original.Token))
         {
             selected = await FindAlternativeAsync(original, session, arl, cancellationToken) ?? throw NotFound();
         }
 
-        var result = await TryResolveMediaAsync(selected, session, formats, cancellationToken);
+        var result = await TryResolveMediaAsync(selected, session, formats, cancellationToken, urgent);
         if (result != null) return result;
         if (selected.Id == original.Id)
         {
             var alternative = await FindAlternativeAsync(original, session, arl, cancellationToken);
             if (alternative != null)
             {
-                result = await TryResolveMediaAsync(alternative, session, formats, cancellationToken);
+                result = await TryResolveMediaAsync(alternative, session, formats, cancellationToken, urgent);
                 if (result != null) return result;
             }
         }
@@ -82,7 +107,8 @@ public sealed class DeezerMediaClient(DeezerHttpClient http, ILogger<DeezerMedia
         Track selected,
         Session session,
         string[] formats,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool urgent)
     {
         using var response = await http.SendAsync(() => JsonRequest(
             "https://media.deezer.com/v1/get_url",
@@ -92,7 +118,7 @@ public sealed class DeezerMediaClient(DeezerHttpClient http, ILogger<DeezerMedia
                 license_token = session.LicenseToken,
                 media = new[] { new { type = "FULL", formats = formats.Select(format => new { cipher = "BF_CBC_STRIPE", format }).ToArray() } },
                 track_tokens = new[] { selected.Token }
-            }), cancellationToken);
+            }), cancellationToken, urgent);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound or HttpStatusCode.Gone)
             throw new ProviderTrackUnavailableException(response.StatusCode);
         using var document = await ReadJsonAsync(response, cancellationToken);
@@ -129,12 +155,12 @@ public sealed class DeezerMediaClient(DeezerHttpClient http, ILogger<DeezerMedia
         return null;
     }
 
-    private async Task<Session> InitializeAsync(string arl, CancellationToken cancellationToken)
+    private async Task<Session> InitializeAsync(string arl, CancellationToken cancellationToken, bool urgent)
     {
         using var response = await http.SendAsync(() => JsonRequest(
             "https://www.deezer.com/ajax/gw-light.php?method=deezer.getUserData&input=3&api_version=1.0&api_token=null",
             arl,
-            new { }), cancellationToken);
+            new { }), cancellationToken, urgent);
         using var document = await ReadJsonAsync(response, cancellationToken);
         var root = document.RootElement;
         if (root.TryGetProperty("results", out var results) && results.ValueKind == JsonValueKind.Object &&
@@ -150,9 +176,10 @@ public sealed class DeezerMediaClient(DeezerHttpClient http, ILogger<DeezerMedia
     private async Task<Track?> GetTrackAsync(
         string trackId,
         bool requireId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool urgent = true)
     {
-        using var response = await http.GetAsync($"{ApiBase}/track/{trackId}", cancellationToken);
+        using var response = await http.GetAsync($"{ApiBase}/track/{trackId}", cancellationToken, urgent);
         if (response.StatusCode == HttpStatusCode.NotFound) return null;
         using var document = await ReadJsonAsync(response, cancellationToken);
         var root = document.RootElement;

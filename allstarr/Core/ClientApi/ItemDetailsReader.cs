@@ -576,9 +576,9 @@ public sealed class ItemDetailsReader(
         var detached = ClientApiV2.V2AutoplayReader.Bounded(execution, DateTimeOffset.UtcNow + FetchLimit, limit.Token);
         var gate = new SemaphoreSlim(FetchConcurrency);
         Task<(Song? Song, string Outcome)>[] fetches;
-        // Nothing of the request travels with a fetch that may outlast it.
+        // Nothing of the request travels with a fetch that may outlast it, except that somebody waits for it until then.
         using (ExecutionContext.SuppressFlow())
-            fetches = wanted.Select(item => Task.Run<(Song? Song, string Outcome)>(async () =>
+            fetches = wanted.Select(item => Task.Run(ProviderRequestPriority.StillWaitedFor<(Song? Song, string Outcome)>(async () =>
             {
                 var source = item.Source;
                 // A source the listener turned off is never asked; one that said it lacks the song isn't asked again soon.
@@ -612,7 +612,7 @@ public sealed class ItemDetailsReader(
                 {
                     return (null, error is OperationCanceledException ? "unfinished" : "failed");
                 }
-            })).ToArray();
+            }))).ToArray();
         var all = Task.WhenAll(fetches);
         _ = all.ContinueWith(_ => { limit.Dispose(); gate.Dispose(); }, CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);

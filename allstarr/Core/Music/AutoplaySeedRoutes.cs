@@ -95,7 +95,8 @@ public sealed class AutoplaySeedRoutes(IDbContextFactory<AllstarrDbContext> fact
         {
             if (running.TryGetValue(key, out var started)) return (Task<T>)started;
             Task<T> task;
-            using (ExecutionContext.SuppressFlow()) task = Task.Run(work);
+            var waitedFor = ProviderRequestPriority.StillWaitedFor(work);
+            using (ExecutionContext.SuppressFlow()) task = Task.Run(waitedFor);
             running[key] = task;
             task.ContinueWith(_ => { lock (running) running.Remove(key); }, CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);

@@ -195,6 +195,7 @@ public sealed partial class ProtocolProviderGateway
                 context.Policy, context.OperationId, context.CorrelationId,
                 deadline, timeout.Token);
             var request = new ProviderMetadataSearchRequest(query.Trim(), new ProviderPageRequest(limit));
+            using var priority = backgroundWork ? ProviderRequestPriority.BackgroundWork() : null;
             var songsTask = TrySearchAsync(() => candidate.Implementation.SearchTracksAsync(execution, request),
                 timeout.Token, songs);
             var albumsTask = TrySearchAsync(() => candidate.Implementation.SearchAlbumsAsync(execution, request),

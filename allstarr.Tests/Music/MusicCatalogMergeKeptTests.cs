@@ -1,3 +1,4 @@
+using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
@@ -67,6 +68,23 @@ public sealed class MusicCatalogMergeKeptTests
         await GatheredAsync(3);
         Assert.Equal(["Art Angels", "Halfaxa", "Miss Anthropocene"], await ArtistPageAsync());
         VerifySearches(3);
+    }
+
+    // The first visit waits for the services, so what they are asked goes ahead of background work; a later visit shows what
+    // is kept, and the services are asked behind it.
+    [Fact]
+    public async Task ArtistAlbums_AreAskedForAheadOfBackgroundWorkOnlyWhileThePageWaits()
+    {
+        var background = new List<bool>();
+        _gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "qobuz", "a"))
+            .Callback(() => background.Add(ProviderRequestPriority.IsBackground)).ReturnsAsync(_catalogs["qobuz"]!);
+
+        using (ProviderRequestPriority.SomebodyWaits()) await ArtistPageAsync();
+        _clock.Now += MusicCatalogMerge.AskAgainAfter;
+        await ArtistPageAsync();
+        await GatheredAsync(2);
+
+        Assert.Equal([false, true], background);
     }
 
     [Fact]

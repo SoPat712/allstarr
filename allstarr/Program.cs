@@ -892,6 +892,12 @@ CacheExtensions.InitializeCacheSettings(app.Services);
 // Temporary, until apps built before the client API moved to /allstarr/v1 have updated; first, so nothing sees /allstarr/v2.
 app.UseMiddleware<LegacyClientApiPathMiddleware>();
 app.UseMiddleware<RequestLoggingMiddleware>();
+// What a request asks the services for goes ahead of background work, until it is answered.
+app.Use(async (_, next) =>
+{
+    using var waiting = ProviderRequestPriority.SomebodyWaits();
+    await next();
+});
 // Before anything reads the path: a path that would mean another route to the media server is refused.
 app.UseMiddleware<RequestPathGuardMiddleware>();
 app.UseMiddleware<AdminResponseHeadersMiddleware>();

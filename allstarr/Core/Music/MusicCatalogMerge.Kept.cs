@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using allstarr.Core.Capabilities;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Providers.AppleMusicKit;
@@ -58,24 +59,25 @@ public sealed partial class MusicCatalogMerge
         Task<IReadOnlyList<T>> GatherAsync()
         {
             // The page may be gone before the services have answered, so this has its own time and no request behind it.
+            var asking = ProviderRequestPriority.StillWaitedFor(async () =>
+            {
+                try
+                {
+                    using var stop = new CancellationTokenSource(GatherFor);
+                    var background = ClientApiV2.V2AutoplayReader.Bounded(context, DateTimeOffset.UtcNow.Add(GatherFor), stop.Token);
+                    Additions<T> found;
+                    try { found = await find(background); }
+                    // A service that fails is as silent as one that isn't there; asking it on every visit doesn't help it.
+                    catch (Exception) { found = new([], AskAgainAfterNothing); }
+                    var items = keep(kept?.Items ?? [], found.Items);
+                    await store.SetAsync(key, new KeptAdditions<T>(_clock.GetUtcNow() + found.Stands, items), KeptFor);
+                    return items;
+                }
+                finally { _gathering.TryRemove(key, out _); }
+            });
             using (ExecutionContext.SuppressFlow())
             {
-                var gathering = Task.Run(async () =>
-                {
-                    try
-                    {
-                        using var stop = new CancellationTokenSource(GatherFor);
-                        var background = ClientApiV2.V2AutoplayReader.Bounded(context, DateTimeOffset.UtcNow.Add(GatherFor), stop.Token);
-                        Additions<T> found;
-                        try { found = await find(background); }
-                        // A service that fails is as silent as one that isn't there; asking it on every visit doesn't help it.
-                        catch (Exception) { found = new([], AskAgainAfterNothing); }
-                        var items = keep(kept?.Items ?? [], found.Items);
-                        await store.SetAsync(key, new KeptAdditions<T>(_clock.GetUtcNow() + found.Stands, items), KeptFor);
-                        return items;
-                    }
-                    finally { _gathering.TryRemove(key, out _); }
-                });
+                var gathering = Task.Run(asking);
                 // A visit that had something to show doesn't wait for this, so nobody else looks at its failure.
                 _ = gathering.ContinueWith(late => _ = late.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
                 return gathering;
