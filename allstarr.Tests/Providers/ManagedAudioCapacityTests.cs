@@ -226,6 +226,25 @@ public sealed class ManagedAudioCapacityTests
         Assert.False(Directory.Exists(Path.Combine(fixture.Root, "cache")));
     }
 
+    [Fact]
+    public async Task AStartRemovesUnfinishedSongsAndKeepsFinishedOnes()
+    {
+        await using var fixture = await AudioFixture.CreateAsync(32);
+        var finished = await fixture.PublishAsync("one", 8);
+        CreatePrivateDirectory(fixture.Service.OriginalAudioRoot);
+        var original = Path.Combine(fixture.Service.OriginalAudioRoot, "allstarr-original-1.partial");
+        var incoming = Path.Combine(fixture.Root, "cache", ".incoming", "provider-1.partial");
+        Directory.CreateDirectory(Path.GetDirectoryName(incoming)!);
+        await File.WriteAllBytesAsync(original, new byte[16]);
+        await File.WriteAllBytesAsync(incoming, new byte[16]);
+
+        fixture.Service.DeleteUnfinished();
+
+        Assert.False(File.Exists(original));
+        Assert.False(File.Exists(incoming));
+        Assert.True(File.Exists(finished.LocalPath));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

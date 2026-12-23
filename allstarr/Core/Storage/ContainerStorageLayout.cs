@@ -91,6 +91,27 @@ public static partial class ContainerStorageLayout
         }
     }
 
+    /// <summary>
+    /// The folder for temporary files, emptied, or null to leave the system's own. A container's /tmp is usually a small
+    /// disk in memory, and what waits there can be large: a backup being uploaded, or a high-resolution song that is
+    /// decrypted, checked, converted or played from a later position.
+    /// </summary>
+    public static string? PrepareTemporaryDirectory(IConfiguration configuration, bool containerized)
+    {
+        if (!containerized || configuration["Storage:DataDirectory"] is not { Length: > 0 } data) return null;
+        var directory = Path.Combine(Path.GetFullPath(data), "cache", "temporary");
+        try
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+            // An uploaded backup holds the key ring, so nobody else on the host may read along.
+            if (OperatingSystem.IsWindows()) Directory.CreateDirectory(directory);
+            else Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            return directory;
+        }
+        // A data folder that can't be written has its own message once storage opens.
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     // Played songs are temporary. An upgraded version 2 installation's media server may watch the download mount, so
     // there the song cache lives in the data folder; elsewhere it stays beside downloads.
     public static string AudioCacheRoot(IConfiguration configuration) => Path.GetFullPath(

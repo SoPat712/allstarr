@@ -31,6 +31,33 @@ public sealed class ContainerStorageLayoutTests
         Assert.Equal("/app/data", settings["Storage:DataDirectory"]);
     }
 
+    [Fact]
+    public void TemporaryFilesOfAContainerAreInTheDataFolderAndAStartRemovesThem()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "allstarr-temporary-test-" + Guid.NewGuid().ToString("N"));
+        var settings = new ConfigurationManager();
+        settings["Storage:DataDirectory"] = root;
+        try
+        {
+            Assert.Null(ContainerStorageLayout.PrepareTemporaryDirectory(settings, containerized: false));
+            Assert.False(Directory.Exists(root));
+            var directory = ContainerStorageLayout.PrepareTemporaryDirectory(settings, containerized: true)!;
+            Assert.StartsWith(root, directory, StringComparison.Ordinal);
+            if (!OperatingSystem.IsWindows())
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(directory));
+            var song = Path.Combine(root, "cache", "song.flac");
+            File.WriteAllText(song, "kept");
+            Directory.CreateDirectory(Path.Combine(directory, "half-a-song"));
+            File.WriteAllText(Path.Combine(directory, "half-a-song", "input"), "left by a crash");
+
+            Assert.Equal(directory, ContainerStorageLayout.PrepareTemporaryDirectory(settings, containerized: true));
+
+            Assert.Empty(Directory.EnumerateFileSystemEntries(directory));
+            Assert.True(File.Exists(song));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
     [Theory]
     [InlineData("/app/cache-other")]
     [InlineData("/")]

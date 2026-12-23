@@ -60,8 +60,8 @@ ThreadPool.SetMinThreads(Math.Max(minimumWorkers, 64), minimumIo);
 
 var builder = WebApplication.CreateBuilder(args);
 RuntimeEnvConfiguration.AddBootstrapOverrides(builder.Configuration, builder.Environment);
-ContainerStorageLayout.Configure(builder.Configuration,
-    Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true",
+var containerized = Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true";
+ContainerStorageLayout.Configure(builder.Configuration, containerized,
     OperatingSystem.IsLinux() && File.Exists("/proc/self/mountinfo")
         ? ContainerStorageLayout.PersistentMounts(File.ReadAllText("/proc/self/mountinfo")) : []);
 builder.Logging.ClearProviders();
@@ -73,6 +73,9 @@ builder.Services.AddDurableStorage(
     builder.Environment,
     preparedStorage,
     initializeOnStart: false);
+if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TMPDIR")) &&
+    ContainerStorageLayout.PrepareTemporaryDirectory(builder.Configuration, containerized) is { } temporary)
+    Environment.SetEnvironmentVariable("TMPDIR", temporary);
 builder.Services.AddDurableRuntimeSettings();
 builder.Services.AddEncryptedSecretStore(builder.Configuration);
 builder.Services.AddSingleton<ILegacyAccountVerifier, LegacyAccountVerifier>();
@@ -885,7 +888,8 @@ app.Logger.LogInformation("Dashboard sign-in cookies are protected with keys kep
     "They are not encrypted there on purpose; stored passwords and tokens are encrypted with Allstarr's own key ring.",
     dataProtectionKeysDirectory.FullName);
 app.Services.GetRequiredService<ProviderTryMediaStore>();
-app.Services.GetRequiredService<ProviderDownloadArtifactResolver>().DeleteAbandonedTryWorkspaces();
+app.Services.GetRequiredService<ProviderDownloadArtifactResolver>().DeleteAbandonedWorkspaces();
+app.Services.GetRequiredService<ManagedTrackCacheService>().DeleteUnfinished();
 
 CacheExtensions.InitializeCacheSettings(app.Services);
 

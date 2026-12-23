@@ -22,6 +22,26 @@ public sealed partial class ManagedTrackCacheService
     private long AudioMaximum => audioMaximumOverride?.Invoke() ?? mediaLimits.AudioMaximumBytes;
     private string AudioCacheRoot => allstarr.Core.Storage.ContainerStorageLayout.AudioCacheRoot(configuration);
 
+    /// <summary>
+    /// Removes the unfinished songs a crash left behind; nothing can finish them, and they count against the song cache.
+    /// Only for the start, before anything plays.
+    /// </summary>
+    public void DeleteUnfinished()
+    {
+        foreach (var (root, pattern) in new[] { (OriginalAudioRoot, "allstarr-original-*.partial"), (Path.Combine(AudioCacheRoot, ".incoming"), "provider-*.partial") })
+        {
+            try
+            {
+                if (!Directory.Exists(root) || !NoLinkedAncestors(root)) continue;
+                foreach (var path in Directory.EnumerateFiles(root, pattern)) File.Delete(path);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning("Could not remove unfinished songs from the cache ({FailureType})", error.GetType().Name);
+            }
+        }
+    }
+
     private void ValidateOriginalRoot(bool create)
     {
         var root = OriginalAudioRoot;

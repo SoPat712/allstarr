@@ -42,15 +42,16 @@ public sealed class ProviderDownloadArtifactResolver(IProviderDownloadArtifactSt
             throw;
         }
     }
-    public void DeleteAbandonedTryWorkspaces()
+    /// <summary>Removes what a crash or a restart left behind of downloads that only live as long as Allstarr runs.</summary>
+    public void DeleteAbandonedWorkspaces()
     {
         var root = WorkspaceRoot();
-        if (!Directory.Exists(root)) return;
-        foreach (var directory in Directory.EnumerateDirectories(root, "try-transient-*"))
-        {
-            RejectSymlink(directory);
-            Directory.Delete(directory, recursive: true);
-        }
+        foreach (var pattern in new[] { "try-transient-*", "transient-*" })
+            foreach (var directory in Directory.EnumerateDirectories(root, pattern))
+            {
+                RejectSymlink(directory);
+                Directory.Delete(directory, recursive: true);
+            }
     }
 
     public async Task<ProviderDownloadWorkspace> CreateWorkspaceAsync(ProviderDownloadWorkspaceRequest request, CancellationToken cancellationToken = default)
