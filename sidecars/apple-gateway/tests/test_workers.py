@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+from dataclasses import replace
 
 import pytest
 
@@ -115,7 +116,7 @@ async def test_a_song_given_up_on_leaves_the_next_one_a_worker_that_is_signed_in
         else:
             with pytest.raises(ProcessFailure):
                 await consume(pool, "failure")
-        await asyncio.gather(*pool._replacing)
+        await asyncio.gather(*pool._starting)
         waiting = [item.process.pid for item in pool._workers]
         assert len(waiting) == 1
         assert await consume(pool, "warmth") == [str(waiting[0]), "1", "warmth"]
@@ -131,7 +132,26 @@ async def test_a_closed_pool_starts_no_worker_for_the_song_it_gave_up(settings, 
         await anext(chunks)
     await pool.close()
     await asyncio.sleep(0)
-    assert not pool._workers and not pool._replacing
+    assert not pool._workers and not pool._starting
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [1, 2])
+async def test_a_signed_in_worker_waits_while_a_song_still_loads(settings, command, limit):
+    pool = WorkerPool(replace(settings, max_concurrency=limit), command=command)
+    try:
+        async with pool.open({"song_id": "tail", "token": "fixture-token", "storefront": "us"}) as (_, chunks):
+            loading = (await anext(chunks)).decode().split(":")[0]
+            await asyncio.gather(*pool._starting)
+            waiting = [str(item.process.pid) for item in pool._workers if not item.busy]
+            assert len(waiting) == limit - 1
+            if waiting:
+                assert await consume(pool, "warmth") == [waiting[0], "1", "warmth"]
+                assert waiting[0] != loading
+        await asyncio.gather(*pool._starting)
+        assert len([item for item in pool._workers if not item.busy]) == 1
+    finally:
+        await pool.close()
 
 
 @pytest.mark.asyncio

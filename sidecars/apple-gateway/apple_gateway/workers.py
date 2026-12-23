@@ -52,7 +52,7 @@ class WorkerPool:
         self._lock = asyncio.Lock()
         self._workers = []
         self._closed = False
-        self._replacing = set()
+        self._starting = set()
 
     async def _diagnostics(self, stream):
         retained = bytearray()
@@ -82,12 +82,19 @@ class WorkerPool:
             if not self._closed and not self._workers:
                 await self._start()
 
-    # A song given up on takes its worker with it, and the next song would wait for a new one to load and sign in. The
-    # replacement starts at once and opens the same account; it says nothing about it, so a song can be sent to it any time.
-    async def _replace(self, account, request):
+    # A listener who skips needs the next song while the last one still loads, or after it took its worker with it, and
+    # a new worker takes about two seconds to load and sign in. So one always waits, already in the account that plays,
+    # within the limit on workers. It says nothing about signing in, so a song can be sent to it at any time.
+    def _keep_one_waiting(self, account, request):
+        starting = asyncio.create_task(self._start_waiting(account, request))
+        self._starting.add(starting)
+        starting.add_done_callback(self._starting.discard)
+
+    async def _start_waiting(self, account, request):
         try:
             async with self._lock:
-                if self._closed or any(not item.busy and item.process.returncode is None for item in self._workers):
+                if self._closed or len(self._workers) >= self._settings.max_concurrency or any(
+                        not item.busy and item.process.returncode is None for item in self._workers):
                     return
                 worker = await self._start()
                 worker.account = account
@@ -154,6 +161,8 @@ class WorkerPool:
                     header = json.loads(payload)
                 except ValueError:
                     raise ProcessFailure("worker_failed") from None
+                if request.get("mode") != "lyrics":
+                    self._keep_one_waiting(account, request)
                 yield header, chunks()
             except asyncio.TimeoutError:
                 raise ProcessFailure("process_timeout") from None
@@ -165,13 +174,11 @@ class WorkerPool:
                     async with self._lock:
                         if worker in self._workers:
                             self._workers.remove(worker)
-                    replacing = asyncio.create_task(self._replace(account, request))
-                    self._replacing.add(replacing)
-                    replacing.add_done_callback(self._replacing.discard)
+                    self._keep_one_waiting(account, request)
                 worker.busy = False
 
     async def close(self):
-        await asyncio.gather(*self._replacing, return_exceptions=True)
+        await asyncio.gather(*self._starting, return_exceptions=True)
         async with self._lock:
             self._closed = True
             for worker in self._workers:

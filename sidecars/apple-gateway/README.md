@@ -110,9 +110,9 @@ across songs. Sessions refresh after fifteen minutes, before the public web toke
 401/403 response. Missing or differing identities fail with `account_mismatch`; session setup never signs in or
 switches wrapper accounts. Per-song interfaces, manifest caches, artwork tasks, and conversion
 state are separate. At most `APPLE_GATEWAY_MAX_CONCURRENCY` worker jobs run at once, sharing the existing
-subprocess limit. Dead, timed-out, or abandoned workers are killed with their process groups and replaced. When a
-song is given up on and no other worker is free, the replacement starts right away and opens the same account's
-session, so the next song doesn't wait for either. An error without a code before the first audio, such as a dropped
+subprocess limit. Dead, timed-out, or abandoned workers are killed with their process groups and replaced. Within the
+limit, one worker always waits with the playing account's session open, so a song asked for while another still loads
+doesn't wait for a process to start and sign in. An error without a code before the first audio, such as a dropped
 connection, is tried once more in the worker (logged as `Audio asked for again`) before the song is downloaded whole.
 
 ## Configuration
