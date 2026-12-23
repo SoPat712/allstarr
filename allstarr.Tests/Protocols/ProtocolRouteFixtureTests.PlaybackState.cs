@@ -218,6 +218,36 @@ public sealed partial class ProtocolRouteFixtureTests
         }
     }
 
+    [Fact]
+    public async Task JellyfinLibrarySongReports_LeaveServiceSongsOutOfTheQueueJellyfinGets()
+    {
+        const string id = "11111111111111111111111111111111";
+        var forwarded = new List<(string Path, string Body)>();
+        var signals = new Mock<IPlaybackSignalPipeline>();
+        // Jellyfin refuses a whole report for one queue entry whose id it can't read.
+        using var factory = PlaybackStateFactory(PlaybackStateGateway(), forwarded, signals, () => false, playbackResponse: (_, report) =>
+            report.TryGetProperty("NowPlayingQueue", out var queue) &&
+            queue.EnumerateArray().Any(entry => !Guid.TryParse(entry.GetProperty("Id").GetString(), out var _)) ? Json(400, "{}") : null);
+        await PreparePlaybackSessionAsync(factory, "fixture-user", "playback-device");
+        using var client = factory.CreateClient();
+        const string queue = """[{"Id":"11111111111111111111111111111111","PlaylistItemId":"now"},{"Id":"ext-deezer-song-42","PlaylistItemId":"next"},{"Id":"22222222222222222222222222222222","PlaylistItemId":"later"}]""";
+        foreach (var route in new[] { "", "/Progress", "/Stopped" })
+        {
+            using var response = await client.SendAsync(PlaybackRequest("/Sessions/Playing" + route,
+                $$"""{"ItemId":"{{id}}","PositionTicks":60000000,"NowPlayingQueue":{{queue}}}""", "playback-device"));
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        }
+
+        foreach (var route in new[] { "/Progress", "/Stopped" })
+        {
+            var sent = PlaybackBody(forwarded.Last(report => report.Path == "/Sessions/Playing" + route)).GetProperty("NowPlayingQueue");
+            Assert.Equal(["now", "later"], sent.EnumerateArray().Select(entry => entry.GetProperty("PlaylistItemId").GetString()));
+        }
+        foreach (var transition in new[] { PlaybackTransition.Progress, PlaybackTransition.Stop })
+            signals.Verify(service => service.RecordAsync(It.Is<PlaybackSignalRequest>(signal => signal.Transition == transition),
+                It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Theory]
     [InlineData("Feishin")]
     [InlineData("Jellyfin Web")]

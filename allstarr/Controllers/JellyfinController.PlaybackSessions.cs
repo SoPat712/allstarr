@@ -291,7 +291,7 @@ public partial class JellyfinController
             if (!playbackStartAccepted)
             {
                 var (fallback, fallbackStatus) =
-                    await _proxyService.PostJsonAsync("Sessions/Playing", body, Request.Headers);
+                    await _proxyService.PostJsonAsync("Sessions/Playing", JellyfinExternalPlaybackReport.ForLibrarySong(body), Request.Headers);
                 fallback?.Dispose();
                 playbackStartAccepted = fallbackStatus == 204 || fallbackStatus == 200;
             }
@@ -611,7 +611,7 @@ public partial class JellyfinController
             _logger.LogDebug("📤 Sending playback progress body ({BodyLength} bytes)", body.Length);
 
             var (result, statusCode) =
-                await _proxyService.PostJsonAsync("Sessions/Playing/Progress", body, Request.Headers);
+                await _proxyService.PostJsonAsync("Sessions/Playing/Progress", JellyfinExternalPlaybackReport.ForLibrarySong(body), Request.Headers);
 
             if (statusCode == 200 || statusCode == 204)
             {
@@ -1066,7 +1066,7 @@ public partial class JellyfinController
             _logger.LogDebug("📤 Sending playback stop body (IsPaused=false, {BodyLength} bytes)", body.Length);
 
             var (result, statusCode) =
-                await _proxyService.PostJsonAsync("Sessions/Playing/Stopped", body, Request.Headers);
+                await _proxyService.PostJsonAsync("Sessions/Playing/Stopped", JellyfinExternalPlaybackReport.ForLibrarySong(body), Request.Headers);
 
             if (statusCode == 204 || statusCode == 200)
             {

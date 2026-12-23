@@ -30,6 +30,17 @@ internal static class JellyfinExternalPlaybackReport
         return occurrence == null ? session : $"{session}:{occurrence}";
     }
 
+    /// <summary>
+    /// A library song's report without the service songs of the app's queue. Jellyfin can't read their ids and refuses the
+    /// whole report for one of them, so it would never hear that the song is playing.
+    /// </summary>
+    internal static string ForLibrarySong(string body)
+    {
+        if (JsonNode.Parse(body) is not JsonObject report || report["NowPlayingQueue"] is not JsonArray queue) return body;
+        return queue.RemoveAll(entry => entry is JsonObject item && Text(item, "Id") is { } id && !Guid.TryParse(id, out _)) == 0
+            ? body : report.ToJsonString();
+    }
+
     internal static string SerializeUpstream(JsonObject report)
     {
         var upstream = (JsonObject)report.DeepClone();
