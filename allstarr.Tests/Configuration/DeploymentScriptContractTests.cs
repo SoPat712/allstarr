@@ -24,6 +24,11 @@ public sealed class DeploymentScriptContractTests : IDisposable
                 printf 'name: %s\n' "${COMPOSE_PROJECT_NAME:-${FIXTURE_PROJECT:-allstarr}}"
               fi
             fi
+            if [[ "$*" == *'config --services' ]]; then
+              if [[ "$*" == *'--profile apple'* ]]; then printf 'apple-gateway\napple-wrapper\n'; fi
+              printf 'allstarr\nsession-verifier\n'
+              if [[ "$*" == *docker-compose.override.yml* ]]; then echo tunnel; fi
+            fi
             if [[ "$*" == *'config --images allstarr' ]]; then echo fixture/allstarr:current; fi
             if [[ "$*" == 'volume ls '* ]]; then
               if [[ "${FIXTURE_VOLUME_LIST_FAIL:-false}" == true ]]; then exit 1; fi
@@ -119,11 +124,13 @@ public sealed class DeploymentScriptContractTests : IDisposable
     // Compose downloads the image of every service it starts, even one that runs no copies, so a helper that is
     // turned off is left out by naming the others.
     [Theory]
-    [InlineData("up", false, "allstarr")]
-    [InlineData("update", false, "allstarr")]
-    [InlineData("update", true, "allstarr apple-gateway apple-wrapper")]
-    public async Task Release_NeverDownloadsAHelperThatIsTurnedOff(string command, bool apple, string started)
+    [InlineData("up", false, false, "allstarr")]
+    [InlineData("update", false, false, "allstarr")]
+    [InlineData("update", true, false, "apple-gateway apple-wrapper allstarr")]
+    [InlineData("up", false, true, "allstarr tunnel")]
+    public async Task Release_NeverDownloadsAHelperThatIsTurnedOff(string command, bool apple, bool own, string started)
     {
+        if (own) File.WriteAllText(Path.Combine(root, "docker-compose.override.yml"), "services: {}\n");
         File.WriteAllText(Path.Combine(root, ".env"), "SESSION_VERIFIER_INSTANCES=0\nSESSION_VERIFIER_URL=\n");
         if (apple) File.WriteAllText(Path.Combine(root, ".allstarr-profiles"), "apple\n");
 

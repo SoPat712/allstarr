@@ -93,13 +93,15 @@ preserve_existing_data() {
 }
 
 start_stack() {
-  local services=()
+  local services=() names service
   preserve_existing_data
-  # Compose downloads the image of a service even when it runs no copies of it, so with the helper off the services
-  # that do run are named.
+  # Compose downloads the image of a service even when it runs no copies of it, so with the helper off every other
+  # service is named, those of a docker-compose.override.yml included.
   if sessions_off; then
-    services=(allstarr)
-    if profiles | grep -qx apple; then services+=(apple-gateway apple-wrapper); fi
+    names="$(docker compose "${COMPOSE[@]}" config --services)"
+    while IFS= read -r service; do
+      [[ -z "$service" || "$service" == session-verifier ]] || services+=("$service")
+    done <<< "$names"
   fi
   docker compose "${COMPOSE[@]}" up -d --remove-orphans --wait --wait-timeout 180 ${services[@]+"${services[@]}"}
 }

@@ -57,7 +57,7 @@ public sealed class SetupPendingMusicPortMiddleware(RequestDelegate next, IConfi
             context.Request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase))
         {
             context.Response.ContentType = "text/html; charset=utf-8";
-            await context.Response.WriteAsync(Page(message, context.Request.Host), context.RequestAborted);
+            await context.Response.WriteAsync(Page(message, context.Request.Scheme, context.Request.Host), context.RequestAborted);
             return;
         }
         context.Response.ContentType = "application/problem+json";
@@ -70,7 +70,7 @@ public sealed class SetupPendingMusicPortMiddleware(RequestDelegate next, IConfi
         }, cancellationToken: context.RequestAborted);
     }
 
-    private static string Page(string message, HostString host)
+    private static string Page(string message, string scheme, HostString host)
     {
         if (message == RestartingMessage)
             return StandalonePage.Render("Allstarr is finishing setup", "Allstarr is finishing setup",
@@ -81,7 +81,8 @@ public sealed class SetupPendingMusicPortMiddleware(RequestDelegate next, IConfi
             "<li>On the computer that runs Allstarr, open <a href=\"http://localhost:5275\">http://localhost:5275</a>.</li>" +
             "<li>From another computer, run this there first. Then open the same link." +
             $"<pre class=\"command\">ssh -L 5275:127.0.0.1:5275 you@{WebUtility.HtmlEncode(host.Host.Length > 0 ? host.Host : "your-server")}</pre></li></ul>" +
-            $"<p>Once that's done, music apps connect to <code>{WebUtility.HtmlEncode(host.HasValue ? "http://" + host.Value : "this address")}</code>.</p>");
+            "<p>If you changed <code>ADMIN_PORT</code>, use that number instead of 5275.</p>" +
+            $"<p>Once that's done, music apps connect to <code>{WebUtility.HtmlEncode(host.HasValue ? $"{scheme}://{host.Value}" : "this address")}</code>.</p>");
     }
 
     // Subsonic apps show an error's message only from a protocol answer, which servers send with status 200. With no

@@ -28,12 +28,16 @@ COPY allstarr/AppVersion.cs allstarr/
 # ReadyToRun compiles the code ahead of time for 30 MB more to download: on one processor core Allstarr answers after 5
 # to 6 seconds instead of 9. The container starts with "dotnet allstarr.dll", so there is no native launcher.
 ARG TARGETARCH
-RUN dotnet restore allstarr/allstarr.csproj -r "linux-$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo x64)" -p:PublishReadyToRun=true
+RUN case "$TARGETARCH" in \
+        amd64|"") echo linux-x64 ;; \
+        arm64) echo linux-arm64 ;; \
+        *) echo "Allstarr runs on amd64 and arm64, not $TARGETARCH." >&2; exit 1 ;; \
+    esac > /runtime && dotnet restore allstarr/allstarr.csproj -r "$(cat /runtime)" -p:PublishReadyToRun=true
 
 COPY allstarr/ allstarr/
 
 RUN dotnet publish allstarr/allstarr.csproj -c Release --no-restore -o /app/publish -p:UseAppHost=false \
-    -r "linux-$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo x64)" --self-contained false -p:PublishReadyToRun=true
+    -r "$(cat /runtime)" --self-contained false -p:PublishReadyToRun=true
 COPY .env.example /app/publish/
 
 # Runtime stage
