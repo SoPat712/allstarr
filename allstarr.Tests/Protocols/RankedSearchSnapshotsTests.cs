@@ -36,6 +36,7 @@ public sealed class RankedSearchSnapshotsTests
         var running = snapshots.RunAsync(CancellationToken.None);
         await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
         await snapshots.AddAsync("first", rows, CancellationToken.None);
+        await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
         clock.Advance(TimeSpan.FromMilliseconds(400));
         var first = await emitted.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(expected, first["items"]!.AsArray().Select(item => item!["Id"]!.GetValue<string>()));
@@ -167,6 +168,7 @@ public sealed class RankedSearchSnapshotsTests
         var running = snapshots.RunAsync(CancellationToken.None);
         await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
         await snapshots.AddAsync("first", [Row("a", "songs", 60)], CancellationToken.None);
+        await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
         clock.Advance(TimeSpan.FromMilliseconds(400));
         await emitted.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
         await snapshots.AddAsync("second", [Row("b", "songs", 64), Row("c", "songs", 68), Row("d", "songs", 72)], CancellationToken.None);
@@ -284,6 +286,148 @@ public sealed class RankedSearchSnapshotsTests
         while (last["late"] == null) last = await emitted.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(["band", "one", "two", "three", "titled"], last["items"]!.AsArray().Select(item => item!["Id"]!.GetValue<string>()));
     }
+
+    [Fact]
+    public async Task RankedSnapshotsPlaceASongWhereTheListenersFirstServiceListsItWhicheverAnswersFirst()
+    {
+        static RankedSearchRow Halo(string source, string artist, string? isrc = null) => ServiceRow($"{source}-{artist}", source,
+            new Song { Id = $"{source}-{artist}", Title = "Halo", Artist = artist, Duration = 200 + artist.Length, Isrc = isrc });
+        // Apple lists the well-known one first, Deezer last, and the third service knows no recording codes.
+        var answers = new Dictionary<string, Func<RankedSearchRow[]>>
+        {
+            ["apple"] = () => [Halo("apple", "Beyonce", "USSM10804556"), Halo("apple", "Haley James Scott", "USWB10600001"), Halo("apple", "Soil", "USJRP0110001")],
+            ["deezer"] = () => [Halo("deezer", "Zuriel", "QZES82100001"), Halo("deezer", "Soil", "USJRP0110001"), Halo("deezer", "Beyonce", "USSM10804556")],
+            ["jiosaavn"] = () => [Halo("jiosaavn", "Rang"), Halo("jiosaavn", "Vapor Canvas")]
+        };
+        foreach (var order in new[] { new[] { "jiosaavn", "deezer", "apple" }, ["deezer", "jiosaavn", "apple"], ["apple", "deezer", "jiosaavn"] })
+        {
+            var clock = new ManualTimeProvider();
+            var emitted = Channel.CreateUnbounded<JsonNode>();
+            var snapshots = new RankedSearchSnapshots("halo", 10, ["songs"], null, clock,
+                (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; },
+                sourceOrder: ["apple", "deezer", "jiosaavn"]);
+            var running = snapshots.RunAsync(CancellationToken.None);
+            await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
+            await snapshots.AddAsync(order[0], answers[order[0]](), CancellationToken.None);
+            await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
+            clock.Advance(TimeSpan.FromMilliseconds(400));
+            var shown = await emitted.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(answers[order[0]]().Select(row => row.Song!.Id), Ids(shown, "songs"));
+            foreach (var later in order[1..])
+            {
+                await snapshots.AddAsync(later, answers[later](), CancellationToken.None);
+                clock.Advance(TimeSpan.FromMilliseconds(250));
+            }
+            snapshots.Complete([]);
+            await running.WaitAsync(TimeSpan.FromSeconds(5));
+            var last = await emitted.Reader.ReadAsync();
+            while (emitted.Reader.TryRead(out var update)) last = update;
+
+            Assert.Equal(["apple-Beyonce", "apple-Haley James Scott", "apple-Soil", "deezer-Zuriel", "jiosaavn-Rang", "jiosaavn-Vapor Canvas"], Ids(last, "songs"));
+            Assert.Equal(Ids(last, "songs"), last["items"]!.AsArray().Select(item => item!["Id"]!.GetValue<string>()));
+        }
+    }
+
+    [Theory]
+    [InlineData("apple", "deezer")]
+    [InlineData("deezer", "apple")]
+    public async Task RankedSnapshotsPlaceAKnownSongByTheFirstServicesAnswerThoughBothGiveItOneId(string first, string second)
+    {
+        // Allstarr knows Beyonce's: both services answer with the same id. Only Apple lists it first.
+        var canonical = Guid.NewGuid();
+        RankedSearchRow Known(string source) => ServiceRow("known", source, new Song { Id = "known", Title = "Halo", Artist = "Beyonce", Duration = 261, CanonicalRecordingId = canonical });
+        static RankedSearchRow Other(string source, string artist) => ServiceRow($"{source}-{artist}", source,
+            new Song { Id = $"{source}-{artist}", Title = "Halo", Artist = artist, Duration = 200 + artist.Length });
+        var answers = new Dictionary<string, RankedSearchRow[]>
+        {
+            ["apple"] = [Known("apple"), Other("apple", "Haley James Scott")],
+            ["deezer"] = [Other("deezer", "Zuriel"), Known("deezer")]
+        };
+        var emitted = Channel.CreateUnbounded<JsonNode>();
+        var clock = new ManualTimeProvider();
+        var snapshots = new RankedSearchSnapshots("halo", 10, ["songs"], null, clock,
+            (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; }, sourceOrder: ["apple", "deezer"]);
+        var running = snapshots.RunAsync(CancellationToken.None);
+        await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
+        await snapshots.AddAsync(first, answers[first], CancellationToken.None);
+        await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
+        clock.Advance(TimeSpan.FromMilliseconds(400));
+        await emitted.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        await snapshots.AddAsync(second, answers[second], CancellationToken.None);
+        snapshots.Complete([]);
+        await running.WaitAsync(TimeSpan.FromSeconds(5));
+        var last = await emitted.Reader.ReadAsync();
+        while (emitted.Reader.TryRead(out var later)) last = later;
+
+        Assert.Equal(["known", "apple-Haley James Scott", "deezer-Zuriel"], Ids(last, "songs"));
+        var row = last["sections"]!["songs"]![0]!;
+        Assert.Equal("apple", row["source"]!.GetValue<string>());
+        // Both copies are one song under one id, so there is nothing to choose between.
+        Assert.Null(row["alsoOn"]);
+    }
+
+    [Fact]
+    public async Task RankedSnapshotsListANamedArtistsSongsBeforeOtherSongsOfTheLibrary()
+    {
+        var emitted = Channel.CreateUnbounded<JsonNode>();
+        var snapshots = new RankedSearchSnapshots("queen", 10, ["songs"], null, new ManualTimeProvider(),
+            (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; });
+        Song By(string title, string artist) => new() { Id = title, Title = title, Artist = artist, Duration = 200 };
+        var running = snapshots.RunAsync(CancellationToken.None);
+        await snapshots.AddLibraryAsync([LibraryRow("Queen Lizzy", "Charli XCX"), LibraryRow("Queen", "Perfume Genius")], CancellationToken.None);
+        await snapshots.AddAsync("deezer", [ServiceRow("one", "deezer", By("Bohemian Rhapsody", "Queen")),
+            ServiceRow("two", "deezer", By("Under Pressure", "David Bowie & Queen")), ServiceRow("three", "deezer", By("Don't Stop Me Now", "Queen")),
+            ServiceRow("four", "deezer", By("Radio Ga Ga", "Queen"))], CancellationToken.None);
+        snapshots.Complete([]);
+        await running.WaitAsync(TimeSpan.FromSeconds(5));
+        var last = await emitted.Reader.ReadAsync();
+        while (emitted.Reader.TryRead(out var later)) last = later;
+
+        // One at home that is called just that may be what was meant.
+        Assert.Equal("Queen", Ids(last, "songs")[0]);
+        Assert.Equal(["four", "one", "three", "two"], Ids(last, "songs")[1..5].Order(StringComparer.Ordinal));
+        Assert.Equal("Queen Lizzy", Ids(last, "songs")[5]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RankedSnapshotsOfferAPoorMatchAsTheTopResultOnlyWhenNothingBetterCame(bool betterComes)
+    {
+        var clock = new ManualTimeProvider();
+        var emitted = Channel.CreateUnbounded<JsonNode>();
+        var snapshots = new RankedSearchSnapshots("halo", 10, ["songs"], null, clock,
+            (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; });
+        var running = snapshots.RunAsync(CancellationToken.None);
+        await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
+        await snapshots.AddLibraryAsync([LibraryRow("1999 (Alphalove remix)", "Charli XCX", "halo")], CancellationToken.None);
+        await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
+        clock.Advance(TimeSpan.FromMilliseconds(400));
+        var first = await emitted.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Single(Ids(first, "songs"));
+        Assert.Null(first["top"]);
+
+        if (betterComes)
+            await snapshots.AddAsync("deezer", [ServiceRow("halo", "deezer", new Song { Id = "halo", Title = "Halo", Artist = "Beyonce", Duration = 261 })],
+                CancellationToken.None);
+        snapshots.Complete([]);
+        await running.WaitAsync(TimeSpan.FromSeconds(5));
+        var last = await emitted.Reader.ReadAsync();
+        while (emitted.Reader.TryRead(out var later)) last = later;
+        Assert.Equal(betterComes ? "halo" : "1999 (Alphalove remix)", last["top"]!["Id"]!.GetValue<string>());
+    }
+
+    private static string[] Ids(JsonNode snapshot, string section) =>
+        snapshot["sections"]![section]!.AsArray().Select(row => row!["Id"]!.GetValue<string>()).ToArray();
+
+    private static RankedSearchRow LibraryRow(string title, string artist, string query = "queen") => new(
+        new JsonObject
+        {
+            ["Id"] = title,
+            ["Name"] = title,
+            ["source"] = "jellyfin",
+            ["score"] = SearchRelevanceRanker.ScoreSong(query, title, artist, provenRecording: true)
+        }, "songs", Native: new NativeMusicItem<object>(MusicItemKind.Song, title, title, artist, new object()));
 
     private static RankedSearchRow ServiceRow(string id, string source, Song song)
     {

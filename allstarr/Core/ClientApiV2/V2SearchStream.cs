@@ -285,11 +285,12 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                     row.Scores[query] = song != null ? relevance[song] : score;
                     items.Add(row);
                 }
-                // Every copy is listed; the snapshots join only proven ones into one row.
-                foreach (var song in projectedSongs.OrderByDescending(SongScore).Take(limit))
+                // Every copy is listed; the snapshots join only proven ones into one row. A song that is already listed goes
+                // along too, once per service: its place in this service's answer counts.
+                foreach (var song in projectedSongs.DistinctBy(song => song.Id).OrderByDescending(SongScore).Take(limit))
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    if (sentIds.Add("Audio:" + song.Id)) Add(builder.ConvertSongToJellyfinItem(song), SongScore(song), "songs", song);
+                    Add(builder.ConvertSongToJellyfinItem(song), SongScore(song), "songs", song);
                 }
                 foreach (var album in results.Albums.OrderByDescending(AlbumScore).Take(limit))
                     // Library albums and artists never hide a same-named service result. The snapshots join another

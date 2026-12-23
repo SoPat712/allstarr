@@ -63,12 +63,12 @@ public static partial class SearchRelevanceRanker
         if (nameTokens.Count == 0) return (0, false);
         // A title substring alone must not satisfy the artist portion of a combined query.
         var titleCoverage = (double)queryTokens.Count(nameTokens.Contains) / queryTokens.Count;
-        double titleScore = FuzzyMatcher.CalculateSearchSimilarityAggressive(query, name, cancellationToken);
+        var titleScore = Similarity(query, name, cancellationToken);
         if (nameTokens.IsProperSubsetOf(queryTokens)) titleScore *= titleCoverage;
         var combined = Tokens($"{name} {artist}");
         var matched = queryTokens.Count(combined.Contains);
         var coverageScore = 100 * (0.9 * matched / queryTokens.Count + 0.1 * matched / combined.Count);
-        double combinedScore = FuzzyMatcher.CalculateSearchSimilarityAggressive(query, $"{name} {artist}", cancellationToken);
+        var combinedScore = Similarity(query, $"{name} {artist}", cancellationToken);
         if (combined.IsProperSubsetOf(queryTokens)) combinedScore *= (double)matched / queryTokens.Count;
         var score = Math.Max(titleScore, Math.Max(coverageScore, combinedScore));
 
@@ -129,6 +129,32 @@ public static partial class SearchRelevanceRanker
             words.Any(word => word.StartsWith(typed[^1], StringComparison.Ordinal)) &&
             !VariantTags(name, requireDecoration: true).Except(VariantTags(query, requireDecoration: false)).Any();
     }
+
+    // A fit for letters that only occur in the middle of a word.
+    private const double InsideAWord = 50;
+
+    // The shared similarity takes any run of letters for a match, so "halo" would fit "Alphalove" as well as "Halo Infinite".
+    // Somebody searching types the beginning of a word.
+    private static double Similarity(string query, string name, CancellationToken cancellationToken)
+    {
+        double similarity = FuzzyMatcher.CalculateSearchSimilarityAggressive(query, name, cancellationToken);
+        if (similarity is <= InsideAWord or >= 100) return similarity;
+        var (typed, text) = (FuzzyMatcher.NormalizeForMatching(query), FuzzyMatcher.NormalizeForMatching(name));
+        return typed.Length > 0 && text.Length > 0 && (typed.Length < text.Length ? OnlyInsideWords(text, typed) : OnlyInsideWords(typed, text))
+            ? InsideAWord : similarity;
+    }
+
+    private static bool OnlyInsideWords(string text, string part)
+    {
+        var at = text.IndexOf(part, StringComparison.Ordinal);
+        if (at < 0) return false;
+        for (; at >= 0; at = at + 1 < text.Length ? text.IndexOf(part, at + 1, StringComparison.Ordinal) : -1)
+            if (at == 0 || !IsWordLetter(text[at - 1]) || !IsWordLetter(text[at])) return false;
+        return true;
+    }
+
+    // Latin, Greek and Cyrillic. Other scripts write words together or join an article to them.
+    private static bool IsWordLetter(char character) => character < '\u0530' && char.IsLetterOrDigit(character);
 
     private static HashSet<string> Tokens(string text) =>
         FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.StripDecorators(text))

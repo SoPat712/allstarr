@@ -33,11 +33,20 @@ public static partial class SearchRelevanceRanker
         NamedArtist(query, songs.Select(song => (song.Title, (string?)song.Artist, song.AlbumArtist)));
 
     /// <summary>
-    /// A service's song by somebody else steps back when an artist was named. Songs of the library never do, and the artist's
-    /// own keep their score, so they don't pass the artist in a list of both.
+    /// A song the artist has no part in steps back when an artist was named. Their own songs keep their score, so they don't
+    /// pass the artist in a list of both.
     /// </summary>
-    public static double ForNamedArtist(double score, string? named, string? artist, string? albumArtist) =>
-        named == null || MainArtist(artist, albumArtist) == named ? score : Math.Max(0, score - OtherArtistStep);
+    /// <param name="asTyped">
+    /// A song of the library titled exactly as typed (<see cref="IsTitled"/>) stays too: with one at home, it may be what was meant.
+    /// </param>
+    public static double ForNamedArtist(double score, string? named, string? artist, string? albumArtist, bool asTyped = false) =>
+        named == null || asTyped || MainArtist(artist, albumArtist) == named ||
+        FuzzyMatcher.SplitCredits(artist).Any(credit => FuzzyMatcher.NormalizeForMatching(credit) == named)
+            ? score : Math.Max(0, score - OtherArtistStep);
+
+    /// <summary>Whether the song is called exactly what was typed.</summary>
+    public static bool IsTitled(string query, string title, string? artist, string? albumArtist) =>
+        RecordingTitle(title, artist, albumArtist) == FuzzyMatcher.NormalizeForMatching(query);
 
     private static string MainArtist(string? artist, string? albumArtist) => FuzzyMatcher.NormalizeForMatching(
         FuzzyMatcher.SplitCredits(string.IsNullOrWhiteSpace(artist) ? albumArtist : artist).FirstOrDefault() ?? "");

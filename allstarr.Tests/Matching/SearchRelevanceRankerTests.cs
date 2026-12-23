@@ -371,6 +371,27 @@ public sealed class SearchRelevanceRankerTests
         Assert.All(ranked.Take(3), song => Assert.True(SearchRelevanceRanker.ScoreSong("queen", song) < SearchRelevanceRanker.Score("queen", "Queen")));
     }
 
+    [Theory]
+    [InlineData("halo", "1999 (Alphalove remix)", "Halo Infinite")]
+    [InlineData("art", "Heartbeat", "Artificial")]
+    [InlineData("heart attack", "Art", "Heart")]
+    [InlineData("99", "1999", "99 Problems")]
+    [InlineData("лет", "Билет", "Летом")]
+    public void LettersInTheMiddleOfAWordAreAPoorFit(string query, string inside, string beginning)
+    {
+        Assert.InRange(SearchRelevanceRanker.Score(query, inside), 0, 50);
+        Assert.InRange(SearchRelevanceRanker.Score(query, inside, "Somebody"), 0, 50);
+        Assert.True(SearchRelevanceRanker.Score(query, beginning) > SearchRelevanceRanker.Score(query, inside));
+    }
+
+    [Theory]
+    [InlineData("queen", "Queen Lizzy")]
+    [InlineData("kill", "The Killers")]
+    [InlineData("東京", "大東京")]
+    [InlineData("حب", "الحب")]
+    public void TheBeginningOfAWordAndScriptsWrittenTogetherStayAGoodFit(string query, string name) =>
+        Assert.Equal(95, SearchRelevanceRanker.Score(query, name));
+
     [Fact]
     public void AWordStaysATitleWhenFewOfTheSongsFoundAreByAnArtistOfThatName()
     {

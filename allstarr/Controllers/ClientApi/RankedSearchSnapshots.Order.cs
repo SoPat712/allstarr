@@ -42,20 +42,44 @@ internal sealed partial class RankedSearchSnapshots
 
     private ScoreNode InsertScore(ScoreNode? root, RankedSearchRow row, bool initial)
     {
+        var position = Position(root, row, initial);
+        // Between services the listener's order names, a newcomer goes where it would have stood in the first snapshot,
+        // whichever answered first. Elsewhere, what it doesn't clearly beat keeps its place.
+        while (!initial && position > 0 && Precedes(row, At(root!, position - 1))) position--;
+        return Insert(root, position, Node(row));
+    }
+
+    private ScoreNode Node(RankedSearchRow row)
+    {
         priority ^= priority << 13;
         priority ^= priority >> 17;
         priority ^= priority << 5;
-        var position = Position(root, row, initial);
-        // A newcomer that ties a listed row exactly goes by the listener's order of services, as the first snapshot does;
-        // anything it doesn't tie keeps its place.
-        while (!initial && position > 0 && At(root!, position - 1) is var before && before.Score == row.Score &&
-               (before.Native == null) == (row.Native == null) && Precedes(row, before))
-            position--;
-        return Insert(root, position, new(row, priority));
+        return new(row, priority);
     }
 
-    // Within one service its own order stands, as it does for services the listener's order doesn't name.
-    private bool Precedes(RankedSearchRow row, RankedSearchRow other) => RowRank(row) < RowRank(other);
+    // A listed row that got a better place moves up as a newcomer with that place does.
+    private ScoreNode? Raise(ScoreNode? root)
+    {
+        if (raised.Count == 0) return root;
+        var rows = Ordered(root).ToList();
+        foreach (var row in rows.Where(raised.Contains).OrderBy(row => row.Place).ToArray())
+        {
+            var from = rows.FindIndex(listed => ReferenceEquals(listed, row));
+            var to = from;
+            while (to > 0 && Precedes(row, rows[to - 1])) to--;
+            rows.RemoveAt(from);
+            rows.Insert(to, row);
+        }
+        root = null;
+        foreach (var row in rows) root = Insert(root, Count(root), Node(row));
+        return root;
+    }
+
+    // The first snapshot's order: the score, then the place. A service's own order compares only one kind of result.
+    private static bool Precedes(RankedSearchRow row, RankedSearchRow other) => (row.Native == null) == (other.Native == null) &&
+        (row.Score == other.Score
+            ? row.Place.Service < other.Place.Service || row.Section == other.Section && row.Place.CompareTo(other.Place) < 0
+            : row.Score > other.Score && row.Place.Service != other.Place.Service);
 
     private static RankedSearchRow At(ScoreNode node, int index)
     {

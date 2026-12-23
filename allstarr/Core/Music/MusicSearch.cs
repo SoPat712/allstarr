@@ -682,8 +682,13 @@ public sealed partial class MusicSearchService(
         double NativeScore(NativeMusicItem<TPayload> native, string text) => SearchRelevanceRanker.ScoreSong(text, native.Name,
             native.ArtistText, native.AlbumText, native.AlbumArtistText, native.DurationSeconds, provenRecording: true,
             hasKnownDurationVersion: knownDuration);
+        bool IsTitled(NativeMusicItem<TPayload> native, string text) =>
+            SearchRelevanceRanker.IsTitled(text, native.Name, native.ArtistText, native.AlbumArtistText);
         return entry.Native is { } item
-            ? Math.Max(NativeScore(item, query), item.LibrarySpelling is { } spelling ? NativeScore(item, spelling) : 0)
+            ? SearchRelevanceRanker.ForNamedArtist(
+                Math.Max(NativeScore(item, query), item.LibrarySpelling is { } spelling ? NativeScore(item, spelling) : 0),
+                named, item.ArtistText, item.AlbumArtistText,
+                named != null && (IsTitled(item, query) || item.LibrarySpelling is { } spelled && IsTitled(item, spelled)))
             : SearchRelevanceRanker.ForNamedArtist(SearchRelevanceRanker.ScoreSong(query, entry.Song!, knownDuration),
                 named, entry.Song!.Artist, entry.Song.AlbumArtist);
     }

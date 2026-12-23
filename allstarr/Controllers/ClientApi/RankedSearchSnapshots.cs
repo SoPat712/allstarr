@@ -18,6 +18,11 @@ internal sealed record RankedSearchRow(JsonObject Item, string Section, Song? So
     internal string? LibraryCopy { get; init; }
     /// <summary>"Explicit" or "Clean" once both editions of this album are listed.</summary>
     internal string? Edition { get; set; }
+    /// <summary>
+    /// Where the row stands among equally good ones: the listener's order of services, then the service's own order, by the
+    /// best placed of its copies. A service lists the well-known song first, whichever copy of it the row shows.
+    /// </summary>
+    internal (int Service, int Index) Place { get; set; }
     private string? recordingTitle;
     internal string RecordingTitle => recordingTitle ??= SearchRelevanceRanker.RecordingTitle(Song?.Title ?? Native!.Name,
         Song?.Artist ?? Native?.ArtistText, Song?.AlbumArtist ?? Native?.AlbumArtistText);
@@ -100,6 +105,8 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
     private readonly List<string> providers = [];
     private readonly List<RankedSearchRow> mixed = [];
     private readonly List<RankedSearchRow> fresh = [];
+    // Listed rows that a copy from a later answer gave a better place.
+    private readonly HashSet<RankedSearchRow> raised = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<string, ScoreNode?> sectionOrder = new(StringComparer.Ordinal);
     private ScoreNode? mixedOrder;
     private bool resetOrder;
@@ -167,9 +174,12 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
                         libraryArtists = update.Rows.Where(row => row.Native?.Kind == MusicItemKind.Artist)
                             .ToLookup(row => FuzzyMatcher.NormalizeForMatching(row.Native!.Name));
                     }
-                    foreach (var row in update.Rows)
+                    var service = SourceRank(update.Provider);
+                    foreach (var (row, index) in update.Rows.Select((row, index) => (row, index)))
                     {
                         token.ThrowIfCancellationRequested();
+                        // Services the listener's order doesn't name stay in the order they answered.
+                        row.Place = row.Native != null ? (-1, index) : (service, service == int.MaxValue ? 0 : index);
                         if (IsLinked(row) || !sections.TryGetValue(row.Section, out var rows)) continue;
                         if (row.Native != null)
                             // A library copy wins: it takes the place of every service row proven to be it.
@@ -177,8 +187,13 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
                         else if (Twin(row, token) is { } listed)
                         {
                             // The copy from the service listed first in the listener's order leads, whichever came first.
-                            if (Leads(row, listed)) TakeOver(listed, row);
+                            var (before, place) = (listed.Place, row.Place);
+                            var leads = Leads(row, listed);
+                            if (leads) TakeOver(listed, row);
                             else Join(listed, row);
+                            var joined = leads ? row : listed;
+                            joined.Place = before.CompareTo(place) <= 0 ? before : place;
+                            if (raised.Remove(listed) || joined.Place != before) raised.Add(joined);
                             continue;
                         }
                         rows.Add(row);
@@ -210,7 +225,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
                 if (unprepared && prepare != null && sections.TryGetValue("songs", out var songs) && songs.Count > 0)
                     prepare(songs.OrderByDescending(row => spelled == null ? row.ScoreFor(query, token)
                             : Math.Max(row.ScoreFor(query, token), row.ScoreFor(spelled, token)))
-                        .ThenBy(row => row.Native == null).Take(limit).ToArray(), waiting.Token);
+                        .ThenBy(row => row.Place).Take(limit).ToArray(), waiting.Token);
                 unprepared = false;
                 var ready = providers.Count >= 2 && (preferred == null || providers.Contains(preferred, StringComparer.Ordinal));
                 var due = last?.AddMilliseconds(250) ?? (ready ? clock.GetUtcNow() : firstPaint);
@@ -281,6 +296,9 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
     private static bool Same(RankedSearchRow listed, RankedSearchRow row)
     {
         if (ReferenceEquals(listed, row) || listed.Native != null && row.Native != null) return false;
+        // A song Allstarr knows has one id whichever service answers with it.
+        if (row.Song is { Id.Length: > 0 } same && (listed.Song?.Id == same.Id ||
+            listed.Item["alsoOn"] is JsonArray joined && joined.OfType<JsonObject>().Any(part => IdOf(part) == same.Id))) return true;
         if (listed.Section == "albums") return listed.Album != null && row.Album != null && MusicSearchService.SameSearchRelease(listed.Album, row.Album);
         if (listed.LibraryCopy != null && (listed.LibraryCopy == row.LibraryCopy || listed.LibraryCopy == row.Native?.Id) ||
             row.LibraryCopy != null && row.LibraryCopy == listed.Native?.Id) return true;
@@ -303,13 +321,13 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
 
     // The listed row keeps its place and names every copy in alsoOn, its own first and then the others in the listener's
     // order of services (services it doesn't name in the order they answered), one entry per service. A copy from a source already listed adds nothing, so a row joined only by
-    // its own service's copies has no alsoOn.
+    // its own service's copies has no alsoOn. Neither does a copy with an id already listed: choosing it would play the same song.
     private void Join(RankedSearchRow listed, RankedSearchRow copy)
     {
         var listedAlso = listed.Item["alsoOn"] as JsonArray;
         var also = listedAlso ?? [Entry(listed)];
         foreach (var entry in copy.Item["alsoOn"] is JsonArray copies ? copies.OfType<JsonObject>().Select(part => part.DeepClone().AsObject()) : [Entry(copy)])
-            if (!also.OfType<JsonObject>().Any(known => known["source"]?.GetValue<string>() == entry["source"]?.GetValue<string>()))
+            if (!also.OfType<JsonObject>().Any(known => known["source"]?.GetValue<string>() == entry["source"]?.GetValue<string>() || IdOf(known) == IdOf(entry)))
                 also.Add(entry);
         if (also.Count > 2)
         {
@@ -344,7 +362,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         var own = copy.Item["source"]?.GetValue<string>();
         var also = new JsonArray(Entry(copy));
         foreach (var part in Parts(copy).Skip(1).Concat(Parts(listed))
-                     .Where(part => part["source"]?.GetValue<string>() != own)
+                     .Where(part => part["source"]?.GetValue<string>() != own && IdOf(part) != copy.Item["Id"]?.GetValue<string>())
                      .DistinctBy(part => part["source"]?.GetValue<string>())
                      .OrderBy(part => SourceRank(part["source"]?.GetValue<string>())).ToArray())
             also.Add(part);
@@ -356,6 +374,8 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         if (sectionOrder.GetValueOrDefault(listed.Section) is { } order) Swap(order, listed, copy);
         if (mixedOrder != null) Swap(mixedOrder, listed, copy);
     }
+
+    private static string? IdOf(JsonObject part) => part["id"]?.GetValue<string>();
 
     private static JsonObject Entry(RankedSearchRow row) => new()
     {
@@ -424,18 +444,24 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
             var score = row.ScoreFor(query, token);
             if (spelled != null) score = Math.Max(score, row.ScoreFor(spelled, token));
             score = DurationScore(row, score);
-            if (row.Native == null && row.LibraryCopy == null)
-                score = SearchRelevanceRanker.ForNamedArtist(score, named, row.Song?.Artist, row.Song?.AlbumArtist);
+            if (named != null)
+            {
+                var (title, artist, albumArtist) = (row.Song?.Title ?? row.Native!.Name, row.Song?.Artist ?? row.Native?.ArtistText,
+                    row.Song?.AlbumArtist ?? row.Native?.AlbumArtistText);
+                score = SearchRelevanceRanker.ForNamedArtist(score, named, artist, albumArtist, (row.Native != null || row.LibraryCopy != null) &&
+                    (SearchRelevanceRanker.IsTitled(query, title, artist, albumArtist) ||
+                     spelled != null && SearchRelevanceRanker.IsTitled(spelled, title, artist, albumArtist)));
+            }
             if (row.Score != score && !added.Contains(row)) resetOrder = true;
             row.Item["score"] = score;
         }
         foreach (var (section, rows) in sections)
         {
             sectionOrder.TryGetValue(section, out var order);
-            if (revision == 0 || resetOrder) order = null;
-            // Ties go by the listener's order of services, not by which service answered first.
+            order = revision == 0 || resetOrder ? null : Raise(order);
+            // Ties go by the listener's order of services and the service's own, not by which service answered first.
             foreach (var row in (revision == 0 || resetOrder ? rows : fresh.Where(row => row.Section == section))
-                         .OrderBy(RowRank).ToArray())
+                         .OrderBy(row => row.Place).ToArray())
             {
                 token.ThrowIfCancellationRequested();
                 order = InsertScore(order, row, revision == 0);
@@ -449,8 +475,8 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
             .OrderByDescending(row => row.Song != null || row.Native?.Kind == MusicItemKind.Song ? row.Score : row.ScoreFor(query, token))
             .ThenBy(row => row.Native == null)
             .ThenBy(row => row.Section switch { "artists" => 0, "albums" => 1, "playlists" => 2, _ => 3 })
-            .ThenBy(RowRank).ToArray();
-        if (revision == 0 || resetOrder) mixedOrder = null;
+            .ThenBy(row => row.Place).ToArray();
+        mixedOrder = revision == 0 || resetOrder ? null : Raise(mixedOrder);
         foreach (var row in revision == 0 || resetOrder ? mixed.Concat(newcomers) : newcomers)
         {
             token.ThrowIfCancellationRequested();
@@ -459,6 +485,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         mixed.Clear();
         mixed.AddRange(Ordered(mixedOrder));
         fresh.Clear();
+        raised.Clear();
         resetOrder = false;
         string? ArtistName(RankedSearchRow row) => row.Artist?.Name ?? (row.Native?.Kind == MusicItemKind.Artist ? row.Native.Name : null);
         bool Exact(RankedSearchRow row)
@@ -474,7 +501,9 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         pinned ??= exact;
         var nearArtists = all.Where(row => ArtistName(row) != null && row.Score >= 95).ToArray();
         var candidates = nearArtists.Length > 0 ? nearArtists : all;
-        var best = candidates.OrderByDescending(row => row.Score).ThenBy(row => row.Native == null).FirstOrDefault();
+        // While services are still answering, a row that hardly fits isn't shown as the answer: what was meant may be on its way.
+        var best = candidates.Where(row => late != null || row.Score >= FittingScore)
+            .OrderByDescending(row => row.Score).ThenBy(row => row.Native == null).FirstOrDefault();
         top = pinned ?? (top != null && candidates.Contains(top) && (best == null || !ShouldMoveUp(best, top)) ? top : best);
         var visible = sections.ToDictionary(pair => pair.Key, pair => pair.Value.Take(limit).ToArray());
         if (top != null && !visible[top.Section].Contains(top))
@@ -482,6 +511,9 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         ++revision;
         await publish(new(revision, providers.ToArray(), top, mixed.Take(limit).ToArray(), visible, late), waiting);
     }
+
+    // Below a mistyped name ("bohemain rapsody" scores 65), above letters found inside another word.
+    private const double FittingScore = 60;
 
     private static bool ShouldMoveUp(RankedSearchRow current, RankedSearchRow previous)
     {

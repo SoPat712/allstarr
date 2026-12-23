@@ -651,6 +651,23 @@ public sealed class MusicSearchServiceTests
     }
 
     [Fact]
+    public void ANamedArtistsSongsComeBeforeOtherSongsOfTheLibraryExceptOneTitledAsTyped()
+    {
+        MusicSearchEntry<string> Library(string title, string artist) =>
+            new() { Native = new NativeMusicItem<string>(MusicItemKind.Song, title, title, artist, "native") };
+        MusicSearchEntry<string> Service(string title, string artist = "Queen") =>
+            new() { Song = new Song { Id = title, Title = title, Artist = artist, Duration = 200 } };
+
+        var ranked = MusicSearchService.RankTogether("queen", new MusicSearchResult<string>([Library("Queen Lizzy", "Charli XCX"),
+            Library("Queen", "Perfume Genius"), Service("Bohemian Rhapsody"), Service("Radio Ga Ga"), Service("Queen of Hearts", "Juice Newton"),
+            Library("Under Pressure", "David Bowie & Queen"), Service("Don't Stop Me Now")], [], [])).Select(Id).ToArray();
+
+        Assert.Equal("Queen", ranked[0]);
+        Assert.Equal(["Bohemian Rhapsody", "Don't Stop Me Now", "Radio Ga Ga", "Under Pressure"], ranked[1..5].Order(StringComparer.Ordinal));
+        Assert.Equal(["Queen Lizzy", "Queen of Hearts"], ranked[5..].Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void EachNameKeepsOneStreamingArtist()
     {
         Artist Artist(string provider, string id, string name = "Say Now") =>
