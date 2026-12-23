@@ -390,7 +390,8 @@ public sealed class ItemDetailsReader(
             }
         }));
         var items = built.Where(item => item.Details != null).ToDictionary(item => item.Id, item => item.Details!, StringComparer.Ordinal);
-        logger?.LogInformation("Item details timing: prepare {Prepare} ms ({PrepareSteps} ms), songs {Songs} ms, matches {Matches} ms ({MatchSteps} ms), lyrics {Lyrics} ms (stored reads {LyricsReads} ms over {LyricsReadCount}, {LyricsFound} found), lookups {Lookups} ms, files {Files} ms and counts {Counts} ms of {Items} ms summed over {Count} songs",
+        logger?.Log(System.Diagnostics.Stopwatch.GetElapsedTime(started) >= SlowRead ? LogLevel.Information : LogLevel.Debug,
+            "Item details timing: prepare {Prepare} ms ({PrepareSteps} ms), songs {Songs} ms, matches {Matches} ms ({MatchSteps} ms), lyrics {Lyrics} ms (stored reads {LyricsReads} ms over {LyricsReadCount}, {LyricsFound} found), lookups {Lookups} ms, files {Files} ms and counts {Counts} ms of {Items} ms summed over {Count} songs",
             (int)System.Diagnostics.Stopwatch.GetElapsedTime(started, prepared).TotalMilliseconds, string.Join(", ", steps),
             (int)System.Diagnostics.Stopwatch.GetElapsedTime(prepared).TotalMilliseconds,
             (int)TimeSpan.FromTicks(Interlocked.Read(ref matchTicks)).TotalMilliseconds, matchTiming,
@@ -557,6 +558,8 @@ public sealed class ItemDetailsReader(
     private const int FetchConcurrency = 6;
     private static readonly TimeSpan FetchLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan UnknownSongKept = TimeSpan.FromMinutes(5);
+    // An app asks for these many times an hour, so only a slow read says in the regular log where its time went.
+    private static readonly TimeSpan SlowRead = TimeSpan.FromSeconds(1);
 
     private async Task<Dictionary<string, Song>> FetchSongsAsync(ProtocolExecutionContext execution, IReadOnlyList<SongFetch> wanted,
         EffectiveProviderPolicySnapshot policy)
@@ -564,7 +567,9 @@ public sealed class ItemDetailsReader(
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var owner = execution.RequireActor().EffectiveUserId!.Value;
         var sources = wanted.Select(item => item.Source).ToArray();
-        string UnknownKey(Source source) => $"item-details:unknown-song:{owner:N}:{source.Provider}:{source.ExternalId}";
+        // Turning a source on lets a recording be read from more services, which is another question.
+        string UnknownKey(SongFetch item) => $"item-details:unknown-song:{owner:N}:{item.Source.Provider}:{item.Source.ExternalId}" +
+            string.Concat(item.Linked.Select(link => ":" + link.Provider).Order(StringComparer.Ordinal));
         // The fetches run on their own time limit, not the request's: one still running when the read stops waiting
         // finishes into the metadata cache, where the next read finds it.
         var limit = new CancellationTokenSource(FetchLimit);
@@ -580,7 +585,7 @@ public sealed class ItemDetailsReader(
                 if (source.Provider != "allstarr" && !policy.IsEnabled(source.Provider)) return (null, "off");
                 try
                 {
-                    if (cache.IsEnabled && await cache.ExistsAsync(UnknownKey(source))) return (null, "unknown");
+                    if (cache.IsEnabled && await cache.ExistsAsync(UnknownKey(item))) return (null, "unknown");
                     await gate.WaitAsync(limit.Token);
                     Song? song = null;
                     // A recording is read from its linked services, else as stored: finding it a source anew means
@@ -600,7 +605,7 @@ public sealed class ItemDetailsReader(
                         }
                     }
                     finally { gate.Release(); }
-                    if (song == null && cache.IsEnabled) await cache.SetStringAsync(UnknownKey(source), "1", UnknownSongKept);
+                    if (song == null && cache.IsEnabled) await cache.SetStringAsync(UnknownKey(item), "1", UnknownSongKept);
                     return (song, song == null ? "unknown" : "found");
                 }
                 catch (Exception error) when (error is not OutOfMemoryException)
@@ -617,8 +622,10 @@ public sealed class ItemDetailsReader(
             ? fetches[index].Result : (Song: (Song?)null, Outcome: "unfinished"))).ToArray();
         var songs = results.Where(item => item.Fetched.Song != null)
             .ToDictionary(item => item.Source.Id, item => item.Fetched.Song!, StringComparer.Ordinal);
-        logger?.LogInformation("Item details fetched {Fetched} of {Wanted} songs from their services in {ElapsedMs} ms ({Outcomes}; by source {Sources})",
-            songs.Count, sources.Length, (int)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+        var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+        logger?.Log(elapsed >= SlowRead ? LogLevel.Information : LogLevel.Debug,
+            "Item details fetched {Fetched} of {Wanted} songs from their services in {ElapsedMs} ms ({Outcomes}; by source {Sources})",
+            songs.Count, sources.Length, (int)elapsed.TotalMilliseconds,
             string.Join(", ", results.GroupBy(item => item.Fetched.Outcome).OrderBy(group => group.Key, StringComparer.Ordinal)
                 .Select(group => $"{group.Key} {group.Count()}")),
             string.Join(", ", results.GroupBy(item => item.Source.Provider).OrderBy(group => group.Key, StringComparer.Ordinal)
