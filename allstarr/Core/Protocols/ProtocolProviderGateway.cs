@@ -3194,7 +3194,7 @@ public sealed partial class ProtocolProviderGateway(
             Notes = item.Notes,
             ProviderIds = new Dictionary<string, string>(item.ProviderIds, StringComparer.Ordinal),
             LastFmUrl = item.LastFmUrl,
-            SongCount = item.TrackCount,
+            SongCount = item.TrackCount is > 0 ? item.TrackCount : null,
             CoverArtUrl = item.Artwork?.PublicUri?.ToString() ?? ProviderArtworkFallback.CoverPath(item.Id.ProviderId),
             Year = item.Year,
             ReleaseDate = item.ReleaseDate,
