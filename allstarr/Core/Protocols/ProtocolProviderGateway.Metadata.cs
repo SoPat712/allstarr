@@ -165,6 +165,21 @@ public sealed partial class ProtocolProviderGateway
         return song.CoverArtUrl;
     }
 
+    /// <summary>The cover a search, an artist page or a read of the album left behind, without asking the service again.</summary>
+    public async Task<string?> GetStoredAlbumArtworkAsync(ProtocolExecutionContext protocol, string providerId, string externalId)
+    {
+        providerId = NormalizeProvider(providerId);
+        if ((await ResolveEffectivePolicyAsync(protocol))?.IsEnabled(providerId) == false) return null;
+        var actor = protocol.Actor ?? new ProviderActorContext(ProviderActorKind.PublicRead, null);
+        foreach (var detail in new[] { false, true })
+        {
+            var cover = (await ReadCachedMetadataAsync<Album>(actor, providerId, ProviderResourceKind.Album, externalId, detail) ??
+                await ReadAccountMetadataAsync<Album>(protocol, actor, providerId, ProviderResourceKind.Album, externalId, detail))?.CoverArtUrl;
+            if (!ProviderArtworkFallback.IsFallback(providerId, cover, "album")) return cover;
+        }
+        return null;
+    }
+
     private static string SongArtworkKey(ProtocolExecutionContext protocol, EffectiveProviderPolicySnapshot? policy, string recordingId) =>
         CacheKeyBuilder.BuildProtocolMetadataKey("allstarr", JsonSerializer.Serialize(new { protocol.Actor, policy }), "song-artwork", recordingId);
 

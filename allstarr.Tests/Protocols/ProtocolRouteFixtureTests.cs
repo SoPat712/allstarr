@@ -1248,6 +1248,8 @@ public sealed partial class ProtocolRouteFixtureTests
         var artworkBytes = new byte[] { 10, 20, 30, 40 };
         var observedPaths = new List<string>();
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        gateway.Setup(service => service.GetStoredAlbumArtworkAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync((string?)null);
         gateway.Setup(service => service.GetAlbumAsync(
                 It.Is<ProtocolExecutionContext>(context => context.Protocol == ProtocolKind.Jellyfin &&
                     context.VerifiedBackendPrincipalId == "verified-user" && context.Actor != null),
@@ -1346,6 +1348,8 @@ public sealed partial class ProtocolRouteFixtureTests
         using var sourceData = sourceImage.Encode(SKEncodedImageFormat.Png, 100);
         var sourceBytes = sourceData.ToArray();
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        gateway.Setup(service => service.GetStoredAlbumArtworkAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync((string?)null);
         gateway.Setup(service => service.GetAlbumAsync(
                 It.Is<ProtocolExecutionContext>(context => context.Protocol == ProtocolKind.Jellyfin &&
                     context.VerifiedBackendPrincipalId == "user-1" && context.Actor != null),

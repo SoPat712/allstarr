@@ -1086,11 +1086,8 @@ public partial class SubsonicController : ControllerBase
                 break;
 
             case "album":
-                var album = await _providerGateway.GetAlbumAsync(CurrentProtocolContext, coverProvider!, coverExternalId!);
-                if (album?.CoverArtUrl != null)
-                {
-                    coverUrl = album.CoverArtUrl;
-                }
+                coverUrl = await _providerGateway.GetStoredAlbumArtworkAsync(CurrentProtocolContext, coverProvider!, coverExternalId!) ??
+                    (await _providerGateway.GetAlbumAsync(CurrentProtocolContext, coverProvider!, coverExternalId!))?.CoverArtUrl;
                 break;
 
             case "song":

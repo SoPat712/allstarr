@@ -108,6 +108,9 @@ public interface IProtocolProviderGateway
     Task<string?> GetStoredSongArtworkAsync(ProtocolExecutionContext protocol, string providerId, string externalId) =>
         Task.FromResult<string?>(null);
 
+    Task<string?> GetStoredAlbumArtworkAsync(ProtocolExecutionContext protocol, string providerId, string externalId) =>
+        Task.FromResult<string?>(null);
+
     Task<Album?> GetStoredAlbumAsync(ProtocolExecutionContext protocol, string providerId, string externalId) =>
         Task.FromResult<Album?>(null);
 

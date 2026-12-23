@@ -28,6 +28,8 @@ public sealed partial class ProtocolRouteFixtureTests
             using var png = image.Encode(SKEncodedImageFormat.Png, 100);
             await File.WriteAllBytesAsync(Path.Combine(root, "icon.png"), png.ToArray());
             var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+            gateway.Setup(item => item.GetStoredAlbumArtworkAsync(It.IsAny<ProtocolExecutionContext>(), provider, "resource"))
+                .ReturnsAsync((string?)null);
             gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), provider, "resource"))
                 .ReturnsAsync(new Album { Id = $"ext-{provider}-album-resource", ExternalProvider = provider, ExternalId = "resource" });
             using var factory = new ProtocolFactory(backend, request => request.RequestUri!.AbsolutePath == "/Users/Me"
@@ -69,6 +71,34 @@ public sealed partial class ProtocolRouteFixtureTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    [Theory]
+    [InlineData("Jellyfin")]
+    [InlineData("Subsonic")]
+    public async Task AlbumCoverFromASearch_IsShownWithoutReadingTheAlbumFromItsServiceAgain(string backend)
+    {
+        byte[] bytes = [0xFF, 0xD8, 0xFF, 0xD9];
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        gateway.Setup(item => item.GetStoredAlbumArtworkAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "found"))
+            .ReturnsAsync("https://images.example.test/found.jpg");
+        using var factory = new ProtocolFactory(backend, request => request.RequestUri!.AbsolutePath switch
+        {
+            "/Users/Me" => Json(200, """{"Id":"user-1"}"""),
+            "/found.jpg" => new(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) { Headers = { ContentType = new("image/jpeg") } } },
+            _ => Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}""")
+        }, services =>
+        {
+            if (backend == "Jellyfin") AddArtworkPrincipal(services, "user-1");
+            services.RemoveAll<IProtocolProviderGateway>();
+            services.AddSingleton(gateway.Object);
+        });
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync(backend == "Jellyfin" ? "/Items/ext-deezer-album-found/Images/Primary?api_key=fixture-key" :
+            "/rest/getCoverArt?id=ext-deezer-album-found&u=fixture&p=fixture&v=1.16.1&c=Tempo");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(bytes, await response.Content.ReadAsByteArrayAsync());
+        gateway.Verify(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
     public static IEnumerable<object[]> ProviderCoverCases()
     {
         foreach (var backend in new[] { "Jellyfin", "Subsonic" })
@@ -91,6 +121,8 @@ public sealed partial class ProtocolRouteFixtureTests
         var cover = real ? "https://images.example.test/cover.png" : null;
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         gateway.Setup(item => item.GetStoredSongArtworkAsync(It.IsAny<ProtocolExecutionContext>(), provider, "resource"))
+            .ReturnsAsync((string?)null);
+        gateway.Setup(item => item.GetStoredAlbumArtworkAsync(It.IsAny<ProtocolExecutionContext>(), provider, "resource"))
             .ReturnsAsync((string?)null);
         gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), provider, "resource"))
             .ReturnsAsync(new Song { Id = $"ext-{provider}-song-resource", ExternalProvider = provider, ExternalId = "resource", CoverArtUrl = cover });

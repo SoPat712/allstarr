@@ -65,6 +65,27 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     }
 
     [Theory]
+    [InlineData("https://artwork.example.invalid/line.jpg", null, "https://artwork.example.invalid/line.jpg")]
+    [InlineData(null, "https://artwork.example.invalid/full.jpg", "https://artwork.example.invalid/full.jpg")]
+    [InlineData(null, null, null)]
+    public async Task AlbumArtworkReadsTheStoredSearchLineOrFullAlbumWithoutAskingItsService(string? line, string? full, string? expected)
+    {
+        var context = Context();
+        var cache = new TestMemoryApplicationCache();
+        foreach (var (detail, cover) in new[] { (false, line), (true, full) })
+            await cache.SetStringAsync(ProtocolProviderGateway.MetadataCacheKey(context.RequireActor(), "deezer",
+                ProviderResourceKind.Album, "stored-art", detail), JsonSerializer.Serialize(new Album
+                { Id = "ext-deezer-album-stored-art", ExternalProvider = "deezer", ExternalId = "stored-art", CoverArtUrl = cover }));
+        var identities = new Mock<ITrackIdentityService>(MockBehavior.Strict);
+        var router = new Mock<IProviderRouter>(MockBehavior.Strict);
+        var gateway = new ProtocolProviderGateway(router.Object, MetadataRegistry(), new HttpClientFactory(),
+            identities: identities.Object, applicationCache: cache);
+        Assert.Equal(expected, await gateway.GetStoredAlbumArtworkAsync(context, "deezer", "stored-art"));
+        router.VerifyNoOtherCalls();
+        identities.VerifyNoOtherCalls();
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task PublicTrack_UsesOnlyTypedPublicMetadataForActivityAndUnlinkedPrincipals(bool protocolLookup)

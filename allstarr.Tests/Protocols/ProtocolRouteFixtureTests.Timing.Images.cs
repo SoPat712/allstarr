@@ -26,6 +26,8 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync((string?)null);
         gateway.Setup(service => service.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "picture"))
             .ReturnsAsync(new Song { Id = "ext-deezer-song-picture", CoverArtUrl = url });
+        gateway.Setup(service => service.GetStoredAlbumArtworkAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "picture"))
+            .ReturnsAsync((string?)null);
         gateway.Setup(service => service.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "picture"))
             .ReturnsAsync(new Album { Id = "ext-deezer-album-picture", CoverArtUrl = url });
         gateway.Setup(service => service.GetArtistAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "picture"))
@@ -58,6 +60,8 @@ public sealed partial class ProtocolRouteFixtureTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var reads = 0;
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        gateway.Setup(service => service.GetStoredAlbumArtworkAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "picture"))
+            .ReturnsAsync((string?)null);
         gateway.Setup(service => service.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "picture"))
             .Returns(async () =>
             {
