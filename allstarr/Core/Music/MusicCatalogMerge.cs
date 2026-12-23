@@ -54,8 +54,11 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
     {
         var songs = await KeptAsync(context, "album-songs", [albumTitle, artistName, .. librarySongTitles.Order(StringComparer.Ordinal)], AlbumAdditionsWait,
             during => FindMissingAlbumSongsAsync(during, albumTitle, artistName, librarySongTitles), KeepAlbumSongs);
+        if (songs.Count == 0) return songs;
         // A song played since it was kept goes by its recording's id everywhere else, and hearts are looked up by that id.
-        if (songs.Count > 0 && context.Actor?.EffectiveUserId != null) await providers.UseKnownSongIdsAsync(context, songs);
+        // Should that fail, the songs are still there to play.
+        try { await providers.UseKnownSongIdsAsync(context, songs); }
+        catch (Exception error) when (error is not OperationCanceledException) { }
         return songs;
     }
 

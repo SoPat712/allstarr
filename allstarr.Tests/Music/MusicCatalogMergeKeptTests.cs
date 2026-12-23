@@ -148,6 +148,10 @@ public sealed class MusicCatalogMergeKeptTests
         _gateway.Setup(item => item.UseKnownSongIdsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyList<Song>>()))
             .Callback((ProtocolExecutionContext _, IReadOnlyList<Song> songs) => songs[0].Id = "ext-allstarr-song-recording").Returns(Task.CompletedTask);
         Assert.Equal(["ext-allstarr-song-recording"], await AlbumPageAsync());
+        // The songs don't depend on it.
+        _gateway.Setup(item => item.UseKnownSongIdsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyList<Song>>()))
+            .ThrowsAsync(new InvalidOperationException("The database is busy."));
+        Assert.Single(await AlbumPageAsync());
         VerifySearches(1, "Grimes Visions");
     }
 
