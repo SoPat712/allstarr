@@ -632,6 +632,7 @@ public static class ExtensionControlPlaneRegistration
     {
         services.AddSingleton<ExtensionControlPlaneService>();
         services.AddSingleton<ExtensionRuntimeCoordinator>();
+        services.AddSingleton<allstarr.Core.Operations.IQuietMemoryHolder>(provider => provider.GetRequiredService<ExtensionRuntimeCoordinator>());
         services.AddSingleton<ExtensionSessionVerificationClient>();
         services.AddSingleton<allstarr.Core.Jobs.IDurableJobHandler, ExtensionSessionVerificationJobHandler>();
         services.AddHttpClient(ExtensionSessionVerificationClient.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(130))

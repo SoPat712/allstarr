@@ -9,6 +9,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Acornima.Ast;
 using Jint;
 using Jint.Native;
 using Jint.Runtime;
@@ -661,20 +662,19 @@ public class ExtensionSandbox
 
     // Each engine holds its own copy of the script's globals; host state (storage, cookies, sessions, cool-downs)
     // lives in the one shared bridge. The first engine takes every call it can, so a quiet extension behaves as one.
-    private readonly EngineSlot _primary;
     private EngineSlot[] _slots;
     private readonly int _maximumEngines;
     private readonly object _slotsLock = new();
     private bool _closing;
     private bool _engineSetupFailed;
-    private readonly string _indexJs;
+    // Read once and shared by the engines; a parsed script is several times the size of its text.
+    private readonly Prepared<Script> _script;
     private readonly bool _isSpotiFlac;
     private readonly string _settingsJson;
     private readonly string _settingKeysJson;
     private readonly string _qualityOptionsJson;
     private readonly string _spotiFlacManifestJson;
-    private Engine PrimaryEngine => _primary.Engine;
-    private JsValue ExtensionObject => _primary.Extension;
+    private EngineSlot Primary => Volatile.Read(ref _slots)[0];
     private readonly ILogger _logger;
     private readonly Action<string, string>? _logSink;
     private readonly Dictionary<(Guid? AccountId, ProviderCapabilityKind Capability),
@@ -771,7 +771,7 @@ public class ExtensionSandbox
             executionOptions,
             isSpotiFlac ? SpotiFlacExtensionCompatibility.NetworkTimeout(root) : null, conversions);
 
-        _indexJs = indexJs;
+        _script = Prepare(indexJs);
         _isSpotiFlac = isSpotiFlac;
         _settingsJson = isSpotiFlac ? SpotiFlacExtensionCompatibility.SettingsJson(manifestJson) : "{}";
         _settingKeysJson = JsonSerializer.Serialize(
@@ -779,8 +779,7 @@ public class ExtensionSandbox
                 .Select(item => item.Key) ?? []);
         _qualityOptionsJson = root.TryGetProperty("qualityOptions", out var qualityOptions) ? qualityOptions.GetRawText() : "[]";
         _spotiFlacManifestJson = root.TryGetProperty("spotiflacManifest", out var sourceManifest) ? sourceManifest.GetRawText() : "{}";
-        _primary = CreateEngine();
-        _slots = [_primary];
+        _slots = [CreateEngine()];
     }
 
     private sealed class EngineSlot(Engine engine, JsValue extension)
@@ -789,31 +788,28 @@ public class ExtensionSandbox
         public Engine Engine { get; } = engine;
         public JsValue Extension { get; } = extension;
         public CancellationTokenSource? HistoryInvocation;
+        public DateTimeOffset LastUsed;
+        public int Calls;
     }
 
-    private EngineSlot CreateEngine()
-    {
-        var engine = new Engine(options =>
-        {
-            options.LimitRecursion(150);
-            // Jint counts every byte allocated on the thread during an invocation, host work included,
-            // not live heap. A download script can allocate far more over its run than it ever holds.
-            options.LimitMemory(512L * 1024 * 1024);
-            // Bound execution by the invocation deadline; large catalog traversals can exceed a statement quota.
-            options.Constraints.Constraints.Add(new ExtensionInvocationBudget.ExecutionConstraint());
-        });
-        engine.SetValue("host", _hostBridge);
-        engine.SetValue("_allstarrSpotiFlacCompatibility", _isSpotiFlac);
-        engine.SetValue("_allstarrSettingsJson", _settingsJson);
-        engine.SetValue("_allstarrSettingKeysJson", _settingKeysJson);
-        engine.Execute("var _allstarrDefaultSettings = JSON.parse(_allstarrSettingsJson); var _allstarrSettingKeys = JSON.parse(_allstarrSettingKeysJson);");
+    // What every extension's engine runs before its own script.
+    private static readonly Prepared<Script>[] HostScripts = [.. HostScriptTexts().Select(Prepare)];
+    private static readonly Prepared<Script> CompatibilityAdapter = Prepare(SpotiFlacExtensionCompatibility.RuntimeAdapterScript);
 
-        engine.Execute("var _registeredExtension = null; function registerExtension(obj) { _registeredExtension = obj; }");
-        engine.Execute("const log = { info: function(...args) { host.Log('info', args.join(' ')); }, warn: function(...args) { host.Log('warn', args.join(' ')); }, error: function(...args) { host.Log('error', args.join(' ')); }, debug: function(...args) { host.Log('debug', args.join(' ')); } };");
-        engine.Execute("const storage = { get: function(key) { return host.StorageGet(key); }, set: function(key, val) { host.StorageSet(key, String(val)); }, remove: function(key) { return host.StorageRemove(key); } };");
-        engine.Execute("const secrets = { get: function(key) { return host.SecretGet(key); } };");
-        engine.Execute("const session = { signedFetch: function(method, path, body, headers) { return host.SessionSignedFetch(String(method || 'GET'), String(path || ''), body == null ? null : (typeof body === 'string' ? body : JSON.stringify(body)), headers || {}); }, completeGrant: function(grant) { return host.SessionCompleteGrant(grant == null ? null : String(grant)); }, status: function() { return host.SessionStatus(); }, clear: function() { return host.SessionClear(); } };");
-        engine.Execute("""
+    // Expressions stay interpreted, as they are for a script that is run from its text: compiling each takes longer than
+    // most of them ever run.
+    private static Prepared<Script> Prepare(string script) => Engine.PrepareScript(script, options: new ScriptPreparationOptions
+    { ParsingOptions = ScriptParsingOptions.Default with { CompileRegex = false } });
+
+    private static IEnumerable<string> HostScriptTexts()
+    {
+        yield return "var _allstarrDefaultSettings = JSON.parse(_allstarrSettingsJson); var _allstarrSettingKeys = JSON.parse(_allstarrSettingKeysJson);";
+        yield return "var _registeredExtension = null; function registerExtension(obj) { _registeredExtension = obj; }";
+        yield return "const log = { info: function(...args) { host.Log('info', args.join(' ')); }, warn: function(...args) { host.Log('warn', args.join(' ')); }, error: function(...args) { host.Log('error', args.join(' ')); }, debug: function(...args) { host.Log('debug', args.join(' ')); } };";
+        yield return "const storage = { get: function(key) { return host.StorageGet(key); }, set: function(key, val) { host.StorageSet(key, String(val)); }, remove: function(key) { return host.StorageRemove(key); } };";
+        yield return "const secrets = { get: function(key) { return host.SecretGet(key); } };";
+        yield return "const session = { signedFetch: function(method, path, body, headers) { return host.SessionSignedFetch(String(method || 'GET'), String(path || ''), body == null ? null : (typeof body === 'string' ? body : JSON.stringify(body)), headers || {}); }, completeGrant: function(grant) { return host.SessionCompleteGrant(grant == null ? null : String(grant)); }, status: function() { return host.SessionStatus(); }, clear: function() { return host.SessionClear(); } };";
+        yield return """
             function _allstarrResponse(raw) {
               raw = raw || {};
               var headerValues = raw.headers || {};
@@ -866,19 +862,36 @@ public class ExtensionSandbox
               get href() { return this.toString(); }
               set href(value) { var next = new URL(value); this.protocol = next.protocol; this.hostname = next.hostname; this.host = next.host; this.port = next.port; this.pathname = next.pathname; this.search = next.search; this.hash = next.hash; this.searchParams = next.searchParams; this.searchParams._owner = this; }
             }
-            """);
-        engine.Execute("const artifacts = { download: function(url, artifactId, headers) { return host.ArtifactDownload(url, artifactId, headers); } };");
-        engine.Execute("var file = { download: function(url, path, options) { return host.FileDownload(url, path, options); }, exists: function(path) { return host.FileExists(path); }, delete: function(path) { return host.FileDelete(path); }, getSize: function(path) { return host.FileSize(path); }, readBytes: function(path, options) { return host.FileReadBytes(path, options); }, writeBytes: function(path, data, options) { return host.FileWriteBytes(path, data, options); } };");
-        engine.Execute("const utils = { randomUserAgent: function() { return host.RandomUserAgent(); }, appUserAgent: function() { return host.AppUserAgent(); }, appVersion: function() { return host.AppVersion(); }, sleep: function(ms) { if (typeof ms !== 'number' || !(ms > 0)) return true; return host.Sleep(Math.min(Math.trunc(ms), 300000)); }, sha256: function(value) { return host.Sha256(value); }, md5: function(value) { return host.Md5(value); }, base64Decode: function(value) { return host.Base64DecodeText(value); }, isDownloadCancelled: function() { return false; }, isRequestCancelled: function() { return false; }, hmacSHA1: function(key, data) { return host.HmacSHA1(key, data); }, hmacSHA1Secret: function(key, data) { return host.HmacSHA1Secret(key, data); } };");
+            """;
+        yield return "const artifacts = { download: function(url, artifactId, headers) { return host.ArtifactDownload(url, artifactId, headers); } };";
+        yield return "var file = { download: function(url, path, options) { return host.FileDownload(url, path, options); }, exists: function(path) { return host.FileExists(path); }, delete: function(path) { return host.FileDelete(path); }, getSize: function(path) { return host.FileSize(path); }, readBytes: function(path, options) { return host.FileReadBytes(path, options); }, writeBytes: function(path, data, options) { return host.FileWriteBytes(path, data, options); } };";
+        yield return "const utils = { randomUserAgent: function() { return host.RandomUserAgent(); }, appUserAgent: function() { return host.AppUserAgent(); }, appVersion: function() { return host.AppVersion(); }, sleep: function(ms) { if (typeof ms !== 'number' || !(ms > 0)) return true; return host.Sleep(Math.min(Math.trunc(ms), 300000)); }, sha256: function(value) { return host.Sha256(value); }, md5: function(value) { return host.Md5(value); }, base64Decode: function(value) { return host.Base64DecodeText(value); }, isDownloadCancelled: function() { return false; }, isRequestCancelled: function() { return false; }, hmacSHA1: function(key, data) { return host.HmacSHA1(key, data); }, hmacSHA1Secret: function(key, data) { return host.HmacSHA1Secret(key, data); } };";
+        yield return SpotiFlacExtensionCompatibility.RuntimePreludeScript;
+    }
 
-        engine.Execute(SpotiFlacExtensionCompatibility.RuntimePreludeScript);
-        engine.Execute(_indexJs);
+    private EngineSlot CreateEngine()
+    {
+        var engine = new Engine(options =>
+        {
+            options.LimitRecursion(150);
+            // Jint counts every byte allocated on the thread during an invocation, host work included,
+            // not live heap. A download script can allocate far more over its run than it ever holds.
+            options.LimitMemory(512L * 1024 * 1024);
+            // Bound execution by the invocation deadline; large catalog traversals can exceed a statement quota.
+            options.Constraints.Constraints.Add(new ExtensionInvocationBudget.ExecutionConstraint());
+        });
+        engine.SetValue("host", _hostBridge);
+        engine.SetValue("_allstarrSpotiFlacCompatibility", _isSpotiFlac);
+        engine.SetValue("_allstarrSettingsJson", _settingsJson);
+        engine.SetValue("_allstarrSettingKeysJson", _settingKeysJson);
+        foreach (var script in HostScripts) engine.Execute(script);
+        engine.Execute(_script);
 
         if (_isSpotiFlac)
         {
             engine.SetValue("_allstarrQualityOptionsJson", _qualityOptionsJson);
             engine.SetValue("_allstarrSpotiFlacManifestJson", _spotiFlacManifestJson);
-            engine.Execute(SpotiFlacExtensionCompatibility.RuntimeAdapterScript);
+            engine.Execute(CompatibilityAdapter);
         }
 
         var extension = engine.GetValue("_registeredExtension");
@@ -893,22 +906,23 @@ public class ExtensionSandbox
             var configObj = engine.Invoke(engine.GetValue("JSON").AsObject().Get("parse"), _settingsJson);
             engine.Invoke(initFn, configObj);
         }
-        return new EngineSlot(engine, extension);
+        return new EngineSlot(engine, extension) { LastUsed = _timeProvider.GetUtcNow() };
     }
 
     public SearchResult Search(string query, int limit)
     {
-        var searchFn = ExtensionObject.Get("customSearch");
+        var (engine, extension) = (Primary.Engine, Primary.Extension);
+        var searchFn = extension.Get("customSearch");
         if (!searchFn.IsCallable())
         {
-            searchFn = ExtensionObject.Get("searchTracks");
+            searchFn = extension.Get("searchTracks");
         }
 
         if (!searchFn.IsCallable()) return new SearchResult();
 
         try
         {
-            var jsResult = PrimaryEngine.Invoke(searchFn, query, PrimaryEngine.Evaluate($"({{ limit: {limit} }})"));
+            var jsResult = engine.Invoke(searchFn, query, engine.Evaluate($"({{ limit: {limit} }})"));
             return MapJsResultToSearchResult(jsResult);
         }
         catch (Exception ex)
@@ -921,12 +935,13 @@ public class ExtensionSandbox
 
     public Song? GetSong(string id)
     {
-        var fn = ExtensionObject.Get("getTrack");
+        var primary = Primary;
+        var fn = primary.Extension.Get("getTrack");
         if (!fn.IsCallable()) return null;
 
         try
         {
-            var jsResult = PrimaryEngine.Invoke(fn, id);
+            var jsResult = primary.Engine.Invoke(fn, id);
             if (!jsResult.IsObject()) return null;
 
             var item = jsResult.AsObject();
@@ -978,6 +993,12 @@ public class ExtensionSandbox
             isHealthProbe: hook is "probeMetadata" or "probePlaylist" or "probeStreaming" or "probeDownload" or "probeIntelligence");
         var previous = slot.HistoryInvocation;
         if (history != null) Volatile.Write(ref slot.HistoryInvocation, history);
+        // The regular checks come round all day; only what somebody asked for keeps an engine from resting.
+        if (!budget.IsHealthProbe)
+        {
+            slot.LastUsed = _timeProvider.GetUtcNow();
+            slot.Calls++;
+        }
         try
         {
             budget.Check();
@@ -1012,6 +1033,7 @@ public class ExtensionSandbox
         finally
         {
             if (history != null) Volatile.Write(ref slot.HistoryInvocation, previous);
+            if (!budget.IsHealthProbe) slot.LastUsed = _timeProvider.GetUtcNow();
         }
     }
 
@@ -1080,6 +1102,48 @@ public class ExtensionSandbox
     }
 
     internal int EngineCount => Volatile.Read(ref _slots).Length;
+
+    // Longer than anything a script keeps for the call after this one, such as what it prepared for a play.
+    internal static readonly TimeSpan RestAfter = TimeSpan.FromMinutes(20);
+    internal const int RestAfterCalls = 25;
+
+    /// <summary>
+    /// Starts the first engine anew and lets the others go once nobody has used them for a while. A script keeps the
+    /// answers it was given, hundreds of them and up to a hundred megabytes for one extension, and drops an old one only
+    /// when it is asked for it again.
+    /// </summary>
+    internal int RestIdleEngines()
+    {
+        if (!Monitor.TryEnter(_slotsLock)) return 0;
+        try
+        {
+            if (_closing) return 0;
+            var slots = _slots;
+            var before = _timeProvider.GetUtcNow() - RestAfter;
+            bool Idle(EngineSlot slot)
+            {
+                if (slot.LastUsed > before || !Monitor.TryEnter(slot.Gate)) return false;
+                Monitor.Exit(slot.Gate);
+                return true;
+            }
+            var kept = slots.Where((slot, index) => index == 0 || !Idle(slot)).ToArray();
+            var rested = slots.Length - kept.Length;
+            if (kept[0].Calls >= RestAfterCalls && Idle(kept[0]))
+                try
+                {
+                    kept[0] = CreateEngine();
+                    rested++;
+                }
+                catch (Exception exception)
+                {
+                    _logger.LogDebug(exception, "Extension {ExtensionId} keeps its engine; a new one could not start", Id);
+                }
+            // A call that took its engine just before keeps it until it is done.
+            if (rested > 0) Volatile.Write(ref _slots, kept);
+            return rested;
+        }
+        finally { Monitor.Exit(_slotsLock); }
+    }
 
     private sealed class EngineLease(EngineSlot slot) : IDisposable
     {
@@ -1262,12 +1326,13 @@ public class ExtensionSandbox
 
     public Album? GetAlbum(string id)
     {
-        var fn = ExtensionObject.Get("getAlbum");
+        var primary = Primary;
+        var fn = primary.Extension.Get("getAlbum");
         if (!fn.IsCallable()) return null;
 
         try
         {
-            var jsResult = PrimaryEngine.Invoke(fn, id);
+            var jsResult = primary.Engine.Invoke(fn, id);
             if (!jsResult.IsObject()) return null;
 
             var item = jsResult.AsObject();
@@ -1326,12 +1391,13 @@ public class ExtensionSandbox
 
     public Artist? GetArtist(string id)
     {
-        var fn = ExtensionObject.Get("getArtist");
+        var primary = Primary;
+        var fn = primary.Extension.Get("getArtist");
         if (!fn.IsCallable()) return null;
 
         try
         {
-            var jsResult = PrimaryEngine.Invoke(fn, id);
+            var jsResult = primary.Engine.Invoke(fn, id);
             if (!jsResult.IsObject()) return null;
 
             var item = jsResult.AsObject();

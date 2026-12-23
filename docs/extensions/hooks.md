@@ -91,7 +91,7 @@ To try it, zip the two files, put the ZIP at an HTTPS address, and choose **Sour
 - Throw an error when something went wrong. Allstarr treats it as a temporary failure, moves on to another source and tries yours again later. Returning nothing means the hook isn't supported.
 - A download has five minutes and every other hook twelve seconds; when the listener's request has less time left than that, so does the hook. `utils.getResolutionRemainingMs()` says how much is left.
 - A request is at most 1 MiB and an answer at most 4 MiB (4,194,304 characters).
-- `initialize(config)` and `cleanup()` are optional. `initialize` runs when a script engine starts and gets an empty object. Allstarr can start more than one engine for an extension, so keep nothing in a global variable that a second copy couldn't rebuild.
+- `initialize(config)` and `cleanup()` are optional. `initialize` runs when a script engine starts and gets an empty object. Allstarr can start more than one engine for an extension, and it replaces an engine nobody has used for 20 minutes with a fresh one to free its memory, without calling `cleanup`. So keep nothing in a global variable that a new copy couldn't rebuild; `storage` keeps what has to last.
 
 IDs are always strings in what you receive, and they're your own: whatever `searchTracks` returns as `id` comes back as `id` or `trackId` later. A field marked **required** below makes the item invalid when it's missing. Leave out optional facts you don't know; never guess an ISRC or a length, because matching trusts them.
 

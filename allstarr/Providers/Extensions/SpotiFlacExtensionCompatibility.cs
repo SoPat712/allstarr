@@ -668,8 +668,7 @@ public static class SpotiFlacExtensionCompatibility
           }
           var context = JSON.stringify([accountContext, settings]);
           if (context !== _sfTrackContext) {
-            _sfTrackCache = Object.create(null); _sfRawTrackCache = Object.create(null);
-            _sfEnrichedTracks = Object.create(null); _sfTrackCacheOrder = [];
+            _sfKnownTracks = Object.create(null); _sfKnownTrackOrder = [];
             if (_sfTrackContext !== null || accountContext != null) _allstarrInitializedSettings = null;
             _sfTrackContext = context;
           }
@@ -815,33 +814,35 @@ public static class SpotiFlacExtensionCompatibility
             replayGain: _sfReplayGain(value), snapshotVersion: _sfFirst(value, ['snapshotVersion','snapshot_version'])
           };
         }
-        var _sfTrackCache = Object.create(null);
-        var _sfRawTrackCache = Object.create(null);
-        var _sfEnrichedTracks = Object.create(null);
-        var _sfTrackCacheOrder = [];
-        function _sfRememberTrack(track, raw) {
-          if (!track || !track.id) return track;
+        // Kept as text: hundreds of tracks as objects take several times as much memory.
+        var _sfKnownTracks = Object.create(null);
+        var _sfKnownTrackOrder = [];
+        function _sfKnownTrack(id) {
+          var known = _sfKnownTracks[id];
+          return known ? JSON.parse(known.json) : null;
+        }
+        function _sfRememberTrack(track, raw, enriched) {
+          if (!track || !track.id || !raw) return track;
           var id = String(track.id);
-          if (_sfEnrichedTracks[id] && _sfTrackCache[id]) return _sfTrackCache[id];
-          if (!Object.prototype.hasOwnProperty.call(_sfTrackCache, id)) _sfTrackCacheOrder.push(id);
-          _sfTrackCache[id] = track;
-          if (raw) _sfRawTrackCache[id] = raw.track || raw;
-          while (_sfTrackCacheOrder.length > 512) {
-            var removed = _sfTrackCacheOrder.shift();
-            delete _sfTrackCache[removed]; delete _sfRawTrackCache[removed]; delete _sfEnrichedTracks[removed];
-          }
+          var known = _sfKnownTracks[id];
+          if (known && known.enriched && !enriched) return _sfTrack(JSON.parse(known.json));
+          var json;
+          try { json = JSON.stringify(raw.track || raw); } catch (_) { return track; }
+          if (!known) _sfKnownTrackOrder.push(id);
+          _sfKnownTracks[id] = { json: json, enriched: enriched === true };
+          while (_sfKnownTrackOrder.length > 512) delete _sfKnownTracks[_sfKnownTrackOrder.shift()];
           return track;
         }
         function _sfTrackDetail(id) {
-          if (_sfEnrichedTracks[id]) return _sfTrackCache[id];
-          var raw = _sfRawTrackCache[id];
+          var raw = _sfKnownTrack(id);
+          if (raw && _sfKnownTracks[id].enriched) return _sfTrack(raw);
           if (!raw && typeof _spotiflacExtension.getTrack === 'function') {
             raw = _spotiflacExtension.getTrack(id);
             raw = raw && (raw.track || raw);
           }
           if (!raw) {
             _sfSearch({ query: id, page: { limit: 10 } }, 'tracks', _sfTrack);
-            raw = _sfRawTrackCache[id];
+            raw = _sfKnownTrack(id);
           }
           if (!raw) return null;
           var original = raw;
@@ -852,9 +853,7 @@ public static class SpotiFlacExtensionCompatibility
               if (candidate && String(candidate.id || candidate.track_id || '') === id) raw = Object.assign({}, original, candidate);
             } catch (_) {}
           }
-          var track = _sfRememberTrack(_sfTrack(raw), raw);
-          _sfEnrichedTracks[id] = true;
-          return track;
+          return _sfRememberTrack(_sfTrack(raw), raw, true);
         }
         var _sfPrepared = Object.create(null);
         var _sfPreparedOrder = [];
@@ -893,7 +892,8 @@ public static class SpotiFlacExtensionCompatibility
           try {
             if (typeof _spotiflacExtension.getTrack === 'function') track = _spotiflacExtension.getTrack(request.trackId);
           } catch (_) {}
-          track = track || _sfTrackCache[String(request.trackId)] || {};
+          var known = track ? null : _sfKnownTrack(String(request.trackId));
+          track = track || (known && _sfTrack(known)) || {};
           return Object.assign({}, track, { id: track.id || request.trackId, name: track.name || track.title || '',
             duration_ms: Number(track.duration_ms || track.durationMs || 0) });
         }
@@ -1143,6 +1143,12 @@ public static class SpotiFlacExtensionCompatibility
           id = String(id);
           var known = _sfArtistAnswers[id];
           if (known && Date.now() - known.at < 60000) return known.value;
+          // Whole artists are large, so the ones whose minute is over go before the next is kept.
+          _sfArtistAnswerOrder = _sfArtistAnswerOrder.filter(function(other) {
+            if (Date.now() - _sfArtistAnswers[other].at < 60000) return true;
+            delete _sfArtistAnswers[other];
+            return false;
+          });
           var value = typeof _spotiflacExtension.getArtist === 'function' ? _spotiflacExtension.getArtist(id) : null;
           if (!value) return null;
           if (!Object.prototype.hasOwnProperty.call(_sfArtistAnswers, id)) _sfArtistAnswerOrder.push(id);

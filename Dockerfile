@@ -62,6 +62,9 @@ COPY --from=webui /src/webui/build ./wwwroot/
 # so Kestrel does not report a duplicate address override during every startup.
 ENV ASPNETCORE_HTTP_PORTS=
 
+# The system allocator otherwise keeps up to eight memory pools per processor core, each holding on to what was freed in it.
+ENV MALLOC_ARENA_MAX=4
+
 EXPOSE 8080 5275
 
 # Last, so a new commit only changes this small layer.

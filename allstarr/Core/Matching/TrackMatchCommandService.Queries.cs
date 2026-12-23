@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using allstarr.Core.Capabilities;
+using allstarr.Core.Operations;
 using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
@@ -9,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Matching;
 
-public sealed partial class TrackMatchCommandService
+public sealed partial class TrackMatchCommandService : IQuietMemoryHolder
 {
     public async Task<TrackMatchDetailData> GetDetailAsync(
         TrackMatchActor actor,
@@ -363,6 +364,12 @@ public sealed partial class TrackMatchCommandService
     private static readonly TimeSpan SharedLibraryLifetime = TimeSpan.FromMinutes(5);
     private readonly ConcurrentDictionary<string, SharedLibrary> _sharedLibraries = new(StringComparer.Ordinal);
     private sealed record SharedLibrary(string Fingerprint, DateTimeOffset LoadedAt, TrackMatchLibrarySnapshot Snapshot);
+
+    void IQuietMemoryHolder.LetGo()
+    {
+        var before = clock.UtcNow - SharedLibraryLifetime;
+        foreach (var stale in _sharedLibraries.Where(item => item.Value.LoadedAt <= before).ToArray()) _sharedLibraries.TryRemove(stale);
+    }
 
     private async Task<TrackMatchLibrarySnapshot> SharedLibraryAsync(AllstarrDbContext db, string key,
         Func<TrackMatchLibrarySnapshot?, Task<TrackMatchLibrarySnapshot>> load, CancellationToken cancellationToken)

@@ -7,13 +7,20 @@ namespace allstarr.Core.Matching;
 // songs and takes a second or more on a large household. Paging, sorting and switching filters all reuse the same rows,
 // so they are kept while the revision of everything they read is unchanged. A few minutes' limit covers anything a
 // revision can't see. Requests that arrive together (the page and the next page fetched ahead) share one build.
-public sealed class TrackMatchReviewMemo(IPlatformClock clock)
+public sealed class TrackMatchReviewMemo(IPlatformClock clock) : IQuietMemoryHolder
 {
     internal static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
     private const int MaxEntries = 8;
     private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
 
     private sealed record Entry(string Revision, DateTimeOffset Expires, Lazy<Task<object>> Rows);
+
+    void IQuietMemoryHolder.LetGo() => DropExpired(clock.UtcNow);
+
+    private void DropExpired(DateTimeOffset now)
+    {
+        foreach (var stale in _entries.Where(item => item.Value.Expires <= now).ToArray()) _entries.TryRemove(stale);
+    }
 
     internal async Task<T> GetAsync<T>(string key, string revision, Func<Task<T>> build, CancellationToken cancellationToken)
         where T : class
@@ -35,8 +42,7 @@ public sealed class TrackMatchReviewMemo(IPlatformClock clock)
             }
             if (saved == null && _entries.Count >= MaxEntries)
             {
-                foreach (var stale in _entries.Where(item => item.Value.Expires <= now).ToArray())
-                    _entries.TryRemove(stale);
+                DropExpired(now);
                 if (_entries.Count >= MaxEntries) _entries.Clear();
             }
             // The shared build doesn't stop when the request that started it goes away; the next request reuses it.

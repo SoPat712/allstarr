@@ -22,6 +22,8 @@ public static class TrackIdentityRegistration
         services.TryAddSingleton<MatchLibrarySearch>();
         services.TryAddSingleton<TrackMatchCommandService>();
         services.TryAddSingleton<TrackMatchReviewMemo>();
+        services.AddSingleton<Core.Operations.IQuietMemoryHolder>(provider => provider.GetRequiredService<TrackMatchCommandService>());
+        services.AddSingleton<Core.Operations.IQuietMemoryHolder>(provider => provider.GetRequiredService<TrackMatchReviewMemo>());
         services.TryAddSingleton<PlaylistRematchService>();
         services.TryAddSingleton<PlaylistMatchPublication>();
         services.TryAddSingleton<TrackRematchAllService>();

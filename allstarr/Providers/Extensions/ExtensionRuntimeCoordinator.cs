@@ -2,6 +2,7 @@ using allstarr.Core.Caching;
 using allstarr.Core.Playback;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Providers.Spotify;
+using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using allstarr.Core.Downloads;
 using allstarr.Services.Common;
@@ -12,7 +13,7 @@ using System.Text.Json;
 
 namespace allstarr.Core.Extensions;
 
-public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsyncDisposable
+public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsyncDisposable, IQuietMemoryHolder
 {
     private const long MaximumStorageBytesPerExtension = 4L * 1024 * 1024;
     private readonly IDbContextFactory<AllstarrDbContext> _factory;
@@ -727,6 +728,12 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
             ? _controlPlane.WriteLogAsync(packageId, "information", eventCode, success, "extension-session")
             : _controlPlane.WriteLogAsync(packageId, "warning", "session.failed",
                 $"Sign-in did not complete ({view.ReasonCode}).", "extension-session");
+
+    void IQuietMemoryHolder.LetGo()
+    {
+        var rested = _sandboxes.Values.Sum(sandbox => sandbox.RestIdleEngines());
+        if (rested > 0) _logger.LogInformation("{Engines} extension engines nobody has used for a while start afresh", rested);
+    }
 
     public ExtensionStorageUsageSnapshot GetStorageUsage()
     {

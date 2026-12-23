@@ -3,9 +3,18 @@ using System.Runtime.InteropServices;
 
 namespace allstarr.Core.Operations;
 
+/// <summary>
+/// Something that keeps what it worked out to answer the next request sooner. Told once the server has been quiet for a
+/// few minutes, it lets go of what has expired or hasn't been used for a while.
+/// </summary>
+public interface IQuietMemoryHolder
+{
+    void LetGo();
+}
+
 // Every request slows down when the whole process stalls, and nothing else says why. This watches from a thread of its
 // own so it keeps running when the shared pool can't: a late tick is a freeze or a collection, a late pool item is starvation.
-public sealed class RuntimeStallMonitor(ILogger<RuntimeStallMonitor> logger) : IHostedService
+public sealed class RuntimeStallMonitor(ILogger<RuntimeStallMonitor> logger, IEnumerable<IQuietMemoryHolder>? holders = null) : IHostedService
 {
     private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan WorthLogging = TimeSpan.FromMilliseconds(500);
@@ -73,6 +82,7 @@ public sealed class RuntimeStallMonitor(ILogger<RuntimeStallMonitor> logger) : I
             if (now - quietAt < QuietEvery) continue;
             quietAt = now;
             if (!release.IsDue(now, GC.GetTotalAllocatedBytes())) continue;
+            LetGo();
             GiveBack();
             // This pause was asked for, so the next tick doesn't report it as a stall.
             last = clock.Elapsed;
@@ -80,6 +90,17 @@ public sealed class RuntimeStallMonitor(ILogger<RuntimeStallMonitor> logger) : I
             collections = GC.CollectionCount(2);
             poolSent = TimeSpan.Zero;
         }
+    }
+
+    private void LetGo()
+    {
+        foreach (var holder in holders ?? [])
+            // On the pool and bounded, because a holder may run an extension's own start.
+            try { Task.Run(holder.LetGo).Wait(TimeSpan.FromSeconds(30)); }
+            catch (Exception error)
+            {
+                logger.LogDebug(error, "{Holder} kept its memory", holder.GetType().Name);
+            }
     }
 
     // The collector fills the gaps that finished work left only with later work, and the system allocator keeps what was
