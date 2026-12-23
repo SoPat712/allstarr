@@ -32,25 +32,54 @@ internal static class MusicAlbumReleases
 
     // Without a barcode or track list the same album from two services survives Collapse. On one artist's page an
     // owned album, or the first service's copy, stands in for another service's copy with the same title, edition and
-    // explicitness (and, between services, the same year and length).
-    internal static List<Album> WithoutServiceRepeats(IEnumerable<Album> albums)
+    // explicitness (and, between services, the same year and length). Services date an old album by its first release or
+    // by the day they got it, so a title that both list only once is one album whatever the years say.
+    internal static List<Album> WithoutServiceRepeats(IEnumerable<Album> found)
     {
+        var albums = found.ToArray();
+        var titles = albums.Where(album => !album.IsLocal).CountBy(Listing).ToDictionary();
         var kept = new List<Album>();
         // Each album's family is worked out once and looked up, not compared with every album kept so far.
         var families = new Dictionary<string, List<Album>>(StringComparer.Ordinal);
         foreach (var album in albums)
         {
-            var family = FamilyKey(album);
+            var family = RepeatKey(album);
             var known = families.GetValueOrDefault(family);
-            if (!album.IsLocal && known?.Any(other => Agree(other.IsExplicit, album.IsExplicit) &&
-                    (other.IsLocal || Service(other.ExternalProvider) != Service(album.ExternalProvider) &&
-                     Agree(other.Year, album.Year) && Agree(other.SongCount, album.SongCount))) == true)
-                continue;
+            if (!album.IsLocal && known?.Any(other => StandsFor(other, album,
+                    !other.IsLocal && titles[Listing(other)] == 1 && titles[Listing(album)] == 1)) == true) continue;
             kept.Add(album);
             if (known == null) families[family] = known = [];
             known.Add(album);
         }
         return kept;
+
+        static (string, string) Listing(Album album) => (Service(album.ExternalProvider), FamilyKey(album));
+    }
+
+    /// <summary>Whether one of two albums with the same <see cref="RepeatKey"/> can be shown for the other, a service's.</summary>
+    /// <param name="listedOnce">Each of the two services has only this one album of the title.</param>
+    internal static bool StandsFor(Album kept, Album other, bool listedOnce = false)
+    {
+        if (!Agree(kept.IsExplicit, other.IsExplicit)) return false;
+        // One service writes "Hummer - Single" and another "Hummer". Titles that differ like that need more to go on, so
+        // an album never hides the single it is named after.
+        if (TitleKey(kept) != TitleKey(other) && !(Agree(kept.Year, other.Year) && Agree(IsShort(kept), IsShort(other)))) return false;
+        return kept.IsLocal || Service(kept.ExternalProvider) != Service(other.ExternalProvider) &&
+            (Agree(kept.Year, other.Year) || listedOnce && IsShort(kept) != true && IsShort(other) != true) &&
+            Agree(kept.SongCount, other.SongCount);
+    }
+
+    // A single or an EP rather than an album; null when nothing says so.
+    private static bool? IsShort(Album album)
+    {
+        var title = BareTitle(album);
+        if (FuzzyMatcher.WithoutAlbumFormat(title).Length < title.Trim().Length) return true;
+        return album.ReleaseType?.Trim().ToLowerInvariant() switch
+        {
+            "single" or "ep" => true,
+            "album" => false,
+            _ => album.SongCount > 6 ? false : null
+        };
     }
 
     private static string Service(string? provider) => AppleMusicClient.NormalizeProviderId(provider ?? "");
@@ -164,18 +193,24 @@ internal static class MusicAlbumReleases
     private static string ArtistKey(Album album) => FuzzyMatcher.NormalizeForMatching(
         FuzzyMatcher.SplitCredits(album.Artist).FirstOrDefault() ?? album.Artists.FirstOrDefault()?.Name ?? "");
 
-    private static string TitleKey(Album album)
+    private static string TitleKey(Album album) => FuzzyMatcher.NormalizeForMatching(BareTitle(album));
+
+    private static string BareTitle(Album album)
     {
         var title = Regex.Replace(album.Title, @"\s*[\(\[](?:explicit|clean)[\)\]]\s*$", "", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         var suffix = " (" + album.Edition + ")";
         if (!string.IsNullOrWhiteSpace(album.Edition) && title.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
             title = title[..^suffix.Length];
-        return FuzzyMatcher.NormalizeForMatching(title);
+        return title;
     }
 
     private static string EditionKey(Album album) => FuzzyMatcher.NormalizeForMatching(album.Edition ?? "");
 
     internal static string FamilyKey(Album album) => ArtistKey(album) + "|" + TitleKey(album) + "|" + EditionKey(album);
+
+    /// <summary>The family without the format some services add to a title, as in "Hummer - Single".</summary>
+    internal static string RepeatKey(Album album) =>
+        ArtistKey(album) + "|" + FuzzyMatcher.NormalizeAlbumForMatching(BareTitle(album)) + "|" + EditionKey(album);
 
     internal static bool HasReleaseEvidence(Album album) => NormalizeUpc(album.Upc) != null || HasTrackEvidence(album);
 
@@ -199,28 +234,10 @@ internal static class MusicAlbumReleases
         }).ToList();
     }
 
-    private static Album Copy(Album source, string title) => new()
+    private static Album Copy(Album source, string title)
     {
-        Id = source.Id,
-        Title = title,
-        Artist = source.Artist,
-        ArtistId = source.ArtistId,
-        Artists = source.Artists,
-        Label = source.Label,
-        Notes = source.Notes,
-        ProviderIds = source.ProviderIds,
-        LastFmUrl = source.LastFmUrl,
-        ReleaseDate = source.ReleaseDate,
-        Year = source.Year,
-        SongCount = source.SongCount,
-        CoverArtUrl = source.CoverArtUrl,
-        Genre = source.Genre,
-        IsLocal = source.IsLocal,
-        ExternalProvider = source.ExternalProvider,
-        ExternalId = source.ExternalId,
-        Songs = source.Songs,
-        IsExplicit = source.IsExplicit,
-        Upc = source.Upc,
-        Edition = source.Edition
-    };
+        var copy = source.Copy();
+        copy.Title = title;
+        return copy;
+    }
 }

@@ -317,6 +317,8 @@ public partial class JellyfinController
                     .Select(parsed => GetProviderAlbumAsync(provider, parsed.externalId!, cancellationToken));
                 allAlbums.AddRange((await Task.WhenAll(lookups)).OfType<Album>());
             }
+            if (await artistTask is { } named)
+                allAlbums = allAlbums.Select(album => StreamingArtistCatalog.FiledUnder(album, named.Id, named.Name)).ToList();
             data = new(allTracks, allAlbums, await artistTask);
             _artistQueryData[key] = data;
         }

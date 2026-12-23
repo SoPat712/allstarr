@@ -718,6 +718,8 @@ public partial class JellyfinResponseBuilder
             ["MediaType"] = "Unknown",
             ["ChildCount"] = album.SongCount ?? album.Songs.Count
         };
+        // Some services list an artist's albums without their lengths, and an app would show "0 songs".
+        if (!album.IsLocal && album.SongCount is not > 0 && album.Songs.Count == 0) item.Remove("ChildCount");
 
         if (!album.IsLocal && !string.IsNullOrEmpty(album.ExternalProvider))
         {

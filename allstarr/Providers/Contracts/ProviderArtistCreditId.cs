@@ -10,11 +10,15 @@ namespace allstarr.Core.Capabilities;
 /// </summary>
 public static class ProviderArtistCreditId
 {
-    private const string Prefix = "credit:n.";
+    private const string Kind = "credit:";
+    private const string Prefix = Kind + "n.";
 
     /// <summary>The stand-in for a name, or null for one that is too long for an id.</summary>
     public static string? For(string name) =>
         Encoding.UTF8.GetByteCount(name) <= 300 ? Prefix + Base64Url.EncodeToString(Encoding.UTF8.GetBytes(name)) : null;
+
+    /// <summary>Whether an app's artist id holds a stand-in, old or new, rather than an id the service gave.</summary>
+    public static bool IsStandIn(string itemId) => itemId.Contains("-artist-" + Kind, StringComparison.Ordinal);
 
     /// <summary>The name a stand-in carries, or null for any other id.</summary>
     public static string? Name(string id)

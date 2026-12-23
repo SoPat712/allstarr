@@ -206,14 +206,16 @@ public sealed partial class V2ArtistEndpoints
         var all = found.ToArray();
         // A library album takes its kind from a service's copy of it, which says so; the library does not.
         var kinds = all.Where(album => !album.IsLocal && !string.IsNullOrWhiteSpace(album.ReleaseType))
-            .GroupBy(MusicAlbumReleases.FamilyKey, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First().ReleaseType, StringComparer.Ordinal);
+            .ToLookup(MusicAlbumReleases.RepeatKey, StringComparer.Ordinal);
         return MusicAlbumReleases.WithoutServiceRepeats(MusicAlbumReleases.Collapse(all))
             .OrderBy(album => album.Year == null).ThenByDescending(album => album.Year)
             .Select(album =>
             {
                 // A library album whose kind no service states stays an album, as the media server lists it: its song count
                 // says only how much of it the library holds.
-                var type = Kind(album.ReleaseType ?? kinds.GetValueOrDefault(MusicAlbumReleases.FamilyKey(album)), album.IsLocal ? null : album.SongCount);
+                var copies = album.ReleaseType == null ? kinds[MusicAlbumReleases.RepeatKey(album)].ToArray() : [];
+                var type = Kind(album.ReleaseType ?? (copies.FirstOrDefault(copy => MusicAlbumReleases.FamilyKey(copy) == MusicAlbumReleases.FamilyKey(album)) ??
+                    copies.FirstOrDefault(copy => MusicAlbumReleases.StandsFor(album, copy)))?.ReleaseType, album.IsLocal ? null : album.SongCount);
                 return album.IsLocal && summaries.TryGetValue(album.Id, out var summary)
                     ? summary with { Type = type }
                     : V2AlbumEndpoints.Summary(album.Id, album) with { Type = type, Provider = libraryArtists?.ServiceProvider(V2Ids.Album(album.Id), V2IdKind.Album) };

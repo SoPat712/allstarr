@@ -1,3 +1,4 @@
+using allstarr.Core.Capabilities;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
@@ -117,6 +118,114 @@ public sealed class StreamingArtistCatalogTests
             if (shown.Count < 2) await Task.Delay(50);
         }
         Assert.Equal(["deezer", "applemusic"], shown.Select(link => link.Provider));
+    }
+
+    [Fact]
+    public async Task EveryAlbumTheArtistLeadsNamesTheArtistBeingViewed()
+    {
+        // Deezer stands for a service that names the artist on an album without saying which artist that is.
+        var standIn = "ext-deezer-artist-" + ProviderArtistCreditId.For("Grimes");
+        var gateway = Gateway();
+        gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "grimes"))
+            .ReturnsAsync(() =>
+            [
+                Credited(Album("deezer", "dz1", "Visions"), standIn, "Grimes"),
+                Credited(Album("deezer", "dz2", "Kill V. Maim"), standIn, "Grimes & HANA"),
+                Credited(Album("deezer", "dz3", "Welcome to the Opera"), "ext-deezer-artist-anyma", "Anyma")
+            ]);
+        gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "applemusic", "apple"))
+            .ReturnsAsync(() => [Credited(Album("applemusic", "a1", "Visions"), "ext-applemusic-artist-apple", "Grimes"),
+                Credited(Album("applemusic", "a2", "Miss Anthropocene"), "ext-applemusic-artist-apple", "Grimes")]);
+        gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "qobuz", "namesake")).ReturnsAsync([]);
+
+        var albums = await new StreamingArtistCatalog(gateway.Object).AlbumsAsync(_context, "deezer", "grimes", Grimes());
+
+        // Apps read the credits, not only the first artist: another service's id there made an own album a guest appearance.
+        Assert.Equal(
+        [
+            ("ext-deezer-album-dz1", "ext-deezer-artist-grimes", "Grimes"),
+            ("ext-deezer-album-dz2", "ext-deezer-artist-grimes", "Grimes & HANA"),
+            ("ext-deezer-album-dz3", "ext-deezer-artist-anyma", "Anyma"),
+            ("ext-applemusic-album-a2", "ext-deezer-artist-grimes", "Grimes")
+        ], albums.Select(album => (album.Id, album.ArtistId, album.Artists[0].Name)));
+        Assert.All(albums, album => Assert.Equal(album.ArtistId, album.Artists[0].Id));
+    }
+
+    [Theory]
+    // One service writes the format into the title and another doesn't.
+    [InlineData("Oblivion - Single", 2012, null, "Oblivion", 2012, "single", true)]
+    [InlineData("Oblivion", 2012, "single", "Oblivion - Single", 2012, null, true)]
+    [InlineData("Oblivion - EP", 2012, null, "Oblivion", 2012, null, true)]
+    [InlineData("Oblivion - Single (Explicit)", 2012, null, "Oblivion", 2012, null, true)]
+    // An album and the single named after it, and singles of different years, are two releases.
+    [InlineData("Oblivion", 2012, "album", "Oblivion - Single", 2012, null, false)]
+    [InlineData("Oblivion - Single", 2012, null, "Oblivion", 2012, "album", false)]
+    [InlineData("Oblivion - Single", 2012, null, "Oblivion", 2019, "single", false)]
+    [InlineData("Oblivion - Single", 2012, null, "Oblivion (Remixes)", 2012, "single", false)]
+    public void ASingleIsListedOnceHoweverItsServicesWriteTheTitle(string title, int year, string? type,
+        string otherTitle, int otherYear, string? otherType, bool one)
+    {
+        var first = Album("applemusic", "a1", title);
+        (first.Year, first.ReleaseType) = (year, type);
+        var second = Album("deezer", "dz1", otherTitle);
+        (second.Year, second.ReleaseType) = (otherYear, otherType);
+
+        var shown = MusicAlbumReleases.WithoutServiceRepeats([first, second]).Select(album => album.Id);
+
+        Assert.Equal(one ? ["ext-applemusic-album-a1"] : ["ext-applemusic-album-a1", "ext-deezer-album-dz1"], shown);
+    }
+
+    [Fact]
+    public void ASingleThatGetsARatingInItsTitleIsStillASingle()
+    {
+        var rated = Album("deezer", "dz1", "Oblivion");
+        (rated.IsExplicit, rated.ReleaseType) = (true, "single");
+        var clean = Album("deezer", "dz2", "Oblivion");
+        (clean.IsExplicit, clean.ReleaseType) = (false, "single");
+
+        Assert.Equal([("Oblivion (Explicit)", "single"), ("Oblivion (Clean)", "single")],
+            MusicAlbumReleases.Collapse([rated, clean]).Select(album => (album.Title, album.ReleaseType)));
+    }
+
+    [Fact]
+    public void AnOldAlbumIsListedOnceWhenItsServicesDateItDifferently()
+    {
+        Album Dated(string provider, string id, string title, int year, int? songs = null)
+        {
+            var album = Album(provider, id, title);
+            (album.Year, album.SongCount) = (year, songs);
+            return album;
+        }
+
+        var shown = MusicAlbumReleases.WithoutServiceRepeats(
+        [
+            Dated("applemusic", "a1", "Visions", 2012, 13), Dated("applemusic", "a2", "Remixes", 2013, 8),
+            Dated("applemusic", "a3", "Grimes", 2010, 10), Dated("applemusic", "a4", "Grimes", 2020, 12),
+            Dated("deezer", "dz1", "Visions", 2018), Dated("deezer", "dz2", "Remixes", 2016, 20),
+            Dated("deezer", "dz3", "Grimes", 2015)
+        ]).Select(album => album.ExternalId);
+
+        // Another length, or a title one service has two albums of, says nothing about which album it is.
+        Assert.Equal(["a1", "a2", "a3", "a4", "dz2", "dz3"], shown);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(13, true)]
+    public void ALibraryAlbumDoesNotHideTheSingleNamedAfterIt(int songs, bool both)
+    {
+        var library = new Album { Id = "library", Title = "Oblivion", Artist = "Grimes", Year = 2012, SongCount = songs, IsLocal = true };
+        var single = Album("applemusic", "a1", "Oblivion - Single");
+        (single.Year, single.SongCount) = (2012, 1);
+
+        Assert.Equal(both ? 2 : 1, MusicAlbumReleases.WithoutServiceRepeats([library, single]).Count);
+    }
+
+    private static Album Credited(Album album, string artistId, string name)
+    {
+        (album.Artist, album.ArtistId) = (name, artistId);
+        album.Artists = [new Artist { Id = artistId, Name = name }];
+        return album;
     }
 
     private static Task<Artist?> Grimes() => Task.FromResult<Artist?>(

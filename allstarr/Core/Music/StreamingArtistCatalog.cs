@@ -1,3 +1,4 @@
+using allstarr.Core.Capabilities;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
@@ -31,10 +32,12 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
         var linkedTask = artist == null || string.IsNullOrWhiteSpace(artist.Name) || emptyArtists?.IsEmpty(artist) == true
             ? null : LinkedAsync(context, provider, artistId, artist.Name, ownTask);
         var own = await ownTask;
-        if (linkedTask == null || artist == null || own.Count == 0) return own;
+        if (artist == null || own.Count == 0) return own;
+        var pageId = string.IsNullOrWhiteSpace(artist.Id) ? $"ext-{provider}-artist-{artistId}" : artist.Id;
+        own = own.Select(album => FiledUnder(album, pageId, artist.Name)).ToList();
+        if (linkedTask == null) return own;
         var linked = await linkedTask;
         if (linked.Count == 0) return own;
-        var pageId = string.IsNullOrWhiteSpace(artist.Id) ? $"ext-{provider}-artist-{artistId}" : artist.Id;
         var others = await Task.WhenAll(linked.Select(link => OtherAlbumsAsync(context, link, pageId, artist.Name)));
         return MusicAlbumReleases.WithoutServiceRepeats(MusicAlbumReleases.Collapse(own.Concat(others.SelectMany(found => found))));
     }
@@ -128,13 +131,28 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
         catch (Exception error) when (error is not OperationCanceledException) { return []; }
         var artistKey = FuzzyMatcher.NormalizeForMatching(name);
         return albums.Where(album => string.IsNullOrWhiteSpace(album.Artist) || MusicCatalogMerge.LeadArtistMatches(album.Artist, artistKey))
-            .Select(album =>
-            {
-                var copy = album.Copy();
-                if (string.IsNullOrWhiteSpace(copy.Artist)) copy.Artist = name;
-                copy.ArtistId = pageId;
-                return copy;
-            }).ToArray();
+            .Select(album => Filed(album, pageId, name)).ToArray();
+    }
+
+    /// <summary>
+    /// The album with the viewed artist's id where its service only names them. Apps list the albums that carry the id as
+    /// the artist's own and show all others as guest appearances, or not at all.
+    /// </summary>
+    internal static Album FiledUnder(Album album, string artistId, string name) =>
+        !album.IsLocal && (string.IsNullOrWhiteSpace(album.ArtistId) || ProviderArtistCreditId.IsStandIn(album.ArtistId)) &&
+        !string.IsNullOrWhiteSpace(name) &&
+        (string.IsNullOrWhiteSpace(album.Artist) || MusicCatalogMerge.LeadArtistMatches(album.Artist, FuzzyMatcher.NormalizeForMatching(name)))
+            ? Filed(album, artistId, name) : album;
+
+    private static Album Filed(Album album, string artistId, string name)
+    {
+        var copy = album.Copy();
+        if (string.IsNullOrWhiteSpace(copy.Artist)) copy.Artist = name;
+        copy.ArtistId = artistId;
+        // A joint credit such as "Tame Impala & JENNIE" keeps its words and opens the artist it was found under.
+        if (album.Artists.Count > 0)
+            copy.Artists = [new Artist { Id = artistId, Name = album.Artists[0].Name }, .. album.Artists.Skip(1)];
+        return copy;
     }
 
     private static string Service(string? provider) => Matching.ServiceCatalog.Of(provider ?? "");

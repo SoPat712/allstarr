@@ -1,3 +1,4 @@
+using allstarr.Core.Capabilities;
 using System.Net;
 using System.Text.Json;
 using allstarr.Core.Protocols;
@@ -365,6 +366,44 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.Verify(item => item.GetArtistTracksAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "one"), Times.Once);
         gateway.Verify(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>()), Times.Exactly(3));
         gateway.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task JellyfinFeishinArtistAlbums_AreTheArtistsOwnWhenTheServiceOnlyNamesThem()
+    {
+        var standIn = "ext-deezer-artist-" + ProviderArtistCreditId.For("Query Artist");
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.GetArtistAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "one"))
+            .ReturnsAsync(new Artist { Id = "ext-deezer-artist-one", Name = "Query Artist" });
+        gateway.Setup(item => item.GetArtistTracksAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "one")).ReturnsAsync([]);
+        gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "one"))
+            .ReturnsAsync(() => [Named("own", "Query Artist", standIn), Named("guest", "Other", "ext-deezer-artist-other")]);
+        using var factory = ProviderQueryFactory(gateway.Object);
+        using var client = factory.CreateClient();
+
+        using var own = JsonDocument.Parse(await client.GetStringAsync(
+            "/Items?AlbumArtistIds=ext-deezer-artist-one&IncludeItemTypes=MusicAlbum&Fields=ChildCount&api_key=fixture-key"));
+        using var appearsOn = JsonDocument.Parse(await client.GetStringAsync(
+            "/Items?ContributingArtistIds=ext-deezer-artist-one&IncludeItemTypes=MusicAlbum&api_key=fixture-key"));
+
+        AssertQueryPage(own.RootElement, 0, 1, ["ext-deezer-album-own"]);
+        AssertQueryPage(appearsOn.RootElement, 0, 1, ["ext-deezer-album-guest"]);
+        var album = own.RootElement.GetProperty("Items")[0];
+        // Feishin puts an album under "Albums" only when one of these is the artist being viewed.
+        Assert.Equal("ext-deezer-artist-one", Assert.Single(album.GetProperty("AlbumArtists").EnumerateArray()).GetProperty("Id").GetString());
+        // The service didn't say how many songs it holds, which isn't the same as none.
+        Assert.False(album.TryGetProperty("ChildCount", out _));
+
+        static Album Named(string id, string artist, string artistId) => new()
+        {
+            Id = "ext-deezer-album-" + id,
+            ExternalProvider = "deezer",
+            ExternalId = id,
+            Title = id,
+            Artist = artist,
+            ArtistId = artistId,
+            Artists = [new Artist { Id = artistId, Name = artist }]
+        };
     }
 
     [Theory]
