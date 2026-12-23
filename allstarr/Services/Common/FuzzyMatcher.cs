@@ -114,6 +114,18 @@ public static partial class FuzzyMatcher
     private static string StripAlbumFormatSuffix(string? album) =>
         AlbumFormatSuffixRegex().Replace(album ?? string.Empty, string.Empty);
 
+    /// <summary>
+    /// What says whether two album titles are the same. Matching drops every sign, which would leave "÷ (Deluxe)" and
+    /// "× (Deluxe)" both as "deluxe"; those that can be a title of their own stay here.
+    /// </summary>
+    public static string AlbumTitleKey(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return string.Empty;
+        var key = NormalizeForMatching(title);
+        var signs = string.Concat(title.Where(character => character is '+' or '=' or '×' or '÷'));
+        return signs.Length > 0 ? $"{key} {signs}".TrimStart() : key.Length > 0 ? key : title.Trim();
+    }
+
     /// <summary>An album title without the format a service appends to it, as in "Hi, It's Me - EP".</summary>
     public static string WithoutAlbumFormat(string? album) => StripAlbumFormatSuffix(album).Trim();
 

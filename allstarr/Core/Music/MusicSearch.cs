@@ -352,7 +352,7 @@ public sealed partial class MusicSearchService(
             return Merge(request.Query, nativeRows.Where(item => item.Kind == MusicItemKind.Artist ||
                 item.Kind == MusicItemKind.Album && context.Policy?.Preferences.ExplicitFilter != "CleanOnly" ||
                 context.Policy?.Includes(item.ExplicitContentLyrics) != false),
-                request.Songs.Apply(ready.Songs), request.Albums.Apply(MusicAlbumReleases.Collapse(ready.Albums)),
+                request.Songs.Apply(ready.Songs), request.Albums.Apply(OneCopyEach(ready.Albums)),
                 request.Artists.Apply(ready.Artists), request.Playlists.Apply(readyPlaylists), null);
         }
 
@@ -407,22 +407,23 @@ public sealed partial class MusicSearchService(
                 return Merge(request.Query, nativeRows.Where(item => item.Kind == MusicItemKind.Artist ||
                     item.Kind == MusicItemKind.Album && context.Policy?.Preferences.ExplicitFilter != "CleanOnly" ||
                     context.Policy?.Includes(item.ExplicitContentLyrics) != false), originalSongs,
-                    request.Albums.Apply(MusicAlbumReleases.Collapse(originalAlbums)), artists, playlists, null);
+                    request.Albums.Apply(OneCopyEach(originalAlbums)), artists, playlists, null);
             }
 
             async Task<MusicSearchResult<TPayload>> EnrichAsync()
             {
+                IReadOnlySet<string>? savedAlbums = null;
                 if (savedLibrary != null)
                 {
                     try
                     {
                         using (RequestTiming.Current?.Stage("saved"))
-                            await savedLibrary.PreferSavedIdsAsync(context, songs, albums, enrichmentToken);
+                            savedAlbums = await savedLibrary.PreferSavedIdsAsync(context, songs, albums, enrichmentToken);
                     }
                     catch (Exception) when (!enrichmentToken.IsCancellationRequested) { }
                     songs = songs.DistinctBy(song => song.Id, StringComparer.Ordinal).ToList();
                 }
-                albums = request.Albums.Apply(MusicAlbumReleases.Collapse(albums)).ToList();
+                albums = request.Albums.Apply(OneCopyEach(albums, savedAlbums)).ToList();
                 savedAt = Elapsed();
                 using (RequestTiming.Current?.Stage("owned"))
                     await PreferOwnedSongsAsync(context, songs, nativeSongs, native, enrichmentToken);
@@ -640,6 +641,11 @@ public sealed partial class MusicSearchService(
                     new MusicSearchEntry<TPayload> { Artist = artist },
                     SearchRelevanceRanker.ScoreArtist(query, artist.Name)))));
     }
+
+    // An album that several services have is one row, as on its artist's page: the copy the listener saved, or else that of
+    // the service they put first.
+    private static List<Album> OneCopyEach(IReadOnlyList<Album> albums, IReadOnlySet<string>? saved = null) =>
+        MusicAlbumReleases.WithoutServiceRepeats(MusicAlbumReleases.Collapse(albums, saved), saved);
 
     /// <summary>Ranks all kinds together for clients with one combined result limit.</summary>
     public static IEnumerable<MusicSearchEntry<TPayload>> RankTogether<TPayload>(

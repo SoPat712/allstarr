@@ -626,8 +626,9 @@ public sealed partial class ProtocolProviderGateway(
                 item => FirstServiceOf(item, rowOrder), item => SearchRelevanceRanker.ForNamedArtist(SearchRelevanceRanker.ScoreSong(query, item,
                     knownDurationTitles.Contains(SearchRelevanceRanker.RecordingTitle(item.Title, item.Artist, item.AlbumArtist))),
                     named, item.Artist, item.AlbumArtist), rowOrder),
-            Albums = MergeSearch(CleanAlbums(MusicAlbumReleases.Collapse(routed.Albums), effectivePolicy), albumLimit, item => Key(item.ExternalProvider, item.ExternalId, item.Id),
-                item => item.ExternalProvider, item => SearchRelevanceRanker.ForNamedArtist(SearchRelevanceRanker.ScoreAlbum(query, item), named, item.Artist, null), rowOrder),
+            Albums = MusicAlbumReleases.Within(MergeSearch(CleanAlbums(MusicAlbumReleases.Collapse(routed.Albums), effectivePolicy), int.MaxValue,
+                item => Key(item.ExternalProvider, item.ExternalId, item.Id), item => item.ExternalProvider,
+                item => SearchRelevanceRanker.ForNamedArtist(SearchRelevanceRanker.ScoreAlbum(query, item), named, item.Artist, null), rowOrder), albumLimit),
             Artists = MergeSearch(routed.Artists, artistLimit, item => Key(item.ExternalProvider, item.ExternalId, item.Id),
                 item => item.ExternalProvider, item => SearchRelevanceRanker.Score(query, item.Name), rowOrder)
         };

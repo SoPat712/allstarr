@@ -411,10 +411,12 @@ public sealed class SavedLibraryReader(IDbContextFactory<AllstarrDbContext> fact
                 : item).ToArray();
     }
 
-    internal async Task PreferSavedIdsAsync(ProtocolExecutionContext execution, IReadOnlyList<Song> songs,
+    /// <returns>The ids of the albums that the listener saved.</returns>
+    internal async Task<IReadOnlySet<string>> PreferSavedIdsAsync(ProtocolExecutionContext execution, IReadOnlyList<Song> songs,
         IReadOnlyList<Album> albums, CancellationToken cancellationToken)
     {
-        if (songs.Count == 0 && albums.Count == 0 || execution.Actor?.EffectiveUserId is not { } owner) return;
+        var savedAlbums = new HashSet<string>(StringComparer.Ordinal);
+        if (songs.Count == 0 && albums.Count == 0 || execution.Actor?.EffectiveUserId is not { } owner) return savedAlbums;
         var saved = await SearchIndexAsync(execution, owner, cancellationToken);
         var policy = effectivePolicies == null ? null : await effectivePolicies.ResolveForUserAsync(owner, cancellationToken);
         var matchedSongs = new List<(Song Song, FavoriteViewItem Match)>();
@@ -462,8 +464,11 @@ public sealed class SavedLibraryReader(IDbContextFactory<AllstarrDbContext> fact
                      !albums.Any(other => other.IsExplicit != null && other.IsExplicit != album.IsExplicit &&
                          MusicAlbumReleases.NormalizeUpc(album.Upc) is { } upc && MusicAlbumReleases.NormalizeUpc(other.Upc) == upc));
             })?.Item;
-            if (match != null) album.Id = match.ItemId;
+            if (match == null) continue;
+            album.Id = match.ItemId;
+            savedAlbums.Add(match.ItemId);
         }
+        return savedAlbums;
     }
 
     private static string ProviderKey(string provider) =>

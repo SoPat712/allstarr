@@ -333,6 +333,13 @@ public sealed class MusicCatalogMergeTests
     [InlineData("Starhand Visions", "Visions", false)]
     [InlineData("Visions of Gideon", "Visions", false)]
     [InlineData(null, "Visions", false)]
+    // Titles that are only a sign.
+    [InlineData("÷ (Deluxe)", "÷ (Deluxe)", true)]
+    [InlineData("÷ (Deluxe)", "× (Deluxe)", false)]
+    [InlineData("÷", "×", false)]
+    [InlineData("- (Deluxe)", "÷ (Deluxe)", false)]
+    [InlineData("?", "?", true)]
+    [InlineData("?", "!", false)]
     public void IsSameAlbum_AcceptsOnlyEditionSuffixes(string? candidate, string libraryTitle, bool expected) =>
         Assert.Equal(expected, MusicCatalogMerge.IsSameAlbum(candidate, libraryTitle));
 

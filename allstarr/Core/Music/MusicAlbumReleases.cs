@@ -30,11 +30,12 @@ internal static class MusicAlbumReleases
         return Present(selected);
     }
 
-    // Without a barcode or track list the same album from two services survives Collapse. On one artist's page an
-    // owned album, or the first service's copy, stands in for another service's copy with the same title, edition and
-    // explicitness (and, between services, the same year and length). Services date an old album by its first release or
-    // by the day they got it, so a title that both list only once is one album whatever the years say.
-    internal static List<Album> WithoutServiceRepeats(IEnumerable<Album> found)
+    // Without a barcode or track list the same album from two services survives Collapse. On an artist's page and in a
+    // search an owned album, or the first service's copy, stands in for another service's copy with the same title,
+    // edition and explicitness (and, between services, the same year and length). Services date an old album by its first
+    // release or by the day they got it, so a title that both list only once is one album whatever the years say.
+    /// <param name="preferredIds">Copies that stand for the others wherever they are listed: those the listener saved.</param>
+    internal static List<Album> WithoutServiceRepeats(IEnumerable<Album> found, IReadOnlySet<string>? preferredIds = null)
     {
         var albums = found.ToArray();
         var titles = albums.Where(album => !album.IsLocal).CountBy(Listing).ToDictionary();
@@ -45,8 +46,14 @@ internal static class MusicAlbumReleases
         {
             var family = RepeatKey(album);
             var known = families.GetValueOrDefault(family);
-            if (!album.IsLocal && known?.Any(other => StandsFor(other, album,
-                    !other.IsLocal && titles[Listing(other)] == 1 && titles[Listing(album)] == 1)) == true) continue;
+            if (!album.IsLocal && known?.FirstOrDefault(other => StandsFor(other, album,
+                    !other.IsLocal && titles[Listing(other)] == 1 && titles[Listing(album)] == 1)) is { } shown)
+            {
+                if (shown.IsLocal || preferredIds?.Contains(album.Id) != true || preferredIds.Contains(shown.Id)) continue;
+                kept[kept.IndexOf(shown)] = album;
+                known[known.IndexOf(shown)] = album;
+                continue;
+            }
             kept.Add(album);
             if (known == null) families[family] = known = [];
             known.Add(album);
@@ -54,6 +61,16 @@ internal static class MusicAlbumReleases
         return kept;
 
         static (string, string) Listing(Album album) => (Service(album.ExternalProvider), FamilyKey(album));
+    }
+
+    /// <summary>
+    /// The first albums up to this many titles, with every service's copy of each, so copies of one album don't use up the
+    /// places of others before they are joined.
+    /// </summary>
+    internal static List<Album> Within(IEnumerable<Album> albums, int limit)
+    {
+        var titles = new HashSet<string>(StringComparer.Ordinal);
+        return albums.Where(album => RepeatKey(album) is var title && (titles.Contains(title) || titles.Count < limit && titles.Add(title))).ToList();
     }
 
     /// <summary>Whether one of two albums with the same <see cref="RepeatKey"/> can be shown for the other, a service's.</summary>
@@ -193,7 +210,7 @@ internal static class MusicAlbumReleases
     private static string ArtistKey(Album album) => FuzzyMatcher.NormalizeForMatching(
         FuzzyMatcher.SplitCredits(album.Artist).FirstOrDefault() ?? album.Artists.FirstOrDefault()?.Name ?? "");
 
-    private static string TitleKey(Album album) => FuzzyMatcher.NormalizeForMatching(BareTitle(album));
+    private static string TitleKey(Album album) => FuzzyMatcher.AlbumTitleKey(BareTitle(album));
 
     private static string BareTitle(Album album)
     {
@@ -210,7 +227,7 @@ internal static class MusicAlbumReleases
 
     /// <summary>The family without the format some services add to a title, as in "Hummer - Single".</summary>
     internal static string RepeatKey(Album album) =>
-        ArtistKey(album) + "|" + FuzzyMatcher.NormalizeAlbumForMatching(BareTitle(album)) + "|" + EditionKey(album);
+        ArtistKey(album) + "|" + FuzzyMatcher.AlbumTitleKey(FuzzyMatcher.WithoutAlbumFormat(BareTitle(album))) + "|" + EditionKey(album);
 
     internal static bool HasReleaseEvidence(Album album) => NormalizeUpc(album.Upc) != null || HasTrackEvidence(album);
 

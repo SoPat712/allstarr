@@ -697,6 +697,32 @@ public sealed class MusicSearchServiceTests
     }
 
     [Fact]
+    public async Task AnAlbumThatTwoServicesHaveIsOneRow()
+    {
+        Album Album(string provider, string id, string title, int songs, int? year = null) => new()
+        {
+            Id = $"ext-{provider}-album-{id}",
+            Title = title,
+            Artist = "Glass Animals",
+            SongCount = songs,
+            Year = year,
+            ExternalProvider = provider,
+            ExternalId = id
+        };
+        var gateway = Gateway(new SearchResult
+        {
+            Albums = [Album("applemusic", "a1", "Dreamland", 16, 2020), Album("deezer", "dz1", "Dreamland", 16),
+                Album("deezer", "dz2", "Dreamland (Remixes)", 9), Album("deezer", "dz3", "Dreamland", 29)]
+        });
+
+        var result = await new MusicSearchService(gateway.Object).SearchAsync(_context,
+            new("dreamland", MusicSearchWindow.None, new(20), MusicSearchWindow.None, MusicSearchWindow.None), new FakeNative([]));
+
+        // Another length is another edition, even when nothing in the title says so.
+        Assert.Equal(["a1", "dz2", "dz3"], result.Albums.Select(entry => entry.Album!.ExternalId).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task FilesAMacLeavesBesideSongsAreNotFoundAsSongs()
     {
         NativeMusicItem<string> Library(string title) => new(MusicItemKind.Song, title, title, "Charli xcx", "native");

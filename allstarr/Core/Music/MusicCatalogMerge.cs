@@ -190,9 +190,8 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         string artistName,
         IReadOnlyCollection<string> librarySongTitles)
     {
-        var titleKey = FuzzyMatcher.NormalizeForMatching(albumTitle);
         var artistKey = FuzzyMatcher.NormalizeForMatching(artistName);
-        if (titleKey.Length == 0 || artistKey.Length == 0) return new([], AskAgainAfter);
+        if (string.IsNullOrWhiteSpace(albumTitle) || artistKey.Length == 0) return new([], AskAgainAfter);
         var result = await providers.SearchAsync(context, $"{artistName} {albumTitle}", 0, 10, 0);
         var match = result.Albums.FirstOrDefault(album => IsAlbumCandidate(album, albumTitle, artistKey));
         if (match == null) return new([], result.Albums.Count == 0 ? AskAgainAfterNothing : result.Incomplete ? AskAgainAfterPart : AskAgainAfter);
@@ -215,7 +214,7 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         int limit, ConcurrentDictionary<int, Album> found)
     {
         var artistKey = FuzzyMatcher.NormalizeForMatching(artistName);
-        if (FuzzyMatcher.NormalizeForMatching(albumTitle).Length == 0 || artistKey.Length == 0 || context.Actor == null) return;
+        if (string.IsNullOrWhiteSpace(albumTitle) || artistKey.Length == 0 || context.Actor == null) return;
         try
         {
             var order = (await AlbumTwinSourcesAsync(context)).Select(source => source.ProviderId).ToList();
@@ -286,11 +285,11 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
     internal static bool IsSameAlbum(string? candidate, string libraryTitle)
     {
         if (string.IsNullOrWhiteSpace(candidate)) return false;
-        var candidateKey = FuzzyMatcher.NormalizeForMatching(candidate);
-        var titleKey = FuzzyMatcher.NormalizeForMatching(libraryTitle);
+        var candidateKey = FuzzyMatcher.AlbumTitleKey(candidate);
+        var titleKey = FuzzyMatcher.AlbumTitleKey(libraryTitle);
         if (candidateKey == titleKey) return true;
-        return FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.StripDecorators(candidate)) == titleKey ||
-               FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.StripDecorators(libraryTitle)) == candidateKey;
+        return FuzzyMatcher.AlbumTitleKey(FuzzyMatcher.StripDecorators(candidate)) == titleKey ||
+               FuzzyMatcher.AlbumTitleKey(FuzzyMatcher.StripDecorators(libraryTitle)) == candidateKey;
     }
 
     internal static bool LeadArtistMatches(string? credit, string artistKey)

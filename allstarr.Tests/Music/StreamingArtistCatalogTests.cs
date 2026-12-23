@@ -221,6 +221,44 @@ public sealed class StreamingArtistCatalogTests
         Assert.Equal(both ? 2 : 1, MusicAlbumReleases.WithoutServiceRepeats([library, single]).Count);
     }
 
+    [Fact]
+    public void TheCopyTheListenerSavedStandsForTheOthersWhereTheFirstOneWas()
+    {
+        Album[] found = [Album("applemusic", "a1", "Visions"), Album("applemusic", "a2", "Art Angels"), Album("deezer", "dz1", "Visions")];
+
+        Assert.Equal(["a1", "a2"], MusicAlbumReleases.WithoutServiceRepeats(found).Select(album => album.ExternalId));
+        Assert.Equal(["dz1", "a2"], MusicAlbumReleases.WithoutServiceRepeats(found, new HashSet<string> { "ext-deezer-album-dz1" })
+            .Select(album => album.ExternalId));
+    }
+
+    [Fact]
+    public void CopiesOfOneAlbumDoNotUseUpThePlacesOfOthers()
+    {
+        Album[] found = [Album("applemusic", "a1", "Visions"), Album("deezer", "dz1", "Visions"), Album("applemusic", "a2", "Art Angels"),
+            Album("deezer", "dz3", "Geidi Primes"), Album("deezer", "dz2", "Art Angels")];
+
+        Assert.Equal(["a1", "dz1", "a2", "dz2"], MusicAlbumReleases.Within(found, 2).Select(album => album.ExternalId));
+        Assert.Empty(MusicAlbumReleases.Within(found, 0));
+    }
+
+    [Fact]
+    public void AlbumsNamedByASignAreNotOneAlbum()
+    {
+        Album Signed(string provider, string title)
+        {
+            var album = Album(provider, title, title + " (Deluxe)");
+            (album.SongCount, album.Edition) = (16, null);
+            return album;
+        }
+        var owned = Signed("library", "÷");
+        owned.IsLocal = true;
+
+        Assert.False(MusicAlbumReleases.Compatible(owned, Signed("deezer", "×")));
+        Assert.True(MusicAlbumReleases.Compatible(owned, Signed("deezer", "÷")));
+        Assert.Equal(["÷", "×"], MusicAlbumReleases.WithoutServiceRepeats(
+            [Signed("applemusic", "÷"), Signed("deezer", "×"), Signed("deezer", "÷")]).Select(album => album.ExternalId));
+    }
+
     private static Album Credited(Album album, string artistId, string name)
     {
         (album.Artist, album.ArtistId) = (name, artistId);
