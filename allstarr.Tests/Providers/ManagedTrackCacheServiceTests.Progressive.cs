@@ -297,6 +297,42 @@ public sealed partial class ManagedTrackCacheServiceTests
         Assert.Empty(Directory.GetFiles(fixture.Root, "*", SearchOption.AllDirectories));
     }
 
+    // Two songs load from a service at once. The one nobody listens to any more makes room for the next, but not while its
+    // app may only be between two requests, not for another service's song, and never one that is being played.
+    [Theory]
+    [InlineData("deezer", 1000, true, false, true)]
+    [InlineData("deezer", 900, true, false, false)]
+    [InlineData("qobuz", 1000, true, false, false)]
+    [InlineData("deezer", 1000, false, false, false)]
+    [InlineData("deezer", 1000, true, true, false)]
+    public async Task ASkippedSongMakesRoomForTheNextOne(string wanted, int leftForMs, bool anotherLoads, bool listening, bool stops)
+    {
+        var clock = new ManualTimeProvider();
+        await using var fixture = new ProgressiveFixture(knownLength: true, timeProvider: clock);
+        await fixture.StartAsync();
+        await fixture.Source.Waiting.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        var second = new ControlledSource(fixture.Bytes, shortBody: false, fail: false);
+        using var playing = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(second) };
+        playing.Content.Headers.ContentType = new("audio/flac");
+        playing.Content.Headers.ContentLength = fixture.Bytes.Length;
+        if (anotherLoads)
+            await fixture.Service.WrapAsync(ProviderStream(playing) with { ServingAccountId = fixture.Scope.ProviderAccountId, ServingAccountRevision = 4 },
+                Context(), "deezer", "track-2", false, () => Task.FromResult<Song?>(null), CancellationToken.None);
+        if (!listening)
+        {
+            fixture.Response.Dispose();
+            await clock.WaitForTimersAsync(TimeSpan.FromSeconds(10));
+        }
+        clock.Advance(TimeSpan.FromMilliseconds(leftForMs));
+
+        fixture.Service.MakeRoom(wanted);
+
+        if (stops) await fixture.Source.ClosedSignal.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        else await Task.Delay(50);
+        Assert.Equal(stops, fixture.Source.Closed);
+        Assert.False(second.Closed);
+    }
+
     [Fact]
     public async Task HostStopping_CancelsBlockedPreparationAndCleansOwnedTransfer()
     {

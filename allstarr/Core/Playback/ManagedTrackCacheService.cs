@@ -100,6 +100,18 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
         catch { ReleaseOpen(key, opening, acquired); throw; }
     }
 
+    // Services let two songs load at once, and a song the listener skipped goes on loading for a while in case its app
+    // comes back for it. When the next song needs the service and both places are taken, the one left longest makes room.
+    private const int SongsLoadingPerService = 2;
+    private static readonly TimeSpan ReturnWindow = TimeSpan.FromSeconds(1);
+
+    internal void MakeRoom(string provider)
+    {
+        var loading = active.Values.Where(transfer => transfer.IsLoadingFrom(provider)).ToArray();
+        if (loading.Length < SongsLoadingPerService) return;
+        loading.Where(transfer => transfer.LeftFor >= ReturnWindow).MaxBy(transfer => transfer.LeftFor)?.StopIfIdle();
+    }
+
     private void ReleaseOpen(string key, OpenGate opening, bool acquired)
     {
         lock (lifecycle)
@@ -575,6 +587,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
         private long available;
         private long? total;
         private int readers;
+        private DateTimeOffset? left;
         private bool finished;
         private bool downloaded;
         private bool sound;
@@ -618,6 +631,17 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
         public void Stop()
         {
             lock (gate) { if (!retired) cancel.Cancel(); }
+        }
+
+        public bool IsLoadingFrom(string service)
+        {
+            lock (gate) return provider == service && !downloaded && !finished && !retired;
+        }
+
+        /// <summary>How long nobody has listened to the song, or null while somebody does and before anyone did.</summary>
+        public TimeSpan? LeftFor
+        {
+            get { lock (gate) return readers == 0 ? owner.clock.GetUtcNow() - left : null; }
         }
 
         public bool CanFetchRange(long offset)
@@ -729,7 +753,8 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
             lock (gate)
             {
                 owner.AudioClosed(allocation);
-                if (--readers == 0 && !downloaded && !finished && !retired && (!retainedOriginal || !ready.Task.IsCompleted))
+                if (--readers == 0) left = owner.clock.GetUtcNow();
+                if (readers == 0 && !downloaded && !finished && !retired && (!retainedOriginal || !ready.Task.IsCompleted))
                     idleTimer.Change(TimeSpan.FromSeconds(10), Timeout.InfiniteTimeSpan);
                 var signal = changed;
                 changed = Signal();
@@ -737,7 +762,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
             }
         }
 
-        private void StopIfIdle()
+        public void StopIfIdle()
         {
             lock (gate)
             {

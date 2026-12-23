@@ -521,6 +521,7 @@ public sealed partial class ProtocolProviderGateway
                     NoteCooldown(protocol, candidate.Context, track, quality, candidateCooldownFailure);
                     return new(index, null, candidate.Context, track, candidateCooldownFailure, null);
                 }
+                if (startsTogether) managedTrackCache?.MakeRoom(candidate.Context.ProviderId);
                 var deadline = startDeadline;
                 var remaining = deadline - clock.GetUtcNow();
                 if (remaining <= TimeSpan.Zero) throw new OperationCanceledException(cancellation);
