@@ -5,7 +5,6 @@ using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Models.Settings;
 using allstarr.Services.AppleMusic;
@@ -172,7 +171,7 @@ public sealed class AppleDownloadStreamingCapabilityAdapter : IProviderDownloadS
                     }
                 }
                 if (audioFile && response.StatusCode == HttpStatusCode.BadGateway &&
-                    await MissingAudioArtifactAsync(response, cancellationToken))
+                    await AppleDownloadCapabilityAdapter.NoPlayableAudioAsync(response, cancellationToken))
                 {
                     throw new HttpRequestException("The Apple audio artifact is unavailable.", null, HttpStatusCode.NotFound);
                 }
@@ -193,28 +192,6 @@ public sealed class AppleDownloadStreamingCapabilityAdapter : IProviderDownloadS
         }
         PlaybackStartTimings.Current?.Prepared(response, context.ProviderId);
         return response;
-    }
-
-    private static async Task<bool> MissingAudioArtifactAsync(
-        HttpResponseMessage response, CancellationToken cancellationToken)
-    {
-        const int maximumPayloadBytes = 64 * 1024;
-        if (response.Content.Headers.ContentLength > maximumPayloadBytes) return false;
-        try
-        {
-            await response.Content.LoadIntoBufferAsync(maximumPayloadBytes, cancellationToken);
-            using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(cancellationToken),
-                new JsonDocumentOptions { MaxDepth = 16 });
-            return document.RootElement.ValueKind == JsonValueKind.Object &&
-                document.RootElement.TryGetProperty("detail", out var detail) &&
-                detail.ValueKind == JsonValueKind.String &&
-                // gamdl reports artifact_missing when neither ALAC nor the AAC fallback produced audio.
-                detail.GetString() is "audio_artifact_missing" or "artifact_missing";
-        }
-        catch (Exception exception) when (exception is JsonException or HttpRequestException)
-        {
-            return false;
-        }
     }
 
     private static ProviderMediaFormat Media { get; } = new("audio/flac", "flac", "flac");

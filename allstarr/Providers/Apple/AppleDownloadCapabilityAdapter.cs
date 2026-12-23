@@ -3,6 +3,7 @@ using allstarr.Core.Providers.AppleMusicKit;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Downloads;
 using allstarr.Models.Settings;
@@ -113,7 +114,9 @@ public sealed class AppleDownloadCapabilityAdapter : IProviderDownloadCapability
                 response.RequestMessage?.RequestUri is not { } responseUri || !SameOrigin(baseUri!, responseUri))
                 return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.PermanentFailure));
             if (!response.IsSuccessStatusCode)
-                return ProviderOutcome<ProviderDownloadedArtifact>.Failure(ErrorFor(response));
+                return ProviderOutcome<ProviderDownloadedArtifact>.Failure(
+                    await NoPlayableAudioAsync(response, context.CancellationToken)
+                        ? ProviderError.TrackUnavailable() : ErrorFor(response));
 
             var media = Media(response.Content.Headers.ContentType?.MediaType, quality);
             if (media == null)
@@ -213,6 +216,29 @@ public sealed class AppleDownloadCapabilityAdapter : IProviderDownloadCapability
         AppleDownloadEndpointState.Incompatible => ProviderErrorKind.NotSupported,
         _ => ProviderErrorKind.CapabilityUnavailable
     };
+
+    // The gateway answers this way once it has tried every way it knows to get the song's audio: Apple has none, or what
+    // it delivers can't be played. That is about the song, so the service isn't down and asking again changes nothing.
+    internal static async Task<bool> NoPlayableAudioAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        const int maximumPayloadBytes = 64 * 1024;
+        if (response.StatusCode != HttpStatusCode.BadGateway || response.Content.Headers.ContentLength > maximumPayloadBytes)
+            return false;
+        try
+        {
+            await response.Content.LoadIntoBufferAsync(maximumPayloadBytes, cancellationToken);
+            using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(cancellationToken),
+                new JsonDocumentOptions { MaxDepth = 16 });
+            return document.RootElement.ValueKind == JsonValueKind.Object &&
+                document.RootElement.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.String &&
+                detail.GetString() is "audio_artifact_missing" or "artifact_missing" or "transcode_failed" or
+                    "manifest_invalid" or "invalid_audio_fragment" or "incompatible_audio_fragments";
+        }
+        catch (Exception exception) when (exception is JsonException or HttpRequestException)
+        {
+            return false;
+        }
+    }
 
     private static ProviderError ErrorFor(HttpResponseMessage response) => response.StatusCode switch
     {

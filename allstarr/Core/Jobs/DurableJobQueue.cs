@@ -546,6 +546,9 @@ public sealed partial class DurableJobQueue
                     }
                     job.State = DurableJobState.RetryScheduled;
                     job.AvailableAt = waitingUntil > now ? waitingUntil : now;
+                    // A service that stays down is asked less and less often, so the budget outlasts a long outage.
+                    if (completion.CountsDeferral && now.Add(RetryDelay(job.DeferralCount)) is var later && later > job.AvailableAt)
+                        job.AvailableAt = later;
                     job.LastAttemptOutcome = "deferred";
                     break;
                 }

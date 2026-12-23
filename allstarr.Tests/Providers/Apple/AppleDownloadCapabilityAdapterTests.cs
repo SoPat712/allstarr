@@ -87,6 +87,33 @@ public sealed class AppleDownloadCapabilityAdapterTests : IDisposable
             uri.PathAndQuery == "/api/download/101?quality=alac-16-44");
     }
 
+    // A song whose file can't be played is the song's trouble: reported as an outage, a download asked for the same file
+    // every minute for over an hour. An error without such a reason still counts as one.
+    [Theory]
+    [InlineData("transcode_failed", true)]
+    [InlineData("artifact_missing", true)]
+    [InlineData("download_failed", false)]
+    public async Task Download_TellsASongThatCannotBePlayedFromAnOutage(string detail, bool aboutTheSong)
+    {
+        var gateway = new GatewayHandler([], "audio/flac") { DownloadError = detail };
+        var settings = new AppleDownloadSettings { BaseUrl = "https://gateway.test/" };
+        using var http = new HttpClient(gateway);
+        var discovery = new AppleDownloadEndpointDiscovery(new StaticClientFactory(http), Options.Create(settings));
+        var resolver = new ProviderDownloadArtifactResolver(new MemoryStore(), new() { RootPath = root }, audioVerifier: FixtureAudioVerifier.Instance);
+        var adapter = new AppleDownloadCapabilityAdapter(http, settings, discovery, resolver, 1024 * 1024, AppleProviderTestFactory.Client());
+        var user = Guid.CreateVersion7();
+        var job = Guid.CreateVersion7();
+        var workspace = await resolver.CreateWorkspaceAsync(new(
+            user, job, AppleDownloadCapabilityAdapter.StableProviderId, null, "promotion:apple-track"));
+        var track = new ProviderExternalResourceId(AppleDownloadCapabilityAdapter.StableProviderId, ProviderResourceKind.Track, "101");
+
+        var outcome = await adapter.DownloadAsync(Context(user), new(track, job, workspace.Reference, ProviderAudioQuality.Lossless));
+
+        Assert.False(outcome.IsSuccess);
+        Assert.Equal(aboutTheSong, outcome.Error!.IsTrackScoped);
+        Assert.Equal(aboutTheSong ? ProviderErrorKind.NotFound : ProviderErrorKind.TransientFailure, outcome.Error.Kind);
+    }
+
     [Theory]
     [InlineData(ProviderAudioQuality.Any, "alac-16-44", "alac-16-44")]
     [InlineData(ProviderAudioQuality.HighResolution, "alac-16-44", "alac-16-44")]
@@ -559,6 +586,7 @@ public sealed class AppleDownloadCapabilityAdapterTests : IDisposable
         public bool AdvertiseAudioFile { get; init; }
         public HttpStatusCode AudioStatus { get; init; } = HttpStatusCode.OK;
         public string? AudioError { get; init; }
+        public string? DownloadError { get; init; }
         public Stream? AudioSource { get; init; }
         public string? AudioRange { get; private set; }
         public bool AdvertiseLyrics { get; init; }
@@ -584,7 +612,11 @@ public sealed class AppleDownloadCapabilityAdapterTests : IDisposable
                     """),
                 "/api/health" => Json("{\"staged\":true,\"daemon_running\":true,\"wrapper_healthy\":true,\"logged_in\":true}"),
                 "/api/me" => Json("{\"authenticated\":true}"),
-                _ when path.StartsWith("/api/download/", StringComparison.Ordinal) => Audio(),
+                _ when path.StartsWith("/api/download/", StringComparison.Ordinal) => DownloadError == null ? Audio()
+                    : new(HttpStatusCode.BadGateway)
+                    {
+                        Content = new StringContent($$"""{"detail":"{{DownloadError}}"}""", Encoding.UTF8, "application/json")
+                    },
                 _ when path.StartsWith("/api/stream/", StringComparison.Ordinal) => Audio(),
                 _ when path.StartsWith("/api/audio/", StringComparison.Ordinal) => AudioFile(request),
                 _ when path.StartsWith("/api/lyrics/", StringComparison.Ordinal) => MissingLyrics

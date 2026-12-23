@@ -32,6 +32,27 @@ public sealed partial class DurableJobQueueTests
     }
 
     [Fact]
+    public async Task AServiceThatStaysDownIsAskedLessAndLessOften()
+    {
+        var enqueued = await _queue.EnqueueAsync(new DurableJobEnqueueRequest<object>(
+            "provider.download", "growing-wait", new { trackId = "fixture" }, _userId, MaxAttempts: 3));
+        var waits = new List<double>();
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            var claim = (await _queue.ClaimNextAsync("worker-a"))!;
+            var asked = _clock.UtcNow;
+            await _queue.CompleteAsync(claim, DurableJobCompletion.WaitUntil("managed_download_temporary_failure",
+                "The managed download temporarily failed.", asked.AddMinutes(1), countsDeferral: true));
+            await using var context = await _factory.CreateDbContextAsync();
+            var next = (await context.Jobs.SingleAsync(item => item.Id == enqueued.JobId)).AvailableAt;
+            waits.Add((next - asked).TotalSeconds);
+            _clock.Advance(next - asked);
+        }
+
+        Assert.Equal([60, 60, 60, 60, 60, 64, 128, 256, 256, 256], waits);
+    }
+
+    [Fact]
     public async Task ACountedWaitStopsTheJobOnceItsDeferralsAreSpent()
     {
         var enqueued = await _queue.EnqueueAsync(new DurableJobEnqueueRequest<object>(
