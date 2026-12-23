@@ -192,6 +192,13 @@ public sealed partial class ProtocolProviderGateway
         return album;
     }
 
+    public async Task UseKnownSongIdsAsync(ProtocolExecutionContext protocol, IReadOnlyList<Song> songs)
+    {
+        var policy = await ResolveEffectivePolicyAsync(protocol);
+        foreach (var service in songs.Where(song => !string.IsNullOrWhiteSpace(song.ExternalProvider)).GroupBy(song => NormalizeProvider(song.ExternalProvider!)))
+            await UseStoredPublicIdsAsync(protocol, service.Key, service.ToList(), policy);
+    }
+
     // Stored songs go by the ids a read from the service gives them, so an app sees the same songs while it is unavailable.
     private async Task UseStoredPublicIdsAsync(ProtocolExecutionContext protocol, string provider, List<Song> songs, EffectiveProviderPolicySnapshot? policy)
     {

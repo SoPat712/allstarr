@@ -20,6 +20,9 @@ public sealed partial class MusicCatalogMerge
     internal static readonly TimeSpan AlbumAgainAfter = TimeSpan.FromDays(1);
     // Nothing may only mean that the services couldn't be reached.
     internal static readonly TimeSpan AskAgainAfterNothing = TimeSpan.FromMinutes(2);
+    // A service that failed, or was slower than the others, has its answer ready by then: the search goes on without the
+    // page and keeps what it finds.
+    internal static readonly TimeSpan AskAgainAfterPart = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan KeptFor = TimeSpan.FromDays(7);
     private static readonly TimeSpan GatherFor = TimeSpan.FromSeconds(30);
 

@@ -99,6 +99,9 @@ public interface IProtocolProviderGateway
     Task<IReadOnlyList<Song>> ListPlayableSongsAsync(ProtocolExecutionContext protocol, IReadOnlyList<Song> songs) =>
         Task.FromResult(songs);
 
+    /// <summary>Gives service songs read earlier the ids they go by now, as a read from their service would.</summary>
+    Task UseKnownSongIdsAsync(ProtocolExecutionContext protocol, IReadOnlyList<Song> songs) => Task.CompletedTask;
+
     Task<Song?> GetStoredSongAsync(ProtocolExecutionContext protocol, string providerId, string externalId) =>
         Task.FromResult<Song?>(null);
 
@@ -602,6 +605,7 @@ public sealed partial class ProtocolProviderGateway(
             .ToHashSet(StringComparer.Ordinal);
         return new SearchResult
         {
+            Incomplete = awaited.Any(index => !answered[index] || searchTasks[index].Result.Snapshot is not { Error: null }),
             Songs = MergeSearch(songs, songLimit, item => Key(item.ExternalProvider, item.ExternalId, item.Id),
                 item => item.ExternalProvider, item => SearchRelevanceRanker.ScoreSong(query, item,
                     knownDurationTitles.Contains(SearchRelevanceRanker.RecordingTitle(item.Title, item.Artist, item.AlbumArtist))), providerOrder),

@@ -23,6 +23,7 @@ public sealed class MusicCatalogMergeKeptTests
         ["qobuz"] = [Release("qobuz", "q1", "Visions"), Release("qobuz", "q2", "Art Angels")]
     };
     private string[] _sources = ["deezer", "qobuz"];
+    private bool _incomplete;
     private readonly MusicCatalogMerge _merge;
 
     public MusicCatalogMergeKeptTests()
@@ -33,7 +34,8 @@ public sealed class MusicCatalogMergeKeptTests
             .ReturnsAsync(() => new SearchResult
             {
                 Artists = _catalogs.Where(catalog => catalog.Value != null).Select(catalog => new Artist
-                { Id = $"ext-{catalog.Key}-artist-a", Name = "Grimes", ExternalProvider = catalog.Key, ExternalId = "a", AlbumCount = 2 }).ToList()
+                { Id = $"ext-{catalog.Key}-artist-a", Name = "Grimes", ExternalProvider = catalog.Key, ExternalId = "a", AlbumCount = 2 }).ToList(),
+                Incomplete = _incomplete
             });
         _gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), "a"))
             .ReturnsAsync((ProtocolExecutionContext _, string provider, string _) => _catalogs[provider] ?? throw new HttpRequestException("paused"));
@@ -76,6 +78,77 @@ public sealed class MusicCatalogMergeKeptTests
         Assert.Equal(["Halfaxa"], await ArtistPageAsync());
         Assert.Empty(await ArtistPageAsync("Visions", "Halfaxa"));
         VerifySearches(3);
+    }
+
+    [Theory]
+    [InlineData("slow search")]
+    [InlineData("failed catalog")]
+    public async Task ArtistAlbums_AServiceThatWasTooSlowJoinsWithinTheHour(string trouble)
+    {
+        var qobuz = _catalogs["qobuz"];
+        if (trouble == "slow search")
+        {
+            _catalogs.Remove("qobuz");
+            _incomplete = true;
+        }
+        else
+            _gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "qobuz", "a")).ThrowsAsync(new HttpRequestException("busy"));
+        Assert.Equal(["Halfaxa"], await ArtistPageAsync());
+        Assert.Equal(["Halfaxa"], await ArtistPageAsync());
+        VerifySearches(1);
+
+        _incomplete = false;
+        _catalogs["qobuz"] = qobuz;
+        _gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "qobuz", "a")).ReturnsAsync(qobuz!);
+        _clock.Now += MusicCatalogMerge.AskAgainAfterPart;
+        await ArtistPageAsync();
+        await GatheredAsync(2);
+        Assert.Equal(["Art Angels", "Halfaxa"], await ArtistPageAsync());
+    }
+
+    [Theory]
+    [InlineData("cut short", 1)]
+    [InlineData("empty", 0)]
+    [InlineData("paused", 0)]
+    public async Task AlbumSongs_AnAlbumReadInPartIsReadAgainSoon(string trouble, int first)
+    {
+        _gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Grimes Visions", 0, 10, 0, null))
+            .ReturnsAsync(new SearchResult { Albums = [Release("deezer", "1", "Visions")] });
+        var part = Release("deezer", "1", "Visions");
+        part.SongCount = 3;
+        part.Songs = trouble == "empty" ? [] : [Track("deezer", "1", "Oblivion"), Track("deezer", "2", "Genesis")];
+        var whole = Release("deezer", "1", "Visions");
+        whole.SongCount = 3;
+        whole.Songs = [Track("deezer", "1", "Oblivion"), Track("deezer", "2", "Genesis"), Track("deezer", "3", "Eight")];
+        var answer = trouble == "paused" ? whole : part;
+        var playable = trouble != "paused";
+        _gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "1")).ReturnsAsync(() => answer);
+        _gateway.Setup(item => item.ListPlayableSongsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyList<Song>>()))
+            .ReturnsAsync((ProtocolExecutionContext _, IReadOnlyList<Song> songs) => playable ? songs : []);
+
+        Assert.Equal(first, (await AlbumPageAsync()).Length);
+        (answer, playable) = (whole, true);
+        _clock.Now += MusicCatalogMerge.AskAgainAfterPart;
+        await AlbumPageAsync();
+        await GatheredAsync(2, "Grimes Visions");
+        Assert.Equal(2, (await AlbumPageAsync()).Length);
+    }
+
+    [Fact]
+    public async Task AlbumSongs_KeptSongsGoByTheIdsTheyHaveNow()
+    {
+        _gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Grimes Visions", 0, 10, 0, null))
+            .ReturnsAsync(new SearchResult { Albums = [Release("deezer", "1", "Visions")] });
+        var album = Release("deezer", "1", "Visions");
+        album.Songs = [Track("deezer", "2", "Genesis")];
+        _gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "1")).ReturnsAsync(album);
+        Assert.Equal(["ext-deezer-song-2"], await AlbumPageAsync());
+
+        // Playing the song made it a recording, and that is the id its heart is saved under.
+        _gateway.Setup(item => item.UseKnownSongIdsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyList<Song>>()))
+            .Callback((ProtocolExecutionContext _, IReadOnlyList<Song> songs) => songs[0].Id = "ext-allstarr-song-recording").Returns(Task.CompletedTask);
+        Assert.Equal(["ext-allstarr-song-recording"], await AlbumPageAsync());
+        VerifySearches(1, "Grimes Visions");
     }
 
     [Fact]
