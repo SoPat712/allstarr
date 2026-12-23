@@ -114,8 +114,6 @@ public sealed partial class ProtocolRouteFixtureTests
             Source = new(Bytes);
             if (complete) Source.Release.TrySetResult();
             ItemId = canonical ? "ext-allstarr-song-76d17d96-70e2-46b1-a3bf-358a6eb67e2b" : "ext-deezer-song-42";
-            Url = backend == "Jellyfin" ? $"/Items/{ItemId}/{endpoint}?api_key=fixture-key"
-                : $"/rest/{endpoint}?id={ItemId}&u=fixture&p=fixture&v=1.16.1&c=Feishin&f=json";
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             { ["Library:DownloadPath"] = Root }).Build();
             cache = new(configuration, Options.Create(new SubsonicSettings
@@ -180,6 +178,8 @@ public sealed partial class ProtocolRouteFixtureTests
                 services.AddSingleton(cache);
             });
             Client = factory.CreateClient();
+            Url = backend == "Jellyfin" ? SignedInDownload(Client, ItemId, endpoint)
+                : $"/rest/{endpoint}?id={ItemId}&u=fixture&p=fixture&v=1.16.1&c=Feishin&f=json";
         }
 
         public async ValueTask DisposeAsync()

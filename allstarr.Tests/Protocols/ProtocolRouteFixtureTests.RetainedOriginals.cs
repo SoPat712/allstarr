@@ -42,7 +42,7 @@ public sealed partial class ProtocolRouteFixtureTests
             services.AddSingleton(fixture.Cache);
         });
         using var client = factory.CreateClient();
-        var url = $"/Items/ext-deezer-song-original-track/{endpoint}?api_key=fixture-key&MaxStreamingBitrate=64000&AudioCodec=mp3&StartTimeTicks=300000000";
+        var url = $"{SignedInDownload(client, "ext-deezer-song-original-track", endpoint)}&MaxStreamingBitrate=64000&AudioCodec=mp3&StartTimeTicks=300000000";
         using (var initial = await client.GetAsync(url))
         {
             Assert.Equal(HttpStatusCode.OK, initial.StatusCode);

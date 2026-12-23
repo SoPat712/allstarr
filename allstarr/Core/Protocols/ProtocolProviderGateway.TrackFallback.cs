@@ -60,7 +60,7 @@ public sealed partial class ProtocolProviderGateway
         ProviderExternalResourceId source, IReadOnlyList<string> order, EffectiveProviderPolicySnapshot? policy,
         ProviderAudioQuality quality, AlternativeAnswers answers, IReadOnlySet<string>? known = null, bool waiting = false)
     {
-        if (identities is not { } recordings || protocol.IsReadOnly || protocol.IsPreparation || protocol.IsOriginalDownload) return false;
+        if (identities is not { } recordings || protocol.IsReadOnly || protocol.IsPreparation) return false;
         var clock = timeProvider ?? TimeProvider.System;
         var started = clock.GetTimestamp();
         var deadline = clock.GetUtcNow().Add(SearchSettings.SearchBudget);

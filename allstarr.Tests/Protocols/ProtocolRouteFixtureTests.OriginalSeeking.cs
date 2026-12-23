@@ -64,13 +64,13 @@ public sealed partial class ProtocolRouteFixtureTests
             services.AddSingleton<IProtocolProviderGateway>(gateway);
         });
         using var client = factory.CreateClient();
-        using (var initial = await client.GetAsync($"/Items/{canonical}/{endpoint}?api_key=fixture-key"))
+        var url = SignedInDownload(client, canonical, endpoint);
+        using (var initial = await client.GetAsync(url))
         {
             Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
             Assert.Equal(bytes, await initial.Content.ReadAsByteArrayAsync());
         }
-        using var request = new HttpRequestMessage(HttpMethod.Get,
-            $"/Items/{canonical}/{endpoint}?api_key={(differentCredential ? "other-key" : "fixture-key")}");
+        using var request = new HttpRequestMessage(HttpMethod.Get, differentCredential ? url.Replace("fixture-key", "other-key", StringComparison.Ordinal) : url);
         request.Headers.Range = new(24, 31);
         using var resumed = await client.SendAsync(request);
         Assert.Equal(HttpStatusCode.PartialContent, resumed.StatusCode);

@@ -82,6 +82,14 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.VerifyNoOtherCalls();
     }
 
+    /// <summary>How an app that saves a song signs in: Finamp in a header at the File address, others in the Download address.</summary>
+    private static string SignedInDownload(HttpClient client, string itemId, string endpoint)
+    {
+        if (endpoint != "File") return $"/Items/{itemId}/{endpoint}?api_key=fixture-key";
+        client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "MediaBrowser Token=\"fixture-key\"");
+        return $"/Items/{itemId}/{endpoint}?";
+    }
+
     // Feishin and Finamp play from Jellyfin's download addresses. As a download, a play had one source and no other when
     // that failed, and got formats a browser engine or an Android phone can't play.
     [Theory]

@@ -1539,7 +1539,10 @@ public sealed partial class ProtocolProviderGateway(
         if (protocol.IsPreparation && playbackActivity?.WasStreamOpened(itemId) == true) return null;
         var previous = playbackActivity?.StreamFor(protocol, itemId, quality);
         var canonicalDownload = protocol.IsOriginalDownload && providerId == "allstarr";
-        var pinnedDownload = canonicalDownload && parsedRange != null ? previous : null;
+        // The rest of a file being saved comes from the source its beginning came from, also when that was another
+        // source than its own.
+        var pinnedDownload = parsedRange != null && (canonicalDownload || protocol.IsOriginalDownload && resuming &&
+            previous != null && previous.ProviderId != providerId) ? previous : null;
         var hasPlaybackIdentity = canonicalDownload || !protocol.IsOriginalDownload &&
             (!string.IsNullOrWhiteSpace(protocol.Client.DeviceId) ||
              protocol.Protocol == ProtocolKind.Subsonic && !string.IsNullOrWhiteSpace(protocol.Client.ClientId));
@@ -1584,9 +1587,10 @@ public sealed partial class ProtocolProviderGateway(
         {
             providerOrder = providerOrder.Append(providerId).Distinct(StringComparer.Ordinal).ToArray();
         }
-        if (!hasPlaybackIdentity && providerId != "allstarr")
+        if (!hasPlaybackIdentity && providerId != "allstarr" && pinnedDownload == null)
         {
-            if (!providerOrder.Contains(providerId, StringComparer.Ordinal)) return null;
+            // A song whose own service only lists it is saved from one that has the audio.
+            if (!protocol.IsOriginalDownload && !providerOrder.Contains(providerId, StringComparer.Ordinal)) return null;
             providerOrder = [providerId];
         }
         if (pinnedDownload?.ManagedFileId != null)
@@ -1699,6 +1703,7 @@ public sealed partial class ProtocolProviderGateway(
             }
         }
         var availabilityAttempted = false;
+        var linkedSourcesTried = false;
         Task<bool>? laterLookup = null;
         // The latest moment this request may still use. A download source's start is given longer than the request's own
         // deadline, so a search for another source after it gets the rest of that window instead of none.
@@ -1785,15 +1790,18 @@ public sealed partial class ProtocolProviderGateway(
         // Asked again only by a race, which counts its starts; the plain loop below starts over after each find.
         async Task<bool> ResolveAvailabilityAsync(bool afterFailure = false, bool again = false)
         {
-            if (protocol.IsOriginalDownload || protocol.IsPreparation || availabilityAttempted && !again ||
+            if (protocol.IsPreparation || availabilityAttempted && !again ||
+                // A song is saved from its own source, and from another only when that one gave nothing.
+                protocol.IsOriginalDownload && (!afterFailure || resuming || pinnedDownload != null) ||
                 !afterFailure && !hasPlaybackIdentity && providerId != "allstarr" ||
                 providerId != "allstarr" && !IsAutomaticProvider(providerId, effectivePolicy)) return false;
-            availabilityAttempted = true;
             var searching = afterFailure ? SearchContext() : protocol;
             var extended = !ReferenceEquals(searching, protocol);
             if (extended) streamRequest = StreamRequestFor(searching);
-            if (afterFailure && !hasPlaybackIdentity && providerId != "allstarr")
+            // Sources the song is linked to already go first; when those fail too, it is looked for.
+            if (afterFailure && !hasPlaybackIdentity && providerId != "allstarr" && !linkedSourcesTried)
             {
+                linkedSourcesTried = true;
                 providerOrder = ResolveProviderOrder(ProviderCapabilityKind.Streaming, effectivePolicy)
                     .Append(providerId).Distinct(StringComparer.Ordinal).ToArray();
                 streamRequest = Request(searching, actor, ProviderCapabilityKind.Streaming, "protocol-stream-open",
@@ -1806,6 +1814,7 @@ public sealed partial class ProtocolProviderGateway(
                 }
                 plan = expanded;
             }
+            availabilityAttempted = true;
             if (protocol.IsReadOnly) return false;
             try
             {

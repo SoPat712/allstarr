@@ -115,6 +115,42 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(1, fixture.SourceStarts);
     }
 
+    // A song an app saves comes from its own source, and from another only when that one gives nothing. The rest of the
+    // file then comes from where its beginning came from, so two files are never joined.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SoleSourceFallback_ASavedSongComesFromAnotherSourceWhenItsOwnGivesNothing(bool routeRejected)
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.Zero, sourceRejected: routeRejected);
+
+        var opened = await fixture.Open(TimeSpan.FromSeconds(30), download: true);
+
+        Assert.NotNull(opened);
+        opened.Response.Dispose();
+        Assert.Equal("qobuz", opened.ServingProviderId);
+        Assert.Equal(routeRejected ? 0 : 1, fixture.SourceStarts);
+        var rest = await fixture.Open(TimeSpan.FromSeconds(30), download: true, range: "bytes=2-");
+        Assert.NotNull(rest);
+        Assert.Equal(System.Net.HttpStatusCode.PartialContent, rest.Response.StatusCode);
+        rest.Response.Dispose();
+        Assert.Equal("qobuz", rest.ServingProviderId);
+        Assert.Equal(routeRejected ? 0 : 1, fixture.SourceStarts);
+    }
+
+    [Fact]
+    public async Task SoleSourceFallback_ASavedSongStaysWithItsOwnSourceWhenThatDelivers()
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.FromMilliseconds(2500), sourceDelivers: true);
+
+        var opened = await fixture.Open(TimeSpan.FromSeconds(30), download: true);
+
+        Assert.NotNull(opened);
+        opened.Response.Dispose();
+        Assert.Equal("community-source", opened.ServingProviderId);
+        Assert.Equal(0, fixture.Searches);
+    }
+
     // A failure that may clear by itself is the 503 an app skips the song on, with a short Retry-After, not a 502.
     [Fact]
     public async Task SoleSourceFallback_NoOtherSourceAnswersTheOriginalFailureWithoutLongWaits()
@@ -350,6 +386,8 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         internal int FirstFoundSearches => Volatile.Read(ref firstFoundSearches);
         internal FallbackLog Log { get; } = new();
         private readonly ProviderRuntimeHealth health = new();
+        private readonly allstarr.Core.Playback.PlaybackDeliveryActivityStore remembersServed = new();
+        private readonly ProtocolExecutionContext listener = ClientContext();
         private readonly ProtocolProviderGateway gateway;
         private readonly Mock<IProviderStreamingCapability> source;
         private readonly string[] others;
@@ -376,7 +414,13 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                     // What the community download source answers once its download stops by its time limit.
                     return ProviderOutcome<ProviderStreamLease>.Failure(failure ?? ProviderError.ServiceUnavailable());
                 });
-            var household = Streaming("qobuz", (_, _) => Task.FromResult(AudioResponse()));
+            var household = Streaming("qobuz", (request, _) =>
+            {
+                if (request.Headers.Range == null) return Task.FromResult(AudioResponse());
+                var rest = new HttpResponseMessage(System.Net.HttpStatusCode.PartialContent) { Content = new ByteArrayContent([3, 4]) };
+                rest.Content.Headers.ContentRange = new(2, 3, 4);
+                return Task.FromResult(rest);
+            });
             var metadata = new Mock<IProviderMetadataCapability>(MockBehavior.Strict);
             metadata.SetupGet(item => item.ProviderId).Returns("qobuz");
             metadata.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Metadata);
@@ -455,7 +499,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                     if (request.Deadline <= DateTimeOffset.UtcNow) throw new TimeoutException("The provider route deadline has expired.");
                     if (request.SourceTrackId == null)
                         return Plan(request, registry, asked.Single(item => item.Id == request.ProviderPriority.Single()).Stream);
-                    if (request.SourceTrackId.ProviderId != Source) return Plan(request, registry, household.Object);
+                    if (request.SourceTrackId.ProviderId != Source) return Matched(Plan(request, registry, household.Object));
                     var linked = Links.Count > 0;
                     var copies = asked.Where(item => Linked(item.Id)).Select(item => item.Stream).ToArray();
                     if (sourceRejected)
@@ -522,7 +566,8 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                 ["ProtocolExecution:DownloadStreamTimeoutSeconds"] = "30"
             }).Build();
             gateway = new(router.Object, registry, new HttpClientFactory(), configuration, identities: identities.Object,
-                effectivePolicies: policies.Object, outcomes: health, audioVerifier: FixtureAudioVerifier.Instance, logger: Log);
+                effectivePolicies: policies.Object, outcomes: health, audioVerifier: FixtureAudioVerifier.Instance, logger: Log,
+                playbackActivity: remembersServed);
 
             bool Linked(string provider) { lock (Links) return Links.Any(link => link.ExternalId.ProviderId == provider); }
 
@@ -591,12 +636,12 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         private static ProviderAudioQuality PausedQuality() => AudioQualityPolicy.Limit(
             AudioQualityPolicy.RequestedQuality(AudioQualityPolicy.DefaultStep), AudioQualityPolicy.DefaultStep);
 
-        internal Task<ProtocolProviderStream?> Open(TimeSpan deadline)
+        internal Task<ProtocolProviderStream?> Open(TimeSpan deadline, bool download = false, string? range = null)
         {
-            var original = ClientContext();
-            var context = new ProtocolExecutionContext(original.Protocol, original.BackendInstanceId, original.VerifiedBackendPrincipalId,
-                original.Principal, original.CorrelationId, DateTimeOffset.UtcNow.Add(deadline), CancellationToken.None, original.Client);
-            return gateway.OpenStreamAsync(context, Source, "tidal:1", ProviderAudioQuality.Any, null);
+            var context = new ProtocolExecutionContext(listener.Protocol, listener.BackendInstanceId, listener.VerifiedBackendPrincipalId,
+                listener.Principal, listener.CorrelationId, DateTimeOffset.UtcNow.Add(deadline), CancellationToken.None, listener.Client)
+            { IsOriginalDownload = download, RetainOriginalMedia = download };
+            return gateway.OpenStreamAsync(context, Source, "tidal:1", ProviderAudioQuality.Any, range);
         }
     }
 
