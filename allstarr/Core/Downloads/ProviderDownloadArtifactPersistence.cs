@@ -113,7 +113,7 @@ public sealed partial class EfProviderDownloadArtifactStore(IDbContextFactory<Al
     }
 
     public async Task<ProviderDownloadArtifactEntity?> FindByJobAsync(Guid durableJobId, string providerId, CancellationToken cancellationToken)
-    { await using var db = await factory.CreateDbContextAsync(cancellationToken); return await db.Set<ProviderDownloadArtifactEntity>().AsNoTracking().SingleOrDefaultAsync(item => item.DurableJobId == durableJobId && item.ProviderId == providerId && item.SupersededAt == null, cancellationToken); }
+    { await using var db = await factory.CreateDbContextAsync(cancellationToken); return await db.Set<ProviderDownloadArtifactEntity>().AsNoTracking().SingleOrDefaultAsync(item => item.DurableJobId == durableJobId && item.ProviderId == providerId && item.SupersededAt == null && !db.ProviderDownloadWorkspaces.Any(workspace => workspace.Id == item.WorkspaceRecordId && workspace.CompletedAt != null), cancellationToken); }
 
     public async Task MarkPlacedAsync(Guid artifactId, Guid managedFileId, CancellationToken cancellationToken)
     {

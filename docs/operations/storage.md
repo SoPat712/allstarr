@@ -53,7 +53,9 @@ The audio limit covers finished cache files, songs still filling, and temporary 
 
 A listener's stream limit counts opening and active service streams, including downloads, seeks and HLS segments. Media-server streams don't count.
 
-Cleanup never removes songs that are being played, kept songs, downloads, your media server's files, files it doesn't recognise, changed files or symbolic links. Older cache files without a verified owner stay readable and still count towards the limit. Please don't delete unfamiliar files to free space; raise the limit or use the cache controls under **Advanced: cache times, file checks and cleanup**.
+A song you keep, heart or add to your library is first downloaded into `cache/download-workspaces` in the data folder, then copied to where it belongs. The download stays there for a week after its job ended, or longer while an addition, a check or a kept song still needs it, and is then removed. This happens with **Cache played songs** off too. If you resume a stopped addition after that, songs that never made it to your library may be downloaded again.
+
+Cache cleanup never removes songs that are being played, kept songs, downloads, your media server's files, files it doesn't recognise, changed files or symbolic links. Older cache files without a verified owner stay readable and still count towards the limit. Please don't delete unfamiliar files to free space; raise the limit or use the cache controls under **Advanced: cache times, file checks and cleanup**.
 
 When stream, conversion or cache capacity is full, Allstarr answers HTTP 503 with `Retry-After: 5`. This just means Allstarr is busy locally: it doesn't count as a service failure, and it frees up as other responses finish. A cache that stays full is reported as needing a higher limit.
 
@@ -97,7 +99,7 @@ Recreate the container, then save `/backup-export` as **Backup folder**. I use t
 
 ## Restore a backup
 
-In **Settings → Backups**, choose **Restore…** on a saved backup, or pick a backup ZIP under **Restore from a file**, and confirm **Restore on restart**. A saved backup is restored on the server itself, so nothing goes through your browser. A file you upload can be up to 16 GiB, with at most 64 GiB of expanded database; while it arrives, it waits in `cache/temporary/` in the data folder. Allstarr checks the archive, its schema history, the database and the keys, then stages the files in `restore-pending/`. Nothing changes until you restart Allstarr, with **Restart now** on the same page or from Docker. While a restore is pending, no other backup or restore can start.
+In **Settings → Backups**, choose **Restore…** on a saved backup, or pick a backup ZIP under **Restore from a file**, and confirm **Restore on restart**. A saved backup is restored on the server itself, so nothing goes through your browser. A file you upload can be up to 16 GiB, with at most 64 GiB of expanded database; while it arrives, it waits in `cache/temporary/` in the data folder. Allstarr checks the archive, its schema history, the database and the keys, then stages the files in `restore-pending/`. Nothing changes until you restart Allstarr, with **Restart now** on the same page or from Docker. The restore needs free disk space of about three times the database while it runs, since the current database is kept beside the restored one. While a restore is pending, no other backup or restore can start.
 
 On restart, Allstarr moves the current database and key ring to a private `pre-restore-*` folder, then installs the staged pair. It adds the backup's data-protection keys to `data-protection/` beside the ones already there and never removes a key, so sessions saved before or after the backup stay readable. I'd keep the `pre-restore-*` folder until you've checked accounts, playlists and settings; backup retention never removes it. Caches, music and extension packages are not part of a restore.
 

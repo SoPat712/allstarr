@@ -27,7 +27,9 @@ namespace allstarr.Tests;
 internal enum Op
 {
     Start, StartAgain, StartNewKey, Pass, Download, Drain, Source, Advance, Cancel, Resume, Skip, TryNext, AddAnyway,
-    ReplayGain, Restart, CrashPass, CrashDownload, CancelDuringPass, SkipDuringPass, ResumeDuringPass, Settle
+    ReplayGain, Restart, CrashPass, CrashDownload, CancelDuringPass, SkipDuringPass, ResumeDuringPass, Settle,
+    // Only in fixed lists: a week goes by and the hourly cleanup of finished downloads runs.
+    WeekPasses
 }
 
 // How a download service answers from now on.
@@ -313,6 +315,7 @@ internal sealed class PromotionModelWorld : IAsyncDisposable
             Op.SkipDuringPass => await DuringPassAsync("a skip", () => ReviewAsync("skip", step.A)),
             Op.ResumeDuringPass => await DuringPassAsync("a resume", ResumeAsync),
             Op.Settle => await SettleAsync(step),
+            Op.WeekPasses => await WeekPassesAsync(),
             _ => throw new ArgumentOutOfRangeException(nameof(step))
         };
         Time(step.Op.ToString(), watch);
@@ -432,6 +435,30 @@ internal sealed class PromotionModelWorld : IAsyncDisposable
     {
         clock.Advance(TimeSpan.FromSeconds(seconds));
         return $"+{seconds}s";
+    }
+
+    // A download goes once its song is in the library or its addition ended, and stays while its song waits for it.
+    private async Task<string> WeekPassesAsync()
+    {
+        clock.Advance(TimeSpan.FromDays(8));
+        var result = await artifacts.DeleteFinishedWorkspacesAsync(clock.UtcNow);
+        Expect(result.Failed == 0, $"{result.Failed} finished downloads could not be removed");
+        var run = await GetAsync();
+        await using var db = factory.CreateDbContext();
+        foreach (var file in await db.ProviderDownloadArtifacts.AsNoTracking().ToListAsync())
+        {
+            var song = run.Tracks.SingleOrDefault(item => item.AcquisitionJobId == file.DurableJobId);
+            var needed = run.Outcome is "Queued" or "Running" or "Needs review" && song is { Outcome: not ("Placed" or "Skipped") };
+            var there = Directory.Exists(Path.Combine(directory, "workspaces", file.WorkspaceId));
+            Expect(there == needed, $"the download of {song?.Song.Title ?? "an earlier try"} ({song?.Outcome}) is {(there ? "still there" : "gone")}");
+        }
+        return $"{result.Removed} finished downloads removed";
+    }
+
+    public async Task ExpectOutcomeAsync(string outcome)
+    {
+        var run = await GetAsync();
+        Expect(run.Outcome == outcome, $"the addition ended {run.Outcome} ({run.Reason}), not {outcome}");
     }
 
     private async Task<string> RestartAsync()
@@ -900,12 +927,16 @@ internal sealed class PromotionModelWorld : IAsyncDisposable
 /// <summary>Runs one action list against a fresh world and reports the first broken rule with the actions that led to it.</summary>
 internal static class PromotionModel
 {
-    public static async Task<string?> RunAsync(ModelConfig config, IReadOnlyList<ModelStep> steps)
+    public static async Task<string?> RunAsync(ModelConfig config, IReadOnlyList<ModelStep> steps, string? outcome = null)
     {
         await using var world = await PromotionModelWorld.CreateAsync(config);
         for (var index = 0; index < steps.Count; index++)
         {
-            try { await world.StepAsync(steps[index]); }
+            try
+            {
+                await world.StepAsync(steps[index]);
+                if (outcome != null && index == steps.Count - 1) await world.ExpectOutcomeAsync(outcome);
+            }
             catch (Exception error)
             {
                 var kind = error is ModelViolation ? "Broken rule" : $"Unexpected {error.GetType().Name}";
@@ -919,9 +950,9 @@ internal static class PromotionModel
     }
 
     /// <summary>For a fixed regression: fails with the broken rule and the log when the actions break one.</summary>
-    public static async Task ReplayAsync(ModelConfig config, ModelStep[] steps)
+    public static async Task ReplayAsync(ModelConfig config, ModelStep[] steps, string? outcome = null)
     {
-        var failure = await RunAsync(config, steps);
+        var failure = await RunAsync(config, steps, outcome);
         Assert.True(failure == null, failure);
     }
 }

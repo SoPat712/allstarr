@@ -7,7 +7,7 @@ namespace allstarr.Core.Downloads;
 
 public sealed class ProviderDownloadArtifactChangedException(string message) : InvalidOperationException(message);
 
-public sealed class ProviderDownloadArtifactResolver(IProviderDownloadArtifactStore store, ProviderDownloadWorkspaceOptions options,
+public sealed partial class ProviderDownloadArtifactResolver(IProviderDownloadArtifactStore store, ProviderDownloadWorkspaceOptions options,
     IProviderAudioVerifier? audioVerifier = null)
 {
     private readonly IProviderAudioVerifier verifier = audioVerifier ?? new ProviderAudioVerifier();
@@ -62,21 +62,26 @@ public sealed class ProviderDownloadArtifactResolver(IProviderDownloadArtifactSt
             $"{request.OwnerUserId:N}|{request.DurableJobId:N}|{request.ProviderId}|{request.ProviderAccountId:N}|{request.IdempotencyKey}"))).ToLowerInvariant();
         var root = WorkspaceRoot();
         var directory = Contained(root, workspaceId);
-        Directory.CreateDirectory(directory);
-        RejectSymlink(directory);
-        var entity = await store.CreateWorkspaceAsync(new()
+        await workspaceGate.WaitAsync(cancellationToken);
+        try
         {
-            Id = Guid.CreateVersion7(),
-            WorkspaceId = workspaceId,
-            OwnerUserId = request.OwnerUserId,
-            DurableJobId = request.DurableJobId,
-            ProviderId = request.ProviderId.Trim().ToLowerInvariant(),
-            ProviderAccountId = request.ProviderAccountId,
-            IdempotencyKey = request.IdempotencyKey,
-            CreatedAt = DateTimeOffset.UtcNow,
-            Revision = 1
-        }, cancellationToken);
-        return new(entity.Id, new ProviderManagedWorkspaceReference(entity.WorkspaceId));
+            Directory.CreateDirectory(directory);
+            RejectSymlink(directory);
+            var entity = await store.CreateWorkspaceAsync(new()
+            {
+                Id = Guid.CreateVersion7(),
+                WorkspaceId = workspaceId,
+                OwnerUserId = request.OwnerUserId,
+                DurableJobId = request.DurableJobId,
+                ProviderId = request.ProviderId.Trim().ToLowerInvariant(),
+                ProviderAccountId = request.ProviderAccountId,
+                IdempotencyKey = request.IdempotencyKey,
+                CreatedAt = DateTimeOffset.UtcNow,
+                Revision = 1
+            }, cancellationToken);
+            return new(entity.Id, new ProviderManagedWorkspaceReference(entity.WorkspaceId));
+        }
+        finally { workspaceGate.Release(); }
     }
 
     /// <summary>

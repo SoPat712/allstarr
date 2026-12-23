@@ -152,7 +152,7 @@ public sealed class ProviderDownloadArtifactBindingTests
         public string ProviderId => Provider;
         private TestDbContextFactory Factory { get; }
         public ProviderDownloadArtifactResolver Resolver { get; }
-        private string Root { get; }
+        public string Root { get; }
         public Guid UserId { get; }
         public Guid JobId { get; }
         public Guid? AccountId { get; }
@@ -230,6 +230,8 @@ public sealed class ProviderDownloadArtifactBindingTests
                 new ProviderMediaFormat("audio/flac", "flac", "flac", 1_411_000, 44_100, 16, 2),
                 true));
         }
+
+        public AllstarrDbContext Open() => Factory.CreateDbContext();
 
         public ProviderDownloadArtifactResolver FreshResolver() => new(
             new EfProviderDownloadArtifactStore(Factory),

@@ -65,6 +65,13 @@ public sealed class PromotionAcquisition(IDbContextFactory<AllstarrDbContext> fa
             ManagedTrackDownloadService.IsWaitCode(job.LastErrorCode) && job.LastErrorMessage is { } waiting)
             return new(null, true, waiting) { WaitingUntil = job.AvailableAt };
         if (job.State != DurableJobState.Succeeded) return new(null, true, "The managed download is running.");
+        if (await db.ProviderDownloadWorkspaces.AnyAsync(item => item.DurableJobId == job.Id && item.CompletedAt != null, token))
+        {
+            // The file this download left was cleaned up before the addition was resumed, so the song is downloaded again.
+            track.AcquisitionJobId = null;
+            track.SourceAttempt++;
+            return await AcquireAsync(owner, runId, track, profile, token);
+        }
         var candidates = await db.Set<ProviderDownloadArtifactEntity>().AsNoTracking().Where(item => item.DurableJobId == job.Id &&
             item.OwnerUserId == owner && item.State == ProviderDownloadArtifactState.Verified && item.SupersededAt == null).ToArrayAsync(token);
         foreach (var candidate in candidates.OrderByDescending(item => PromotionQuality.IsLossless(item.Codec)).ThenByDescending(item => Math.Min(item.BitDepth ?? 0, profile.HiResCeiling.MaxBitDepth))

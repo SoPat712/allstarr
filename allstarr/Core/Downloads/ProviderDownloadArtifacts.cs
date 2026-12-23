@@ -130,5 +130,13 @@ public interface IProviderDownloadArtifactStore
     Task<IReadOnlyList<ProviderDownloadWorkspaceEntity>> FindDiscardableWorkspacesAsync(Guid ownerUserId,
         Guid durableJobId, string? providerId, CancellationToken cancellationToken,
         ProviderDownloadWorkspaceRequest? legacyWorkspace = null);
+    /// <summary>
+    /// Lets go of the downloads whose job ended before <paramref name="endedBefore"/> and that nothing unfinished needs.
+    /// From then on <see cref="FindByJobAsync"/> doesn't return them, and their files can go. A store that can't tell
+    /// keeps every one.
+    /// </summary>
+    Task<ProviderDownloadWorkspaceRelease> ReleaseFinishedWorkspacesAsync(IReadOnlyCollection<string> workspaceIds,
+        DateTimeOffset endedBefore, DateTimeOffset now, CancellationToken cancellationToken) =>
+        Task.FromResult(new ProviderDownloadWorkspaceRelease(workspaceIds.ToHashSet(), new HashSet<string>()));
     Task MarkPlacedAsync(Guid artifactId, Guid managedFileId, CancellationToken cancellationToken);
 }

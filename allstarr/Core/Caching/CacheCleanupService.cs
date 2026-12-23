@@ -1,3 +1,4 @@
+using allstarr.Core.Downloads;
 using allstarr.Core.Playback;
 using Microsoft.Extensions.Options;
 using allstarr.Models.Settings;
@@ -5,13 +6,14 @@ using allstarr.Models.Settings;
 namespace allstarr.Core.Caching;
 
 /// <summary>
-/// Background service that periodically cleans up old cached files
-/// Only runs when StorageMode is set to Cache
+/// Cleans up temporary audio every hour: the files finished downloads left behind, and in cache mode the cached songs
+/// past their age.
 /// </summary>
 public class CacheCleanupService : BackgroundService
 {
     private readonly allstarr.Core.Operations.BackgroundTaskActivity? _taskActivity;
     private readonly ManagedTrackCacheService _audio;
+    private readonly ProviderDownloadArtifactResolver _downloads;
     private readonly SubsonicSettings _subsonicSettings;
     private readonly ILogger<CacheCleanupService> _logger;
     private bool _cleanupFailed;
@@ -19,10 +21,12 @@ public class CacheCleanupService : BackgroundService
 
     public CacheCleanupService(
         ManagedTrackCacheService audio,
+        ProviderDownloadArtifactResolver downloads,
         IOptions<SubsonicSettings> subsonicSettings,
         ILogger<CacheCleanupService> logger, allstarr.Core.Operations.BackgroundTaskActivity? taskActivity = null)
     {
         _audio = audio;
+        _downloads = downloads;
         _taskActivity = taskActivity;
         _subsonicSettings = subsonicSettings.Value;
         _logger = logger;
@@ -41,6 +45,7 @@ public class CacheCleanupService : BackgroundService
             {
                 _cleanupFailed = false;
                 _taskActivity?.Started("audio-cache-cleanup");
+                await CleanupFinishedDownloadsAsync(stoppingToken);
                 if (_subsonicSettings.StorageMode == StorageMode.Cache)
                 {
                     await CleanupOldCachedFilesAsync(stoppingToken);
@@ -63,6 +68,26 @@ public class CacheCleanupService : BackgroundService
         }
 
         _logger.LogInformation("CacheCleanupService stopped");
+    }
+
+    // A failure here is reported with the run and leaves the cached songs' turn alone.
+    internal async Task CleanupFinishedDownloadsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _downloads.DeleteFinishedWorkspacesAsync(DateTimeOffset.UtcNow, cancellationToken);
+            if (result.Removed > 0)
+                _logger.LogInformation("Removed {Count} finished downloads nothing needs any more ({Megabytes:0.#} MB)",
+                    result.Removed, result.Bytes / 1_000_000d);
+            if (result.Failed == 0) return;
+            _cleanupFailed = true;
+            _logger.LogWarning(result.Error, "{Count} finished downloads could not be removed; trying again in an hour", result.Failed);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            _cleanupFailed = true;
+            _logger.LogError(error, "Error while removing finished downloads");
+        }
     }
 
     internal Task CleanupOldCachedFilesAsync(CancellationToken cancellationToken) =>

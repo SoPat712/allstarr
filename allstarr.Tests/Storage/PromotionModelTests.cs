@@ -73,4 +73,20 @@ public sealed class PromotionModelTests(ITestOutputHelper output)
             [new(Op.Start), new(Op.Pass), new(Op.Source), new(Op.Drain), new(Op.TryNext), new(Op.Advance, 5), new(Op.Pass), new(Op.Download),
                 new(Op.TryNext), new(Op.Advance, 3), new(Op.Restart), new(Op.Restart), new(Op.ReplayGain), new(Op.CrashPass, 0, 5), new(Op.Cancel),
                 new(Op.Settle, 1, 1)]);
+
+    // Downloaded files stayed on disk for good. They go a week after the work ended, and only when no song waits for them.
+    [Fact]
+    public Task APlacedAdditionsDownloadsAreRemoved() =>
+        PromotionModel.ReplayAsync(new(3, false, false, SourceMode.Succeed, SourceMode.Succeed),
+            [new(Op.Start), new(Op.Settle, 1, 1), new(Op.WeekPasses)], "Placed");
+
+    [Fact]
+    public Task ADownloadStaysWhileItsAdditionWaitsForTheOthers() =>
+        PromotionModel.ReplayAsync(new(3, false, false, SourceMode.Succeed, SourceMode.Succeed),
+            [new(Op.Start), new(Op.Pass), new(Op.Download), new(Op.WeekPasses), new(Op.Settle, 1, 1), new(Op.WeekPasses)], "Placed");
+
+    [Fact]
+    public Task AnAdditionResumedAfterItsDownloadWasRemovedDownloadsAgain() =>
+        PromotionModel.ReplayAsync(new(3, false, false, SourceMode.Succeed, SourceMode.Succeed),
+            [new(Op.Start), new(Op.Pass), new(Op.Download), new(Op.Cancel), new(Op.WeekPasses), new(Op.Resume), new(Op.Settle, 1, 1)], "Placed");
 }
