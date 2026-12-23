@@ -63,9 +63,8 @@ public sealed class AppleDownloadStreamingCapabilityAdapter : IProviderDownloadS
             var quality = AppleDownloadCapabilityAdapter.Quality(request.RequestedQuality, settings.Quality);
             var audioFile = HasAudioFile(snapshot);
             var route = audioFile ? "audio" : "stream";
-            var originalContainer = audioFile && request.PreferOriginalContainer ? "&original_container=true" : string.Empty;
             var source = new Uri(baseUri!,
-                $"api/{route}/{Uri.EscapeDataString(resolved.RequireValue())}?quality={Uri.EscapeDataString(quality)}{originalContainer}");
+                $"api/{route}/{Uri.EscapeDataString(resolved.RequireValue())}?quality={Uri.EscapeDataString(quality)}");
             return ProviderOutcome<ProviderStreamLease>.Success(new(
                 LeaseId(request.TrackId.Value, quality),
                 source,

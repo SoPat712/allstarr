@@ -65,7 +65,7 @@ When preparation finishes, the gateway caches the complete file for six idle hou
 
 A failure before the first audio bytes returns a structured error: missing audio gives 502, so Allstarr can try the next service; an account mismatch gives 403; a process timeout gives 504. A failure after audio has started ends the transfer, and Allstarr does not cache the partial file. Older gateways without `audio-file` keep using `/api/stream`. Managed downloads always use `/api/download`.
 
-Original downloads can keep Apple's ALAC M4A instead of converting it to FLAC. See [client compatibility](client-compatibility.md#seeking-ranges-and-conversion) for how seeking and caching work.
+Apps that save a song get the same FLAC file. Apple's own ALAC would hold the same sound, but browser-based apps and most Android phones can't play it. See [client compatibility](client-compatibility.md#seeking-ranges-and-conversion) for how seeking and caching work.
 
 ## Gateway contract
 

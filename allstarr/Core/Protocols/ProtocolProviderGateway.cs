@@ -2047,8 +2047,7 @@ public sealed partial class ProtocolProviderGateway(
             var leaseRequest = new ProviderStreamLeaseRequest(
                 servingTrack,
                 sourceQuality,
-                rangeStart)
-            { PreferOriginalContainer = protocol.IsOriginalDownload };
+                rangeStart);
 
             if (protocol.IsReadOnly && protocol.AudioDelivery != null &&
                 await AvailableCachedMediaAsync(protocol, candidate.Context, servingTrack, quality, protocol.CancellationToken) is { } cachedMedia)
@@ -2121,7 +2120,7 @@ public sealed partial class ProtocolProviderGateway(
                     async (_, offset, end, token) =>
                     {
                         var refreshed = await candidate.Implementation.GetStreamLeaseAsync(ResumeExecution(candidateExecution, token, opening: true),
-                            new(servingTrack, sourceQuality, offset) { PreferOriginalContainer = protocol.IsOriginalDownload });
+                            new(servingTrack, sourceQuality, offset));
                         if (!refreshed.IsSuccess) ThrowRouteFailure(refreshed.Error!);
                         return await OpenLeaseAtAsync(refreshed.RequireValue(), new(offset, end), null, token);
                     }, candidate.Provider.Id);
@@ -2175,7 +2174,7 @@ public sealed partial class ProtocolProviderGateway(
                 async Task<HttpResponseMessage> ResumeAsync(long offset, long? end, EntityTagHeaderValue tag, CancellationToken token)
                 {
                     var refreshed = await candidate.Implementation.GetStreamLeaseAsync(ResumeExecution(candidateExecution, token),
-                        new(servingTrack, sourceQuality, offset) { PreferOriginalContainer = protocol.IsOriginalDownload });
+                        new(servingTrack, sourceQuality, offset));
                     if (!refreshed.IsSuccess) ThrowRouteFailure(refreshed.Error!);
                     return await OpenLeaseAtAsync(refreshed.RequireValue(), new(offset, end), tag, token);
                 }
@@ -2185,7 +2184,7 @@ public sealed partial class ProtocolProviderGateway(
                 async Task<HttpResponseMessage> OpenOriginalResponseAsync(CancellationToken token)
                 {
                     var complete = await OpenCandidateAsync(
-                        () => candidate.Implementation.GetStreamLeaseAsync(ResumeExecution(candidateExecution, token), new(servingTrack, sourceQuality) { PreferOriginalContainer = protocol.IsOriginalDownload }),
+                        () => candidate.Implementation.GetStreamLeaseAsync(ResumeExecution(candidateExecution, token), new(servingTrack, sourceQuality)),
                         selected => OpenLeaseAtAsync(selected, null, null, token), false, null, token,
                         sourceFacts.ExpectedDurationSeconds);
                     if (!complete.IsSuccess) ThrowRouteFailure(complete.Error!);

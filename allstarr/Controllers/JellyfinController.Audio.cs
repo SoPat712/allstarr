@@ -24,6 +24,10 @@ public partial class JellyfinController
             return BadRequest(new { error = "Missing item ID" });
         }
 
+        var endpoint = Request.Path.Value?.EndsWith("/File", StringComparison.OrdinalIgnoreCase) == true ? "File" : "Download";
+        var download = !PlaysFromDownloadAddress(Request.Query, endpoint);
+        if (!download) NoteAudioRequest(itemId, endpoint);
+
         var (isExternal, provider, externalId) = _localLibraryService.ParseSongId(itemId);
         var query = Request.QueryString.Value ?? "";
         var requested = itemId;
@@ -36,17 +40,21 @@ public partial class JellyfinController
 
         if (!isExternal)
         {
-            var endpoint = Request.Path.Value?.Contains("/File", StringComparison.OrdinalIgnoreCase) == true
-                ? "File"
-                : "Download";
             var fullPath = $"Items/{itemId}/{endpoint}{query}";
 
             return await ProxyJellyfinStream(fullPath, itemId, provider == null ? null :
-                () => StreamExternalContent(provider, externalId!, requested, originalDownload: true, retainOriginalMedia: true));
+                () => StreamExternalContent(provider, externalId!, requested, originalDownload: download, retainOriginalMedia: download));
         }
 
-        return await StreamExternalContent(provider!, externalId!, itemId, originalDownload: true, retainOriginalMedia: true);
+        return await StreamExternalContent(provider!, externalId!, itemId, originalDownload: download, retainOriginalMedia: download);
     }
+
+    // Feishin and Finamp play from the addresses Jellyfin has for downloads, unless they are set to convert. Such a play
+    // needs what every other play gets: another source when one fails, and a copy kept for the next time. Feishin names a
+    // play session, an empty one. Finamp puts the sign-in into a File address for its player and sends it as a header
+    // for a download.
+    internal static bool PlaysFromDownloadAddress(IQueryCollection query, string endpoint) => query.ContainsKey("playSessionId") ||
+        endpoint == "File" && (query.ContainsKey("ApiKey") || query.ContainsKey("api_key"));
 
     [HttpGet("Audio/{itemId}/stream.")]
     [HttpHead("Audio/{itemId}/stream.")]

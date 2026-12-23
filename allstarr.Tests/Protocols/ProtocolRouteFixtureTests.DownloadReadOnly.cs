@@ -18,8 +18,8 @@ public sealed partial class ProtocolRouteFixtureTests
     [Theory]
     [InlineData("Subsonic", "/rest/download.view?id=ext-qobuz-song-42&u=fixture&p=fixture&v=1.13.0&c=Feishin", false)]
     [InlineData("Subsonic", "/rest/download.view?id=ext-qobuz-song-42&u=fixture&p=fixture&v=1.13.0&c=Feishin", true)]
-    [InlineData("Jellyfin", "/Items/ext-qobuz-song-42/File?api_key=fixture-key&DeviceId=download-device", false)]
-    [InlineData("Jellyfin", "/Items/ext-qobuz-song-42/File?api_key=fixture-key&DeviceId=download-device", true)]
+    [InlineData("Jellyfin", "/Items/ext-qobuz-song-42/Download?api_key=fixture-key&DeviceId=download-device", false)]
+    [InlineData("Jellyfin", "/Items/ext-qobuz-song-42/Download?api_key=fixture-key&DeviceId=download-device", true)]
     public async Task OfflineDownload_HonorsTheQualityLimitAndDoesNotWriteIdentity(string backend, string path, bool range)
     {
         byte[] bytes = [102, 76, 97, 67, 0, 0, 0, 34, 1, 2, 3, 4];

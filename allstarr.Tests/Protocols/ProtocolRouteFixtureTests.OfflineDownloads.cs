@@ -60,8 +60,7 @@ public sealed partial class ProtocolRouteFixtureTests
         credentials += "&maxBitRate=64&format=mp3&timeOffset=30";
         using var request = new HttpRequestMessage(new HttpMethod(method), backend == "Subsonic"
             ? path + (method == "POST" ? "" : "?" + credentials)
-            : path + (clientName == "Finamp" ? "" : clientName == "Feishin"
-                ? "?apiKey=fixture-key&playSessionId=" : "?ApiKey=fixture-key"));
+            : path + (clientName == "Finamp" ? "" : "?ApiKey=fixture-key"));
         if (method == "POST") request.Content = new StringContent(credentials, Encoding.UTF8, "application/x-www-form-urlencoded");
         if (backend == "Jellyfin") request.RequestUri = new Uri(request.RequestUri +
             (request.RequestUri!.OriginalString.Contains('?') ? "&" : "?") +
@@ -81,6 +80,37 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(method == "HEAD" ? [] : delivered, await response.Content.ReadAsByteArrayAsync());
         gateway.VerifyAll();
         gateway.VerifyNoOtherCalls();
+    }
+
+    // Feishin and Finamp play from Jellyfin's download addresses. As a download, a play had one source and no other when
+    // that failed, and got formats a browser engine or an Android phone can't play.
+    [Theory]
+    [InlineData("/Items/ext-deezer-song-42/Download?apiKey=fixture-key&playSessionId=", true)]
+    [InlineData("/Items/ext-deezer-song-42/File?ApiKey=fixture-key", true)]
+    [InlineData("/Items/ext-deezer-song-42/File?api_key=fixture-key", true)]
+    [InlineData("/Items/ext-deezer-song-42/Download?api_key=fixture-key", false)]
+    [InlineData("/Items/ext-deezer-song-42/File", false)]
+    public async Task APlayFromADownloadAddressIsOpenedLikeEveryOtherPlay(string path, bool play)
+    {
+        var upstream = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([102, 76, 97, 67]) };
+        upstream.Content.Headers.ContentType = new("audio/flac");
+        ProtocolExecutionContext? opened = null;
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.OpenStreamAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "42", ProviderAudioQuality.Any, "bytes=0-", false))
+            .Callback((ProtocolExecutionContext context, string _, string _, ProviderAudioQuality _, string? _, bool _) => opened = context)
+            .ReturnsAsync(new ProtocolProviderStream(upstream, DownloadLease(), "deezer", "42"));
+        using var factory = DownloadFactory("Jellyfin", gateway.Object);
+        using var client = factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.Range = new(0, null);
+        if (!path.Contains('?')) request.Headers.TryAddWithoutValidation("Authorization", "MediaBrowser Token=\"fixture-key\"");
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal((!play, !play), (opened!.IsOriginalDownload, opened.RetainOriginalMedia));
+        // The player sends no device, so its requests for one song are tied together by its sign-in.
+        Assert.StartsWith("token-", opened.Client.DeviceId);
     }
 
     [Theory]
@@ -262,7 +292,7 @@ public sealed partial class ProtocolRouteFixtureTests
 
     [Theory]
     [InlineData("Subsonic", "/rest/download?id=ext-deezer-song-42&u=fixture&p=fixture&v=1.13.0&c=Tempo")]
-    [InlineData("Jellyfin", "/Items/ext-deezer-song-42/File?ApiKey=fixture-key")]
+    [InlineData("Jellyfin", "/Items/ext-deezer-song-42/Download?ApiKey=fixture-key")]
     public async Task OfflineDownload_SequentialOriginalDoesNotPublishCacheOrFetchMetadata(string backend, string path)
     {
         var root = Path.Combine(Path.GetTempPath(), "allstarr-tests", Guid.NewGuid().ToString("N"));
