@@ -88,6 +88,32 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Theory]
+    [InlineData("Artists/AlbumArtists", "", "queen")]
+    [InlineData("Artists/AlbumArtists", "&SortBy=SortName,Name&SortOrder=Ascending", "queen")]
+    [InlineData("Artists/AlbumArtists", "&SortBy=SortName&SortOrder=Descending", "ziggy")]
+    [InlineData("Items", "", "queen")]
+    [InlineData("Items", "&SortBy=SortName&SortOrder=Ascending", "queen")]
+    public async Task JellyfinArtistSearch_StartsWithTheArtistThatWasTyped(string endpoint, string sort, string first)
+    {
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "queen", 0, 0, It.IsAny<int>(), null))
+            .ReturnsAsync(new SearchResult
+            {
+                Artists = [new Artist { Id = "ext-deezer-artist-ziggy", Name = "Ziggy Queen" }, new Artist { Id = "ext-deezer-artist-naija", Name = "Queen Naija" },
+                    new Artist { Id = "ext-deezer-artist-queen", Name = "Queen" }]
+            });
+        gateway.Setup(item => item.SearchPlaylistsAsync(It.IsAny<ProtocolExecutionContext>(), "queen", It.IsAny<int>())).ReturnsAsync([]);
+        using var factory = ProviderQueryFactory(gateway.Object, _ =>
+            """{"Items":[{"Id":"native-artist","Name":"Black Queen","Type":"MusicArtist"}],"TotalRecordCount":1,"StartIndex":0}""");
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync($"/{endpoint}?IncludeItemTypes=MusicArtist&Recursive=true&SearchTerm=queen{sort}&Limit=4&api_key=fixture-key");
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(4, body.RootElement.GetProperty("TotalRecordCount").GetInt32());
+        Assert.Equal("ext-deezer-artist-" + first, body.RootElement.GetProperty("Items")[0].GetProperty("Id").GetString());
+    }
+
+    [Theory]
     [InlineData(0, 1, "b")]
     [InlineData(1, 1, "a")]
     [InlineData(2, 1, "b")]

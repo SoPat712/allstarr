@@ -298,7 +298,7 @@ public partial class JellyfinController
 
         // Native rows stay Jellyfin-shaped; only provider rows are synthesized.
         var allSongs = merged.Songs.Select(RenderSearchEntry).ToList();
-        var allArtists = merged.Artists.Select(entry => artistSearch ? RenderQuerySearchEntry(entry) : RenderSearchEntry(entry)).ToList();
+        var allArtists = merged.Artists.Select(entry => artistSearch ? RenderQuerySearchEntry(cleanQuery, entry) : RenderSearchEntry(entry)).ToList();
         var mergedAlbumsAndPlaylists = merged.Albums.Select(RenderSearchEntry).ToList();
 
         _logger.LogDebug(
@@ -341,10 +341,11 @@ public partial class JellyfinController
         return new ContentResult { Content = response.Body, ContentType = response.ContentType, StatusCode = response.StatusCode };
     }
 
-    private Dictionary<string, object?> RenderQuerySearchEntry(MusicSearchEntry<Dictionary<string, object?>> entry)
+    private Dictionary<string, object?> RenderQuerySearchEntry(string query, MusicSearchEntry<Dictionary<string, object?>> entry)
     {
-        if (entry.Native != null) return entry.Native.Payload;
-        return _responseBuilder.ConvertArtistForQuery(entry.Artist!);
+        var row = entry.Native?.Payload ?? _responseBuilder.ConvertArtistForQuery(entry.Artist!);
+        _searchFit[row] = SearchRelevanceRanker.ScoreArtist(query, entry.Native?.Name ?? entry.Artist!.Name);
+        return row;
     }
 
     private bool IsRecursiveRequest() =>

@@ -8,6 +8,12 @@ internal sealed class JellyfinProviderQuery(IQueryCollection query, string? sear
     /// <summary>Where rows stand on the album being listed, for rows whose own numbers place them on another one.</summary>
     public IReadOnlyDictionary<Dictionary<string, object?>, (int Disc, int Track)>? AlbumPlaces { get; init; }
 
+    /// <summary>
+    /// How well each row fits what was typed, when the rows answer a search. They come best first, unless the app asks for
+    /// an order other than by name: that is what apps send without anybody choosing it.
+    /// </summary>
+    public IReadOnlyDictionary<Dictionary<string, object?>, double>? SearchFit { get; init; }
+
     public int StartIndex => int.TryParse(query["StartIndex"], out var value) ? Math.Max(0, value) : 0;
     public int Limit => int.TryParse(query["Limit"], out var value) ? Math.Max(0, value) : Math.Max(0, defaultLimit);
 
@@ -29,11 +35,15 @@ internal sealed class JellyfinProviderQuery(IQueryCollection query, string? sear
         if (deduplicate) rows = rows.DistinctBy(item => Text(item, "Id"), JellyfinItemIdComparer.Instance);
         var result = rows.ToList();
         var fields = Values(query["SortBy"].ToString());
-        if (fields.Length == 0) fields = Values(defaultSort ?? "");
+        var orders = Values(query["SortOrder"].ToString());
+        var ranked = SearchFit != null && fields.All(field => field.ToLowerInvariant() is "sortname" or "name") &&
+            !orders.Contains("Descending", StringComparer.OrdinalIgnoreCase);
+        if (fields.Length == 0 && !ranked) fields = Values(defaultSort ?? "");
+        var ordered = result.OrderByDescending(item => ranked ? SearchFit!.GetValueOrDefault(item) : 0);
+        if (ranked) result = ordered.ToList();
         if (fields.Any(field => SortKey(field).Length > 0))
         {
-            var orders = Values(query["SortOrder"].ToString());
-            result = result.OrderBy(item => item, Comparer<Dictionary<string, object?>>.Create((left, right) =>
+            result = ordered.ThenBy(item => item, Comparer<Dictionary<string, object?>>.Create((left, right) =>
             {
                 for (var index = 0; index < fields.Length; index++)
                 {

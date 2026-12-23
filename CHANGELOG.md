@@ -42,6 +42,7 @@
 - Searching for an artist lists their songs before unrelated songs that only share the name: "queen" starts with Queen, not with eight songs titled "Queen".
 - Well-known songs come first in a search again. A song that is on several albums could stand far below lesser-known songs with the same title: Beyoncé's "Halo" was eleventh, though the service lists it first.
 - Search results keep the same order whichever service answers first, and a song that only has your letters in the middle of a word ("halo" in "Alphalove") no longer shows up as the top result. When you search for an artist, songs of your own library that only share the name come after theirs too, unless the title is exactly what you typed.
+- Searching for an artist in a Jellyfin app shows that artist first. The list was sorted by name, so "queen" began with "Avu-chan (Queen Bee)", and an app that shows only a few artists never got to Queen.
 - An album and its artist in the search box find that album's songs. "currents tame impala" began with uploads that carry both names in their title, and "beatles abbey road" with guitar covers, because the band is written "The Beatles". "The" can be left out now.
 - Songs and albums from an extension that names an artist without an id show that artist in Jellyfin apps, and the name opens their page. They stood there without one.
 - Jellyfin hears that a library song is playing when songs from services are in the queue too. Apps such as Feishin send the whole queue along, and Jellyfin refused every one of those reports.

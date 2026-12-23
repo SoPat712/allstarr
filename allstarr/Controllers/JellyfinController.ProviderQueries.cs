@@ -3,6 +3,7 @@ using allstarr.Core.Favorites;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
+using allstarr.Services.Common;
 using allstarr.Services.Jellyfin;
 using Microsoft.AspNetCore.Mvc;
 
@@ -29,6 +30,7 @@ public partial class JellyfinController
     // Where a service album's songs stand on it. A library copy among them keeps the media server's own numbers, which are
     // its place on the library's album, so the list is ordered by these instead.
     private readonly Dictionary<Dictionary<string, object?>, (int Disc, int Track)> _albumPlaces = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Dictionary<string, object?>, double> _searchFit = new(ReferenceEqualityComparer.Instance);
 
     // The service album rows of this request with their songs, so a listener's own copies can stand in for them.
     private readonly Dictionary<Dictionary<string, object?>, Song> _albumSongs = new(ReferenceEqualityComparer.Instance);
@@ -59,9 +61,16 @@ public partial class JellyfinController
             var providerArtists = (await providerTask).Artists.Where(artist => !_musicSearch.IsEmptyArtist(artist)).ToList();
             var linked = await _musicSearch.LinkedProviderArtistsAsync(HttpContext.RequireProtocolExecutionContext(),
                 libraryNames, providerArtists, HttpContext.RequestAborted);
-            rows.AddRange(MusicSearchService.OneServiceArtistPerName(providerArtists.Where(artist => !MusicSearchService.IsLinked(artist, linked)))
-                .Select(_responseBuilder.ConvertArtistForQuery));
-            return await ShapeProviderQueryAsync(rows, "SortName", nativeAlreadyFiltered: true, defaultLimit: limit);
+            foreach (var row in rows) _searchFit[row] = SearchRelevanceRanker.ScoreArtist(cleanQuery, JellyfinProviderQuery.Text(row, "Name"));
+            foreach (var artist in MusicSearchService.OneServiceArtistPerName(providerArtists.Where(artist => !MusicSearchService.IsLinked(artist, linked))))
+            {
+                var row = _responseBuilder.ConvertArtistForQuery(artist);
+                // The name an app shows can carry a label for songs that aren't in the library.
+                _searchFit[row] = SearchRelevanceRanker.ScoreArtist(cleanQuery, artist.Name);
+                rows.Add(row);
+            }
+            return await ShapeProviderQueryAsync(rows, nativeAlreadyFiltered: true, defaultLimit: limit,
+                searchPaginationScope: SearchPaginationScope(Request.Path.Value));
         }
     }
 
@@ -83,7 +92,7 @@ public partial class JellyfinController
                     data["IsFavorite"] = true;
         }
         var query = new JellyfinProviderQuery(Request.Query, GetEffectiveSearchTerm(Request.Query["SearchTerm"], Request.QueryString.Value), defaultLimit)
-        { AlbumPlaces = _albumPlaces };
+        { AlbumPlaces = _albumPlaces, SearchFit = _searchFit.Count == 0 ? null : _searchFit };
         Func<IEnumerable<Dictionary<string, object?>>, IEnumerable<Dictionary<string, object?>>>? reconcile =
             // One album's list keeps every place on it, even two of one recording, so it holds as many songs as the album says.
             deduplicate && !oneAlbum ? ReconcileQueryRows : null;
