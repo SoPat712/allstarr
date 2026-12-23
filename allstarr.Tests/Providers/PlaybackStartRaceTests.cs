@@ -405,7 +405,8 @@ public sealed class PlaybackStartRaceTests
         var hanging = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
         var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var found = new Result(true);
-        var race = new PlaybackStartRace<Result>(clock, 3, 6, result => result.Ready, result => result.Dispose(), TimeSpan.FromSeconds(3));
+        var race = new PlaybackStartRace<Result>(clock, 3, 6, result => result.Ready, result => result.Dispose(),
+            index => TimeSpan.FromSeconds(index == 1 ? 3 : 60));
         race.Add((_, _) => Task.FromResult(new Result(false)), TimeSpan.Zero);
         race.Add((_, _) => hanging.Task, TimeSpan.FromSeconds(2), limit: TimeSpan.FromSeconds(15));
         var opening = race.RunAsync(null, (_, _) => false, () =>
@@ -470,7 +471,7 @@ public sealed class PlaybackStartRaceTests
             "fails" => Task.FromException<bool>(new HttpRequestException()),
             _ => new TaskCompletionSource<bool>().Task
         };
-        var result = PlaybackStartRace.FirstFoundAsync(looking, () => { asked = true; return Task.FromResult(true); },
+        var result = PlaybackStartRace.FirstFoundAsync([() => looking, () => { asked = true; return Task.FromResult(true); }], 2,
             TimeSpan.FromSeconds(2), clock, default);
         if (first == "hangs")
         {
@@ -487,10 +488,78 @@ public sealed class PlaybackStartRaceTests
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
         var looking = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var result = PlaybackStartRace.FirstFoundAsync(looking.Task, () => Task.FromResult(false), TimeSpan.FromSeconds(2), clock, default);
+        var result = PlaybackStartRace.FirstFoundAsync([() => looking.Task, () => Task.FromResult(false)], 2, TimeSpan.FromSeconds(2), clock, default);
         await clock.WaitForTimersAsync(TimeSpan.FromSeconds(2));
         clock.Advance(TimeSpan.FromSeconds(2));
         looking.SetResult(true);
         Assert.True(await result.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    // Services slow to answer about a song hold up nobody behind them, and no more than the limit are asked at once.
+    [Fact]
+    public async Task ServicesSlowToAnswerDoNotHoldUpTheOnesBehindThem()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var answers = Enumerable.Range(0, 5).Select(_ => new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)).ToArray();
+        var asked = new List<int>();
+        var result = PlaybackStartRace.FirstFoundAsync(answers.Select((answer, index) => (Func<Task<bool>>)(() =>
+        {
+            lock (asked) asked.Add(index);
+            return answer.Task;
+        })).ToArray(), 3, TimeSpan.FromMilliseconds(250), clock, default);
+
+        Assert.Equal([0], asked);
+        for (var next = 1; next < 3; next++)
+        {
+            await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(250));
+            clock.Advance(TimeSpan.FromMilliseconds(250));
+            await WaitUntilAsync(() => asked.Count > next);
+        }
+        Assert.Equal([0, 1, 2], asked);
+
+        // One that has nothing, or fails, makes room for the next at once.
+        answers[1].SetResult(false);
+        await WaitUntilAsync(() => asked.Count > 3);
+        answers[0].SetException(new HttpRequestException());
+        await WaitUntilAsync(() => asked.Count > 4);
+        Assert.Equal([0, 1, 2, 3, 4], asked);
+        Assert.False(result.IsCompleted);
+
+        answers[4].SetResult(true);
+        Assert.True(await result.WaitAsync(TimeSpan.FromSeconds(5)));
+
+        async Task WaitUntilAsync(Func<bool> condition)
+        {
+            for (var tries = 0; tries < 500; tries++)
+            {
+                lock (asked) if (condition()) return;
+                await Task.Delay(10);
+            }
+            Assert.Fail("The next service was not asked.");
+        }
+    }
+
+    [Fact]
+    public async Task AServiceThatAnswersAtOnceIsTheOnlyOneAsked()
+    {
+        var asked = 0;
+        Func<Task<bool>> Service(bool found) => () => { asked++; return Task.FromResult(found); };
+
+        Assert.True(await PlaybackStartRace.FirstFoundAsync([Service(false), Service(true), Service(true)], 3,
+            TimeSpan.FromMilliseconds(250), TimeProvider.System, default));
+        Assert.Equal(2, asked);
+        Assert.False(await PlaybackStartRace.FirstFoundAsync([Service(false), Service(false)], 3,
+            TimeSpan.FromMilliseconds(250), TimeProvider.System, default));
+        Assert.False(await PlaybackStartRace.FirstFoundAsync([], 3, TimeSpan.FromMilliseconds(250), TimeProvider.System, default));
+    }
+
+    [Fact]
+    public async Task ALookupTheListenerLeftIsNotWaitedFor()
+    {
+        using var left = new CancellationTokenSource();
+        var result = PlaybackStartRace.FirstFoundAsync([() => new TaskCompletionSource<bool>().Task, () => new TaskCompletionSource<bool>().Task], 3,
+            TimeSpan.FromMilliseconds(10), TimeProvider.System, left.Token);
+        left.CancelAfter(50);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => result.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 }

@@ -1,0 +1,100 @@
+using System.Runtime.ExceptionServices;
+using allstarr.Core.Capabilities;
+using allstarr.Core.Matching;
+using allstarr.Core.Music;
+
+namespace allstarr.Core.Protocols;
+
+/// <summary>
+/// A source set to Manual only plays what someone picks from it and is never used by itself. When it can't play the song
+/// that was picked, the same recording at one of the automatic sources plays in its place. Nothing is linked for that: the
+/// pick keeps an identity of its own, and its next play asks its own source first.
+/// </summary>
+public sealed partial class ProtocolProviderGateway
+{
+    public async Task<ProtocolProviderStream?> OpenStreamAsync(
+        ProtocolExecutionContext protocol,
+        string providerId,
+        string externalId,
+        ProviderAudioQuality quality,
+        string? rangeHeader,
+        bool headOnly = false)
+    {
+        ExceptionDispatchInfo? refusal = null;
+        try
+        {
+            if (await OpenSourceAsync(protocol, providerId, externalId, quality, rangeHeader, headOnly) is { } opened) return opened;
+        }
+        catch (Exception error) when (CouldNotPlay(error)) { refusal = ExceptionDispatchInfo.Capture(error); }
+        if (await FindStandInAsync(protocol, providerId, externalId) is { } standIn)
+        {
+            logger?.LogInformation("A song picked at {SourceProvider}, which could not play it, plays from {Provider}", providerId, standIn.ProviderId);
+            try
+            {
+                if (await OpenSourceAsync(protocol with { RequestedItemId = PickedItemId(protocol, providerId, externalId) },
+                    standIn.ProviderId, standIn.Value, quality, rangeHeader, headOnly, standsIn: true) is { } playing) return playing;
+            }
+            // The answer is about the song that was picked, so its own source says why it doesn't play.
+            catch (Exception error) when (refusal != null && CouldNotPlay(error)) { }
+        }
+        refusal?.Throw();
+        return null;
+    }
+
+    private static bool CouldNotPlay(Exception error) => error is ProtocolProviderUnavailableException or FileNotFoundException or
+        NotSupportedException or HttpRequestException { StatusCode: not System.Net.HttpStatusCode.RequestedRangeNotSatisfiable };
+
+    private static string PickedItemId(ProtocolExecutionContext protocol, string providerId, string externalId) =>
+        protocol.RequestedItemId ?? ProtocolItemId(new(NormalizeProvider(providerId), ProviderResourceKind.Track, externalId));
+
+    private async Task<ProviderExternalResourceId?> FindStandInAsync(ProtocolExecutionContext protocol, string providerId, string externalId)
+    {
+        providerId = NormalizeProvider(providerId);
+        if (protocol.Actor?.EffectiveUserId is not { } listener || protocol.IsReadOnly || protocol.IsPreparation || protocol.IsOriginalDownload ||
+            providerId == "allstarr") return null;
+        var policy = await ResolveEffectivePolicyAsync(protocol);
+        if (IsAutomaticProvider(providerId, policy)) return null;
+        // The rest of a song comes from the source that played its start.
+        if (playbackActivity?.StreamFor(listener, protocol.Client.DeviceId ?? protocol.Client.ClientId,
+                PickedItemId(protocol, providerId, externalId)) is { } playing &&
+            playing.ProviderId != providerId && IsAutomaticProvider(playing.ProviderId, policy))
+            return new(playing.ProviderId, ProviderResourceKind.Track, playing.ExternalId);
+        ProviderExternalResourceId? found = null;
+        try
+        {
+            var song = await GetStoredSongAsync(protocol, providerId, externalId) ?? await GetSongAsync(protocol, providerId, externalId);
+            // Without its length a song can't be told from another version of it.
+            if (string.IsNullOrWhiteSpace(song?.Title) || string.IsNullOrWhiteSpace(song.Artist) || song.Duration is not > 0) return null;
+            var order = StoredStreamingOrder(policy);
+            var proven = outcomes?.ProvenPlaybackProviders();
+            var matcher = PlaybackMatcher(policy);
+            var scope = new TrackMatchScope(listener, protocol.BackendInstanceId, null, 1, 1, new HashSet<string>());
+            var picked = new ExternalTrackMatchSnapshot($"{providerId}:{externalId}", providerId, externalId, song.Title, song.Artist, song.Album,
+                song.AlbumArtist, (long)(song.PreciseDuration?.TotalMilliseconds ?? song.Duration.Value * 1000d), song.Isrc, null,
+                song.ExplicitContentLyrics switch { 1 => true, 0 or 3 => false, _ => null });
+            var query = $"{song.Title} {song.Artist}";
+            if (query.Length > 500) query = query[..500];
+            await PlaybackStartRace.FirstFoundAsync(order.Where(provider => IsAutomaticProvider(provider, policy))
+                    .OrderBy(provider => proven?.Contains(provider) != true)
+                    .Select(provider => (Func<Task<bool>>)(() => HasItAsync(provider))).ToArray(),
+                SourceLookupsAtOnce, SourceLookupHeadStart, timeProvider ?? TimeProvider.System, protocol.CancellationToken);
+
+            async Task<bool> HasItAsync(string provider)
+            {
+                var answer = await SearchAutomaticProviderSongsAsync(protocol, provider, query, 15);
+                if (!answer.IsSuccess) return false;
+                var songs = answer.RequireValue().Where(item => !string.IsNullOrWhiteSpace(item.ExternalId) &&
+                    !(picked.IsExplicit == false && item.ExplicitContentLyrics == 1)).ToArray();
+                var decision = matcher.Decide(scope, picked, songs.Select(item => TrackMatchPlayableSearch.ToCandidate(item, scope)).ToArray(),
+                    providerPriority: order);
+                if (decision.State != TrackMatchReviewState.Accepted || decision.RequiresReview || decision.SelectedLibraryTrackId == null) return false;
+                var same = songs.First(item => TrackMatchPlayableSearch.CandidateId(item.ExternalProvider!, item.ExternalId!) == decision.SelectedLibraryTrackId);
+                Interlocked.CompareExchange(ref found, new(provider, ProviderResourceKind.Track, same.ExternalId!), null);
+                return true;
+            }
+        }
+        catch (Exception error) when (!protocol.CancellationToken.IsCancellationRequested && error is not OutOfMemoryException)
+        { logger?.LogDebug("No source could stand in for a song picked at {SourceProvider} ({ErrorType})", providerId, error.GetType().Name); }
+        return found;
+    }
+}

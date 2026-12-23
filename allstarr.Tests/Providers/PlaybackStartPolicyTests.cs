@@ -27,6 +27,8 @@ public sealed class PlaybackStartPolicyTests
     [InlineData("AAC 256 kbps", "aac", 256000, null)]
     [InlineData("FLAC lossless", "flac", null, 16)]
     [InlineData("alac-24-96", "alac", null, 24)]
+    [InlineData("best Best Audio Opus/M4A audio direct from the service", "opus", null, null)]
+    [InlineData("AAC, original quality", "aac", null, null)]
     public void DeclaredFormatsSupplyUnprobedRankingFacts(string declaration, string codec, int? bitrate, int? depth)
     {
         var media = ProviderDeclaredAudio.Parse(declaration);
@@ -40,6 +42,7 @@ public sealed class PlaybackStartPolicyTests
     {
         Assert.Equal("flac", ProviderDeclaredAudio.Parse("best", "lossless")!.Codec);
         Assert.Null(ProviderDeclaredAudio.Parse("lossless spatial", "spatial"));
+        Assert.Null(ProviderDeclaredAudio.Parse("best Best Audio"));
         Assert.Equal("aac", ProviderDeclaredAudio.Parse("AAC 256; lossless unavailable", "lossy")!.Codec);
     }
 
@@ -238,9 +241,13 @@ public sealed class PlaybackStartPolicyTests
     [InlineData("WP", "cd cd", "BestQuality", "10")]
     [InlineData("W?P", "high cd cd", "BestQuality", "012")]
     [InlineData("W", "cd", "Balanced", "0")]
+    [InlineData("WP", "unsaid mp3", "Balanced", "10")]
+    [InlineData("W?", "unsaid mp3", "Balanced", "10")]
+    [InlineData("?P", "unsaid mp3", "Balanced", "01")]
+    [InlineData("WWP", "cd unsaid mp3", "Balanced", "021")]
     public void SourcesThatUsuallyFailGoBehindOnesThatDeliver(string trust, string media, string mode, string expected)
     {
-        var formats = media.Split(' ').Select(name => name switch { "cd" => Cd, "high" => High, _ => Mp3 }).ToArray();
+        var formats = media.Split(' ').Select(name => name switch { "cd" => Cd, "high" => High, "mp3" => Mp3, _ => null }).ToArray();
         var order = PlaybackStartPolicy.ByTrust(mode, Enumerable.Range(0, trust.Length).ToArray(),
             index => new(index, formats[index], null),
             index => trust[index] switch { 'P' => PlaybackTrust.Proven, 'W' => PlaybackTrust.Weak, _ => PlaybackTrust.Unproven });

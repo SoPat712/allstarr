@@ -75,7 +75,8 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.NotNull(stream);
         Assert.Equal("monochrome", stream.ServingProviderId);
         stream.Response.Dispose();
-        fixture.VerifyLookups(1);
+        // Both failed to answer the first time, so both are asked again, in the listener's order.
+        fixture.VerifyLookups(transient ? 2 : 1);
         Assert.Equal(2, fixture.MonochromeLookups);
     }
 

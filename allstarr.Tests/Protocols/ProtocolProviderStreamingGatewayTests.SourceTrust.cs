@@ -128,6 +128,59 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.InRange(waits[2], TimeSpan.Zero, TimeSpan.FromSeconds(3.25));
     }
 
+    // A source that usually fails and never said what it delivers is no better copy to wait for: the lossy source that
+    // works used to be held back two seconds for it on every play.
+    [Fact]
+    public async Task SourceTrust_ASourceThatUsuallyFailsAndNeverSaidItsQualityDoesNotHoldBackALossyOneThatWorks()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var context = RaceContext("Balanced", clock, "deezer", "qobuz");
+        var health = new ProviderRuntimeHealth();
+        var mp3 = new ProviderMediaFormat("audio/mpeg", "mp3", "mp3", 320000, 44100);
+        Played(health, context, "deezer", 4, 7, failed: true);
+        Played(health, context, "qobuz", 4, 0.5, media: mp3);
+        var works = Slow("qobuz", clock, 0.5);
+        works.As<IProviderAudioFormatSource>().Setup(item => item.PreferredFormat(It.IsAny<ProviderAudioQuality>())).Returns(mp3);
+        var gateway = RaceGateway(clock, health, Slow("deezer", clock, 600), works);
+
+        var opening = gateway.OpenStreamAsync(context, "deezer", "source-track", ProviderAudioQuality.Any, null);
+        var elapsed = await AdvanceUntilAsync(clock, opening);
+
+        using var response = (await opening)!.Response;
+        Assert.Equal("qobuz", Assert.Single(response.Headers.GetValues("X-Allstarr-Provider")));
+        Assert.InRange(elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(1.25));
+    }
+
+    // A source that says it has the song lossless but hasn't played one yet held every play of a lossy source back for two
+    // seconds. One that works now and then still gets them.
+    [Theory]
+    [InlineData(0, 0, 1.25)]
+    [InlineData(2, 2, 3.25)]
+    public async Task SourceTrust_ABetterSourceThatNeverDeliversGetsNoHeadStart(int delivered, double notBefore, double within)
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var context = RaceContext("Balanced", clock, "deezer", "qobuz");
+        var health = new ProviderRuntimeHealth();
+        if (delivered > 0) Played(health, context, "deezer", delivered, 1);
+        Played(health, context, "deezer", 5, 7, failed: true);
+        var mp3 = new ProviderMediaFormat("audio/mpeg", "mp3", "mp3", 320000, 44100);
+        Played(health, context, "qobuz", 4, 0.5, media: mp3);
+        var better = Slow("deezer", clock, 600);
+        better.As<IProviderAudioFormatSource>().Setup(item => item.PreferredFormat(It.IsAny<ProviderAudioQuality>()))
+            .Returns(new ProviderMediaFormat("audio/flac", "flac", "flac", sampleRate: 44100, bitDepth: 16));
+        var works = Slow("qobuz", clock, 0.5);
+        works.As<IProviderAudioFormatSource>().Setup(item => item.PreferredFormat(It.IsAny<ProviderAudioQuality>()))
+            .Returns(mp3);
+        var gateway = RaceGateway(clock, health, better, works);
+
+        var opening = gateway.OpenStreamAsync(context, "deezer", "source-track", ProviderAudioQuality.Any, null);
+        var elapsed = await AdvanceUntilAsync(clock, opening);
+
+        using var response = (await opening)!.Response;
+        Assert.Equal("qobuz", Assert.Single(response.Headers.GetValues("X-Allstarr-Provider")));
+        Assert.InRange(elapsed, TimeSpan.FromSeconds(notBefore), TimeSpan.FromSeconds(within));
+    }
+
     // A listener who skips a song that isn't starting tells as much about its source as another source winning does, once
     // the source had its full time. One who skips sooner tells nothing.
     [Theory]
@@ -159,13 +212,13 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
 
     // Different songs a source played or failed, each remembered as one play.
     private static void Played(ProviderRuntimeHealth health, ProtocolExecutionContext context, string provider, int songs,
-        double seconds, bool failed = false)
+        double seconds, bool failed = false, ProviderMediaFormat? media = null)
     {
         for (var song = 0; song < songs; song++)
             health.ObservePlayback(TrustContext(context, provider), new(provider, ProviderResourceKind.Track, $"song-{failed}-{song}"),
                 ProviderAudioQuality.HighResolution, failed ? new ProviderError(ProviderErrorKind.TransientFailure) : null,
                 TimeSpan.FromSeconds(seconds),
-                failed ? null : new("audio/flac", "flac", "flac", sampleRate: 44100, bitDepth: 16));
+                failed ? null : media ?? new("audio/flac", "flac", "flac", sampleRate: 44100, bitDepth: 16));
     }
 
     private static ProviderExecutionContext TrustContext(ProtocolExecutionContext protocol, string provider) =>

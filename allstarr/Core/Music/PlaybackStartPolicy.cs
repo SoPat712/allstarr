@@ -78,8 +78,9 @@ public static class PlaybackStartPolicy
     /// <summary>
     /// Puts what real plays taught about each source over an order made from quality and speed. A source that usually
     /// fails goes behind the others that offer the same: any source for a fast start, lossless or lossy ones when
-    /// balanced, and exactly the same quality when quality comes first. When the first source is not proven, a proven one
-    /// that offers the same comes right after it, so the two can start together.
+    /// balanced, and exactly the same quality when quality comes first. One that usually fails and never said what it
+    /// delivers counts as lossy, so it is no reason to hold back a source that works. When the first source is not proven, a
+    /// proven one that offers the same comes right after it, so the two can start together.
     /// </summary>
     public static IReadOnlyList<int> ByTrust(string? mode, IReadOnlyList<int> order,
         Func<int, PlaybackStartCandidate> fact, Func<int, PlaybackTrust> trust)
@@ -94,7 +95,7 @@ public static class PlaybackStartPolicy
                 "FastStart" => 0,
                 "BestQuality" => place == 0 ? 0 : tiers[order[place - 1]] +
                     (CompareQuality(fact(order[place - 1]).Media, current.Media) == 0 ? 0 : 1),
-                _ => !current.IsCached && current.Media is { } media && !IsLossless(media) ? 1 : 0
+                _ => !current.IsCached && (current.Media is { } media ? !IsLossless(media) : trust(order[place]) == PlaybackTrust.Weak) ? 1 : 0
             };
         }
         var ranked = order.OrderBy(index => tiers[index])

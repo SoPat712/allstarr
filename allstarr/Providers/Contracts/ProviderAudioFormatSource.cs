@@ -26,10 +26,12 @@ public static class ProviderDeclaredAudio
                 sampleRate: rate, bitDepth: depth);
         }
         var bitrate = Regex.Match(text, @"(?<!\d)(32|64|96|128|160|192|256|320)(?:000)?(?!\d)");
-        if (!bitrate.Success) return null;
+        // One that names a lossy format without its bitrate still says it has no lossless copy to wait for.
+        if (!bitrate.Success && !Regex.IsMatch(text, @"\b(aac|opus|mp3)\b")) return null;
         var lossy = text.Contains("aac") ? "aac" : text.Contains("opus") ? "opus" : "mp3";
         return new(lossy == "aac" ? "audio/mp4" : lossy == "opus" ? "audio/ogg" : "audio/mpeg",
-            lossy == "aac" ? "m4a" : lossy == "opus" ? "ogg" : "mp3", lossy, int.Parse(bitrate.Groups[1].Value, CultureInfo.InvariantCulture) * 1000);
+            lossy == "aac" ? "m4a" : lossy == "opus" ? "ogg" : "mp3", lossy,
+            bitrate.Success ? int.Parse(bitrate.Groups[1].Value, CultureInfo.InvariantCulture) * 1000 : null);
     }
 
     public static ProviderMediaFormat? Best(IEnumerable<ProviderMediaFormat> formats, ProviderAudioQuality quality) =>

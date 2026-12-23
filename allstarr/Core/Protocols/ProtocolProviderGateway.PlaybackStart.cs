@@ -133,7 +133,7 @@ public sealed partial class ProtocolProviderGateway
         var firstAsked = resuming || protocol.IsOriginalDownload || protocol.IsPreparation || protocol.IsReadOnly ? asked
             : playbackActivity?.FirstAsked(protocol, protocol.RequestedItemId ?? ProtocolItemId(requestedTrack), quality, asked) ?? asked;
         var race = new PlaybackStartRace<PlaybackStartResult>(clock,
-            protocol.IsOriginalDownload ? 2 : MaximumPlaybackStartsInFlight, MaximumPlaybackStarts, Ready, item => item.Dispose(), LongestHedge);
+            protocol.IsOriginalDownload ? 2 : MaximumPlaybackStartsInFlight, MaximumPlaybackStarts, Ready, item => item.Dispose(), LookFurtherAfter);
         var (eligible, facts) = await EnqueueAsync(plan.Candidates);
         // Sources that have all been slow to start or usually fail, and a sole source that has not proven itself, are raced
         // at once by another source that has the song in the same quality, instead of after the usual hedge delay.
@@ -298,9 +298,10 @@ public sealed partial class ProtocolProviderGateway
         TimeSpan QualityPatience(int position)
         {
             if (resuming) return TimeSpan.Zero;
-            // Better copies that usually fail get the usual delay to surprise, not the long patience of one that works.
+            // Better copies that usually fail get the usual delay to surprise, not the long patience of one that works, and
+            // none at all when they never worked.
             if (UsuallyFail(position))
-                return PlaybackStartPolicy.IsLossless(QueuedMedia(position)) || QueuedMedia(position) == null
+                return PlaybackStartPolicy.IsLossless(QueuedMedia(position)) || QueuedMedia(position) == null || NeverDeliver(position)
                     ? TimeSpan.Zero : PlaybackStartPolicy.HedgeDelay(mode);
             var before = QueuedMedia(position - 1);
             if (PlaybackStartPolicy.ShouldHedge(mode, before, QueuedFact(position)) &&
@@ -313,6 +314,8 @@ public sealed partial class ProtocolProviderGateway
 
         bool UsuallyFail(int count) => startsTogether && mode != "BestQuality" && Enumerable.Range(0, count).All(index =>
             !QueuedFact(index).IsCached && TrustOf(QueuedCandidate(index).Context) == PlaybackTrust.Weak);
+
+        bool NeverDeliver(int count) => Enumerable.Range(0, count).All(index => outcomes?.NeverDelivers(QueuedCandidate(index).Context) == true);
 
         // The longest that one of the better copies among the first sources is worth waiting for.
         TimeSpan BetterCopyPatience(int count, ProviderMediaFormat? media) => Enumerable.Range(0, count)
@@ -355,6 +358,11 @@ public sealed partial class ProtocolProviderGateway
             else logger?.LogInformation("Playback source {Provider} could not start ({ErrorType})", provider, error.GetType().Name);
             return true;
         }
+
+        // Once a source has failed, one found in its place is waited for only if it is known to deliver: the search for
+        // others goes on beside one nobody can vouch for, so the listener doesn't sit through two failures in a row.
+        TimeSpan LookFurtherAfter(int index) => startsTogether && !QueuedFact(index).IsCached &&
+            TrustOf(QueuedCandidate(index).Context) != PlaybackTrust.Proven ? TimeSpan.Zero : LongestHedge;
 
         // The place of the source that served the start of the song, or -1 when it is not among those asked.
         int ServedPosition()
@@ -425,7 +433,8 @@ public sealed partial class ProtocolProviderGateway
             // so a slow search does not add to it.
             var patience = PlaybackStartPolicy.HedgeDelay(mode, quality, fact.Media, QueuedMedia(0));
             // It waits no longer than a known source of its quality would.
-            var fair = UsuallyFail(knownCount) ? PlaybackStartPolicy.HedgeDelay(mode) : BetterCopyPatience(knownCount, MediaOf(fact));
+            var fair = !UsuallyFail(knownCount) ? BetterCopyPatience(knownCount, MediaOf(fact))
+                : NeverDeliver(knownCount) ? TimeSpan.Zero : PlaybackStartPolicy.HedgeDelay(mode);
             if (fair < patience) patience = fair;
             if (knownAreSlow && patience <= PlaybackStartPolicy.HedgeDelay(mode)) patience = TimeSpan.Zero;
             Enqueue(added, fact, patience, found: true);

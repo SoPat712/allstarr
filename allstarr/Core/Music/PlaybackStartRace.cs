@@ -8,7 +8,7 @@ namespace allstarr.Core.Music;
 /// canceled and its answer discarded when it arrives. Only the caller's cancellation ends the race early.
 /// </summary>
 internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlight, int maximumStarts,
-    Func<T, bool> isReady, Action<T> discard, TimeSpan? refillAfter = null) where T : class
+    Func<T, bool> isReady, Action<T> discard, Func<int, TimeSpan>? refillAfter = null) where T : class
 {
     private readonly object sync = new();
     private readonly List<Entry> entries = [];
@@ -20,6 +20,7 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
     private int starts;
     private TimeSpan? lastStart;
     private TimeSpan latest;
+    private int latestIndex;
     private bool anyFailed;
     private bool refilled;
     private int[] abandoned = [];
@@ -81,7 +82,7 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
     /// <paramref name="faulted"/>, which says whether the race goes on. <paramref name="pending"/> is outside work
     /// that may add sources when it ends; <paramref name="refill"/> is asked for more, until it finds none, when every source has
     /// failed or is past its limit, or when one has failed, none is left to start and the last to start has been at it
-    /// for <c>refillAfter</c>: the ones still starting may be hanging.
+    /// for what <c>refillAfter</c> gives that source: the ones still starting may be hanging.
     /// </summary>
     public async Task<(T? Winner, int Index)> RunAsync(Action<int, T>? failed, Func<int, Exception, bool> faulted,
         Func<Task<bool>>? refill, Func<bool, Task?>? pending, CancellationToken cancellationToken)
@@ -195,7 +196,7 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
 
     // When more sources are looked for although one is still starting; null while nothing calls for it.
     private TimeSpan? RefillDue() => !refilled && anyFailed && refillAfter is { } wait && next >= entries.Count &&
-        starts < maximumStarts && running.Count(item => !item.Overdue) < maximumInFlight ? latest + wait : null;
+        starts < maximumStarts && running.Count(item => !item.Overdue) < maximumInFlight ? latest + wait(latestIndex) : null;
 
     private void StartDue(CancellationToken cancellationToken)
     {
@@ -224,6 +225,7 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
                 entry = entries[index];
                 starts++;
                 lastStart = latest = startedAt = Elapsed;
+                latestIndex = index;
             }
             var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var abandonment = new CancellationTokenSource();
@@ -292,20 +294,44 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
 internal static class PlaybackStartRace
 {
     /// <summary>
-    /// Whether another source for the song was found. The first way of looking gets <paramref name="patience"/> alone;
-    /// then the second starts beside it, and also when the first finds nothing or fails. Either one's find is enough.
+    /// Whether any of these lookups found the song. They start in order, each once the one before it is done or has had
+    /// <paramref name="headStart"/>, at most <paramref name="atOnce"/> at a time: a service that is slow to answer holds
+    /// up nobody behind it, and one that answers at once is the only one asked. The first find is enough, and one that
+    /// fails found nothing. Lookups still running go on, and what they find is there for the next look.
     /// </summary>
-    public static async Task<bool> FirstFoundAsync(Task<bool> first, Func<Task<bool>> second, TimeSpan patience, TimeProvider clock,
-        CancellationToken token)
+    public static async Task<bool> FirstFoundAsync(IReadOnlyList<Func<Task<bool>>> lookups, int atOnce, TimeSpan headStart,
+        TimeProvider clock, CancellationToken token)
     {
-        try { if (await first.WaitAsync(patience, clock, token)) return true; }
-        catch (Exception error) when (!token.IsCancellationRequested && error is not OutOfMemoryException) { }
-        var other = second();
-        if (first.IsCompleted) return await other.WaitAsync(token);
-        var earlier = await Task.WhenAny(first, other).WaitAsync(token);
-        if (earlier.IsCompletedSuccessfully && await earlier) return true;
-        var later = earlier == first ? other : first;
-        try { return await later.WaitAsync(token); }
-        catch (Exception error) when (later == first && !token.IsCancellationRequested && error is not OutOfMemoryException) { return false; }
+        var running = new List<Task<bool>>();
+        var next = 0;
+        var due = true;
+        while (next < lookups.Count || running.Count > 0)
+        {
+            token.ThrowIfCancellationRequested();
+            if (running.Find(task => task.IsCompleted) is { } done)
+            {
+                running.Remove(done);
+                try { if (await done) return true; }
+                catch (Exception error) when (!token.IsCancellationRequested && error is not OutOfMemoryException) { }
+                due = true;
+            }
+            else if (due && next < lookups.Count && running.Count < atOnce)
+            {
+                var lookup = lookups[next++]();
+                _ = lookup.ContinueWith(task => _ = task.Exception, CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                running.Add(lookup);
+                due = false;
+            }
+            else if (next == lookups.Count || running.Count == atOnce) await Task.WhenAny(running).WaitAsync(token);
+            else
+            {
+                using var waiting = CancellationTokenSource.CreateLinkedTokenSource(token);
+                var headStartOver = Task.Delay(headStart, clock, waiting.Token);
+                due = await Task.WhenAny(running.Append<Task>(headStartOver)) == headStartOver;
+                waiting.Cancel();
+            }
+        }
+        return false;
     }
 }

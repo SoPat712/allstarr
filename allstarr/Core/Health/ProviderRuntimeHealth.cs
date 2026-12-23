@@ -42,6 +42,9 @@ public interface IProviderOutcomeObserver
     /// <summary>Whether this source and account have lately delivered the songs real plays asked them for.</summary>
     PlaybackTrust GetPlaybackTrust(ProviderExecutionContext context) => PlaybackTrust.Unproven;
 
+    /// <summary>Whether the source is weak and none of the plays remembered of it worked, so nothing is worth waiting for.</summary>
+    bool NeverDelivers(ProviderExecutionContext context) => false;
+
     /// <summary>The providers that lately delivered real plays with any account, to decide whom to ask first.</summary>
     IReadOnlySet<string> ProvenPlaybackProviders() => ImmutableHashSet<string>.Empty;
 
@@ -257,6 +260,14 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
     public PlaybackTrust GetPlaybackTrust(ProviderExecutionContext context)
     {
         lock (_sync) return TrustOf(new(context.ProviderId, context.Account?.AccountId));
+    }
+
+    public bool NeverDelivers(ProviderExecutionContext context)
+    {
+        var key = new PlaybackDeliveryKey(context.ProviderId, context.Account?.AccountId);
+        lock (_sync)
+            return TrustOf(key) == PlaybackTrust.Weak &&
+                !_playbackDeliveries[key].Any(sample => sample.Delivered && _clock.UtcNow - sample.At < PlaybackDeliveryMemory);
     }
 
     public IReadOnlySet<string> ProvenPlaybackProviders()
