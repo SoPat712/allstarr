@@ -107,6 +107,27 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Empty(fixture.Joined);
     }
 
+    [Fact]
+    public async Task SongIdentity_APlayCutShortLeavesTheCopiesForTheNext()
+    {
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var fixture = new SongIdentityFixture("deezer,qobuz");
+        fixture.Deezer.Answer();
+        fixture.Qobuz.Answer();
+        await fixture.SearchAsync().WaitAsync(guard.Token);
+        // The app asks for the song, gives up while its copies are being joined, and asks again.
+        using (var stop = new CancellationTokenSource())
+        {
+            fixture.StopWhileJoining = stop;
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fixture.OpenAsync("deezer", "d-1", stop.Token).WaitAsync(guard.Token));
+            fixture.StopWhileJoining = null;
+        }
+
+        using var stream = (await fixture.OpenAsync("deezer", "d-1").WaitAsync(guard.Token))!.Response;
+
+        Assert.Equal(["deezer:d-1", "qobuz:q-1"], fixture.Joined.Order().ToArray());
+    }
+
     /// <summary>Two services list one song under different IDs; the streaming order is Qobuz, then Deezer.</summary>
     private sealed class SongIdentityFixture
     {
@@ -156,6 +177,8 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                     {
                         // What played is remembered too, beside the audio; only the copies from search are counted.
                         if (execution.OperationId != "playback-search-copy") return;
+                        StopWhileJoining?.Cancel();
+                        StopWhileJoining?.Token.ThrowIfCancellationRequested();
                         linked = true;
                         lock (Joined)
                         {
@@ -184,14 +207,16 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         internal ManualTimeProvider Clock { get; } = new(DateTimeOffset.UtcNow);
         internal IdentitySource Deezer { get; } = new("deezer", "d-1");
         internal IdentitySource Qobuz { get; } = new("qobuz", "q-1");
+        internal CancellationTokenSource? StopWhileJoining { get; set; }
         internal List<string> Joined { get; } = [];
         internal List<string> JoinedAs { get; } = [];
         internal List<string> Opened { get; } = [];
 
         internal Task<SearchResult> SearchAsync() => gateway.SearchAsync(context, "Get Lucky", 10, 0, 0);
 
-        internal Task<ProtocolProviderStream?> OpenAsync(string provider, string id) =>
-            gateway.OpenStreamAsync(context, provider, id, ProviderAudioQuality.Any, null);
+        internal Task<ProtocolProviderStream?> OpenAsync(string provider, string id, CancellationToken cancellation = default) =>
+            gateway.OpenStreamAsync(new ProtocolExecutionContext(context.Protocol, context.BackendInstanceId, context.VerifiedBackendPrincipalId,
+                context.Principal, context.CorrelationId, context.Deadline, cancellation, context.Client), provider, id, ProviderAudioQuality.Any, null);
     }
 
     private sealed class IdentitySource

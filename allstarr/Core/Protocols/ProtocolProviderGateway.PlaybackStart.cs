@@ -403,18 +403,24 @@ public sealed partial class ProtocolProviderGateway
             }
             HashSet<(string, Guid?, string)> known;
             lock (queueGate) known = [.. queuedKeys];
-            var added = found?.Candidates.FirstOrDefault(candidate => IsAutomaticProvider(candidate.Provider.Id, policy) &&
-                !known.Contains(KeyOf(candidate)));
-            if (added == null || cancellation.IsCancellationRequested) return;
-            PlaybackStartCandidate? fact;
-            try { fact = await ReadPlaybackStartCandidateAsync(protocol, added, requestedTrack, quality, Queued()); }
-            catch (Exception error) when (!cancellation.IsCancellationRequested)
+            // A source known before but paused for this song is in the plan too, and must not hide the one just found.
+            ProviderRouteCandidate<IProviderStreamingCapability>? added = null;
+            PlaybackStartCandidate? fact = null;
+            foreach (var candidate in found?.Candidates.Where(candidate => IsAutomaticProvider(candidate.Provider.Id, policy) &&
+                !known.Contains(KeyOf(candidate))) ?? [])
             {
-                // The search is only an extra chance; the source already starting decides the play.
-                logger?.LogDebug("The other playback source could not be read ({ErrorType})", error.GetType().Name);
-                return;
+                if (cancellation.IsCancellationRequested) return;
+                try { fact = await ReadPlaybackStartCandidateAsync(protocol, candidate, requestedTrack, quality, Queued()); }
+                catch (Exception error) when (!cancellation.IsCancellationRequested)
+                {
+                    // The search is only an extra chance; the source already starting decides the play.
+                    logger?.LogDebug("The other playback source could not be read ({ErrorType})", error.GetType().Name);
+                }
+                if (fact == null) continue;
+                added = candidate;
+                break;
             }
-            if (fact == null) return;
+            if (added == null || fact == null) return;
             // A lossy source still waits out the patience a lossless start is given, counted from the start of the play,
             // so a slow search does not add to it.
             var patience = PlaybackStartPolicy.HedgeDelay(mode, quality, fact.Media, QueuedMedia(0));

@@ -43,7 +43,7 @@ public sealed partial class ProtocolProviderGateway
         }
         if (searchCopies.Count <= SearchCopyLimit) return;
         // Dropping a tenth at a time keeps this from running on every search once the list is full.
-        foreach (var old in searchCopies.OrderBy(item => item.Value.At).Take(searchCopies.Count - SearchCopyLimit * 9 / 10).ToArray())
+        foreach (var old in searchCopies.ToArray().OrderBy(item => item.Value.At).Take(searchCopies.Count - SearchCopyLimit * 9 / 10).ToArray())
             searchCopies.TryRemove(old);
     }
 
@@ -59,24 +59,32 @@ public sealed partial class ProtocolProviderGateway
         EffectiveProviderPolicySnapshot? policy, ProviderAudioQuality quality)
     {
         if (identities == null || protocol.RequireActor() is not { EffectiveUserId: { } user } actor) return;
-        if (!searchCopies.TryRemove((user, itemId), out var kept) && !searchCopies.TryRemove((user, trackItemId), out kept)) return;
-        if ((timeProvider ?? TimeProvider.System).GetUtcNow() - kept.At > SearchCopyLifetime) return;
-        foreach (var copy in kept.Copies.Where(copy => IsAutomaticProvider(copy.Track.ProviderId, policy)))
+        var key = (user, itemId);
+        if (!searchCopies.TryGetValue(key, out var kept) && !searchCopies.TryGetValue(key = (user, trackItemId), out kept)) return;
+        // They stay until all are joined: a second request for the song that arrives meanwhile needs them as well, and so
+        // does the next one when this one is cut short.
+        if ((timeProvider ?? TimeProvider.System).GetUtcNow() - kept.At <= SearchCopyLifetime) await JoinAsync(kept.Copies);
+        searchCopies.TryRemove(new(key, kept));
+
+        async Task JoinAsync(SearchCopy[] copies)
         {
-            try
+            foreach (var copy in copies.Where(copy => IsAutomaticProvider(copy.Track.ProviderId, policy)))
             {
-                var plan = await router.PlanAsync<IProviderStreamingCapability>(Request(actor, ProviderCapabilityKind.Streaming,
-                    "playback-search-copy", [copy.Track.ProviderId], null, quality, allowManagedDownloads: true,
-                    correlationId: protocol.CorrelationId, deadline: protocol.Deadline, cancellationToken: protocol.CancellationToken));
-                if (plan.Candidates.FirstOrDefault()?.Context is not { } context) continue;
-                await identities.RememberSourceAsync(context, copy.Track, itemId, context.Account != null && !IsPublicMetadataProvider(context.ProviderId)
-                    ? ProviderIdentityScope.Account : ProviderIdentityScope.Catalog, copy.Isrc, protocol.CancellationToken);
-                if (await ReadPlaybackMetadataAsync(context, copy.Track) is { IsLocal: false } song && CopyTrack(song) == copy.Track)
-                    await identities.RememberPlaybackMetadataAsync(context, copy.Track, song, protocol.CancellationToken);
-            }
-            catch (Exception error) when (!protocol.CancellationToken.IsCancellationRequested)
-            {
-                logger?.LogDebug("A copy search found at {Provider} was left out ({ErrorType})", copy.Track.ProviderId, error.GetType().Name);
+                try
+                {
+                    var plan = await router.PlanAsync<IProviderStreamingCapability>(Request(actor, ProviderCapabilityKind.Streaming,
+                        "playback-search-copy", [copy.Track.ProviderId], null, quality, allowManagedDownloads: true,
+                        correlationId: protocol.CorrelationId, deadline: protocol.Deadline, cancellationToken: protocol.CancellationToken));
+                    if (plan.Candidates.FirstOrDefault()?.Context is not { } context) continue;
+                    await identities.RememberSourceAsync(context, copy.Track, itemId, context.Account != null && !IsPublicMetadataProvider(context.ProviderId)
+                        ? ProviderIdentityScope.Account : ProviderIdentityScope.Catalog, copy.Isrc, protocol.CancellationToken);
+                    if (await ReadPlaybackMetadataAsync(context, copy.Track) is { IsLocal: false } song && CopyTrack(song) == copy.Track)
+                        await identities.RememberPlaybackMetadataAsync(context, copy.Track, song, protocol.CancellationToken);
+                }
+                catch (Exception error) when (!protocol.CancellationToken.IsCancellationRequested)
+                {
+                    logger?.LogDebug("A copy search found at {Provider} was left out ({ErrorType})", copy.Track.ProviderId, error.GetType().Name);
+                }
             }
         }
     }

@@ -218,6 +218,27 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(1, fixture.Searches);
     }
 
+    // A source that is quick as a rule but paused for this song starts nothing: the song is looked for elsewhere all the
+    // same, and the copy found is raced even though the paused source stands before it.
+    [Fact]
+    public async Task SoleSourceFallback_AQuickSourcePausedForTheSongDoesNotHideTheOneFound()
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.FromSeconds(12), alsoHanging: ["community-two"], foundLast: true);
+        fixture.ProveHousehold();
+        fixture.ProveSource();
+        fixture.RecordStarts(TimeSpan.FromMilliseconds(400));
+        fixture.PauseSource();
+        var started = Stopwatch.StartNew();
+
+        var opened = await fixture.Open(TimeSpan.FromSeconds(30));
+
+        Assert.NotNull(opened);
+        using var response = opened.Response;
+        Assert.Equal("qobuz", opened.ServingProviderId);
+        Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(6));
+        Assert.Equal(0, fixture.SourceStarts);
+    }
+
     // A source among the known ones that delivers and starts quickly is enough: nobody else is asked about the song.
     [Fact]
     public async Task SoleSourceFallback_NobodyElseIsAskedWhenAKnownSourceIsQuick()
@@ -252,7 +273,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         private readonly string[] others;
 
         internal SoleSourceFixture(TimeSpan sourceFailsAfter, bool found = true, bool sourceRejected = false, bool sourceKnown = true,
-            ProviderError? failure = null, string[]? alsoHanging = null, bool sourceDelivers = false)
+            ProviderError? failure = null, string[]? alsoHanging = null, bool sourceDelivers = false, bool foundLast = false)
         {
             others = alsoHanging ?? [];
             source = new Mock<IProviderStreamingCapability>(MockBehavior.Strict);
@@ -332,7 +353,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                         if (!linked) return SourceRejectedPlan(request);
                         return Matched(Plan(request, registry, household.Object));
                     }
-                    return linked ? Matched(Plan(request, registry, [household.Object, .. known])) : Plan(request, registry, known);
+                    return linked ? Matched(Plan(request, registry, foundLast ? [.. known, household.Object] : [household.Object, .. known])) : Plan(request, registry, known);
                 });
             router.Setup(item => item.PlanAsync<IProviderMetadataCapability>(It.IsAny<ProviderRouteRequest>()))
                 .ReturnsAsync((ProviderRouteRequest request) => MetadataPlan(request, registry,

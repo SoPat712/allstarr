@@ -1862,8 +1862,10 @@ public sealed partial class ProtocolProviderGateway(
             // elsewhere once its start is slow, so sources that keep the listener waiting and then fail have already been
             // raced by another that has the song.
             var soleSource = plan.Candidates.Count == 1 && identities != null && !resuming;
+            // A source paused for this song starts nothing, however quick it usually is.
             bool Quick(ProviderRouteCandidate<IProviderStreamingCapability> candidate) =>
                 outcomes?.GetPlaybackTrust(candidate.Context) == PlaybackTrust.Proven &&
+                !outcomes.IsPlaybackCoolingDown(candidate.Context, candidate.TrackId ?? trackId, quality) &&
                 outcomes.GetPlaybackStart(candidate.Context, quality)?.MedianStart <=
                 PlaybackStartPolicy.HedgeDelay(effectivePolicy.Preferences.PlaybackStart ?? "Balanced");
             var noneQuick = identities != null && outcomes != null && !resuming && !protocol.IsOriginalDownload &&
