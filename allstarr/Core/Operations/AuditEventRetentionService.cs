@@ -131,6 +131,11 @@ public sealed class AuditEventRetentionService(
             }
             await using (var scope = scopeFactory.CreateAsyncScope())
                 await PlaylistSnapshotRetention.PruneSourcesAsync(scope.ServiceProvider.GetRequiredService<AllstarrDbContext>(), null, cancellationToken);
+            await using (var scope = scopeFactory.CreateAsyncScope())
+            {
+                var repeats = await SongMetadataRetention.PruneRepeatsAsync(scope.ServiceProvider.GetRequiredService<AllstarrDbContext>(), cancellationToken);
+                if (repeats > 0) logger.LogInformation("Pruned {Count} song descriptions that were stored more than once.", repeats);
+            }
             if (taskActivity != null) await taskActivity.CompletedAsync("event-retention", true, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

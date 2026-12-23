@@ -20,32 +20,29 @@ public sealed partial class TrackIdentityService
         var link = await ResolveCoreAsync(db, track, account?.Id, cancellationToken);
         if (link == null || link.Verification != ProviderIdentityVerification.Verified || link.VerificationMethod is "automatic-suggestion" or "manual-released" or "manual-replaced" or "superseded") return;
         var accountId = link.Scope == ProviderIdentityScope.Account ? account?.Id : null;
-        var payload = JsonSerializer.Serialize(new
-        {
-            song.Title,
-            song.Artist,
-            song.Artists,
-            song.ArtistAliases,
-            song.AlbumArtist,
-            song.AlbumArtists,
-            song.Album,
-            song.Genre,
-            song.Genres,
-            song.ArtistId,
-            song.ArtistIds,
-            song.Isrc,
-            DurationMilliseconds = song.PreciseDuration is { } precise ? (long?)precise.TotalMilliseconds : song.Duration is { } seconds ? seconds * 1000L : null,
-            song.ExplicitContentLyrics
-        });
+        var description = SongDescription.Of(song);
         var hash = CanonicalCatalogKeys.Hash(track.Value);
+        var learned = false;
         foreach (var kind in new[] { "playback-metadata", "track" })
         {
-            var previous = await db.ExternalMetadataSnapshots.Where(item => item.OwnerUserId == user &&
+            var stored = db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.OwnerUserId == user &&
                 item.ProviderId == track.ProviderId && item.ProviderAccountId == accountId &&
-                item.ResourceKind == kind && item.ExternalIdHash == hash)
-                .OrderByDescending(item => item.SnapshotVersion).FirstOrDefaultAsync(cancellationToken);
-            if (previous?.PayloadJson == payload && previous.ProviderTrackIdentityId == link.LinkId ||
-                kind == "track" && previous != null && TrackSnapshotMetadata.HasDisplayLabels(previous.PayloadJson)) continue;
+                item.ResourceKind == kind && item.ExternalIdHash == hash);
+            var previous = await stored.OrderByDescending(item => item.SnapshotVersion).FirstOrDefaultAsync(cancellationToken);
+            if (kind == "track" && previous != null && TrackSnapshotMetadata.HasDisplayLabels(previous.PayloadJson)) continue;
+            // Two callers often know a song a little differently, one with its ISRC and one without. What is known
+            // stays, and a description the song already had isn't stored again. Otherwise the two take turns, and one
+            // song fills the database with thousands of versions that say the same.
+            var known = SongDescription.Read(previous?.PayloadJson);
+            var payload = JsonSerializer.Serialize(description.With(known));
+            if (previous != null && previous.ProviderTrackIdentityId == link.LinkId)
+            {
+                var payloadHash = CanonicalCatalogKeys.Hash(payload);
+                if (previous.PayloadSha256 == payloadHash) continue;
+                if (known != null && JsonSerializer.Serialize(known.With(description)) == JsonSerializer.Serialize(known) &&
+                    await stored.AnyAsync(item => item.PayloadSha256 == payloadHash && item.ProviderTrackIdentityId == link.LinkId, cancellationToken)) continue;
+            }
+            learned = true;
             db.ExternalMetadataSnapshots.Add(new()
             {
                 Id = Guid.CreateVersion7(),
@@ -66,9 +63,53 @@ public sealed partial class TrackIdentityService
                 RetrievedAt = _clock.UtcNow
             });
         }
+        if (!learned) return;
         await db.SaveChangesAsync(cancellationToken);
         await LinkLibraryRecordingsAsync(execution.Actor, execution.CorrelationId, link.CanonicalRecordingId,
             cancellationToken: cancellationToken);
+    }
+
+    // What a source said about a song. The names and their order are what is stored.
+    private sealed record SongDescription(string Title, string Artist, List<string>? Artists, List<string>? ArtistAliases,
+        string? AlbumArtist, List<allstarr.Models.Domain.Artist>? AlbumArtists, string? Album, string? Genre, List<string>? Genres,
+        string? ArtistId, List<string>? ArtistIds, string? Isrc, long? DurationMilliseconds, int? ExplicitContentLyrics)
+    {
+        public static SongDescription Of(allstarr.Models.Domain.Song song) => new(song.Title, song.Artist, song.Artists, song.ArtistAliases,
+            song.AlbumArtist, song.AlbumArtists, song.Album, song.Genre, song.Genres, song.ArtistId, song.ArtistIds, song.Isrc,
+            song.PreciseDuration is { } precise ? (long)precise.TotalMilliseconds : song.Duration is { } seconds ? seconds * 1000L : null,
+            song.ExplicitContentLyrics);
+
+        public static SongDescription? Read(string? payload)
+        {
+            if (payload == null) return null;
+            try { return JsonSerializer.Deserialize<SongDescription>(payload); }
+            catch (JsonException) { return null; }
+        }
+
+        // This description with its gaps filled from another one of the same song.
+        public SongDescription With(SongDescription? other)
+        {
+            if (other == null || !Title.Equals(other.Title, StringComparison.Ordinal) || !Artist.Equals(other.Artist, StringComparison.Ordinal)) return this;
+            var sameArtists = Artists is not { Count: > 0 } || other.Artists != null && Artists.SequenceEqual(other.Artists);
+            return this with
+            {
+                Artists = Either(Artists, other.Artists),
+                ArtistAliases = Either(ArtistAliases, other.ArtistAliases),
+                AlbumArtist = Either(AlbumArtist, other.AlbumArtist),
+                AlbumArtists = Either(AlbumArtists, other.AlbumArtists),
+                Album = Either(Album, other.Album),
+                Genre = Either(Genre, other.Genre),
+                Genres = Either(Genres, other.Genres),
+                ArtistId = sameArtists ? Either(ArtistId, other.ArtistId) : ArtistId,
+                ArtistIds = sameArtists && ArtistIds?.Any(id => !string.IsNullOrEmpty(id)) != true ? Either(null, other.ArtistIds) ?? ArtistIds : ArtistIds,
+                Isrc = Either(Isrc, other.Isrc),
+                DurationMilliseconds = DurationMilliseconds ?? other.DurationMilliseconds,
+                ExplicitContentLyrics = ExplicitContentLyrics ?? other.ExplicitContentLyrics
+            };
+        }
+
+        private static string? Either(string? value, string? other) => !string.IsNullOrEmpty(value) || string.IsNullOrEmpty(other) ? value : other;
+        private static List<T>? Either<T>(List<T>? value, List<T>? other) => value is { Count: > 0 } || other is not { Count: > 0 } ? value : other;
     }
 
     public async Task<ProviderRecordingAvailabilityRequest?> GetRecordingAvailabilityAsync(

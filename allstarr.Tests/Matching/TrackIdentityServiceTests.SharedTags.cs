@@ -179,8 +179,9 @@ public sealed partial class TrackIdentityServiceTests
             item.Evidence.Single().Source == "deezer-artist" && item.Evidence.Single().FetchedAt == capturedAt && item.Evidence.Single().IsGenre);
         _clock.Advance(TimeSpan.FromSeconds(1));
         context = Context(Actor(_userA), "deezer");
+        // Somebody who knows less about the song tells nothing new, so its tags aren't looked at again.
         await _service.RememberPlaybackMetadataAsync(context, track, new Song { Title = "Song", Artist = "Singer" });
-        await Collect();
+        Assert.Equal(0, await queue.EnqueuePendingAsync(default));
         Assert.Equal(["happy", "soul"], (await store.GetTags(id)).Tags.Select(item => item.Tag).Order());
         clients.VerifyNoOtherCalls();
         catalog.VerifyNoOtherCalls();

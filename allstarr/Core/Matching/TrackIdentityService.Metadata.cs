@@ -33,8 +33,11 @@ public sealed partial class TrackIdentityService
         EnsureStorageReady();
         await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken);
         var kind = resource.ResourceKind == ProviderResourceKind.Track ? "track" : DisplayResourceKind(resource);
-        var query = db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.ResourceKind == kind ||
-            kind == "track" && item.ResourceKind == "playback-metadata");
+        // Written out per kind, so SQLite looks each song up by its key. One condition for both read every stored song.
+        var query = kind == "track"
+            ? db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.ResourceKind == "track" || item.ResourceKind == "playback-metadata")
+            : db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.ResourceKind == kind);
+        HashSet<(string, string)>? sources = null;
         if (resource.ProviderId == "allstarr")
         {
             if (!Guid.TryParse(resource.Value, out var recordingId)) return null;
@@ -43,16 +46,21 @@ public sealed partial class TrackIdentityService
                  await db.CanonicalRecordings.AsNoTracking().Where(item => item.Id == recordingId)
                      .Select(item => item.MergedIntoId).FirstOrDefaultAsync(cancellationToken) is { } winner; hops++)
                 recordingId = winner;
-            query = query.Where(item => db.ProviderTrackIdentities.Any(link =>
-                link.CanonicalRecordingId == recordingId && link.Verification == ProviderIdentityVerification.Verified &&
-                link.ProviderId == item.ProviderId && link.ExternalIdHash == item.ExternalIdHash));
+            var links = await db.ProviderTrackIdentities.AsNoTracking().Where(link =>
+                    link.CanonicalRecordingId == recordingId && link.Verification == ProviderIdentityVerification.Verified)
+                .Select(link => new { link.ProviderId, link.ExternalIdHash }).ToArrayAsync(cancellationToken);
+            if (links.Length == 0) return null;
+            sources = links.Select(link => (link.ProviderId, link.ExternalIdHash)).ToHashSet();
+            var hashes = links.Select(link => link.ExternalIdHash).Distinct().ToArray();
+            query = query.Where(item => EF.Parameter(hashes).Contains(item.ExternalIdHash));
         }
         else
         {
             var keys = CanonicalCatalogKeys.StoredKeys(resource.Value);
-            query = query.Where(item => item.ProviderId == resource.ProviderId && keys.Contains(item.ExternalIdHash));
+            query = query.Where(item => item.ProviderId == resource.ProviderId && EF.Parameter(keys).Contains(item.ExternalIdHash));
         }
-        var snapshots = await query.ToArrayAsync(cancellationToken);
+        var snapshots = (await query.ToArrayAsync(cancellationToken))
+            .Where(item => sources == null || sources.Contains((item.ProviderId, item.ExternalIdHash)));
         foreach (var snapshot in snapshots.OrderByDescending(item => item.RetrievedAt).ThenByDescending(item => item.SnapshotVersion))
         {
             try

@@ -7,6 +7,7 @@ using Microsoft.Extensions.Configuration;
 using Moq;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Storage;
+using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Tests;
@@ -32,6 +33,89 @@ public sealed partial class TrackIdentityServiceTests
         Assert.Equal(180000, evidence.DurationMilliseconds);
         await using var db = await _factory.CreateDbContextAsync();
         Assert.Single(await db.ExternalMetadataSnapshots.Where(item => item.ResourceKind == "playback-metadata").ToArrayAsync());
+    }
+
+    // A mix knows a song with its ISRC, a search without, and they took turns storing what they know.
+    [Fact]
+    public async Task CallersWhoKnowASongDifferently_DoNotTakeTurnsStoringIt()
+    {
+        var actor = Actor(_userA);
+        var execution = Context(actor, "qobuz");
+        var track = Track("qobuz", "taking-turns");
+        await _service.RememberSourceAsync(execution, track, "ext-qobuz-song-taking-turns", ProviderIdentityScope.Catalog);
+        Song Told(string? isrc, string? artistId, TimeSpan? precise = null, string title = "Weightless") => new()
+        { Title = title, Artist = "Marconi Union", Artists = ["Marconi Union"], ArtistId = artistId, Isrc = isrc, Duration = 480, PreciseDuration = precise };
+
+        for (var turn = 0; turn < 4; turn++)
+        {
+            await _service.RememberPlaybackMetadataAsync(execution, track, Told("GBAYE1100001", ""));
+            await _service.RememberPlaybackMetadataAsync(execution, track, Told(null, null, TimeSpan.FromMilliseconds(480_250)));
+        }
+
+        await using var db = await _factory.CreateDbContextAsync();
+        async Task<string[]> VersionsAsync() => await db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.ResourceKind == "playback-metadata")
+            .OrderBy(item => item.SnapshotVersion).Select(item => item.PayloadJson).ToArrayAsync();
+        var versions = await VersionsAsync();
+        Assert.Equal(2, versions.Length);
+        Assert.Contains("GBAYE1100001", versions[^1]);
+
+        // Something nobody knew yet, and a new title, are still stored.
+        await _service.RememberPlaybackMetadataAsync(execution, track, Told(null, "artist-1"));
+        await _service.RememberPlaybackMetadataAsync(execution, track, Told(null, null, title: "Weightless (Ambient)"));
+        versions = await VersionsAsync();
+        Assert.Equal(4, versions.Length);
+        Assert.Contains("artist-1", versions[2]);
+        Assert.Contains("Weightless (Ambient)", versions[3]);
+        Assert.DoesNotContain("GBAYE1100001", versions[3]);
+    }
+
+    [Fact]
+    public async Task DescriptionsStoredAgainAndAgain_KeepOnlyTheLatestOfEach()
+    {
+        var actor = Actor(_userA);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            for (var version = 1; version <= 9; version++) db.ExternalMetadataSnapshots.Add(Description("repeated", version, version % 2 == 0 ? "with" : "without"));
+            db.ExternalMetadataSnapshots.Add(Description("once", 1, "with"));
+            db.ExternalMetadataSnapshots.Add(Description("repeated", 10, "with", "track"));
+            db.ExternalMetadataSnapshots.Add(Description("repeated", 11, "with", "track"));
+            await db.SaveChangesAsync();
+            var wanted = await db.ExternalMetadataSnapshots.SingleAsync(item => item.ResourceKind == "playback-metadata" && item.SnapshotVersion == 3);
+            db.WantedSongs.Add(new()
+            { Id = Guid.CreateVersion7(), OwnerUserId = _userA, Kind = "addition", SubjectKey = "wanted", Title = "Wanted", Artist = "Somebody", Reason = "test", ExternalSnapshotId = wanted.Id, FirstSeenAt = _clock.UtcNow, NextTryAt = _clock.UtcNow });
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            Assert.Equal(6, await SongMetadataRetention.PruneRepeatsAsync(db, default));
+            Assert.Equal(0, await SongMetadataRetention.PruneRepeatsAsync(db, default));
+        }
+
+        await using var after = await _factory.CreateDbContextAsync();
+        var repeated = CanonicalCatalogKeys.Hash("repeated");
+        var kept = await after.ExternalMetadataSnapshots.Where(item => item.ExternalIdHash == repeated && item.ResourceKind == "playback-metadata")
+            .OrderBy(item => item.SnapshotVersion).Select(item => item.SnapshotVersion).ToArrayAsync();
+        Assert.Equal([3, 8, 9], kept);
+        Assert.Equal(3, await after.ExternalMetadataSnapshots.CountAsync(item => item.ExternalIdHash != repeated || item.ResourceKind == "track"));
+
+        ExternalMetadataSnapshotRecord Description(string song, int version, string payload, string kind = "playback-metadata") => new()
+        {
+            Id = Guid.CreateVersion7(),
+            OwnerUserId = _userA,
+            BackendInstanceId = "fixture",
+            BackendPrincipalId = _userA.ToString("N"),
+            Protocol = "jellyfin",
+            ProviderId = "qobuz",
+            ResourceKind = kind,
+            ExternalIdHash = CanonicalCatalogKeys.Hash(song),
+            SnapshotVersion = version,
+            ProviderRevision = "playback:0",
+            PayloadJson = $$"""{"Title":"{{payload}}"}""",
+            PayloadSha256 = CanonicalCatalogKeys.Hash(payload),
+            CorrelationId = "mixes",
+            RetrievedAt = _clock.UtcNow
+        };
     }
 
     // A song first played from a source that needs an account is remembered under that account. The search for the same

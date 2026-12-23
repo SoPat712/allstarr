@@ -1,5 +1,6 @@
 using allstarr.Core.Capabilities;
 using allstarr.Core.Matching;
+using allstarr.Core.Storage;
 
 namespace allstarr.Tests;
 
@@ -39,6 +40,45 @@ public sealed partial class TrackIdentityServiceTests
         Assert.Equal("https://images.example.test/iris.jpg",
             (await _service.GetStoredArtworkUriAsync(Track("spotify", "4uLU6hMCjMI75M1A2tKUQC")))?.AbsoluteUri);
         Assert.Null(await _service.GetStoredArtworkUriAsync(new("spotify", ProviderResourceKind.Track, hashed.ToUpperInvariant())));
+    }
+
+    [Fact]
+    public async Task StoredArtwork_OfARecordingComesFromTheSourcesLinkedToIt()
+    {
+        var actor = Actor(_userA);
+        var recording = await _service.RememberSourceAsync(Context(actor, "qobuz"), Track("qobuz", "77"), "ext-qobuz-song-77", ProviderIdentityScope.Catalog);
+        var other = await _service.RememberSourceAsync(Context(actor, "deezer"), Track("deezer", "78"), "ext-deezer-song-78", ProviderIdentityScope.Catalog);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            // Another service can use the same number for another song.
+            foreach (var (provider, kind, age) in new[] { ("deezer", "track", 0), ("qobuz", "track", 2), ("qobuz", "playback-metadata", 1), ("qobuz", "track-media", 0) })
+            {
+                var payload = $$"""{"Title":"Song","Artist":"Band","CoverArtUrl":"https://images.example.test/{{provider}}-{{kind}}.jpg"}""";
+                db.ExternalMetadataSnapshots.Add(new()
+                {
+                    Id = Guid.CreateVersion7(),
+                    OwnerUserId = _userA,
+                    BackendInstanceId = "fixture",
+                    BackendPrincipalId = _userA.ToString("N"),
+                    Protocol = "jellyfin",
+                    ProviderId = provider,
+                    ResourceKind = kind,
+                    ExternalIdHash = CanonicalCatalogKeys.Hash("77"),
+                    SnapshotVersion = 1,
+                    ProviderRevision = "collected",
+                    PayloadJson = payload,
+                    PayloadSha256 = CanonicalCatalogKeys.Hash(payload),
+                    CorrelationId = "covers",
+                    RetrievedAt = _clock.UtcNow.AddMinutes(-age)
+                });
+            }
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal("https://images.example.test/qobuz-playback-metadata.jpg",
+            (await _service.GetStoredArtworkUriAsync(Track("allstarr", recording.ToString("D"))))?.AbsoluteUri);
+        Assert.Null(await _service.GetStoredArtworkUriAsync(Track("allstarr", other.ToString("D"))));
+        Assert.Null(await _service.GetStoredArtworkUriAsync(Track("allstarr", Guid.NewGuid().ToString("D"))));
     }
 
     [Theory]
