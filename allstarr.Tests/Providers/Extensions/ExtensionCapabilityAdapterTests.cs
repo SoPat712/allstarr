@@ -111,6 +111,7 @@ public sealed partial class ExtensionCapabilityAdapterTests
     [Theory]
     [InlineData("ordered", 1024, null)]
     [InlineData("retry-redirect", 1024, null)]
+    [InlineData("immediate", 1024, null)]
     [InlineData("denied", 1024, "permission")]
     [InlineData("redirect", 1024, "permission")]
     [InlineData("limited", 1024, "rate_limited")]
@@ -149,7 +150,7 @@ public sealed partial class ExtensionCapabilityAdapterTests
             if (error == null)
             {
                 Assert.Equal(new byte[] { 0, 1, 2, 3 }, File.ReadAllBytes(scope.ResolveTemporaryPath("output")));
-                Assert.Equal(4, handler.Peak);
+                if (scenario != "immediate") Assert.Equal(4, handler.Peak);
                 if (scenario == "ordered") Assert.Equal(new[] { 3, 2, 1, 0 }, handler.CompletionOrder);
                 Assert.Equal(4, response.RootElement.GetProperty("progress").GetArrayLength());
                 Assert.Equal("[4,0,4,4]", response.RootElement.GetProperty("progress")[3].GetRawText());
@@ -193,6 +194,8 @@ public sealed partial class ExtensionCapabilityAdapterTests
             try
             {
                 var index = int.Parse(request.RequestUri!.AbsolutePath.Trim('/'));
+                if (scenario == "immediate")
+                    return new(HttpStatusCode.OK) { RequestMessage = request, Content = new ByteArrayContent([(byte)index]) };
                 await allEntered.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
                 if (scenario == "ordered" && index < 3)
                     await completed[index + 1].Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);

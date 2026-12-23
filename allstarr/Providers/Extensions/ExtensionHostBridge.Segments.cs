@@ -35,7 +35,8 @@ public partial class ExtensionHostBridge
             var staged = scope.ResolveTemporaryPath(prefix + ".partial");
             files.Add(staged);
             long received = 0;
-            var workers = new Dictionary<Task, (int Index, string Path)>();
+            // A list: downloads that finish at once can share one completed task, so a task can't be the key.
+            var workers = new List<(Task Task, int Index, string Path)>();
             var pending = new SortedDictionary<int, string>();
             using var client = _httpClientFactory.CreateClient("ExtensionSdkV1");
             var next = 0;
@@ -48,7 +49,7 @@ public partial class ExtensionHostBridge
                 var task = DownloadSegmentAsync(client, segment.Uri, segment.Headers, path, attempts, scope.MaximumBytes,
                     count => Interlocked.Add(ref received, count), cancellation.Token, target);
                 tasks.Add(task);
-                workers.Add(task, (index, path));
+                workers.Add((task, index, path));
             }
             for (var index = 0; index < Math.Min(parallel, segments.Length); index++) StartNext();
             long written = 0;
@@ -58,9 +59,10 @@ public partial class ExtensionHostBridge
             {
                 while (workers.Count > 0)
                 {
-                    var ready = Task.WhenAny(workers.Keys).GetAwaiter().GetResult();
-                    var (index, path) = workers[ready];
-                    workers.Remove(ready);
+                    var finished = Task.WhenAny(workers.Select(worker => worker.Task)).GetAwaiter().GetResult();
+                    var at = workers.FindIndex(worker => worker.Task == finished);
+                    var (ready, index, path) = workers[at];
+                    workers.RemoveAt(at);
                     ready.GetAwaiter().GetResult();
                     pending.Add(index, path);
                     while (pending.Remove(completed, out var segmentPath))
