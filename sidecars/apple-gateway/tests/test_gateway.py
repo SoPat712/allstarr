@@ -139,6 +139,25 @@ def client(settings: Settings) -> tuple[TestClient, FakeWrapper, FakeRunner]:
         yield test_client, wrapper, runner
 
 
+def test_a_start_removes_unfinished_downloads_and_keeps_finished_songs(settings):
+    left = [settings.data_root / name for name in ("artifacts/a/output/song.m4a", "temporary/audio-b/source", "prepared/c.audio.flac.d.partial")]
+    kept = [settings.data_root / name for name in ("prepared/c.audio.flac", "lyrics/c.lrc")]
+    for path in [*left, *kept]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"fixture")
+
+    with TestClient(create_app(settings, FakeWrapper(), FakeRunner())):
+        assert not any(path.exists() for path in left)
+        assert all(path.exists() for path in kept)
+        assert (settings.data_root / "temporary").is_dir()
+
+        # A helper starting while songs are being downloaded leaves them alone.
+        busy = settings.data_root / "temporary" / "audio-busy"
+        busy.mkdir()
+        settings.prepare()
+        assert busy.is_dir()
+
+
 def test_capabilities_are_versioned_and_truthful(client):
     response = client[0].get("/api/capabilities")
     assert response.status_code == 200

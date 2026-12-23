@@ -143,6 +143,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
+        config.discard_unfinished()
         config.prepare()
         # A waiting helper holds about 80 MB.
         if warm_up := getattr(process_runner, "warm_up_audio", None) or getattr(process_runner, "warm_up", None):

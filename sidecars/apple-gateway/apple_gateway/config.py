@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -70,6 +71,14 @@ class Settings:
             max_concurrency=_positive_int("APPLE_GATEWAY_MAX_CONCURRENCY", 2, 1, 8),
             max_process_output_bytes=_positive_int("APPLE_GATEWAY_MAX_PROCESS_OUTPUT_BYTES", 32768, 1024, 1048576),
         )
+
+    def discard_unfinished(self) -> None:
+        """Removes what downloads left behind that ended with the gateway; nothing continues them. Only for its start:
+        the helpers share these folders while it runs."""
+        for child in ("artifacts", "temporary"):
+            shutil.rmtree(self.data_root / child, ignore_errors=True)
+        for partial in (self.data_root / "prepared").glob("*.partial"):
+            partial.unlink(missing_ok=True)
 
     def prepare(self) -> None:
         self.data_root.mkdir(parents=True, exist_ok=True, mode=0o750)
