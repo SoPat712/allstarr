@@ -1,6 +1,7 @@
 using System.Text.Json;
 using allstarr.Services.Local;
 using allstarr.Core.Capabilities;
+using allstarr.Core.Playlists.Sources;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
@@ -33,11 +34,8 @@ public sealed partial class TrackIdentityService
         EnsureStorageReady();
         await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken);
         var kind = resource.ResourceKind == ProviderResourceKind.Track ? "track" : DisplayResourceKind(resource);
-        // Written out per kind, so SQLite looks each song up by its key. One condition for both read every stored song.
-        var query = kind == "track"
-            ? db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.ResourceKind == "track" || item.ResourceKind == "playback-metadata")
-            : db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.ResourceKind == kind);
-        HashSet<(string, string)>? sources = null;
+        // A synced playlist keeps its songs under a key of its own, which also covers the service and the catalog.
+        HashSet<(string Provider, string Key)> sources;
         if (resource.ProviderId == "allstarr")
         {
             if (!Guid.TryParse(resource.Value, out var recordingId)) return null;
@@ -48,19 +46,24 @@ public sealed partial class TrackIdentityService
                 recordingId = winner;
             var links = await db.ProviderTrackIdentities.AsNoTracking().Where(link =>
                     link.CanonicalRecordingId == recordingId && link.Verification == ProviderIdentityVerification.Verified)
-                .Select(link => new { link.ProviderId, link.ExternalIdHash }).ToArrayAsync(cancellationToken);
+                .Select(link => new { link.ProviderId, link.CatalogNamespace, link.ExternalId, link.ExternalIdHash }).ToArrayAsync(cancellationToken);
             if (links.Length == 0) return null;
-            sources = links.Select(link => (link.ProviderId, link.ExternalIdHash)).ToHashSet();
-            var hashes = links.Select(link => link.ExternalIdHash).Distinct().ToArray();
-            query = query.Where(item => EF.Parameter(hashes).Contains(item.ExternalIdHash));
+            sources = links.SelectMany(link => new[]
+            {
+                (link.ProviderId, link.ExternalIdHash),
+                (link.ProviderId, ProviderPlaylistSnapshotCollector.HashResource(new(link.ProviderId, ProviderResourceKind.Track, link.ExternalId, link.CatalogNamespace)))
+            }).ToHashSet();
         }
-        else
-        {
-            var keys = CanonicalCatalogKeys.StoredKeys(resource.Value);
-            query = query.Where(item => item.ProviderId == resource.ProviderId && EF.Parameter(keys).Contains(item.ExternalIdHash));
-        }
-        var snapshots = (await query.ToArrayAsync(cancellationToken))
-            .Where(item => sources == null || sources.Contains((item.ProviderId, item.ExternalIdHash)));
+        else sources = CanonicalCatalogKeys.StoredKeys(resource.Value).Append(ProviderPlaylistSnapshotCollector.HashResource(resource))
+            .Select(key => (resource.ProviderId, key)).ToHashSet();
+        var keys = sources.Select(source => source.Key).Distinct().ToArray();
+        // Written out per kind and by key alone, so SQLite looks each key up. With the kinds in one condition it read
+        // every stored song, and with the service it read all of that service's.
+        var query = kind == "track"
+            ? db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.ResourceKind == "track" || item.ResourceKind == "playback-metadata")
+            : db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.ResourceKind == kind);
+        var snapshots = (await query.Where(item => EF.Parameter(keys).Contains(item.ExternalIdHash)).ToArrayAsync(cancellationToken))
+            .Where(item => sources.Contains((item.ProviderId, item.ExternalIdHash)));
         foreach (var snapshot in snapshots.OrderByDescending(item => item.RetrievedAt).ThenByDescending(item => item.SnapshotVersion))
         {
             try

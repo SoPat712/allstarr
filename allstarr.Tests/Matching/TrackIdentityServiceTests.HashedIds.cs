@@ -1,5 +1,6 @@
 using allstarr.Core.Capabilities;
 using allstarr.Core.Matching;
+using allstarr.Core.Playlists.Sources;
 using allstarr.Core.Storage;
 
 namespace allstarr.Tests;
@@ -79,6 +80,42 @@ public sealed partial class TrackIdentityServiceTests
             (await _service.GetStoredArtworkUriAsync(Track("allstarr", recording.ToString("D"))))?.AbsoluteUri);
         Assert.Null(await _service.GetStoredArtworkUriAsync(Track("allstarr", other.ToString("D"))));
         Assert.Null(await _service.GetStoredArtworkUriAsync(Track("allstarr", Guid.NewGuid().ToString("D"))));
+    }
+
+    // A synced playlist keeps its songs under a key that also covers the service and the catalog. When that key wasn't
+    // tried, the covers of a whole playlist counted as missing and each song was read from its service again.
+    [Fact]
+    public async Task StoredArtwork_IsFoundForSongsASyncedPlaylistKeeps()
+    {
+        var track = Track("qobuz", "91");
+        var recording = await _service.RememberSourceAsync(Context(Actor(_userA), "qobuz"), track, "ext-qobuz-song-91", ProviderIdentityScope.Catalog);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            const string payload = """{"Title":"Song","Artists":["Band"],"ArtworkUrl":"https://images.example.test/playlist.jpg"}""";
+            db.ExternalMetadataSnapshots.Add(new()
+            {
+                Id = Guid.CreateVersion7(),
+                OwnerUserId = _userA,
+                BackendInstanceId = "fixture",
+                BackendPrincipalId = _userA.ToString("N"),
+                Protocol = "jellyfin",
+                ProviderId = "qobuz",
+                ResourceKind = "track",
+                ExternalIdHash = ProviderPlaylistSnapshotCollector.HashResource(track),
+                SnapshotVersion = 1,
+                ProviderRevision = "collected",
+                PayloadJson = payload,
+                PayloadSha256 = CanonicalCatalogKeys.Hash(payload),
+                CorrelationId = "covers",
+                RetrievedAt = _clock.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal("https://images.example.test/playlist.jpg", (await _service.GetStoredArtworkUriAsync(track))?.AbsoluteUri);
+        Assert.Equal("https://images.example.test/playlist.jpg",
+            (await _service.GetStoredArtworkUriAsync(Track("allstarr", recording.ToString("D"))))?.AbsoluteUri);
+        Assert.Null(await _service.GetStoredArtworkUriAsync(Track("deezer", "91")));
     }
 
     [Theory]
