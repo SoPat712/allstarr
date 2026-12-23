@@ -620,7 +620,7 @@ public sealed partial class ProtocolProviderGateway(
         {
             Incomplete = awaited.Any(index => !answered[index] || searchTasks[index].Result.Snapshot is not { Error: null }),
             Songs = MergeSearch(songs, songLimit, item => Key(item.ExternalProvider, item.ExternalId, item.Id),
-                item => item.ExternalProvider, item => SearchRelevanceRanker.ForNamedArtist(SearchRelevanceRanker.ScoreSong(query, item,
+                item => FirstServiceOf(item, rowOrder), item => SearchRelevanceRanker.ForNamedArtist(SearchRelevanceRanker.ScoreSong(query, item,
                     knownDurationTitles.Contains(SearchRelevanceRanker.RecordingTitle(item.Title, item.Artist, item.AlbumArtist))),
                     named, item.Artist, item.AlbumArtist), rowOrder),
             Albums = MergeSearch(CleanAlbums(MusicAlbumReleases.Collapse(routed.Albums), effectivePolicy), albumLimit, item => Key(item.ExternalProvider, item.ExternalId, item.Id),
@@ -758,8 +758,22 @@ public sealed partial class ProtocolProviderGateway(
         var rows = CollapseMetadataSearchTracks(songs.Where(song => !hidden.Contains(song)).ToArray(),
             providerOrder, searchOrder, policy, protocol, evidence);
         KeepSearchCopies(protocol, rows, songs, policy);
-        return rows;
+        // A row of several copies stands where the best placed of them did. It used to stand where the copy it shows did, and
+        // the better a song is known, the more albums have it: the hit a service listed first came eleventh.
+        var places = new Dictionary<ProviderExternalResourceId, (int Service, int Row)>();
+        var own = new Dictionary<Song, (int Service, int Row)>(ReferenceEqualityComparer.Instance);
+        for (var index = 0; index < songs.Count; index++)
+        {
+            own[songs[index]] = (ProviderPriority(searchOrder, songs[index].ExternalProvider), index);
+            if (CopyTrack(songs[index]) is { } track) places.TryAdd(track, own[songs[index]]);
+        }
+        return rows.OrderBy(row => row.SearchRoutes.Where(places.ContainsKey).Select(track => places[track])
+            .DefaultIfEmpty(own.GetValueOrDefault(row, (int.MaxValue, int.MaxValue))).Min()).ToArray();
     }
+
+    // The service first in the order among those that have the song: one that shows another service's copy is no lesser match.
+    private static string? FirstServiceOf(Song song, IReadOnlyList<string> order) => song.SearchRoutes.Select(track => track.ProviderId)
+        .Append(song.ExternalProvider).MinBy(provider => ProviderPriority(order, provider));
 
     /// <summary>
     /// A copy no source link names yet is still a known song when its ISRC, artist, title, version and length say so.

@@ -415,6 +415,52 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(["ep", "single"], song.SearchRoutes.Select(route => route.Value).Order());
     }
 
+    // A well-known song is on many albums, so its row has many copies, and the one it shows may stand far down.
+    [Theory]
+    [InlineData(ProtocolKind.Jellyfin)]
+    [InlineData(ProtocolKind.Subsonic)]
+    public async Task ARowOfSeveralCopiesStandsWhereTheServiceListedTheFirstOfThem(ProtocolKind protocol)
+    {
+        var capability = RecordingSearchCapability("deezer",
+            OnAlbum("z-album", "Beyoncé", 261, "I Am... Sasha Fierce", "USSM10804556"), OnAlbum("m-other", "Soil", 200, "Scars", "USJRP0110001"),
+            OnAlbum("a-deluxe", "Beyoncé", 261, "I Am... Sasha Fierce (Deluxe)", "USSM10804556"));
+        static ProviderTrackMetadata OnAlbum(string id, string artist, int seconds, string album, string isrc) =>
+            new(new("deezer", ProviderResourceKind.Track, id), "Halo", [new(artist)], new("deezer", ProviderResourceKind.Album, $"album-{id}"), album,
+                TimeSpan.FromSeconds(seconds), isrc);
+        var (_, router) = SearchRankingGateway("deezer", "deezer", capability);
+        // Known because it was played, which is what lets another copy than the first one stand for the row.
+        var recording = Guid.CreateVersion7();
+        var identities = new Mock<ITrackIdentityService>();
+        identities.Setup(item => item.ResolveManyAsync(It.IsAny<IReadOnlyList<TrackIdentityLookup>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<TrackIdentityLookup> lookups, CancellationToken _) => lookups.Select(lookup =>
+                lookup.ExternalId.Value == "m-other" ? null : new TrackIdentityResolution(recording, Guid.CreateVersion7(), lookup.ExternalId,
+                    ProviderIdentityScope.Catalog, null, ProviderIdentityVerification.Verified, "played", 1)
+                { PublicId = "ext-deezer-song-z-album" }).ToArray());
+        var gateway = new ProtocolProviderGateway(router.Object, MetadataRegistry(capability), new HttpClientFactory(),
+            identities: identities.Object, audioVerifier: FixtureAudioVerifier.Instance);
+
+        var songs = (await gateway.SearchAsync(SearchRankingContext(protocol), "Halo", 25, 0, 0)).Songs;
+
+        Assert.Equal(["a-deluxe", "m-other"], songs.Select(song => song.ExternalId));
+    }
+
+    [Theory]
+    [InlineData(ProtocolKind.Jellyfin)]
+    [InlineData(ProtocolKind.Subsonic)]
+    public async Task ARowThatShowsAnotherServicesCopyKeepsThePlaceOfTheFirstService(ProtocolKind protocol)
+    {
+        var (gateway, _) = SearchRankingGateway("qobuz,deezer", "qobuz,deezer",
+            RecordingSearchCapability("qobuz",
+                RecordingSearchTrack("qobuz", "hit", "Halo", "Beyoncé", 261, "I Am... Sasha Fierce", "USSM10804556"),
+                RecordingSearchTrack("qobuz", "other", "Halo", "Soil", 200, "Scars", "USJRP0110001")),
+            RecordingSearchCapability("deezer",
+                RecordingSearchTrack("deezer", "shown", "Halo", "Beyoncé", 261, "I Am... Sasha Fierce", "USSM10804999")));
+
+        var songs = (await gateway.SearchAsync(SearchRankingContext(protocol), "Halo", 25, 0, 0)).Songs;
+
+        Assert.Equal(["shown", "other"], songs.Select(song => song.ExternalId));
+    }
+
     [Theory]
     [InlineData("Get Lucky", "Daft Punk", 374, "Random Access Memories")]
     [InlineData("Get Lucky", "Daft Punk", 371.1, "Random Access Memories")]
