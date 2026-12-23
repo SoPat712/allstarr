@@ -352,7 +352,9 @@ public sealed partial class ProtocolRouteFixtureTests
         var first = await ReadAlbumAsync(twins, "album1");
         Assert.Equal(["album1", "ext-deezer-album-7", "ext-qobuz-album-3"], Versions(first).Select(version => version.PageId).ToArray());
         // A restart keeps what was proven.
-        Assert.True(ApplicationCachePayloadPolicy.IsRestartSafe(Assert.Single(cache.GetKeysByPattern("*:album-twins:*"))));
+        var kept = cache.GetKeysByPattern("*:album-twins:*").ToArray();
+        Assert.NotEmpty(kept);
+        Assert.All(kept, key => Assert.True(ApplicationCachePayloadPolicy.IsRestartSafe(key), key));
 
         SetSearch(gateway, qobuz);
         var missed = await ReadAlbumAsync(twins, "album1");
@@ -540,6 +542,16 @@ public sealed partial class ProtocolRouteFixtureTests
 
     private static string[] VersionIds(JsonObject body) => [.. Versions(body).Select(item => item.PageId)];
 
+    // The last search is too old: a read starts another one behind it, for the reads after it.
+    private static async Task SearchAgainAsync(TwinClient twins, TestMemoryApplicationCache cache)
+    {
+        const string searched = "*:album-twins:*:searched";
+        foreach (var key in cache.GetKeysByPattern(searched).ToArray()) await cache.DeleteAsync(key);
+        await ReadAlbumAsync(twins, "album1");
+        for (var wait = 0; wait < 100 && !cache.GetKeysByPattern(searched).Any(); wait++) await Task.Delay(50);
+        Assert.NotEmpty(cache.GetKeysByPattern(searched));
+    }
+
     private static string[] CouldBeIds(JsonObject body) =>
         body["couldBe"] is { } offered ? [.. offered.AsArray().Select(item => item!["aliases"]![0]!.GetValue<string>())] : [];
 
@@ -574,7 +586,8 @@ public sealed partial class ProtocolRouteFixtureTests
         var first = TwinAlbum("deezer", "7", songs);
         var second = TwinAlbum("deezer", "8", SecondEdition());
         var gateway = TwinGateway([first, second], "deezer");
-        using var twins = await TwinClientAsync(gateway, [.. songs, .. SecondEdition()], configure: UseMemoryCache);
+        var cache = new TestMemoryApplicationCache();
+        using var twins = await TwinClientAsync(gateway, [.. songs, .. SecondEdition()], configure: services => services.AddSingleton<IApplicationCache>(cache));
         SetSearch(gateway, secondFirst ? second : first);
         Assert.Equal(["album1", secondFirst ? second.Id : first.Id], VersionIds(await ReadAlbumAsync(twins, "album1")));
 
@@ -582,6 +595,7 @@ public sealed partial class ProtocolRouteFixtureTests
         foreach (var found in new Album[][] { [first, second], [second], [first], [] })
         {
             SetSearch(gateway, found);
+            await SearchAgainAsync(twins, cache);
             var body = await ReadAlbumAsync(twins, "album1");
             Assert.Equal(["album1"], VersionIds(body));
             Assert.Equal([first.Id, second.Id], CouldBeIds(body));
@@ -636,6 +650,43 @@ public sealed partial class ProtocolRouteFixtureTests
         var again = Stopwatch.StartNew();
         Assert.Equal(listed, VersionIds(await ReadAlbumAsync(twins, page, "?include=tracks")));
         Assert.True(again.Elapsed < TimeSpan.FromSeconds(2), $"The page waited {again.Elapsed} on another service.");
+    }
+
+    [Fact]
+    public async Task ClientApiV2_ALibraryAlbumPageWaitsOnASlowSearchOnlyOnce()
+    {
+        var songs = TwinSongs("deezer");
+        var deezer = TwinAlbum("deezer", "7", songs);
+        var qobuz = TwinAlbum("qobuz", "3", TwinSongs("qobuz"));
+        var gateway = TwinGateway([deezer, qobuz], "deezer", "qobuz");
+        var searches = 0;
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<string?>()))
+            .Returns(async () =>
+            {
+                Interlocked.Increment(ref searches);
+                await Task.Delay(TimeSpan.FromSeconds(5));
+                return new SearchResult { Albums = [deezer, qobuz] };
+            });
+        using var twins = await TwinClientAsync(gateway, songs, configure: UseMemoryCache);
+        Assert.False((await ReadAlbumAsync(twins, "album1", "?include=tracks")).ContainsKey("serviceAlbum"));
+
+        async Task<JsonObject> SoonAsync()
+        {
+            var watch = Stopwatch.StartNew();
+            var body = await ReadAlbumAsync(twins, "album1", "?include=tracks");
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"The page waited {watch.Elapsed} on a search.");
+            return body;
+        }
+        await SoonAsync();
+        var found = await SoonAsync();
+        for (var attempt = 0; attempt < 40 && !found.ContainsKey("serviceAlbum"); attempt++)
+        {
+            await Task.Delay(500);
+            found = await SoonAsync();
+        }
+        Assert.Equal(["album1", "ext-deezer-album-7", "ext-qobuz-album-3"], VersionIds(found));
+        Assert.Equal(2, found["missingSongs"]!.AsArray().Count);
+        Assert.Equal(2, searches);
     }
 
     [Fact]

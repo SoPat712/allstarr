@@ -175,9 +175,12 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
     /// </summary>
     /// <param name="viewed">
     /// The service album being read, when this is asked for a service album already proven to be the library album: it
-    /// is its service's version. Its page waits on a search of the services only the first time; after that they are
-    /// searched in the background, for the next read.
+    /// is its service's version.
     /// </param>
+    /// <remarks>
+    /// An album's page waits on a search of the services only the first time; after that they are searched in the
+    /// background, for the next read.
+    /// </remarks>
     internal async Task<TwinAnswer> TwinAsync(
         HttpContext http, ProtocolExecutionContext execution, V2AlbumEndpoints albums, V2TrackReader tracks, string albumId, V2AlbumSummary album,
         (string Id, Album Album)? viewed = null)
@@ -197,10 +200,10 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
                 .Where(item => ServiceCatalog.Of(item.source.ProviderId) == service).Select(item => item.index).DefaultIfEmpty(int.MaxValue).First();
             bool Available(string service) => sources.Any(source => source.Available && ServiceCatalog.Of(source.ProviderId) == service);
 
-            // A service album's page waits for a search only when nothing is known of the album's other releases yet.
+            // A page waits for a search only when nothing is known of the album's other releases yet.
             var searchKey = memory == null ? null : memory + ":searched";
-            var searched = viewed != null && searchKey != null && cache is { IsEnabled: true } looked ? await looked.GetAsync<SearchedAlbums>(searchKey) : null;
-            var waits = viewed is not { } known || searched == null && !remembered.Any(twin => ServiceOf(twin.AlbumId) == ServiceOf(known.Id));
+            var searched = searchKey != null && cache is { IsEnabled: true } looked ? await looked.GetAsync<SearchedAlbums>(searchKey) : null;
+            var waits = searched == null && !remembered.Any(twin => viewed is not { } known || ServiceOf(twin.AlbumId) == ServiceOf(known.Id));
             if (!waits && searchKey != null && !(DateTimeOffset.UtcNow - searched?.At < SearchedFor))
                 SearchInBackground(execution, searchKey, album.Title, artist, searched);
             // Remembered albums are read beside the search, so one the search misses is still compared and streamed from. A
@@ -214,7 +217,7 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
             var recalling = Recall(remembered.Select(twin => twin.AlbumId), storedOnly: viewed != null);
             var comparing = Recall((searched?.AlbumIds ?? []).Where(id => !remembered.Any(twin => SameRelease(twin.AlbumId, id))), storedOnly: false);
             var answered = await searching;
-            if (viewed != null && waits && searchKey != null && cache is { IsEnabled: true } searches)
+            if (waits && searchKey != null && cache is { IsEnabled: true } searches)
                 // A search nothing answered in time is made again by the next read, which doesn't wait for it.
                 await searches.SetAsync(searchKey, new SearchedAlbums(answered.Count > 0 ? DateTimeOffset.UtcNow : default,
                     [.. answered.Select(item => item.Id)]), RememberedFor);
@@ -352,10 +355,10 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
     // A release proven to be the album, now or before, with its songs when they were read this time.
     private sealed record Holding(RememberedTwin Known, Twin? Read);
 
-    // The service albums the last search for a library album gave, for the pages of its service albums.
+    // The service albums the last search for a library album gave, for its page and those of its service albums.
     internal sealed record SearchedAlbums(DateTimeOffset At, string[] AlbumIds);
 
-    // How long a service album's page goes by the last search before the services are asked again behind it.
+    // How long a page goes by the last search before the services are asked again behind it.
     private static readonly TimeSpan SearchedFor = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan BackgroundSearch = TimeSpan.FromSeconds(30);
     private readonly ConcurrentDictionary<string, byte> searchedBehind = new(StringComparer.Ordinal);
