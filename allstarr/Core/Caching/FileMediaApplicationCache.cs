@@ -1202,11 +1202,21 @@ public sealed class ApplicationCacheMaintenanceService(
         var fullRuns = Math.Max(1, (int)(FullEvery / cache.CleanupInterval));
         for (var run = 0; await timer.WaitForNextTickAsync(stoppingToken); run++)
         {
-            var deleted = await RunOnceAsync(run % fullRuns == 0, stoppingToken);
-            if (deleted > 0)
-            {
-                logger.LogDebug("Removed {Count} expired, orphaned, or over-quota cache entries", deleted);
-            }
+            await TryRunOnceAsync(run % fullRuns == 0, stoppingToken);
+        }
+    }
+
+    // A full disk or a folder that is briefly unreachable is what a cleanup is for, so one must not end the later ones.
+    internal async Task TryRunOnceAsync(bool full, CancellationToken stoppingToken)
+    {
+        try
+        {
+            var deleted = await RunOnceAsync(full, stoppingToken);
+            if (deleted > 0) logger.LogDebug("Removed {Count} expired, orphaned, or over-quota cache entries", deleted);
+        }
+        catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "The media cache could not be cleaned up; the next cleanup tries again");
         }
     }
 }

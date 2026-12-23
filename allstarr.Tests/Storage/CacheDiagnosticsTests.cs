@@ -190,6 +190,17 @@ public sealed class CacheDiagnosticsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ACleanupThatFailsDoesNotEndTheLaterOnes()
+    {
+        var maintenance = new ApplicationCacheMaintenanceService(_cache, NullLogger<ApplicationCacheMaintenanceService>.Instance);
+        _media.Dispose();
+        await Assert.ThrowsAnyAsync<Exception>(() => maintenance.RunOnceAsync());
+
+        await maintenance.TryRunOnceAsync(true, default);
+        await maintenance.TryRunOnceAsync(false, default);
+    }
+
+    [Fact]
     public async Task MaintenanceRemovesStaleProviderAccountScopes()
     {
         var userId = Guid.CreateVersion7();
