@@ -13,6 +13,8 @@ V2_IMAGE=ghcr.io/sopat712/allstarr:2.0.4
 # 2.0.4 stopped at start in Subsonic mode; 2.0.5 runs there, so the Subsonic installation is made by version 2 itself.
 V2_SUBSONIC_IMAGE=ghcr.io/sopat712/allstarr:2.0.5
 V3_IMAGE=allstarr-v2-qualification:current
+# The newest public version 3 release, which an installation is updated from. Raise it with each release.
+PREVIOUS_IMAGE=ghcr.io/sopat712/allstarr:3.0.0-beta.15
 # Version 3 refuses a data or cache folder on tmpfs, as /tmp is on some hosts, so the folders never default to /tmp:
 # they go under ALLSTARR_QUALIFICATION_DIR, else the CI runner's temp folder, else TMPDIR, else this checkout.
 WORK_ROOT="${ALLSTARR_QUALIFICATION_DIR:-${RUNNER_TEMP:-${TMPDIR:-$ROOT}}}"
@@ -21,8 +23,10 @@ WORK="$(mktemp -d "$WORK_ROOT/v2-qualification.XXXXXX")"
 SWORK="$WORK/subsonic"
 # An installation from the first version 2 compose files, moved by an image updater.
 EWORK="$WORK/early"
-# A new installation: version 3's own compose file and an empty data folder, in a compose project of its own.
+# A new installation: version 3's own compose file and an empty data folder, in a compose project of its own. The
+# update from the previous release uses the same project with another folder and image.
 FWORK="$WORK/fresh"
+FIMAGE="$V3_IMAGE"
 PROJECT="v2-qualification-${GITHUB_RUN_ID:-$$}"
 FPROJECT="$PROJECT-fresh"
 MOCK_PID=""
@@ -32,7 +36,7 @@ compose() { docker compose --project-name "$PROJECT" --project-directory "$WORK"
 compose_subsonic() { docker compose --project-name "$PROJECT" --project-directory "$SWORK" -f "$FIXTURE/docker-compose.yml" -f "$WORK/harness.yml" "$@"; }
 compose_early() { docker compose --project-name "$PROJECT" --project-directory "$EWORK" -f "$FIXTURE/docker-compose.yml" -f "$WORK/harness.yml" -f "$EWORK/early.yml" "$@"; }
 compose_fresh() {
-  ALLSTARR_IMAGE="$V3_IMAGE" ALLSTARR_DATA_PATH="$FWORK/data" docker compose --project-name "$FPROJECT" \
+  ALLSTARR_IMAGE="$FIMAGE" ALLSTARR_DATA_PATH="$FWORK/data" docker compose --project-name "$FPROJECT" \
     --project-directory "$FWORK" -f "$ROOT/docker-compose.yml" -f "$FWORK/harness.yml" "$@"
 }
 cleanup() {
@@ -461,35 +465,43 @@ echo 'Upgrade of a Subsonic installation passed: version 2 first, automatic impo
 # A new installation as the README starts it: version 3's own compose file, no .env and an empty data folder. The
 # first visit to the dashboard connects the media server as its administrator; Allstarr keeps the address, forgets
 # the password and restarts by itself.
-mkdir -p "$FWORK/data"
-# Version 3's compose file already maps host.docker.internal; only outside names are cut off, as above.
-cat > "$FWORK/harness.yml" <<'YAML'
+install_fresh() {
+  local container csrf before code
+  mkdir -p "$FWORK/data"
+  # Version 3's compose file already maps host.docker.internal; only outside names are cut off, as above.
+  cat > "$FWORK/harness.yml" <<'YAML'
 services:
   allstarr:
     dns:
       - 127.0.0.1
 YAML
-phase v3-fresh-start
-compose_fresh up -d --no-deps allstarr
-wait_health
-fresh_container="$(compose_fresh ps -q allstarr)"
-[[ -n "$fresh_container" ]] || { echo 'The new installation has no container.' >&2; exit 1; }
-curl --fail --silent --show-error --max-time 10 -c "$WORK/fresh.jar" -b "$WORK/fresh.jar" \
-  http://127.0.0.1:5275/api/admin/auth/setup > "$WORK/setup-new.json"
-csrf="$(python3 "$CHECKS" setup-status "$WORK/setup-new.json" new)"
-python3 "$CHECKS" setup-body "$WORK/fixture.json" "$WORK/setup-request.json"
-phase v3-fresh-setup
-before_setup="$(started_at "$fresh_container")"
-code="$(curl --silent --show-error --max-time 60 -o "$WORK/setup-saved.json" -w '%{http_code}' \
-  -c "$WORK/fresh.jar" -b "$WORK/fresh.jar" -H 'Content-Type: application/json' -H "X-Allstarr-CSRF: $csrf" \
-  --data-binary "@$WORK/setup-request.json" http://127.0.0.1:5275/api/admin/auth/setup)"
-rm -f "$WORK/setup-request.json"
-[[ "$code" == 200 ]] || { echo "Connecting the media server answered HTTP $code:" >&2; cat "$WORK/setup-saved.json" >&2; exit 1; }
-wait_restart "$before_setup" "$fresh_container"
-wait_health
-check_relay
-curl --fail --silent --show-error --max-time 10 http://127.0.0.1:5275/api/admin/auth/setup > "$WORK/setup-after.json"
-python3 "$CHECKS" setup-status "$WORK/setup-after.json" configured
+  phase "$1-start"
+  compose_fresh up -d --no-deps allstarr
+  wait_health
+  container="$(compose_fresh ps -q allstarr)"
+  [[ -n "$container" ]] || { echo 'The new installation has no container.' >&2; exit 1; }
+  rm -f "$WORK/fresh.jar"
+  curl --fail --silent --show-error --max-time 10 -c "$WORK/fresh.jar" -b "$WORK/fresh.jar" \
+    http://127.0.0.1:5275/api/admin/auth/setup > "$WORK/setup-new.json"
+  csrf="$(python3 "$CHECKS" setup-status "$WORK/setup-new.json" new)"
+  python3 "$CHECKS" setup-body "$WORK/fixture.json" "$WORK/setup-request.json"
+  phase "$1-setup"
+  before="$(started_at "$container")"
+  code="$(curl --silent --show-error --max-time 60 -o "$WORK/setup-saved.json" -w '%{http_code}' \
+    -c "$WORK/fresh.jar" -b "$WORK/fresh.jar" -H 'Content-Type: application/json' -H "X-Allstarr-CSRF: $csrf" \
+    --data-binary "@$WORK/setup-request.json" http://127.0.0.1:5275/api/admin/auth/setup)"
+  rm -f "$WORK/setup-request.json"
+  [[ "$code" == 200 ]] || { echo "Connecting the media server answered HTTP $code:" >&2; cat "$WORK/setup-saved.json" >&2; exit 1; }
+  wait_restart "$before" "$container"
+  wait_health
+  check_configured
+}
+check_configured() {
+  check_relay
+  curl --fail --silent --show-error --max-time 10 http://127.0.0.1:5275/api/admin/auth/setup > "$WORK/setup-after.json"
+  python3 "$CHECKS" setup-status "$WORK/setup-after.json" configured
+}
+install_fresh v3-fresh
 
 # A music app signs in with the media-server account, and the administrator finds the setup guide for a new server.
 phase v3-fresh-app
@@ -506,9 +518,30 @@ sudo python3 "$CHECKS" no-password "$WORK/fixture.json" "$FWORK/data"
 phase v3-fresh-restart
 compose_fresh restart allstarr
 wait_health
-check_relay
-curl --fail --silent --show-error --max-time 10 http://127.0.0.1:5275/api/admin/auth/setup > "$WORK/setup-restarted.json"
-python3 "$CHECKS" setup-status "$WORK/setup-restarted.json" configured
+check_configured
 compose_fresh down --remove-orphans
 echo 'New installation passed: media server connected from the dashboard, one restart, a music app, the setup guide and no stored password.'
+
+# An installation of the previous release, updated. Its database also holds a setting this build doesn't know, as one
+# that saved a setting before it was removed does; that must not keep Allstarr from starting.
+FWORK="$WORK/previous"
+FIMAGE="$PREVIOUS_IMAGE"
+docker pull --quiet "$PREVIOUS_IMAGE"
+install_fresh v3-previous
+python3 "$CHECKS" app "$WORK/fixture.json"
+sign_in "$WORK/previous-admin.jar"
+compose_fresh stop allstarr
+sudo python3 "$CHECKS" save-unknown-setting "$FWORK/data"
+FIMAGE="$V3_IMAGE"
+phase v3-updated-start
+compose_fresh up -d --no-deps allstarr
+wait_health
+check_configured
+phase v3-updated-app
+python3 "$CHECKS" app "$WORK/fixture.json"
+# The browser that was signed in before the update still is.
+admin "$WORK/previous-admin.jar" GET /api/admin/auth/me "" "$WORK/me.json"
+sign_in "$WORK/updated-admin.jar"
+compose_fresh down --remove-orphans
+echo 'Update from the previous release passed: same data folder, a saved setting this build does not know, a music app and the dashboard session.'
 python3 "$FAKE" report "$WORK/fixture.json"

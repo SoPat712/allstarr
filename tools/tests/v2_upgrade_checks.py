@@ -719,6 +719,19 @@ def no_password(fixture, folder):
     print(f"The administrator's password is in none of the {len(files)} files of the data folder.")
 
 
+def save_unknown_setting(folder):
+    # A copy of a saved setting under a name no version has.
+    db = sqlite3.connect(pathlib.Path(folder) / "allstarr.db")
+    columns = [row[1] for row in db.execute("pragma table_info(runtime_settings)")]
+    row = db.execute("select * from runtime_settings where OwnerUserId is null limit 1").fetchone()
+    check(row, "the installation has no saved setting to copy")
+    copy = {**dict(zip(columns, row)), "Id": str(uuid.uuid4()).upper(), "Key": "Fixture:SettingOfAnotherVersion"}
+    db.execute(f"insert into runtime_settings ({', '.join(columns)}) values ({', '.join('?' * len(columns))})",
+               [copy[column] for column in columns])
+    db.commit()
+    db.close()
+
+
 def main(arguments):
     command, rest = (arguments[0], arguments[1:]) if arguments else ("", [])
     commands = {
@@ -748,6 +761,7 @@ def main(arguments):
         "setup-body": (2, lambda a: setup_body(fixture_of(a[0]), a[1])),
         "setup-status": (2, lambda a: setup_status(a[0], a[1])),
         "guide": (1, lambda a: guide(a[0])),
+        "save-unknown-setting": (1, lambda a: save_unknown_setting(a[0])),
         "no-password": (2, lambda a: no_password(fixture_of(a[0]), a[1])),
     }
     if command not in commands or len(rest) != commands[command][0]:
