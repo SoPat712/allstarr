@@ -129,6 +129,17 @@ public sealed class StorageController(DurableStorageState storageState, DurableB
         { return StatusCode(StatusCodes.Status503ServiceUnavailable, new { error = "backup_unavailable", message = "The backup could not be removed. Check the backup folder's permissions." }); }
     }
 
+    /// <summary>
+    /// Restores a backup this server still has. It goes on when the browser or a proxy stops waiting: checking a large
+    /// database takes minutes, and the dashboard shows the pending restore once it's ready.
+    /// </summary>
+    [HttpPost("backups/{id:guid}/restore")]
+    public async Task<IActionResult> StageSavedRestore(Guid id)
+    {
+        if (RequireAdministrator() is { } error) return error;
+        return await StageAsync(async () => (await backupService.OpenVerifiedAsync(id, CancellationToken.None)).Stream, CancellationToken.None);
+    }
+
     [HttpPost("restore")]
     [RequestSizeLimit(DurableBackupService.MaximumArchiveBytes + 64 * 1024)]
     [RequestFormLimits(MultipartBodyLengthLimit = DurableBackupService.MaximumArchiveBytes)]
@@ -138,10 +149,16 @@ public sealed class StorageController(DurableStorageState storageState, DurableB
         if (backup is null || backup.Length == 0)
             return BadRequest(new { error = "backup_required", message = "Select a backup ZIP to restore." });
         if (backup.Length > DurableBackupService.MaximumArchiveBytes)
-            return StatusCode(StatusCodes.Status413PayloadTooLarge, new { error = "backup_too_large", message = "The backup ZIP must be no larger than 1 GiB." });
+            return StatusCode(StatusCodes.Status413PayloadTooLarge, new { error = "backup_too_large", message = "The backup ZIP must be no larger than 16 GiB." });
+        return await StageAsync(() => Task.FromResult(backup.OpenReadStream()), cancellationToken);
+    }
+
+    private async Task<IActionResult> StageAsync(Func<Task<Stream>> open, CancellationToken cancellationToken)
+    {
         try
         {
-            await using var input = backup.OpenReadStream();
+            if (backupService.HasPendingRestore) throw new RestorePendingException();
+            await using var input = await open();
             await backupService.StageRestoreAsync(input, cancellationToken);
             return Ok(new { restartRequired = true, message = "Restart Allstarr to finish restoring." });
         }
@@ -152,6 +169,10 @@ public sealed class StorageController(DurableStorageState storageState, DurableB
         catch (Exception exception) when (exception is BackupVerificationException or InvalidDataException or SqliteException or System.Text.Json.JsonException or InvalidOperationException)
         {
             return UnprocessableEntity(new { error = "backup_invalid", message = "Backup verification failed. Check the archive, database schema, and key ring." });
+        }
+        catch (FileNotFoundException)
+        {
+            return NotFound(new { error = "backup_not_found", message = "This backup is no longer in the backup folder." });
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

@@ -7,7 +7,8 @@ public sealed class RestorePendingException() : InvalidOperationException("A res
 
 public sealed partial class DurableBackupService
 {
-    public const long MaximumArchiveBytes = 1024L * 1024 * 1024;
+    // A backup that Allstarr made has to fit through here again, and a household's database grows for years.
+    public const long MaximumArchiveBytes = 16L * 1024 * 1024 * 1024;
     internal const long MaximumDatabaseBytes = 4 * MaximumArchiveBytes;
     private const string RestoreIdFile = "restore-id";
     private const string PreparationFile = "restore-preparation.json";

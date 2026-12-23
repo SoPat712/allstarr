@@ -677,10 +677,8 @@ test("Restore waits for a verified safety backup before staging state", async ({
     created++;
     return route.fulfill({ json: { jobId: "safety", created: true } });
   });
-  await page.route("**/api/admin/storage/backups/backup/download", route =>
-    route.fulfill({ contentType: "application/zip", body: "test archive" }),
-  );
-  await page.route("**/api/admin/storage/restore", route => {
+  // The server restores its own copy: the backup never travels through the browser.
+  await page.route("**/api/admin/storage/backups/backup/restore", route => {
     staged++;
     return route.fulfill({ json: { restartRequired: true, message: "Restore staged for the next restart." } });
   });
@@ -759,7 +757,7 @@ test("A failed safety backup prevents restore staging", async ({ page }) => {
   await page.route("**/api/admin/storage/backups", route =>
     route.fulfill({ status: 503, json: { error: "The backup folder is unavailable." } }),
   );
-  await page.route("**/api/admin/storage/restore", route => {
+  await page.route("**/api/admin/storage/backups/backup/restore", route => {
     staged++;
     return route.fulfill({ json: {} });
   });

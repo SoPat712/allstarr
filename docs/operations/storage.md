@@ -97,7 +97,7 @@ Recreate the container, then save `/backup-export` as **Backup folder**. I use t
 
 ## Restore a backup
 
-In **Settings → Backups**, choose a backup ZIP and confirm **Restore on restart**. Uploads are limited to 1 GiB, with at most 4 GiB of expanded database. Allstarr checks the archive, its schema history, the database and the keys, then stages the files in `restore-pending/`. Nothing changes until you restart Allstarr. While a restore is pending, no other backup or restore can start.
+In **Settings → Backups**, choose **Restore…** on a saved backup, or pick a backup ZIP under **Restore from a file**, and confirm **Restore on restart**. A saved backup is restored on the server itself, so nothing goes through your browser. A file you upload can be up to 16 GiB, with at most 64 GiB of expanded database; while it arrives, it waits in `cache/temporary/` in the data folder. Allstarr checks the archive, its schema history, the database and the keys, then stages the files in `restore-pending/`. Nothing changes until you restart Allstarr. While a restore is pending, no other backup or restore can start.
 
 On restart, Allstarr moves the current database and key ring to a private `pre-restore-*` folder, then installs the staged pair. It adds the backup's data-protection keys to `data-protection/` beside the ones already there and never removes a key, so sessions saved before or after the backup stay readable. I'd keep the `pre-restore-*` folder until you've checked accounts, playlists and settings; backup retention never removes it. Caches, music and extension packages are not part of a restore.
 

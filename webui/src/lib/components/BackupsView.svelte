@@ -301,7 +301,8 @@
         const before = status?.lastSuccessAt;
         await settings.backup();
         let verified = false;
-        for (let attempt = 0; attempt < 60 && !disposed; attempt++) {
+        // A large database takes several minutes to back up.
+        for (let attempt = 0; attempt < 900 && !disposed; attempt++) {
           const next = await settings.storage();
           data = next;
           if (
@@ -319,20 +320,11 @@
         if (!verified)
           throw new Error("The safety backup has not finished. Nothing was restored. Check its status and try again.");
       }
-      let file = restoreFile;
-      if (selectedBackup) {
-        const response = await fetch(settings.backupDownloadUrl(selectedBackup.id), {
-          credentials: "same-origin",
-          cache: "no-store",
-        });
-        if (!response.ok) throw new Error("This backup could not be downloaded and verified. Nothing was restored.");
-        if (Number(response.headers.get("content-length")) > 1024 ** 3)
-          throw new Error("Choose a backup ZIP smaller than 1 GB.");
-        const blob = await response.blob();
-        file = new File([blob], selectedBackup.fileName, { type: "application/zip" });
-      }
-      if (!file || file.size > 1024 ** 3) throw new Error("Choose a backup ZIP smaller than 1 GB.");
-      const result = await settings.restore(file);
+      if (!selectedBackup && (!restoreFile || restoreFile.size > 16 * 1024 ** 3))
+        throw new Error("Choose a backup ZIP smaller than 16 GB.");
+      const result = selectedBackup
+        ? await settings.restoreBackup(selectedBackup.id)
+        : await settings.restore(restoreFile as File);
       toast.success(result.message);
       restoreOpen = false;
       restoreFile = null;

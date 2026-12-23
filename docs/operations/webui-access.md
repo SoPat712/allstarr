@@ -43,7 +43,7 @@ Keep in mind that a path isn't a browser security boundary. Other applications o
 
 Admin responses include a `Content-Security-Policy` that runs scripts only from the dashboard itself (plus the page's own inline scripts, by hash), allows no plugins, sends forms only to the dashboard and forbids framing, together with `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`. Open the dashboard in its own browser tab or window. A proxy that injects its own scripts into pages, such as a portal's toolbar or analytics, gets blocked by this policy. These protections cover pages, assets, redirects and API responses on the admin listener, and stay in place when you use a URL prefix. For remote access, set up HTTPS at the reverse proxy.
 
-Allstarr limits request bodies itself: 30 MB unless a route sets its own limit. Uploads set larger ones: a backup to restore up to 1 GiB, an Apple Music package up to 512 MiB and listening-history files up to 500 MiB. nginx refuses bodies over 1 MB by default, which is why the dashboard location above sets `client_max_body_size 1g;`. Without it, those uploads fail at the proxy.
+Allstarr limits request bodies itself: 30 MB unless a route sets its own limit. Uploads set larger ones: a backup file to restore up to 16 GiB (restoring a backup that is still on the server uploads nothing), an Apple Music package up to 512 MiB and listening-history files up to 500 MiB. nginx refuses bodies over 1 MB by default, which is why the dashboard location above sets `client_max_body_size 1g;`. Without it, those uploads fail at the proxy. A backup file over 1 GB needs a higher value there.
 
 ## Music clients over HTTPS
 
