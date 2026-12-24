@@ -19,6 +19,9 @@ import ChoiceGroup from "./ChoiceGroup.svelte";
 import ScopeChoice from "./ScopeChoice.svelte";
 import { scopeLabel } from "./helpers";
 
+/** The markup without the comments Svelte leaves between pieces of text. */
+const withoutMarkers = (html: string) => html.split(/<!--[^]*?-->/).join("");
+
 describe("shared pattern accessibility", () => {
   it("shows plain status text with a strong total and separate legend markers", () => {
     const html = render(PageStatus, {
@@ -121,7 +124,7 @@ describe("shared pattern accessibility", () => {
   it("uses a native fold whose label says what it holds", () => {
     const html = render(AdvancedFold, { props: { description: "folder and manual copies" } }).body;
     expect(html).toMatch(/<details class="settings-fold(?:\s|")/);
-    expect(html.replaceAll(/<!--.*?-->/g, "")).toContain("Advanced: folder and manual copies");
+    expect(withoutMarkers(html)).toContain("Advanced: folder and manual copies");
     expect(html).not.toContain('class="sr-only"');
     expect(html).not.toContain(" open");
   });
@@ -214,7 +217,7 @@ describe("app mark", () => {
 });
 
 describe("facts", () => {
-  const text = (html: string) => html.replaceAll(/<!--.*?-->/g, "");
+  const text = withoutMarkers;
 
   it("lists each label with its value and leaves out facts with no value", () => {
     const html = text(
@@ -280,8 +283,7 @@ describe("facts", () => {
 });
 
 describe("copy button", () => {
-  const button = (props: Record<string, unknown>) =>
-    render(CopyButton, { props: props as never }).body.replaceAll(/<!--.*?-->/g, "");
+  const button = (props: Record<string, unknown>) => withoutMarkers(render(CopyButton, { props: props as never }).body);
   const disabled = /<button[^>]*\sdisabled(?:=""|\s|>)/;
 
   it("names what it copies and shows Copy with an icon", () => {
