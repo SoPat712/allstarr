@@ -1,3 +1,4 @@
+using allstarr.Core.Caching;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Matching;
 using allstarr.Core.Storage;
@@ -200,10 +201,15 @@ public sealed partial class ProtocolProviderGateway
     // the services to the songs being played.
     private readonly SemaphoreSlim _listedSlots = new(4);
     private const byte ListedTrack = 2;
+    // Two mixes in a row list much the same songs. Each is remembered once: two at the same moment would store the same
+    // new version of it.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _listedTracks = new(StringComparer.Ordinal);
+    private static readonly TimeSpan ListedAgainAfter = TimeSpan.FromHours(1);
 
     public void RememberListedTrack(ProtocolExecutionContext protocol, string itemId)
     {
-        if (identities == null) return;
+        var key = CacheKeyBuilder.BuildListedTrackKey(protocol.Actor?.EffectiveUserId, itemId);
+        if (identities == null || !_listedTracks.TryAdd(key, 0)) return;
         Task running;
         // Nothing of the request travels with it: the mix has been answered long before the last song is remembered.
         using (ExecutionContext.SuppressFlow())
@@ -212,11 +218,17 @@ public sealed partial class ProtocolProviderGateway
                 await _listedSlots.WaitAsync();
                 try
                 {
+                    if (applicationCache?.IsEnabled == true && await applicationCache.ExistsAsync(key)) return;
                     var time = TimeSpan.FromSeconds(30);
                     using var timeout = new CancellationTokenSource(time, timeProvider ?? TimeProvider.System);
                     await RememberTrackAsync(Detached(protocol, time, timeout.Token), itemId);
+                    if (applicationCache?.IsEnabled == true) await applicationCache.SetStringAsync(key, "1", ListedAgainAfter);
                 }
-                finally { _listedSlots.Release(); }
+                finally
+                {
+                    _listedTracks.TryRemove(key, out _);
+                    _listedSlots.Release();
+                }
             });
         _remembering.TryAdd(running, ListedTrack);
         _ = running.ContinueWith(done => _remembering.TryRemove(done, out _), CancellationToken.None,

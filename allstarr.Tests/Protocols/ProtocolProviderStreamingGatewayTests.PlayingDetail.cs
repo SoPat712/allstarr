@@ -1,4 +1,5 @@
 using System.Net;
+using allstarr.Core.Caching;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
@@ -112,10 +113,16 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         var gateway = new ProtocolProviderGateway(router.Object, registry, new HttpClientFactory(), identities: identities.Object,
             applicationCache: new TestMemoryApplicationCache(), audioVerifier: FixtureAudioVerifier.Instance);
 
-        for (var song = 0; song < songs; song++) gateway.RememberListedTrack(context, $"ext-deezer-song-listed{song}");
+        // A second mix lists the same songs while the first one's are still being remembered.
+        for (var mix = 0; mix < 2; mix++)
+            for (var song = 0; song < songs; song++) gateway.RememberListedTrack(context, $"ext-deezer-song-listed{song}");
         await request.CancelAsync();
         await busy.Task.WaitAsync(TimeSpan.FromSeconds(10));
         pages.SetResult();
+        await gateway.WhenPlayedTracksRememberedAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        // Nor is one remembered again soon after. The cache keeps only keys it knows.
+        Assert.True(ApplicationCachePolicyRegistry.TryClassify(CacheKeyBuilder.BuildListedTrackKey(null, "ext-deezer-song-listed0"), out _));
+        gateway.RememberListedTrack(context, "ext-deezer-song-listed0");
         await gateway.WhenPlayedTracksRememberedAsync().WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal(atOnce, most);

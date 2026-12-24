@@ -81,7 +81,7 @@ public static class ApplicationCachePolicyRegistry
                 "playback:availability:",
                 "item-details:unknown-song:"))
             category = ApplicationCacheCategory.NegativeResult;
-        if (StartsWithAny(key, "playback:signal:dedupe:v1:", "playback:signal:dedupe:v2:"))
+        if (StartsWithAny(key, "playback:signal:dedupe:v1:", "playback:signal:dedupe:v2:", "playback:listed:v1:"))
             category = ApplicationCacheCategory.Coordination;
         if (StartsWithAny(
                 key,

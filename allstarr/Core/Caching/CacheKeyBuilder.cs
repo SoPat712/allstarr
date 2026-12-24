@@ -28,6 +28,8 @@ public static class CacheKeyBuilder
     public static string BuildBetterCopyAskedKey(Guid? userId, string provider, string itemId) =>
         $"negative:playback:better:v1:{DigestIdentity(userId, provider, itemId)}";
 
+    public static string BuildListedTrackKey(Guid? userId, string itemId) => $"playback:listed:v1:{DigestIdentity(userId, itemId)}";
+
     public static string BuildPlaybackRouteNegativeKey(
         Guid? userId,
         string provider,
