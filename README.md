@@ -116,7 +116,7 @@ Point your app at Allstarr's address, `http://<allstarr-host>:5274`, instead of 
 
 The dashboard shows the address and your username under **Connect a music app** in your settings. [Connect a music app](docs/operations/connect-apps.md) has the steps for each of these apps, and says how far each one has been checked:
 
-- Jellyfin: Finer Player, Musiver, Feishin, Finamp, Jellyfin Web and Symfonium.
+- Jellyfin: Finer Player, Musiver, Feishin, Finamp and Symfonium.
 - Subsonic: Feishin, Tempo and Symfonium.
 
 Not every app behaves perfectly, so [client compatibility](docs/operations/client-compatibility.md) lists the known limits. When something's off, listeners can tell their administrator from **Report a problem**.

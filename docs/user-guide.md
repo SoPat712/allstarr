@@ -36,9 +36,9 @@ Pages update on their own when something changes, even when the change was made 
 
 ## Connect your music app
 
-Your settings show everything a music app asks for. Open **Listening settings** (your name in the sidebar; on a phone, **More → Listening settings**) and find **Connect a music app** at the bottom. Administrators also find the same card in **Settings → Apps**. It shows the server address your administrator set, plus your username. Use **Copy** next to each one, then sign in to your app with your usual media-server password. If the address is empty, ask your administrator for it; typing one in there only changes what you copy. On Jellyfin, **Open web player** opens the player right in your browser.
+Your settings show everything a music app asks for. Open **Listening settings** (your name in the sidebar; on a phone, **More → Listening settings**) and find **Connect a music app** at the bottom. Administrators also find the same card in **Settings → Apps**. It shows the server address your administrator set, plus your username. Use **Copy** next to each one, then sign in to your app with your usual media-server password. If the address is empty, ask your administrator for it; typing one in there only changes what you copy.
 
-[Connect a music app](operations/connect-apps.md) has the steps for Feishin, Finer Player, Musiver, Finamp, Jellyfin Web, Tempo and Symfonium, says how far each one has been checked, and suggests what to try on your first listen. App-specific limits are in [client compatibility](operations/client-compatibility.md).
+[Connect a music app](operations/connect-apps.md) has the steps for Feishin, Finer Player, Musiver, Finamp, Tempo and Symfonium, says how far each one has been checked, and suggests what to try on your first listen. App-specific limits are in [client compatibility](operations/client-compatibility.md).
 
 ## Search and play
 

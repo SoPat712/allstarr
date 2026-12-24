@@ -863,7 +863,6 @@ for (const { width, theme } of modes) {
     await expect(card.getByLabel("Username", { exact: true })).toHaveValue("Listener");
     await expect(card.getByRole("button", { name: "Copy server address", exact: true })).toBeEnabled();
     await expect(card.getByRole("button", { name: "Copy username", exact: true })).toBeEnabled();
-    await expect(card.getByRole("link", { name: "Open web player", exact: true })).toBeVisible();
     await card.scrollIntoViewIfNeeded();
     await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
     await shot(page, "connect-card", width, theme);

@@ -12,7 +12,6 @@ These apps work with a Jellyfin server. [Connect a music app](connect-apps.md) w
 - [Musiver](https://music.aqzscn.cn/en/) on mobile
 - [Feishin](https://github.com/jeffvli/feishin) on desktop
 - [Finamp](https://github.com/finamp-app/finamp) on Android and iOS
-- [Jellyfin Web](https://github.com/jellyfin/jellyfin-web) in a browser, at `/web/` on the music-client address
 - [Symfonium](https://symfonium.app/) on Android (paid after a trial)
 
 Allstarr keeps normal Jellyfin sign-in and relays the music routes it allows; everything else is refused by the [Jellyfin music surface](jellyfin-music-surface-v12.md) policy. Integrated search, service streams, range requests, artwork, lyrics, favorites, playlists, playback sessions and Instant Mix have explicit handling, but to be honest, not every app shows all of them.
@@ -20,11 +19,10 @@ Allstarr keeps normal Jellyfin sign-in and relays the music routes it allows; ev
 For your own library, an app should get the answer Jellyfin itself gives. A few cases are worth knowing:
 
 - Allstarr behaves like a Jellyfin server that only holds music. A listing that asks for films, shows, books or collections comes back empty, and a mixed one (`Audio,AudioBook`) keeps the music. Fetching one item that isn't music is still refused with 403.
-- A search for several kinds at once, like Jellyfin Web's search page, finds your services' songs, albums and artists and then your playlists. A search for playlists alone lists only playlists.
+- A search for several kinds at once finds your services' songs, albums and artists and then your playlists. A search for playlists alone lists only playlists.
 - A song's `SortName` starts with its disc and track number, as in Jellyfin, so an app that sorts an album by `SortName` plays it in album order.
 - An item Jellyfin doesn't know returns 404 and an expired sign-in returns 401, so an app can drop a deleted song or ask you to sign in again.
 - Opening a library or folder without a type filter lists one level, like Jellyfin's folder view.
-- `/` and `/web` send a browser to `/web/`, and Jellyfin Web can read the server's sign-in note, custom CSS and splash screen before sign-in.
 - A browser app hosted at another address, such as Feishin's web version, can connect without extra setup: the music port answers any origin, as Jellyfin does by default, and never allows cookies or other browser credentials. To allow only some addresses, list them in **Settings → Apps → Websites that may use the API**. The dashboard port and `/allstarr` client API don't get this default.
 - Older sign-in headers (`X-Emby-Token`, `X-Emby-Authorization`, `X-MediaBrowser-Token`) and `api_key` in the address keep working even on Jellyfin 12, which no longer accepts them itself.
 

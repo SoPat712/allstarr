@@ -22,7 +22,6 @@ I'd rather tell you exactly how far each app has been checked than put a tick ne
 | [Finer Player](https://monk-studio.com/finer) | iPhone | Used for real | — |
 | [Musiver](https://music.aqzscn.cn/en/) | Mobile | Used for real | — |
 | [Finamp](https://github.com/finamp-app/finamp) | Android and iOS | Requests tested | — |
-| [Jellyfin Web](https://github.com/jellyfin/jellyfin-web) | Web browser | Used for real | — |
 | [Tempo](https://github.com/CappielloAntonio/tempo) | Android | — | Requests tested |
 | [Symfonium](https://symfonium.app/) | Android, paid after a trial | Not checked | Not checked |
 
@@ -41,10 +40,6 @@ Add a Jellyfin server with the address, then sign in. Your imported playlists an
 ## Finamp
 
 Add a Jellyfin server with the address, sign in, then choose your music library. Finamp can also work from what it has downloaded; in its offline mode, it only shows downloads.
-
-## Jellyfin Web
-
-Choose **Open web player** on the **Connect a music app** card, or open the music address in your browser, for example `http://192.0.2.10:5274`. Sign in and open your music library. Films, shows and the Jellyfin dashboard aren't available through Allstarr, so keep using Jellyfin's own address for those.
 
 ## Tempo
 

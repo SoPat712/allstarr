@@ -120,19 +120,6 @@
         <CopyButton label="Copy username" value={context.username} select={usernameField} />
       </span>
     </div>
-    {#if kind === "Jellyfin"}
-      <footer>
-        <Button
-          variant="outline"
-          href={usableAddress ? `${usableAddress}/web/` : undefined}
-          disabled={!usableAddress}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Open web player
-        </Button>
-      </footer>
-    {/if}
   </section>
 {/if}
 
@@ -159,9 +146,5 @@
     border-radius: var(--radius-md);
     background: var(--color-panel-raised);
     color: var(--color-ink);
-  }
-  .connect-card footer {
-    display: flex;
-    justify-content: flex-end;
   }
 </style>

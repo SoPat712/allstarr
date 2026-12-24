@@ -271,8 +271,6 @@ test("Subsonic listeners can enter an unconfigured address for themselves", asyn
   const card = page.getByRole("region", { name: "Connect a music app", exact: true });
   await expect(card).toContainText("Add a Subsonic server in your music app");
   await expect(card.getByText("No address has been set for music apps.", { exact: false })).toBeVisible();
-  await expect(card.getByRole("link", { name: "Open web player", exact: true })).toHaveCount(0);
-  await expect(card.getByRole("button", { name: "Open web player", exact: true })).toHaveCount(0);
   const address = card.getByLabel("Server address", { exact: true });
   await expect(address).toHaveValue("");
   await expect(card.getByRole("button", { name: "Copy server address" })).toBeDisabled();
@@ -308,14 +306,9 @@ test("the connect card rejects private URL fields and offers copy selection when
   const address = card.getByLabel("Server address", { exact: true });
   await address.fill("https://listener:private@music.test/?api_key=private");
   await expect(card.getByRole("button", { name: "Copy server address" })).toBeDisabled();
-  await expect(card.getByRole("button", { name: "Open web player", exact: true })).toBeDisabled();
   await address.fill("https://music.test/gateway%0a");
   await expect(card.getByRole("button", { name: "Copy server address" })).toBeDisabled();
   await address.fill("http://music.test:5274/gateway");
-  await expect(card.getByRole("link", { name: "Open web player", exact: true })).toHaveAttribute(
-    "href",
-    "http://music.test:5274/gateway/web/",
-  );
   await card.getByRole("button", { name: "Copy server address" }).click();
   await expect(address).toBeFocused();
   expect(await address.evaluate(input => (input as HTMLInputElement).selectionEnd)).toBe(
@@ -579,10 +572,6 @@ for (const width of [390, 1280])
       await expect(card.getByLabel("Server address", { exact: true })).toHaveValue("http://music.test:5274");
       await expect(card.getByLabel("Server address", { exact: true })).toHaveAttribute("readonly", "");
       await expect(card.getByLabel("Username", { exact: true })).toHaveValue("Listener");
-      await expect(card.getByRole("link", { name: "Open web player", exact: true })).toHaveAttribute(
-        "href",
-        "http://music.test:5274/web/",
-      );
       if (width === 390) await expectContainedMobileGeometry(page);
       await card.scrollIntoViewIfNeeded();
       await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
