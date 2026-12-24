@@ -91,7 +91,7 @@ public sealed class MixReader(PersonalMixService mixes, IDbContextFactory<Allsta
     {
         var mix = await mixes.GetAsync(execution.RequireActor().EffectiveUserId!.Value, mixId, execution.CancellationToken);
         if (!Listed(mix)) throw new KeyNotFoundException();
-        var songs = Playable(mix, await AllowedLocalIdsAsync(execution, [mix]));
+        var songs = Playable(mix, await AllowedLocalIdsAsync(execution, [mix], complete: true));
         var native = await ReadNativeAsync(http, execution, songs.Where(item => item.Song.IsLocal).Select(item => item.Song.Id).Distinct().ToArray());
         var providerIds = songs.Where(item => !item.Song.IsLocal).Select(item => item.Song.ExternalProvider)
             .OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
@@ -262,13 +262,18 @@ public sealed class MixReader(PersonalMixService mixes, IDbContextFactory<Allsta
         return inputs;
     }
 
-    private async Task<HashSet<string>> AllowedLocalIdsAsync(ProtocolExecutionContext execution, IReadOnlyList<PersonalMix> stored)
+    // While the media server can't say which libraries the listener may open, a mix read for its songs (complete) fails,
+    // so an app keeps the songs it has instead of showing the few that come from a service.
+    private async Task<HashSet<string>> AllowedLocalIdsAsync(ProtocolExecutionContext execution, IReadOnlyList<PersonalMix> stored, bool complete = false)
     {
         using var matching = RequestTiming.Current?.Stage("match");
         var ids = stored.SelectMany(mix => mix.Songs).Where(item => item.Song.IsLocal).Select(item => item.Song.Id).Distinct().ToArray();
         if (ids.Length == 0) return [];
+        var access = await libraryAccess.ResolveAsync(execution, execution.CancellationToken);
+        if (complete && !access.Succeeded && new BackendLibraryAccessException(access).Retryable)
+            throw new HttpRequestException("The media server's library permissions are temporarily unavailable.");
         await using var db = await factory.CreateDbContextAsync(execution.CancellationToken);
-        return (await LibraryTrackAccess.Query(db, execution, await libraryAccess.ResolveAsync(execution, execution.CancellationToken))
+        return (await LibraryTrackAccess.Query(db, execution, access)
             .Where(item => ids.Contains(item.BackendItemId)).Select(item => item.BackendItemId).ToArrayAsync(execution.CancellationToken)).ToHashSet(StringComparer.Ordinal);
     }
 

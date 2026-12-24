@@ -108,6 +108,33 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(404, (await foreignBatch.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("responses").GetProperty("mix").GetProperty("status").GetInt32());
     }
 
+    // Without the listener's library permissions the library songs would be missing from the answer, and an app would take
+    // the service songs that are left for the whole mix.
+    [Theory]
+    [InlineData("tracks")]
+    [InlineData("rows")]
+    public async Task ClientApiV2_MixSongsAreUnavailableWhileLibraryPermissionsAre(string part)
+    {
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(service => service.GetStoredSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "mix-song"))
+            .ReturnsAsync(ClientMixSong());
+        using var factory = ClientMixFactory(gateway);
+        using var client = CreateClientApiClient(factory);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+        var mix = await SeedClientMixAsync(factory);
+        var listener = (await factory.Services.GetRequiredService<BackendIdentityResolver>().ResolveAsync(new("Jellyfin", "listener")))!.UserId;
+        var access = (TestBackendLibraryAccess)factory.Services.GetRequiredService<IBackendLibraryAccessResolver>();
+        var path = $"/allstarr/v1/mixes/{V2Ids.Mix(mix.Id)}/{part}";
+
+        access.Permissions[listener] = BackendLibraryAccess.Unavailable;
+        using (var unavailable = await client.GetAsync(path)) Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
+
+        access.Permissions.Remove(listener);
+        using var answer = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.Equal(2, (await answer.Content.ReadFromJsonAsync<JsonElement>()).GetProperty(part).GetArrayLength());
+    }
+
     [Fact]
     public async Task ClientApiV2_MixCoversValidateAfterCheckingListenerAccess()
     {
