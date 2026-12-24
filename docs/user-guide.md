@@ -444,6 +444,8 @@ Lyrics go into a song file twice. The tag every player and media server reads as
 
 An album goes into your music folder whole. Songs that are ready wait for the rest, then they're all placed together, so Jellyfin never shows half an album. If some songs still can't be added after their tries, the others are placed and the addition names the songs still missing; the wanted list (**Library → Wanted**) tries those again.
 
+Once the files are in place, a song by an artist you already have usually shows up in Jellyfin within a couple of seconds. A new artist takes longer, since Jellyfin has to go through the whole music library to find the new folder.
+
 A song you deleted from your media server can be added again. The new file takes over the plays and matches of the one that's gone, and each listener's heart on the deleted copy is set again on the new one. The same happens when Jellyfin gives a moved, renamed or rescanned song a new id: hearts, play counts and last plays follow it within an index pass, but only when exactly one song still there is the same recording. Nobody gets a heart they didn't give. On Subsonic servers, only hearts follow, and only for listeners who saved their sign-in for playlists. Until then, a song deleted from Jellyfin stops counting as in your library within about a quarter of an hour (or right away, if it fails to play), and plays from your services where they have it.
 
 Before adding, Allstarr checks the destination again:

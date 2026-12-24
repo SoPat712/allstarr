@@ -14,7 +14,11 @@ using Microsoft.Extensions.Options;
 
 namespace allstarr.Core.Enrichment;
 
-public sealed record BackendLibraryRefreshRequest(string BackendLibraryId, Guid? CredentialReferenceId = null);
+public sealed record BackendLibraryRefreshRequest(string BackendLibraryId, Guid? CredentialReferenceId = null)
+{
+    /// <summary>Every new file, as a path inside the library's folder. Empty when not all of them are known.</summary>
+    public IReadOnlyCollection<string> Placed { get; init; } = [];
+}
 public sealed record BackendLibraryRefreshResult(bool Accepted, string? NativeScanId = null);
 
 public interface IBackendLibraryRefresher
@@ -42,14 +46,17 @@ public static class BackendRefreshValidation
     }
 }
 
-public sealed class JellyfinLibraryRefresher : IBackendLibraryRefresher
+public sealed partial class JellyfinLibraryRefresher : IBackendLibraryRefresher
 {
     public const string HttpClientName = "JellyfinLibraryRefresh";
     private readonly HttpClient _http;
     private readonly JellyfinSettings _settings;
-    public JellyfinLibraryRefresher(IHttpClientFactory clients, IOptions<JellyfinSettings> settings)
-        : this(clients.CreateClient(HttpClientName), settings.Value) { }
-    public JellyfinLibraryRefresher(HttpClient http, JellyfinSettings settings) => (_http, _settings) = (http, settings);
+    private readonly TimeProvider _time;
+    private readonly ILogger? _logger;
+    public JellyfinLibraryRefresher(IHttpClientFactory clients, IOptions<JellyfinSettings> settings, TimeProvider? time = null,
+        ILogger<JellyfinLibraryRefresher>? logger = null) : this(clients.CreateClient(HttpClientName), settings.Value, time, logger) { }
+    public JellyfinLibraryRefresher(HttpClient http, JellyfinSettings settings, TimeProvider? time = null, ILogger? logger = null) =>
+        (_http, _settings, _time, _logger) = (http, settings, time ?? TimeProvider.System, logger);
     public ProtocolKind Protocol => ProtocolKind.Jellyfin;
 
     public async Task<BackendLibraryRefreshResult> RefreshAsync(ProtocolExecutionContext context,
@@ -58,11 +65,13 @@ public sealed class JellyfinLibraryRefresher : IBackendLibraryRefresher
         BackendRefreshValidation.Validate(context, request, Protocol);
         if (string.IsNullOrWhiteSpace(_settings.Url) || string.IsNullOrWhiteSpace(_settings.ApiKey))
             throw new InvalidOperationException("Jellyfin library refresh is not configured.");
-        // Only the library the songs went into is scanned, as the dashboard's "Scan library files" does. Scanning every
-        // library also goes through any films and shows, and restarts the server's folder watchers. Telling Jellyfin a
-        // folder changed is no quicker: by default it waits a minute before it looks.
-        using (var library = Post("Items/" + Uri.EscapeDataString(request.BackendLibraryId) +
-            "/Refresh?Recursive=true&MetadataRefreshMode=Default&ImageRefreshMode=Default&ReplaceAllMetadata=false&ReplaceAllImages=false"))
+        // A scan reads every folder of the library before it reads the new songs' tags, so it takes longer the more music
+        // there is. A folder Jellyfin already knows is refreshed on its own in well under a second. Telling Jellyfin that
+        // a folder changed is slower than either: by default it waits a minute before it looks.
+        if (request.Placed.Count > 0 && await RefreshFoldersAsync(request.BackendLibraryId, request.Placed, cancellationToken)) return new(true);
+        // Otherwise only the library the songs went into is scanned, as the dashboard's "Scan library files" does. Scanning
+        // every library also goes through any films and shows, and restarts the server's folder watchers.
+        using (var library = Post(RefreshPath(request.BackendLibraryId)))
         using (var response = await _http.SendAsync(library, cancellationToken))
         {
             if (response.IsSuccessStatusCode) return new(true);
@@ -75,9 +84,14 @@ public sealed class JellyfinLibraryRefresher : IBackendLibraryRefresher
         return new(true);
     }
 
-    private HttpRequestMessage Post(string path)
+    private static string RefreshPath(string itemId) => "Items/" + Uri.EscapeDataString(itemId) +
+        "/Refresh?Recursive=true&MetadataRefreshMode=Default&ImageRefreshMode=Default&ReplaceAllMetadata=false&ReplaceAllImages=false";
+
+    private HttpRequestMessage Post(string path) => Request(HttpMethod.Post, path);
+
+    private HttpRequestMessage Request(HttpMethod method, string path)
     {
-        var message = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(_settings.Url!.TrimEnd('/') + "/"), path));
+        var message = new HttpRequestMessage(method, new Uri(new Uri(_settings.Url!.TrimEnd('/') + "/"), path));
         message.Headers.TryAddWithoutValidation("Authorization", AuthHeaderHelper.CreateAuthHeader(_settings.ApiKey!, "Allstarr", "Server", "allstarr-server", AppVersion.Version));
         return message;
     }
@@ -170,7 +184,7 @@ public sealed class BackendLibraryRefreshJobHandler(IDbContextFactory<AllstarrDb
         try
         {
             var result = await refreshers.Resolve(protocol).RefreshAsync(execution,
-                new(payload.BackendLibraryId, payload.CredentialReferenceId), cancellationToken);
+                new(payload.BackendLibraryId, payload.CredentialReferenceId) { Placed = NewFiles(payload) }, cancellationToken);
             db.AuditEvents.Add(new AuditEventRecord
             {
                 Id = Guid.CreateVersion7(),
@@ -199,6 +213,11 @@ public sealed class BackendLibraryRefreshJobHandler(IDbContextFactory<AllstarrDb
         catch (HttpRequestException) { return DurableJobCompletion.Retry("library_refresh_backend_unavailable", "The backend library refresh is temporarily unavailable."); }
         catch (InvalidOperationException) { return DurableJobCompletion.Failure("library_refresh_not_configured", "The backend library refresh is not configured."); }
     }
+
+    // A song the library held already needs no scan. One whose file isn't named could be anywhere in the library.
+    private static IReadOnlyCollection<string> NewFiles(BackendLibraryRefreshJobPayload payload) =>
+        payload.Placed is { Count: > 0 } placed && (payload.RecordingIds ?? []).All(id =>
+            placed.ContainsKey(id) || payload.Known?.ContainsKey(id) == true) ? placed.Values : [];
 }
 
 public static class MetadataEnrichmentRegistration

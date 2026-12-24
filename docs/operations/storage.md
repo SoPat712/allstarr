@@ -178,6 +178,8 @@ Library permissions and approval apply to each request and again while the work 
 
 An addition copies each song into the hidden `.allstarr-staging` folder of the library folder, checks it, and moves it into place only when every song of the batch is ready, so the media server never scans half an album.
 
+Jellyfin is then asked to look only in the folder the songs went into: the album's, or the artist's when the album is new. It usually shows them within a couple of seconds, however big your library is. When Jellyfin doesn't know the folder yet (a new artist), turns the request down, or doesn't show every song within 10 seconds, Allstarr has it scan the whole music library those songs went into. That takes longer the more music you have. An addition spread over more than 20 folders goes straight to that scan. Either way, a song only counts as added once Allstarr finds it in Jellyfin.
+
 ### Duplicate songs
 
 Administrators use this from **Library → Duplicates**; see the [user guide](../user-guide.md#duplicate-songs).
