@@ -237,9 +237,7 @@ public sealed partial class ProtocolProviderGateway
 
     // The same listener and settings, with a time limit of its own in place of the request's.
     private ProtocolExecutionContext Detached(ProtocolExecutionContext protocol, TimeSpan time, CancellationToken cancellationToken) =>
-        new(protocol.Protocol, protocol.BackendInstanceId, protocol.VerifiedBackendPrincipalId, protocol.Principal, protocol.CorrelationId,
-            (timeProvider ?? TimeProvider.System).GetUtcNow() + time, cancellationToken, protocol.Client)
-        { Policy = protocol.Policy, RequestedItemId = protocol.RequestedItemId };
+        protocol.Detached((timeProvider ?? TimeProvider.System).GetUtcNow() + time, cancellationToken);
 
     // A song from a service that can't play it plays and is added as its recording. One only shown so far, on an artist
     // page or in search, has no recording yet, so its own service is read once to name one by its ISRC.

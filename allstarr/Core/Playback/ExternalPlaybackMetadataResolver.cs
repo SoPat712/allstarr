@@ -21,43 +21,61 @@ public sealed class ExternalPlaybackMetadataResolver(
     private const int MaximumArtworkBytes = 5 * 1024 * 1024;
     private static readonly TimeSpan MetadataCacheDuration = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan FailureCacheDuration = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ListenerReadLimit = TimeSpan.FromSeconds(30);
     private readonly ConcurrentDictionary<string, Lazy<Task<PlaybackTrackMetadata?>>> _inflight =
         new(StringComparer.Ordinal);
     private readonly ApplicationCacheActivityMetrics _activity =
         activityMetrics ?? new ApplicationCacheActivityMetrics();
 
-    public async Task<PlaybackTrackMetadata?> ResolveAsync(string itemId, CancellationToken cancellationToken)
+    public async Task<PlaybackTrackMetadata?> ResolveAsync(string itemId, CancellationToken cancellationToken) =>
+        ParseTrackIdentity(itemId) is { } identity
+            ? await ResolveAsync(identity.Provider, identity.ExternalId,
+                token => providerGateway.GetPublicSongAsync(identity.Provider, identity.ExternalId, token), cancellationToken)
+            : null;
+
+    /// <summary>
+    /// A song of a service that only the listener's own account reaches has no public details, and a play without a title
+    /// and a length never counts as a listen. It is read as the listener who plays it then, and kept for that listener only.
+    /// </summary>
+    public async Task<PlaybackTrackMetadata?> ResolveAsync(string itemId, ProtocolExecutionContext context,
+        CancellationToken cancellationToken)
     {
-        var identity = ParseTrackIdentity(itemId);
-        if (identity == null) return null;
-        var cacheKey = CacheKeyBuilder.BuildPlaybackMetadataKey(identity.Value.Provider, identity.Value.ExternalId);
-        var negativeKey = CacheKeyBuilder.BuildPlaybackMetadataNegativeKey(
-            identity.Value.Provider, identity.Value.ExternalId);
+        if (await ResolveAsync(itemId, cancellationToken) is { } shared) return shared;
+        if (ParseTrackIdentity(itemId) is not { } identity || context.Actor?.EffectiveUserId is not { } listener) return null;
+        return await ResolveAsync(identity.Provider, $"{listener:N}:{identity.ExternalId}",
+            token => providerGateway.GetSongAsync(context.Detached(clock.UtcNow.Add(ListenerReadLimit), token),
+                identity.Provider, identity.ExternalId), cancellationToken);
+    }
+
+    private async Task<PlaybackTrackMetadata?> ResolveAsync(string provider, string keptAs,
+        Func<CancellationToken, Task<Song?>> read, CancellationToken cancellationToken)
+    {
+        var cacheKey = CacheKeyBuilder.BuildPlaybackMetadataKey(provider, keptAs);
+        var negativeKey = CacheKeyBuilder.BuildPlaybackMetadataNegativeKey(provider, keptAs);
         var cached = await cache.GetAsync<PlaybackMetadataCacheEntry>(cacheKey);
         if (cached != null)
         {
             if (cached.FreshUntil <= clock.UtcNow)
             {
                 _activity.RecordStaleServe();
-                _ = RefreshStaleAsync(identity.Value, cacheKey, negativeKey);
+                _ = RefreshStaleAsync(read, cacheKey, negativeKey);
             }
 
             return cached.Metadata;
         }
         if (await cache.ExistsAsync(negativeKey)) return null;
 
-        return await ResolveCoalescedAsync(
-            identity.Value, cacheKey, negativeKey, cancellationToken);
+        return await ResolveCoalescedAsync(read, cacheKey, negativeKey, cancellationToken);
     }
 
     private async Task<PlaybackTrackMetadata?> ResolveCoalescedAsync(
-        (string Provider, string ExternalId) identity,
+        Func<CancellationToken, Task<Song?>> read,
         string cacheKey,
         string negativeKey,
         CancellationToken cancellationToken)
     {
         var created = new Lazy<Task<PlaybackTrackMetadata?>>(
-            () => ResolveUncachedAsync(identity, cacheKey, negativeKey, cancellationToken),
+            () => ResolveUncachedAsync(read, cacheKey, negativeKey, cancellationToken),
             LazyThreadSafetyMode.ExecutionAndPublication);
         var pending = _inflight.GetOrAdd(cacheKey, created);
         if (!ReferenceEquals(pending, created))
@@ -75,7 +93,7 @@ public sealed class ExternalPlaybackMetadataResolver(
     }
 
     private async Task<PlaybackTrackMetadata?> ResolveUncachedAsync(
-        (string Provider, string ExternalId) identity,
+        Func<CancellationToken, Task<Song?>> read,
         string cacheKey,
         string negativeKey,
         CancellationToken cancellationToken)
@@ -83,9 +101,7 @@ public sealed class ExternalPlaybackMetadataResolver(
         PlaybackTrackMetadata? metadata = null;
         try
         {
-            var song = await providerGateway.GetPublicSongAsync(
-                identity.Provider, identity.ExternalId, cancellationToken);
-            if (song != null)
+            if (await read(cancellationToken) is { } song)
             {
                 metadata = new(song.Title, song.Artist, song.Album,
                     song.CoverArtUrlLarge ?? song.CoverArtUrl, song.Duration,
@@ -98,7 +114,7 @@ public sealed class ExternalPlaybackMetadataResolver(
         }
         catch (Exception)
         {
-            logger.LogDebug("Unable to resolve public playback metadata.");
+            logger.LogDebug("Unable to resolve playback metadata.");
         }
 
         if (metadata == null)
@@ -115,17 +131,17 @@ public sealed class ExternalPlaybackMetadataResolver(
     }
 
     private async Task RefreshStaleAsync(
-        (string Provider, string ExternalId) identity,
+        Func<CancellationToken, Task<Song?>> read,
         string cacheKey,
         string negativeKey)
     {
         try
         {
-            await ResolveCoalescedAsync(identity, cacheKey, negativeKey, CancellationToken.None);
+            await ResolveCoalescedAsync(read, cacheKey, negativeKey, CancellationToken.None);
         }
         catch (Exception)
         {
-            logger.LogDebug("Stale public playback metadata refresh failed.");
+            logger.LogDebug("Stale playback metadata refresh failed.");
         }
     }
 

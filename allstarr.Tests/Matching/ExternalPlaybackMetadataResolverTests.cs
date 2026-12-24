@@ -1,4 +1,5 @@
 using allstarr.Core.Caching;
+using allstarr.Core.Identity;
 using allstarr.Core.Playback;
 using allstarr.Models.Domain;
 using allstarr.Core.Operations;
@@ -216,9 +217,43 @@ public sealed class ExternalPlaybackMetadataResolverTests
         gateway.VerifyNoOtherCalls();
         http.VerifyNoOtherCalls();
         Assert.Equal(
-            ["Unable to resolve public playback metadata.", "Unable to resolve public playback artwork."],
+            ["Unable to resolve playback metadata.", "Unable to resolve public playback artwork."],
             logger.Messages);
         Assert.All(logger.Exceptions, Assert.Null);
+    }
+
+    [Fact]
+    public async Task ASongOnlyTheListenersAccountReachesIsReadAndKeptForThatListener()
+    {
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        gateway.Setup(item => item.GetPublicSongAsync("fixture", "42", It.IsAny<CancellationToken>())).ReturnsAsync((Song?)null);
+        var one = Listener("one");
+        var two = Listener("two");
+        gateway.Setup(item => item.GetSongAsync(It.Is<ProtocolExecutionContext>(context => context.Principal == one.Principal), "fixture", "42"))
+            .ReturnsAsync(new Song { Title = "Found", Artist = "Fixture", Duration = 186 });
+        gateway.Setup(item => item.GetSongAsync(It.Is<ProtocolExecutionContext>(context => context.Principal == two.Principal), "fixture", "42"))
+            .ThrowsAsync(new UnauthorizedAccessException("fixture-secret provider payload"));
+        var logger = new RecordingLogger();
+        var resolver = new ExternalPlaybackMetadataResolver(gateway.Object, new TestMemoryApplicationCache(),
+            new Mock<IHttpClientFactory>(MockBehavior.Strict).Object, new SystemPlatformClock(), logger);
+
+        for (var report = 0; report < 2; report++)
+        {
+            var heard = await resolver.ResolveAsync("ext-fixture-song-42", one, CancellationToken.None);
+            Assert.Equal(("Found", "Fixture", 186), (heard?.Title, heard?.Artist, heard?.DurationSeconds));
+            Assert.Null(await resolver.ResolveAsync("ext-fixture-song-42", two, CancellationToken.None));
+            Assert.Null(await resolver.ResolveAsync("ext-fixture-song-42", CancellationToken.None));
+        }
+
+        // One read for each of them, however often the song's play is reported.
+        gateway.Verify(item => item.GetPublicSongAsync("fixture", "42", It.IsAny<CancellationToken>()), Times.Once);
+        gateway.Verify(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "fixture", "42"), Times.Exactly(2));
+        Assert.All(logger.Messages, message => Assert.DoesNotContain("fixture-secret", message));
+        Assert.All(logger.Exceptions, Assert.Null);
+
+        static ProtocolExecutionContext Listener(string name) => new(ProtocolKind.Jellyfin, "primary", name,
+            new AllstarrPrincipal(Guid.NewGuid(), "jellyfin", "primary", name, name, false), "correlation",
+            DateTimeOffset.UtcNow.AddMinutes(1), CancellationToken.None);
     }
 
     private sealed class RecordingLogger : ILogger<ExternalPlaybackMetadataResolver>

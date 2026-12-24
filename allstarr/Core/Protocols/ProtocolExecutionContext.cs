@@ -118,6 +118,11 @@ public sealed record ProtocolExecutionContext
 
     public bool CanRunUserScopedWork => Actor != null;
 
+    /// <summary>The same listener and client for work that goes on after the request, with its own end.</summary>
+    public ProtocolExecutionContext Detached(DateTimeOffset deadline, CancellationToken cancellationToken) =>
+        new(Protocol, BackendInstanceId, VerifiedBackendPrincipalId, Principal, CorrelationId, deadline, cancellationToken, Client)
+        { Policy = Policy, RequestedItemId = RequestedItemId };
+
     public EffectiveProviderPolicySnapshot? Policy { get; init; }
 
     public string? RequestedItemId { get; init; }
