@@ -35,6 +35,7 @@ public sealed partial class AllstarrDbContext
             entity.Property(item => item.AlbumArtist).HasMaxLength(500);
             entity.Property(item => item.DurationProvenance).HasMaxLength(100);
             entity.Property(item => item.Isrc).HasMaxLength(32);
+            entity.Property(item => item.FileIsrc).HasMaxLength(32);
             entity.Property(item => item.MusicBrainzRecordingId).HasMaxLength(100);
             entity.Property(item => item.MusicBrainzReleaseId).HasMaxLength(100);
             entity.Property(item => item.MusicBrainzArtistId).HasMaxLength(100);
@@ -44,6 +45,7 @@ public sealed partial class AllstarrDbContext
             entity.Property(item => item.Revision).IsConcurrencyToken();
             entity.HasIndex(item => new { item.OwnerUserId, item.BackendLibraryId, item.BackendInstanceId, item.BackendItemId }).IsUnique().HasDatabaseName("IX_library_track_backend_item");
             entity.HasIndex(item => new { item.OwnerUserId, item.BackendLibraryId, item.Isrc }).HasDatabaseName("IX_library_track_scoped_isrc");
+            entity.HasIndex(item => new { item.OwnerUserId, item.BackendLibraryId, item.FileIsrc }).HasDatabaseName("IX_library_track_scoped_file_isrc");
             entity.HasIndex(item => new { item.OwnerUserId, item.BackendLibraryId, item.MusicBrainzRecordingId }).HasDatabaseName("IX_library_track_scoped_musicbrainz");
             entity.HasIndex(item => item.CanonicalRecordingId);
             OwnedByUser(entity, item => item.OwnerUserId);

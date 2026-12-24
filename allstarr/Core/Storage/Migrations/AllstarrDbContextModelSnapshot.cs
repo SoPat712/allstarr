@@ -2722,6 +2722,46 @@ namespace allstarr.Core.Storage.Migrations
                     b.ToTable("library_file_checks", (string)null);
                 });
 
+            modelBuilder.Entity("allstarr.Core.Storage.LibraryFileCodeRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BackendInstanceId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BackendItemId")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FileVersion")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Isrc")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Protocol")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("ReadAt")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Protocol", "BackendInstanceId", "BackendItemId")
+                        .IsUnique();
+
+                    b.ToTable("library_file_codes", (string)null);
+                });
+
             modelBuilder.Entity("allstarr.Core.Storage.LibraryListenerMarkRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2907,6 +2947,10 @@ namespace allstarr.Core.Storage.Migrations
                     b.Property<long?>("DurationRetrievedAt")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("FileIsrc")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("FilePath")
                         .IsRequired()
                         .HasMaxLength(2000)
@@ -2968,6 +3012,9 @@ namespace allstarr.Core.Storage.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CanonicalRecordingId");
+
+                    b.HasIndex("OwnerUserId", "BackendLibraryId", "FileIsrc")
+                        .HasDatabaseName("IX_library_track_scoped_file_isrc");
 
                     b.HasIndex("OwnerUserId", "BackendLibraryId", "Isrc")
                         .HasDatabaseName("IX_library_track_scoped_isrc");

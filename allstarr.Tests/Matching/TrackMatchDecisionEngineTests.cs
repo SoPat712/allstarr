@@ -2416,6 +2416,66 @@ public sealed class TrackMatchDecisionEngineTests(ITestOutputHelper output)
         Assert.Equal(copy.LibraryTrackId, decision.SelectedLibraryTrackId);
     }
 
+    [Theory]
+    // The library song credits other artists than the service does, so only the code can tie them.
+    [InlineData("USAAA2600001", "Another Credit", TrackMatchReviewState.Accepted)]
+    [InlineData("USAAA2600002", "Another Credit", TrackMatchReviewState.Unresolved)]
+    // The service lists the clean version or a re-release, which has a code of its own: still the same song.
+    [InlineData("USAAA2600002", "The Artist", TrackMatchReviewState.Accepted)]
+    [InlineData(null, "The Artist", TrackMatchReviewState.Accepted)]
+    public void ACodeInTheLibraryFileProvesAMatchAndNeverRefusesOne(string? fileCode, string artist, TrackMatchReviewState expected)
+    {
+        var scope = Scope();
+        var local = Candidate(scope) with { CanonicalRecordingId = null, Artist = artist, AlbumArtist = artist, Isrc = null, FileIsrc = fileCode };
+
+        var decision = new TrackMatchDecisionEngine().Decide(scope, Source() with { Isrc = "USAAA2600001" }, [local]);
+
+        Assert.Equal(expected, decision.State);
+        Assert.Equal(fileCode == "USAAA2600001", decision.Candidates.Any(item => item.Reasons.Contains("isrc_exact")));
+    }
+
+    [Fact]
+    public void ASongWithTheCodeButAnotherLengthDoesNotHideTheOneThatFits()
+    {
+        var scope = Scope();
+        var other = Candidate(scope) with
+        {
+            LibraryTrackId = Guid.CreateVersion7(),
+            BackendItemId = "with-the-code",
+            CanonicalRecordingId = null,
+            Artist = "The Composer",
+            AlbumArtist = "The Composer",
+            DurationMilliseconds = 260_000,
+            Isrc = null,
+            FileIsrc = "USAAA2600001"
+        };
+        var fits = Candidate(scope) with { CanonicalRecordingId = null, Isrc = null };
+        var engine = new TrackMatchDecisionEngine();
+
+        var decision = engine.Decide(scope, Source() with { Isrc = "USAAA2600001" }, engine.PrepareCandidates([other, fits]));
+
+        Assert.Equal((TrackMatchReviewState.Accepted, fits.BackendItemId), (decision.State, decision.SelectedBackendItemId));
+    }
+
+    [Fact]
+    public void OfTheSongOnTwoAlbumsTheOneWithTheCodeIsTaken()
+    {
+        var scope = Scope();
+        var plain = Candidate(scope) with { CanonicalRecordingId = null, Isrc = null, FileIsrc = "USAAA2600002" };
+        var named = plain with
+        {
+            LibraryTrackId = Guid.CreateVersion7(),
+            BackendItemId = "with-the-code",
+            Album = "Another Album",
+            FileIsrc = "USAAA2600001"
+        };
+        var engine = new TrackMatchDecisionEngine();
+
+        var decision = engine.Decide(scope, Source() with { Isrc = "USAAA2600001" }, engine.PrepareCandidates([plain, named]));
+
+        Assert.Equal((TrackMatchReviewState.Accepted, "with-the-code"), (decision.State, decision.SelectedBackendItemId));
+    }
+
     private static LocalTrackMatchCandidate ServiceCopy(TrackMatchScope scope, string provider, string title, string artist,
         string album, long durationMilliseconds, string isrc) => ProviderCandidate(scope, provider, durationMilliseconds) with
         {

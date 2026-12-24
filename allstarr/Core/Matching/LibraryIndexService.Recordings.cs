@@ -186,7 +186,7 @@ public sealed partial class LibraryIndexService
             else
                 tracks = OrderOwnershipTracks(await LibraryTrackAccess.Query(db, context, access).Where(item => pinnedIds.Contains(item.Id) ||
                     item.CanonicalRecordingId.HasValue && ids.Contains(item.CanonicalRecordingId.Value) ||
-                    item.Isrc != null && isrcs.Contains(item.Isrc)).ToArrayAsync(cancellationToken));
+                    item.Isrc != null && isrcs.Contains(item.Isrc) || item.FileIsrc != null && isrcs.Contains(item.FileIsrc)).ToArrayAsync(cancellationToken));
             var copyIds = tracks.Where(item => item.CanonicalRecordingId.HasValue && ids.Contains(item.CanonicalRecordingId.Value))
                 .Select(item => item.Id.ToString("N")).ToArray();
             var promoted = copyIds.Length == 0 ? [] : await db.AuditEvents.Where(item => item.Action == "promotion.library-linked" &&
@@ -233,7 +233,7 @@ public sealed partial class LibraryIndexService
                     track = recording.RecordingId.HasValue
                         ? tracks.FirstOrDefault(item => item.CanonicalRecordingId == recording.RecordingId &&
                             (isrc == null || string.IsNullOrWhiteSpace(item.Isrc) || CleanIsrc(item.Isrc) == isrc)) : null;
-                    track ??= isrc == null ? null : tracks.FirstOrDefault(item => item.Isrc == isrc &&
+                    track ??= isrc == null ? null : tracks.FirstOrDefault(item => (item.Isrc == isrc || item.FileIsrc == isrc) &&
                         (!recording.RecordingId.HasValue || !item.CanonicalRecordingId.HasValue || item.CanonicalRecordingId == recording.RecordingId));
                     if (snapshot != null &&
                         TrackSnapshotMetadata.MatchingSource(snapshot) is { } source)

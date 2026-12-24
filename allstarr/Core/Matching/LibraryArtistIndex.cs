@@ -199,8 +199,8 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
         // The library's own ISRC tags for each recording: a service song shares a library song only when it reports one
         // of them. A recording can tie a library song to a service song by title, artist and length alone, which two
         // namesakes' songs can both pass; an ISRC names one recording.
-        var libraryIsrcs = tracks.Where(item => item.CanonicalRecordingId != null && TrackIdentityService.NormalizeLibraryIsrc(item.Isrc) != null)
-            .ToLookup(item => item.CanonicalRecordingId!.Value, item => TrackIdentityService.NormalizeLibraryIsrc(item.Isrc)!);
+        var libraryIsrcs = tracks.Where(item => item.CanonicalRecordingId != null && TrackIdentityService.LibraryIsrc(item) != null)
+            .ToLookup(item => item.CanonicalRecordingId!.Value, item => TrackIdentityService.LibraryIsrc(item)!);
         var links = (await db.ProviderTrackIdentities.AsNoTracking().Where(item =>
             recordings.Contains(item.CanonicalRecordingId) && item.ResourceKind == ProviderResourceKind.Track &&
             (item.Scope == ProviderIdentityScope.Catalog || db.ProviderAccounts.Any(account =>
@@ -237,7 +237,7 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
         var fingerprint = SongRuleRevision + CanonicalCatalogKeys.Hash(JsonSerializer.Serialize(new
         {
             Rule = SongRule,
-            Tracks = tracks.Select(item => new { item.Id, item.CanonicalRecordingId, item.Artist, item.AlbumArtist, item.Isrc, item.Revision }),
+            Tracks = tracks.Select(item => new { item.Id, item.CanonicalRecordingId, item.Artist, item.AlbumArtist, Isrc = item.Isrc ?? item.FileIsrc, item.Revision }),
             Links = links.Select(item => new
             {
                 item.Id,
@@ -390,7 +390,7 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
         var previous = await LatestAsync(db, owner, BackfillKind, key, token);
         var state = previous == null ? new Backfill(jobId, [], 0) : JsonSerializer.Deserialize<Backfill>(previous.PayloadJson)!;
         // Only a song with an ISRC tag can show that a service's song is the library's, so only those are matched.
-        var tracks = (await TracksAsync(db, access, name, token)).Where(item => TrackIdentityService.NormalizeLibraryIsrc(item.Isrc) != null).ToArray();
+        var tracks = (await TracksAsync(db, access, name, token)).Where(item => TrackIdentityService.LibraryIsrc(item) != null).ToArray();
         var tried = state.Tried.ToHashSet();
         var attempted = state.JobId == jobId ? state.Attempted : 0;
         if (state.JobId != jobId && tracks.All(item => tried.Contains(item.Id))) tried.Clear();
@@ -409,7 +409,7 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
                 .Where(item => item.Id == canonical).Select(item => item.IsExplicit).SingleOrDefaultAsync(token) : null;
             var source = new ExternalTrackMatchSnapshot(track.Id.ToString(), "allstarr", track.BackendItemId,
                 track.Title, track.Artist, track.Album, track.AlbumArtist, track.DurationMilliseconds,
-                track.Isrc, track.MusicBrainzRecordingId, isExplicit, track.CanonicalRecordingId);
+                TrackIdentityService.LibraryIsrc(track), track.MusicBrainzRecordingId, isExplicit, track.CanonicalRecordingId);
             var scope = new TrackMatchScope(owner, context.BackendInstanceId, null, 1, 1, access.Access.LibraryIds.ToHashSet());
             var outcome = await search.MatchImportedHistoryAsync(context, source, scope, token, failures);
             if (!outcome.IsSuccess) break;

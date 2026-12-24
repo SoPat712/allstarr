@@ -40,7 +40,8 @@ internal static class LocalCopyPreference
             track.Isrc, track.MusicBrainzRecordingId, null, providers)
         {
             FileFormat = Path.GetExtension(track.FilePath) is { Length: > 0 } extension ? extension.ToLowerInvariant() : null,
-            SourceModifiedAt = track.SourceModifiedAt
+            SourceModifiedAt = track.SourceModifiedAt,
+            FileIsrc = track.FileIsrc
         };
     }
 }

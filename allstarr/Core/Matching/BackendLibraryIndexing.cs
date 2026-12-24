@@ -488,7 +488,8 @@ public sealed record LibraryIndexJobPayload(
 
 public sealed class LibraryIndexJobHandler(IDbContextFactory<AllstarrDbContext> factory,
     BackendLibraryCatalogScannerResolver scanners, IPlatformClock clock, LibraryIndexDiagnostics? diagnostics = null,
-    LibraryGoneTracks? goneTracks = null, LibraryMovedTracks? movedTracks = null) : IDurableJobHandler
+    LibraryGoneTracks? goneTracks = null, LibraryMovedTracks? movedTracks = null, LibraryFileCodes? fileCodes = null,
+    IBackendLibraryAccessResolver? libraryAccess = null) : IDurableJobHandler
 {
     private readonly LibraryIndexDiagnostics _diagnostics = diagnostics ?? new(factory, clock,
         Microsoft.Extensions.Logging.Abstractions.NullLogger<LibraryIndexDiagnostics>.Instance);
@@ -543,6 +544,12 @@ public sealed class LibraryIndexJobHandler(IDbContextFactory<AllstarrDbContext> 
                 // The listing is complete; a song it did not show is asked about. A server that cannot say leaves it.
                 try { await goneTracks.SweepAsync(execution, started, cancellationToken); }
                 catch (HttpRequestException) { }
+            }
+            if (fileCodes != null && libraryAccess != null)
+            {
+                // Before moved songs are looked for, since a code can tie the song under its new id to the recording it had.
+                try { await fileCodes.RunAsync(execution, (await libraryAccess.ResolveAsync(execution, cancellationToken)).LibraryIds, cancellationToken); }
+                catch (Exception error) when (error is IOException or DbUpdateException or System.Data.Common.DbException or InvalidOperationException) { }
             }
             if (movedTracks != null)
             {
@@ -810,6 +817,7 @@ public static class BackendLibraryIndexingRegistration
         services.AddSingleton<ILibraryListenerMarksBackend, allstarr.Services.Jellyfin.JellyfinListenerMarks>();
         services.AddSingleton<ILibraryListenerMarksBackend, allstarr.Services.Subsonic.SubsonicListenerMarks>();
         services.AddSingleton<LibraryMovedTracks>();
+        services.AddSingleton<LibraryFileCodes>();
         services.AddSingleton<LibraryIndexDiagnostics>();
         services.AddSingleton<IDurableJobHandler, LibraryIndexJobHandler>();
         services.AddSingleton<LibraryIndexRefreshSignal>();

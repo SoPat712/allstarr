@@ -467,7 +467,7 @@ Neither folder is in the database backup, so please back up kept and downloaded 
 
 ### Duplicate songs
 
-**Library → Duplicates** lists songs your media-server library holds more than once. Each song shows why its copies count as one song: **Same ISRC** (the recording code in the tags), **Same MusicBrainz recording**, **Identical audio**, or **Same title, artist and length** (within two seconds). Live takes, remixes and edits, other parts, other discs or tracks of the same album, and one file listed twice are never duplicates. The totals say how many copies Allstarr can move aside and how many are left for you; **Can move aside**, **Kept for you to decide** and **Held copies** narrow the list.
+**Library → Duplicates** lists songs your media-server library holds more than once. Each song shows why its copies count as one song: **Same ISRC** (the recording code in the tags, which Allstarr reads from your files when it can reach your music folder), **Same MusicBrainz recording**, **Identical audio**, or **Same title, artist and length** (within two seconds). Live takes, remixes and edits, other parts, other discs or tracks of the same album, and one file listed twice are never duplicates. The totals say how many copies Allstarr can move aside and how many are left for you; **Can move aside**, **Kept for you to decide** and **Held copies** narrow the list.
 
 Open a song to see every copy, the kept one first, with its file, format, length, album, whether Allstarr added it and how often playlists use it. Each copy has a plan, and the reason for it:
 

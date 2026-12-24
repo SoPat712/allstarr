@@ -398,6 +398,7 @@ public sealed partial class LibraryIndexService
             survivor.DurationProvenance = latest.DurationProvenance;
             survivor.DurationRetrievedAt = latest.DurationRetrievedAt;
             survivor.Isrc = latest.Isrc;
+            survivor.FileIsrc = latest.FileIsrc;
             survivor.MusicBrainzRecordingId = latest.MusicBrainzRecordingId;
             survivor.MusicBrainzReleaseId = latest.MusicBrainzReleaseId;
             survivor.MusicBrainzArtistId = latest.MusicBrainzArtistId;

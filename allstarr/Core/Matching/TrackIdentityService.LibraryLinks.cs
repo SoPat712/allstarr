@@ -142,16 +142,17 @@ public sealed partial class TrackIdentityService
             recordingId = (await FindSurvivorAsync(db, recordingId.Value, cancellationToken))?.Id;
             if (recordingId == null) return EmptyLibraryLinkCandidates();
         }
+        // A large library's id lists go to the database as one value each: SQLite refuses a query with too many.
         var linkQuery = db.ProviderTrackIdentities.Where(item => item.ResourceKind == ProviderResourceKind.Track &&
             (!recordingId.HasValue || item.CanonicalRecordingId == recordingId.Value) &&
-            (recordingIds == null || recordingIds.Contains(item.CanonicalRecordingId)) &&
             (item.Scope == ProviderIdentityScope.Catalog || db.ProviderAccounts.Any(account =>
                 account.Id == item.ProviderAccountId && account.Enabled &&
                 (account.OwnerUserId == null || account.OwnerUserId == user))));
+        if (recordingIds != null) linkQuery = linkQuery.Where(item => EF.Parameter(recordingIds).Contains(item.CanonicalRecordingId));
         ProviderTrackIdentityRecord[] links;
         if (focusTrack != null)
         {
-            var focusIsrc = NormalizeLibraryIsrc(focusTrack.Isrc);
+            var focusIsrc = LibraryIsrc(focusTrack);
             var focusMbid = LibraryMbid(focusTrack.MusicBrainzRecordingId);
             var titleWord = LibraryLinkTitle(focusTrack.Title, focusTrack.Artist).Split(' ').FirstOrDefault() ?? "";
             var escapedWord = JsonEncodedText.Encode(titleWord).ToString().ToLowerInvariant();
@@ -173,9 +174,9 @@ public sealed partial class TrackIdentityService
                 db.RecordingIdentifiers.Any(identifier => identifier.RecordingId == link.CanonicalRecordingId &&
                     (focusIsrc != null && identifier.Kind == RecordingIdentifierKinds.Isrc && identifier.Value == focusIsrc ||
                      focusMbid != null && identifier.Kind == RecordingIdentifierKinds.MusicBrainz && identifier.Value == focusMbid)) ||
-                attached.Contains(link.Id)).ToArrayAsync(cancellationToken);
+                EF.Parameter(attached).Contains(link.Id)).ToArrayAsync(cancellationToken);
             // A snapshot saved before its source was known is tied to it by service and id; the id alone may be shared.
-            var loose = unattachedHashes.Length == 0 ? [] : (await linkQuery.Where(link => unattachedHashes.Contains(link.ExternalIdHash))
+            var loose = unattachedHashes.Length == 0 ? [] : (await linkQuery.Where(link => EF.Parameter(unattachedHashes).Contains(link.ExternalIdHash))
                 .ToArrayAsync(cancellationToken)).Where(link => unattached.Contains((link.ProviderId, link.ExternalIdHash)));
             links = named.Concat(loose).DistinctBy(link => link.Id).ToArray();
         }
@@ -186,16 +187,16 @@ public sealed partial class TrackIdentityService
         var sourceIds = links.Where(item => automaticProviders.Contains(item.ProviderId) && IsLibraryLinkSource(item))
             .Select(item => item.CanonicalRecordingId).Distinct().ToArray();
         var recordings = await db.CanonicalRecordings.Include(item => item.Identifiers)
-            .Where(item => item.MergedIntoId == null && sourceIds.Contains(item.Id))
+            .Where(item => item.MergedIntoId == null && EF.Parameter(sourceIds).Contains(item.Id))
             .OrderBy(item => item.CreatedAt).ThenBy(item => item.Id).ToArrayAsync(cancellationToken);
         var hashes = links.Select(item => item.ExternalIdHash).Distinct().ToArray();
         var snapshots = await db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.OwnerUserId == user &&
-            (item.ResourceKind == "track" || item.ResourceKind == "playback-metadata") && hashes.Contains(item.ExternalIdHash))
+            (item.ResourceKind == "track" || item.ResourceKind == "playback-metadata") && EF.Parameter(hashes).Contains(item.ExternalIdHash))
             .ToArrayAsync(cancellationToken);
         var snapshotsBySource = snapshots.ToLookup(item => (item.ProviderId, item.ExternalIdHash));
         var linksByRecording = links.ToLookup(item => item.CanonicalRecordingId);
         if (libraryIds != null)
-            libraryQuery = libraryQuery.Where(item => libraryIds.Contains(item.Id));
+            libraryQuery = libraryQuery.Where(item => EF.Parameter(libraryIds).Contains(item.Id));
         else if (recordingId.HasValue || recordingIds != null || libraryTrackId.HasValue)
         {
             var storedEvidence = snapshots.Select(item => ReadLibraryLinkEvidence(item.PayloadJson)).OfType<LibraryLinkEvidence>().ToArray();
@@ -205,22 +206,22 @@ public sealed partial class TrackIdentityService
                 .Select(item => item.Value).Concat(storedEvidence.Select(item => item.Mbid).OfType<string>()).ToHashSet(StringComparer.Ordinal);
             var titles = storedEvidence.Select(item => item.Title).ToHashSet(StringComparer.Ordinal);
             var labels = await libraryQuery.AsNoTracking()
-                .Select(item => new { item.Id, item.Title, item.Artist, item.Isrc, item.MusicBrainzRecordingId })
+                .Select(item => new { item.Id, item.Title, item.Artist, Isrc = item.Isrc ?? item.FileIsrc, item.MusicBrainzRecordingId })
                 .ToArrayAsync(cancellationToken);
             var matchingIds = labels.Where(item => item.Id == libraryTrackId ||
                 NormalizeLibraryIsrc(item.Isrc) is { } isrc && isrcs.Contains(isrc) ||
                 LibraryMbid(item.MusicBrainzRecordingId) is { } mbid && mbids.Contains(mbid) ||
                 titles.Count > 0 && titles.Contains(LibraryLinkTitle(item.Title, item.Artist)))
                 .Select(item => item.Id).ToArray();
-            libraryQuery = libraryQuery.Where(item => matchingIds.Contains(item.Id));
+            libraryQuery = libraryQuery.Where(item => EF.Parameter(matchingIds).Contains(item.Id));
         }
         var libraries = await libraryQuery.ToArrayAsync(cancellationToken);
         var candidateIds = libraries.Select(item => item.Id).ToArray();
         var overrides = await db.ManualTrackOverrides.AsNoTracking().Where(item => item.RevokedAt == null &&
-            (hashes.Contains(item.SourceExternalIdHash) || item.LibraryTrackId != null && candidateIds.Contains(item.LibraryTrackId.Value)))
+            (EF.Parameter(hashes).Contains(item.SourceExternalIdHash) || item.LibraryTrackId != null && EF.Parameter(candidateIds).Contains(item.LibraryTrackId.Value)))
             .ToArrayAsync(cancellationToken);
         var byTitle = libraries.ToLookup(item => LibraryLinkTitle(item.Title, item.Artist));
-        var byIsrc = libraries.Where(item => NormalizeLibraryIsrc(item.Isrc) != null).ToLookup(item => NormalizeLibraryIsrc(item.Isrc)!);
+        var byIsrc = libraries.Where(item => LibraryIsrc(item) != null).ToLookup(item => LibraryIsrc(item)!);
         var byMbid = libraries.Where(item => LibraryMbid(item.MusicBrainzRecordingId) != null).ToLookup(item => LibraryMbid(item.MusicBrainzRecordingId)!);
         return new(recordings, linksByRecording, snapshotsBySource, automaticProviders, overrides, byTitle, byIsrc, byMbid);
     }
@@ -375,7 +376,10 @@ public sealed partial class TrackIdentityService
 
     private static string LibraryLinkKey(LibraryTrackRecord track) => track.CanonicalRecordingId?.ToString("D") ??
         (LibraryMbid(track.MusicBrainzRecordingId) is { } mbid ? "mbid:" + mbid :
-         NormalizeLibraryIsrc(track.Isrc) is { } isrc ? "isrc:" + isrc : "track:" + track.Id.ToString("D"));
+         LibraryIsrc(track) is { } isrc ? "isrc:" + isrc : "track:" + track.Id.ToString("D"));
+
+    /// <summary>The song's recording code: the media server's own, or the one in the file, which proves only what it matches.</summary>
+    internal static string? LibraryIsrc(LibraryTrackRecord track) => NormalizeLibraryIsrc(track.Isrc) ?? NormalizeLibraryIsrc(track.FileIsrc);
 
     internal static string? NormalizeLibraryIsrc(string? value)
     {

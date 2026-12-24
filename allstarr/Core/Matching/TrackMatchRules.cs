@@ -502,6 +502,10 @@ internal static class TrackMatchSignals
         FuzzyMatcher.NormalizeAlbumForMatching(FuzzyMatcher.StripDecorators(source.Album, source.Artist)) ==
         FuzzyMatcher.NormalizeTitleForMatching(source.Title, source.Artist);
 
+    public static bool FileCodeNamesSource(ExternalTrackMatchSnapshot source, LocalTrackMatchCandidate candidate) =>
+        !string.IsNullOrWhiteSpace(candidate.FileIsrc) && (FuzzyMatcher.IdentifiersEqual(source.Isrc, candidate.FileIsrc) ||
+            source.MusicBrainzRecordingIsrcs?.Any(isrc => FuzzyMatcher.IdentifiersEqual(isrc, candidate.FileIsrc)) == true);
+
     public static bool MusicBrainzIsrcMatches(ExternalTrackMatchSnapshot source, LocalTrackMatchCandidate candidate) =>
         !string.IsNullOrWhiteSpace(source.MusicBrainzRecordingId) &&
         source.MusicBrainzRecordingIsrcs?.Any(isrc => FuzzyMatcher.IdentifiersEqual(isrc, candidate.Isrc)) == true;

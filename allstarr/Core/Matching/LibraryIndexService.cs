@@ -285,6 +285,7 @@ public sealed partial class LibraryIndexService : ILibraryIndexService
         record.DurationProvenance = input.DurationMilliseconds.HasValue ? Clean(input.DurationProvenance) : null;
         record.DurationRetrievedAt = input.DurationMilliseconds.HasValue ? input.DurationRetrievedAt : null;
         record.Isrc = Clean(input.Isrc)?.Replace("-", string.Empty, StringComparison.Ordinal).ToUpperInvariant();
+        record.FileIsrc = await LibraryFileCodes.KnownAsync(db, principal.BackendType, principal.BackendInstanceId, input.BackendItemId, cancellationToken);
         record.MusicBrainzRecordingId = NormalizeGuid(input.MusicBrainzRecordingId);
         record.MusicBrainzReleaseId = NormalizeGuid(input.MusicBrainzReleaseId);
         record.MusicBrainzArtistId = NormalizeGuid(input.MusicBrainzArtistId);
@@ -350,7 +351,7 @@ public sealed partial class LibraryIndexService : ILibraryIndexService
     internal static string TrackFingerprint(LibraryTrackRecord record) =>
         string.Join('\n',
             record.FilePath, record.Title, record.Artist, record.Album, record.AlbumArtist,
-            record.DurationMilliseconds, record.Isrc, record.MusicBrainzRecordingId,
+            record.DurationMilliseconds, record.Isrc ?? record.FileIsrc, record.MusicBrainzRecordingId,
             record.CanonicalRecordingId, record.ProviderIdsJson, record.SourceModifiedAt.UtcTicks,
             record.MusicBrainzReleaseId, record.MusicBrainzArtistId, record.CoverArtReference);
 

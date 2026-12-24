@@ -112,6 +112,7 @@ public sealed partial class AllstarrDbContext(DbContextOptions<AllstarrDbContext
         ConfigurePlaylistFiles(modelBuilder);
         ConfigureBetterCopies(modelBuilder);
         ConfigureFileChecks(modelBuilder);
+        ConfigureFileCodes(modelBuilder);
         ConfigureSharedTags(modelBuilder);
         ConfigureTaste(modelBuilder);
         IntelligenceModelConfiguration.Configure(modelBuilder);

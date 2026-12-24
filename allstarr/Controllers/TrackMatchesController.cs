@@ -246,7 +246,7 @@ public sealed class TrackMatchesController(
                 candidateArtworkUrl = primaryLocal?.CoverArtReference == null
                     ? null
                     : LocalArtworkUrl(primaryLocal.BackendItemId),
-                isrc = primaryLocal?.Isrc,
+                isrc = primaryLocal?.Isrc ?? primaryLocal?.FileIsrc,
                 musicBrainzRecordingId = primaryLocal?.MusicBrainzRecordingId
             },
             providerIdentities = identities
@@ -279,7 +279,7 @@ public sealed class TrackMatchesController(
                 item.DurationMilliseconds,
                 item.DurationProvenance,
                 item.DurationRetrievedAt,
-                item.Isrc,
+                Isrc = item.Isrc ?? item.FileIsrc,
                 item.MusicBrainzRecordingId,
                 artworkUrl = item.CoverArtReference == null ? null : LocalArtworkUrl(item.BackendItemId),
                 providerIds = ParseObject(item.ProviderIdsJson),
@@ -1585,7 +1585,8 @@ public sealed class TrackMatchesController(
         item.Isrc,
         item.MusicBrainzRecordingId,
         null,
-        null);
+        null)
+    { FileIsrc = item.FileIsrc };
 
     private static LocalTrackMatchCandidate ToCandidate(
         Song song,

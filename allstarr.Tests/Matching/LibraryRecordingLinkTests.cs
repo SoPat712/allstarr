@@ -371,6 +371,31 @@ public sealed partial class TrackIdentityServiceTests
     }
 
     [Fact]
+    public async Task LibraryRecordingLink_AWordThatTensOfThousandsOfSavedSongsShareStillLinks()
+    {
+        var source = await SeedLinkSourceAsync();
+        var local = await SeedLinkLibraryTrackAsync("Jung Kook", null, 210000);
+        await using (var db = await _factory.CreateDbContextAsync())
+            // More than the 32,766 values SQLite takes in one query, as a word like "the" reaches on a busy server.
+            Assert.Equal(33_000, await db.Database.ExecuteSqlRawAsync("""
+                WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 33000)
+                INSERT INTO external_metadata_snapshots (Id, OwnerUserId, BackendInstanceId, BackendPrincipalId, Protocol, ProviderId,
+                    ResourceKind, ExternalIdHash, SnapshotVersion, ProviderRevision, PayloadJson, PayloadSha256, CorrelationId, RetrievedAt)
+                SELECT printf('%08X-0000-7000-8000-%012X', i, i), s.OwnerUserId, s.BackendInstanceId, s.BackendPrincipalId, s.Protocol,
+                    s.ProviderId, s.ResourceKind, printf('%064x', i), 1, s.ProviderRevision, s.PayloadJson, s.PayloadSha256, s.CorrelationId,
+                    s.RetrievedAt
+                FROM n, (SELECT * FROM external_metadata_snapshots LIMIT 1) s
+                """));
+
+        var linked = await _service.LinkLibraryRecordingsAsync(Actor(_userA), "common-word", libraryTrackId: local.Id);
+
+        Assert.Equal(1, linked.Linked);
+        await using var saved = await _factory.CreateDbContextAsync();
+        Assert.Equal((await _service.ResolveRecordingAsync(Actor(_userA), source.ToString("D")))!.Id,
+            (await saved.LibraryTracks.SingleAsync()).CanonicalRecordingId);
+    }
+
+    [Fact]
     public async Task LibraryRecordingLink_BackfillIsDurableOneTimeAndReportsCounts()
     {
         await SeedLinkSourceAsync();

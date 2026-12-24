@@ -69,6 +69,8 @@ public sealed record LocalTrackMatchCandidate(
 {
     public string? FileFormat { get; init; }
     public DateTimeOffset SourceModifiedAt { get; init; }
+    /// <summary>The recording code in the library song's own file: proof when it is the source's code, and nothing otherwise.</summary>
+    public string? FileIsrc { get; init; }
 }
 
 public sealed record ScopedTrackMatchOverride(
@@ -198,7 +200,7 @@ public sealed class TrackMatchDecisionEngine
                 candidate.Album,
                 candidate.AlbumArtist,
                 candidate.DurationMilliseconds,
-                candidate.Isrc,
+                Isrc = candidate.Isrc ?? candidate.FileIsrc,
                 candidate.MusicBrainzRecordingId,
                 candidate.IsExplicit,
                 candidate.IsLocal,
@@ -227,7 +229,12 @@ public sealed class TrackMatchDecisionEngine
         var singleAlbum = TrackMatchSignals.SourceAlbumIsSingle(source);
         var scored = candidates
             .Where(candidate => _policy.ExplicitContent != ProviderExplicitContentPolicy.CleanOnly || candidate.IsExplicit == false)
-            .Select(candidate => candidate with { IsExplicit = TrackMatchSignals.Explicitness(candidate) })
+            .Select(candidate => candidate with
+            {
+                IsExplicit = TrackMatchSignals.Explicitness(candidate),
+                Isrc = string.IsNullOrWhiteSpace(candidate.Isrc) && TrackMatchSignals.FileCodeNamesSource(source, candidate)
+                    ? candidate.FileIsrc : candidate.Isrc
+            })
             .Select(candidate => new RankedCandidate(
                 candidate,
                 ScoreCandidate(source, candidate, singleAlbum),
@@ -1085,6 +1092,7 @@ public sealed class TrackMatchCandidateIndex
     private readonly IReadOnlyDictionary<Guid, IReadOnlyList<LocalTrackMatchCandidate>> _byCanonical;
     private readonly IReadOnlyDictionary<string, IReadOnlyList<LocalTrackMatchCandidate>> _byMusicBrainz;
     private readonly IReadOnlyDictionary<string, IReadOnlyList<LocalTrackMatchCandidate>> _byIsrc;
+    private readonly ILookup<string, LocalTrackMatchCandidate> _byFileIsrc;
     private readonly IReadOnlyDictionary<string, IReadOnlyList<LocalTrackMatchCandidate>> _byMatchKey;
     private readonly IReadOnlyDictionary<(string Provider, string Id), IReadOnlyList<LocalTrackMatchCandidate>> _byProviderTrack;
     private readonly IReadOnlyDictionary<Guid, string> _libraryLeadArtists;
@@ -1141,6 +1149,9 @@ public sealed class TrackMatchCandidateIndex
                 group => group.Key,
                 group => (IReadOnlyList<LocalTrackMatchCandidate>)group.ToArray(),
                 StringComparer.Ordinal);
+        _byFileIsrc = items
+            .Where(item => NormalizeIsrc(item.FileIsrc) != null)
+            .ToLookup(item => NormalizeIsrc(item.FileIsrc)!, StringComparer.Ordinal);
         _byMatchKey = items
             .SelectMany(candidate => KeysFor(candidate.Title, candidate.Artist, previous)
                 .Select(key => new { Key = key, Candidate = candidate }))
@@ -1178,6 +1189,18 @@ public sealed class TrackMatchCandidateIndex
         if (isrc != null && _byIsrc.TryGetValue(isrc, out var isrcCandidates))
             return WithLibraryCopies(isrcCandidates);
 
+        // A file with the source's code and length is the song. A file's code rules nothing out, so when the ones that
+        // have it are another length, the rest are looked at as well.
+        var named = isrc == null ? [] : _byFileIsrc[isrc].ToArray();
+        if (named.Any(item => source.DurationMilliseconds is not { } length || item.DurationMilliseconds is not { } own ||
+                Math.Abs(own - length) <= SameArtistLengthToleranceMilliseconds))
+            return WithLibraryCopies(named);
+        var others = ByAliasOrTitle(source);
+        return named.Length == 0 ? others : named.Concat(others).DistinctBy(item => item.LibraryTrackId).ToArray();
+    }
+
+    private IReadOnlyList<LocalTrackMatchCandidate> ByAliasOrTitle(ExternalTrackMatchSnapshot source)
+    {
         var aliases = (source.ExactProviderAliases ?? new Dictionary<string, string>())
             .Append(new KeyValuePair<string, string>(source.ProviderId, source.ExternalId));
         var exactTracks = aliases.SelectMany(alias => _byProviderTrack.GetValueOrDefault(

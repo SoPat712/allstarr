@@ -81,7 +81,7 @@ public sealed partial class LibraryDuplicates
             var track = tracks[index];
             foreach (var key in new[]
                      {
-                         track.Isrc is { Length: > 0 } isrc ? "isrc:" + isrc.ToUpperInvariant() : null,
+                         Code(track) is { Length: > 0 } isrc ? "isrc:" + isrc.ToUpperInvariant() : null,
                          track.MusicBrainzRecordingId is { Length: > 0 } mbid ? "mbid:" + mbid.ToLowerInvariant() : null,
                          !string.IsNullOrWhiteSpace(track.Artist) ? "tags:" + Words(track.Title) + "|" + Words(track.Artist) : null
                      })
@@ -110,10 +110,13 @@ public sealed partial class LibraryDuplicates
 
     internal static bool Linked(LibraryTrackRecord a, LibraryTrackRecord b, string? hashA = null, string? hashB = null) =>
         hashA != null && hashA == hashB ||
-        a.Isrc is { Length: > 0 } && string.Equals(a.Isrc, b.Isrc, StringComparison.OrdinalIgnoreCase) ||
+        Code(a) is { Length: > 0 } code && string.Equals(code, Code(b), StringComparison.OrdinalIgnoreCase) ||
         a.MusicBrainzRecordingId is { Length: > 0 } && string.Equals(a.MusicBrainzRecordingId, b.MusicBrainzRecordingId, StringComparison.OrdinalIgnoreCase) ||
         SameTags(a, b) && a.DurationMilliseconds is { } x &&
             b.DurationMilliseconds is { } y && Math.Abs(x - y) <= DurationToleranceMilliseconds;
+
+    // Here a different code in the file does count: a copy is offered for removal, so the clean and explicit versions stay apart.
+    private static string? Code(LibraryTrackRecord track) => track.Isrc is { Length: > 0 } ? track.Isrc : track.FileIsrc;
 
     private static bool Linked(Copy a, Copy b) => Linked(a.Track, b.Track, a.AudioHash, b.AudioHash);
 
@@ -125,7 +128,7 @@ public sealed partial class LibraryDuplicates
     {
         if (a.BackendItemId == b.BackendItemId || Normalize(a.FilePath) == Normalize(b.FilePath)) return "same-file";
         if (a.DurationMilliseconds is { } x && b.DurationMilliseconds is { } y && Math.Abs(x - y) > DurationToleranceMilliseconds) return "length";
-        if (a.Isrc is { Length: > 0 } && b.Isrc is { Length: > 0 } && !a.Isrc.Equals(b.Isrc, StringComparison.OrdinalIgnoreCase)) return "isrc";
+        if (Code(a) is { Length: > 0 } codeA && Code(b) is { Length: > 0 } codeB && !codeA.Equals(codeB, StringComparison.OrdinalIgnoreCase)) return "isrc";
         if (a.MusicBrainzRecordingId is { Length: > 0 } && b.MusicBrainzRecordingId is { Length: > 0 } &&
             !a.MusicBrainzRecordingId.Equals(b.MusicBrainzRecordingId, StringComparison.OrdinalIgnoreCase)) return "musicbrainz";
         if (!Parts(a.Title).SetEquals(Parts(b.Title))) return "part";
@@ -152,7 +155,7 @@ public sealed partial class LibraryDuplicates
         foreach (var other in ordered.Skip(1))
         {
             if (kept.AudioHash != null && kept.AudioHash == other.AudioHash) evidence.Add("audio");
-            if (kept.Track.Isrc is { Length: > 0 } && kept.Track.Isrc.Equals(other.Track.Isrc, StringComparison.OrdinalIgnoreCase)) evidence.Add("isrc");
+            if (Code(kept.Track) is { Length: > 0 } code && code.Equals(Code(other.Track), StringComparison.OrdinalIgnoreCase)) evidence.Add("isrc");
             if (kept.Track.MusicBrainzRecordingId is { Length: > 0 } &&
                 kept.Track.MusicBrainzRecordingId.Equals(other.Track.MusicBrainzRecordingId, StringComparison.OrdinalIgnoreCase)) evidence.Add("musicbrainz");
             if (SameTags(kept.Track, other.Track)) evidence.Add("tags");

@@ -261,7 +261,7 @@ public sealed partial class LibraryBetterCopies
         }
         row ??= new LibraryBetterCopyRecord { Id = Guid.CreateVersion7(), State = Proposed, CreatedAt = now, UpdatedAt = now, Revision = 1 };
         var evidence = new List<string> { "identity" };
-        if (track.Isrc is { Length: > 0 } && track.Isrc.Equals(song.Isrc, StringComparison.OrdinalIgnoreCase)) evidence.Add("isrc");
+        if ((track.Isrc ?? track.FileIsrc) is { Length: > 0 } code && code.Equals(song.Isrc, StringComparison.OrdinalIgnoreCase)) evidence.Add("isrc");
         evidence.Add("duration");
         row.Protocol = track.Protocol;
         row.BackendInstanceId = track.BackendInstanceId;

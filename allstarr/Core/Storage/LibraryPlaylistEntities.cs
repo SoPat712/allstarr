@@ -31,6 +31,9 @@ public sealed class LibraryTrackRecord
     public string? DurationProvenance { get; set; }
     public DateTimeOffset? DurationRetrievedAt { get; set; }
     public string? Isrc { get; set; }
+    // The code in the song's own file. It proves that a service song with the same code is this recording. A different
+    // one proves nothing: the services give one recording several codes, for each country, re-release or clean version.
+    public string? FileIsrc { get; set; }
     public string? MusicBrainzRecordingId { get; set; }
     public string? MusicBrainzReleaseId { get; set; }
     public string? MusicBrainzArtistId { get; set; }

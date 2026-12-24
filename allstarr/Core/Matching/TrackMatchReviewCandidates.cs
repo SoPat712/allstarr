@@ -201,7 +201,8 @@ public static class TrackMatchReviewCandidates
         item.Isrc,
         item.MusicBrainzRecordingId,
         null,
-        null);
+        null)
+    { FileIsrc = item.FileIsrc };
 
     private static long? DurationMilliseconds(JsonElement root)
     {
