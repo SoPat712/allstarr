@@ -8,9 +8,11 @@ namespace allstarr.Core.Music;
 /// canceled and its answer discarded when it arrives. Only the caller's cancellation ends the race early.
 /// </summary>
 internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlight, int maximumStarts,
-    Func<T, bool> isReady, Action<T> discard, Func<int, TimeSpan>? refillAfter = null) where T : class
+    Func<T, bool> isReady, Action<T> discard, Func<int, TimeSpan>? refillAfter = null, object? gate = null) where T : class
 {
-    private readonly object sync = new();
+    // A caller that adds sources under a lock of its own gives that lock: the race asks it questions while it holds
+    // this one, and two locks taken in opposite orders would stop the play for good.
+    private readonly object sync = gate ?? new();
     private readonly List<Entry> entries = [];
     private readonly List<Running> running = [];
     private readonly long started = clock.GetTimestamp();

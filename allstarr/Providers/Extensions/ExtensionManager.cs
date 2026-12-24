@@ -1103,6 +1103,8 @@ public class ExtensionSandbox
 
     internal int EngineCount => Volatile.Read(ref _slots).Length;
 
+    internal int MaximumEngines => _maximumEngines;
+
     // Longer than anything a script keeps for the call after this one, such as what it prepared for a play.
     internal static readonly TimeSpan RestAfter = TimeSpan.FromMinutes(20);
     internal const int RestAfterCalls = 25;

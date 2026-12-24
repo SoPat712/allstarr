@@ -137,7 +137,7 @@ public sealed partial class ProtocolProviderGateway
         var firstAsked = resuming || protocol.IsOriginalDownload || protocol.IsPreparation || protocol.IsReadOnly ? asked
             : playbackActivity?.FirstAsked(protocol, protocol.RequestedItemId ?? ProtocolItemId(requestedTrack), quality, asked) ?? asked;
         var race = new PlaybackStartRace<PlaybackStartResult>(clock,
-            protocol.IsOriginalDownload ? 2 : MaximumPlaybackStartsInFlight, MaximumPlaybackStarts, Ready, item => item.Dispose(), LookFurtherAfter);
+            protocol.IsOriginalDownload ? 2 : MaximumPlaybackStartsInFlight, MaximumPlaybackStarts, Ready, item => item.Dispose(), LookFurtherAfter, queueGate);
         var passedAhead = false;
         var (eligible, facts) = await EnqueueAsync(plan.Candidates);
         // Sources that have all been slow to start, or of which none is known to deliver what the listener asked for, are

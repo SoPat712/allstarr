@@ -233,6 +233,8 @@ public sealed partial class ManagedTrackCacheService
 
     internal async Task<bool> HasPreparationSpaceAsync(CancellationToken token)
     {
+        // On an almost full disk nothing is copied, so loading a song ahead or a better copy of one would be for nothing.
+        if (FreeBytes(AudioCacheRoot) < KeepFree) return false;
         await audioBudgetGate.WaitAsync(token);
         try
         {

@@ -22,6 +22,12 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
     private readonly IOptions<SubsonicSettings> settings;
     private readonly ILocalLibraryService localLibrary;
     private readonly ILogger<ManagedTrackCacheService> logger;
+    private const long KeepFree = 64L * 1024 * 1024;
+    internal Func<string, long> FreeBytes { get; set; } = static folder =>
+    {
+        try { return new DriveInfo(folder).AvailableFreeSpace; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { return long.MaxValue; }
+    };
     // Opens the file a transfer writes its cache copy into. Tests stand in a disk that fills up mid-song.
     internal Func<string, FileStream> OpenCacheOutput { get; set; } = static path => new(path, FileMode.CreateNew, FileAccess.Write,
         FileShare.ReadWrite | FileShare.Delete, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
@@ -340,6 +346,12 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(partial)!);
+            // A copy that doesn't fit stops the song when the disk is full. Without one it plays straight from its source.
+            if (FreeBytes(cacheRoot) - (stream.Response.Content.Headers.ContentLength ?? 0) < KeepFree)
+            {
+                logger.LogWarning("A song from {ProviderId} plays without a cache copy; the disk holding the cache is almost full", providerId);
+                return;
+            }
             output = OpenCacheOutput(partial);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

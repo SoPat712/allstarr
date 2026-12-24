@@ -1561,9 +1561,10 @@ public sealed partial class ProtocolProviderGateway(
         if (protocol.IsPreparation && playbackActivity?.WasStreamOpened(itemId) == true) return null;
         var underway = resuming && !protocol.IsReadOnly ? playbackActivity?.StartUnderway(protocol, itemId, quality) : null;
         var previous = playbackActivity?.StreamFor(protocol, itemId, quality);
-        if (previous == null && underway != null)
+        if (underway != null)
         {
-            // The song is just starting for this app, and its rest has to come from the source that start gets.
+            // The song is just starting for this app, and its rest has to come from the source that start gets, not from the
+            // one an earlier play had.
             var patience = asked.Protocol.Deadline - clock.GetUtcNow();
             if (patience <= TimeSpan.Zero) throw new OperationCanceledException(protocol.CancellationToken);
             if (patience > ProgressiveCachingStream.LongestSeekWait) patience = ProgressiveCachingStream.LongestSeekWait;
@@ -2333,6 +2334,15 @@ public sealed partial class ProtocolProviderGateway(
         throw new ProtocolProviderUnavailableException(new(ProviderErrorKind.TransientFailure));
 
         async Task<ProtocolProviderStream> OpenedAsync(ProtocolProviderStream stream,
+            ProviderExecutionContext? execution, ProviderExternalResourceId? servingTrack)
+        {
+            // Nobody else knows this stream yet: when the app leaves at this moment, it is closed here, and with it the
+            // saved file or the connection behind it.
+            try { return await AcceptAsync(stream, execution, servingTrack); }
+            catch { stream.Response.Dispose(); throw; }
+        }
+
+        async Task<ProtocolProviderStream> AcceptAsync(ProtocolProviderStream stream,
             ProviderExecutionContext? execution, ProviderExternalResourceId? servingTrack)
         {
             using var acceptanceTiming = PlaybackStartTimings.Current?.Measure(PlaybackStartPhase.Acceptance, stream.ServingProviderId);

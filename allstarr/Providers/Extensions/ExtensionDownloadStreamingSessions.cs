@@ -8,6 +8,7 @@ public sealed partial class ExtensionDownloadStreamingCapabilityAdapter
     private readonly TimeProvider clock;
     private readonly bool allowsProgressive;
     private readonly bool allowsImmutableFlac;
+    private readonly int maximumEngines;
     private readonly ExtensionDeezerSpeculation? deezerSpeculation;
     private readonly object sessionsGate = new();
     private readonly Dictionary<SessionKey, DownloadSession> sessions = [];
@@ -31,6 +32,9 @@ public sealed partial class ExtensionDownloadStreamingCapabilityAdapter
         var key = new SessionKey(context.Actor, context.Account, System.Text.Json.JsonSerializer.Serialize(sessionPolicy), request.TrackId.Value, request.RequestedQuality);
         DownloadSession session;
         Listener listener;
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, context.PlaybackAbandonment);
+        try { await StoppedAsync(key, waiting.Token); }
+        catch (OperationCanceledException) { return Failure<ProviderStreamLease>(ProviderErrorKind.Canceled); }
         lock (sessionsGate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
@@ -53,10 +57,10 @@ public sealed partial class ExtensionDownloadStreamingCapabilityAdapter
                     context.OperationId, context.CorrelationId, session.Deadline ?? context.Deadline, session.Cancellation.Token, context.IdempotencyKey);
                 session.Completion = RunSessionAsync(downloadContext, request, key, session);
             }
+            MakeRoom();
         }
         listener.Register(context.CancellationToken, session.Cancellation.Token, context.PlaybackAbandonment,
             () => Abandon(key, session));
-        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, context.PlaybackAbandonment);
         try
         {
             await Task.WhenAny(session.Transfer.Ready.Task, session.Completion).WaitAsync(waiting.Token);
@@ -143,7 +147,28 @@ public sealed partial class ExtensionDownloadStreamingCapabilityAdapter
             if (--session.Listeners != 0) return;
             if (session.Finished && !session.Succeeded) CleanupSession(key, session);
             else RetainIdleSession(session);
+            MakeRoom();
         }
+    }
+
+    // An extension loads only as many songs at once as it has engines, and a song that waits for one hasn't started. The
+    // songs nobody listens to any more then stop at once instead of loading on for an app that may come back.
+    private void MakeRoom()
+    {
+        var tooMany = sessions.Values.Count(item => !item.Finished) - maximumEngines;
+        if (tooMany <= 0) return;
+        foreach (var left in sessions.Values.Where(item => !item.Finished && item.Listeners == 0).Take(tooMany).ToArray())
+            left.Cancellation.Cancel();
+    }
+
+    // A download that is being stopped can't be joined: the song's next play waits until it has ended and starts afresh.
+    private async Task StoppedAsync(SessionKey key, CancellationToken token)
+    {
+        Task? ending;
+        lock (sessionsGate)
+            ending = sessions.TryGetValue(key, out var found) && !found.Finished && found.Cancellation.IsCancellationRequested
+                ? found.Completion : null;
+        if (ending != null) await ending.WaitAsync(token);
     }
 
     private static void RetainIdleSession(DownloadSession session)

@@ -839,8 +839,10 @@ public sealed partial class MusicSearchService(
             {
                 if (ownedSearchLookups.Count >= 256)
                     ownedSearchLookups.Remove(ownedSearchLookups.MinBy(item => item.Value.ExpiresAt).Key);
+                // Everyone who searches the same waits for this one lookup, so it goes on when the search that began it is dropped.
+                var lasting = context.Detached(context.Deadline, CancellationToken.None);
                 cached = new(clock.GetUtcNow().AddMinutes(10), new(async () =>
-                    await libraryIndex!.FindKnownRecordingTracksAsync(context, lookups, CancellationToken.None)));
+                    await libraryIndex!.FindKnownRecordingTracksAsync(lasting, lookups, CancellationToken.None)));
                 ownedSearchLookups[key] = cached;
             }
             shared = cached.Work.IsValueCreated;

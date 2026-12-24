@@ -50,6 +50,32 @@ public sealed partial class ManagedTrackCacheServiceTests
         }
     }
 
+    // A copy that wouldn't fit isn't begun, so the song plays to its end straight from its source.
+    [Fact]
+    public async Task DiskWithoutRoomForACopy_StillPlaysTheWholeSong()
+    {
+        var root = CreateRoot();
+        try
+        {
+            var service = CreateService(root, "Cache", new Mock<ILocalLibraryService>(MockBehavior.Strict).Object);
+            service.FreeBytes = _ => 1024;
+            service.OpenCacheOutput = path => new FullDiskStream(path);
+            var song = Enumerable.Range(0, 64).Select(value => (byte)value).ToArray();
+            using var response = Response(HttpStatusCode.OK, song);
+
+            await service.WrapAsync(ProviderStream(response), Context(), "deezer", "track-no-room", headOnly: false,
+                () => Task.FromResult<Song?>(null), CancellationToken.None);
+
+            Assert.Equal(song, await response.Content.ReadAsByteArrayAsync());
+            await service.DisposeAsync();
+            Assert.Empty(Directory.Exists(root) ? Directory.GetFiles(root, "*", SearchOption.AllDirectories) : []);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
     private sealed class FullDiskStream(string path) : FileStream(path, FileMode.CreateNew, FileAccess.Write,
         FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.Asynchronous)
     {

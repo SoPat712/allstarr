@@ -436,6 +436,7 @@ public sealed partial class ExtensionDownloadStreamingCapabilityAdapter :
         clock = sandbox.Clock;
         resolutionTimeout = sandbox.StreamResolutionTimeout;
         deezerSpeculation = sandbox.DeezerSpeculation;
+        maximumEngines = sandbox.MaximumEngines;
         allowsProgressive = sandbox.AllowsProgressiveDownload && manifest.Compatibility == SpotiFlacExtensionCompatibility.Marker;
         allowsImmutableFlac = sandbox.AllowsImmutableFlacDownload && manifest.Compatibility == SpotiFlacExtensionCompatibility.Marker;
         // The compatibility shim prepares and resolves the track within its download hook.

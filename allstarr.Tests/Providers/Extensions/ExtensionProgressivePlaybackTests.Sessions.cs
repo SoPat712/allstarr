@@ -253,6 +253,39 @@ public sealed partial class ExtensionProgressivePlaybackTests
         Assert.Empty(Directory.GetFiles(options.RootPath, "*", SearchOption.AllDirectories));
     }
 
+    // The extension's one engine is still loading a song that was skipped. The next one doesn't wait until the skipped
+    // one has loaded or been given up, and going back to it doesn't join the download that was just stopped.
+    [Fact]
+    public async Task Playback_SkippedSongGivesItsPlaceToTheNextAndStartsAfreshWhenItComesBack()
+    {
+        var (adapter, context, track) = Setup(true);
+        using var skipped = new CancellationTokenSource();
+        var first = adapter.GetStreamLeaseAsync(WithStreamCancellation(context, skipped.Token), new(track));
+        var left = source;
+        await left.Waiting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        skipped.Cancel();
+        Assert.False((await first.WaitAsync(TimeSpan.FromSeconds(10))).IsSuccess);
+        Assert.False(left.Canceled.Task.IsCompleted);
+
+        source = new();
+        source.Release(prefix);
+        source.Release([1, 2, 3, 4]);
+        source.Complete();
+        var next = (await adapter.GetStreamLeaseAsync(context, new(new(track.ProviderId, ProviderResourceKind.Track, "next")))
+            .WaitAsync(TimeSpan.FromSeconds(10))).RequireValue();
+        await left.Canceled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        using var request = new HttpRequestMessage(HttpMethod.Get, next.ProtectedSourceUri);
+        using var response = await next.ProtectedResponseFactory!(request, default);
+        Assert.Equal(prefix.Length + 4, (await response.Content.ReadAsByteArrayAsync()).Length);
+
+        source = new();
+        source.Release(prefix);
+        source.Release([1, 2, 3, 4]);
+        source.Complete();
+        Assert.True((await adapter.GetStreamLeaseAsync(context, new(track)).WaitAsync(TimeSpan.FromSeconds(10))).IsSuccess);
+        Assert.Equal(3, requests);
+    }
+
     [Fact]
     public async Task Playback_UnpublishedGraceDoesNotExtendProducerDeadline()
     {

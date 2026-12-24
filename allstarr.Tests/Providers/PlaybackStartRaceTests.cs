@@ -476,6 +476,37 @@ public sealed class PlaybackStartRaceTests
         found.Dispose();
     }
 
+    // A found source is added under the lock its caller numbers sources with, and the race asks under its own how long the
+    // latest source may take. Both at the same moment must not wait for each other for good.
+    [Fact]
+    public async Task ASourceAddedWhileTheRaceDecidesToLookFurtherDoesNotStopThePlay()
+    {
+        var gate = new object();
+        var found = new Result(true);
+        var adding = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var deciding = new ManualResetEventSlim();
+        var race = new PlaybackStartRace<Result>(TimeProvider.System, 3, 6, result => result.Ready, result => result.Dispose(), _ =>
+        {
+            deciding.Set();
+            lock (gate) return TimeSpan.FromMinutes(1);
+        }, gate);
+        race.Add((_, _) => Task.FromResult(new Result(false)), TimeSpan.Zero);
+        race.Add(async (cancellation, _) => { await Task.Delay(Timeout.Infinite, cancellation); return new Result(false); }, TimeSpan.Zero);
+        var search = Task.Run(() =>
+        {
+            lock (gate)
+            {
+                adding.SetResult();
+                deciding.Wait(TimeSpan.FromMilliseconds(500));
+                race.Add((_, _) => Task.FromResult(found), TimeSpan.Zero);
+            }
+        });
+        await adding.Task;
+        var opening = Task.Run(() => race.RunAsync(null, (_, _) => false, () => Task.FromResult(false), null, default));
+        Assert.Equal((found, 2), await opening.WaitAsync(TimeSpan.FromSeconds(5)));
+        await search.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
     // The search that found a source may go on for more. The one it found doesn't wait for that.
     [Fact]
     public async Task ASourceFoundWhileTheSearchGoesOnStartsAtOnce()
