@@ -39,6 +39,28 @@ public sealed partial class NewReleasesTests
     }
 
     [Fact]
+    public async Task LibraryArtist_is_looked_up_again_the_same_day_once_a_song_got_its_code()
+    {
+        var links = new LibraryArtistLinks(ArtistIndex(), _queue, _clock);
+        var song = await ArtistSongAsync("Song", artistId: null, isrc: null);
+        Assert.Equal(1, await LookupsAsync());
+        Assert.Equal(1, await LookupsAsync());
+
+        // The library scan read the code from the song's file.
+        await using (var db = _factory.CreateDbContext())
+            await db.LibraryTracks.Where(row => row.Id == song.Id).ExecuteUpdateAsync(set => set.SetProperty(row => row.FileIsrc, "XXTST0000001"));
+        Assert.Equal(2, await LookupsAsync());
+        Assert.Equal(2, await LookupsAsync());
+
+        async Task<int> LookupsAsync()
+        {
+            await links.RequestAsync(_first, "Artist", default);
+            await using var db = _factory.CreateDbContext();
+            return await db.Jobs.CountAsync(job => job.Type == LibraryArtistLinks.JobType);
+        }
+    }
+
+    [Fact]
     public async Task LibraryArtist_candidates_ignore_empty_sources_and_other_names()
     {
         var empty = new EmptyServiceArtists();

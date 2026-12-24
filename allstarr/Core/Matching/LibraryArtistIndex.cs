@@ -377,6 +377,15 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
         return result;
     }
 
+    /// <summary>How many of the artist's library songs have an ISRC, the only ones a service's song can be matched by.</summary>
+    public async Task<int> SongsWithIsrcAsync(Guid owner, string name, CancellationToken token)
+    {
+        var access = await libraryAccess.ResolveUserAsync(owner, token);
+        if (access.Context == null || !access.Access.Succeeded) return 0;
+        await using var db = await factory.CreateDbContextAsync(token);
+        return (await TracksAsync(db, access, name, token)).Count(item => TrackIdentityService.LibraryIsrc(item) != null);
+    }
+
     // The daily release job visits followed artists first. Continuations share the five-song allowance.
     public async Task<int> BackfillAsync(Guid owner, string name, Guid jobId, CancellationToken token)
     {

@@ -17,7 +17,10 @@ public interface ILibraryArtistLinks
     Task<IReadOnlyDictionary<string, IReadOnlyList<LibraryArtistLink>>> ReadSavedAsync(Guid owner,
         IReadOnlyCollection<string> names, CancellationToken token);
 
-    /// <summary>Queues background song matching for an artist with no links yet, at most once a day.</summary>
+    /// <summary>
+    /// Queues background song matching for an artist with no links yet, at most once a day unless more of the artist's
+    /// library songs have an ISRC by then.
+    /// </summary>
     Task RequestAsync(Guid owner, string name, CancellationToken token);
 
     /// <summary>The links shared songs prove and the fixes people made, kept apart.</summary>
@@ -88,6 +91,8 @@ public sealed class LibraryArtistLinks(LibraryArtistIndex index, DurableJobQueue
         var trimmed = name.Trim();
         if (trimmed.Length is 0 or > 300 || trimmed.Any(char.IsControl)) return;
         var key = $"{CanonicalCatalogKeys.Hash(trimmed)}:{clock.UtcNow:yyyy-MM-dd}";
+        // Only songs with an ISRC can link an artist, so one that got its first or another one is worth asking about today.
+        if (await index.SongsWithIsrcAsync(owner, trimmed, token) is > 0 and var songs) key += $":{songs}";
         await jobs.EnqueueAsync(new DurableJobEnqueueRequest<LibraryArtistLinkPayload>(
             JobType, key, new(owner, trimmed), owner, Priority: -50, CorrelationId: "library-artist-link"), token);
     }
