@@ -455,10 +455,15 @@ builder.Services.AddOpenApi("v1", options =>
 builder.Services.AddHttpContextAccessor();
 var dataProtectionKeysDirectory = new DirectoryInfo((builder.Configuration.GetSection(StorageOptions.SectionName)
     .Get<StorageOptions>() ?? new StorageOptions()).DataProtectionKeysDirectory);
-dataProtectionKeysDirectory.Create();
-builder.Services.AddDataProtection()
-    .PersistKeysToFileSystem(dataProtectionKeysDirectory)
-    .SetApplicationName("allstarr-admin");
+var dataProtection = builder.Services.AddDataProtection().SetApplicationName("allstarr-admin");
+// Storage says what is wrong with a data folder that can't be written. Music apps still reach their media server
+// meanwhile, so the start goes on; these keys then last until the next one.
+try
+{
+    dataProtectionKeysDirectory.Create();
+    dataProtection.PersistKeysToFileSystem(dataProtectionKeysDirectory);
+}
+catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
 builder.Services.AddSingleton<DashboardAccess>();
 
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();

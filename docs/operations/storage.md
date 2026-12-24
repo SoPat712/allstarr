@@ -127,7 +127,9 @@ Use a new destination each time. Copy with permission to read every private file
 
 To restore, stop Allstarr, set the current folder aside, and put the verified copy back at the configured host path. Use the same image version and container paths. Start only one installation, then check readiness, accounts, playlists, settings and playback. Never copy or replace the live database file by file, please.
 
-To roll back to an earlier image, restore the folder backup made before the upgrade, then start that image. Never run an older image against a database a newer version has migrated. See [deployment and rollback](deployment-profiles.md#backup-restore-and-rollback).
+To roll back to an earlier image, restore the folder backup made before the upgrade, then start that image. Never run an older image against a database a newer version has migrated.
+
+No folder backup? When an update has to change the database, Allstarr first saves a normal backup of it in the backups folder; the log says `Saved a backup from before the update` with its name. Stop Allstarr, move `allstarr.db`, `allstarr.db-wal`, `allstarr.db-shm` and `keyring.json` out of the data folder, unpack `allstarr.db` and `keyring.json` from that ZIP into their place, and start the earlier image. Whatever changed since the update is gone then. Allstarr keeps the backup from the last such update only, and skips it with a warning when the disk has less than three times the database's size free. See [deployment and rollback](deployment-profiles.md#backup-restore-and-rollback).
 
 ## Verifying a copied folder
 

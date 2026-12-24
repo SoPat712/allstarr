@@ -31,7 +31,7 @@ Open the dashboard, choose Jellyfin or Subsonic / OpenSubsonic, and verify a med
 
 ## Update
 
-Before you update, create and download a backup in **Settings → Backups**, and keep the previous image and a stopped copy of the data folder.
+Before you update, create and download a backup in **Settings → Backups**, and keep the previous image and a stopped copy of the data folder. If you forget, Allstarr saves a backup by itself before an update changes its database. With a database of a few gigabytes that first start takes half a minute longer.
 
 If your installation was upgraded from version 2, keep its own Compose file: change the image in `docker-compose.override.yml`, as in [step 4 of the upgrade](#step-by-step), then run `docker compose up -d --no-deps allstarr`. The rest of this section isn't for you.
 

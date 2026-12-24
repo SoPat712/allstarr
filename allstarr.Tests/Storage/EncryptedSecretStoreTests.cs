@@ -335,7 +335,7 @@ public sealed partial class EncryptedSecretStoreTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task KeyRing_WithBroadPermissions_IsRejected()
+    public async Task KeyRing_WithBroadPermissions_IsMadePrivateAgain()
     {
         if (OperatingSystem.IsWindows())
         {
@@ -350,9 +350,9 @@ public sealed partial class EncryptedSecretStoreTests : IAsyncLifetime
             KeyRingPath = _keyRingPath
         });
 
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => provider.LoadAsync());
+        Assert.NotEmpty((await provider.LoadAsync()).Keys);
 
-        Assert.Contains("group/other", exception.Message, StringComparison.Ordinal);
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(_keyRingPath));
     }
 
     private static UserRecord User(Guid id, string name, string backend = "jellyfin", string instance = "fixture") => new()

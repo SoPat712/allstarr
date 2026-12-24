@@ -23,6 +23,8 @@ public sealed class SecretStoreInitializer(
                     Path.GetFullPath(options.KeyRingPath));
             var ring = await keyRingProvider.LoadAsync(cancellationToken);
             foreach (var key in ring.Keys.Values) CryptographicOperations.ZeroMemory(key);
+            if (FileSecretKeyRingProvider.IsOpenToOthers(Path.GetFullPath(options.KeyRingPath)))
+                logger.LogWarning("The encryption key ring can be read by other users of this computer, and its disk can't make it private. Keep the data folder where only you can open it");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (FileNotFoundException)

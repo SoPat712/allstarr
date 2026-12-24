@@ -87,7 +87,7 @@ public sealed class FileSecretKeyRingProvider
                 path);
         }
 
-        ValidateUnixPermissions(path);
+        MakePrivate(path);
         await using var stream = new FileStream(
             path,
             FileMode.Open,
@@ -137,24 +137,18 @@ public sealed class FileSecretKeyRingProvider
         return new SecretKeyRing(document.ActiveKeyId, keys);
     }
 
-    private static void ValidateUnixPermissions(string path)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
+    /// <summary>Whether others on the host may read or change the file, on a disk that can say so.</summary>
+    internal static bool IsOpenToOthers(string path) => !OperatingSystem.IsWindows() && (File.GetUnixFileMode(path) &
+        (UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.OtherRead | UnixFileMode.OtherWrite)) != 0;
 
-        var mode = File.GetUnixFileMode(path);
-        const UnixFileMode forbidden =
-            UnixFileMode.GroupRead |
-            UnixFileMode.GroupWrite |
-            UnixFileMode.OtherRead |
-            UnixFileMode.OtherWrite;
-        if ((mode & forbidden) != 0)
-        {
-            throw new InvalidOperationException(
-                "The secret key ring must not be readable or writable by group/other users.");
-        }
+    // Copying or repairing a data folder often opens every file in it, so the key ring is made private again. NTFS and
+    // exFAT disks show one set of rights for everything and keep none. The database beside the key ring is as open there,
+    // and refusing the key would only lose the saved accounts; startup says so in the log.
+    private static void MakePrivate(string path)
+    {
+        if (OperatingSystem.IsWindows() || !IsOpenToOthers(path)) return;
+        try { File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
     private static void ClearKeys(IEnumerable<byte[]> keys)

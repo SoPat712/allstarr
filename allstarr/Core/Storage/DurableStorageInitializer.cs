@@ -44,13 +44,20 @@ public sealed class DurableStorageInitializer(
                 return;
             }
             if (options.AutoMigrate) await ClearAbandonedMigrationLockAsync(context, cancellationToken);
+            if (options.AutoMigrate && before.Status == DurableSchemaCompatibilityStatus.MigrationRequired &&
+                before.AppliedSchemaVersion != "none" && await RepairUnfinishedMigrationAsync(context, cancellationToken))
+                before = await DurableSchemaCompatibility.InspectAsync(context, cancellationToken);
             if (options.AutoMigrate && before.AppliedSchemaVersion == "none")
             {
                 await using var creating = ForInitialCreate(context);
                 await creating.Database.MigrateAsync(cancellationToken);
             }
             else if (options.AutoMigrate)
+            {
+                if (before.Status == DurableSchemaCompatibilityStatus.MigrationRequired)
+                    await KeepCopyBeforeUpdateAsync(context, before, cancellationToken);
                 await context.Database.MigrateAsync(cancellationToken);
+            }
             var current = await DurableSchemaCompatibility.InspectAsync(context, cancellationToken);
             if (!current.IsCurrent)
             {
@@ -103,6 +110,47 @@ public sealed class DurableStorageInitializer(
             logger.LogWarning("An earlier start was stopped while it prepared the database; this start continues it");
     }
 
+    // SQLite saves a table rebuild before EF Core records the migration it belongs to, so a start stopped in between (a
+    // stopped container, a full disk) leaves half a migration that fails the same way at every later start. While nothing
+    // has been saved in the database, it is made again from the first migration. In one that is in use, only the
+    // unfinished copy of a table is removed: the table itself is still there, whole.
+    private async Task<bool> RepairUnfinishedMigrationAsync(AllstarrDbContext context, CancellationToken cancellationToken)
+    {
+        var tables = await context.Database.SqlQueryRaw<string>("SELECT name AS \"Value\" FROM sqlite_master WHERE type = 'table'")
+            .ToListAsync(cancellationToken);
+        var inUse = false;
+        foreach (var table in new[] { "users", "runtime_settings", "secret_references" }.Where(tables.Contains))
+        {
+            await using var command = context.Database.GetDbConnection().CreateCommand();
+            command.CommandText = $"SELECT EXISTS (SELECT 1 FROM {table});";
+            inUse |= Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture) != 0;
+        }
+        if (inUse)
+        {
+            foreach (var copy in tables.Where(name => name.StartsWith("ef_temp_", StringComparison.Ordinal) && tables.Contains(name[8..])))
+            {
+                await using var command = context.Database.GetDbConnection().CreateCommand();
+                command.CommandText = $"DROP TABLE \"{copy}\";";
+                await command.ExecuteNonQueryAsync(cancellationToken);
+            }
+            return false;
+        }
+        var connection = (Microsoft.Data.Sqlite.SqliteConnection)context.Database.GetDbConnection();
+        await context.Database.CloseConnectionAsync();
+        Microsoft.Data.Sqlite.SqliteConnection.ClearPool(connection);
+        // Set aside rather than deleted, under one name, so nothing is lost if this ever judges a database wrongly.
+        foreach (var suffix in new[] { "", "-wal", "-shm", "-journal" })
+        {
+            File.Delete(options.DatabasePath + ".unfinished" + suffix);
+            if (File.Exists(options.DatabasePath + suffix)) File.Move(options.DatabasePath + suffix, options.DatabasePath + ".unfinished" + suffix);
+        }
+        await context.Database.OpenConnectionAsync(cancellationToken);
+        await context.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;", cancellationToken);
+        logger.LogWarning("An earlier start was stopped while it created the database. Nothing was saved in it yet, so it is made again; the unfinished one is kept beside it as {File}",
+            Path.GetFileName(options.DatabasePath) + ".unfinished");
+        return true;
+    }
+
     // A new database is built by running every migration from the first. EF Core warns, once per migration, that a
     // table rebuild or a step outside a transaction could leave data half changed; an empty database has none to lose, so
     // on that first start the notes are logged at debug. An upgrade of an existing database keeps them as warnings.
@@ -114,6 +162,22 @@ public sealed class DurableStorageInitializer(
                 (Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.NonTransactionalMigrationOperationWarning, LogLevel.Debug),
                 (Microsoft.EntityFrameworkCore.Diagnostics.SqliteEventId.TableRebuildPendingWarning, LogLevel.Debug)))
             .Options);
+    }
+
+    // Many installations update by themselves. A copy that can't be made is no reason to stay on the old version.
+    private async Task KeepCopyBeforeUpdateAsync(AllstarrDbContext context, DurableSchemaCompatibilitySnapshot before, CancellationToken cancellationToken)
+    {
+        try
+        {
+            logger.LogInformation("Saving a backup before the database is updated; with a large database this takes a minute");
+            if (await backups.CreateBeforeUpdateAsync(context, before, cancellationToken) is { } name)
+                logger.LogInformation("Saved a backup from before the update as {BackupFile}", name);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogWarning("The update goes on without a backup from before it ({ExceptionType}); check the free space and rights of the backups folder",
+                exception.GetType().Name);
+        }
     }
 
     // Without table statistics SQLite guesses that a listener's id narrows any search and walks every row they own
