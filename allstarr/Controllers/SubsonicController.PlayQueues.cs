@@ -85,8 +85,8 @@ public partial class SubsonicController
             }
             else
             {
-                var json = await ReadQueueNativeSongAsync(parameters, nativeId, "json");
-                var xml = await ReadQueueNativeSongAsync(parameters, nativeId, "xml");
+                var json = await ReadNativeSongAsync(parameters, nativeId, "json", HttpContext.RequestAborted);
+                var xml = await ReadNativeSongAsync(parameters, nativeId, "xml", HttpContext.RequestAborted);
                 if (json == null || xml == null)
                     return _responseBuilder.CreateError(format, 70, "A song in the queue is unavailable.");
                 entries[id] = new(nativeId, null, json, xml);
@@ -102,10 +102,11 @@ public partial class SubsonicController
         return _responseBuilder.CreateOkResponse(format);
     }
 
-    private async Task<string?> ReadQueueNativeSongAsync(SubsonicRequestParameters parameters, string id, string format)
+    private async Task<string?> ReadNativeSongAsync(SubsonicRequestParameters parameters, string id, string format,
+        CancellationToken cancellationToken)
     {
         var selected = parameters.Select(RelayAuthParameters).SetValue("id", id).SetValue("f", format);
-        var response = await _proxyService.RelayRawAsync("rest/getSong.view", selected, HttpContext.RequestAborted);
+        var response = await _proxyService.RelayRawAsync("rest/getSong.view", selected, cancellationToken);
         return SubsonicPlayQueueProtocolAdapter.NativeSong(response, format);
     }
 }

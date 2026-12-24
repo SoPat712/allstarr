@@ -206,6 +206,31 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData(true, "Track", "Artist", null, 120_000)]
+    [InlineData(false, "Read title", "Read artist", "Read album", 200_000)]
+    public async Task HistoryNamesASongFromTheListenersOwnRequestWhenTheirLibraryCannotBeRead(
+        bool libraryReadable, string title, string artist, string? album, long duration)
+    {
+        var access = new TestBackendLibraryAccess(factory, "music");
+        if (!libraryReadable) access.Permissions[user] = BackendLibraryAccess.Unavailable;
+        playbackTracks = new PlaybackTrackResolver(factory, access);
+        var played = Signal(PlaybackTransition.Submission, "track-1", 0) with
+        {
+            PositionTicks = null,
+            ObservedAt = clock.UtcNow.AddHours(-3),
+            ItemMetadata = new("Read title", "Read artist", "Read album", null, 200)
+        };
+        Assert.True(await new PlaybackSignalPipeline(jobs).RecordAsync(played));
+
+        await RunPlaybackJobsAsync(new Lyrics(), new Target("lastfm", true));
+
+        await using var verify = await factory.CreateDbContextAsync();
+        var row = await verify.ListeningEvents.AsNoTracking().SingleAsync();
+        Assert.Equal((title, artist, album, duration), (row.Title, row.Artist, row.Album, row.DurationMilliseconds));
+        Assert.Equal(played.ObservedAt.ToUnixTimeMilliseconds(), row.ListenedAt!.Value.ToUnixTimeMilliseconds());
+    }
+
+    [Theory]
     [InlineData("allowed")]
     [InlineData("denied")]
     [InlineData("unavailable")]

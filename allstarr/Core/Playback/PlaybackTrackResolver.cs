@@ -92,8 +92,33 @@ public sealed class PlaybackTrackResolver(
                 track.AlbumArtist,
                 track.MusicBrainzRecordingId,
                 Isrc: track.Isrc);
-            if (partial.DurationMilliseconds is > 0 && !string.IsNullOrWhiteSpace(partial.Title) && !string.IsNullOrWhiteSpace(partial.Artist))
-                return partial;
+            if (Complete(partial)) return partial;
+        }
+
+        static bool Complete(PlaybackTrackSnapshot snapshot) => snapshot.DurationMilliseconds is > 0 &&
+            !string.IsNullOrWhiteSpace(snapshot.Title) && !string.IsNullOrWhiteSpace(snapshot.Artist);
+        PlaybackTrackSnapshot Described(PlaybackTrackMetadata metadata) => new(
+            track?.Id,
+            canonicalId,
+            itemId,
+            metadata.Title,
+            metadata.Artist,
+            metadata.Album,
+            metadata.DurationSeconds is > 0 ? metadata.DurationSeconds.Value * 1000L : canonicalDuration,
+            metadata.AlbumArtist,
+            metadata.RecordingMusicBrainzId,
+            metadata.TrackNumber,
+            identityReference?.Item1,
+            source?.AccountId ?? identity?.ProviderAccountId,
+            identity?.Id,
+            identityReference == null ? null : $"{identityReference.Value.Item1}:{identityReference.Value.Item2}");
+        // A Subsonic server answers only to a listener's own password. Without a saved one the index above holds nothing
+        // for them, and what their own request read is all there is to name the song by.
+        if (payload.ItemMetadata is { } supplied)
+        {
+            var described = Described(supplied);
+            if (Complete(described)) return described;
+            partial ??= described;
         }
 
         var viewer = access.Context;
@@ -118,23 +143,8 @@ public sealed class PlaybackTrackResolver(
                 catch (Exception) { continue; }
                 if (metadata != null)
                 {
-                    var resolved = new PlaybackTrackSnapshot(
-                        track?.Id,
-                        canonicalId,
-                        itemId,
-                        metadata.Title,
-                        metadata.Artist,
-                        metadata.Album,
-                        metadata.DurationSeconds is > 0 ? metadata.DurationSeconds.Value * 1000L : canonicalDuration,
-                        metadata.AlbumArtist,
-                        metadata.RecordingMusicBrainzId,
-                        metadata.TrackNumber,
-                        identityReference?.Item1,
-                        source?.AccountId ?? identity?.ProviderAccountId,
-                        identity?.Id,
-                        identityReference == null ? null : $"{identityReference.Value.Item1}:{identityReference.Value.Item2}");
-                    if (resolved.DurationMilliseconds is > 0 && !string.IsNullOrWhiteSpace(resolved.Title) && !string.IsNullOrWhiteSpace(resolved.Artist))
-                        return resolved;
+                    var resolved = Described(metadata);
+                    if (Complete(resolved)) return resolved;
                     partial ??= resolved;
                 }
             }

@@ -1,6 +1,7 @@
 using allstarr.Core.Playback;
 using allstarr.Services.Subsonic;
 using System.Globalization;
+using System.Text.Json.Nodes;
 
 namespace allstarr.Core.Protocols.Subsonic;
 
@@ -56,6 +57,17 @@ public sealed class SubsonicScrobbleProtocolAdapter
             $"subsonic:{signal.EventKey}:{signal.Index}",
             null,
             signal.ObservedAt);
+
+    /// <summary>The names and length in a getSong answer's song; null when it isn't the song asked for or has no title.</summary>
+    public PlaybackTrackMetadata? ParseSong(string json, string itemId)
+    {
+        if (JsonNode.Parse(json) is not JsonObject row) return null;
+        string? Known(string key) => CleanOnlyProtocolContent.Text(row, key) is { Length: > 0 } text ? text : null;
+        var song = CleanOnlyProtocolContent.Song(row, ProtocolKind.Subsonic);
+        if (song.Id != itemId || string.IsNullOrWhiteSpace(song.Title)) return null;
+        return new(song.Title, song.Artist, Known("album"), null, song.Duration, Known("displayAlbumArtist"),
+            Known("musicBrainzId"), row["track"] is JsonValue track && track.TryGetValue<int>(out var number) ? number : null);
+    }
 
     private static DateTimeOffset? ParseTime(IReadOnlyList<string> values, int index)
     {

@@ -14,17 +14,20 @@ namespace allstarr.Core.Playback;
 public enum PlaybackTransition { Start, Progress, Stop, InferredStart, InferredStop, Submission }
 // A dated play is a whole play reported once, after the fact (an app that was offline): a Stop that never had a Start,
 // observed when it ended, with PositionTicks the time heard.
+// ItemMetadata is what the media server said about a library song in the listener's own request, for a listener whose
+// library can't be read outside one.
 public sealed record PlaybackSignalRequest(ProtocolExecutionContext ExecutionContext, PlaybackTransition Transition,
     string ItemId, string? DeviceId, string? PlaySessionId, long? PositionTicks, DateTimeOffset ObservedAt,
     PlaybackTrackSnapshot? SubmittedTrack = null, bool RelayExternally = true, string SourceKind = "protocol", bool Paused = false, bool Failed = false,
-    bool Dated = false, long? DurationMilliseconds = null);
+    bool Dated = false, long? DurationMilliseconds = null, PlaybackTrackMetadata? ItemMetadata = null);
 public sealed record PlaybackSignalPayload(IntelligenceScope Scope, PlaybackTransition Transition, string ItemId,
     string? DeviceId, string? PlaySessionId, long? PositionTicks, DateTimeOffset ObservedAt, string SignalKey,
     string? OccurrenceKey = null, string? ClientClass = null, string? DeviceClass = null,
     PlaybackTrackSnapshot? SubmittedTrack = null, bool RelayExternally = true, string SourceKind = "protocol",
     PlaybackStreamSource? StreamSource = null, IReadOnlyList<string>? DestinationTargets = null, long? ReportedPositionTicks = null, bool Paused = false, bool Failed = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Dated = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] long? DurationMilliseconds = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] long? DurationMilliseconds = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] PlaybackTrackMetadata? ItemMetadata = null);
 public interface IPlaybackSignalPipeline { Task<bool> RecordAsync(PlaybackSignalRequest request, CancellationToken cancellationToken = default); }
 public interface IScopedPlaybackScrobbleDelivery
 {
@@ -68,7 +71,7 @@ public sealed class PlaybackSignalPipeline(
             execution.Client.ClientId, execution.Client.DeviceName, request.SubmittedTrack,
             request.RelayExternally, request.SourceKind, streamSource, ReportedPositionTicks: request.PositionTicks, Paused: request.Paused, Failed: request.Failed || streamSource?.Interrupted == true ||
                 !request.Dated && playbackActivity?.WasInterrupted(execution, deviceId, request.ItemId, request.ObservedAt) == true,
-            Dated: request.Dated, DurationMilliseconds: request.DurationMilliseconds);
+            Dated: request.Dated, DurationMilliseconds: request.DurationMilliseconds, ItemMetadata: request.ItemMetadata);
         // A paused or repeated position can still be a new observation. Only identical
         // observations share a job; listening effects deduplicate by occurrence separately.
         var key = Hash(JsonSerializer.Serialize(payload));

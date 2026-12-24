@@ -31,7 +31,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var response = await client.PostAsync(SubsonicPlaybackUrl("scrobble", "json"),
             new StringContent(body, Encoding.UTF8, transport == "form" ? "application/x-www-form-urlencoded" : "application/json"));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var forwarded = Assert.Single(requests).Body!;
+        var forwarded = Assert.Single(requests, request => request.PathAndQuery.Contains("scrobble")).Body!;
         if (transport == "form")
             Assert.Equal("id=native-track&time=2000&submission=true&untouched=hello+world", forwarded);
         else
@@ -96,7 +96,34 @@ public sealed partial class ProtocolRouteFixtureTests
             $"&id=native-track&submission={submission.ToString().ToLowerInvariant()}&time=1760000000000");
         Assert.Equal(native, await response.Content.ReadAsStringAsync());
         Assert.Equal(submission ? PlaybackTransition.Submission : PlaybackTransition.Start, Assert.Single(recorded).Transition);
-        Assert.Single(relayed);
+        Assert.Single(relayed, path => path.Contains("scrobble"));
+    }
+
+    [Fact]
+    public async Task SubsonicNativeScrobble_OfflineBatchRecordsWhatTheListenersOwnRequestReadsAboutEachSong()
+    {
+        var recorded = new List<PlaybackSignalRequest>();
+        var reads = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var factory = SubsonicPlaybackFactory("json", recorded, [], song: request =>
+        {
+            var query = request.RequestUri!.Query;
+            reads.Enqueue(query);
+            if (query.Contains("id=song-gone")) throw new HttpRequestException("unreachable");
+            var number = query.Contains("id=song-1") ? 1 : 2;
+            return Json(200, "{\"subsonic-response\":{\"status\":\"ok\",\"song\":{\"id\":\"song-" + number + "\",\"title\":\"Title " + number +
+                "\",\"artist\":\"Artist\",\"album\":\"Album\",\"duration\":180,\"track\":" + number + "}}}");
+        });
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync(SubsonicPlaybackUrl("scrobble", "json") +
+            "&id=song-1&id=song-gone&id=song-2&time=1760000000000&time=1760000200000&time=1760000400000&submission=true");
+
+        Assert.Equal("{\"subsonic-response\":{\"status\":\"ok\"}}", await response.Content.ReadAsStringAsync());
+        Assert.Equal([1760000000000, 1760000200000, 1760000400000], recorded.Select(signal => signal.ObservedAt.ToUnixTimeMilliseconds()));
+        Assert.Equal(
+            [new("Title 1", "Artist", "Album", null, 180, TrackNumber: 1), null, new("Title 2", "Artist", "Album", null, 180, TrackNumber: 2)],
+            recorded.Select(signal => signal.ItemMetadata));
+        Assert.Equal(3, reads.Count);
+        Assert.All(reads, query => Assert.Contains("u=fixture&p=secret", query));
     }
 
     [Theory]
@@ -377,7 +404,7 @@ public sealed partial class ProtocolRouteFixtureTests
 
     private static ProtocolFactory SubsonicPlaybackFactory(string format, List<PlaybackSignalRequest> recorded,
         List<string> relayed, string? reportBody = null, string? nowPlayingBody = null, List<ObservedRequest>? observed = null,
-        Action<IServiceCollection>? configure = null)
+        Action<IServiceCollection>? configure = null, Func<HttpRequestMessage, HttpResponseMessage>? song = null)
     {
         var pipeline = new Mock<IPlaybackSignalPipeline>();
         pipeline.Setup(service => service.RecordAsync(It.IsAny<PlaybackSignalRequest>(), It.IsAny<CancellationToken>()))
@@ -397,6 +424,7 @@ public sealed partial class ProtocolRouteFixtureTests
         {
             var path = request.RequestUri!.AbsolutePath;
             if (path == "/rest/ping.view") return Json(200, "{\"subsonic-response\":{\"status\":\"ok\",\"version\":\"1.16.1\"}}");
+            if (song != null && path == "/rest/getSong.view") return song(request);
             relayed.Add(path);
             observed?.Add(Observe(request));
             var body = path.Contains("getNowPlaying", StringComparison.OrdinalIgnoreCase) ? nowPlayingBody ?? SubsonicNowPlayingBody(format) :

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -113,12 +114,14 @@ public partial class SubsonicController
                 native = await _proxyService.RelayRawAsync(endpoint, relay, HttpContext.RequestAborted, Request.Headers);
                 if (AcceptedPlaybackResponse(native))
                 {
-                    foreach (var signal in signals.Where(signal => !IsExternalTrack(signal.ItemId)))
+                    var played = signals.Where(signal => !IsExternalTrack(signal.ItemId)).ToArray();
+                    var songs = await ReadPlayedSongsAsync(parameters, played);
+                    foreach (var signal in played)
                     {
                         _upcomingSongs?.Observe(CurrentProtocolContext, signal.Transition, signal.ItemId,
                             CurrentProtocolContext.Client.DeviceId ?? CurrentProtocolContext.Client.ClientId, null, null);
-                        if (!await _playbackObservations.RecordAsync(_scrobbleProtocolAdapter.ToSignalRequest(CurrentProtocolContext, signal),
-                                HttpContext.RequestAborted)) break;
+                        if (!await _playbackObservations.RecordAsync(_scrobbleProtocolAdapter.ToSignalRequest(CurrentProtocolContext, signal) with
+                        { ItemMetadata = songs.GetValueOrDefault(signal.ItemId) }, HttpContext.RequestAborted)) break;
                         if (signal.Transition == PlaybackTransition.Start && CurrentProtocolContext.CanRunUserScopedWork)
                             _playbackSessions.Remove(CurrentProtocolContext);
                     }
@@ -130,6 +133,36 @@ public partial class SubsonicController
         }
         catch (HttpRequestException)
         { return _responseBuilder.CreateError(format, 0, "Error connecting to Subsonic server"); }
+    }
+
+    private static readonly TimeSpan PlayedSongsWait = TimeSpan.FromSeconds(2);
+
+    // What the media server says about the library songs an app reports, read with the sign-in the app sent: later,
+    // Allstarr can only read the library of a listener who let it keep their password. The answer waits for this only
+    // briefly, and a song that couldn't be read is recorded without it.
+    private async Task<IReadOnlyDictionary<string, PlaybackTrackMetadata>> ReadPlayedSongsAsync(
+        SubsonicRequestParameters parameters, IEnumerable<SubsonicScrobbleSignal> played)
+    {
+        var songs = new ConcurrentDictionary<string, PlaybackTrackMetadata>(StringComparer.Ordinal);
+        if (!CurrentProtocolContext.CanRunUserScopedWork) return songs;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted);
+        limit.CancelAfter(PlayedSongsWait);
+        try
+        {
+            await Parallel.ForEachAsync(played.Select(signal => signal.ItemId).Distinct(StringComparer.Ordinal),
+                new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = limit.Token }, async (id, token) =>
+                {
+                    try
+                    {
+                        if (await ReadNativeSongAsync(parameters, id, "json", token) is { } song &&
+                            _scrobbleProtocolAdapter.ParseSong(song, id) is { } metadata) songs[id] = metadata;
+                    }
+                    catch (Exception error) when (error is not OperationCanceledException)
+                    { _logger.LogDebug("Could not read a played song ({ExceptionType})", error.GetType().Name); }
+                });
+        }
+        catch (OperationCanceledException) { }
+        return songs;
     }
 
     private SubsonicRequestParameters NativeScrobbleParameters(SubsonicRequestParameters parameters)
