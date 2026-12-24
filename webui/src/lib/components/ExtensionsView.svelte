@@ -6,6 +6,7 @@
   import { Input } from "$lib/components/ui/input";
   import { Progress } from "$lib/components/ui/progress";
   import { Skeleton } from "$lib/components/ui/skeleton";
+  import { Switch } from "$lib/components/ui/switch";
   import { Check, CircleAlert, Database, Globe, KeyRound, X } from "@lucide/svelte";
   import AppDialog from "$lib/components/patterns/AppDialog.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
@@ -38,12 +39,14 @@
     goBackChoice,
     goBackKeepsSignIn,
     heldUpdate,
+    heldVersionText,
     installedPackage,
     noAccountFirst,
     noAccountRank,
     permissionHost,
     permissionWording,
     redundantOffers,
+    updateNeedsReview,
     valueChanges,
     extensionCapabilityLabel,
     type GoBack,
@@ -75,6 +78,8 @@
   );
   let store = $state<ExtensionStoreItem[]>([]);
   let storeErrors = $state<Array<{ repository: string; message: string }>>([]);
+  // Whether extensions added from now on update themselves; null until it's read.
+  let newExtensionUpdates = $state<boolean | null>(null);
   let dataUnavailable = $state(false);
   let loading = $state(true);
   let action = $state("");
@@ -142,6 +147,8 @@
     ),
   );
   const focused = $derived(installed.find(item => item.extensionId.toLowerCase() === extensionId.toLowerCase()));
+  // What the switch on the card is about: the version that's installed, whatever waits to replace it.
+  const focusedInstalled = $derived(focused && installedPackage(packages, focused));
   const updatable = $derived(installed.filter(item => updateFor(item)));
   const reviewable = $derived(
     installed.filter(
@@ -242,6 +249,7 @@
       extensions.packages(),
       view === "catalog" ? extensions.registries() : Promise.resolve(registries),
       extensions.store(),
+      view === "catalog" ? extensions.updates() : Promise.resolve(null),
     ]);
     if (results[0].status === "fulfilled") packages = results[0].value;
     if (results[1].status === "fulfilled") {
@@ -255,6 +263,7 @@
       store = results[2].value.items;
       storeErrors = results[2].value.errors;
     }
+    if (results[3].status === "fulfilled" && results[3].value) newExtensionUpdates = results[3].value.newExtensions;
     const failed = results.find(result => result.status === "rejected");
     dataUnavailable = failed?.status === "rejected";
     loading = false;
@@ -281,6 +290,33 @@
     } finally {
       action = "";
     }
+  }
+
+  // A switch the server refused goes back to what is saved, and the page reads why: the extension may just have updated.
+  async function saveSwitch(input: HTMLInputElement, key: string, operation: () => Promise<unknown>, message: string) {
+    if (await run(key, operation, message)) return;
+    input.checked = !input.checked;
+    await refresh();
+  }
+
+  function setUpdatesItself(input: HTMLInputElement, item: ExtensionPackage) {
+    const enabled = input.checked;
+    return saveSwitch(
+      input,
+      `updates:${item.id}`,
+      () => extensions.setUpdatesItself(item, enabled),
+      enabled ? `${item.displayName} updates itself from now on.` : `${item.displayName} no longer updates itself.`,
+    );
+  }
+
+  function setNewExtensionUpdates(input: HTMLInputElement) {
+    const enabled = input.checked;
+    return saveSwitch(
+      input,
+      "updates:new",
+      () => extensions.setUpdates(enabled),
+      enabled ? "New extensions update themselves." : "New extensions wait for you to update them.",
+    );
   }
 
   async function stage(item: ExtensionStoreItem) {
@@ -807,6 +843,7 @@
 
 {#snippet packageRow(item: ExtensionPackage, showOpen: boolean)}
   {@const update = updateFor(item)}
+  {@const waitsFor = updateNeedsReview(packages, item)}
   <li class="extension-row" data-state={item.state.toLowerCase()}>
     <div class="extension-layout">
       <ProviderArtwork id={item.extensionId} definition={definition(item)} />
@@ -816,9 +853,9 @@
           <small>Version {item.version}{item.author ? ` · ${item.author}` : ""}</small>
         </span>
         <p>{item.description ? sourceDescription(item.description) : "No description from the publisher."}</p>
-        {#if item.heldVersion && !item.goingBack}<p>
-            You went back from version {item.heldVersion}, so Allstarr won't offer it again. It will offer the next one.
-          </p>{/if}
+        {#if waitsFor}<p role="status">
+            <strong>Update needs your review.</strong> Version {waitsFor.version} keeps running until then.
+          </p>{:else if item.heldVersion && !item.goingBack}<p>{heldVersionText(item)}</p>{/if}
         {#if item.state.toLowerCase() === "failed"}<p class="extension-failure" role="status">
             <CircleAlert size={14} aria-hidden="true" />{extensionFailureReason(item.failureCode)}
           </p>{/if}
@@ -1121,6 +1158,30 @@
             </li>{/each}
         </ul>
       </div>
+      {#if newExtensionUpdates !== null}
+        <!-- The section keeps the card's full height when the dialog is full; a card on its own would be squeezed. -->
+        <section aria-label="Updates">
+          <div class="settings-card extension-updates-card">
+            <div class="settings-row">
+              <div>
+                <strong>New extensions update by themselves</strong>
+                <small>
+                  For extensions you add from now on. Each one has its own switch on its page, and one you already have
+                  keeps its choice.
+                </small>
+              </div>
+              <span class="settings-toggle">
+                <Switch
+                  checked={newExtensionUpdates}
+                  disabled={Boolean(action)}
+                  aria-label="New extensions update by themselves"
+                  onchange={event => void setNewExtensionUpdates(event.currentTarget)}
+                />
+              </span>
+            </div>
+          </div>
+        </section>
+      {/if}
     {/if}
     {#snippet footer()}
       <Button
@@ -1245,6 +1306,25 @@
     <ul class="source-list extension-list extension-package" aria-label={`${focused.displayName} extension`}>
       {@render packageRow(focused, false)}
     </ul>
+    {#if focusedInstalled?.registryId}
+      <div class="settings-row">
+        <div>
+          <strong>Update by itself</strong>
+          <small>
+            Once a day, Allstarr takes a newer version from the catalog this extension came from, while nothing uses it.
+            One that asks for new access waits for your review.
+          </small>
+        </div>
+        <span class="settings-toggle">
+          <Switch
+            checked={focusedInstalled.updatesItself ?? false}
+            disabled={Boolean(action)}
+            aria-label={`${focusedInstalled.displayName}: update by itself`}
+            onchange={event => void setUpdatesItself(event.currentTarget, focusedInstalled)}
+          />
+        </span>
+      </div>
+    {/if}
   </section>
 {/if}
 
@@ -1623,6 +1703,12 @@
     display: block;
     container-type: inline-size;
   }
+  /* The package and the switch below it start where the card's heading does. */
+  @media (min-width: 651px) {
+    .service-extension :is(.extension-row, .settings-row) {
+      padding-inline: var(--space-6);
+    }
+  }
   .extension-layout {
     display: grid;
     grid-template-columns: 2.5rem minmax(16ch, 1fr) auto;
@@ -1803,6 +1889,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .extension-registry-form,
+  .extension-updates-card,
   .dialog-list {
     border: 1px solid var(--color-edge);
     background: transparent;

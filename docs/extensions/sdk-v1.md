@@ -168,6 +168,32 @@ isn't offered as an update again until the catalog has a newer one. A kept packa
 missing, was changed or no longer passes the checks is refused, and the running version
 stays as it is.
 
+### Automatic updates
+
+An administrator can let an extension update itself (`PUT /api/admin/extensions/packages/{id}/updates`
+with `enabled` and `expectedRevision`), and choose the same for extensions installed from now on
+(`PUT /api/admin/extensions/updates` with `newExtensions`). Both are off by default, and turning
+either on is accepted only from where an installation is. A daily job (05:40 UTC) then reads the
+registry the installed package came from, and no other, even when another registry lists the same ID
+with a higher version. A newer version takes the same checksum, manifest and content checks as an
+update by hand, and must have the ID and version its registry entry names.
+
+It activates without a review only when it asks for nothing the running version isn't approved for:
+
+- every permission it declares, required or optional, is approved for the running version with the
+  same value; an address covered only by a wider approved one counts as new;
+- it declares no new sensitive setting, no new or changed `signedSession` (its `appVersion` may
+  change), and no new capability kind.
+
+Anything else waits for the administrator. For a `.sflx` or `.spotiflac-ext` entry without a
+checksum, Allstarr computes one from the same download, which says nothing about where the package
+came from, so these limits are what protects the installation.
+
+The update waits while the extension is playing, downloading or answering a call. A version that
+fails its checks or its start is held and never tried a second time; if it had already taken over,
+the kept package is activated again. A registry or download that can't be reached is tried again
+later and holds nothing.
+
 ### Download compatibility
 
 Download hooks have a five-minute cancellation budget; other hooks have twelve seconds.
@@ -280,7 +306,7 @@ The IDs `backend` and `kept` belong to host-owned lyrics sources. They cannot be
 4. Enable the package.
 5. Connect an account in Sources → Accounts if required.
 6. Check the source's status in Sources → Services.
-7. Review permission changes before an update.
+7. Review permission changes before an update, or let updates that ask for nothing new [install themselves](#automatic-updates).
 8. Disable or uninstall without deleting unrelated provider account records.
 
 By default, installation is accepted only from the server itself or the administrator's trusted networks. The administrator API is `POST /api/admin/extensions/install` with either `{id}` for a catalog entry or `{downloadUrl,sha256,registryId?}`; there is no archive upload.

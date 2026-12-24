@@ -28,12 +28,15 @@ public sealed partial class ExtensionProgressivePlaybackTests : IAsyncLifetime
     public async Task Playback_DisposingAdapterStopsDownloadAndRemovesWorkspace(bool disposeBody)
     {
         var (adapter, context, track) = Setup(true);
+        Assert.False(adapter.HasOpenSessions);
         var pending = adapter.GetStreamLeaseAsync(context, new(track));
         source.Release(prefix);
         var lease = (await pending.WaitAsync(TimeSpan.FromSeconds(10))).RequireValue();
         using var request = new HttpRequestMessage(HttpMethod.Get, lease.ProtectedSourceUri);
         using var response = await lease.ProtectedResponseFactory!(request, default);
         using var body = await response.Content.ReadAsStreamAsync();
+        // An extension that updates itself waits for this song.
+        Assert.True(adapter.HasOpenSessions);
         if (disposeBody) body.Dispose();
         await adapter.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         await source.Canceled.Task.WaitAsync(TimeSpan.FromSeconds(10));

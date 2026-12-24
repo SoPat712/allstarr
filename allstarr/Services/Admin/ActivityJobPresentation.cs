@@ -27,6 +27,8 @@ internal static class ActivityJobPresentation
         Core.Music.PersonalMixService.JobType, Core.Music.LyricsRefreshService.Type, Core.Playlists.Smart.SmartPlaylistService.JobType,
         Core.Jobs.UpkeepSchedules.RecordingDiscoveryJobType, Core.Jobs.UpkeepSchedules.WantedSongsJobType,
         Core.Jobs.UpkeepSchedules.NewVersionJobType,
+        // An update that took place, waits for its review or didn't work writes its own event with both versions.
+        Core.Jobs.UpkeepSchedules.ExtensionUpdatesJobType, Core.Extensions.ExtensionUpdateJobHandler.Type,
         // Each successful scan writes its own "Library scanned" event with the counts; its job row would repeat it.
         "library.index"
     ];
@@ -401,6 +403,8 @@ internal static class ActivityJobPresentation
         "recording.odesli.enrich" => "Find recording links",
         "downloads.quality-check" => "Audio quality check",
         "extension.session.verify" => "Verify source sign-in",
+        Core.Extensions.ExtensionUpdateJobHandler.Type => "Extension update",
+        Core.Jobs.UpkeepSchedules.ExtensionUpdatesJobType => "Extension updates",
         "problem-alert.delivery" => "Send problem alert",
         "recommendation.generate" => "Generate recommendations",
         "storage.verify-files" => "Verify stored files",

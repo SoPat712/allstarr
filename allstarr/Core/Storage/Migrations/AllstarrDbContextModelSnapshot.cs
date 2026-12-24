@@ -2081,6 +2081,9 @@ namespace allstarr.Core.Storage.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("HeldVersionFailed")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long?>("KeptAt")
                         .HasColumnType("INTEGER");
 
@@ -2123,6 +2126,9 @@ namespace allstarr.Core.Storage.Migrations
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("UpdatesItself")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Version")
                         .IsRequired()

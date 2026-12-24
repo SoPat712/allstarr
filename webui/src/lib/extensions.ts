@@ -109,6 +109,13 @@ export function extensionAttentionRow(
       tone: "neutral" as const,
       action: review ? "review" : "enable",
     };
+  if (review && !update && previous?.updatesItself)
+    return {
+      subtitle: `Update needs your review · ${previous.version} → ${item.version}`,
+      pill: "New access",
+      tone: "warn" as const,
+      action: "review",
+    };
   const change = update
     ? `${item.version} → ${update.version}`
     : previous
@@ -238,6 +245,23 @@ export function heldUpdate(store: ExtensionStoreItem[], item: ExtensionPackage) 
       compareVersions(entry.version, item.version) > 0 &&
       isHeldVersion(entry.version, item.heldVersion),
   );
+}
+
+/** Why a version isn't offered now, and what ends that. */
+export function heldVersionText(item: ExtensionPackage) {
+  if (!item.heldVersion) return "";
+  const why = item.heldVersionFailed
+    ? `Version ${item.heldVersion} didn't work, so Allstarr won't try it again.`
+    : `You went back from version ${item.heldVersion}, so Allstarr won't offer it again.`;
+  return `${why} ${item.updatesItself ? "The extension updates itself to the next one." : "It will offer the next one."}`;
+}
+
+/** The running version of an extension that updates itself, while its next version waits for a review. */
+export function updateNeedsReview(items: ExtensionPackage[], item: ExtensionPackage) {
+  const running = installedPackage(items, item);
+  return running?.updatesItself && running.id !== item.id && item.permissionReviewRequired && !item.goingBack
+    ? running
+    : null;
 }
 
 /**

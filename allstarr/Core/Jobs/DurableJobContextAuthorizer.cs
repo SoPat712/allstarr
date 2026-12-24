@@ -95,6 +95,12 @@ public sealed class DurableJobContextAuthorizer
             return new(null, null, null, RedactCorrelationId(correlationId),
                 JsonSerializer.Serialize(LyricsRefreshSnapshot()));
         }
+        if (jobType == ExtensionUpdateJobHandler.Type)
+        {
+            if (ownerUserId != null || providerAccountId != null || capability != null)
+                throw new ArgumentException("An extension's own update cannot carry user or provider authority.");
+            return new(null, null, null, RedactCorrelationId(correlationId), JsonSerializer.Serialize(ExtensionUpdateSnapshot()));
+        }
         if (UpkeepSchedules.IsUpkeep(jobType))
         {
             if (ownerUserId != null || providerAccountId != null || capability != null)
@@ -161,7 +167,7 @@ public sealed class DurableJobContextAuthorizer
         CancellationToken cancellationToken = default)
     {
         if ((!claim.OwnerUserId.HasValue || claim.OwnerUserId == Guid.Empty) &&
-            claim.Type is not (ManagedStorageRecovery.JobType or ExtensionSessionVerificationJobHandler.Type or DurableBackupService.JobType or allstarr.Core.Music.LyricsRefreshService.Type) &&
+            claim.Type is not (ManagedStorageRecovery.JobType or ExtensionSessionVerificationJobHandler.Type or ExtensionUpdateJobHandler.Type or DurableBackupService.JobType or allstarr.Core.Music.LyricsRefreshService.Type) &&
             !UpkeepSchedules.IsUpkeep(claim.Type))
         {
             return DurableJobContextAuthorization.Deny(
@@ -219,6 +225,12 @@ public sealed class DurableJobContextAuthorizer
                 claim.OwnerUserId == null && claim.ProviderAccountId == null && claim.ProviderCapability == null
                 ? DurableJobContextAuthorization.Allow()
                 : DurableJobContextAuthorization.Deny("job_policy_snapshot_mismatch", "The lyrics refresh policy does not match this exact job.");
+
+        if (claim.Type == ExtensionUpdateJobHandler.Type || savedSnapshot.AuthorizationRule == "household_extension_update")
+            return claim.Type == ExtensionUpdateJobHandler.Type && savedSnapshot == ExtensionUpdateSnapshot() &&
+                claim.OwnerUserId == null && claim.ProviderAccountId == null && claim.ProviderCapability == null
+                ? DurableJobContextAuthorization.Allow()
+                : DurableJobContextAuthorization.Deny("job_policy_snapshot_mismatch", "The extension update policy does not match this exact job.");
 
         if (UpkeepSchedules.IsUpkeep(claim.Type) || savedSnapshot.AuthorizationRule == "household_upkeep")
             return UpkeepSchedules.IsUpkeep(claim.Type) && savedSnapshot == UpkeepSnapshot() &&
@@ -309,6 +321,9 @@ public sealed class DurableJobContextAuthorizer
 
     private static DurableJobPolicySnapshot UpkeepSnapshot() =>
         new(SnapshotVersion, "household_upkeep", null, null, null);
+
+    private static DurableJobPolicySnapshot ExtensionUpdateSnapshot() =>
+        new(SnapshotVersion, "household_extension_update", null, null, null);
 
     private static DurableJobPolicySnapshot DeploymentSessionSnapshot() =>
         new(SnapshotVersion, "deployment_session_verification", "monochrome", null, null);

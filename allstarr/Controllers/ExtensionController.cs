@@ -186,6 +186,45 @@ public sealed class ExtensionController(
             await _controlPlane.StageGoingBackAsync(packageId, request.ExpectedRevision, cancellationToken))));
     }
 
+    /// <summary>Whether an extension updates itself: the switch on its own card.</summary>
+    [HttpPut("packages/{packageId:guid}/updates")]
+    public async Task<IActionResult> SetUpdatesItself(
+        Guid packageId, [FromBody] ExtensionUpdatesRequest request, CancellationToken cancellationToken)
+    {
+        if (RequireAdministrator() is { } error) return error;
+        if (request.Enabled && OutsideInstallBoundary() is { } refused) return refused;
+        return await ControlPlaneAsync(async () => Ok(PackageResponse(await _controlPlane.SetUpdatesItselfAsync(
+            packageId, request.Enabled, request.ExpectedRevision, cancellationToken))));
+    }
+
+    /// <summary>Whether an extension installed from a catalog from now on updates itself.</summary>
+    [HttpGet("updates")]
+    public async Task<IActionResult> NewExtensionUpdates(CancellationToken cancellationToken)
+    {
+        if (RequireAdministrator() is { } error) return error;
+        return Ok(new { newExtensions = await _controlPlane.UpdatesNewExtensionsAsync(cancellationToken) });
+    }
+
+    [HttpPut("updates")]
+    public async Task<IActionResult> SetNewExtensionUpdates(
+        [FromBody] NewExtensionUpdatesRequest request, CancellationToken cancellationToken)
+    {
+        if (!TryGetAdministrator(out var session, out var error)) return error!;
+        if (request.NewExtensions && OutsideInstallBoundary() is { } refused) return refused;
+        await _controlPlane.SetUpdatesNewExtensionsAsync(request.NewExtensions, session.AllstarrUserId, cancellationToken);
+        return Ok(new { newExtensions = request.NewExtensions });
+    }
+
+    // Letting an extension update itself installs later versions without anybody there, so turning it on takes what an
+    // install takes. Turning it off is always possible.
+    private ObjectResult? OutsideInstallBoundary() => _extensionManager.RemoteInstallEnabled ||
+        _extensionManager.IsTrustedInstallClient(HttpContext.Connection.RemoteIpAddress)
+        ? null
+        : StatusCode(StatusCodes.Status403Forbidden, new
+        {
+            error = "Like installing an extension, this can only be turned on from this server or a trusted admin network."
+        });
+
     [HttpPost("packages/{packageId:guid}/retry")]
     public async Task<IActionResult> Retry(Guid packageId, [FromBody] RevisionRequest request, CancellationToken cancellationToken)
     {
@@ -505,6 +544,8 @@ public sealed class ExtensionController(
             state = item.State.ToString().ToLowerInvariant(),
             kept = item.KeptAt.HasValue,
             item.HeldVersion,
+            item.HeldVersionFailed,
+            item.UpdatesItself,
             goingBack = item.State is ExtensionPackageState.Staged or ExtensionPackageState.ReviewRequired &&
                         ExtensionControlPlaneService.IsGoingBack(item),
             item.FailureCode,
@@ -533,6 +574,9 @@ public sealed class ExtensionController(
             "package.superseded" => "Previous extension version uninstalled",
             "package.kept" => "Previous extension version kept to go back to",
             "package.went-back" => "Extension went back to its previous version",
+            "update.started" => "Extension update started",
+            "update.switched-on" => "Extension updates itself",
+            "update.switched-off" => "Extension no longer updates itself",
             "package.contents-removed" => "Previous extension version files removed",
             "package.cleanup-pending" => "Extension files await cleanup",
             "package.rollback" or "package.rolled_back" => "Extension rolled back",
@@ -595,6 +639,16 @@ public sealed class RegistryStateRequest
 {
     public bool Enabled { get; set; }
     public long ExpectedRevision { get; set; }
+}
+
+public sealed class ExtensionUpdatesRequest : RevisionRequest
+{
+    public bool Enabled { get; set; }
+}
+
+public sealed class NewExtensionUpdatesRequest
+{
+    public bool NewExtensions { get; set; }
 }
 
 public class RevisionRequest

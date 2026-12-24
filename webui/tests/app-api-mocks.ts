@@ -809,6 +809,7 @@ const responses: Record<string, unknown> = {
   ],
   "/api/admin/extensions/registries": [],
   "/api/admin/extensions/store": { items: [], errors: [] },
+  "/api/admin/extensions/updates": { newExtensions: false },
   "/api/admin/extensions/logs?limit=100": [],
   "/api/admin/history/imports": [],
 };

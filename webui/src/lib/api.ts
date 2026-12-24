@@ -2507,6 +2507,9 @@ export type ExtensionPackage = {
   goingBack?: boolean;
   // Not offered again until a newer version appears.
   heldVersion?: string | null;
+  // Held because it didn't work when the extension updated itself, not because someone went back from it.
+  heldVersionFailed?: boolean;
+  updatesItself?: boolean;
   stagedAt?: string | null;
   revision: number;
 };
@@ -2607,6 +2610,20 @@ export const extensions = {
   // Prepares the version the last update replaced; it is reviewed and activated like an update.
   goBack: (item: ExtensionPackage) =>
     json<ExtensionPackage>(`/api/admin/extensions/packages/${item.id}/go-back`, revisionBody(item.revision)),
+  setUpdatesItself: (item: ExtensionPackage, enabled: boolean) =>
+    json<ExtensionPackage>(`/api/admin/extensions/packages/${item.id}/updates`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled, expectedRevision: item.revision }),
+    }),
+  // Whether an extension added from a catalog from now on updates itself.
+  updates: () => json<{ newExtensions: boolean }>("/api/admin/extensions/updates"),
+  setUpdates: (newExtensions: boolean) =>
+    json<{ newExtensions: boolean }>("/api/admin/extensions/updates", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ newExtensions }),
+    }),
   disable: (item: ExtensionPackage) =>
     json<void>(`/api/admin/extensions/packages/${item.id}/disable`, revisionBody(item.revision)),
   revokePermissions: (item: ExtensionPackage) =>

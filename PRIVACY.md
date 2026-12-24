@@ -72,7 +72,8 @@ apps send through Allstarr, and Allstarr reads your library from it.
 - **Extensions** an administrator installs receive search text and the details of songs they are asked to find,
   play or download. An extension can only reach the internet addresses it declares, which the administrator
   approves when installing it. Extension catalogs are fetched only from addresses the administrator adds; the
-  setup guide offers one, and adds it only if you say yes.
+  setup guide offers one, and adds it only if you say yes. When an extension is set to update by itself, the catalog
+  it came from is read once a day, and a newer version is downloaded from the address that catalog gives.
 - **Scrobbling** to Last.fm, ListenBrainz or another scrobbler you connect sends the title, artist, album, length
   and time of each song you play, and the name of the music app you used.
 - **Song links** (song.link and similar link services) are off by default. When turned on, they receive the song

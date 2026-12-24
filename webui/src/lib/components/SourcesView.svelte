@@ -2273,7 +2273,8 @@
     font-size: var(--text-sm);
     color: var(--color-ink-muted);
   }
-  .source-panel-content :global(.settings-row) {
+  /* A switch stays beside its label, as in every card. */
+  .source-panel-content :global(.settings-row:not(:has(> .settings-toggle))) {
     display: flex;
     align-items: center;
     flex-wrap: wrap;

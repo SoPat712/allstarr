@@ -2,6 +2,7 @@ using System.Data;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using allstarr.Core.Operations;
+using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
@@ -39,12 +40,15 @@ public sealed partial class ExtensionControlPlaneService
     private readonly IDbContextFactory<AllstarrDbContext> _factory;
     private readonly IPlatformClock _clock;
     private readonly string _packageRoot;
+    private readonly IDurableRuntimeSettings? _settings;
 
     public ExtensionControlPlaneService(
         IDbContextFactory<AllstarrDbContext> factory,
         IPlatformClock clock,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IDurableRuntimeSettings? settings = null)
     {
+        _settings = settings;
         _factory = factory;
         _clock = clock;
         _packageRoot = Path.GetFullPath(configuration["Extensions:Directory"] ??
@@ -527,13 +531,20 @@ public sealed partial class ExtensionControlPlaneService
     public async Task<ExtensionPackageRecord> ActivateAsync(
         Guid packageId,
         long expectedRevision,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ExtensionPackageRecord? replaces = null)
     {
+        var updatesNew = await UpdatesNewExtensionsAsync(cancellationToken);
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         var package = await db.ExtensionPackages.SingleOrDefaultAsync(item => item.Id == packageId, cancellationToken)
                       ?? throw new KeyNotFoundException("Extension package not found.");
         if (package.Revision != expectedRevision) throw new DbUpdateConcurrencyException();
+        // An extension that updates itself replaces the version it was running, and nothing else: one that was turned off
+        // or changed meanwhile stays that way.
+        if (replaces != null && !await db.ExtensionPackages.AnyAsync(item => item.Id == replaces.Id &&
+                item.Revision == replaces.Revision && item.State == ExtensionPackageState.Active, cancellationToken))
+            throw new DbUpdateConcurrencyException("The running version changed before its update.");
         if (package.State == ExtensionPackageState.Disabled &&
             await db.ExtensionPermissionReviews.AnyAsync(
                 item => item.ExtensionPackageId == package.Id,
@@ -566,6 +577,11 @@ public sealed partial class ExtensionControlPlaneService
             (item.State == ExtensionPackageState.Active || item.State == ExtensionPackageState.Disabled))
             .ToListAsync(cancellationToken);
         var now = _clock.UtcNow;
+        // The switch stays as it was for as long as the extension comes from the same catalog; anything else is new here.
+        if (superseded.Where(item => item.RegistryId == target.RegistryId).MaxBy(item => item.ActivatedAt) is { } before)
+            target.UpdatesItself = before.UpdatesItself;
+        else if (target.ActivatedAt == null)
+            target.UpdatesItself = updatesNew && target.RegistryId != null;
         foreach (var current in superseded)
             await RetireSupersededPackageAsync(db, current, now);
         var dropped = await KeepReplacedPackageAsync(db, target, superseded, now, cancellationToken);
@@ -649,6 +665,8 @@ public static class ExtensionControlPlaneRegistration
         services.AddSingleton<allstarr.Core.Operations.IQuietMemoryHolder>(provider => provider.GetRequiredService<ExtensionRuntimeCoordinator>());
         services.AddSingleton<ExtensionSessionVerificationClient>();
         services.AddSingleton<allstarr.Core.Jobs.IDurableJobHandler, ExtensionSessionVerificationJobHandler>();
+        services.AddSingleton<allstarr.Core.Jobs.IDurableJobHandler, ExtensionUpdateJobHandler>();
+        allstarr.Core.Jobs.UpkeepRegistration.AddUpkeepTask<ExtensionUpdateCheck>(services);
         services.AddHttpClient(ExtensionSessionVerificationClient.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(130))
             .RemoveAllLoggers()
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });

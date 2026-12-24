@@ -93,7 +93,8 @@ public sealed partial class ExtensionControlPlaneService
         if (replaced == null) return [];
         if (replaced.Version == target.Version)
         {
-            target.HeldVersion ??= replaced.HeldVersion;
+            if (target.HeldVersion == null)
+                (target.HeldVersion, target.HeldVersionFailed) = (replaced.HeldVersion, replaced.HeldVersionFailed);
             return [];
         }
         var wentBack = IsGoingBack(target) || IsNewerVersion(replaced.Version, target.Version);
@@ -106,7 +107,8 @@ public sealed partial class ExtensionControlPlaneService
                 "extension-go-back", now);
             return dropped;
         }
-        target.HeldVersion = replaced.HeldVersion is { } held && IsNewerVersion(held, target.Version) ? held : null;
+        var stillHeld = replaced.HeldVersion is { } held && IsNewerVersion(held, target.Version);
+        (target.HeldVersion, target.HeldVersionFailed) = stillHeld ? (replaced.HeldVersion, replaced.HeldVersionFailed) : (null, false);
         replaced.KeptAt = now;
         await AddLogAsync(db, replaced, "information", "package.kept",
             $"Version {target.Version} replaced version {replaced.Version}, which is kept to go back to.", "extension-update", now);

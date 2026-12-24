@@ -747,16 +747,19 @@ public class AdminUiController : ControllerBase
             .ToListAsync(cancellationToken);
         if (session.IsAdministrator && !everyone)
         {
-            // An import made by itself on a Subsonic server has no administrator to belong to; every administrator sees it.
-            var householdImports = await context.AuditEvents.AsNoTracking()
-                .Where(item => item.ActorUserId == null && item.Category == "configuration-migration" && item.Action == "legacy-env.apply" &&
+            // An import made by itself on a Subsonic server has no administrator to belong to, and neither has an update an
+            // extension made by itself; every administrator sees them.
+            var householdEvents = await context.AuditEvents.AsNoTracking()
+                .Where(item => item.ActorUserId == null &&
+                    (item.Category == "configuration-migration" && item.Action == "legacy-env.apply" ||
+                     item.Category == ExtensionControlPlaneService.UpdateActivityCategory) &&
                     (!before.HasValue || item.CreatedAt < before.Value ||
                      (item.CreatedAt == before.Value && beforeId.HasValue && item.Id.CompareTo(beforeId.Value) < 0)))
                 .OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id)
                 .Take(scanLimit)
                 .ToListAsync(cancellationToken);
-            if (householdImports.Count > 0)
-                audits = audits.Concat(householdImports).OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id)
+            if (householdEvents.Count > 0)
+                audits = audits.Concat(householdEvents).OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id)
                     .Take(scanLimit).ToList();
         }
         activityTimings.Add(("audits", Stopwatch.GetTimestamp()));
@@ -1307,6 +1310,7 @@ public class AdminUiController : ControllerBase
             "provider-route" => "streaming",
             "track-identity" or "track-match" or "matching-rollout" => "matching",
             "library-index" or "library-promotion" or "library-file-check" => "library",
+            ExtensionControlPlaneService.UpdateActivityCategory => "extension",
             _ => "administration"
         };
         var providerId = ActivityPresentation.SafeText(AuditDetail(item.DetailsJson, "providerId") ?? AuditDetail(item.DetailsJson, "selectedProviderId"), 200);
@@ -1342,6 +1346,12 @@ public class AdminUiController : ControllerBase
             "health-check" when item.Action == "configured" => "Health monitoring updated",
             "health-check" => "Health check",
             "library-file-check" => "Damaged library file",
+            ExtensionControlPlaneService.UpdateActivityCategory => item.Action switch
+            {
+                ExtensionControlPlaneService.UpdateInstalled => "Extension updated itself",
+                ExtensionControlPlaneService.UpdateNeedsReview => "Extension update needs your review",
+                _ => "Extension update didn't work"
+            },
             "scrobble" => "Scrobble recorded",
             "configuration-migration" when item.Action == "legacy-env.apply" => "Allstarr 2 settings imported",
             "library-index" when item.Action == allstarr.Core.Matching.LibraryIndexDiagnostics.WaitingForSubsonicAccessAction =>
@@ -1366,7 +1376,7 @@ public class AdminUiController : ControllerBase
         var activityJobId = AuditJobReference(item)?.ToString("N");
         return new AdminUiActivityItem(
             item.Id.ToString("N"), kind, source, label, item.Outcome, detail, item.CreatedAt,
-            item.CorrelationId, SeverityForState(item.Outcome), providerId,
+            item.CorrelationId, item.Outcome == ExtensionControlPlaneService.UpdateNeedsReview ? "warning" : SeverityForState(item.Outcome), providerId,
             AuditDetail(item.DetailsJson, "playlistLinkId"),
             AuditDetail(item.DetailsJson, "playlistName"),
             ArtworkUrl: sourceTrackId == null

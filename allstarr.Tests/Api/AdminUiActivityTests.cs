@@ -104,6 +104,59 @@ public sealed partial class AdminUiActivityTests
         Assert.False(allstarr.Services.Admin.ActivityPresentation.IsRoutine("Damaged library file", "succeeded", "info", "damage.found"));
     }
 
+    [Theory]
+    [InlineData("installed", "Extension updated itself", "info")]
+    [InlineData("needs-review", "Extension update needs your review", "warning")]
+    [InlineData("failed", "Extension update didn't work", "error")]
+    public async Task AnExtensionsOwnUpdateIsShownToEveryAdministratorAndToNobodyElse(string outcome, string label, string severity)
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new Factory(database.Options);
+        var owner = Guid.CreateVersion7();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Users.Add(new() { Id = owner, DisplayName = "Listener", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.AuditEvents.Add(new()
+            {
+                Id = Guid.CreateVersion7(),
+                Category = allstarr.Core.Extensions.ExtensionControlPlaneService.UpdateActivityCategory,
+                Action = outcome,
+                Outcome = outcome,
+                SubjectType = "extension",
+                SubjectId = "fixture-source",
+                CreatedAt = DateTimeOffset.UtcNow,
+                DetailsJson = JsonSerializer.Serialize(new { providerId = "fixture-source", message = "Fixture source updated itself from version 1.0.0 to 2.0.0." })
+            });
+            await db.SaveChangesAsync();
+        }
+        var matches = new TrackMatchCommandService(factory, new TrackMatchDecisionEngine(), new ProviderAccountResolver(factory), new SystemPlatformClock(), Mock.Of<IBackendLibraryAccessResolver>());
+
+        // Their own events, the choice the page opens with, and everyone's: once in each.
+        foreach (var scope in new[] { "mine", "everyone" })
+        {
+            using var json = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(
+                await Controller(factory, matches, owner).GetDashboardActivity(scope: scope)).Value));
+            var row = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());
+            Assert.Equal(label, Text(row, "Label"));
+            Assert.Equal("Fixture source updated itself from version 1.0.0 to 2.0.0.", Text(row, "Detail"));
+            Assert.Equal(("extension", severity, "fixture-source"), (Text(row, "Kind"), Text(row, "Severity"), Text(row, "ProviderId")));
+        }
+
+        var listener = Controller(factory, matches, owner);
+        listener.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
+        {
+            SessionId = "session",
+            UserId = owner.ToString("N"),
+            UserName = "Listener",
+            IsAdministrator = false,
+            AllstarrUserId = owner,
+            JellyfinAccessToken = "fixture",
+            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
+        };
+        using var hidden = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(await listener.GetDashboardActivity()).Value));
+        Assert.Empty(hidden.RootElement.GetProperty("items").EnumerateArray());
+    }
+
     [Fact]
     public async Task Empty_playlist_source_attention_shows_kept_songs_message_in_activity()
     {

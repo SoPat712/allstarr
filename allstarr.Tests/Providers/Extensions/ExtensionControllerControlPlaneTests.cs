@@ -23,6 +23,7 @@ public sealed class ExtensionControllerControlPlaneTests : IAsyncLifetime
     private SqliteTestDatabase _database = null!;
     private ExtensionControlPlaneService _service = null!;
     private ExtensionManager _manager = null!;
+    private allstarr.Core.Settings.DurableRuntimeSettingsService _settings = null!;
 
     public async Task InitializeAsync()
     {
@@ -35,7 +36,8 @@ public sealed class ExtensionControllerControlPlaneTests : IAsyncLifetime
             ["Extensions:Directory"] = Path.Combine(_root, "extensions"),
             ["Admin:TrustedSubnets"] = "192.168.1.0/24"
         }).Build();
-        _service = new ExtensionControlPlaneService(factory, new Clock(), configuration);
+        _settings = new(factory, configuration, new Clock(), new allstarr.Core.Settings.RuntimeSettingsChangeSignal());
+        _service = new ExtensionControlPlaneService(factory, new Clock(), configuration, _settings);
         var clientFactory = new Mock<IHttpClientFactory>();
         clientFactory.Setup(item => item.CreateClient(It.IsAny<string>()))
             .Returns(() => new HttpClient(new RegistryResponseHandler()));
@@ -166,13 +168,49 @@ public sealed class ExtensionControllerControlPlaneTests : IAsyncLifetime
         Assert.Contains("no earlier version of Fixture to go back to", System.Text.Json.JsonSerializer.Serialize(refused.Value), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task OnlyAnAdministratorWhoMayInstallTurnsAutomaticUpdatesOn()
+    {
+        var registry = await _service.AddRegistryAsync(new("Fixture", "https://extensions.example.test/index.json"));
+        var installed = await InstallAsync("1.0.0", registry.Id);
+        ExtensionUpdatesRequest Switch(bool enabled, long revision) => new() { Enabled = enabled, ExpectedRevision = revision };
+        Assert.Equal(401, StatusOf(await Controller().SetUpdatesItself(installed.Id, Switch(true, installed.Revision), default)));
+        Assert.Equal(401, StatusOf(await Controller().NewExtensionUpdates(default)));
+        var listener = Controller(Session(administrator: false), "192.168.1.25");
+        Assert.Equal(403, StatusOf(await listener.SetUpdatesItself(installed.Id, Switch(true, installed.Revision), default)));
+        Assert.Equal(403, StatusOf(await listener.NewExtensionUpdates(default)));
+        Assert.Equal(403, StatusOf(await listener.SetNewExtensionUpdates(new() { NewExtensions = true }, default)));
+        var remote = Controller(Session(administrator: true), "203.0.113.25");
+        Assert.Equal(403, StatusOf(await remote.SetUpdatesItself(installed.Id, Switch(true, installed.Revision), default)));
+        Assert.Equal(403, StatusOf(await remote.SetNewExtensionUpdates(new() { NewExtensions = true }, default)));
+
+        var administrator = Controller(Session(administrator: true), "192.168.1.25");
+        Assert.False(await NewExtensionsAsync());
+        Assert.Equal(200, StatusOf(await administrator.SetNewExtensionUpdates(new() { NewExtensions = true }, default)));
+        Assert.True(await NewExtensionsAsync());
+        Assert.Equal(200, StatusOf(await administrator.SetUpdatesItself(installed.Id, Switch(true, installed.Revision), default)));
+        var row = Assert.Single(await PackagesAsync(administrator));
+        Assert.True(row.GetProperty("UpdatesItself").GetBoolean());
+        Assert.False(row.GetProperty("HeldVersionFailed").GetBoolean());
+        // A page that was open before the change is told so.
+        Assert.Equal(409, StatusOf(await administrator.SetUpdatesItself(installed.Id, Switch(false, installed.Revision), default)));
+
+        // Turning it off takes nothing but an administrator.
+        Assert.Equal(200, StatusOf(await remote.SetUpdatesItself(installed.Id, Switch(false, row.GetProperty("Revision").GetInt64()), default)));
+        Assert.Equal(200, StatusOf(await remote.SetNewExtensionUpdates(new() { NewExtensions = false }, default)));
+        Assert.False(await NewExtensionsAsync());
+
+        async Task<bool> NewExtensionsAsync() => System.Text.Json.JsonSerializer.SerializeToElement(
+            Assert.IsType<OkObjectResult>(await administrator.NewExtensionUpdates(default)).Value).GetProperty("newExtensions").GetBoolean();
+    }
+
     private static async Task<System.Text.Json.JsonElement[]> PackagesAsync(ExtensionController controller)
     {
         var response = Assert.IsType<OkObjectResult>(await controller.ListPackages(null, default));
         return System.Text.Json.JsonSerializer.SerializeToElement(response.Value).EnumerateArray().ToArray();
     }
 
-    private async Task<ExtensionPackageRecord> InstallAsync(string version)
+    private async Task<ExtensionPackageRecord> InstallAsync(string version, Guid? registryId = null)
     {
         var folder = Path.Combine(_root, "extensions", ".staging", version);
         Directory.CreateDirectory(folder);
@@ -182,7 +220,7 @@ public sealed class ExtensionControllerControlPlaneTests : IAsyncLifetime
             """);
         File.WriteAllText(Path.Combine(folder, "index.js"), "registerExtension({ searchTracks: function() { return []; } });");
         var manifest = ExtensionSdkV1.ParseManifest(File.ReadAllText(Path.Combine(folder, "manifest.json")));
-        var package = await _service.StageAsync(new(manifest, new string('a', 64), 1, 1, 2, folder, ExtensionSdkV1.ComputePackageContentSha256(folder)));
+        var package = await _service.StageAsync(new(manifest, new string('a', 64), 1, 1, 2, folder, ExtensionSdkV1.ComputePackageContentSha256(folder)), registryId);
         return await _service.ActivateAsync(package.Id, package.Revision);
     }
 
@@ -351,6 +389,7 @@ public sealed class ExtensionControllerControlPlaneTests : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        _settings.Dispose();
         await _database.DisposeAsync();
         if (Directory.Exists(_root)) Directory.Delete(_root, true);
     }

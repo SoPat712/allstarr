@@ -241,8 +241,22 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
         return networkNotReady;
     }
 
-    public async Task<ExtensionPackageRecord> ActivateAsync(
-        Guid packageId, long expectedRevision, CancellationToken cancellationToken = default)
+    /// <summary>Whether a search, a download or a song is running through this extension right now.</summary>
+    internal bool IsInUse(string extensionId) =>
+        _sandboxes.Values.Any(item => item.Id == extensionId && item.IsInUse) ||
+        _readRegistry.TryGetCapability<ExtensionDownloadStreamingCapabilityAdapter>(extensionId,
+            ProviderCapabilityKind.Streaming, out var streaming) && streaming!.HasOpenSessions;
+
+    public Task<ExtensionPackageRecord> ActivateAsync(
+        Guid packageId, long expectedRevision, CancellationToken cancellationToken = default) =>
+        ActivateAsync(packageId, expectedRevision, null, null, cancellationToken);
+
+    /// <summary>
+    /// Turns a staged version on. For an extension that updates itself, <paramref name="replaces"/> is the running version
+    /// it takes the place of and <paramref name="busy"/> the last look before the swap: in use, nothing changes.
+    /// </summary>
+    internal async Task<ExtensionPackageRecord> ActivateAsync(Guid packageId, long expectedRevision,
+        ExtensionPackageRecord? replaces, Func<bool>? busy, CancellationToken cancellationToken)
     {
         var package = await GetPackageAsync(packageId, cancellationToken);
         RuntimeBuild build;
@@ -266,8 +280,9 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
         }
         return await WithRuntimeGateAsync(async () =>
         {
+            if (busy?.Invoke() == true) throw new ExtensionInUseException();
             ExtensionPackageRecord active;
-            try { active = await _controlPlane.ActivateAsync(packageId, expectedRevision, cancellationToken); }
+            try { active = await _controlPlane.ActivateAsync(packageId, expectedRevision, cancellationToken, replaces); }
             catch (ExtensionSdkValidationException exception) when (ExtensionControlPlaneService.IsGoingBack(package))
             {
                 throw await _controlPlane.CannotGoBackAsync(package, exception);

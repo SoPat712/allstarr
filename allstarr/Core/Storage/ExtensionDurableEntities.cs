@@ -53,9 +53,14 @@ public sealed class ExtensionPackageRecord
     /// </summary>
     public DateTimeOffset? KeptAt { get; set; }
     /// <summary>
-    /// The version that isn't offered again until a newer one appears: the one an administrator went back from.
+    /// The version that isn't offered again until a newer one appears: the one an administrator went back from, or one
+    /// that didn't work when the extension updated itself to it.
     /// </summary>
     public string? HeldVersion { get; set; }
+    /// <summary>Whether <see cref="HeldVersion"/> is held because it didn't work.</summary>
+    public bool HeldVersionFailed { get; set; }
+    /// <summary>Whether this extension takes newer versions from its own catalog without being asked.</summary>
+    public bool UpdatesItself { get; set; }
     public long Revision { get; set; }
 }
 

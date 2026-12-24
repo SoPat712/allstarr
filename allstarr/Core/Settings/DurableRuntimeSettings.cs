@@ -142,6 +142,9 @@ public static class RuntimeSettingCatalog
         items.Add(new(allstarr.Core.ClientApi.ClientApiAvailability.SettingKey, RuntimeSettingValueType.Boolean,
             allstarr.Core.ClientApi.ClientApiAvailability.SettingKey, DefaultValue: "false"));
         items.Add(new("Mixes:PublishToApps", RuntimeSettingValueType.Boolean, "Mixes:PublishToApps", DefaultValue: "true"));
+        // An extension runs with access to the household's accounts, so new code arrives by itself only when somebody asks for it.
+        items.Add(new(allstarr.Core.Extensions.ExtensionControlPlaneService.UpdateNewExtensionsKey, RuntimeSettingValueType.Boolean,
+            allstarr.Core.Extensions.ExtensionControlPlaneService.UpdateNewExtensionsKey, DefaultValue: "false"));
         // New releases leaves live, remix and compilation releases out unless the household switches them on.
         foreach (var key in new[] { allstarr.Core.Releases.ReleaseSettingKeys.IncludeLive, allstarr.Core.Releases.ReleaseSettingKeys.IncludeRemixes,
                      allstarr.Core.Releases.ReleaseSettingKeys.IncludeCompilations })

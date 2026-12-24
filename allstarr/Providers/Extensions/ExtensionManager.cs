@@ -326,17 +326,50 @@ public class ExtensionManager : IDisposable
         var registry = (await _controlPlane.ListRegistriesAsync(cancellationToken))
             .SingleOrDefault(item => item.Id == package.RegistryId && item.Enabled)
             ?? throw new InvalidOperationException("Enable this package's registry before retrying.");
-        using var client = _httpClientFactory.CreateClient(PackageHttpClientName);
-        client.Timeout = TimeSpan.FromSeconds(15);
-        using var response = await client.GetAsync(registry.RegistryUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        var items = ParseStoreRegistry(await ReadRegistryJsonAsync(response.Content, cancellationToken), registry.RegistryUrl);
+        var items = await ReadCatalogAsync(registry, cancellationToken);
         var item = items.SingleOrDefault(item => item.Id == package.ExtensionId && item.Version == package.Version)
             ?? throw new InvalidOperationException("The registry no longer offers this package version. Install an available version and review its permissions.");
         if (!string.IsNullOrEmpty(item.Sha256) && !item.Sha256.Equals(package.Sha256, StringComparison.OrdinalIgnoreCase))
             throw new ExtensionSdkValidationException("The registry checksum changed for this version. Retry cannot replace the verified package.");
         return await DownloadPackageAsync(item.DownloadUrl, package.Sha256,
             verified => _controlPlane.RetryAsync(packageId, expectedRevision, verified, cancellationToken), cancellationToken);
+    }
+
+    /// <summary>What one catalog offers now. An entry without a checksum of its own keeps it empty.</summary>
+    internal async Task<IReadOnlyList<StoreExtensionItem>> ReadCatalogAsync(ExtensionRegistryRecord registry, CancellationToken cancellationToken)
+    {
+        using var client = _httpClientFactory.CreateClient(PackageHttpClientName);
+        client.Timeout = TimeSpan.FromSeconds(15);
+        using var response = await client.GetAsync(registry.RegistryUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        var items = ParseStoreRegistry(await ReadRegistryJsonAsync(response.Content, cancellationToken), registry.RegistryUrl);
+        foreach (var item in items) item.RegistryId = registry.Id;
+        return items;
+    }
+
+    /// <summary>
+    /// Downloads the version an extension's own catalog offers and stages it with the checks every update takes. Another
+    /// catalog that offers the same extension is never used, and the package has to be the version the catalog named.
+    /// </summary>
+    internal async Task<ExtensionPackageRecord> StageUpdateAsync(
+        ExtensionPackageRecord running, StoreExtensionItem offered, CancellationToken cancellationToken)
+    {
+        if (_controlPlane == null) throw new InvalidOperationException("The extension control plane is unavailable.");
+        if (offered.RegistryId == null || offered.RegistryId != running.RegistryId || offered.Id != running.ExtensionId)
+            throw new InvalidOperationException("An extension updates itself only from the catalog it was installed from.");
+        var sha256 = offered.Sha256;
+        if (offered.PackageFormat == SpotiFlacExtensionCompatibility.Marker && string.IsNullOrEmpty(sha256))
+        {
+            // Some catalogs keep one address for every version, so a checksum remembered from the version before is no use.
+            _packageChecksumCache.Remove(offered.DownloadUrl);
+            using var client = _httpClientFactory.CreateClient(PackageHttpClientName);
+            client.Timeout = TimeSpan.FromSeconds(15);
+            sha256 = await ResolveRemotePackageSha256Async(client, offered.DownloadUrl, cancellationToken);
+        }
+        return await DownloadPackageAsync(offered.DownloadUrl, sha256, verified =>
+            verified.Manifest.Id == running.ExtensionId && verified.Manifest.Version == offered.Version
+                ? _controlPlane.StageAsync(verified, running.RegistryId, cancellationToken)
+                : throw new ExtensionSdkValidationException("The package isn't the version its catalog offers."), cancellationToken);
     }
 
     private async Task<ExtensionPackageRecord> DownloadPackageAsync(
@@ -976,8 +1009,30 @@ public class ExtensionSandbox
     {
         if (string.IsNullOrWhiteSpace(hook)) throw new ArgumentException("A hook name is required.", nameof(hook));
         if (requestJson.Length > 1024 * 1024) throw new InvalidOperationException("Extension request is too large.");
+        using var use = BeginUse();
         using var lease = EnterEngine(ExtensionArtifactInvocationScope.Current?.CancellationToken ?? cancellationToken, mayAddEngine: true);
         return InvokeJsonOn(lease.Slot, hook, requestJson, cancellationToken, cacheContext, resolutionDeadline, requireSuccessfulFetch);
+    }
+
+    private int _uses;
+
+    /// <summary>Whether a call is running, or a song this extension opened is still being read.</summary>
+    internal bool IsInUse => Volatile.Read(ref _uses) > 0;
+
+    private Use BeginUse()
+    {
+        Interlocked.Increment(ref _uses);
+        return new(this);
+    }
+
+    private sealed class Use(ExtensionSandbox sandbox) : IDisposable
+    {
+        private int _ended;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _ended, 1) == 0) Interlocked.Decrement(ref sandbox._uses);
+        }
     }
 
     private string? InvokeJsonOn(EngineSlot slot, string hook, string requestJson, CancellationToken cancellationToken,
@@ -1307,8 +1362,21 @@ public class ExtensionSandbox
         int maximumBytes,
         CancellationToken cancellationToken) =>
         _hostBridge.FetchBytesAsync(uri, maximumBytes, cancellationToken);
-    internal Task<HttpResponseMessage> OpenStreamAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-        _hostBridge.OpenStreamAsync(request, cancellationToken);
+    internal async Task<HttpResponseMessage> OpenStreamAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var use = BeginUse();
+        try
+        {
+            var response = await _hostBridge.OpenStreamAsync(request, cancellationToken);
+            response.Content = new ExtensionDownloadStreamingCapabilityAdapter.ListenerContent(response.Content, use);
+            return response;
+        }
+        catch
+        {
+            use.Dispose();
+            throw;
+        }
+    }
 
     public (int EntryCount, long PayloadBytes) StorageUsage() => _hostBridge.StorageUsage();
     public Task<ExtensionSessionView> SignedSessionStatusAsync(CancellationToken cancellationToken = default) =>

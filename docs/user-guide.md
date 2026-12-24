@@ -324,6 +324,15 @@ Opening a page never runs a check; **Check again** does. It tries every capabili
 
 Did an update make an extension worse? Allstarr keeps the version the last update replaced. Open it in **Services**, then **Settings, accounts and tests**, and choose **Go back to version …** in the menu of its **Extension** card. You review its access and turn it on, just like an update, and its accounts and settings stay. Allstarr won't offer the version you left again, only versions after it (**Update to version … anyway** in the same menu brings it back if you want it). If the kept version can't be used any more, Allstarr says so and leaves the running one alone. Only one earlier version is kept, so there's no going back twice.
 
+Don't want to update extensions by hand? On that same card, turn on **Update by itself**. Once a day, Allstarr looks in the catalog that extension came from and takes a newer version, after the same checks as an update by hand. It waits while anything plays, downloads or searches through the extension. It's off until you turn it on, and for extensions you add later there's **New extensions update by themselves** under **Add extension → Manage catalogs**.
+
+- A version that asks for anything you haven't approved, like a new address, a saved setting or a sign-in, never installs itself. The extension says "Update needs your review", and the version you have keeps running until you've looked at it.
+- If a new version doesn't pass its checks or doesn't start, the one you have stays, or comes back by itself. Allstarr never tries the bad version again, only versions after it.
+- A version you went back from isn't installed again either.
+- **Activity** shows every administrator what happened, with both versions, and **Go back to version …** works on these updates like on any other.
+
+Before you turn it on, know what it means: you won't see a new version before it runs, so only do this for a catalog you trust.
+
 When an extension moves to another catalog, its connection from the old catalog stays behind, signed out. Allstarr shows it as a quiet card that says "Left over from an older catalog. Allstarr doesn't use it." and stops checking and renewing it, but never deletes it on its own: choose **Remove…** on that card.
 
 To connect a service:

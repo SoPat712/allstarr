@@ -12,11 +12,13 @@ import {
   goBackChoice,
   goBackKeepsSignIn,
   heldUpdate,
+  heldVersionText,
   installedPackage,
   redundantOffers,
   renewalFailureText,
   sessionReasonText,
   sessionSummary,
+  updateNeedsReview,
   valueChanges,
   verificationHost,
   permissionHost,
@@ -316,6 +318,46 @@ describe("going back to the version before an update", () => {
     });
     expect(extensionReviewAction({ needsPermissions: true, update: true, back: true })).toBe("Approve and go back");
     expect(extensionReviewAction({ needsPermissions: false, update: true, back: true })).toBe("Go back");
+  });
+});
+
+describe("extensions that update themselves", () => {
+  const running = pkg({ updatesItself: true });
+  const waiting = pkg({
+    id: "2",
+    version: "2.0.0",
+    state: "reviewrequired",
+    active: false,
+    installed: false,
+    permissionReviewRequired: true,
+    previousPackageId: "1",
+    stagedAt: "2026-02-01T00:00:00Z",
+  });
+
+  it("says when the next version waits for a review", () => {
+    expect(updateNeedsReview([waiting, running], waiting)).toBe(running);
+    expect(extensionAttentionRow(waiting, undefined, running)).toEqual({
+      subtitle: "Update needs your review · 1.0.0 → 2.0.0",
+      pill: "New access",
+      tone: "warn",
+      action: "review",
+    });
+    expect(updateNeedsReview([waiting, pkg()], waiting)).toBeNull();
+    expect(updateNeedsReview([running], running)).toBeNull();
+    expect(updateNeedsReview([{ ...waiting, goingBack: true }, running], { ...waiting, goingBack: true })).toBeNull();
+    // Turned off, it still says so: the version waits either way.
+    const off = pkg({ updatesItself: true, state: "disabled", active: false });
+    expect(updateNeedsReview([waiting, off], waiting)).toBe(off);
+  });
+
+  it("says why a version is held and what comes next", () => {
+    expect(heldVersionText(pkg())).toBe("");
+    expect(heldVersionText(pkg({ heldVersion: "2.0.0" }))).toBe(
+      "You went back from version 2.0.0, so Allstarr won't offer it again. It will offer the next one.",
+    );
+    expect(heldVersionText(pkg({ heldVersion: "2.0.0", heldVersionFailed: true, updatesItself: true }))).toBe(
+      "Version 2.0.0 didn't work, so Allstarr won't try it again. The extension updates itself to the next one.",
+    );
   });
 });
 

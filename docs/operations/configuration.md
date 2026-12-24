@@ -106,7 +106,7 @@ Administrators can test an account: **Check again** in its menu checks each capa
 
 Connection status is kept in memory per account. After a restart it starts as **Not checked yet**, and normal requests rebuild it. By default three failures start a 60-second cooldown; a rejected credential starts it at once, and a rate limit can ask for longer.
 
-Extensions add more services. Install, update and remove them in **Sources → Services → Add extension**. Their services and accounts then work like the built-in ones.
+Extensions add more services. Install, update and remove them in **Sources → Services → Add extension**, or let them [update by themselves](../user-guide.md#sources). Their services and accounts then work like the built-in ones.
 
 ## Look up songs on your other services
 

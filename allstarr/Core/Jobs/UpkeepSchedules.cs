@@ -27,6 +27,7 @@ public sealed class UpkeepSchedules(
     public const string WantedSongsJobType = "wanted.keep-queued";
     public const string BetterCopiesJobType = "library.better-copies.weekly";
     public const string NewVersionJobType = "app.new-version.check";
+    public const string ExtensionUpdatesJobType = "extension.update.check";
     internal const string TimeZoneId = "UTC";
     internal const string FailureCode = "upkeep_failed";
 
@@ -44,7 +45,9 @@ public sealed class UpkeepSchedules(
             "Better copies scan", "Looks for better copies of library songs. It only proposes them; nothing changes without approval."),
         // Daily: one small request, and nothing is asked while the setting is off.
         new(Guid.Parse("b0a5c1c2-6f0e-4a55-9d0b-3a1f1f6f7c04"), NewVersionJobType, "20 5 * * *",
-            "Check for a new version", "Asks GitHub whether a newer version of Allstarr is out. It never updates anything.")
+            "Check for a new version", "Asks GitHub whether a newer version of Allstarr is out. It never updates anything."),
+        new(Guid.Parse("b0a5c1c2-6f0e-4a55-9d0b-3a1f1f6f7c05"), ExtensionUpdatesJobType, "40 5 * * *",
+            "Extension updates", "Looks for newer versions of the extensions that update themselves.")
     ];
 
     public static readonly string[] JobTypes = All.Select(item => item.JobType).ToArray();

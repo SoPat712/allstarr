@@ -191,6 +191,12 @@ public sealed partial class ExtensionDownloadStreamingCapabilityAdapter
         }
     }
 
+    /// <summary>Whether a song is being downloaded or played through this extension.</summary>
+    internal bool HasOpenSessions
+    {
+        get { lock (sessionsGate) return sessions.Count > 0; }
+    }
+
     private void CleanupSession(SessionKey key, DownloadSession session)
     {
         if (!sessions.TryGetValue(key, out var current) || !ReferenceEquals(current, session)) return;
@@ -308,11 +314,12 @@ public sealed partial class ExtensionDownloadStreamingCapabilityAdapter
         }
     }
 
-    private sealed class ListenerContent : HttpContent
+    // Lets go of what a song was read through once its reader is done with it.
+    internal sealed class ListenerContent : HttpContent
     {
         private readonly HttpContent inner;
-        private readonly Listener listener;
-        public ListenerContent(HttpContent inner, Listener listener)
+        private readonly IDisposable listener;
+        public ListenerContent(HttpContent inner, IDisposable listener)
         {
             this.inner = inner;
             this.listener = listener;
@@ -337,7 +344,7 @@ public sealed partial class ExtensionDownloadStreamingCapabilityAdapter
         }
     }
 
-    private sealed class ListenerStream(Stream inner, Listener listener) : Stream
+    private sealed class ListenerStream(Stream inner, IDisposable listener) : Stream
     {
         public override bool CanRead => inner.CanRead;
         public override bool CanSeek => false;
