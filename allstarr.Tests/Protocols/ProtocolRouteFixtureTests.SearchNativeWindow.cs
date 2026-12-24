@@ -26,7 +26,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData(0, 40, true, false, true, null)]
     [InlineData(7, 5, true, true, false, null)]
     [InlineData(0, 20, false, true, false, null)]
-    public async Task SearchNativeWindow_MixedPlaylistSearchPreservesTheFullLibraryPage(int start, int limit, bool media, bool totalEnabled, bool countDespiteDisabled, string? sortOrder)
+    public async Task SearchNativeWindow_PlaylistSearchPreservesTheFullLibraryPage(int start, int limit, bool media, bool totalEnabled, bool countDespiteDisabled, string? sortOrder)
     {
         var calls = new List<(string Path, Dictionary<string, string> Query)>();
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
@@ -94,7 +94,7 @@ public sealed partial class ProtocolRouteFixtureTests
         for (var offset = 0; offset < rows.Length; offset += 500)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get,
-                $"http://fixture/Users/user-1/Items?SearchTerm=a&StartIndex={offset}&Limit=500&IncludeItemTypes=Audio,MusicAlbum,MusicArtist,Playlist&Fields=" +
+                $"http://fixture/Users/user-1/Items?SearchTerm=a&StartIndex={offset}&Limit=500&IncludeItemTypes=Playlist&Fields=" +
                 "ChildCount,CumulativeRunTimeTicks,DateCreated,Etag,ParentId,Path,SortName,ProviderIds,ChildCount,Overview" + (media ? ",MediaSources" : "") +
                 "&EnableTotalRecordCount=" + totalEnabled.ToString().ToLowerInvariant() + (sortOrder == null ? "" : "&SortOrder=" + sortOrder));
             using var previousResponse = await Send(request);
@@ -119,7 +119,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var currentWatch = System.Diagnostics.Stopwatch.StartNew();
         var requestPath = "/Items?userId=user-1&api_key=fixture&searchTerm=a&recursive=true" +
             $"&startIndex={start}&limit={limit}&" + string.Join('&', clientFields.Split(',').Select(field => "fields=" + field)) +
-            "&includeItemTypes=Audio&includeItemTypes=MusicAlbum&includeItemTypes=MusicArtist&includeItemTypes=Playlist" +
+            "&includeItemTypes=Playlist" +
             "&enableUserData=true&enableImageTypes=Primary&enableTotalRecordCount=" + totalEnabled.ToString().ToLowerInvariant() + (sortOrder == null ? "" : "&SortOrder=" + sortOrder);
         using var response = await client.GetAsync(requestPath);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -155,7 +155,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal((totalEnabled ? start + limit + 1 : 500).ToString(), native["Limit"]);
         Assert.Equal(totalEnabled.ToString().ToLowerInvariant(), native["EnableTotalRecordCount"]);
         Assert.Equal("0", native["StartIndex"]);
-        Assert.Equal("Audio,MusicAlbum,MusicArtist,Playlist", native["IncludeItemTypes"]);
+        Assert.Equal("Playlist", native["IncludeItemTypes"]);
         Assert.Equal("a", native["SearchTerm"]);
         if (totalEnabled) Assert.Equal("SortName", native["SortBy"]);
         else Assert.False(native.ContainsKey("SortBy"));
@@ -300,7 +300,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = factory.CreateClient();
         summaryProxy = factory.Services.GetRequiredService<JellyfinProxyService>();
         using var warm = await client.GetAsync("/Users/user-1/Views?api_key=fixture");
-        var pending = client.GetAsync("/Items?api_key=fixture&SearchTerm=a&IncludeItemTypes=Audio,MusicAlbum,MusicArtist,Playlist&Limit=2&Fields=DateCreated,Etag,ParentId,Path,SortName,ProviderIds,ChildCount,Overview");
+        var pending = client.GetAsync("/Items?api_key=fixture&SearchTerm=a&IncludeItemTypes=Playlist&Limit=2&Fields=DateCreated,Etag,ParentId,Path,SortName,ProviderIds,ChildCount,Overview");
         try { await Task.WhenAll(nativeStarted.Task, summariesStarted.Task, viewsStarted.Task).WaitAsync(TimeSpan.FromSeconds(10)); }
         finally { release.TrySetResult(); }
         using var response = await pending;
@@ -356,7 +356,7 @@ public sealed partial class ProtocolRouteFixtureTests
             services.AddSingleton(cache.Object);
         });
         using var client = factory.CreateClient();
-        using var response = await client.GetAsync("/Items?api_key=fixture&SearchTerm=a&IncludeItemTypes=MusicAlbum,Playlist&Limit=1&Fields=MediaSources&EnableTotalRecordCount=true");
+        using var response = await client.GetAsync("/Items?api_key=fixture&SearchTerm=a&IncludeItemTypes=Playlist&Limit=1&Fields=MediaSources&EnableTotalRecordCount=true");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(rows[0].ToJsonString(), JsonNode.Parse(body.RootElement.GetProperty("Items")[0].GetRawText())!.ToJsonString());
@@ -467,7 +467,7 @@ public sealed partial class ProtocolRouteFixtureTests
             return Json(200, JsonSerializer.Serialize(new { Items = selected.Take(int.Parse(query["Limit"])), TotalRecordCount = rows.Length }));
         });
         using var client = factory.CreateClient();
-        using var response = await client.GetAsync("/Items?api_key=fixture&SearchTerm=a&IncludeItemTypes=MusicArtist,Playlist&Limit=1");
+        using var response = await client.GetAsync("/Items?api_key=fixture&SearchTerm=a&IncludeItemTypes=Playlist&Limit=1");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal("native-09999", Assert.Single(body.RootElement.GetProperty("Items").EnumerateArray()).GetProperty("Id").GetString());

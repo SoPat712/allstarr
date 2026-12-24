@@ -71,12 +71,16 @@ public partial class JellyfinController
             return await ReadItemsByIdsAsync(requestedIds.ToString(), startIndex,
                 Request.Query.ContainsKey("Limit") ? limit : int.MaxValue, userId);
 
-        if (Request.Path.Value?.TrimEnd('/').Equals("/Playlists", StringComparison.OrdinalIgnoreCase) == true ||
-            playlistRequest)
-            return await ReadPlaylistBrowseAsync(userId, startIndex, playlistLimit, HttpContext.RequestAborted);
-
         var boundSearchTerm = searchTerm;
         searchTerm = GetEffectiveSearchTerm(searchTerm, Request.QueryString.Value);
+
+        // Jellyfin Web's search page asks for playlists, albums and songs in one request. The music is searched as in any
+        // other search, with the services' songs, and the playlists found are listed after it.
+        var musicBesidePlaylists = playlistRequest && !string.IsNullOrWhiteSpace(searchTerm)
+            ? string.Join(',', (ParseItemTypes(includeItemTypes) ?? []).Where(kind => !kind.Equals("Playlist", StringComparison.OrdinalIgnoreCase))) : "";
+        if (playlistRequest && !SearchesServices(musicBesidePlaylists))
+            return await ReadPlaylistBrowseAsync(userId, startIndex, playlistLimit, HttpContext.RequestAborted);
+        if (playlistRequest) includeItemTypes = musicBesidePlaylists;
 
         // Preserve Jellyfin's distinct primary and contributing artist relationships.
         var effectiveArtistIds = albumArtistIds ?? contributingArtistIds ?? artistIds;
@@ -245,7 +249,7 @@ public partial class JellyfinController
         _logger.LogDebug("Performing integrated search for: {Query}", cleanQuery);
 
         var itemTypes = ParseItemTypes(includeItemTypes);
-        var artistSearch = itemTypes?.Length == 1 && itemTypes[0].Equals("MusicArtist", StringComparison.OrdinalIgnoreCase);
+        var artistSearch = !playlistRequest && itemTypes?.Length == 1 && itemTypes[0].Equals("MusicArtist", StringComparison.OrdinalIgnoreCase);
         var integratedFetchLimit = artistSearch ? 200 : GetIntegratedSearchFetchLimit(startIndex, limit);
         var externalSearchLimits = GetExternalSearchLimits(itemTypes, integratedFetchLimit, includePlaylistsAsAlbums: true);
         _logger.LogDebug(
@@ -256,6 +260,7 @@ public partial class JellyfinController
             externalSearchLimits.ArtistLimit);
 
         var context = HttpContext.RequireProtocolExecutionContext();
+        var foundPlaylists = playlistRequest ? ReadSearchedPlaylistsAsync(userId, integratedFetchLimit) : null;
         var nativeSearch = new JellyfinNativeMusicSearch(
             cancellationToken => GetLocalSearchResultForCurrentRequest(
                 cleanQuery, includeItemTypes, artistSearch ? int.MaxValue : integratedFetchLimit, recursive, userId, cancellationToken),
@@ -328,6 +333,7 @@ public partial class JellyfinController
             _logger.LogDebug("Adding {Count} songs to results", allSongs.Count);
             items.AddRange(allSongs);
         }
+        if (foundPlaylists != null) items.AddRange(await foundPlaylists);
 
         if (artistSearch) return await ShapeProviderQueryAsync(items, nativeAlreadyFiltered: true, defaultLimit: limit,
             searchPaginationScope: SearchPaginationScope(includeItemTypes));
@@ -339,6 +345,27 @@ public partial class JellyfinController
                 .Where(item => GetItemType(item) == "MusicAlbum").Select(item => GetItemStringValue(item, "Id")));
         var response = _searchProtocolAdapter.ShapeItemsResponse(items, startIndex, limit);
         return new ContentResult { Content = response.Body, ContentType = response.ContentType, StatusCode = response.StatusCode };
+    }
+
+    private static bool SearchesServices(string itemTypes) => itemTypes.Split(',').Any(kind =>
+        kind.Equals("Audio", StringComparison.OrdinalIgnoreCase) || kind.Equals("MusicAlbum", StringComparison.OrdinalIgnoreCase) ||
+        kind.Equals("MusicArtist", StringComparison.OrdinalIgnoreCase));
+
+    // The playlists a search for several kinds finds. Failing to read them doesn't cost the listener the music.
+    private async Task<List<Dictionary<string, object?>>> ReadSearchedPlaylistsAsync(string? userId, int limit)
+    {
+        try
+        {
+            if (await ReadPlaylistBrowseAsync(userId, 0, limit, HttpContext.RequestAborted, playlistsOnly: true) is not
+                    ContentResult { Content: { } content } || JsonNode.Parse(content)?["Items"] is not JsonArray rows) return [];
+            return rows.OfType<JsonObject>().Where(row => row["Type"]?.ToString() == "Playlist")
+                .Select(row => row.Deserialize<Dictionary<string, object?>>()!).ToList();
+        }
+        catch (Exception error) when (!HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            _logger.LogWarning("Playlists could not be searched ({ErrorType})", error.GetType().Name);
+            return [];
+        }
     }
 
     private Dictionary<string, object?> RenderQuerySearchEntry(string query, MusicSearchEntry<Dictionary<string, object?>> entry)
@@ -530,6 +557,7 @@ public partial class JellyfinController
         // Each source contributes the same prefix; apply client paging only after merging.
         queryParams["StartIndex"] = "0";
         queryParams["Limit"] = fetchLimit.ToString(CultureInfo.InvariantCulture);
+        if (!string.IsNullOrWhiteSpace(includeItemTypes)) queryParams["IncludeItemTypes"] = includeItemTypes;
 
         _logger.LogDebug(
             "SEARCH TRACE: local proxy request endpoint='{Endpoint}' query='{SafeQuery}'",
@@ -1170,7 +1198,7 @@ public partial class JellyfinController
             Encoding.UTF8.GetBytes(context.VerifiedBackendPrincipalId + ":" + item["Id"]?.ToString())));
     }
 
-    private async Task<IActionResult> ReadPlaylistBrowseAsync(string? userId, int startIndex, int limit, CancellationToken token)
+    private async Task<IActionResult> ReadPlaylistBrowseAsync(string? userId, int startIndex, int limit, CancellationToken token, bool playlistsOnly = false)
     {
         userId ??= Request.Query["UserId"].FirstOrDefault();
         const string endpoint = "Items";
@@ -1184,7 +1212,7 @@ public partial class JellyfinController
             await _virtualPlaylistProtocolAdapter.IsMusicLibraryAsync(context, parentId, token);
         if (!string.IsNullOrWhiteSpace(parentId) && (musicLibraryParent || parentId.Equals(folderId, StringComparison.OrdinalIgnoreCase)))
             parameters.Remove("ParentId");
-        if (Request.Path.Value?.TrimEnd('/').Equals("/Playlists", StringComparison.OrdinalIgnoreCase) == true ||
+        if (playlistsOnly || Request.Path.Value?.TrimEnd('/').Equals("/Playlists", StringComparison.OrdinalIgnoreCase) == true ||
             string.IsNullOrWhiteSpace(parameters.GetValueOrDefault("IncludeItemTypes")))
         {
             parameters["IncludeItemTypes"] = "Playlist";
