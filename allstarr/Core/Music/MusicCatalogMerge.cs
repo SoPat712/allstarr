@@ -129,7 +129,7 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
             .ToHashSet(StringComparer.Ordinal);
         var known = linked.ToLookup(link => Service(link.ProviderId), link => ServiceCatalog.Key(link.ProviderId, link.ArtistId), StringComparer.Ordinal);
         bool IsLinked(Artist artist) => known[Service(artist.ExternalProvider!)].Contains(ServiceCatalog.Key(artist.ExternalProvider!, artist.ExternalId!));
-        var albums = linkedAlbums.OfType<List<Album>>().SelectMany(found => found).ToList();
+        var albums = linkedAlbums.OfType<List<Album>>().SelectMany(found => Led(found, artistKey)).ToList();
         var answered = albums.Count > 0;
         var part = linkedAlbums.Contains(null);
         var late = false;
@@ -166,7 +166,7 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
                 if (catalog.Count == 0 || !IsLinked(candidate) &&
                     !catalog.Any(album => owned.Contains(MusicAlbumReleases.PlainTitleKey(album)))) continue;
                 services.Add(Service(candidate.ExternalProvider!));
-                albums.AddRange(catalog);
+                albums.AddRange(Led(catalog, artistKey));
             }
         }
         if (albums.Count == 0) return new([], !answered ? AskAgainAfterNothing : part ? AskAgainAfterPart : AskAgainAfter, late);
@@ -196,6 +196,14 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
     {
         try { return await providers.GetArtistAlbumsAsync(context, provider, artistId); }
         catch (Exception error) when (error is not OperationCanceledException) { return null; }
+    }
+
+    // Some services list what an artist only appears on among their albums, and the page files every one under the artist.
+    // A service that knows the artist by another name leads none of them here, so its list stays as it is.
+    private static IReadOnlyList<Album> Led(IReadOnlyList<Album> catalog, string artistKey)
+    {
+        var led = catalog.Where(album => string.IsNullOrWhiteSpace(album.Artist) || LeadArtistMatches(album.Artist, artistKey)).ToArray();
+        return led.Length > 0 ? led : catalog;
     }
 
     private static string Service(string provider) => ServiceCatalog.Of(provider);

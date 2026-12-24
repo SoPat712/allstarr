@@ -261,6 +261,24 @@ public sealed class MusicCatalogMergeTests
     }
 
     [Fact]
+    public async Task ArtistAlbums_LeaveOutWhatTheArtistOnlyAppearsOn()
+    {
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        gateway.Setup(item => item.SearchAsync(_context, "Grimes", 0, 0, 20, null))
+            .ReturnsAsync(new SearchResult { Artists = [AppleArtist("271256", "Grimes", 0)] });
+        var guest = AppleAlbum("a3", "Pynk (feat. Grimes) - Single");
+        guest.Artist = "Janelle Monáe";
+        var joint = AppleAlbum("a4", "Shinigami Eyes");
+        joint.Artist = "Grimes & Dorian Electra";
+        gateway.Setup(item => item.GetArtistAlbumsAsync(_context, "applemusic", "271256"))
+            .ReturnsAsync([AppleAlbum("a1", "Visions"), guest, joint]);
+
+        var albums = await new MusicCatalogMerge(gateway.Object).MissingArtistAlbumsAsync(_context, "Grimes", [NativeAlbum("Visions")]);
+
+        Assert.Equal(["ext-applemusic-album-a4"], albums.Select(album => album.Id));
+    }
+
+    [Fact]
     public async Task ArtistAlbums_NeedAnArtistName()
     {
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
