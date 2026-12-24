@@ -56,7 +56,7 @@
   <li><strong>Backups</strong>, made every day by default. A backup holds the database and the encryption keys, so anyone with a backup can read the saved credentials: keep backups as private as the server itself.</li>
 </ul>
 <p>Allstarr writes its logs to the container's output only, not to log files. Tokens, passwords, cookies, API keys and similar values are replaced with <code>&lt;redacted&gt;</code> before a line is written, and support bundles are redacted the same way.</p>
-<p>Your media server's own files are only read, never changed.</p>
+<p>Your media server's own files are only read, never changed. The one exception is off by default: with <strong>Save a chosen lyrics version to the song's file</strong> on, an administrator's pick is written to that song's lyrics tags.</p>
 <h2 id="what-allstarr-sends-to-other-services">What Allstarr sends to other services</h2>
 <p>Allstarr works by talking to other services on your household's behalf. Each one sees your server's internet address and what Allstarr asks it, and handles that under its own privacy policy. Requests identify themselves as Allstarr; MusicBrainz and ListenBrainz requests also carry the project's contact address, never yours.</p>
 <p><strong>Your media server</strong> (Jellyfin, or a Subsonic or OpenSubsonic server such as Navidrome) receives what your music apps send through Allstarr, and Allstarr reads your library from it.</p>

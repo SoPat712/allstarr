@@ -22,7 +22,7 @@ No. Every service is optional, and with none connected your apps show your own l
 
 ### Does it change my music files?
 
-Your existing library files are only ever read. Allstarr writes to its own data folder, and to a library folder only if an administrator approves one for added songs. See [adding to your library](../user-guide.md#adding-to-your-library).
+Your existing library files are only ever read, unless you turn on [saving chosen lyrics to them](lyrics.md#saving-a-chosen-version-to-the-songs-file), which is off by default. Allstarr writes to its own data folder, and to a library folder only if an administrator approves one for added songs. See [adding to your library](../user-guide.md#adding-to-your-library).
 
 ### Do I need Redis, Valkey or a database server?
 

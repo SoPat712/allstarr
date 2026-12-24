@@ -67,7 +67,7 @@ dashboard: http://localhost:5275
 
 Each installation fronts one server type, Jellyfin or Subsonic, and serves one household. Every music service is optional: with none connected, your apps behave just like they do against the media server. Allstarr isn't trying to replace Jellyfin, Navidrome or any other media server.
 
-Allstarr keeps its database, encryption key ring and the music it saves in one data folder, and it treats your media server's files as read-only. Third-party extensions only get installed after their checksum is verified and their permissions are reviewed.
+Allstarr keeps its database, encryption key ring and the music it saves in one data folder, and it treats your media server's files as read-only, unless you turn on saving chosen lyrics to them. Third-party extensions only get installed after their checksum is verified, and only run after you've reviewed their permissions.
 
 ## Requirements
 
@@ -105,7 +105,7 @@ If you'd rather open the dashboard from other machines on your network, see [pri
 
 1. **Connect your media server.** Choose Jellyfin or Subsonic and enter an address that works from inside the container. Heads up: `localhost` inside the container means Allstarr itself, so for a server on the same host, use `http://host.docker.internal:8096` for Jellyfin or `http://host.docker.internal:4533` for Navidrome. Setup also looks for Jellyfin or Navidrome servers it can reach and offers them, so you can just pick one instead of typing. Sign in with a media-server administrator account. On Jellyfin, leave **Let Allstarr tell Jellyfin when it adds songs** on (it's on by default) so Allstarr can index your library and keep playlists in sync; you can change it later in **Settings → People and sign-in**. On Subsonic, leave **Allow Subsonic access** on (also the default) so Allstarr can index your library. A Subsonic server only answers to a password, so Allstarr keeps that account's password, encrypted. Allstarr then checks the account, saves the connection and restarts, and it keeps no other password. Until that's done, music apps that connect are told Allstarr isn't set up yet.
 2. **Follow the setup guide.** It has three steps: your media server (already done by now), where songs you don't own should come from, and your music apps. You can skip the last two and come back any time from **Settings → Setup guide**. Everything else, such as sound quality, playlists and lyrics, has defaults you can change later in **Settings**. Everyone signs in with their usual media-server account, and administrators come from the media server.
-3. **Connect services.** The guide's **Choose your sources** step gets you started. For more, choose **Connect account** in **Sources → Accounts**, or open a service in **Sources → Services**. Extensions go in with **Sources → Services → Add extension**. An account is either **Shared** (used for the whole household) or **Personal** (one listener's). Listeners can connect their own accounts unless an administrator turns that off in **Settings → Music sources**, which is also where the source order for search, downloads, streaming, playlists and lyrics lives.
+3. **Connect services.** The guide's **Choose your sources** step gets you started. For more, choose **Connect account** in **Sources → Accounts**, or open a service in **Sources → Services**. Extensions go in with **Sources → Services → Add extension**. An account is either Shared (**Everyone in the household** can use it) or Personal (**Only you**, one listener's). Listeners can connect their own accounts unless an administrator turns that off in **Settings → Music sources**, which is also where the source order for search, downloads, streaming, playlists and lyrics lives.
 4. **Connect your music apps.** The guide's last step shows what to type into an app. If you opened the dashboard at your server's own address, it also suggests the **Music-client address** your listeners will use, for example `http://192.0.2.10:5274`, and **Use this address** saves it. Behind a reverse proxy, enter your HTTPS address instead. You'll find the same card in **Settings → Apps**. Apps built for Allstarr's own client API also need **Apps built for Allstarr** turned on there; it's off by default.
 
 The [user guide](docs/user-guide.md) goes through the dashboard in a lot more detail.
@@ -118,6 +118,8 @@ The dashboard shows the address and your username under **Connect a music app** 
 
 - Jellyfin: Finer Player, Musiver, Feishin, Finamp and Symfonium.
 - Subsonic: Feishin, Tempo and Symfonium.
+
+[Songbird](https://github.com/SoPat712/songbird) is the app I'm building to go with Allstarr, for iPhone, iPad, Apple Watch and CarPlay. It uses Allstarr's own [client API](docs/api/README.md), so mixes, word-by-word lyrics and adding songs to your library are part of the app. It's still in development and not on the App Store yet, but you can build it from source today.
 
 Not every app behaves perfectly, so [client compatibility](docs/operations/client-compatibility.md) lists the known limits. When something's off, listeners can tell their administrator from **Report a problem**.
 

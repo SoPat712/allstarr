@@ -23,7 +23,7 @@ The key ring, download and kept folders can live outside the data folder through
 
 The database also holds problem reports. They're included in backups and never sent to an outside service.
 
-Your original media-server music is only ever read, never changed.
+Your original media-server music is only ever read, never changed, unless you turn on [saving chosen lyrics to the song's file](lyrics.md#saving-a-chosen-version-to-the-songs-file).
 
 ## Song cache and kept songs
 

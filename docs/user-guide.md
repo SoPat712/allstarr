@@ -27,9 +27,9 @@ What you see depends on whether you're a listener or an administrator:
 
 | Page | Listeners | Administrators also get |
 | --- | --- | --- |
-| Library | Playlists, Smart playlists, Matches, To library, Wanted, Import | Cached, Kept and Duplicates, artist matches in Matches, and any listener's wanted songs |
+| Library | Playlists, Smart playlists, Matches, To library, Wanted, Move your music | Cached, Kept, Duplicates and Damaged, artist matches in Matches, and any listener's wanted songs |
 | Sources | **Available services** and **My accounts** | Every account, shared accounts, extensions and checks |
-| Activity | History and Plays | Jobs, Tasks, Reports, and an **Everyone** view of household work |
+| Activity | Events and Plays | Jobs, Tasks, Reports, and an **Everyone** view of household work |
 | Settings | Listening, Appearance, Adding to the library, Alerts | Every household and server setting |
 
 Pages update on their own when something changes, even when the change was made in another tab. Anything you've typed into a form and haven't saved yet is kept.
@@ -59,7 +59,7 @@ If you're curious how playback picks a source, or what `[A]` titles mean in each
 
 ## Library
 
-**Library** has Playlists, Smart playlists, Matches, To library, Wanted and Import. Administrators also see Cached, Kept and Duplicates; see [Cached and kept songs](#cached-and-kept-songs) and [Duplicate songs](#duplicate-songs).
+**Library** has Playlists, Smart playlists, Matches, To library, Wanted and Move your music. Administrators also see Cached, Kept, Duplicates and Damaged; see [Cached and kept songs](#cached-and-kept-songs), [Duplicate songs](#duplicate-songs) and [Damaged files](#damaged-files).
 
 ### Playlists
 
@@ -121,7 +121,7 @@ Open a song to compare it with what actually plays, then:
 
 ![Matches with Needs a look selected and one song open: your playlist's version beside the Deezer version that plays, what differs, and a 99% library copy under Other choices](images/guide-matches.webp)
 
-- Pick another candidate under **Other choices**, or use **Search for another version…** to search your library and services (**Manual only** sources included). Then choose **Use** *service* **version**. Administrators can save it **For me** or **For the household**. A personal choice beats a household choice, and a household choice beats automatic matching.
+- Pick another candidate under **Other choices**, or use **Search for another version…** to search your library and services (**Manual only** sources included). Then choose **Use** *service* **version**. Administrators can save it for **Only you** or **Everyone in the household**. A personal choice beats a household choice, and a household choice beats automatic matching.
 - **Nothing fits** rejects the current candidates.
 - The **More** menu has **Rematch**, **Wrong lyrics?** and **Report a problem**.
 
@@ -143,7 +143,9 @@ When the household sets an allowance, **Your allowance** at the top shows how ma
 
 Allstarr tries each song again by itself: right away, then after 4 hours, a day and a week, then every week. If a turn falls due while a service is failing, it waits an hour for that service instead of counting as a try, and the song says what it's waiting for. **Try now** asks again straight away. Open a song to see why it's wanted, how often it was tried, when it was first seen, last tried and will next be tried, plus a link to its playlist or addition. Administrators can choose a **Listener** to see and retry that person's wanted songs.
 
-### Import
+### Move your music
+
+<a id="import"></a>
 
 **Move your music** moves a Spotify or Apple Music collection into Allstarr. Nothing changes in Apple Music or Spotify.
 
@@ -176,7 +178,7 @@ Each recipe draws on your own listening and fills in from your services when it 
 
 **New releases** lists new music from artists you follow. Open **Following** to see and find artists, or use the menu for **Follow my top artists** and **Follow artists from my hearts**. Filter by **Albums**, **EPs** or **Singles**. Open a release for **Add to apps** or **Dismiss release**. Just Dropped collects new releases every Friday.
 
-The list is kept short on purpose. Deluxe, clean and remastered editions of a release are shown once, under the standard edition (open **other editions** on its card to see them). A single whose songs you already have on an album or in your library is left out. Live, remix and compilation releases are left out too, unless the household turns them on with the `Releases:IncludeLive`, `Releases:IncludeRemixes` and `Releases:IncludeCompilations` settings.
+The list is kept short on purpose. Deluxe, clean and remastered editions of a release are shown once, under the standard edition (open **other editions** on its card to see them). A single whose songs you already have on an album or in your library is left out. Live, remix and compilation releases are left out too, unless you include them in an artist's own rule.
 
 Each followed artist uses the household rule until you give it one of its own. In **Following**, choose **Rule** beside an artist to pick whether its new releases are only listed or also added to your library, which kinds get added (albums, EPs, singles), and whether live recordings, remixes and compilations are included. The preview shows which of the artist's releases from the last year the rule would add or list, and which it would skip and why. Adding starts when you save; releases that are already out aren't added.
 
@@ -206,7 +208,7 @@ Look over each file's preview before you confirm it. Imports run in the backgrou
 
 Music apps get lyrics from the sources your administrator set in **Settings → Music sources → Lyrics**, tried in that order. The order can include lyrics saved next to kept copies, and your media server's own lyrics.
 
-To fix a song's lyrics, open it in **Matches** and choose **Wrong lyrics?**. Preview each source, then choose **Use this source for this recording**. This saves a source, not the words themselves, so if the source goes away, Allstarr goes back to the normal order. Administrators can save the choice for **Only me** or the **Household**. **Use household default** or **Use automatic selection** removes a saved choice.
+To fix a song's lyrics, open it in **Matches** and choose **Wrong lyrics?**. Preview each source, then choose **Use this source for this recording**. This saves a source, not the words themselves, so if the source goes away, Allstarr goes back to the normal order. Administrators can save the choice for **Only you** or **Everyone in the household**. **Use household default** or **Use automatic selection** removes a saved choice.
 
 The sources, their order and how each one works are in [lyrics sources](operations/lyrics.md).
 
@@ -273,7 +275,7 @@ A report started from a song includes its details, such as the saved match and w
 
 1. Start the stack as the [quick start](../README.md#quick-start) shows, then open the dashboard.
 2. Under **Connect your media server**, choose **Jellyfin** or **Subsonic**, enter its address and sign in as a media-server administrator. The address has to work from inside the container, such as `http://host.docker.internal:8096` for Jellyfin on the same host. Media servers Allstarr can reach are offered as choices that fill in the type and address for you. On Jellyfin, leave **Let Allstarr tell Jellyfin when it adds songs** on (the default) so Allstarr can index your library and keep playlists in sync. On Subsonic, leave **Allow Subsonic access** on (the default) for the same reason; Allstarr then keeps that account's password, encrypted. Otherwise the password is thrown away. The connection is saved in the data folder and Allstarr restarts. If setup can't reach the server, see [troubleshooting](operations/troubleshooting.md#setup-cant-reach-the-media-server).
-3. When Allstarr is back, you're still signed in with the administrator account you just used (if it couldn't keep that sign-in, it asks for the same account once more). **Set up Allstarr** then has three steps: **Your media server**, which is done by now, **Choose your sources** and **Connect your music apps**. Choose **Continue** or **Skip for now** on each; your progress is saved for your account. **Finish setup** skips what's left. You can reopen the guide any time from **Settings → Setup guide**, or **Continue setup** on Home, and nothing gets reset. Everything else has a default, so change it when you feel like it: sound quality and lyrics in **Settings**, playlists in **Library**, listening history in **Sources**.
+3. When Allstarr is back, you're still signed in with the administrator account you just used (if it couldn't keep that sign-in, it asks for the same account once more). **Set up Allstarr** then has three steps: **Your media server**, which is done by now, **Choose your sources** and **Connect your music apps**. Choose **Continue** or **Skip for now** on each; your progress is saved for your account. **Finish setup** skips what's left. You can reopen the guide any time from **Settings → Setup guide**, or **Continue setup** on Home, and nothing gets reset. Everything else has a default, so change it when you feel like it: sound quality and lyrics in **Settings**, playlists in **Library**, scrobbling in **Sources**.
 4. In **Choose your sources**, connect the services you have. You can add more later in **Sources**, and set their order in **Settings → Music sources**. If you don't have a streaming account of your own, the step asks whether to use the SpotiFLAC extension catalog (now published as [Mornye](https://github.com/mornyeapp/Mornye-Extension)): choose **Yes, add this catalog**, then install the services you want from it. Please keep in mind that other people make these extensions, not Allstarr, and each one shows what it may do before it's turned on. Some, such as Deezer and Tidal, sign in through a check page. Allstarr's sign-in helper handles that by itself, and only if it can't does their page under **Sources** show you how to finish it by hand. Once you turn one on, the step lists it under **Added to your sources** with what it adds, and one you downloaded but haven't reviewed yet shows as **Not on yet**, with a link to its review under **Sources**.
 5. **Connect your music apps** shows the server address, username and app type to enter in a music app. If you opened the dashboard at your server's own address, it suggests the address for you: choose **Use this address**. Otherwise enter it under **Music-client address**, usually `http://<your server>:5274` or your HTTPS address. Each listener then sees it in their own settings, and you can change it in **Settings → Apps**.
 6. I'd suggest testing ordinary library playback in a music app before you add playlists or services.
@@ -313,7 +315,7 @@ To connect a service:
 
 1. Open it in **Sources → Services**.
 2. Choose **Connect account**, or fill in its **Server settings** if it has some.
-3. Pick the smallest audience that needs it: **Personal** for one listener, or **Shared** for everyone.
+3. Under **Who can use it?**, pick the smallest audience that needs it: **Only you** (a Personal account), or **Everyone in the household** (a Shared one).
 4. Save, then test it.
 
 **Sources → Accounts → Connect account** works the same way from the other side: pick the service first, then the account details.

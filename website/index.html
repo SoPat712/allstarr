@@ -136,7 +136,7 @@
               <ul>
                 <li>See at a glance which sources work and which need attention.</li>
                 <li>Set each source to on, manual only or off.</li>
-                <li>Extensions are checked and their permissions reviewed before they install.</li>
+                <li>Extensions are checked before they install, and only run after their permissions are reviewed.</li>
               </ul>
             </div>
             <figure class="frame">
@@ -171,7 +171,7 @@
             <h3>Your music app</h3>
             <p>The Jellyfin or Subsonic app you already use, signed in with your usual account.</p>
             <ul class="tags" aria-label="Examples">
-              <li>Finamp</li><li>Feishin</li><li>Symfonium</li><li>Tempo</li><li>Jellyfin Web</li>
+              <li>Finamp</li><li>Feishin</li><li>Symfonium</li><li>Tempo</li>
             </ul>
           </li>
           <li class="arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15"/><path d="m13 6 6 6-6 6"/></svg></li>
@@ -222,7 +222,7 @@ docker compose up -d</code></pre>
           <li>
             <h3>Connect your media server</h3>
             <p>Open the dashboard at <code>http://localhost:5275</code> (on a headless server, through an SSH tunnel). Choose Jellyfin or Subsonic, enter its address and sign in with an administrator account.</p>
-            <p>The setup guide then walks through sources and household settings.</p>
+            <p>The setup guide then walks through your sources and connecting your music apps.</p>
           </li>
           <li>
             <h3>Point your app at Allstarr</h3>
@@ -247,7 +247,7 @@ docker compose up -d</code></pre>
             <div class="frame">
               <picture>
                 <source srcset="assets/screens/activity-dark.webp" media="(prefers-color-scheme: dark)">
-                <img src="assets/screens/activity-light.webp" width="1360" height="850" loading="lazy" alt="Activity, History: today's events, such as a playlist update, a song kept, a listen sent to Last.fm and a playlist import, all succeeded.">
+                <img src="assets/screens/activity-light.webp" width="1360" height="850" loading="lazy" alt="Activity, Events: today's events, such as a playlist update, a song kept, a listen sent to Last.fm and a playlist import, all succeeded.">
               </picture>
             </div>
             <figcaption>Activity shows what Allstarr did for each listener, with the imports, matching and downloads it is working on.</figcaption>
@@ -301,7 +301,7 @@ docker compose up -d</code></pre>
           <details>
             <summary>Which music apps work with Allstarr?</summary>
             <div class="answer">
-              <p>Apps that talk to Jellyfin or Subsonic, depending on which server your Allstarr fronts. For Jellyfin: Finer Player, Musiver, Feishin, Finamp, Jellyfin Web and Symfonium. For Subsonic and OpenSubsonic: Feishin, Tempo and Symfonium. <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/connect-apps.md">Connect a music app</a> has the steps for each one and says how far it has been checked, and <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/client-compatibility.md">client compatibility</a> lists known limits.</p>
+              <p>Apps that talk to Jellyfin or Subsonic, depending on which server your Allstarr fronts. For Jellyfin: Finer Player, Musiver, Feishin, Finamp and Symfonium. For Subsonic and OpenSubsonic: Feishin, Tempo and Symfonium. <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/connect-apps.md">Connect a music app</a> has the steps for each one and says how far it has been checked, and <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/client-compatibility.md">client compatibility</a> lists known limits.</p>
             </div>
           </details>
           <details>
@@ -325,7 +325,7 @@ docker compose up -d</code></pre>
           <details>
             <summary>Will it change my music files?</summary>
             <div class="answer">
-              <p>No. Allstarr treats your media server's files as read-only. It writes only to its own folders and to a folder you choose for songs added to your library.</p>
+              <p>No. Allstarr treats your media server's files as read-only. It writes only to its own folders and to a folder you choose for songs added to your library. One setting, off by default, can save the lyrics you choose into a song's file.</p>
             </div>
           </details>
           <details>

@@ -1,6 +1,6 @@
 # Architecture overview
 
-Allstarr is a music middleware service. Your music apps see a Jellyfin or Subsonic-compatible surface; behind it, tracks resolve through a provider-neutral capability core, and operational state lives in SQLite. It sits in front of a media server you already run. When it adds to your library, it writes new files only to approved folders, and your existing backend files stay untouched.
+Allstarr is a music middleware service. Your music apps see a Jellyfin or Subsonic-compatible surface; behind it, tracks resolve through a provider-neutral capability core, and operational state lives in SQLite. It sits in front of a media server you already run. When it adds to your library, it writes new files only to approved folders, and your existing backend files stay untouched. One setting is the exception, and it's off by default: saving an administrator's chosen lyrics to the song's file.
 
 ## Runtime invariants
 
@@ -297,7 +297,7 @@ Durable playback signals capture the observation at ingestion; listening events 
 
 Shared lyrics resolution follows the household lyrics order and the exact listener's effective availability policy. Native backend results enter that same selection loop through request-scoped, authorized callbacks. Media-server lyrics are movable rather than fixed ahead of providers, and the selected native response retains its original dialect fields. Native song metadata must identify the requested item before it can be sent to another source. The catalog provider does not jump ahead of the saved order.
 
-Automatic lookup starts up to four eligible remote sources together, giving earlier sources a short priority window before returning a lower-priority answer. Saved order ranks answers before word, line or plain timing quality; an earlier plain answer can beat a later timed answer. Rate-limited sources join parallel lookup only with recent healthy checks. Owned, bounded late attempts may finish and populate the existing cache. Unneeded cross-service discovery waits until known attempts have finished without an answer. A source failure permits fallback, while cancellation stops new work.
+Automatic lookup starts up to four eligible remote sources together, giving earlier sources a short priority window before returning a lower-priority answer. Each answer is scored (`LyricsQuality`): word timing beats line timing, line timing beats plain text, and timing that doesn't fit the song costs points. Equal scores go to the answer with more lines, then to the earlier source in the saved order. Rate-limited sources join parallel lookup only with recent healthy checks. Owned, bounded late attempts may finish and populate the existing cache. Unneeded cross-service discovery waits until known attempts have finished without an answer. A source failure permits fallback, while cancellation stops new work.
 
 Lyrics selection reuses verified saved recording aliases. When configured, optional identity discovery can query metadata through the existing cross-service lookup after known attempts fail. SpicyLyrics uses known Spotify identities without initiating that lookup. Native canonical identity comes from the authorized library index. A missing exact source ID can use the same account-aware identity router for Apple and extension lyrics, without starting new matching work. The host stamps the selected source ID; provider metadata cannot impersonate a native backend result.
 
@@ -339,7 +339,7 @@ Subsonic retains its optional listener/protocol probe. The persisted synthetic d
 
 ## Cache and media
 
-Application cache metadata lives only in bounded process memory (16 MiB, 10,000 entries, 1 MiB per entry). Artwork, its descriptors, and lyrics use the bounded file cache. Restarting clears memory entries; file entries retain their absolute expiry. Neither cache tier owns durable records. Settings → Storage and speed reports memory and disk usage and supports category-specific cleanup.
+Application cache metadata lives in bounded process memory (16 MiB, 10,000 entries, 1 MiB per entry). Artwork, its descriptors, and lyrics use the bounded file cache, where each category has its own size and entry limits. Search answers and service metadata are written to both (`ApplicationCachePayloadPolicy.IsRestartSafe`). Restarting clears memory entries; file entries retain their absolute expiry, and memory refills from them. Neither cache tier owns durable records. Settings → Storage and speed reports memory and disk usage and supports category-specific cleanup.
 
 Media assets should be resolved through shared cache policy and key namespaces. Provider tokens, credentials, and signed URLs must not appear in keys, logs, or diagnostics. Every cache key namespace, with its category, storage tier, lifetime and size limits, is registered in [`allstarr/Core/Caching/ApplicationCachePolicyRegistry.cs`](../../allstarr/Core/Caching/ApplicationCachePolicyRegistry.cs); if you add a namespace, register it there too.
 
