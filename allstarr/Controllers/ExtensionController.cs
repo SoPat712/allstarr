@@ -131,6 +131,7 @@ public sealed class ExtensionController(
     }
 
     [HttpGet("providers/{extensionId}/icon")]
+    [ListenerAccess]
     public async Task<IActionResult> ProviderIcon(string extensionId, CancellationToken cancellationToken)
     {
         if (!HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) ||

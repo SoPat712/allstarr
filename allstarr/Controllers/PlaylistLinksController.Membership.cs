@@ -1,4 +1,5 @@
 using allstarr.Core.Playlists;
+using allstarr.Filters;
 using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers;
@@ -6,6 +7,7 @@ namespace allstarr.Controllers;
 public sealed partial class PlaylistLinksController
 {
     [HttpGet("membership")]
+    [ListenerAccess]
     public Task<IActionResult> Membership(
         [FromQuery] Guid? canonicalRecordingId,
         [FromQuery] string? providerId,

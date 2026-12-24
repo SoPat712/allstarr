@@ -62,6 +62,7 @@ public sealed class ProblemAlertsController(ProblemAlertService alerts, Listener
     });
 
     [HttpGet("notifications")]
+    [ListenerAccess]
     public Task<IActionResult> Notifications(CancellationToken token) =>
         ExecuteAsync(async session => Ok(await notifications.ReadSettingsAsync(session, token)));
 

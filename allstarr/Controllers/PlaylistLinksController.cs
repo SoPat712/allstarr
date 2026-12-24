@@ -262,6 +262,7 @@ public sealed partial class PlaylistLinksController(
     }
 
     [HttpGet("/api/admin/playlist-sources/public/{providerId}/playlists")]
+    [ListenerAccess]
     public Task<IActionResult> BrowsePublicUserPlaylists(string providerId,
         [FromQuery] string sourceUserId, [FromQuery] string? cursor, [FromQuery] int limit = 100,
         CancellationToken cancellationToken = default) => Execute(async _ =>
@@ -341,6 +342,7 @@ public sealed partial class PlaylistLinksController(
     }
 
     [HttpGet("/api/admin/playlist-sources/public/{providerId}/playlists/{playlistId}/artwork")]
+    [ListenerAccess]
     public Task<IActionResult> PublicSourcePlaylistArtwork(string providerId, string playlistId,
         [FromQuery] string? revision, CancellationToken cancellationToken) => Execute(async session =>
     {
@@ -630,6 +632,7 @@ public sealed partial class PlaylistLinksController(
     });
 
     [HttpGet("{id:guid}/export")]
+    [ListenerAccess]
     public Task<IActionResult> Export(Guid id, [FromQuery] string format = "m3u8",
         CancellationToken cancellationToken = default) => Execute(async session =>
     {

@@ -79,6 +79,27 @@ public class AdminAuthenticationMiddlewareTests
         Assert.Equal(expected == StatusCodes.Status204NoContent, nextInvoked);
     }
 
+    [Theory]
+    [InlineData(true, StatusCodes.Status204NoContent)]
+    [InlineData(false, StatusCodes.Status403Forbidden)]
+    public async Task InvokeAsync_Listener_OpensOnlyTheAddressesMarkedForListeners(bool marked, int expected)
+    {
+        await using var auth = await AdminAuthSessionTestSupport.CreateLinkedAsync();
+        var session = await auth.CreateSessionAsync(userId: "user-1", userName: "avery", isAdministrator: false,
+            jellyfinAccessToken: "token", jellyfinServerId: "server");
+        var middleware = new AdminAuthenticationMiddleware(context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status204NoContent;
+            return Task.CompletedTask;
+        }, auth.Service, NullLogger<AdminAuthenticationMiddleware>.Instance);
+        var context = CreateContext("/api/admin/invented", HttpMethods.Get, 5275, session.SessionId);
+        context.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(marked ? [new allstarr.Filters.ListenerAccessAttribute()] : Array.Empty<object>()), "route"));
+
+        await middleware.InvokeAsync(context);
+
+        Assert.Equal(expected, context.Response.StatusCode);
+    }
+
     [Fact]
     public async Task InvokeAsync_AdminUser_UnknownAdminAddress_Returns404()
     {

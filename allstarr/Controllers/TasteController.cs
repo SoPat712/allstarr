@@ -11,6 +11,7 @@ namespace allstarr.Controllers;
 
 [ApiController]
 [Route("api/admin/taste")]
+[ListenerAccess]
 [ServiceFilter(typeof(AdminPortFilter))]
 public sealed class TasteController(TasteService taste, IDbContextFactory<AllstarrDbContext> factory,
     SoundProfileService? sound = null) : ControllerBase

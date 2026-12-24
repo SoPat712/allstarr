@@ -12,6 +12,7 @@ namespace allstarr.Controllers;
 /// <summary>The signed-in listener's smart playlists, for the dashboard's editor.</summary>
 [ApiController]
 [Route("api/admin/smart-playlists")]
+[ListenerAccess]
 [ServiceFilter(typeof(AdminPortFilter))]
 [RequestSizeLimit(65536)]
 public sealed class SmartPlaylistsController(SmartPlaylistService playlists, IDbContextFactory<AllstarrDbContext> factory,

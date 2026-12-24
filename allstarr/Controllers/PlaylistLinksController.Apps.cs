@@ -1,4 +1,5 @@
 using allstarr.Core.Playlists;
+using allstarr.Filters;
 using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers;
@@ -6,6 +7,7 @@ namespace allstarr.Controllers;
 public sealed partial class PlaylistLinksController
 {
     [HttpGet("{id:guid}/in-apps/removal-preview")]
+    [ListenerAccess]
     public Task<IActionResult> PreviewAppRemoval(Guid id, CancellationToken cancellationToken) =>
         Execute(async session =>
         {
@@ -21,6 +23,7 @@ public sealed partial class PlaylistLinksController
         });
 
     [HttpDelete("{id:guid}/in-apps")]
+    [ListenerAccess]
     public Task<IActionResult> RemoveFromApps(Guid id, [FromBody] PlaylistAppRequest request, CancellationToken cancellationToken) =>
         Execute(async session =>
         {
@@ -37,6 +40,7 @@ public sealed partial class PlaylistLinksController
         });
 
     [HttpPost("{id:guid}/in-apps")]
+    [ListenerAccess]
     public Task<IActionResult> AddToApps(Guid id, [FromBody] PlaylistAppRequest request, CancellationToken cancellationToken) =>
         Execute(async session =>
         {

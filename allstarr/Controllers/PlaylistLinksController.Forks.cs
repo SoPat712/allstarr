@@ -1,4 +1,5 @@
 using allstarr.Core.Playlists;
+using allstarr.Filters;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,6 +8,7 @@ namespace allstarr.Controllers;
 public sealed partial class PlaylistLinksController
 {
     [HttpGet("/api/admin/listeners/{listenerId:guid}/playlist-forks")]
+    [ListenerAccess]
     public async Task<IActionResult> ListPlaylistForks(Guid listenerId, CancellationToken cancellationToken)
     {
         return await Execute(async session =>

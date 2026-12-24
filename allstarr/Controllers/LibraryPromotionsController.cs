@@ -75,6 +75,7 @@ public sealed class LibraryPromotionsController(LibraryPromotionService promotio
 
     // The signed-in listener's own allowance; administrators have none.
     [HttpGet("allowance")]
+    [ListenerAccess]
     public Task<IActionResult> Allowance(CancellationToken token) => ExecuteAsync(token,
         (_, context) => promotions.AllowanceAsync(context, token));
 

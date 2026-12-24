@@ -1,6 +1,7 @@
 using allstarr.Core.ClientApi;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Playlists;
+using allstarr.Filters;
 using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers;
@@ -9,6 +10,7 @@ public sealed partial class PlaylistLinksController
 {
     // Ends the link and leaves the media-server playlist exactly as it is, for the listener to keep as their own.
     [HttpPost("{id:guid}/unlink")]
+    [ListenerAccess]
     public Task<IActionResult> Unlink(Guid id, CancellationToken cancellationToken) =>
         Execute(async session =>
         {
@@ -23,6 +25,7 @@ public sealed partial class PlaylistLinksController
         });
 
     [HttpGet("{id:guid}/library-additions")]
+    [ListenerAccess]
     public Task<IActionResult> PreviewLibraryAdditions(Guid id, CancellationToken cancellationToken) =>
         Execute(async session =>
         {
@@ -37,6 +40,7 @@ public sealed partial class PlaylistLinksController
         });
 
     [HttpPost("{id:guid}/library-additions")]
+    [ListenerAccess]
     public Task<IActionResult> AddToLibrary(Guid id, CancellationToken cancellationToken) =>
         Execute(async session =>
         {

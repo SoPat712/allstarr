@@ -114,10 +114,12 @@ public sealed partial class MixesController(PersonalMixService mixes, IDurableRu
     }, token);
 
     [HttpGet("together")]
+    [ListenerAccess]
     public Task<IActionResult> Together(CancellationToken token) => ExecuteAsync(async user =>
         new { listeners = await mixes.TogetherListenersAsync(user.Id, token) }, token);
 
     [HttpPut("together/{listenerId:guid}")]
+    [ListenerAccess]
     public Task<IActionResult> SetTogether(Guid listenerId, MixTogetherRequest request, CancellationToken token) => ExecuteAsync(async user =>
     {
         await mixes.SetTogetherAsync(user.Id, listenerId, request.Enabled, token);

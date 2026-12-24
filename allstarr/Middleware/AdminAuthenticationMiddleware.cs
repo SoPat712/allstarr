@@ -1,4 +1,5 @@
 using System.Text.Json;
+using allstarr.Filters;
 using allstarr.Services.Admin;
 
 namespace allstarr.Middleware;
@@ -73,7 +74,8 @@ public class AdminAuthenticationMiddleware
 
         context.Items[AdminAuthSessionService.HttpContextSessionItemKey] = session;
 
-        if (!session.IsAdministrator && !IsAllowedForNonAdministrator(context.Request))
+        if (!session.IsAdministrator && context.GetEndpoint()?.Metadata.GetMetadata<ListenerAccessAttribute>() == null &&
+            !IsAllowedForNonAdministrator(context.Request))
         {
             await WriteForbiddenResponse(context);
             return;
@@ -106,7 +108,8 @@ public class AdminAuthenticationMiddleware
     private static bool IsAdminEndpoint(RouteEndpoint endpoint) =>
         endpoint.RoutePattern.RawText?.TrimStart('/').StartsWith("api/admin", StringComparison.OrdinalIgnoreCase) == true;
 
-    private static bool IsAllowedForNonAdministrator(HttpRequest request)
+    // The addresses listeners could open before ListenerAccessAttribute; a new one is marked where it is defined.
+    internal static bool IsAllowedForNonAdministrator(HttpRequest request)
     {
         var path = request.Path.Value ?? string.Empty;
         var method = request.Method;

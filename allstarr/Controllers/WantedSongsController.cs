@@ -8,6 +8,7 @@ namespace allstarr.Controllers;
 /// <summary>The dashboard's view of the wanted list: the signed-in listener's own, or any listener's for an administrator.</summary>
 [ApiController]
 [Route("api/admin/wanted")]
+[ListenerAccess]
 [ServiceFilter(typeof(AdminPortFilter))]
 public sealed class WantedSongsController(WantedSongs wanted) : ControllerBase
 {

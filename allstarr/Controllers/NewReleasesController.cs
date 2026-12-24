@@ -13,6 +13,7 @@ namespace allstarr.Controllers;
 
 [ApiController]
 [Route("api/admin/releases")]
+[ListenerAccess]
 [ServiceFilter(typeof(AdminPortFilter))]
 public sealed class NewReleasesController(NewReleasesService releases, AdminProtocolExecutionContextFactory? protocolContexts = null,
     IProtocolProviderGateway? providers = null, PersonalMixService? mixes = null, RecordingKeptFiles? kept = null,

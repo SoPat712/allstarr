@@ -640,6 +640,7 @@ public sealed class TrackMatchesController(
             """).SingleAsync(token);
 
     [HttpGet("{externalSnapshotId:guid}/current")]
+    [ListenerAccess]
     public async Task<IActionResult> Current(Guid externalSnapshotId, [FromQuery] string? providerId = null,
         [FromQuery] string? externalId = null, CancellationToken cancellationToken = default)
     {
