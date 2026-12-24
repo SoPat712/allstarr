@@ -105,3 +105,9 @@
 - An automatic playback alternative has to qualify on its own merits, and it keeps the song's artist credits. Automatic links that had landed on low-scoring covers get repaired from evidence Allstarr already saved; anything you picked by hand stays as you set it.
 - Lyrics can carry word-by-word timing, and the lyrics source is credited where you see them. A lyrics service's private key lives with the account it belongs to.
 - On a computer, the sidebar stays put while the page scrolls, and in a short window you can still reach your profile and every page.
+- Artist and album pages in Jellyfin apps show your services' music again. Nearly every app asks for compressed answers, and Allstarr couldn't read a compressed one from Jellyfin, so it passed the page on with only what's in your library.
+- Everyone in the household can open their own dashboard pages. Smart playlists, Wanted, followed labels, the release calendar, playlist files and a few others answered "Administrator permissions required" to anybody else.
+- A listener on a Subsonic server who hasn't let Allstarr keep their password gets titles in their listening history. Every play from the library was "Unknown song" before.
+- On a Subsonic server, **Settings → Library** says that songs can only be added to a Jellyfin library. It used to show folder and naming settings that couldn't do anything there.
+- One odd result from an extension no longer hides all of its other songs, albums or artists.
+- Changes in the dashboard are only taken from the dashboard's own pages, also when you open it over plain HTTP by its address, where browsers don't say where a request came from. Music apps' addresses answer on the music port only.
