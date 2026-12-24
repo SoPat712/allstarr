@@ -238,8 +238,13 @@ internal static class MusicAlbumReleases
     internal static string FamilyKey(Album album) => ArtistKey(album) + "|" + TitleKey(album) + "|" + EditionKey(album);
 
     /// <summary>The family without the format some services add to a title, as in "Hummer - Single".</summary>
-    internal static string RepeatKey(Album album) =>
-        ArtistKey(album) + "|" + FuzzyMatcher.AlbumTitleKey(FuzzyMatcher.WithoutAlbumFormat(BareTitle(album))) + "|" + EditionKey(album);
+    internal static string RepeatKey(Album album) => ArtistKey(album) + "|" + PlainTitleKey(album) + "|" + EditionKey(album);
+
+    /// <summary>
+    /// The title without what a service adds to it: one lists "Her Loss (Explicit)" and "Signs - Single" where another,
+    /// or the library, has "Her Loss" and "Signs".
+    /// </summary>
+    internal static string PlainTitleKey(Album album) => FuzzyMatcher.AlbumTitleKey(FuzzyMatcher.WithoutAlbumFormat(BareTitle(album)));
 
     internal static bool HasReleaseEvidence(Album album) => NormalizeUpc(album.Upc) != null || HasTrackEvidence(album);
 

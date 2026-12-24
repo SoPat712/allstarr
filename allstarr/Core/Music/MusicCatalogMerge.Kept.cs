@@ -24,13 +24,16 @@ public sealed partial class MusicCatalogMerge
     // A service that failed, or was slower than the others, has its answer ready by then: the search goes on without the
     // page and keeps what it finds.
     internal static readonly TimeSpan AskAgainAfterPart = TimeSpan.FromMinutes(10);
+    // A search answers once a few services have, and the others' answers are there for the next one a moment later. Without
+    // a second look the page would be missing them until somebody opens it again after the ten minutes above.
+    internal TimeSpan LateAnswersAfter { get; init; } = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan KeptFor = TimeSpan.FromDays(7);
     private static readonly TimeSpan GatherFor = TimeSpan.FromSeconds(30);
 
     internal sealed record KeptAdditions<T>(DateTimeOffset AskAgain, IReadOnlyList<T> Items);
 
-    /// <summary>What the services gave, and how long that answer stands.</summary>
-    private sealed record Additions<T>(IReadOnlyList<T> Items, TimeSpan Stands);
+    /// <summary>What the services gave, how long that answer stands, and whether some of them were still working on theirs.</summary>
+    private sealed record Additions<T>(IReadOnlyList<T> Items, TimeSpan Stands, bool SomeLate = false);
 
     private readonly ConcurrentDictionary<string, object> _gathering = new(StringComparer.Ordinal);
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
@@ -58,30 +61,39 @@ public sealed partial class MusicCatalogMerge
 
         Task<IReadOnlyList<T>> GatherAsync()
         {
+            var first = new TaskCompletionSource<IReadOnlyList<T>>(TaskCreationOptions.RunContinuationsAsynchronously);
             // The page may be gone before the services have answered, so this has its own time and no request behind it.
             var asking = ProviderRequestPriority.StillWaitedFor(async () =>
             {
                 try
                 {
-                    using var stop = new CancellationTokenSource(GatherFor);
-                    var background = ClientApiV2.V2AutoplayReader.Bounded(context, DateTimeOffset.UtcNow.Add(GatherFor), stop.Token);
-                    Additions<T> found;
-                    try { found = await find(background); }
-                    // A service that fails is as silent as one that isn't there; asking it on every visit doesn't help it.
-                    catch (Exception) { found = new([], AskAgainAfterNothing); }
-                    var items = keep(kept?.Items ?? [], found.Items);
-                    await store.SetAsync(key, new KeptAdditions<T>(_clock.GetUtcNow() + found.Stands, items), KeptFor);
-                    return items;
+                    var (items, someLate) = await AskAsync(kept?.Items ?? []);
+                    first.SetResult(items);
+                    if (!someLate) return true;
+                    await Task.Delay(LateAnswersAfter);
+                    await AskAsync(items);
+                    return true;
                 }
+                catch (Exception error) { return first.TrySetException(error); }
                 finally { _gathering.TryRemove(key, out _); }
             });
-            using (ExecutionContext.SuppressFlow())
-            {
-                var gathering = Task.Run(asking);
-                // A visit that had something to show doesn't wait for this, so nobody else looks at its failure.
-                _ = gathering.ContinueWith(late => _ = late.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-                return gathering;
-            }
+            using (ExecutionContext.SuppressFlow()) _ = Task.Run(asking);
+            // A visit that had something to show doesn't wait for this, so nobody else looks at its failure.
+            _ = first.Task.ContinueWith(late => _ = late.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            return first.Task;
+        }
+
+        async Task<(IReadOnlyList<T> Items, bool SomeLate)> AskAsync(IReadOnlyList<T> before)
+        {
+            using var stop = new CancellationTokenSource(GatherFor);
+            var background = ClientApiV2.V2AutoplayReader.Bounded(context, DateTimeOffset.UtcNow.Add(GatherFor), stop.Token);
+            Additions<T> found;
+            try { found = await find(background); }
+            // A service that fails is as silent as one that isn't there; asking it on every visit doesn't help it.
+            catch (Exception) { found = new([], AskAgainAfterNothing); }
+            var items = keep(before, found.Items);
+            await store.SetAsync(key, new KeptAdditions<T>(_clock.GetUtcNow() + found.Stands, items), KeptFor);
+            return (items, found.SomeLate);
         }
     }
 

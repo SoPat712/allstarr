@@ -42,7 +42,8 @@ public sealed class MusicCatalogMergeKeptTests
             .ReturnsAsync((ProtocolExecutionContext _, string provider, string _) => _catalogs[provider] ?? throw new HttpRequestException("paused"));
         _gateway.Setup(item => item.ListPlayableSongsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyList<Song>>()))
             .ReturnsAsync((ProtocolExecutionContext _, IReadOnlyList<Song> songs) => songs);
-        _merge = new MusicCatalogMerge(_gateway.Object, cache: new TestMemoryApplicationCache(), clock: _clock);
+        _merge = new MusicCatalogMerge(_gateway.Object, cache: new TestMemoryApplicationCache(), clock: _clock)
+        { LateAnswersAfter = TimeSpan.FromMilliseconds(50) };
     }
 
     [Fact]
@@ -114,6 +115,22 @@ public sealed class MusicCatalogMergeKeptTests
         VerifySearches(3);
     }
 
+    // A search answers once a few services have. The page is shown with those, and looked at once more for the others.
+    [Fact]
+    public async Task ArtistAlbums_AServiceStillAnsweringTheSearchJoinsAMomentLater()
+    {
+        var qobuz = _catalogs["qobuz"];
+        _catalogs.Remove("qobuz");
+        _incomplete = true;
+        Assert.Equal(["Halfaxa"], await ArtistPageAsync());
+
+        _incomplete = false;
+        _catalogs["qobuz"] = qobuz;
+        await GatheredAsync(2);
+        Assert.Equal(["Art Angels", "Halfaxa"], await ArtistPageAsync());
+        VerifySearches(2);
+    }
+
     [Theory]
     [InlineData("slow search")]
     [InlineData("failed catalog")]
@@ -128,15 +145,18 @@ public sealed class MusicCatalogMergeKeptTests
         else
             _gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "qobuz", "a")).ThrowsAsync(new HttpRequestException("busy"));
         Assert.Equal(["Halfaxa"], await ArtistPageAsync());
+        // The search that left a service out is looked at once more a moment later, not on every visit.
+        var searches = trouble == "slow search" ? 2 : 1;
+        await GatheredAsync(searches);
         Assert.Equal(["Halfaxa"], await ArtistPageAsync());
-        VerifySearches(1);
+        VerifySearches(searches);
 
         _incomplete = false;
         _catalogs["qobuz"] = qobuz;
         _gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "qobuz", "a")).ReturnsAsync(qobuz!);
         _clock.Now += MusicCatalogMerge.AskAgainAfterPart;
         await ArtistPageAsync();
-        await GatheredAsync(2);
+        await GatheredAsync(searches + 1);
         Assert.Equal(["Art Angels", "Halfaxa"], await ArtistPageAsync());
     }
 

@@ -240,6 +240,26 @@ public sealed class MusicCatalogMergeTests
         Assert.Equal(["ext-applemusic-album-a2"], albums.Select(album => album.Id));
     }
 
+    // Apple says which version of an album it is when it has both, and that a single is one. Deezer lists many albums, so
+    // Apple used to be left out of the comparison besides.
+    [Fact]
+    public async Task ArtistAlbums_ASharedAlbumCountsHoweverTheServiceLabelsIt()
+    {
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        var others = Enumerable.Range(1, 6).Select(number => ProviderArtist("namesake-" + number, "Grimes", 50 + number));
+        gateway.Setup(item => item.SearchAsync(_context, "Grimes", 0, 0, 20, null))
+            .ReturnsAsync(new SearchResult { Artists = [.. others, AppleArtist("271256", "Grimes", 0)] });
+        gateway.Setup(item => item.GetArtistAlbumsAsync(_context, "deezer", It.IsAny<string>())).ReturnsAsync([]);
+        gateway.Setup(item => item.GetArtistAlbumsAsync(_context, "applemusic", "271256"))
+            .ReturnsAsync([AppleAlbum("a1", "Visions (Explicit)"), AppleAlbum("a2", "Oblivion - Single")]);
+
+        foreach (var owned in new[] { "Visions", "Oblivion" })
+        {
+            var albums = await new MusicCatalogMerge(gateway.Object).MissingArtistAlbumsAsync(_context, "Grimes", [NativeAlbum(owned)]);
+            Assert.Equal([owned == "Visions" ? "ext-applemusic-album-a2" : "ext-applemusic-album-a1"], albums.Select(album => album.Id));
+        }
+    }
+
     [Fact]
     public async Task ArtistAlbums_NeedAnArtistName()
     {

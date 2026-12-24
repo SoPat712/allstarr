@@ -18,7 +18,8 @@ namespace allstarr.Core.Music;
 public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers, ILibraryArtistLinks? links = null, EmptyServiceArtists? emptyArtists = null,
     IApplicationCache? cache = null, TimeProvider? clock = null)
 {
-    private const int CandidateArtists = 5;
+    // Of the same-named artists a service has, the ones whose albums are compared with the library's.
+    private const int CandidatesPerService = 2;
 
     /// <summary>
     /// How long a library page waits for service additions, the same bound a service artist's page gives other
@@ -118,7 +119,7 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         IReadOnlyList<LibraryArtistLink> linked)
     {
         var artistKey = FuzzyMatcher.NormalizeForMatching(artistName);
-        var owned = libraryAlbums.Select(album => FuzzyMatcher.NormalizeForMatching(album.Title)).ToHashSet(StringComparer.Ordinal);
+        var owned = libraryAlbums.Select(MusicAlbumReleases.PlainTitleKey).ToHashSet(StringComparer.Ordinal);
         // The artist search does not depend on the linked albums, so both are read at once.
         var searching = owned.Count > 0 ? providers.SearchAsync(context, artistName, 0, 0, 20) : null;
         var linkedAlbums = await Task.WhenAll(linked.Select(link => AlbumsAsync(context, link.ProviderId, link.ArtistId)));
@@ -131,10 +132,11 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         var albums = linkedAlbums.OfType<List<Album>>().SelectMany(found => found).ToList();
         var answered = albums.Count > 0;
         var part = linkedAlbums.Contains(null);
+        var late = false;
         if (searching != null)
         {
             var search = await searching;
-            part |= search.Incomplete;
+            part |= late = search.Incomplete;
             var artists = search.Artists;
             answered |= artists.Count > 0;
             var candidates = artists
@@ -142,9 +144,14 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
                                  FuzzyMatcher.NormalizeForMatching(artist.Name) == artistKey && emptyArtists?.IsEmpty(artist) != true).ToArray();
             if (links != null && context.Actor?.EffectiveUserId is { } owner)
                 await links.RecordCandidatesAsync(owner, [artistName], candidates, context.CancellationToken);
+            // Every service gets its turn, in the listener's order. Two sources of one service can both have an artist, so
+            // the second is there should the first fail.
             var chosen = candidates.Where(artist => Service(artist.ExternalProvider!) is var service && !services.Contains(service) &&
                     (!known.Contains(service) || IsLinked(artist)))
-                .OrderByDescending(IsLinked).ThenByDescending(artist => artist.AlbumCount ?? 0).Take(CandidateArtists).ToArray();
+                .GroupBy(artist => Service(artist.ExternalProvider!), StringComparer.Ordinal)
+                .SelectMany(service => service.GroupBy(artist => ServiceCatalog.Key(artist.ExternalProvider!, artist.ExternalId!), StringComparer.Ordinal)
+                    .OrderByDescending(artist => artist.Max(item => item.AlbumCount ?? 0)).Take(CandidatesPerService))
+                .SelectMany(artist => artist).ToArray();
             // Each candidate's catalog is read at once rather than one after another; they are still weighed in order.
             var catalogs = chosen.Select(candidate => AlbumsAsync(context, candidate.ExternalProvider!, candidate.ExternalId!)).ToArray();
             for (var index = 0; index < chosen.Length; index++)
@@ -157,15 +164,15 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
                     continue;
                 }
                 if (catalog.Count == 0 || !IsLinked(candidate) &&
-                    !catalog.Any(album => owned.Contains(FuzzyMatcher.NormalizeForMatching(album.Title)))) continue;
+                    !catalog.Any(album => owned.Contains(MusicAlbumReleases.PlainTitleKey(album)))) continue;
                 services.Add(Service(candidate.ExternalProvider!));
                 albums.AddRange(catalog);
             }
         }
-        if (albums.Count == 0) return new([], !answered ? AskAgainAfterNothing : part ? AskAgainAfterPart : AskAgainAfter);
+        if (albums.Count == 0) return new([], !answered ? AskAgainAfterNothing : part ? AskAgainAfterPart : AskAgainAfter, late);
         var nativeIds = libraryAlbums.Select(album => album.Id).ToHashSet(StringComparer.Ordinal);
         return new(MusicAlbumReleases.WithoutServiceRepeats(MusicAlbumReleases.Collapse(libraryAlbums.Concat(albums)))
-            .Where(album => !album.IsLocal || !nativeIds.Contains(album.Id)).ToList(), part ? AskAgainAfterPart : AskAgainAfter);
+            .Where(album => !album.IsLocal || !nativeIds.Contains(album.Id)).ToList(), part ? AskAgainAfterPart : AskAgainAfter, late);
     }
 
     private async Task<IReadOnlyList<LibraryArtistLink>> SongLinksAsync(ProtocolExecutionContext context, string artistName)
@@ -203,7 +210,8 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         if (string.IsNullOrWhiteSpace(albumTitle) || artistKey.Length == 0) return new([], AskAgainAfter);
         var result = await providers.SearchAsync(context, $"{artistName} {albumTitle}", 0, 10, 0);
         var match = result.Albums.FirstOrDefault(album => IsAlbumCandidate(album, albumTitle, artistKey));
-        if (match == null) return new([], result.Albums.Count == 0 ? AskAgainAfterNothing : result.Incomplete ? AskAgainAfterPart : AskAgainAfter);
+        if (match == null)
+            return new([], result.Albums.Count == 0 ? AskAgainAfterNothing : result.Incomplete ? AskAgainAfterPart : AskAgainAfter, result.Incomplete);
         var full = await providers.GetAlbumAsync(context, match.ExternalProvider!, match.ExternalId!);
         if (full is not { Songs.Count: > 0 }) return new([], AskAgainAfterNothing);
         // An album cut short by its service is read whole a little later.

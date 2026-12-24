@@ -113,7 +113,7 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
         var own = new Lazy<Task<(HashSet<string> Titles, HashSet<string> Barcodes)>>(async () =>
         {
             var albums = await ownTask;
-            return (albums.Select(album => FuzzyMatcher.NormalizeForMatching(album.Title)).ToHashSet(StringComparer.Ordinal),
+            return (albums.Select(MusicAlbumReleases.PlainTitleKey).ToHashSet(StringComparer.Ordinal),
                 albums.Select(album => MusicAlbumReleases.NormalizeUpc(album.Upc)).OfType<string>().ToHashSet(StringComparer.Ordinal));
         });
         var found = await Task.WhenAll(candidates.Select(async group =>
@@ -125,7 +125,7 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
                 catch (Exception error) when (error is not OperationCanceledException) { failed = true; continue; }
                 var (titles, barcodes) = await own.Value;
                 if (albums.Any(album => MusicAlbumReleases.NormalizeUpc(album.Upc) is { } upc && barcodes.Contains(upc) ||
-                        titles.Contains(FuzzyMatcher.NormalizeForMatching(album.Title))))
+                        titles.Contains(MusicAlbumReleases.PlainTitleKey(album))))
                     return new Link(candidate.ExternalProvider!, candidate.ExternalId!);
             }
             return null;
