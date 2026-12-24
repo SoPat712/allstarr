@@ -66,6 +66,8 @@ public sealed partial class ProtocolRouteFixtureTests
                         {
                             Id = "ext-deezer-song-43", ExternalProvider = "deezer", ExternalId = "43", Title = "Sparse"
                         }]);
+                    gateway.Setup(service => service.ListPlayableSongsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyList<Song>>()))
+                        .ReturnsAsync([]);
                     gateway.Setup(service => service.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>()))
                         .ReturnsAsync(true);
                 }
