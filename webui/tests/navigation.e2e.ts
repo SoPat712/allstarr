@@ -291,6 +291,36 @@ test("Shared selects and settings tabs preserve selection without remounting", a
   await expectUnderlineTabs(tabs);
 });
 
+test("After an update, pointing at a page leaves the open one alone and opening it reloads once", async ({ page }) => {
+  await mockApi(page);
+  let updated = false;
+  await page.route("**/_app/immutable/**", route => (updated ? route.fulfill({ status: 404 }) : route.fallback()));
+  // The page that loads after the update asks for files that exist.
+  page.on("request", request => {
+    if (request.isNavigationRequest()) updated = false;
+  });
+  await page.goto("#/settings/appearance");
+  await expect(page.getByRole("heading", { name: "Appearance", exact: true })).toBeVisible();
+  // Lives as long as this page does, like a half-written form.
+  await page.evaluate(() => Object.assign(window, { stillOpen: true }));
+  const stillOpen = () => page.evaluate(() => "stillOpen" in window);
+
+  updated = true;
+  const gone = page.waitForResponse(response => response.status() === 404);
+  const link = page.locator(".desktop-navigation").getByRole("link", { name: "Activity", exact: true });
+  await link.hover();
+  await gone;
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 250)));
+  expect(updated).toBe(true);
+  expect(await stillOpen()).toBe(true);
+
+  const reloaded = page.waitForEvent("load");
+  await link.click();
+  await reloaded;
+  await expect(page.getByRole("heading", { name: "Activity", exact: true, level: 1 })).toBeVisible();
+  expect(await stillOpen()).toBe(false);
+});
+
 test("Legacy Library links open their current shared views", async ({ page }) => {
   await mockApi(page);
   for (const route of ["#/library", "#/library/link", "#/library/injected", "#/library/external"]) {

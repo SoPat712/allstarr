@@ -371,7 +371,8 @@
 
   // Opening a page feels instant when its code starts loading on hover.
   function prefetch(href: string) {
-    void viewLoader(currentRoute(href.slice(1).split("?")[0]))?.catch(() => {});
+    const load = viewLoader(currentRoute(href.slice(1).split("?")[0]));
+    if (load) void unasked<unknown>(load).catch(() => {});
   }
 
   const viewLoads = new Map<string, NonNullable<ReturnType<typeof importView>>>();
@@ -457,7 +458,7 @@
         }
       })
       .catch(cause => {
-        if (request === viewRequest) {
+        if (request === viewRequest && !reloadOnce()) {
           viewError = cause instanceof Error ? cause.message : "This view could not be loaded.";
           loadedRoute = path;
         }
@@ -518,15 +519,27 @@
   // A release replaces the page's files while it stays open, so the next view asks for files that are gone. Reloading
   // once picks up the new release; the saved flag keeps a lasting failure from reloading again and again.
   const updateReloadKey = "allstarr.reloaded-for-update";
-  function reloadForUpdate(event: Event) {
+  function reloadOnce() {
     try {
-      if (sessionStorage.getItem(updateReloadKey)) return;
+      if (sessionStorage.getItem(updateReloadKey)) return false;
       sessionStorage.setItem(updateReloadKey, "1");
     } catch {
-      return;
+      return false;
     }
-    event.preventDefault();
     location.reload();
+    return true;
+  }
+
+  // Code that loads ahead of time, or only for decoration. When it is gone nothing is missing yet, so the page stays,
+  // with whatever is open or typed in it.
+  let unaskedLoads = 0;
+  function unasked<T>(load: Promise<T>) {
+    unaskedLoads++;
+    return load.finally(() => unaskedLoads--);
+  }
+
+  function reloadForUpdate(event: Event) {
+    if (unaskedLoads === 0 && reloadOnce()) event.preventDefault();
   }
 
   onMount(() => {
@@ -572,7 +585,7 @@
     );
     let mounted = true;
     let removeRipple: (() => void) | undefined;
-    void import("$lib/ripple")
+    void unasked(import("$lib/ripple"))
       .then(({ installRipple }) => {
         if (mounted) removeRipple = installRipple();
       })
