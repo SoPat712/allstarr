@@ -58,6 +58,26 @@ public sealed partial class PlaybackSignalPipelineTests
         Assert.Equal((ListeningEventState.Completed, startedAt), (listen.State, listen.StartedAt));
     }
 
+    // Feishin reports a song stopped, at its end, once three quarters were heard, says right after that it is still playing,
+    // and nothing when the next song starts.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASongReportedStoppedWhileItPlaysOnIsOneListen(bool pausedNearTheEnd)
+    {
+        var startedAt = clock.UtcNow;
+        var (listens, delivered) = await PlayAsync(startedAt, [(0, PlaybackTransition.Start, 0, null), (90, PlaybackTransition.Stop, 120_000, null),
+            (90, PlaybackTransition.Progress, 89.9, null),
+            .. pausedNearTheEnd ? [(100, PlaybackTransition.Progress, 100, null), (400, PlaybackTransition.Progress, 100, null)] : Array.Empty<(int, PlaybackTransition, double, string?)>(),
+            (450, PlaybackTransition.InferredStop, pausedNearTheEnd ? 100 : 89.9, null),
+            (460, PlaybackTransition.Start, 0, null), (480, PlaybackTransition.InferredStop, 0, null)]);
+
+        Assert.Equal([(ListeningEventState.Completed, startedAt), (ListeningEventState.Abandoned, startedAt.AddSeconds(460))],
+            listens.Select(item => (item.State, item.StartedAt!.Value)));
+        Assert.Single(delivered.Where(payload => payload.Transition != PlaybackTransition.Start && payload.ObservedAt < startedAt.AddSeconds(460))
+            .Select(ScopedPlaybackScrobbleDelivery.CheckpointKey).Distinct());
+    }
+
     [Theory]
     [InlineData(PlaybackTransition.Start)]
     [InlineData(PlaybackTransition.Progress)]

@@ -5,7 +5,7 @@ namespace allstarr.Core.Playback;
 /// <summary>
 /// Which play a report belongs to when it names no play session, as Feishin's never do. The time less the position
 /// alone used to decide it, so a pause, a skip ahead or a wrong position made two listens of one play, and two scrobbles.
-/// Reports of one song on one device are one play until it stops or starts over.
+/// Reports of one song on one device are one play until it starts over, or stops and isn't heard of again.
 /// </summary>
 internal sealed class OngoingPlays
 {
@@ -37,7 +37,7 @@ internal sealed class OngoingPlays
             {
                 At = request.ObservedAt > play.At ? request.ObservedAt : play.At,
                 Position = stops ? play.Position : position,
-                Stopped = play.Stopped || stops
+                Stopped = stops
             };
             if (plays.Count > Kept) plays.Remove(plays.MinBy(item => item.Value.At).Key);
             return play.Key;
@@ -48,10 +48,12 @@ internal sealed class OngoingPlays
     {
         var since = request.ObservedAt - play.At;
         if (since > Forgotten) return false;
-        if (stops) return !play.Stopped || since <= LateStop;
+        // A stop worked out for an app that moved on is about the play it was last heard in.
+        if (stops) return !play.Stopped || since <= LateStop || request.Transition == PlaybackTransition.InferredStop;
         if (request.Transition == PlaybackTransition.Progress)
             return play.Stopped
-                ? since <= LateProgress && position >= play.Position
+                // Feishin says a song stopped once it counts as heard, three quarters in, and then that it is still playing.
+                ? since <= LateProgress && position >= play.Position || position >= SameStart.Ticks
                 // Back at the beginning from further in, the song plays again: a repeat, or started over by hand.
                 : position >= SameStart.Ticks || play.Position - position <= SameStart.Ticks;
         // An app that reloads a song on the way reports its start again, from where it is.
