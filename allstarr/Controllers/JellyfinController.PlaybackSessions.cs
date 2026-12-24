@@ -964,7 +964,7 @@ public partial class JellyfinController
                             itemName = $"{song.Artist} - {song.Title}";
                             if (positionTicks.HasValue && song.Duration > 0)
                             {
-                                var actualPosition = TimeSpan.FromTicks(positionTicks.Value);
+                                var actualPosition = TimeSpan.FromTicks(WithinSong(positionTicks.Value, song));
                                 var duration = TimeSpan.FromSeconds((double)song.Duration);
                                 position = $"{actualPosition:mm\\:ss}/{duration:mm\\:ss}";
                             }

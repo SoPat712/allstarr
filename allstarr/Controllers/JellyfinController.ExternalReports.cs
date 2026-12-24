@@ -38,13 +38,17 @@ public partial class JellyfinController
         report["ItemId"] = itemId;
         if (song != null || report["Item"] == null)
             report["Item"] = JsonSerializer.SerializeToNode(BuildExternalPlaybackItem(itemId, song));
-        report["PositionTicks"] = ParsePlaybackPositionTicks(payload) ?? report["PositionTicks"]?.GetValue<long>() ?? 0;
+        report["PositionTicks"] = WithinSong(ParsePlaybackPositionTicks(payload) ?? report["PositionTicks"]?.GetValue<long>() ?? 0, song);
         report["IsPaused"] ??= false;
         report["IsMuted"] ??= false;
         report["CanSeek"] ??= true;
         report["PlayMethod"] ??= "DirectPlay";
         return report;
     }
+
+    // Feishin gives the end of a song in milliseconds where seconds belong; twice the length or more is taken as the end.
+    private static long WithinSong(long position, Song? song) =>
+        song?.Duration is > 0 and var seconds && position > seconds * 2 * TimeSpan.TicksPerSecond ? seconds * TimeSpan.TicksPerSecond : position;
 
     private bool IsNewExternalOccurrence(string deviceId, JsonElement payload)
     {

@@ -42,6 +42,7 @@ public sealed class PlaybackSignalPipeline(
     IDbContextFactory<AllstarrDbContext>? factory = null) : IPlaybackSignalPipeline
 {
     public const string JobType = "playback.signal.process";
+    private readonly OngoingPlays plays = new();
     public async Task<bool> RecordAsync(PlaybackSignalRequest request, CancellationToken cancellationToken = default)
     {
         var execution = request.ExecutionContext;
@@ -59,8 +60,8 @@ public sealed class PlaybackSignalPipeline(
         if (streamSource?.Matches(scope.Protocol, scope.BackendInstanceId) != true ||
             streamSource?.OpenedAt > request.ObservedAt)
             streamSource = null;
-        var occurrenceKey = CreateOccurrenceKey(scope, request.ItemId, deviceId, request.PlaySessionId,
-            request.PositionTicks, request.ObservedAt);
+        var occurrenceKey = plays.KeyFor(scope, deviceId, request, CreateOccurrenceKey(scope, request.ItemId, deviceId,
+            request.PlaySessionId, request.PositionTicks, request.ObservedAt));
         var normalizedTicks = request.Transition == PlaybackTransition.Progress ? TimeSpan.FromSeconds(bucket * 10).Ticks : request.PositionTicks;
         var payload = new PlaybackSignalPayload(scope, request.Transition, request.ItemId, deviceId,
             request.PlaySessionId, normalizedTicks, request.ObservedAt, string.Empty, occurrenceKey,
@@ -187,6 +188,7 @@ public sealed class PlaybackSignalJobHandler(
                 (tracks == null || !retainHistory && taste == null ? null : await tracks.ResolveAsync(payload, cancellationToken));
             if (payload.Dated && track is { DurationMilliseconds: not > 0 } && payload.DurationMilliseconds is > 0)
                 track = track with { DurationMilliseconds = payload.DurationMilliseconds };
+            payload = WithinTheSong(payload, track);
             if (taste != null) await taste.ObservePlaybackAsync(payload, track, cancellationToken);
             if (retainHistory)
                 await RecordOccurrenceAsync(payload, track, cancellationToken);
@@ -345,6 +347,17 @@ public sealed class PlaybackSignalJobHandler(
             payload.Transition is not (PlaybackTransition.Stop or PlaybackTransition.InferredStop or PlaybackTransition.Progress)) return payload;
         var possible = Math.Max(0, (payload.ObservedAt - startedAt).Ticks) + LateStart.Ticks;
         return reported > possible ? payload with { PositionTicks = possible } : payload;
+    }
+
+    // Feishin reports the end of a song in milliseconds where seconds belong, a thousand times too far, which put the play's
+    // start days back, in the history and at the scrobble services. No play is further than the end of its song. A position
+    // only a little past the length stays: some services give a length that is short of the recording's.
+    private static PlaybackSignalPayload WithinTheSong(PlaybackSignalPayload payload, PlaybackTrackSnapshot? track)
+    {
+        if (payload.Dated || track?.DurationMilliseconds is not (> 0 and < 604_800_000 and var length)) return payload;
+        var end = TimeSpan.FromMilliseconds(length).Ticks;
+        long? Within(long? position) => position > end * 2 ? end : position;
+        return payload with { PositionTicks = Within(payload.PositionTicks), ReportedPositionTicks = Within(payload.ReportedPositionTicks) };
     }
 
     private static readonly TimeSpan StartsAtTheStart = TimeSpan.FromSeconds(3);
