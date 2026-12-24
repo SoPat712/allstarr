@@ -32,7 +32,8 @@ public sealed record LibraryTrackIndexInput(
     DateTimeOffset SourceModifiedAt,
     IReadOnlyList<string>? Genres = null,
     int? Year = null,
-    DateTimeOffset? AddedAt = null);
+    DateTimeOffset? AddedAt = null,
+    bool? HasLyrics = null);
 
 public sealed record IndexedLibraryTrack(
     Guid Id,
@@ -294,11 +295,13 @@ public sealed partial class LibraryIndexService : ILibraryIndexService
         record.AcceptedDecisionVersion = input.AcceptedDecisionVersion ?? record.AcceptedDecisionVersion;
         record.CoverArtReference = ValidateReference(input.CoverArtReference);
         record.SourceModifiedAt = input.SourceModifiedAt;
-        // Rule facts change what smart playlists hold, not which song this is, so they stay out of the fingerprint:
-        // filling them in on the first scan after an upgrade must not mark every song as changed.
+        // Rule facts change what smart playlists hold, not which song this is, so they stay out of the fingerprint, as
+        // whether it has lyrics does: filling them in on the first scan after an upgrade must not mark every song as
+        // changed.
         record.Genres = input.Genres == null ? record.Genres : Genres(input.Genres);
         record.Year = input.Year is > 0 and < 10000 ? input.Year : record.Year;
         record.AddedAt = input.AddedAt ?? record.AddedAt ?? input.SourceModifiedAt;
+        record.HasLyrics = input.HasLyrics ?? record.HasLyrics;
         record.IndexedAt = now;
         if (created)
         {

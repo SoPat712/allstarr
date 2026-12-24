@@ -119,6 +119,28 @@ public sealed partial class LibraryIndexServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task WhetherASongHasLyricsIsStoredWithoutMarkingItChanged()
+    {
+        var context = Context(_userA, "principal-a");
+        var first = await _service.UpsertAsync(context, Input());
+        await using var db = await _factory.CreateDbContextAsync();
+        var stored = await db.LibraryTracks.AsNoTracking().SingleAsync(item => item.Id == first.Id);
+        Assert.Null(stored.HasLyrics);
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(1);
+
+        await _service.UpsertAsync(context, Input() with { HasLyrics = false });
+
+        var updated = await db.LibraryTracks.AsNoTracking().SingleAsync(item => item.Id == first.Id);
+        Assert.False(updated.HasLyrics);
+        Assert.Equal(stored.UpdatedAt, updated.UpdatedAt);
+        // A scan that doesn't say keeps what an earlier one read.
+        await _service.UpsertAsync(context, Input());
+        Assert.False((await db.LibraryTracks.AsNoTracking().SingleAsync(item => item.Id == first.Id)).HasLyrics);
+        await _service.UpsertAsync(context, Input() with { HasLyrics = true });
+        Assert.True((await db.LibraryTracks.AsNoTracking().SingleAsync(item => item.Id == first.Id)).HasLyrics);
+    }
+
+    [Fact]
     public async Task ExactNativeReadUsesTheCurrentLibraryAndUserBoundaryWithoutWriting()
     {
         var viewer = Context(_userA, "principal-a");

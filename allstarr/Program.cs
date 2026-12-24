@@ -130,6 +130,9 @@ builder.Services.AddSingleton<allstarr.Core.Music.JellyfinItemLyrics>();
 builder.Services.AddSingleton<allstarr.Core.Music.AddedSongLyrics>();
 builder.Services.AddSingleton<allstarr.Core.Music.ChosenLyricsFiles>();
 builder.Services.AddSingleton<IDurableJobHandler>(provider => provider.GetRequiredService<allstarr.Core.Music.ChosenLyricsFiles>());
+// Songs without lyrics and albums without a cover are only listed and suggested for; approved lyrics go through the line above.
+builder.Services.AddSingleton<allstarr.Core.Music.LibraryMissingLyrics>();
+builder.Services.AddSingleton<allstarr.Core.Music.LibraryMissingCovers>();
 builder.Services.AddSingleton<PromotionLibraryFolders>();
 builder.Services.AddSingleton<PromotionProfiles>();
 builder.Services.AddSingleton<PromotionNamingPreviewService>();

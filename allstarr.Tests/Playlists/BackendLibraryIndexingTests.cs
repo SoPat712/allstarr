@@ -231,6 +231,27 @@ public sealed class BackendLibraryIndexingTests
     }
 
     [Fact]
+    public async Task JellyfinScanner_ReadsWhetherEachSongHasLyricsWithoutAskingAboutIt()
+    {
+        var handler = new RecordingHandler("""
+            {"Items":[
+              {"Id":"song-1","Name":"First","Path":"/music/First.flac","Artists":["Artist"],"DateCreated":"2026-07-12T01:00:00Z","HasLyrics":true},
+              {"Id":"song-2","Name":"Second","Path":"/music/Second.flac","Artists":["Artist"],"DateCreated":"2026-07-12T01:00:00Z","HasLyrics":false},
+              {"Id":"song-3","Name":"Third","Path":"/music/Third.flac","Artists":["Artist"],"DateCreated":"2026-07-12T01:00:00Z"}
+            ],"TotalRecordCount":3}
+            """);
+        var index = new RecordingIndex();
+        var scanner = new JellyfinLibraryCatalogScanner(new HttpClient(handler),
+            new JellyfinSettings { Url = "https://jellyfin.test", ApiKey = "ephemeral-key" }, index, new Clock());
+
+        await scanner.ScanAsync(Context(ProtocolKind.Jellyfin), new("music", PageSize: 50), default);
+
+        // A server too old to say leaves it open rather than calling the song one without lyrics.
+        Assert.Equal([true, false, null], index.Inputs.Select(track => track.HasLyrics));
+        Assert.DoesNotContain("/Lyrics", handler.LastRequest!.RequestUri!.AbsolutePath, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task SubsonicScanner_ReadsEveryOpenSubsonicGenreOrTheSingleClassicOne()
     {
         var handler = new RecordingHandler("""

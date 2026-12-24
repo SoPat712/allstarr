@@ -489,6 +489,16 @@ So when somebody plays a song from your library, Allstarr reads its file once in
 
 I'd rather miss a damaged file than blame a good one. Some files don't say enough about themselves to be sure, and Allstarr keeps quiet about those. What it looks for in each format is in [damaged files](operations/storage.md#damaged-files).
 
+### Songs without lyrics, albums without a cover
+
+**Library → Lyrics and covers** lists two things administrators usually find one at a time: **No lyrics**, the library songs your media server has no lyrics for, and **No cover**, the albums it has no picture for. The songs come from the last library scan, so right after an update the page may say that some haven't been checked yet.
+
+Nothing is looked up until you ask. Open a row to look for that one, or choose **Find suggestions** for all the rows on screen. For a song you see the lyrics, where they came from and whether they're word timed, line timed or not timed. If they fit, choose **Approve these lyrics**; you can also tick several songs and approve them together. Only then does Allstarr write them: into the song's own file, exactly as you saw them, and to Jellyfin. If something goes wrong, the file stays as it was and the song stays in the list. This works whether or not you save chosen versions to files (**Settings → Music sources → Lyrics**), and the file has to be in one of your music folders under **Settings → Library**. When a file already holds lyrics that Jellyfin never picked up, that's the suggestion, and approving just hands them over.
+
+Covers are a suggestion only. Allstarr doesn't change the covers of albums you already have, so the page shows the picture with its size and where it came from, and leaves the last step to you: **Save picture**, put it in the album's folder under the name it gives you and scan your library, or upload it in Jellyfin under **Edit images**.
+
+Subsonic servers don't say which songs have lyrics, so with one of those you only get **No cover**. Navidrome names a picture for every album, even one without a cover, so its albums never show up there.
+
 ### Backups and health
 
 **Backups.** **Settings → Backups** shows the last verified backup, its size and the next run. Daily backups are on by default at **03:00 UTC**, keeping 14 daily, 8 weekly and 10 manual copies. You can change **Backup time (your time)**, which you enter in your own time zone and Allstarr saves in UTC, **Daily copies**, **Weekly copies**, the **Backup folder** and **Manual copies** in **Backup schedule**. **Back up now** makes a snapshot in the background; wait for it to finish before you **Download** it. A saved backup's **More** menu has **Restore…** and **Remove…**; removing deletes that backup's file from the backup folder.

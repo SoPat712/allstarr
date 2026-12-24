@@ -15,9 +15,11 @@ using Microsoft.Extensions.Options;
 
 namespace allstarr.Core.Music;
 
-public sealed record ChosenLyricsFilePayload(string BackendItemId, string BackendPath, Guid RecordingId, string SourceId, string Lyrics);
+/// <param name="Approved">Approved for a song without lyrics, rather than chosen in place of the ones it had.</param>
+public sealed record ChosenLyricsFilePayload(string BackendItemId, string BackendPath, Guid RecordingId, string SourceId, string Lyrics,
+    bool Approved = false);
 
-/// <summary>Hands a Jellyfin server the lyrics of one of its songs, in place of the ones it holds.</summary>
+/// <summary>Asks a Jellyfin server whether it holds lyrics for one of its songs, and hands it new ones in their place.</summary>
 public sealed class JellyfinItemLyrics
 {
     private readonly HttpClient _http;
@@ -26,12 +28,18 @@ public sealed class JellyfinItemLyrics
         : this(clients.CreateClient(JellyfinLibraryRefresher.HttpClientName), settings.Value) { }
     public JellyfinItemLyrics(HttpClient http, JellyfinSettings settings) => (_http, _settings) = (http, settings);
 
+    public async Task<bool> HasAsync(string itemId, CancellationToken token)
+    {
+        using var held = await SendAsync(new(HttpMethod.Get, Address(itemId)), token);
+        if (held.StatusCode == System.Net.HttpStatusCode.NotFound) return false;
+        held.EnsureSuccessStatusCode();
+        return true;
+    }
+
     public async Task ReplaceAsync(string itemId, string lyrics, CancellationToken token)
     {
-        if (string.IsNullOrWhiteSpace(_settings.Url) || string.IsNullOrWhiteSpace(_settings.ApiKey))
-            throw new InvalidOperationException("Jellyfin lyrics are not configured.");
         var synced = LyricsTiming.HasLineTimes(lyrics);
-        var address = new Uri(new Uri(_settings.Url.TrimEnd('/') + "/"), $"Audio/{Uri.EscapeDataString(itemId)}/Lyrics");
+        var address = Address(itemId);
         // The server keeps one file per format. Timed lines replace the timed file it has; plain text would be kept
         // beside it, so what it has goes first.
         if (!synced)
@@ -45,6 +53,10 @@ public sealed class JellyfinItemLyrics
         }, token);
         saved.EnsureSuccessStatusCode();
     }
+
+    private Uri Address(string itemId) => string.IsNullOrWhiteSpace(_settings.Url) || string.IsNullOrWhiteSpace(_settings.ApiKey)
+        ? throw new InvalidOperationException("Jellyfin lyrics are not configured.")
+        : new(new Uri(_settings.Url.TrimEnd('/') + "/"), $"Audio/{Uri.EscapeDataString(itemId)}/Lyrics");
 
     private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage message, CancellationToken token)
     {
@@ -86,7 +98,8 @@ public sealed class AddedSongLyrics(LibraryFileLyrics files, JellyfinItemLyrics 
 /// <summary>
 /// Puts the lyrics version an administrator chose for a library song into the song's own file, in the tags an added
 /// song gets, and hands the media server the same lines, so every listener and every other app gets that version.
-/// Only when the household turned this on.
+/// Only when the household turned this on. Lyrics an administrator approves for a song without any take the same way,
+/// whether it is on or not.
 /// </summary>
 public sealed class ChosenLyricsFiles(IDurableRuntimeSettings settings, IDbContextFactory<AllstarrDbContext> factory, DurableJobQueue queue,
     LibraryFileLyrics library, IManagedTagFileMutator mutator, IManagedFileOperations files, JellyfinItemLyrics jellyfin,
@@ -110,16 +123,32 @@ public sealed class ChosenLyricsFiles(IDurableRuntimeSettings settings, IDbConte
         if (execution.Principal is not { IsAdministrator: true } principal || string.IsNullOrWhiteSpace(backendPath) ||
             LyricsVersions.ProviderId(sourceId) == "backend" || !(bool)(await settings.GetAsync(SettingKey, token)).Value) return;
         var text = LyricsTiming.SidecarContent(lyrics, durationMs);
-        if (string.IsNullOrWhiteSpace(text)) return;
+        // The choice stands without the file.
+        if (!string.IsNullOrWhiteSpace(text)) await EnqueueAsync(execution, principal, new(backendItemId, backendPath, recordingId, sourceId, text));
+    }
+
+    /// <summary>
+    /// Queues the lyrics an administrator approved for a library song without any. The approval is for this one song,
+    /// so <see cref="SettingKey"/> doesn't come into it, and a song that has lyrics by the time they are written keeps
+    /// its own. Null when these lyrics can't be queued.
+    /// </summary>
+    public Task<Guid?> ApproveAsync(ProtocolExecutionContext execution, LibraryTrackRecord song, string sourceId, string lyrics) =>
+        execution.Principal is { IsAdministrator: true } principal && !string.IsNullOrWhiteSpace(lyrics)
+            ? EnqueueAsync(execution, principal, new(song.BackendItemId, song.FilePath, song.CanonicalRecordingId ?? Guid.Empty, sourceId, lyrics, Approved: true))
+            : throw new UnauthorizedAccessException("Only an administrator approves lyrics for a song file.");
+
+    private async Task<Guid?> EnqueueAsync(ProtocolExecutionContext execution, AllstarrPrincipal principal, ChosenLyricsFilePayload payload)
+    {
         try
         {
-            await queue.EnqueueAsync(new DurableJobEnqueueRequest<ChosenLyricsFilePayload>(JobType, $"lyrics-file:{Guid.CreateVersion7():N}",
-                new(backendItemId, backendPath, recordingId, sourceId, text), principal.UserId, CorrelationId: execution.CorrelationId), token);
+            return (await queue.EnqueueAsync(new DurableJobEnqueueRequest<ChosenLyricsFilePayload>(JobType, $"lyrics-file:{Guid.CreateVersion7():N}",
+                payload, principal.UserId, CorrelationId: execution.CorrelationId), execution.CancellationToken)).JobId;
         }
-        // Work that is queued may not look like it carries a password, and a lyric can. The choice stands without the file.
+        // Work that is queued may not look like it carries a password, and a lyric can.
         catch (Exception error) when (error is InvalidOperationException or ArgumentOutOfRangeException)
         {
-            logger.LogWarning("Chosen lyrics could not be queued for a song file ({ErrorType})", error.GetType().Name);
+            logger.LogWarning("Lyrics could not be queued for a song file ({ErrorType})", error.GetType().Name);
+            return null;
         }
     }
 
@@ -132,11 +161,29 @@ public sealed class ChosenLyricsFiles(IDurableRuntimeSettings settings, IDbConte
             return DurableJobCompletion.Failure("lyrics_file_payload_invalid", "The lyrics file request is invalid.");
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(item => item.Id == owner && item.Enabled && item.IsAdmin, cancellationToken);
-        if (user == null || !(bool)(await settings.GetAsync(SettingKey, cancellationToken)).Value)
+        if (user == null || !payload.Approved && !(bool)(await settings.GetAsync(SettingKey, cancellationToken)).Value)
             return DurableJobCompletion.Failure("lyrics_file_not_allowed", "Saving chosen lyrics to song files is off, or the listener is not an administrator.");
         var path = await library.LocalPathAsync(payload.BackendPath, cancellationToken);
         if (path == null)
             return DurableJobCompletion.Failure("lyrics_file_unreachable", "No music folder Allstarr knows holds this song's file.");
+
+        if (payload.Approved && user.BackendType == "jellyfin")
+        {
+            try
+            {
+                // Approved for a song without lyrics: one that got some since keeps them.
+                if (await jellyfin.HasAsync(payload.BackendItemId, cancellationToken))
+                {
+                    await MarkAsync(db, user, payload.BackendItemId, cancellationToken);
+                    return DurableJobCompletion.Success();
+                }
+            }
+            catch (Exception error) when (error is HttpRequestException or InvalidOperationException)
+            {
+                logger.LogWarning("The media server did not say whether a song has lyrics ({ErrorType})", error.GetType().Name);
+                return DurableJobCompletion.Retry("lyrics_file_server_away", "The media server could not be reached, so the song's file was left as it is.");
+            }
+        }
 
         string? kept;
         try
@@ -179,10 +226,16 @@ public sealed class ChosenLyricsFiles(IDurableRuntimeSettings settings, IDbConte
                 logger.LogWarning("The media server did not take the chosen lyrics ({ErrorType})", error.GetType().Name);
                 return DurableJobCompletion.Retry("lyrics_file_server_unavailable", "The file holds the chosen lyrics; the media server has not taken them yet.");
             }
+            await MarkAsync(db, user, payload.BackendItemId, cancellationToken);
         }
-        if (events != null) await events.LyricsAsync(payload.RecordingId, null);
+        if (events != null && payload.RecordingId != Guid.Empty) await events.LyricsAsync(payload.RecordingId, null);
         return DurableJobCompletion.Success();
     }
+
+    // The index knows the song has lyrics now, without waiting for the next library scan to say so.
+    private static Task MarkAsync(AllstarrDbContext db, UserRecord user, string itemId, CancellationToken token) =>
+        db.LibraryTracks.Where(track => track.Protocol == user.BackendType && track.BackendInstanceId == user.BackendInstanceId &&
+            track.BackendItemId == itemId).ExecuteUpdateAsync(update => update.SetProperty(track => track.HasLyrics, true), token);
 
     internal static Dictionary<string, string> Tags(string lyrics) => new()
     {

@@ -44,6 +44,8 @@ A listener's pick is theirs alone. To make an administrator's pick the lyrics of
 
 Only the lyrics tags change, and the file keeps its owner and permissions. The file must sit in one of the music folders under **Settings → Library**. The lyrics it held before are kept as a small file in `replaced-lyrics` in Allstarr's data folder. Heads up: removing the pick later doesn't put the old lyrics back.
 
+**Library → Lyrics and covers** writes files the same way, for songs that have no lyrics at all, but only the ones an administrator approves there. Approving is the permission, so it works with the setting off. The media server is asked first: if the song got lyrics in the meantime, those stay and the file isn't touched, and if the server can't be reached, Allstarr waits and tries again before writing anything.
+
 ### Media server lyrics
 
 Jellyfin and Subsonic song requests check the song with the media server before asking other sources. When the media server's lyrics win, its original response is kept, including language, offsets and extra cues. If a Subsonic lookup fails and no other source answers, the media server's own response is returned.

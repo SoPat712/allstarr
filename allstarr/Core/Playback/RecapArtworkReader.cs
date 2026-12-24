@@ -241,12 +241,12 @@ public sealed class RecapArtworkReader(IProtocolProviderGateway gateway, IMediaA
     }
 
     private static bool Usable(string? url) => !string.IsNullOrWhiteSpace(url);
-    private static bool Credited(string? credit, string artist) => Key(credit) == Key(artist) ||
+    internal static bool Credited(string? credit, string artist) => Key(credit) == Key(artist) ||
         FuzzyMatcher.SplitCredits(credit).Any(name => Key(name) == Key(artist)) || FuzzyMatcher.SplitCredits(artist).Any(name => Key(name) == Key(credit));
     private static bool Close(string? found, string wanted)
     {
         var (left, right) = (Key(found), Key(wanted));
         return left.Length > 0 && right.Length > 0 && (left == right || left.StartsWith(right, StringComparison.Ordinal) || right.StartsWith(left, StringComparison.Ordinal));
     }
-    private static string Key(string? value) => new((value ?? "").Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
+    internal static string Key(string? value) => new((value ?? "").Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
 }

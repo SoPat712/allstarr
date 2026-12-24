@@ -101,6 +101,14 @@ public static class RichLyricsMapper
     private static TimeSpan? SongEnd(LyricsInfo lyrics) => lyrics.Duration > 0 ? TimeSpan.FromSeconds(lyrics.Duration) : null;
     private static long? Milliseconds(TimeSpan? time) => time is { } value
         ? (long)Math.Round(value.TotalMilliseconds, MidpointRounding.AwayFromZero) : null;
+    /// <summary>The name of a lyrics source, an extension's included.</summary>
+    internal static string SourceName(string id, IProviderRegistry? registry)
+    {
+        var provider = LyricsVersions.ProviderId(id);
+        var name = SourceName(id);
+        return name == provider && registry?.TryGet(provider, out var descriptor) == true ? descriptor!.DisplayName : name;
+    }
+
     internal static string SourceName(string id) => LyricsVersions.ProviderId(id) switch
     {
         "lyricsplus" => "LyricsPlus",

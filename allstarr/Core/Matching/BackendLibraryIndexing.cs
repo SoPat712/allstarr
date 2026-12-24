@@ -114,6 +114,7 @@ public abstract class JsonLibraryCatalogScanner(ILibraryIndexService index, IPla
     }
     protected static string? Text(JsonElement root, string name) => root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
     protected static long? Number(JsonElement root, string name) => root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var value) && value.TryGetInt64(out var number) ? number : null;
+    protected static bool? Flag(JsonElement root, string name) => root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : null;
     protected static string[] Strings(JsonElement root, string name) => root.ValueKind == JsonValueKind.Object &&
         root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array
             ? value.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String).Select(item => item.GetString()!).ToArray() : [];
@@ -224,7 +225,7 @@ public sealed class JellyfinLibraryCatalogScanner : JsonLibraryCatalogScanner, I
                             Get(providers, "musicbrainzrecording") ?? Get(providers, "musicbrainztrack"),
                             Get(providers, "musicbrainzalbum"), Get(providers, "musicbrainzartist"), providers, null, null,
                             imageTag == null ? null : $"jellyfin-cover:{id}:{imageTag}", modified.Value,
-                            Strings(item, "Genres"), (int?)Number(item, "ProductionYear"), Date(item, "DateCreated")), cancellationToken);
+                            Strings(item, "Genres"), (int?)Number(item, "ProductionYear"), Date(item, "DateCreated"), Flag(item, "HasLyrics")), cancellationToken);
                         indexed++;
                         if (artist.Length == 0) withoutArtist++;
                     }

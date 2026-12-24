@@ -45,6 +45,9 @@ public sealed class LibraryTrackRecord
     public string? Genres { get; set; }
     public int? Year { get; set; }
     public DateTimeOffset? AddedAt { get; set; }
+    // Whether the media server holds lyrics for the song, as the last scan read it. Null until a scan has, and for a
+    // media server that doesn't say.
+    public bool? HasLyrics { get; set; }
     public int? AcceptedDecisionVersion { get; set; }
     public DateTimeOffset IndexedAt { get; set; }
     public DateTimeOffset SourceModifiedAt { get; set; }

@@ -58,6 +58,19 @@ public sealed class LibraryFileLyrics(PromotionRoots roots)
         return null;
     }
 
+    /// <summary>The lyrics a song file itself holds, with their word times where it has them; null when it has none or can't be read.</summary>
+    internal static string? Own(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? TagLibManagedTagFileMutator.ReadLyrics(path) : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or TagLib.CorruptFileException or TagLib.UnsupportedFormatException)
+        {
+            return null;
+        }
+    }
+
     private async Task<string?> ReadAsync(string? backendPath, CancellationToken token)
     {
         var local = await LocalPathAsync(backendPath, token);

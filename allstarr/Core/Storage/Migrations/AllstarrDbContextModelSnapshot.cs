@@ -2960,6 +2960,9 @@ namespace allstarr.Core.Storage.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool?>("HasLyrics")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("IndexedAt")
                         .HasColumnType("INTEGER");
 

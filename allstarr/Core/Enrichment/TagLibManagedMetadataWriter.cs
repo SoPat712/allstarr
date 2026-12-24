@@ -288,6 +288,14 @@ public sealed class TagLibManagedTagFileMutator : IManagedTagFileMutator
         return ReadWordLyrics(file.Tag);
     }
 
+    /// <summary>The lyrics in a song file's own tags, with their word times where it has them, or null when it has none.</summary>
+    public static string? ReadLyrics(string path)
+    {
+        using var file = TagLib.File.Create(path, TagLib.ReadStyle.PictureLazy);
+        var lyrics = ReadWordLyrics(file.Tag) ?? file.Tag.Lyrics;
+        return string.IsNullOrWhiteSpace(lyrics) ? null : lyrics;
+    }
+
     private static void WriteLyrics(Tag tag, string lyrics)
     {
         if (lyrics.Length > 1024 * 1024) throw new InvalidDataException("Embedded lyrics exceed their size limit.");

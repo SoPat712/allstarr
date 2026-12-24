@@ -166,12 +166,7 @@ public sealed class ItemLyricsReader(
         return new(Chosen(choices, await ReadRichAsync(execution, item)), ClientLyricsRevision.From(choices.Revision));
     }
 
-    private string ProviderName(string sourceId)
-    {
-        var provider = LyricsVersions.ProviderId(sourceId);
-        var name = RichLyricsMapper.SourceName(sourceId);
-        return name == provider && registry?.TryGet(provider, out var descriptor) == true ? descriptor!.DisplayName : name;
-    }
+    private string ProviderName(string sourceId) => RichLyricsMapper.SourceName(sourceId, registry);
 
     private Task<RichLyrics?> ReadRichAsync(ProtocolExecutionContext execution, LyricsItem item) =>
         lyrics.GetRichLyricsAsync(execution, item.Song, item.ResourceKey, item.Sources);
