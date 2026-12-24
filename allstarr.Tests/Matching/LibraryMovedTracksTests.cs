@@ -75,6 +75,34 @@ public sealed class LibraryMovedTracksTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AnEmptyAnswerFromTheServerForgetsNoHearts()
+    {
+        await AddTrackAsync("old-item", "Music/Artist/Album/01 Song.flac", "Song", isrc: "USX9P0000004", duration: 200_000);
+        await AddTrackAsync("kept-item", "Music/Artist/Album/02 Other.flac", "Other", isrc: "USX9P0000005", duration: 210_000);
+        _backend.Marks[_hearted] = [new("old-item", true, 0, null), new("kept-item", true, 0, null)];
+        var moved = new LibraryMovedTracks(_factory, [_backend], _clock);
+        await moved.RunAsync(ProtocolKind.Jellyfin, "backend", default);
+
+        // The library's disk wasn't there: the server lists nothing, and nobody has a heart on anything.
+        _backend.Marks[_hearted] = [];
+        _clock.UtcNow += LibraryMovedTracks.MinimumInterval;
+        await moved.RunAsync(ProtocolKind.Jellyfin, "backend", default);
+
+        // It comes back with a new id for one song; the other one is listed again without its heart.
+        await MarkGoneAsync("old-item");
+        await AddTrackAsync("new-item", "Music/Artist/Album/01 Song.flac", "Song", isrc: "USX9P0000004", duration: 200_000);
+        _clock.UtcNow += LibraryMovedTracks.MinimumInterval;
+        await using (var db = _factory.CreateDbContext())
+            await db.LibraryTracks.Where(row => row.BackendItemId == "kept-item")
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.IndexedAt, _clock.UtcNow));
+        await moved.RunAsync(ProtocolKind.Jellyfin, "backend", default);
+
+        Assert.Equal("new-item", Assert.Single(_backend.Writes).Item);
+        await using var after = _factory.CreateDbContext();
+        Assert.DoesNotContain(await after.LibraryListenerMarks.ToArrayAsync(), mark => mark.BackendItemId == "kept-item");
+    }
+
+    [Fact]
     public async Task AHeartAlreadyOnTheNewCopyIsLeftAsItIs()
     {
         await AddTrackAsync("old-item", "Music/A/01 Song.flac", "Song", isrc: "USX9P0000002", duration: 200_000);

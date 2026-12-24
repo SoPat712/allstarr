@@ -210,7 +210,7 @@ public sealed class LibraryMovedTracks(IDbContextFactory<AllstarrDbContext> fact
 
     /// <summary>
     /// Takes a fresh copy of every listener's hearts and plays. A song that is no longer marked is forgotten, except one
-    /// whose id is gone and whose marks are still to follow it to its new id.
+    /// the server has not listed since, whose marks may still have to follow it to its new id.
     /// </summary>
     internal async Task<int> CaptureAsync(ILibraryListenerMarksBackend backend, string protocol, string instance, CancellationToken token)
     {
@@ -232,12 +232,14 @@ public sealed class LibraryMovedTracks(IDbContextFactory<AllstarrDbContext> fact
             var unseenIds = unseen.Select(item => item.BackendItemId).ToArray();
             var rows = await db.LibraryTracks.AsNoTracking().Where(item => item.Protocol == protocol && item.BackendInstanceId == instance &&
                 unseenIds.Contains(item.BackendItemId)).Select(item => new { item.BackendItemId, item.IndexedAt }).ToArrayAsync(token);
-            var goneIds = rows.GroupBy(item => item.BackendItemId, StringComparer.Ordinal)
-                .Where(group => group.All(item => LibraryTrackRecord.IsGone(item.IndexedAt))).Select(group => group.Key)
-                .ToHashSet(StringComparer.Ordinal);
+            // A song is only no longer marked once the server listed it again without the mark. Until then it may be gone or
+            // on its way to a new id, or the server may have answered while its library was empty or half scanned.
+            var listedAt = rows.GroupBy(item => item.BackendItemId, StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.Max(item => item.IndexedAt), StringComparer.Ordinal);
             foreach (var row in unseen)
             {
-                var waiting = row.CarriedAt == null && (row.MovedToItemId != null ? row.CarryAttempts < MaxCarryAttempts : goneIds.Contains(row.BackendItemId));
+                var waiting = row.CarriedAt == null && (row.MovedToItemId != null ? row.CarryAttempts < MaxCarryAttempts :
+                    listedAt.TryGetValue(row.BackendItemId, out var listed) && listed <= row.ObservedAt);
                 if (!waiting) db.LibraryListenerMarks.Remove(row);
             }
             foreach (var mark in seen.Values)
