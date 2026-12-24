@@ -114,6 +114,65 @@ public sealed class MusicRadioTests
         Assert.Equal(["ext-deezer-song-own", "ext-deezer-song-neighbor"], result.Select(row => row.Song!.Id));
     }
 
+    // An album's mix was the album itself in another order, with a search for its artist added.
+    [Fact]
+    public async Task AlbumRadio_LeadsWithAFewAlbumSongsThenSimilarOnesAndTheAlbumFillsTheRest()
+    {
+        var gateway = Gateway();
+        var album = Enumerable.Range(1, 8).Select(index => Song($"album-{index}")).ToList();
+        var order = album.Select(song => song.Id).OrderBy(id => MusicMixService.StableOrder("ext-deezer-album-seed", id), StringComparer.Ordinal).ToArray();
+        // Each read lists the songs in another order; the mix doesn't follow it.
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed"))
+            .ReturnsAsync(() => new Album { Title = "Album", Artist = "Artist", Songs = [.. album.OrderBy(_ => Guid.NewGuid())] });
+        var lead = order[0].Replace("ext-deezer-song-", "", StringComparison.Ordinal);
+        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", lead, It.IsAny<int>()))
+            .ReturnsAsync([Song("similar-1"), album[0], Song("similar-2")]);
+
+        var mix = await AlbumRadio(new MusicMixService(gateway.Object), 50);
+        var small = await AlbumRadio(new MusicMixService(gateway.Object), 6);
+
+        string[] similar = ["ext-deezer-song-similar-1", "ext-deezer-song-similar-2"];
+        var ids = mix.Select(row => row.Song!.Id).ToArray();
+        Assert.True(mix.Complete);
+        Assert.Equal(order[..5], ids[..5]);
+        Assert.Equal(similar, ids.Where(similar.Contains));
+        Assert.Equal(order.Concat(similar).Order(), ids.Order());
+        Assert.Equal(order[..5], small.Select(row => row.Song!.Id).Take(5));
+        Assert.Equal(6, small.Count);
+    }
+
+    [Fact]
+    public async Task AlbumRadio_SimilarSongsThatHangLeaveTheWholeAlbum()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var gateway = Gateway();
+        var hanging = new TaskCompletionSource<List<Song>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed"))
+            .ReturnsAsync(new Album { Artist = "Artist", Songs = [.. Enumerable.Range(1, 8).Select(index => Song($"album-{index}"))] });
+        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>(), It.IsAny<int>()))
+            .Returns(hanging.Task);
+
+        var pending = AlbumRadio(new MusicMixService(gateway.Object, timeProvider: clock), 50);
+        await clock.WaitForTimersAsync(TimeSpan.FromSeconds(2.5));
+        clock.Advance(TimeSpan.FromSeconds(2.5));
+        await Task.Delay(200);
+        clock.Advance(TimeSpan.FromSeconds(2.5));
+        var mix = await pending.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(8, mix.Count);
+        Assert.False(mix.Complete);
+        hanging.SetResult([]);
+    }
+
+    [Fact]
+    public async Task AlbumRadio_AnAlbumTheServiceDoesNotKnowIsEmpty()
+    {
+        var gateway = Gateway();
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed")).ReturnsAsync((Album?)null);
+
+        Assert.Empty(await AlbumRadio(new MusicMixService(gateway.Object), 50));
+    }
+
     [Fact]
     public async Task Radio_TimeoutReturnsQualifiedPartialListEvenWhenSourceIgnoresCancellation()
     {
@@ -493,6 +552,9 @@ public sealed class MusicRadioTests
     private static Task<MusicRadio<string>> Radio(MusicMixService service,
         ProtocolExecutionContext context, int limit, CancellationToken token = default) =>
         service.RadioAsync(context, "deezer", "song", "seed", "ext-deezer-song-seed", limit, Native(), token);
+
+    private static Task<MusicRadio<string>> AlbumRadio(MusicMixService service, int limit) =>
+        service.RadioAsync(Context(), "deezer", "album", "seed", "ext-deezer-album-seed", limit, Native());
 
     private static Mock<IProtocolProviderGateway> Gateway()
     {

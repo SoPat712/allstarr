@@ -441,10 +441,8 @@ public partial class SubsonicController : ControllerBase
         var native = new SubsonicNativeMusicSearch(_proxyService, _modelMapper, _responseBuilder, parameters, format);
         try
         {
-            entries = type is "song" or "artist"
-                ? await _musicMix.RadioAsync(CurrentProtocolContext, provider!, type!, externalId!, id, count, native, HttpContext.RequestAborted)
-                : await _musicSearch.ProjectSongsAsync(CurrentProtocolContext,
-                    await _musicMix.InstantMixAsync(CurrentProtocolContext, provider!, type!, externalId!, id, count), native, HttpContext.RequestAborted);
+            entries = await _musicMix.RadioAsync(CurrentProtocolContext, provider!, type, externalId!, id, count, native,
+                HttpContext.RequestAborted);
         }
         catch (Exception error) when (error is not OperationCanceledException || !HttpContext.RequestAborted.IsCancellationRequested)
         {

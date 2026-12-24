@@ -2166,8 +2166,11 @@ public sealed partial class ProtocolRouteFixtureTests
                     ExternalId = "42",
                     Title = "Fixture Album",
                     Artist = "Fixture Artist",
-                    Songs = songs
+                    Songs = [songs[0]]
                 });
+            gateway.Setup(service => service.GetSimilarSongsAsync(
+                    It.IsAny<ProtocolExecutionContext>(), "deezer", "mix-1", 2))
+                .ReturnsAsync([songs[1]]);
         }
         else
         {
@@ -2198,10 +2201,10 @@ public sealed partial class ProtocolRouteFixtureTests
             gateway.Setup(service => service.GetArtistTracksAsync(
                     It.IsAny<ProtocolExecutionContext>(), "deezer", "43"))
                 .ReturnsAsync([songs[1]]);
-            gateway.Setup(service => service.CanPlaySongAsync(
-                    It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>()))
-                .ReturnsAsync(true);
         }
+        gateway.Setup(service => service.CanPlaySongAsync(
+                It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>()))
+            .ReturnsAsync(true);
 
         var interaction = new Mock<IJellyfinInteractionProtocolAdapter>(MockBehavior.Strict);
         var shaper = new JellyfinInteractionProtocolAdapter();

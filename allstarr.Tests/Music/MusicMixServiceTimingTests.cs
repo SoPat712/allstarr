@@ -13,123 +13,86 @@ namespace allstarr.Tests;
 
 public sealed class MusicMixServiceTimingTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SimilarAndInstantMix_ShareConcurrentReadsAndCacheForSixHours(bool album)
+    [Fact]
+    public async Task SimilarSongs_ShareConcurrentReadsAndCacheForSixHours()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
         var gateway = Gateway();
         var seed = new TaskCompletionSource<Song?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseAlbum = new TaskCompletionSource<Album?>(TaskCreationOptions.RunContinuationsAsynchronously);
         gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed")).Returns(seed.Task);
-        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed")).Returns(releaseAlbum.Task);
         using var service = new MusicMixService(gateway.Object, timeProvider: clock);
         var context = Context(clock);
 
-        var first = Read(service, context, album);
-        var second = Read(service, context, album);
-        AssertReads(gateway, album, 1);
+        var first = Read(service, context);
+        var second = Read(service, context);
+        AssertReads(gateway, 1);
         seed.SetResult(Song("seed"));
-        releaseAlbum.SetResult(new Album { Songs = [Song("ready")] });
         var firstResult = await first;
         Assert.Equal(firstResult.Select(song => song.Id), (await second).Select(song => song.Id));
         firstResult[0].Title = "changed by a caller";
-        Assert.Equal("ready", Assert.Single(await Read(service, context, album)).Title);
+        Assert.Equal("ready", Assert.Single(await Read(service, context)).Title);
         clock.Advance(TimeSpan.FromHours(6) - TimeSpan.FromSeconds(1));
-        await Read(service, Context(clock), album);
-        AssertReads(gateway, album, 1);
+        await Read(service, Context(clock));
+        AssertReads(gateway, 1);
         clock.Advance(TimeSpan.FromSeconds(1));
-        await Read(service, Context(clock), album);
-        AssertReads(gateway, album, 2);
+        await Read(service, Context(clock));
+        AssertReads(gateway, 2);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SimilarAndInstantMix_CacheSeparatesListenerBackendPolicyAndLimit(bool album)
+    [Fact]
+    public async Task SimilarSongs_CacheSeparatesListenerBackendPolicyAndLimit()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
         var gateway = Gateway();
         using var service = new MusicMixService(gateway.Object, timeProvider: clock);
-        await Read(service, Context(clock), album);
-        await Read(service, Context(clock, "other-listener"), album);
-        await Read(service, Context(clock, backend: "other-backend"), album);
+        await Read(service, Context(clock));
+        await Read(service, Context(clock, "other-listener"));
+        await Read(service, Context(clock, backend: "other-backend"));
         await Read(service, Context(clock) with
         {
             Policy = new EffectiveProviderPolicySnapshot(
                 ImmutableDictionary<ProviderCapabilityKind, ImmutableArray<string>>.Empty,
                 ImmutableHashSet<string>.Empty, AudioQualityPolicy.DefaultStep, 0.07)
             { Preferences = new("CleanOnly") }
-        }, album);
-        await Read(service, Context(clock), album, 2);
-        AssertReads(gateway, album, 5);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SimilarAndInstantMix_CancellingOneWaiterKeepsSharedReadAlive(bool album)
-    {
-        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
-        var gateway = Gateway();
-        var seed = new TaskCompletionSource<Song?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseAlbum = new TaskCompletionSource<Album?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed")).Returns(seed.Task);
-        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed")).Returns(releaseAlbum.Task);
-        using var service = new MusicMixService(gateway.Object, timeProvider: clock);
-        using var caller = new CancellationTokenSource();
-        var cancelled = Read(service, Context(clock, token: caller.Token), album);
-        var waiting = Read(service, Context(clock), album);
-        caller.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
-        seed.SetResult(Song("seed"));
-        releaseAlbum.SetResult(new Album { Songs = [Song("ready")] });
-        Assert.Equal("ready", Assert.Single(await waiting).Id);
-        AssertReads(gateway, album, 1);
+        });
+        await Read(service, Context(clock), 2);
+        AssertReads(gateway, 5);
     }
 
     [Fact]
-    public async Task InstantMix_ThreeSecondBudgetKeepsAlbumSongsWhenArtistSearchHangs()
-    {
-        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
-        var gateway = Gateway();
-        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed"))
-            .ReturnsAsync(new Album { Artist = "Artist", Songs = [Song("ready")] });
-        var pending = new TaskCompletionSource<SearchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist", 2, 0, 0, "deezer"))
-            .Returns(pending.Task);
-        using var service = new MusicMixService(gateway.Object, timeProvider: clock);
-
-        var request = Read(service, Context(clock), true, 2);
-        await clock.WaitForTimersAsync(TimeSpan.FromSeconds(3));
-        clock.Advance(TimeSpan.FromSeconds(3));
-        Assert.Equal("ready", Assert.Single(await request.WaitAsync(TimeSpan.FromSeconds(10))).Id);
-        pending.SetResult(new SearchResult { Songs = [Song("late")] });
-        Assert.Equal("ready", Assert.Single(await Read(service, Context(clock), true, 2)).Id);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SimilarAndInstantMix_HangingSeedTimesOutAndDoesNotCacheEmptyResult(bool album)
+    public async Task SimilarSongs_CancellingOneWaiterKeepsSharedReadAlive()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
         var gateway = Gateway();
         var seed = new TaskCompletionSource<Song?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseAlbum = new TaskCompletionSource<Album?>(TaskCreationOptions.RunContinuationsAsynchronously);
         gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed")).Returns(seed.Task);
-        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed")).Returns(releaseAlbum.Task);
+        using var service = new MusicMixService(gateway.Object, timeProvider: clock);
+        using var caller = new CancellationTokenSource();
+        var cancelled = Read(service, Context(clock, token: caller.Token));
+        var waiting = Read(service, Context(clock));
+        caller.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+        seed.SetResult(Song("seed"));
+        Assert.Equal("ready", Assert.Single(await waiting).Id);
+        AssertReads(gateway, 1);
+    }
+
+    [Fact]
+    public async Task SimilarSongs_HangingSeedTimesOutAndDoesNotCacheEmptyResult()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var gateway = Gateway();
+        var seed = new TaskCompletionSource<Song?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed")).Returns(seed.Task);
         using var service = new MusicMixService(gateway.Object, timeProvider: clock);
 
-        var request = Read(service, Context(clock), album);
+        var request = Read(service, Context(clock));
         await clock.WaitForTimersAsync(TimeSpan.FromSeconds(3));
         clock.Advance(TimeSpan.FromSeconds(3));
         Assert.Empty(await request.WaitAsync(TimeSpan.FromSeconds(10)));
         seed.SetResult(Song("seed"));
-        releaseAlbum.SetResult(new Album { Songs = [Song("ready")] });
-        Assert.Equal("ready", Assert.Single(await Read(service, Context(clock), album)).Id);
-        AssertReads(gateway, album, 2);
+        Assert.Equal("ready", Assert.Single(await Read(service, Context(clock))).Id);
+        AssertReads(gateway, 2);
     }
 
     [Fact]
@@ -212,24 +175,21 @@ public sealed class MusicMixServiceTimingTests
     }
 
     // A failed service answers with nothing too, so an empty list is asked again after a minute, not after six hours.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SimilarAndInstantMix_AnEmptyListIsAskedAgainAfterAMinute(bool album)
+    [Fact]
+    public async Task SimilarSongs_AnEmptyListIsAskedAgainAfterAMinute()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
         var gateway = Gateway();
         gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed")).ReturnsAsync((Song?)null);
-        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed")).ReturnsAsync((Album?)null);
         using var service = new MusicMixService(gateway.Object, timeProvider: clock, applicationCache: new TestMemoryApplicationCache());
 
-        Assert.Empty(await Read(service, Context(clock), album));
+        Assert.Empty(await Read(service, Context(clock)));
         clock.Advance(TimeSpan.FromSeconds(59));
-        Assert.Empty(await Read(service, Context(clock), album));
-        AssertReads(gateway, album, 1);
+        Assert.Empty(await Read(service, Context(clock)));
+        AssertReads(gateway, 1);
         clock.Advance(TimeSpan.FromSeconds(2));
-        await Read(service, Context(clock), album);
-        AssertReads(gateway, album, 2);
+        await Read(service, Context(clock));
+        AssertReads(gateway, 2);
     }
 
     private static Mock<IProtocolProviderGateway> Gateway()
@@ -239,20 +199,14 @@ public sealed class MusicMixServiceTimingTests
             .ReturnsAsync(Song("seed"));
         gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", It.IsAny<int>()))
             .ReturnsAsync([Song("ready")]);
-        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed"))
-            .ReturnsAsync(new Album { Songs = [Song("ready"), Song("another")] });
         return gateway;
     }
 
-    private static void AssertReads(Mock<IProtocolProviderGateway> gateway, bool album, int count)
-    {
-        if (album) gateway.Verify(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed"), Times.Exactly(count));
-        else gateway.Verify(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed"), Times.Exactly(count));
-    }
+    private static void AssertReads(Mock<IProtocolProviderGateway> gateway, int count) =>
+        gateway.Verify(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed"), Times.Exactly(count));
 
-    private static Task<IReadOnlyList<Song>> Read(MusicMixService service, ProtocolExecutionContext context, bool album, int limit = 1) =>
-        album ? service.InstantMixAsync(context, "deezer", "album", "seed", "seed", limit) :
-            service.SimilarSongsAsync(context, "deezer", "seed", "seed", limit);
+    private static Task<IReadOnlyList<Song>> Read(MusicMixService service, ProtocolExecutionContext context, int limit = 1) =>
+        service.SimilarSongsAsync(context, "deezer", "seed", "seed", limit);
 
     private static ProtocolExecutionContext Context(TimeProvider clock, string listener = "listener", string backend = "backend", CancellationToken token = default) =>
         new(ProtocolKind.Jellyfin, backend, listener, null, "mix-timing", clock.GetUtcNow().AddMinutes(1), token);

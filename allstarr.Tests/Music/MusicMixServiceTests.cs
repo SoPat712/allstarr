@@ -99,65 +99,6 @@ public sealed class MusicMixServiceTests
     }
 
     [Fact]
-    public async Task InstantMix_AlbumSeedUsesTheAlbumSongsInStableOrder()
-    {
-        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
-        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "9")).ReturnsAsync(new Album
-        {
-            Id = "ext-deezer-album-9",
-            Title = "Fixture Album",
-            Artist = "Fixture Artist",
-            Songs = [Song("ext-deezer-song-1", "1"), Song("ext-deezer-song-2", "2"), Song("ext-deezer-song-3", "3")]
-        });
-
-        var mix = await new MusicMixService(gateway.Object).InstantMixAsync(
-            _context, "deezer", "album", "9", "ext-deezer-album-9", 3);
-
-        Assert.Equal(
-            StableOrder("ext-deezer-album-9", "ext-deezer-song-1", "ext-deezer-song-2", "ext-deezer-song-3"),
-            mix.Select(song => song.Id));
-        gateway.VerifyAll();
-        gateway.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task InstantMix_MissingAlbumSeedIsEmpty()
-    {
-        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
-        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "9")).ReturnsAsync((Album?)null);
-        var service = new MusicMixService(gateway.Object);
-
-        Assert.Empty(await service.InstantMixAsync(_context, "deezer", "album", "9", "ext-deezer-album-9", 5));
-        gateway.VerifyAll();
-        gateway.VerifyNoOtherCalls();
-    }
-
-    [Fact]
-    public async Task InstantMix_SameSeedKeepsTheSameOrderAndRespectsTheLimit()
-    {
-        var songs = Enumerable.Range(1, 8).Select(index => Song($"ext-deezer-song-{index}", $"{index}")).ToList();
-        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
-        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "9")).ReturnsAsync(() => new Album
-        {
-            Title = "Fixture Album",
-            Artist = "Fixture Artist",
-            // Each read returns the songs in a different order; the mix order must not follow it.
-            Songs = songs.AsEnumerable().Reverse().ToList()
-        });
-        var service = new MusicMixService(gateway.Object);
-
-        var first = await service.InstantMixAsync(_context, "deezer", "album", "9", "ext-deezer-album-9", 3);
-        songs.Reverse();
-        var second = await service.InstantMixAsync(_context, "deezer", "album", "9", "ext-deezer-album-9", 3);
-
-        Assert.Equal(3, first.Count);
-        Assert.Equal(first.Select(song => song.Id), second.Select(song => song.Id));
-        Assert.Equal(
-            StableOrder("ext-deezer-album-9", songs.Select(song => song.Id).ToArray()).Take(3),
-            first.Select(song => song.Id));
-    }
-
-    [Fact]
     public void StableOrder_IsAFixedHashOfSeedAndCandidate()
     {
         Assert.Equal(
@@ -168,9 +109,6 @@ public sealed class MusicMixServiceTests
             MusicMixService.StableOrder("other-seed", "candidate"));
         Assert.Matches("^[0-9a-f]{64}$", MusicMixService.StableOrder("seed", "candidate"));
     }
-
-    private static IEnumerable<string> StableOrder(string seedId, params string[] ids) =>
-        ids.OrderBy(id => MusicMixService.StableOrder(seedId, id), StringComparer.Ordinal);
 
     private static Song Song(string id, string externalId) => new()
     {

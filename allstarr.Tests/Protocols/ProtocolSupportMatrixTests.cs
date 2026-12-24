@@ -501,8 +501,10 @@ public sealed class ProtocolSupportMatrixTests
         var mix = File.ReadAllText(Path.Combine(root, "allstarr", "Core", "Music", "MusicMixService.cs"));
         Assert.DoesNotContain("Task.Run", mix, StringComparison.Ordinal);
         Assert.DoesNotContain("new Random()", mix, StringComparison.Ordinal);
-        Assert.Contains("_musicMix.InstantMixAsync(", controller, StringComparison.Ordinal);
-        Assert.Contains("OrderBy(song => StableOrder(", mix, StringComparison.Ordinal);
+        var radio = File.ReadAllText(Path.Combine(root, "allstarr", "Core", "Music", "MusicMixService.Radio.cs"));
+        Assert.DoesNotContain("Task.Run", radio, StringComparison.Ordinal);
+        Assert.DoesNotContain("new Random()", radio, StringComparison.Ordinal);
+        Assert.Contains("OrderBy(song => StableOrder(", radio, StringComparison.Ordinal);
     }
 
     [Fact]

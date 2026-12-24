@@ -1304,12 +1304,8 @@ public partial class JellyfinController : ControllerBase
             var started = clock.GetTimestamp();
             try
             {
-                var shuffledMix = resourceType is "song" or "artist"
-                    ? await RadioSongsAsync(provider!, resourceType, externalId!, itemId, limit)
-                    : await ProjectMixSongsAsync(await _musicMix.InstantMixAsync(
-                        HttpContext.RequireProtocolExecutionContext(), provider!, resourceType!, externalId!, itemId, limit));
-
-                return CreateProtocolResponse(_interactionProtocolAdapter.ShapeInstantMix(shuffledMix));
+                return CreateProtocolResponse(_interactionProtocolAdapter.ShapeInstantMix(
+                    await RadioSongsAsync(provider!, resourceType, externalId!, itemId, limit)));
             }
             catch (OperationCanceledException ex) when (!HttpContext.RequestAborted.IsCancellationRequested)
             {

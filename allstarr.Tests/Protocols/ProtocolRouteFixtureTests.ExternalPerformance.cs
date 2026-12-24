@@ -57,16 +57,19 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.Verify(value => value.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed"), Times.Once);
     }
     [Fact]
-    public async Task ExternalSimilar_InstantMixKeepsReadyAlbumTracksWhenArtistSearchHangs()
+    public async Task ExternalSimilar_InstantMixKeepsReadyAlbumTracksWhenSimilarSongsHang()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var hanging = new TaskCompletionSource<allstarr.Models.Search.SearchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hanging = new TaskCompletionSource<List<Song>>(TaskCreationOptions.RunContinuationsAsynchronously);
         var gateway = new Mock<IProtocolProviderGateway>();
         gateway.Setup(value => value.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed"))
             .ReturnsAsync(new Album { Artist = "Artist", Songs = [new Song { Id = "ext-deezer-song-ready", ExternalId = "ready", ExternalProvider = "deezer", Title = "Ready" }] });
-        gateway.Setup(value => value.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist", 2, 0, 0, "deezer"))
+        gateway.Setup(value => value.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "ready", 2))
             .Returns(() => { entered.TrySetResult(); return hanging.Task; });
+        var checkedSong = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        gateway.Setup(value => value.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>()))
+            .Returns(() => { checkedSong.TrySetResult(); return Task.FromResult(true); });
         var interaction = new Mock<IJellyfinInteractionProtocolAdapter>();
         var shaper = new JellyfinInteractionProtocolAdapter();
         interaction.Setup(value => value.CanRunOptionalUserWork(It.IsAny<ProtocolExecutionContext?>())).Returns(true);
@@ -88,11 +91,13 @@ public sealed partial class ProtocolRouteFixtureTests
             using var early = await pending;
             Assert.Fail($"Unexpected early response {(int)early.StatusCode}: {await early.Content.ReadAsStringAsync()}");
         }
+        await checkedSong.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Task.Delay(100);
         clock.Advance(TimeSpan.FromMilliseconds(2700));
         using var response = await pending.WaitAsync(TimeSpan.FromSeconds(10));
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal("ext-deezer-song-ready", Assert.Single(body.RootElement.GetProperty("Items").EnumerateArray()).GetProperty("Id").GetString());
-        hanging.TrySetResult(new());
+        hanging.TrySetResult([]);
     }
 
     [Fact]

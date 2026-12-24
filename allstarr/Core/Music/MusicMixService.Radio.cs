@@ -11,10 +11,11 @@ public sealed partial class MusicMixService : IDisposable
 {
     private readonly MemoryCache radioCache = new(new MemoryCacheOptions { SizeLimit = 256 });
     private const int RadioChecks = 6;
+    private const int AlbumLeads = 5;
     private static readonly IReadOnlySet<string> NoneListed = new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>
-    /// A radio from a service song or artist. With <paramref name="continuation"/> the radio goes on after a song the
+    /// A radio from a service song, album or artist. With <paramref name="continuation"/> the radio goes on after a song the
     /// listener already has, as autoplay does: the seed is neither checked nor put first and its copies are left out,
     /// and a song that search would list (its source streams to the listener now and it isn't known not to play) is
     /// taken without resolving a stream for it first; other songs are still checked in full. The answer says whether it
@@ -111,7 +112,15 @@ public sealed partial class MusicMixService : IDisposable
                         : CheckAsync(seed, seedSlot, token);
                 // The service's own similar songs and the Last.fm, ListenBrainz or Deezer suggestions are read side by
                 // side, so a slow or cooling-down source leaves the songs the others found rather than the seed alone.
-                await GatherAsync(SimilarAsync(), SuggestedAsync(seed));
+                await GatherAsync(SimilarAsync(providerId, externalId, 0), SuggestedAsync(seed, 1));
+            }
+            else if (resourceType == "album")
+            {
+                Album? album;
+                using (RequestTiming.Current?.Stage("sources")) album = await providers.GetAlbumAsync(context, providerId, externalId).WaitAsync(token);
+                if (album == null) return new([], false);
+                seedArtist = album.Artist;
+                await GatherAsync(AlbumAsync(album));
             }
             else if (resourceType == "artist")
             {
@@ -233,15 +242,31 @@ public sealed partial class MusicMixService : IDisposable
             }
         }
 
-        async Task SimilarAsync()
+        async Task SimilarAsync(string songProvider, string songId, int source)
         {
             IReadOnlyList<Song> similar;
             using (RequestTiming.Current?.Stage("sources"))
-                similar = await ReadSourceAsync(providers.GetSimilarSongsAsync(context, providerId, externalId, limit), main: true) ?? [];
-            await OfferAsync(similar, 0);
+                similar = await ReadSourceAsync(providers.GetSimilarSongsAsync(context, songProvider, songId, limit), main: true) ?? [];
+            await OfferAsync(similar, source);
         }
 
-        async Task SuggestedAsync(Song seed)
+        // A few of the album's songs lead, the same ones each time, then the songs similar to the first of them. The rest
+        // of the album fills a list those left short, or one whose similar songs are still missing at half time.
+        async Task AlbumAsync(Album album)
+        {
+            var songs = album.Songs.OrderBy(song => StableOrder(publicId, song.Id), StringComparer.Ordinal).ToArray();
+            var found = new List<Task> { OfferAsync(songs.Take(AlbumLeads).ToArray(), 0) };
+            if (songs.FirstOrDefault(song => !string.IsNullOrWhiteSpace(song.ExternalId)) is { } lead)
+            {
+                found.Add(SimilarAsync(lead.ExternalProvider ?? providerId, lead.ExternalId!, 1));
+                found.Add(SuggestedAsync(lead, 2));
+            }
+            var others = Task.WhenAll(found);
+            await Task.WhenAny(others, Task.Delay(budgetDuration / 2, clock, enough.Token));
+            await Task.WhenAll(others, OfferAsync(songs.Skip(AlbumLeads).ToArray(), int.MaxValue));
+        }
+
+        async Task SuggestedAsync(Song seed, int first)
         {
             if (similarSongs == null) return;
             IReadOnlyList<SimilarTrackSuggestion> suggestions;
@@ -270,7 +295,7 @@ public sealed partial class MusicMixService : IDisposable
                 var artist = FuzzyMatcher.NormalizeForMatching(suggestion.Artist);
                 var title = FuzzyMatcher.NormalizeForMatching(suggestion.Title);
                 await OfferAsync(found?.Songs.Where(song => MusicCatalogMerge.LeadArtistMatches(song.Artist, artist) &&
-                    FuzzyMatcher.NormalizeForMatching(song.Title) == title).ToArray() ?? [], 1 + index);
+                    FuzzyMatcher.NormalizeForMatching(song.Title) == title).ToArray() ?? [], first + index);
             }));
         }
 

@@ -29,7 +29,7 @@ public sealed partial class MusicMixService(IProtocolProviderGateway providers, 
         string providerId,
         string externalId,
         string publicId,
-        int limit) => ReadItemMixAsync(context, providerId, "song", externalId, publicId, limit,
+        int limit) => ReadItemMixAsync(context, providerId, externalId, publicId, limit,
             bounded => SimilarSongsCoreAsync(bounded, providerId, externalId, publicId, limit));
 
     private async Task<IReadOnlyList<Song>> SimilarSongsCoreAsync(
@@ -50,44 +50,6 @@ public sealed partial class MusicMixService(IProtocolProviderGateway providers, 
         }
         catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested) { }
         return candidates.Where(candidate => !IsSeed(candidate, externalId, publicId)).Take(limit).ToArray();
-    }
-
-    /// <summary>
-    /// An album mix in an order that stays stable for the same seed.
-    /// </summary>
-    public Task<IReadOnlyList<Song>> InstantMixAsync(
-        ProtocolExecutionContext context,
-        string providerId,
-        string resourceType,
-        string externalId,
-        string publicId,
-        int limit) => resourceType != "album" ? Task.FromResult<IReadOnlyList<Song>>([]) :
-            ReadItemMixAsync(context, providerId, resourceType, externalId, publicId, limit,
-                bounded => InstantMixCoreAsync(bounded, providerId, externalId, publicId, limit));
-
-    private async Task<IReadOnlyList<Song>> InstantMixCoreAsync(
-        ProtocolExecutionContext context, string providerId, string externalId, string publicId, int limit)
-    {
-        var mix = new List<Song>();
-        try
-        {
-            var album = await providers.GetAlbumAsync(context, providerId, externalId).WaitAsync(context.CancellationToken);
-            if (album == null) return [];
-            mix.AddRange(album.Songs);
-            if (mix.Count < limit && !string.IsNullOrWhiteSpace(album.Artist))
-            {
-                var songs = await SearchSongsAsync(context, providerId, album.Artist, limit);
-                mix.AddRange(songs.Where(song => mix.All(existing => existing.Id != song.Id)));
-            }
-        }
-        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested) { }
-
-        return mix
-            .GroupBy(song => song.Id, StringComparer.Ordinal)
-            .Select(group => group.First())
-            .OrderBy(song => StableOrder(publicId, song.Id), StringComparer.Ordinal)
-            .Take(limit)
-            .ToList();
     }
 
     /// <summary>
@@ -161,7 +123,7 @@ public sealed partial class MusicMixService(IProtocolProviderGateway providers, 
     }
 
     private async Task<IReadOnlyList<Song>> ReadItemMixAsync(
-        ProtocolExecutionContext context, string providerId, string resourceType, string externalId,
+        ProtocolExecutionContext context, string providerId, string externalId,
         string publicId, int limit, Func<ProtocolExecutionContext, Task<IReadOnlyList<Song>>> read)
     {
         context.CancellationToken.ThrowIfCancellationRequested();
@@ -177,7 +139,7 @@ public sealed partial class MusicMixService(IProtocolProviderGateway providers, 
             context.UseStoredBackendCredentials,
             context.BackendCredentialReferenceId,
             providerId,
-            resourceType,
+            resourceType = "song",
             externalId,
             publicId,
             limit
