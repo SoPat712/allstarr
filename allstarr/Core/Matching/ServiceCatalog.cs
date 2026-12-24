@@ -13,6 +13,9 @@ internal static class ServiceCatalog
     internal static string Of(string providerId) =>
         ProviderArtworkResolver.Brand(AppleMusicClient.NormalizeProviderId(providerId));
 
+    /// <summary>Whether anybody can put an album up at the service, so one release may be there several times, each cut its own way.</summary>
+    internal static bool TakesUploads(string providerId) => Of(providerId) is "soundcloud" or "youtube";
+
     /// <summary>One key for an id whichever of a service's sources gave it.</summary>
     internal static string Key(string providerId, string id)
     {

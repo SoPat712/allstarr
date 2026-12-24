@@ -269,6 +269,32 @@ public sealed class StreamingArtistCatalogTests
             .Select(album => album.ExternalId));
     }
 
+    // SoundCloud has one album several times, each cut or dated its own way.
+    [Fact]
+    public void AnUploadedCopyGivesWayToTheReleaseItself()
+    {
+        Album Dated(string provider, string id, string title, int year, int songs)
+        {
+            var album = Album(provider, id, title);
+            (album.Year, album.SongCount) = (year, songs);
+            return album;
+        }
+
+        Album[] found =
+        [
+            Dated("spotiflac-soundcloud", "s1", "Visions", 2018, 11), Dated("applemusic", "a1", "Visions", 2012, 13),
+            Dated("spotiflac-soundcloud", "s2", "Visions", 2012, 12), Dated("applemusic", "a2", "Grimes - EP", 2008, 6),
+            Dated("spotiflac-soundcloud", "s3", "Grimes", 2011, 5), Dated("spotiflac-soundcloud", "s4", "Halfaxa Demos", 2010, 9),
+            Dated("spotiflac-soundcloud", "s5", "Halfaxa Demos", 2011, 10)
+        ];
+
+        // What only the uploads have stays, every version of it.
+        Assert.Equal(["a1", "a2", "s4", "s5"], MusicAlbumReleases.WithoutServiceRepeats(found).Select(album => album.ExternalId));
+        // An upload the listener saved is one they look for.
+        Assert.Contains("ext-spotiflac-soundcloud-album-s1", MusicAlbumReleases.WithoutServiceRepeats(found,
+            new HashSet<string> { "ext-spotiflac-soundcloud-album-s1" }).Select(album => album.Id));
+    }
+
     [Fact]
     public void CopiesOfOneAlbumDoNotUseUpThePlacesOfOthers()
     {

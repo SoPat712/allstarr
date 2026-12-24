@@ -1,4 +1,5 @@
 using allstarr.Core.Capabilities;
+using allstarr.Core.Matching;
 using allstarr.Core.Providers.AppleMusicKit;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
@@ -34,17 +35,21 @@ internal static class MusicAlbumReleases
     // search an owned album, or the first service's copy, stands in for another service's copy with the same title,
     // edition and explicitness (and, between services, the same year and length). Services date an old album by its first
     // release or by the day they got it, so a title that both list only once is one album whatever the years say.
+    // A copy somebody uploaded gives way to the release itself, whatever its length and year.
     /// <param name="preferredIds">Copies that stand for the others wherever they are listed: those the listener saved.</param>
     internal static List<Album> WithoutServiceRepeats(IEnumerable<Album> found, IReadOnlySet<string>? preferredIds = null)
     {
         var albums = found.ToArray();
         var titles = albums.Where(album => !album.IsLocal).CountBy(Listing).ToDictionary();
+        var released = albums.Any(Uploaded) ? albums.Where(album => !Uploaded(album)).ToLookup(RepeatKey, StringComparer.Ordinal) : null;
         var kept = new List<Album>();
         // Each album's family is worked out once and looked up, not compared with every album kept so far.
         var families = new Dictionary<string, List<Album>>(StringComparer.Ordinal);
         foreach (var album in albums)
         {
             var family = RepeatKey(album);
+            if (released != null && Uploaded(album) && preferredIds?.Contains(album.Id) != true && released[family].Any(release =>
+                    TitleKey(release) == TitleKey(album) || Agree(IsShort(release), IsShort(album)))) continue;
             var known = families.GetValueOrDefault(family);
             if (!album.IsLocal && known?.FirstOrDefault(other => StandsFor(other, album,
                     !other.IsLocal && titles[Listing(other)] == 1 && titles[Listing(album)] == 1)) is { } shown)
@@ -61,6 +66,7 @@ internal static class MusicAlbumReleases
         return kept;
 
         static (string, string) Listing(Album album) => (Service(album.ExternalProvider), FamilyKey(album));
+        static bool Uploaded(Album album) => !album.IsLocal && ServiceCatalog.TakesUploads(album.ExternalProvider ?? "");
     }
 
     /// <summary>
