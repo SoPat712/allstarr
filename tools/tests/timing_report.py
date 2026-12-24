@@ -317,10 +317,11 @@ def _dotnet_groups(timings: Iterable[TestTiming]) -> list[tuple[str, float]]:
     groups: list[tuple[str, float]] = []
     for owner, methods in classes.items():
         total = sum(methods.values())
-        groups.append((owner + ".", total))
+        if total >= 3:
+            groups.append((owner + ".", total))
         if total >= 60:
-            groups.extend((f"{owner}.{word}", seconds) for word, seconds in methods.items() if seconds >= 3)
-    return sorted((group for group in groups if group[1] >= 3), key=lambda group: -group[1])
+            groups.extend((f"{owner}.{word}", seconds) for word, seconds in methods.items() if seconds >= 1.5)
+    return sorted(groups, key=lambda group: -group[1])
 
 
 def _repository_root(cwd: Path) -> Path:

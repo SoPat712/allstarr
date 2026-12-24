@@ -95,7 +95,7 @@ dotnet test allstarr.Tests/allstarr.Tests.csproj -c Release --no-build --filter 
 dotnet format allstarr.sln --no-restore --verify-no-changes --verbosity minimal
 ```
 
-Filter by a test or class name; a filter that matches nothing passes silently, so check that the tests you meant actually ran. Integration tests use isolated real SQLite databases; no database environment variable is required. CI runs the regular tests (`Lane!=ReleaseCritical`) in six shards and `Lane=ReleaseCritical` as a separate job.
+Filter by a test or class name; a filter that matches nothing passes silently, so check that the tests you meant actually ran. Integration tests use isolated real SQLite databases; no database environment variable is required. CI runs the regular tests (`Lane!=ReleaseCritical`) in seven shards and `Lane=ReleaseCritical` as a separate job.
 
 ### WebUI
 

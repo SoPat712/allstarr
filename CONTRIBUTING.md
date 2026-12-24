@@ -94,7 +94,7 @@ Preserve unrelated work in a dirty tree. Stage exact files only; never use `git 
 
 ## Tests and fixtures
 
-Every behavior change, bug fix, contract change and migration rule needs focused coverage. While you iterate, run the smallest tests that cover your change. Database tests create isolated temporary SQLite files, so you don't need an external database or an opt-in variable. CI runs six regular shards and a separate release-critical job, and these filters pick out the two groups:
+Every behavior change, bug fix, contract change and migration rule needs focused coverage. While you iterate, run the smallest tests that cover your change. Database tests create isolated temporary SQLite files, so you don't need an external database or an opt-in variable. CI runs seven regular shards and a separate release-critical job, and these filters pick out the two groups:
 
 ```bash
 dotnet test allstarr.sln -c Release --filter "Lane!=ReleaseCritical"
