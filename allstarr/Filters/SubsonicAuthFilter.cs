@@ -59,7 +59,11 @@ public sealed class SubsonicAuthFilter : IAsyncResourceFilter
         {
             var cache = _proxyService.Verifications;
             var credential = cache.Get(parameters);
-            await credential.Gate.WaitAsync(request.HttpContext.RequestAborted);
+            // Requests with the same sign-in wait for one check, so waiting counts too: with a media server that hangs,
+            // each of them would otherwise sit through every check ahead of it.
+            using var limit = cache.StartCheckLimit();
+            using var checking = CancellationTokenSource.CreateLinkedTokenSource(request.HttpContext.RequestAborted, limit.Token);
+            await credential.Gate.WaitAsync(checking.Token);
             try
             {
                 var verified = cache.Find(credential);
@@ -67,7 +71,7 @@ public sealed class SubsonicAuthFilter : IAsyncResourceFilter
                 {
                     var verificationParameters = parameters.Select(SubsonicVerificationCache.ParameterNames);
                     var response = await _proxyService.RelayRawAsync(
-                        "rest/ping.view", verificationParameters, request.HttpContext.RequestAborted);
+                        "rest/ping.view", verificationParameters, checking.Token);
                     if (!response.IsSuccessStatusCode || GetProtocolStatus(response) != ProtocolStatus.Success)
                     {
                         context.Result = CreateRawResult(response, format);
@@ -77,7 +81,7 @@ public sealed class SubsonicAuthFilter : IAsyncResourceFilter
                     if (mechanism == AuthenticationMechanism.ApiKey)
                     {
                         var tokenInfo = await _proxyService.RelayRawAsync(
-                            "rest/tokenInfo.view", verificationParameters, request.HttpContext.RequestAborted);
+                            "rest/tokenInfo.view", verificationParameters, checking.Token);
                         if (!tokenInfo.IsSuccessStatusCode || GetProtocolStatus(tokenInfo) != ProtocolStatus.Success)
                         {
                             context.Result = CreateRawResult(tokenInfo, format);
@@ -94,7 +98,7 @@ public sealed class SubsonicAuthFilter : IAsyncResourceFilter
                     }
                     var principal = await _identityResolver.ResolveAsync(
                         new BackendIdentityDescriptor("Subsonic", principalName!, principalName),
-                        request.HttpContext.RequestAborted, SameAccount(principalName!, verificationParameters));
+                        checking.Token, SameAccount(principalName!, verificationParameters));
                     // A spelling the server treats as an already known account is that account.
                     if (principal != null) principalName = principal.BackendPrincipalId;
                     verified = new SubsonicVerificationCache.Verification(principalName!, principal, cache.UtcNow);
@@ -104,7 +108,7 @@ public sealed class SubsonicAuthFilter : IAsyncResourceFilter
                 {
                     var principal = await _identityResolver.ResolveAsync(
                         new BackendIdentityDescriptor("Subsonic", verified.PrincipalName, verified.PrincipalName),
-                        request.HttpContext.RequestAborted, SameAccount(verified.PrincipalName, parameters.Select(SubsonicVerificationCache.ParameterNames)));
+                        checking.Token, SameAccount(verified.PrincipalName, parameters.Select(SubsonicVerificationCache.ParameterNames)));
                     if (principal != null)
                         credential.Verified = verified = verified with { PrincipalName = principal.BackendPrincipalId, Principal = principal };
                 }

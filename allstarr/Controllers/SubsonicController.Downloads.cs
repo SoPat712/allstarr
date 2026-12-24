@@ -33,8 +33,7 @@ public partial class SubsonicController
             if (!await HttpContext.RequestServices.GetRequiredService<allstarr.Core.Protocols.CleanOnlyProtocolContent>().AllowsAsync(HttpContext, id))
                 return StatusCode(403, new { error = allstarr.Core.Protocols.CleanOnlyProtocolContent.UnavailableMessage });
             var endpoint = Request.Path.Value?.TrimStart('/') ?? "rest/download";
-            var relayed = await _proxyService.RelayRawAsync(endpoint, parameters, HttpContext.RequestAborted, Request.Headers);
-            return _relayProtocolAdapter.CreateResult(relayed, $"application/{format}");
+            return await _proxyService.RelayMediaAsync(endpoint, parameters, HttpContext.RequestAborted, Request.Headers);
         }
 
         try

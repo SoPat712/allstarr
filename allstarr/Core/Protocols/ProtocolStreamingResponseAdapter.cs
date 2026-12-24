@@ -55,6 +55,10 @@ public sealed class ProtocolStreamingResponseAdapter(TimeProvider? timeProvider 
         if (!response.IsSuccessStatusCode)
         {
             var statusCode = (int)response.StatusCode;
+            // "bytes */size" tells a player that asked past the end where the file ends.
+            if (statusCode == StatusCodes.Status416RangeNotSatisfiable &&
+                response.Content.Headers.TryGetValues("Content-Range", out var size))
+                context.Response.Headers.ContentRange = size.ToArray();
             response.Dispose();
             return new StatusCodeResult(statusCode);
         }

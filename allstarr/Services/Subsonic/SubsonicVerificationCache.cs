@@ -47,6 +47,8 @@ public sealed class SubsonicVerificationCache(TimeProvider clock) : IDisposable
 
     internal DateTimeOffset UtcNow => clock.GetUtcNow();
 
+    internal CancellationTokenSource StartCheckLimit() => new(SubsonicProxyService.ReadTimeout, clock);
+
     internal void Evict(SubsonicRequestParameters parameters)
     {
         var hash = AuthenticationKey(parameters);

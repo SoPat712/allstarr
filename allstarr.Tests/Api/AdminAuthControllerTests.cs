@@ -417,7 +417,7 @@ public class AdminAuthControllerTests : IAsyncLifetime
         });
 
         var httpClientFactory = new Mock<IHttpClientFactory>();
-        httpClientFactory.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(new HttpClient(handler));
+        httpClientFactory.Setup(x => x.CreateClient(AdminAuthController.HttpClientName)).Returns(new HttpClient(handler));
 
         var logger = new Mock<ILogger<AdminAuthController>>();
         var configuration = new ConfigurationBuilder()

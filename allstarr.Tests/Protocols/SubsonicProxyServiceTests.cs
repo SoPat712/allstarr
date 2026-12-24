@@ -239,6 +239,43 @@ public class SubsonicProxyServiceTests
         Assert.Null(contentType);
     }
 
+    // A read gives up on a server that hangs. A change may still be carried out there, and a file may take long to
+    // start, so neither is cut short with it.
+    [Theory]
+    [InlineData("rest/ping.view", true)]
+    [InlineData("rest/getArtists.view", true)]
+    [InlineData("rest/search3", true)]
+    [InlineData("rest/createPlaylist.view", false)]
+    [InlineData("rest/download.view", false)]
+    public async Task OnlyReadsGiveUpOnAMediaServerThatNeverAnswers(string endpoint, bool givesUp)
+    {
+        var asked = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mockHttpMessageHandler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
+            .Returns(async (HttpRequestMessage _, CancellationToken token) =>
+            {
+                asked.TrySetResult(token);
+                await Task.Delay(Timeout.Infinite, token);
+                return new HttpResponseMessage();
+            });
+        var clock = new ManualTimeProvider();
+        var service = new SubsonicProxyService(_mockHttpClientFactory.Object,
+            Options.Create(new SubsonicSettings { Url = "http://localhost:4533" }),
+            new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, clock: clock);
+        using var left = new CancellationTokenSource();
+        var parameters = SubsonicRequestParameters.FromDictionary(new Dictionary<string, string> { ["u"] = "admin" });
+
+        var relay = endpoint.Contains("download", StringComparison.Ordinal)
+            ? service.RelayMediaAsync(endpoint, parameters, left.Token)
+            : (Task)service.RelayRawAsync(endpoint, parameters, left.Token);
+        var sent = await asked.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        clock.Advance(SubsonicProxyService.ReadTimeout);
+
+        Assert.Equal(givesUp, sent.IsCancellationRequested);
+        await left.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => relay.WaitAsync(TimeSpan.FromSeconds(30)));
+    }
+
     [Fact]
     public async Task RelayStreamAsync_SuccessfulRequest_ReturnsFileStreamResult()
     {

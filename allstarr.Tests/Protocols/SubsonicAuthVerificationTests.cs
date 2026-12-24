@@ -76,6 +76,20 @@ public sealed class SubsonicAuthVerificationTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task AHangingMediaServerEndsEveryWaitingSignInCheckAtOneLimit()
+    {
+        using var fixture = new Fixture();
+        fixture.Backend.Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var limit = SubsonicProxyService.ReadTimeout;
+        var requests = Enumerable.Range(0, 3).Select(_ => fixture.Execute()).ToArray();
+        // One limit for each request's whole check, and one for the ping of the request that is first in line.
+        await fixture.Clock.WaitForTimersAsync(limit, limit, limit, limit);
+        fixture.Clock.Advance(limit);
+        foreach (var context in await Task.WhenAll(requests).WaitAsync(TimeSpan.FromSeconds(30)))
+            Assert.Equal(StatusCodes.Status504GatewayTimeout, Assert.IsType<JsonResult>(context.Result).StatusCode);
+    }
+
+    [Fact]
     public async Task ExpiryIsFixedFromSuccessfulVerification()
     {
         using var fixture = new Fixture();
@@ -318,7 +332,7 @@ public sealed class SubsonicAuthVerificationTests(ITestOutputHelper output)
 
         internal SubsonicProxyService Proxy() => new(factory,
             Options.Create(new SubsonicSettings { Url = "http://backend.test" }),
-            new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, verificationCache: cache);
+            new HttpContextAccessor { HttpContext = new DefaultHttpContext() }, verificationCache: cache, clock: Clock);
 
         internal async Task<ResourceExecutingContext> Execute(string query = DefaultQuery, string method = "GET",
             string? body = null, string? contentType = null)

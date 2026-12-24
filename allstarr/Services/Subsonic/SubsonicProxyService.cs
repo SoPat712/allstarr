@@ -9,11 +9,16 @@ namespace allstarr.Services.Subsonic;
 
 public class SubsonicProxyService
 {
+    // A media server that accepts a request but never answers would hold the app for HttpClient's own 100 seconds. This
+    // still leaves a small server time to wake its disks or page through a large library.
+    internal static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(30);
+
     private readonly HttpClient _httpClient;
     private readonly SubsonicSettings _subsonicSettings;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ProtocolStreamingResponseAdapter _streamingResponseAdapter;
     private readonly SubsonicServerEnvelope? _serverEnvelope;
+    private readonly TimeProvider _clock;
     internal SubsonicVerificationCache Verifications { get; }
 
     public HttpClient HttpClient => _httpClient;
@@ -24,8 +29,10 @@ public class SubsonicProxyService
         IHttpContextAccessor httpContextAccessor,
         ProtocolStreamingResponseAdapter? streamingResponseAdapter = null,
         SubsonicVerificationCache? verificationCache = null,
-        SubsonicServerEnvelope? serverEnvelope = null)
+        SubsonicServerEnvelope? serverEnvelope = null,
+        TimeProvider? clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
         _serverEnvelope = serverEnvelope;
         _httpClient = httpClientFactory.CreateClient("SubsonicBackend");
         _subsonicSettings = subsonicSettings.Value;
@@ -65,10 +72,16 @@ public class SubsonicProxyService
         IHeaderDictionary? requestHeaders = null)
     {
         using var request = CreateRelayRequest(endpoint, parameters);
+        // Every caller reads the body, and a HEAD answer has none: the sign-in check of an app's HEAD request would find
+        // nothing to check.
+        if (request.Method == HttpMethod.Head) request.Method = HttpMethod.Get;
         ForwardConditionalRequestHeaders(requestHeaders, request);
-        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        // A change keeps the longer limit: the media server may still finish what the app would be told had failed.
+        using var limit = new CancellationTokenSource(IsRead(endpoint) ? ReadTimeout : Timeout.InfiniteTimeSpan, _clock);
+        using var reading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
+        using var response = await _httpClient.SendAsync(request, reading.Token);
         EvictFailedVerification(parameters, response.StatusCode, []);
-        var body = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+        var body = await response.Content.ReadAsByteArrayAsync(reading.Token);
         EvictFailedVerification(parameters, response.StatusCode, body);
         if (response.IsSuccessStatusCode) _serverEnvelope?.Remember(body, response.Content.Headers.ContentType?.MediaType);
 
@@ -125,40 +138,7 @@ public class SubsonicProxyService
     {
         try
         {
-            var httpContext = _httpContextAccessor.HttpContext;
-            if (httpContext == null)
-            {
-                return new ObjectResult(new { error = "HTTP context not available" })
-                {
-                    StatusCode = 500
-                };
-            }
-
-            var incomingRequest = httpContext.Request;
-            using var request = CreateRelayRequest("rest/stream", parameters);
-            _streamingResponseAdapter.ForwardRangeRequestHeaders(incomingRequest.Headers, request);
-
-            var response = await _httpClient.SendAsync(
-                request,
-                HttpCompletionOption.ResponseHeadersRead,
-                cancellationToken);
-            EvictFailedVerification(parameters, response.StatusCode, []);
-
-            var mediaType = response.Content.Headers.ContentType?.MediaType;
-            if (mediaType?.Contains("json", StringComparison.OrdinalIgnoreCase) == true ||
-                mediaType?.Contains("xml", StringComparison.OrdinalIgnoreCase) == true)
-            {
-                // Buffer protocol errors only; media responses retain their streaming behavior.
-                byte[] body;
-                try { body = await response.Content.ReadAsByteArrayAsync(cancellationToken); }
-                catch { response.Dispose(); throw; }
-                EvictFailedVerification(parameters, response.StatusCode, body);
-            }
-            return await _streamingResponseAdapter.CreateAsync(
-                httpContext,
-                response,
-                cancellationToken,
-                enableRangeProcessing: false);
+            return await RelayMediaAsync("rest/stream", parameters, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -168,6 +148,70 @@ public class SubsonicProxyService
                 "Error streaming from Subsonic");
         }
     }
+
+    /// <summary>
+    /// Passes the media server's file on while it arrives, however large it is, or the Subsonic error it sent instead of
+    /// one. A connection failure is thrown, so the caller can answer it in the format the app asked for.
+    /// </summary>
+    public async Task<IActionResult> RelayMediaAsync(
+        string endpoint,
+        SubsonicRequestParameters parameters,
+        CancellationToken cancellationToken,
+        IHeaderDictionary? requestHeaders = null)
+    {
+        var httpContext = _httpContextAccessor.HttpContext;
+        if (httpContext == null)
+        {
+            return new ObjectResult(new { error = "HTTP context not available" })
+            {
+                StatusCode = 500
+            };
+        }
+
+        using var request = CreateRelayRequest(endpoint, parameters);
+        ForwardConditionalRequestHeaders(requestHeaders, request);
+        _streamingResponseAdapter.ForwardRangeRequestHeaders(httpContext.Request.Headers, request);
+
+        var response = await _httpClient.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken);
+        EvictFailedVerification(parameters, response.StatusCode, []);
+
+        var contentType = response.Content.Headers.ContentType;
+        if (contentType?.MediaType?.Contains("json", StringComparison.OrdinalIgnoreCase) == true ||
+            contentType?.MediaType?.Contains("xml", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            // Buffer protocol errors only; media responses retain their streaming behavior.
+            byte[] body;
+            try { body = await response.Content.ReadAsByteArrayAsync(cancellationToken); }
+            catch { response.Dispose(); throw; }
+            EvictFailedVerification(parameters, response.StatusCode, body);
+            // Some servers send their Subsonic error with a failing status; the app needs the error, not only the status.
+            if (!response.IsSuccessStatusCode && body.Length > 0)
+            {
+                response.Dispose();
+                return new ContentResult
+                {
+                    Content = Encoding.UTF8.GetString(body),
+                    ContentType = contentType.ToString(),
+                    StatusCode = (int)response.StatusCode
+                };
+            }
+        }
+        return await _streamingResponseAdapter.CreateAsync(
+            httpContext,
+            response,
+            cancellationToken,
+            enableRangeProcessing: false);
+    }
+
+    private static bool IsRead(string endpoint) => SubsonicMusicEndpointPolicy.MethodName(endpoint) is { } method &&
+        (method.StartsWith("get", StringComparison.OrdinalIgnoreCase) ||
+         method.StartsWith("search", StringComparison.OrdinalIgnoreCase) ||
+         method.StartsWith("find", StringComparison.OrdinalIgnoreCase) ||
+         method.Equals("ping", StringComparison.OrdinalIgnoreCase) ||
+         method.Equals("tokenInfo", StringComparison.OrdinalIgnoreCase));
 
     private void EvictFailedVerification(SubsonicRequestParameters parameters, HttpStatusCode status, byte[] body)
     {

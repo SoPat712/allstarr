@@ -1,5 +1,6 @@
 using allstarr.Core.Providers;
 using allstarr.Controllers;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
@@ -102,6 +103,43 @@ public sealed class HostCompositionTests
         Assert.Contains("href=\"http://localhost:5275\"", html, StringComparison.Ordinal);
         Assert.Contains("ssh -L 5275:127.0.0.1:5275 you@music.example.com<", html, StringComparison.Ordinal);
         Assert.Contains("<code>http://music.example.com:5274</code>", html, StringComparison.Ordinal);
+    }
+
+    // Apps that save a playlist with GET put every song id in the address; the ids here are as long as any server's.
+    [Fact]
+    public async Task APlaylistOf2000SongsFitsInTheAddressAndALongerOneIsRefused()
+    {
+        using var factory = new AllstarrFactory("Subsonic");
+        var configured = factory.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServerOptions>>().Value.Limits;
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.ConfigureKestrel(options =>
+        {
+            options.Limits.MaxRequestLineSize = configured.MaxRequestLineSize;
+            options.Limits.MaxRequestHeadersTotalSize = configured.MaxRequestHeadersTotalSize;
+            options.Limits.MaxRequestBufferSize = configured.MaxRequestBufferSize;
+            options.Listen(System.Net.IPAddress.Loopback, 0);
+        });
+        await using var app = builder.Build();
+        app.MapGet("/rest/updatePlaylist.view", (HttpRequest request) => request.Query["songIdToAdd"].Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        string Address(int songs) => "/rest/updatePlaylist.view?playlistId=1" + string.Concat(Enumerable.Range(0, songs).Select(index =>
+            $"&songIdToAdd=00000000-0000-0000-0000-{index:D12}"));
+
+        Assert.Equal("2000", await client.GetStringAsync(Address(2000)));
+        using var refused = await client.GetAsync(Address(4000));
+        Assert.Equal(System.Net.HttpStatusCode.RequestUriTooLong, refused.StatusCode);
+        await app.StopAsync();
+    }
+
+    [Theory]
+    [InlineData("Subsonic")]
+    [InlineData("Jellyfin")]
+    public void DashboardSignIn_GivesUpOnAMediaServerThatNeverAnswers(string backend)
+    {
+        using var factory = new AllstarrFactory(backend);
+        using var client = factory.Services.GetRequiredService<IHttpClientFactory>().CreateClient(AdminAuthController.HttpClientName);
+        Assert.InRange(client.Timeout, TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30));
     }
 
     [Fact]

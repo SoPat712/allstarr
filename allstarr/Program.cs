@@ -285,6 +285,9 @@ builder.WebHost.ConfigureKestrel(serverOptions =>
     // Each route's limit is set per request (RequestBodyLimitMiddleware), so uploads may declare larger ones.
     serverOptions.Limits.MaxRequestBodySize = null;
     serverOptions.Limits.MinResponseDataRate = null;
+    // Subsonic apps save a playlist or a queue with every song id in the address. The default 8 KB ends at about 250
+    // songs; this takes 2,000 with the longest ids in use.
+    serverOptions.Limits.MaxRequestLineSize = 128 * 1024;
 
     serverOptions.ListenAnyIP(8080);
 
@@ -325,6 +328,8 @@ builder.Services.AddControllers()
         manager.FeatureProviders.Add(new BackendControllerFeatureProvider(backendType));
     });
 builder.Services.AddAdminSignInRateLimiting();
+// A media server that never answers must not hold a sign-in for HttpClient's own 100 seconds.
+builder.Services.AddHttpClient(allstarr.Controllers.AdminAuthController.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(30));
 
 builder.Services.AddHttpClient();
 builder.Services.ConfigureAll<Microsoft.Extensions.Http.HttpClientFactoryOptions>(options => options.HttpMessageHandlerBuilderActions.Add(http =>

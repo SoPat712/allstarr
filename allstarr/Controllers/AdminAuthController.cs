@@ -20,6 +20,8 @@ namespace allstarr.Controllers;
 [ServiceFilter(typeof(AdminPortFilter))]
 public sealed class AdminAuthController : ControllerBase
 {
+    public const string HttpClientName = "AdminSignIn";
+
     private readonly IConfiguration _configuration;
     private readonly JellyfinSettings _jellyfinSettings;
     private readonly SubsonicSettings _subsonicSettings;
@@ -66,7 +68,7 @@ public sealed class AdminAuthController : ControllerBase
             out var configuredBackend)
             ? configuredBackend
             : BackendType.Jellyfin;
-        _httpClient = httpClientFactory.CreateClient();
+        _httpClient = httpClientFactory.CreateClient(HttpClientName);
         _sessionService = sessionService;
         _logger = logger;
         _mediaAssets = mediaAssets;

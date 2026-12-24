@@ -154,12 +154,13 @@ public partial class JellyfinController
                 // Jellyfin's own answer is relayed to the app as it is; Allstarr did not fail, so this is no error here.
                 _logger.Log(statusCode >= 500 ? LogLevel.Warning : LogLevel.Information,
                     "Jellyfin answered {StatusCode} for the stream of {ItemId}; the app gets the same answer", statusCode, itemId);
-                response.Dispose();
+                var refused = await _streamingResponseAdapter.CreateAsync(HttpContext, response, HttpContext.RequestAborted,
+                    enableRangeProcessing: false);
                 if (statusCode == StatusCodes.Status404NotFound && HttpContext.RequestServices.GetService<allstarr.Core.Matching.LibraryGoneTracks>() is { } goneTracks &&
                     HttpContext.Items[ProtocolExecutionContextFactory.HttpContextItemKey] is ProtocolExecutionContext context &&
                     await goneTracks.CheckAsync(context, itemId, HttpContext.RequestAborted) && instead != null)
                     return await instead();
-                return StatusCode(statusCode);
+                return refused;
             }
             return await _streamingResponseAdapter.CreateAsync(
                 HttpContext,

@@ -111,3 +111,6 @@
 - On a Subsonic server, **Settings → Library** says that songs can only be added to a Jellyfin library. It used to show folder and naming settings that couldn't do anything there.
 - One odd result from an extension no longer hides all of its other songs, albums or artists.
 - Changes in the dashboard are only taken from the dashboard's own pages, also when you open it over plain HTTP by its address, where browsers don't say where a request came from. Music apps' addresses answer on the music port only.
+- Downloading a library song through Allstarr from a Subsonic server passes the file on while it arrives. It was read into memory first, however big it was, and picking up a cut-off download started over. Players that ask for a song's size first, or for a part past its end, get the answer your media server gives.
+- Saving a long playlist or play queue from a Subsonic app works. Some apps put every song in the address, and Allstarr refused more than about 250 songs; now it takes 2,000.
+- A media server that hangs holds up an app or a dashboard sign-in for 30 seconds at most, not 100.

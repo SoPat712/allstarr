@@ -1420,12 +1420,15 @@ public partial class SubsonicController : ControllerBase
 
         try
         {
+            var method = SubsonicMusicEndpointPolicy.MethodName(endpoint);
+            // The one relayed method that answers with a whole song.
+            if ("getTranscodeStream".Equals(method, StringComparison.OrdinalIgnoreCase))
+                return await _proxyService.RelayMediaAsync(endpoint, parameters, HttpContext.RequestAborted, Request.Headers);
             var result = await _proxyService.RelayRawAsync(
                 endpoint,
                 parameters,
                 HttpContext.RequestAborted,
                 Request.Headers);
-            var method = SubsonicMusicEndpointPolicy.MethodName(endpoint);
             if ((method is "savePlayQueue" or "savePlayQueueByIndex") && UpcomingPlaybackQueue.IsSuccessfulSubsonicSave(result))
             {
                 var queue = UpcomingPlaybackQueue.ParseSubsonic(parameters, method == "savePlayQueueByIndex");
