@@ -298,6 +298,31 @@ def _parse_timings(
     return sorted(timings, key=lambda item: item.milliseconds, reverse=True)
 
 
+_DOTNET_TEST = re.compile(r"(?P<owner>[\w.+]+)\.(?P<method>\w+)(?:\(.*)?$", re.DOTALL)
+
+
+def _dotnet_groups(timings: Iterable[TestTiming]) -> list[tuple[str, float]]:
+    """Seconds by test class, and by the first word of the method name in the largest classes.
+
+    A class runs its tests one after another, so these are the pieces the backend shards can be balanced with.
+    """
+    classes: dict[str, dict[str, float]] = {}
+    for timing in timings:
+        match = _DOTNET_TEST.fullmatch(timing.name)
+        if match is None or "." not in match["owner"]:
+            continue
+        methods = classes.setdefault(match["owner"], {})
+        word = match["method"].split("_", 1)[0]
+        methods[word] = methods.get(word, 0) + timing.milliseconds / 1000
+    groups: list[tuple[str, float]] = []
+    for owner, methods in classes.items():
+        total = sum(methods.values())
+        groups.append((owner + ".", total))
+        if total >= 60:
+            groups.extend((f"{owner}.{word}", seconds) for word, seconds in methods.items() if seconds >= 3)
+    return sorted((group for group in groups if group[1] >= 3), key=lambda group: -group[1])
+
+
 def _repository_root(cwd: Path) -> Path:
     try:
         result = subprocess.run(
@@ -362,6 +387,8 @@ def _report(
     )
     if not timings:
         lines.append("SLOWEST unavailable")
+    if trx_paths:
+        lines.extend(f"GROUP name={group} seconds={seconds:.1f}" for group, seconds in _dotnet_groups(timings))
     return "\n".join(lines) + "\n"
 
 
@@ -391,6 +418,13 @@ def _self_test() -> None:
     assert _duration("00:00:01.2500000") == 1250
     assert _duration("1.02:03:04.5") == 93784500
     assert DEFAULT_CHILD_TIMEOUT_SECONDS >= 600
+    assert _dotnet_groups([
+        TestTiming("Some.Tests.Large.Search_finds(name: \"a.b\")", 50_000),
+        TestTiming("Some.Tests.Large.Search_misses", 4_000),
+        TestTiming("Some.Tests.Large.Plays", 7_000),
+        TestTiming("Some.Tests.Small.Works", 1_000),
+        TestTiming("settings > loads", 90_000),
+    ]) == [("Some.Tests.Large.", 61.0), ("Some.Tests.Large.Search", 54.0), ("Some.Tests.Large.Plays", 7.0)]
     with tempfile.TemporaryDirectory() as directory:
         report_path = Path(directory) / "playwright.json"
         report_path.write_text(
