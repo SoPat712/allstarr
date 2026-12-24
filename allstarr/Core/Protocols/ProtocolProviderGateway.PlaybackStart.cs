@@ -457,7 +457,8 @@ public sealed partial class ProtocolProviderGateway
             }
         }
 
-        // The first source found that isn't in the race yet joins it, one that delivers before the others.
+        // The sources found that aren't in the race yet join it up to and including the first that delivers: one lookup may
+        // name several, and those nobody can vouch for can all hang.
         async Task JoinAsync(ProviderRoutePlan<IProviderStreamingCapability> found, CancellationToken cancellation)
         {
             HashSet<(string, Guid?, string)> known;
@@ -484,7 +485,7 @@ public sealed partial class ProtocolProviderGateway
                 if (fair < patience) patience = fair;
                 if (knownAreSlow && patience <= PlaybackStartPolicy.HedgeDelay(mode)) patience = TimeSpan.Zero;
                 Enqueue(candidate, fact, patience, found: true);
-                return;
+                if (!NoneProven(Queued())) return;
             }
         }
 

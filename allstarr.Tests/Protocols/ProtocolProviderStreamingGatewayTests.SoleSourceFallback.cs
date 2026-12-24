@@ -481,6 +481,23 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(1, fixture.Searches);
     }
 
+    // One lookup can name several sources, as a song page that lists every service does. The first of them hangs like the
+    // known one, and the next starts beside both without waiting for a failure.
+    [Fact]
+    public async Task SoleSourceFallback_EverySourceALookupNamesJoins()
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.FromSeconds(12), found: false, slowToAnswer: ["named-too"],
+            failsAfterFound: "found-first", foundFailsAfterMs: 12_000, namesToo: "named-too");
+        var started = Stopwatch.StartNew();
+
+        var opened = await fixture.Open(TimeSpan.FromSeconds(30));
+
+        Assert.NotNull(opened);
+        using var response = opened.Response;
+        Assert.Equal("named-too", opened.ServingProviderId);
+        Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(2.5));
+    }
+
     // Search can name a song by a source that is set to Manual only, and that source may have no more than a preview of it.
     // Pressing the song used to end there, though another service had it.
     [Fact]
@@ -539,7 +556,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         internal SoleSourceFixture(TimeSpan sourceFailsAfter, bool found = true, bool sourceRejected = false, bool sourceKnown = true,
             ProviderError? failure = null, string[]? alsoHanging = null, bool sourceDelivers = false, bool foundLast = false,
             string[]? slowToAnswer = null, string? failsAfterFound = null, bool manual = false,
-            int foundFailsAfterMs = 600, bool lossy = false, bool householdOnlyLossy = false, int householdStartsAfterMs = 0)
+            int foundFailsAfterMs = 600, string? namesToo = null, bool lossy = false, bool householdOnlyLossy = false, int householdStartsAfterMs = 0)
         {
             others = alsoHanging ?? [];
             source = new Mock<IProviderStreamingCapability>(MockBehavior.Strict);
@@ -696,7 +713,14 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                     asked.Where(item => Linked(item.Id)).ToDictionary(item => item.Id, _ => "matched").Append(new(Source, "tidal:1")).ToDictionary())
                 { ExplicitContentLyrics = 0, Isrcs = Codes });
             identities.Setup(item => item.LinkAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<TrackIdentityLinkRequest>(), It.IsAny<CancellationToken>()))
-                .Callback<ProviderExecutionContext, TrackIdentityLinkRequest, CancellationToken>((_, request, _) => { lock (Links) Links.Add(request); })
+                .Callback<ProviderExecutionContext, TrackIdentityLinkRequest, CancellationToken>((_, request, _) =>
+                {
+                    lock (Links)
+                    {
+                        Links.Add(request);
+                        if (namesToo != null) Links.Add(request with { ExternalId = new(namesToo, ProviderResourceKind.Track, "matched") });
+                    }
+                })
                 .ReturnsAsync(new TrackIdentityLinkResult(TrackIdentityLinkStatus.Created, recording, Guid.NewGuid(), null));
             identities.Setup(item => item.GetStoredSongsAsync(It.IsAny<ProviderActorContext>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync([new Song { ExternalProvider = Source, ExternalId = "tidal:1", ExplicitContentLyrics = 0 },
