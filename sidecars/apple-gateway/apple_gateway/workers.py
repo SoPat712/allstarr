@@ -75,6 +75,7 @@ class WorkerPool:
         self._workers = []
         self._closed = False
         self._starting = set()
+        self._returning = set()
 
     async def _diagnostics(self, stream):
         retained = bytearray()
@@ -126,10 +127,25 @@ class WorkerPool:
         except (OSError, ValueError):
             pass
 
-    @asynccontextmanager
-    async def open(self, request):
-        async with self._semaphore:
-            account = hashlib.sha256(f"{request['token']}\n{request['storefront']}".encode()).hexdigest()
+    # A listener who leaves has the request canceled again at every wait, so nothing a song does on its way out is sure to
+    # finish. Its worker is given back in a task of its own, and only then is the place free: a worker still marked as
+    # busy would be replaced by another one and stay for good.
+    async def _give_back(self, worker, finished, broken, account, request):
+        try:
+            if not finished and (broken or not await worker.leave_song()):
+                logger.info("Audio worker stopped during=%s", request.get("mode") or "song")
+                async with self._lock:
+                    if worker in self._workers:
+                        self._workers.remove(worker)
+                await worker.stop()
+                self._keep_one_waiting(account, request)
+        finally:
+            worker.busy = False
+            self._semaphore.release()
+
+    async def _take(self, account):
+        await self._semaphore.acquire()
+        try:
             async with self._lock:
                 if self._closed:
                     raise ProcessFailure("worker_unavailable")
@@ -141,72 +157,77 @@ class WorkerPool:
                 worker = next((item for item in available if item.account == account), None)
                 worker = worker or (available[0] if available else await self._start("needed"))
                 worker.busy, worker.account = True, account
-            complete = broken = False
-            deadline = asyncio.get_running_loop().time() + self._settings.subprocess_timeout_seconds
+                return worker
+        except BaseException:
+            self._semaphore.release()
+            raise
 
-            async def receive():
-                nonlocal complete, broken
-                try:
-                    kind, payload = await worker.frame(deadline)
-                except ProcessFailure:
-                    broken = True
-                    raise
-                if kind == b"F":
-                    # The worker says so itself and is ready for the next song.
-                    complete = True
-                    failure = {}
-                    try:
-                        failure = json.loads(payload)
-                        code = failure["code"]
-                    except (ValueError, KeyError, TypeError):
-                        code = "worker_failed"
-                    allowed = {"account_mismatch", "account_unavailable", "audio_artifact_missing", "manifest_invalid",
-                        "invalid_audio_fragment", "incompatible_audio_fragments", "segment_download_failed",
-                        "decrypt_failed", "transcode_failed", "tagging_failed", "download_failed"}
-                    detail = failure.get("stderr", "") if isinstance(failure, dict) else ""
-                    stage = failure.get("stage") if isinstance(failure, dict) else None
-                    raise ProcessFailure(code if isinstance(code, str) and code in allowed else "worker_failed",
-                        stderr=detail[-32768:] if isinstance(detail, str) else "",
-                        stage=stage if isinstance(stage, str) and stage in {"transcode", "decrypt", "validate"} else None)
-                return kind, payload
+    @asynccontextmanager
+    async def open(self, request):
+        account = hashlib.sha256(f"{request['token']}\n{request['storefront']}".encode()).hexdigest()
+        worker = await self._take(account)
+        complete = broken = False
+        deadline = asyncio.get_running_loop().time() + self._settings.subprocess_timeout_seconds
 
-            async def chunks():
-                nonlocal complete
-                while True:
-                    kind, payload = await receive()
-                    if kind == b"E":
-                        complete = True
-                        return
-                    if kind != b"D" or not payload:
-                        raise ProcessFailure("worker_failed")
-                    yield payload
-
+        async def receive():
+            nonlocal complete, broken
             try:
-                worker.process.stdin.write((json.dumps(request) + "\n").encode())
-                await asyncio.wait_for(worker.process.stdin.drain(), max(0.001, deadline - asyncio.get_running_loop().time()))
-                kind, payload = await receive()
-                if kind != b"H":
-                    raise ProcessFailure("worker_failed")
+                kind, payload = await worker.frame(deadline)
+            except ProcessFailure:
+                broken = True
+                raise
+            if kind == b"F":
+                # The worker says so itself and is ready for the next song.
+                complete = True
+                failure = {}
                 try:
-                    header = json.loads(payload)
-                except ValueError:
-                    raise ProcessFailure("worker_failed") from None
-                if request.get("mode") != "lyrics":
-                    self._keep_one_waiting(account, request)
-                yield header, chunks()
-            except asyncio.TimeoutError:
-                raise ProcessFailure("process_timeout") from None
-            except (BrokenPipeError, ConnectionResetError):
+                    failure = json.loads(payload)
+                    code = failure["code"]
+                except (ValueError, KeyError, TypeError):
+                    code = "worker_failed"
+                allowed = {"account_mismatch", "account_unavailable", "audio_artifact_missing", "manifest_invalid",
+                    "invalid_audio_fragment", "incompatible_audio_fragments", "segment_download_failed",
+                    "decrypt_failed", "transcode_failed", "tagging_failed", "download_failed"}
+                detail = failure.get("stderr", "") if isinstance(failure, dict) else ""
+                stage = failure.get("stage") if isinstance(failure, dict) else None
+                raise ProcessFailure(code if isinstance(code, str) and code in allowed else "worker_failed",
+                    stderr=detail[-32768:] if isinstance(detail, str) else "",
+                    stage=stage if isinstance(stage, str) and stage in {"transcode", "decrypt", "validate"} else None)
+            return kind, payload
+
+        async def chunks():
+            nonlocal complete
+            while True:
+                kind, payload = await receive()
+                if kind == b"E":
+                    complete = True
+                    return
+                if kind != b"D" or not payload:
+                    raise ProcessFailure("worker_failed")
+                yield payload
+
+        try:
+            worker.process.stdin.write((json.dumps(request) + "\n").encode())
+            await asyncio.wait_for(worker.process.stdin.drain(), max(0.001, deadline - asyncio.get_running_loop().time()))
+            kind, payload = await receive()
+            if kind != b"H":
+                raise ProcessFailure("worker_failed")
+            try:
+                header = json.loads(payload)
+            except ValueError:
                 raise ProcessFailure("worker_failed") from None
-            finally:
-                if not complete and (broken or not await worker.leave_song()):
-                    logger.info("Audio worker stopped during=%s", request.get("mode") or "song")
-                    await worker.stop()
-                    async with self._lock:
-                        if worker in self._workers:
-                            self._workers.remove(worker)
-                    self._keep_one_waiting(account, request)
-                worker.busy = False
+            if request.get("mode") != "lyrics":
+                self._keep_one_waiting(account, request)
+            yield header, chunks()
+        except asyncio.TimeoutError:
+            raise ProcessFailure("process_timeout") from None
+        except (BrokenPipeError, ConnectionResetError):
+            raise ProcessFailure("worker_failed") from None
+        finally:
+            returning = asyncio.create_task(self._give_back(worker, complete, broken, account, request))
+            self._returning.add(returning)
+            returning.add_done_callback(self._returning.discard)
+            await asyncio.shield(returning)
 
     async def close(self):
         await asyncio.gather(*self._starting, return_exceptions=True)
@@ -215,3 +236,4 @@ class WorkerPool:
             for worker in self._workers:
                 await worker.stop()
             self._workers.clear()
+        await asyncio.gather(*self._returning, return_exceptions=True)

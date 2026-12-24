@@ -197,6 +197,44 @@ async def test_worker_failure_frame_preserves_bounded_stage_diagnostics(settings
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("leave_after", [0, 0.002, 0.05])
+async def test_workers_stay_within_the_limit_when_listeners_keep_leaving(settings, command, leave_after):
+    pool = WorkerPool(settings, command=command)
+    playing = asyncio.Event()
+
+    async def listen():
+        async with pool.open({"song_id": "flood", "token": "fixture-token", "storefront": "us"}) as (_, chunks):
+            playing.set()
+            async for _ in chunks:
+                await asyncio.sleep(0)
+
+    # The web server cancels a request whose listener left again and again, at every wait, until it is over.
+    async def leave(task):
+        while not task.done():
+            task.cancel()
+            await asyncio.sleep(0)
+        await asyncio.gather(task, return_exceptions=True)
+
+    async def skip():
+        playing.clear()
+        song = asyncio.create_task(listen())
+        await asyncio.wait_for(playing.wait(), 3)
+        await asyncio.sleep(leave_after)
+        await leave(song)
+
+    try:
+        for _ in range(8):
+            await skip()
+        assert len(pool._workers) <= settings.max_concurrency
+        await asyncio.gather(*pool._returning)
+        assert not any(worker.busy for worker in pool._workers)
+        first = [worker.process.pid for worker in pool._workers]
+        assert int((await consume(pool, "102"))[0]) in first
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
 async def test_a_skipped_song_leaves_its_worker_to_the_next_one(settings, command):
     pool = WorkerPool(settings, command=command)
 
