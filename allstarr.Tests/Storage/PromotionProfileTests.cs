@@ -1,3 +1,4 @@
+using allstarr.Core.Artwork;
 using allstarr.Core.Caching;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -11,11 +12,15 @@ using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Middleware;
+using allstarr.Models.Settings;
 using allstarr.Services.Admin;
+using allstarr.Services.Jellyfin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
 
 namespace allstarr.Tests;
@@ -251,6 +256,49 @@ public sealed class PromotionProfileTests : IAsyncLifetime
         Assert.Contains(invalid.Errors, error => error.Position == 8 && error.Length > 0);
         Assert.NotEqual(result.Script, (await profiles.GetMineAsync(Context(listener))).Values.NamingScript);
         Assert.True((await preview.PreviewAsync(Context(listener), new("$upper(%title%).%_extension%"))).ScriptOnly);
+    }
+
+    [Fact]
+    public async Task PreviewInFrontOfASubsonicServerDoesNotAskJellyfin()
+    {
+        var subsonic = Guid.CreateVersion7();
+        await using (var db = factory.CreateDbContext())
+        {
+            var user = User(subsonic, false);
+            user.BackendType = "subsonic";
+            db.Users.Add(user);
+            db.LibraryTracks.Add(new()
+            {
+                Id = Guid.CreateVersion7(),
+                OwnerUserId = subsonic,
+                Protocol = "subsonic",
+                BackendInstanceId = "backend",
+                BackendLibraryId = "music",
+                BackendItemId = "song-1",
+                FilePath = "/media/song.flac",
+                Title = "Song",
+                Artist = "Artist",
+                ProviderIdsJson = "{}",
+                IndexedAt = DateTimeOffset.UtcNow,
+                SourceModifiedAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+        // A Subsonic deployment has no Jellyfin address, so any request to it fails.
+        var clients = new Mock<IHttpClientFactory>();
+        clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient());
+        using var jellyfin = new JellyfinProxyService(clients.Object, Options.Create(new JellyfinSettings()),
+            new HttpContextAccessor(), NullLogger<JellyfinProxyService>.Instance, Mock.Of<IApplicationCache>(),
+            Mock.Of<IMediaAssetResolver>(), new ConfigurationBuilder().Build());
+        var context = new ProtocolExecutionContext(ProtocolKind.Subsonic, "backend", subsonic.ToString(),
+            new AllstarrPrincipal(subsonic, "subsonic", "backend", subsonic.ToString(), "Listener", false),
+            "promotion-profile-test", DateTimeOffset.UtcNow.AddMinutes(5), default);
+
+        var result = await new PromotionNamingPreviewService(factory, profiles, access, jellyfin)
+            .PreviewAsync(context, new("%artist%/%title%.%_extension%"), headers: new HeaderDictionary());
+
+        Assert.Equal("Artist/Song.flac", Assert.Single(result.Examples).RelativePath);
     }
 
     [Fact]

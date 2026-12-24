@@ -30,6 +30,7 @@
   import { createNamingPreview } from "$lib/promotion-preview";
   import { createProfileSave, type ProfileScope } from "$lib/promotion-profile-save";
   import { loadPromotionSettings } from "$lib/promotion-settings";
+  import { mediaServerName } from "$lib/playlists";
   import { Button } from "$lib/components/ui/button";
   import { Switch } from "$lib/components/ui/switch";
   import SelectField from "$lib/components/SelectField.svelte";
@@ -47,7 +48,14 @@
   import { Input, Textarea } from "$lib/components/ui/input";
 
   // inline: shown inside Settings › Library, where the page already explains what these are for.
-  let { administrator, inline = false }: { administrator: boolean; inline?: boolean } = $props();
+  let {
+    administrator,
+    inline = false,
+    backend = "Jellyfin",
+  }: { administrator: boolean; inline?: boolean; backend?: string } = $props();
+  // Folders are found, and new songs confirmed, through Jellyfin. No other server's library can be added to, so with
+  // one of those none of the settings below would do anything.
+  const canAdd = $derived(backend.toLowerCase() === "jellyfin");
   let setup = $state<PromotionSetup | null>(null),
     folderPath = $state(""),
     selectedFolder = $state<PromotionFolder | null>(null),
@@ -457,6 +465,7 @@
     }
   }
   onMount(() => {
+    if (!canAdd) return;
     void load();
     return () => {
       previews.cancel();
@@ -495,7 +504,18 @@
     </div>{/if}
 {/snippet}
 
-{#if loading}<RowsSkeleton count={4} />
+{#if !canAdd}<div class="promotion-settings">
+    <section class="settings-card" aria-labelledby="promotion-where">
+      <PageHeader level={3} id="promotion-where" title="Where added songs go" />
+      <div class="folder-setup">
+        <EmptyState
+          title={`Songs can't be added to a ${mediaServerName(backend) ?? backend} library`}
+          description="Allstarr can add songs only to a Jellyfin library. Songs you keep stay in Allstarr, where you can still play and download them."
+        />
+      </div>
+    </section>
+  </div>
+{:else if loading}<RowsSkeleton count={4} />
 {:else if loadError}<ErrorState
     title="Library settings could not be loaded"
     detail={loadError}

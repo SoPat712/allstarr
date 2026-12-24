@@ -59,6 +59,7 @@
     section = "",
     initialPanel = "",
     administrator,
+    backend = "Jellyfin",
     onOpenSetup,
     onboardingState = null,
     onSetupChanged = () => {},
@@ -66,6 +67,7 @@
     section?: string;
     initialPanel?: string;
     administrator: boolean;
+    backend?: string;
     onOpenSetup: () => void | Promise<void>;
     onboardingState?: OnboardingState | null;
     onSetupChanged?: (state: OnboardingState) => void;
@@ -636,7 +638,9 @@
         title={activePage.label}
         description={active === "setup" && !onboardingState?.completed && !onboardingState?.reopenedAt
           ? "Set up Allstarr one step at a time. Optional steps can be skipped and done later; progress is saved for your account."
-          : activePage.description}
+          : active === "adding" && backend.toLowerCase() !== "jellyfin"
+            ? undefined
+            : activePage.description}
       >
         {#snippet status()}<span class="settings-scope" data-scope={activePage.scope}>
             {scopeLabels[activePage.scope]}
@@ -687,7 +691,7 @@
         {:else if active === "adding"}
           {#await import("./LibraryPromotionSettings.svelte")}<RowsSkeleton
               count={4}
-            />{:then { default: Promotion }}<Promotion {administrator} />{:catch}<ErrorState
+            />{:then { default: Promotion }}<Promotion {administrator} {backend} />{:catch}<ErrorState
               title="This settings page could not be opened"
               onretry={() => window.location.reload()}
             />{/await}
@@ -723,7 +727,7 @@
           <div id="adding-to-library" class="adding-inline">
             {#await import("./LibraryPromotionSettings.svelte")}<RowsSkeleton
                 count={4}
-              />{:then { default: Promotion }}<Promotion {administrator} inline />{:catch}<ErrorState
+              />{:then { default: Promotion }}<Promotion {administrator} {backend} inline />{:catch}<ErrorState
                 title="This settings page could not be opened"
                 onretry={() => window.location.reload()}
               />{/await}

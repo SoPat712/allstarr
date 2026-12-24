@@ -148,12 +148,13 @@ public sealed class PromotionNamingPreviewService(IDbContextFactory<AllstarrDbCo
             return chosen;
         }
 
-        // The library index has no year, track or disc numbers, so the few library examples read them from the backend.
+        // The library index has no year, track or disc numbers, so the few library examples read them from Jellyfin. In
+        // front of another server there is no Jellyfin to ask.
         async Task AddLibraryNumbersAsync(List<Example> chosen)
         {
             var ids = chosen.Where(item => item.LibraryTrackId.HasValue && !string.IsNullOrEmpty(item.Song.Id) &&
                 (item.Song.Year == null || item.Song.Track == null)).Select(item => item.Song.Id).Distinct().ToArray();
-            if (jellyfin == null || headers == null || ids.Length == 0) return;
+            if (context.Protocol != ProtocolKind.Jellyfin || jellyfin == null || headers == null || ids.Length == 0) return;
             try
             {
                 var (body, status) = await jellyfin.GetJsonAsync("Items", new()

@@ -528,3 +528,36 @@ for (const width of [390, 1280])
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await card.screenshot({ path: test.info().outputPath(`05-naming-script-${width}-${theme}.png`) });
     });
+
+for (const admin of [true, false])
+  test(`${admin ? "An administrator" : "A listener"} in front of Subsonic is told songs can't be added`, async ({
+    page,
+  }, testInfo) => {
+    await appearance(page, 1440, "light");
+    await mockForYou(page, { admin });
+    await page.route("**/api/admin/auth/me", route =>
+      route.fulfill({
+        json: {
+          authenticated: true,
+          backend: "Subsonic",
+          user: { id: "listener", allstarrUserId: "listener", name: "Avery Quinn", isAdministrator: admin },
+        },
+      }),
+    );
+    const asked: string[] = [];
+    await page.route("**/api/admin/library-promotions/**", route => {
+      asked.push(new URL(route.request().url()).pathname);
+      return route.fulfill({ status: 400, json: { title: "Operation not valid" } });
+    });
+    await page.goto("/#/settings/adding-to-library");
+    const card = page.getByRole("region", { name: "Where added songs go", exact: true });
+    await expect(card.getByText("Songs can't be added to a Subsonic library", { exact: true })).toBeVisible();
+    await expect(card.getByText("Allstarr can add songs only to a Jellyfin library.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "How added files are named" })).toHaveCount(0);
+    await expect(page.getByText("400 Bad Request")).toHaveCount(0);
+    expect(asked).toEqual([]);
+    await page.screenshot({
+      path: testInfo.outputPath(`subsonic-${admin ? "administrator" : "listener"}-1440.png`),
+      fullPage: true,
+    });
+  });

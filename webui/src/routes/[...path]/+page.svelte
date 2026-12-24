@@ -314,6 +314,7 @@
                                   section: route.split("/")[2] ?? "",
                                   initialPanel: routeQuery.get("provider") ?? "",
                                   administrator,
+                                  backend: session?.backend,
                                   onOpenSetup: reopenSetup,
                                   onboardingState,
                                   onSetupChanged: (value: OnboardingState) => {

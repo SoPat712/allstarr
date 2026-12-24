@@ -449,6 +449,8 @@ The full list of what lives where, and what you can still set from Docker, is in
 
 ### Adding to your library
 
+This works with Jellyfin only. With a Subsonic server such as Navidrome, the page says so and the rest of this section doesn't apply; songs you keep stay in Allstarr.
+
 Allstarr needs write access to the music folder Jellyfin reads. Set that up in **Settings → Library → Where added songs go**. **Available** means a folder can be chosen; it doesn't mean new songs go there. When there are several, choose **Add songs here** on the one you want, and the chosen folder shows **Adds go here**. If there's only one accessible folder and no choice saved, Allstarr uses that one.
 
 If the container can't reach the folder, mount it once, for example `- /path/to/music:/music` in Compose. The host path has to be the music folder on the machine running Allstarr; if Jellyfin runs somewhere else, make that folder reachable from the Allstarr host first. Choose **Set path**, enter the **Path inside Allstarr** (for example `/music`), then **Use this folder**. Allstarr checks that it can write there with a temporary file, then removes it.
