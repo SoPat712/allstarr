@@ -60,6 +60,42 @@ public sealed class StreamingArtistCatalogTests
         Assert.Equal(3, (await catalog.AlbumsAsync(_context, "deezer", "grimes", Grimes())).Count);
     }
 
+    // A search answers with the services that were quick. The ones it left out are looked for again soon, not in six hours,
+    // and a service that is missing the second time doesn't take its albums off the page again.
+    [Fact]
+    public async Task AServiceTheSearchLeftOutJoinsSoonAndStays()
+    {
+        var gateway = Gateway();
+        Artist apple = new() { Name = "Grimes", ExternalProvider = "applemusic", ExternalId = "apple" },
+            tidal = new() { Name = "Grimes", ExternalProvider = "tidal", ExternalId = "grimes-tidal" };
+        gateway.SetupSequence(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Grimes", 0, 0, 20, null))
+            .ReturnsAsync(new SearchResult { Artists = [apple], Incomplete = true })
+            .ReturnsAsync(new SearchResult { Artists = [tidal], Incomplete = true })
+            .ReturnsAsync(new SearchResult { Artists = [apple, tidal] });
+        gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "applemusic", "apple"))
+            .ReturnsAsync(() => [Album("applemusic", "a1", "Visions"), Album("applemusic", "a2", "Miss Anthropocene")]);
+        gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "tidal", "grimes-tidal"))
+            .ReturnsAsync(() => [Album("tidal", "t1", "Visions"), Album("tidal", "t2", "Halfaxa")]);
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var catalog = new StreamingArtistCatalog(gateway.Object, clock);
+        async Task<string[]> TitlesAsync() =>
+            (await catalog.AlbumsAsync(_context, "deezer", "grimes", Grimes())).Select(album => album.Title).Order().ToArray();
+        string[] first = ["Art Angels", "Miss Anthropocene", "Visions"], all = ["Art Angels", "Halfaxa", "Miss Anthropocene", "Visions"];
+
+        Assert.Equal(first, await TitlesAsync());
+        clock.Advance(TimeSpan.FromSeconds(29));
+        Assert.Equal(first, await TitlesAsync());
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await TitlesAsync();
+        Assert.Equal(all, await TitlesAsync());
+        clock.Advance(TimeSpan.FromSeconds(30));
+        await TitlesAsync();
+        Assert.Equal(all, await TitlesAsync());
+        clock.Advance(TimeSpan.FromHours(5));
+        Assert.Equal(all, await TitlesAsync());
+        gateway.Verify(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Grimes", 0, 0, 20, null), Times.Exactly(3));
+    }
+
     [Fact]
     public async Task TheOtherServicesAreAskedWhileThisServiceAnswers()
     {
@@ -90,7 +126,9 @@ public sealed class StreamingArtistCatalogTests
         await Assert.ThrowsAsync<TimeoutException>(() => catalog.LinksAsync(_context, "deezer", "grimes", "Grimes", TimeSpan.FromMilliseconds(100)));
         apple.SetResult([Album("applemusic", "a1", "Visions")]);
 
-        Assert.Equal([("applemusic", "apple")], await catalog.LinksAsync(_context, "deezer", "grimes", "Grimes", TimeSpan.FromSeconds(5)));
+        var (links, whole) = await catalog.LinksAsync(_context, "deezer", "grimes", "Grimes", TimeSpan.FromSeconds(5));
+        Assert.Equal([("applemusic", "apple")], links);
+        Assert.True(whole);
     }
 
     [Fact]

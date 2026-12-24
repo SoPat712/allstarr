@@ -123,8 +123,9 @@ public sealed class ArtistServicePages(IProtocolProviderGateway providers, Strea
         {
             var first = known[0];
             var services = links.Select(link => ServiceCatalog.Of(link.Provider)).ToHashSet(StringComparer.Ordinal);
-            foreach (var (provider, artistId) in await TryAsync(() => catalog.LinksAsync(context, first.Provider, first.ArtistId, name, LinkWait),
-                         (IReadOnlyList<(string Provider, string ArtistId)>)[]))
+            var (found, all) = await TryAsync(() => catalog.LinksAsync(context, first.Provider, first.ArtistId, name, LinkWait), ([], false));
+            whole &= all;
+            foreach (var (provider, artistId) in found)
                 if (services.Add(ServiceCatalog.Of(provider))) links.Add(new(provider, artistId, "albums"));
         }
         var artists = links.Select(link => TryAsync(async () =>

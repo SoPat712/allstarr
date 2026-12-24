@@ -8,15 +8,24 @@ namespace allstarr.Core.Music;
 /// <summary>
 /// One streaming artist across services: a service artist's albums plus the same artist's albums on the other
 /// services. Another service's same-named artist joins only when it shares an album (barcode or title) with this one,
-/// so a namesake never leaks in. Links are kept for a few hours, and a first visit waits only briefly for them.
+/// so a namesake never leaks in. Links are kept for a few hours, and a first visit waits only briefly for them. Links
+/// found while a service hadn't answered yet are shown too, and the next visit looks for the missing ones.
 /// </summary>
 public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, TimeProvider? clock = null,
     EmptyServiceArtists? emptyArtists = null)
 {
     private const int CandidatesPerService = 2, KeptLinks = 512;
-    private static readonly TimeSpan LinkLifetime = TimeSpan.FromHours(6);
-    private readonly Dictionary<string, (DateTimeOffset ExpiresAt, Task<IReadOnlyList<Link>> Work)> links = new(StringComparer.Ordinal);
+    private static readonly TimeSpan LinkLifetime = TimeSpan.FromHours(6), PartLifetime = TimeSpan.FromSeconds(30);
+    private readonly Dictionary<string, Kept> links = new(StringComparer.Ordinal);
     private sealed record Link(string Provider, string ArtistId);
+    private sealed record Found(IReadOnlyList<Link> Links, bool Whole);
+
+    // Known holds what an earlier look found, so a list shown once never gets shorter while the next look runs.
+    private sealed record Kept(DateTimeOffset AskedAt, Task<Found> Work, IReadOnlyList<Link> Known)
+    {
+        public DateTimeOffset AskAgainAt => AskedAt + (Work.IsCompletedSuccessfully && !Work.Result.Whole ? PartLifetime : LinkLifetime);
+        public IReadOnlyList<Link> Links => Work.IsCompletedSuccessfully ? Work.Result.Links : Known;
+    }
 
     internal TimeSpan FirstWait { get; init; } = TimeSpan.FromSeconds(2.5);
 
@@ -36,7 +45,7 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
         var pageId = string.IsNullOrWhiteSpace(artist.Id) ? $"ext-{provider}-artist-{artistId}" : artist.Id;
         own = own.Select(album => FiledUnder(album, pageId, artist.Name)).ToList();
         if (linkedTask == null) return own;
-        var linked = await linkedTask;
+        var linked = (await linkedTask).Links;
         if (linked.Count == 0) return own;
         var others = await Task.WhenAll(linked.Select(link => OtherAlbumsAsync(context, link, pageId, artist.Name)));
         return MusicAlbumReleases.WithoutServiceRepeats(MusicAlbumReleases.Collapse(own.Concat(others.SelectMany(found => found))));
@@ -46,13 +55,14 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
     /// The same artist on the listener's other services, by the shared-album rule above, as provider and artist id.
     /// Empty when there is none. Finding out taking longer than <paramref name="wait"/>, or a service that could not be
     /// checked, throws instead, so a caller that keeps the answer asks again soon rather than keeping a page without them.
+    /// Not whole when some were found but a service is still missing, which is a reason to ask again soon as well.
     /// </summary>
-    public async Task<IReadOnlyList<(string Provider, string ArtistId)>> LinksAsync(ProtocolExecutionContext context, string provider,
-        string artistId, string name, TimeSpan wait)
+    public async Task<(IReadOnlyList<(string Provider, string ArtistId)> Links, bool Whole)> LinksAsync(ProtocolExecutionContext context,
+        string provider, string artistId, string name, TimeSpan wait)
     {
-        if (string.IsNullOrWhiteSpace(name)) return [];
+        if (string.IsNullOrWhiteSpace(name)) return ([], true);
         var linked = await LinkedAsync(context, provider, artistId, name, OwnAsync(context, provider, artistId), wait, unfinishedThrows: true);
-        return linked.Select(link => (link.Provider, link.ArtistId)).ToArray();
+        return (linked.Links.Select(link => (link.Provider, link.ArtistId)).ToArray(), linked.Whole);
     }
 
     private async Task<List<Album>> OwnAsync(ProtocolExecutionContext context, string provider, string artistId)
@@ -63,35 +73,38 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
         return own;
     }
 
-    private async Task<IReadOnlyList<Link>> LinkedAsync(ProtocolExecutionContext context, string provider, string artistId,
+    private async Task<Found> LinkedAsync(ProtocolExecutionContext context, string provider, string artistId,
         string name, Task<List<Album>> own, TimeSpan? wait = null, bool unfinishedThrows = false)
     {
         var key = $"{context.Actor?.EffectiveUserId}|{Service(provider)}|{artistId}";
         var now = (clock ?? TimeProvider.System).GetUtcNow();
-        Task<IReadOnlyList<Link>> work;
+        Kept? kept;
         lock (links)
         {
-            if (!links.TryGetValue(key, out var kept) || kept.ExpiresAt <= now || kept.Work.IsFaulted || kept.Work.IsCanceled)
+            if (!links.TryGetValue(key, out kept) || kept.AskAgainAt <= now || kept.Work.IsFaulted || kept.Work.IsCanceled)
             {
-                if (links.Count >= KeptLinks) links.Remove(links.MinBy(item => item.Value.ExpiresAt).Key);
-                kept = (now + LinkLifetime, DiscoverAsync(context, provider, name, own));
+                if (links.Count >= KeptLinks) links.Remove(links.MinBy(item => item.Value.AskedAt).Key);
+                var known = kept?.Links ?? [];
+                kept = new(now, DiscoverAsync(context, provider, name, own, known), known);
                 links[key] = kept;
             }
-            work = kept.Work;
         }
+        // What an earlier visit found shows at once; the missing services finish in the background for the next one.
+        if (kept.Known.Count > 0 && !kept.Work.IsCompletedSuccessfully) return new(kept.Known, false);
         // A slow first visit shows this service's albums; the links finish in the background for the next one.
-        try { return await work.WaitAsync(wait ?? FirstWait, context.CancellationToken); }
-        catch (TimeoutException) when (!unfinishedThrows) { return []; }
-        catch (OperationCanceledException) when (!unfinishedThrows && !context.CancellationToken.IsCancellationRequested) { return []; }
-        catch (Exception error) when (!unfinishedThrows && error is not OperationCanceledException) { return []; }
+        try { return await kept.Work.WaitAsync(wait ?? FirstWait, context.CancellationToken); }
+        catch (TimeoutException) when (!unfinishedThrows) { return new([], false); }
+        catch (OperationCanceledException) when (!unfinishedThrows && !context.CancellationToken.IsCancellationRequested) { return new([], false); }
+        catch (Exception error) when (!unfinishedThrows && error is not OperationCanceledException) { return new([], false); }
     }
 
-    private async Task<IReadOnlyList<Link>> DiscoverAsync(ProtocolExecutionContext context, string provider, string name,
-        Task<List<Album>> ownTask)
+    private async Task<Found> DiscoverAsync(ProtocolExecutionContext context, string provider, string name,
+        Task<List<Album>> ownTask, IReadOnlyList<Link> known)
     {
         var artistKey = FuzzyMatcher.NormalizeForMatching(name);
         var service = Service(provider);
-        var candidates = (await providers.SearchAsync(context, name, 0, 0, 20)).Artists
+        var search = await providers.SearchAsync(context, name, 0, 0, 20);
+        var candidates = search.Artists
             .Where(artist => !string.IsNullOrEmpty(artist.ExternalId) && !string.IsNullOrEmpty(artist.ExternalProvider) &&
                              Service(artist.ExternalProvider) != service && FuzzyMatcher.NormalizeForMatching(artist.Name) == artistKey)
             .GroupBy(artist => Service(artist.ExternalProvider))
@@ -117,10 +130,14 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
             }
             return null;
         }));
-        var result = found.OfType<Link>().ToArray();
+        var result = found.OfType<Link>().ToList();
+        var whole = !failed && !search.Incomplete;
+        // A service that is only missing this time stays on the page.
+        if (!whole)
+            result.AddRange(known.Where(link => result.All(item => Service(item.Provider) != Service(link.Provider))));
         // An answer missing because a service failed is not kept, so the next visit asks again.
-        if (result.Length == 0 && failed) throw new InvalidOperationException("A service could not be checked for this artist.");
-        return result;
+        if (result.Count == 0 && failed) throw new InvalidOperationException("A service could not be checked for this artist.");
+        return new(result, whole);
     }
 
     // Only the artist's own releases come along, filed under the artist being viewed so apps list them as its albums.
