@@ -58,10 +58,9 @@ optional controls. Don't infer feature availability from the server version.
 Treat IDs and continuation cursors as opaque. Preserve unknown response fields
 and tolerate additional fields when reading JSON.
 
-This API used to live at `/allstarr/v2`. Those paths, including paths inside a
-batch, still answer the same way for now, so apps people already installed keep
-working; new and updated apps use `/allstarr/v1`. The older API that used `/allstarr/v1`
-before it (capabilities, `items/…` and its other routes) has been removed; the
+This API used to live at `/allstarr/v2`. Those paths are gone and answer `404`,
+also inside a batch. The older API that used `/allstarr/v1` before it
+(capabilities, `items/…` and its other routes) has been removed too; the
 [API guide](v1.md#earlier-versions) lists where each of its routes went.
 
 ## Errors
