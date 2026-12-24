@@ -124,7 +124,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var initial = await Read("", 0, 20);
         var ids = initial.Select(row => row.GetProperty("PlaylistItemId").GetString()).ToArray();
         Assert.Equal(4, ids.Distinct().Count());
-        const string filter = "SearchTerm=Keep&Genres=Rock&SortBy=SortName&SortOrder=Ascending";
+        const string filter = "SearchTerm=Keep&Genres=Rock&SortBy=Name&SortOrder=Ascending";
         var sorted = await Read(filter, 0, 20);
         Assert.Equal([ids[2], ids[0], ids[3]], sorted.Select(row => row.GetProperty("PlaylistItemId").GetString()));
         for (var start = 0; start < sorted.Length; start++)

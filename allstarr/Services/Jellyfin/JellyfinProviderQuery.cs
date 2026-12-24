@@ -149,17 +149,23 @@ internal sealed class JellyfinProviderQuery(IQueryCollection query, string? sear
     private string SortText(Dictionary<string, object?> item, string key)
     {
         if (key != "SortName") return Text(item, key);
-        // On an album a song is filed under its place there, a library copy too: its own sort name is its place on the
-        // library's album.
-        var placed = AlbumPlaces?.ContainsKey(item) == true;
-        if (!placed && Text(item, key) is { Length: > 0 } named && !string.IsNullOrWhiteSpace(named)) return named;
-        return placed || Text(item, "Type") == "Audio"
-            ? JellyfinSortName.Song(Place(item, "ParentIndexNumber"), Place(item, "IndexNumber"), Text(item, "Name")) : Text(item, "Name");
+        var named = Text(item, key);
+        var name = Text(item, "Name");
+        if (!IsSong(item)) return string.IsNullOrWhiteSpace(named) ? name : named;
+        // A song is filed under its place: the one on the album being listed, a library copy too. A sort name that isn't
+        // made of its own numbers was given to it by hand and stays.
+        var own = !string.IsNullOrWhiteSpace(named) && AlbumPlaces?.ContainsKey(item) != true &&
+            named != JellyfinSortName.Song(Number(item, "ParentIndexNumber"), Number(item, "IndexNumber"), name);
+        return own ? named : JellyfinSortName.Song(Place(item, "ParentIndexNumber"), Place(item, "IndexNumber"), name);
     }
 
+    // Many files carry no disc number; such a song is on the first disc, beside service songs that say so.
     private long? Place(Dictionary<string, object?> item, string key) =>
         key is "ParentIndexNumber" or "IndexNumber" && AlbumPlaces?.TryGetValue(item, out var place) == true
-            ? key == "IndexNumber" ? place.Track : place.Disc : Number(item, key);
+            ? key == "IndexNumber" ? place.Track : place.Disc
+            : Number(item, key) ?? (key == "ParentIndexNumber" && IsSong(item) ? 1 : null);
+
+    private static bool IsSong(Dictionary<string, object?> item) => Text(item, "Type") == "Audio";
 
     private static long? Number(Dictionary<string, object?> item, string key) => long.TryParse(Text(item, key), NumberStyles.Integer,
         CultureInfo.InvariantCulture, out var number) ? number : null;

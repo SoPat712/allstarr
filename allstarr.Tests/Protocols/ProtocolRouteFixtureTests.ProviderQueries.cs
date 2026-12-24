@@ -234,7 +234,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [Fact]
     public async Task JellyfinMixedAlbumQuery_PrefersNativeProviderIdentityAndPreservesItsPayload()
     {
-        const string native = """{"Id":"native-song","Name":"Keep Alpha","Type":"Audio","ProviderIds":{"deezer":"b"},"Future" : { "keep":true, "text":"Björk" }}""";
+        const string native = """{"Id":"native-song","Name":"Keep Alpha","Type":"Audio","IndexNumber":1,"ProviderIds":{"deezer":"b"},"Future" : { "keep":true, "text":"Björk" }}""";
         var gateway = ProviderQueryGateway();
         using var factory = ProviderQueryFactory(gateway.Object, request =>
         {
@@ -249,6 +249,24 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         AssertQueryPage(body.RootElement, 0, 2, ["native-song", "ext-deezer-song-a"]);
         Assert.Equal(native, body.RootElement.GetProperty("Items")[0].GetRawText());
+    }
+
+    // A library file often has no disc number. Its song still stands at its track among a service album's songs, and a
+    // sort name somebody gave a song in Jellyfin still counts.
+    [Theory]
+    [InlineData("SortName", "", "ext-deezer-song-b,native-song,ext-deezer-song-a")]
+    [InlineData("ParentIndexNumber,IndexNumber,SortName", "", "ext-deezer-song-b,native-song,ext-deezer-song-a")]
+    [InlineData("SortName", "\"SortName\":\"0001 - Middle\",", "ext-deezer-song-b,native-song,ext-deezer-song-a")]
+    [InlineData("SortName", "\"SortName\":\"0000 first\",", "native-song,ext-deezer-song-b,ext-deezer-song-a")]
+    public async Task JellyfinMixedAlbumQuery_PlacesALibrarySongWithoutADiscNumberByItsTrack(string sort, string named, string expected)
+    {
+        var gateway = ProviderQueryGateway();
+        using var factory = ProviderQueryFactory(gateway.Object, _ =>
+            $$"""{"Items":[{"Id":"native-song","Name":"Middle",{{named}}"Type":"Audio","IndexNumber":1}],"TotalRecordCount":1}""");
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync($"/Items?AlbumIds=ext-deezer-album-one,native-album&IncludeItemTypes=Audio&SortBy={sort}&Limit=10&api_key=fixture-key");
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        AssertQueryPage(body.RootElement, 0, 3, expected.Split(','));
     }
 
     [Fact]
