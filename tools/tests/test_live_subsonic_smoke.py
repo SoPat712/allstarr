@@ -70,6 +70,12 @@ class LiveSubsonicSmokeTests(unittest.TestCase):
         self.assertTrue(compatible_variable_response("album", direct, enriched))
         self.assertFalse(compatible_variable_response("album", direct, {"album": {}}))
 
+        def lyrics(**more):
+            return {"status": "ok", "lyricsList": {"structuredLyrics": [{"synced": True, "line": [], **more}]}}
+
+        self.assertTrue(compatible_variable_response("lyrics", lyrics(), lyrics(offset=0)))
+        self.assertFalse(compatible_variable_response("lyrics", lyrics(), lyrics(kind="main")))
+
         observed = []
         results = type("Results", (), {"check_value": lambda _, label, passed: observed.append((label, passed))})()
         compare_read_only(

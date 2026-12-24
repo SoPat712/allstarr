@@ -1,6 +1,6 @@
 # Storage operations
 
-Allstarr keeps its database, encryption key ring and managed music in one data folder. The database is SQLite at `/app/data/allstarr.db`, so you don't need a database container. Run one Allstarr process per data folder, and keep the folder on local disk: Allstarr refuses a database folder on a network filesystem such as NFS or SMB.
+Allstarr keeps its database, encryption key ring and managed music in one data folder. The database is SQLite at `/app/data/allstarr.db`, so you don't need a database container. Run one Allstarr process per data folder, and keep the folder on local disk: Allstarr refuses a database folder on a network filesystem such as NFS or SMB. A folder on a Windows drive counts as one too, because Docker only shares it into the container: keep it inside WSL, or set `ALLSTARR_DATA_PATH=allstarr-data` to use a Docker volume.
 
 ## The data folder
 

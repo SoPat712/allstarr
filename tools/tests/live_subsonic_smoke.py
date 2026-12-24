@@ -185,6 +185,19 @@ def compatible_variable_response(
             ids <= response_item_ids(other, "searchResult3", kind)
             for kind, ids in direct_ids.items()
         )
+    if name == "lyrics":
+        # OpenSubsonic makes "offset" optional; Allstarr's own lyrics state it, and Navidrome leaves a zero out.
+        def without_offset(root: Mapping[str, object]) -> dict[str, object]:
+            listed = root.get("lyricsList")
+            if not isinstance(listed, dict):
+                return dict(root)
+            entries = [
+                {key: value for key, value in entry.items() if key != "offset"}
+                for entry in nested_lists(root, "lyricsList", "structuredLyrics")
+            ]
+            return {**root, "lyricsList": {**listed, "structuredLyrics": entries}}
+
+        return public_shape(without_offset(direct)) == public_shape(without_offset(other))
     if name == "similar":
         return bool(response_item_ids(direct, "similarSongs2", "song")) and bool(
             response_item_ids(other, "similarSongs2", "song")
@@ -672,7 +685,7 @@ def compare_read_only(
     for name in sorted(direct.keys() & other.keys()):
         compatible = (
             compatible_variable_response(name, direct[name], other[name])
-            if name in {"album", "artist", "search3", "similar"}
+            if name in {"album", "artist", "lyrics", "search3", "similar"}
             else direct[name] == other[name]
             if name == "stream"
             else public_shape(direct[name]) == public_shape(other[name])

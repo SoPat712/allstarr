@@ -91,7 +91,7 @@ That's the whole install. There's nothing to clone, build or edit first, and you
 
 No media server yet? [Start from nothing](docs/operations/deployment-profiles.md#start-from-nothing) sets up a new Jellyfin or Navidrome along with Allstarr.
 
-Compose starts Allstarr and its extension sign-in helper. The first start downloads both, so give it a few minutes. When `docker compose ps` says `healthy` for them, you're good to go. Allstarr keeps its data in `./data`, next to the Compose file, so please make the folder on a local disk and not on a network share.
+Compose starts Allstarr and its extension sign-in helper. The first start downloads both, so give it a few minutes. When `docker compose ps` says `healthy` for them, you're good to go. Allstarr keeps its data in `./data`, next to the Compose file, so please make the folder on a local disk and not on a network share. On Windows that means a folder inside WSL, not one on `C:`.
 
 Then open the dashboard at `http://localhost:5275`. It only listens on the host's loopback address, so on a headless server, open an SSH tunnel from your own computer first and then browse to `http://localhost:5275`:
 

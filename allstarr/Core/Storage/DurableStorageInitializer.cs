@@ -27,7 +27,7 @@ public sealed class DurableStorageInitializer(
             if (drive != null && IsNetworkFileSystem(drive.DriveType, drive.DriveFormat))
             {
                 state.Set(DurableStorageReadiness.Unavailable, errorCode: "database_requires_local_disk");
-                logger.LogError("The database data directory must be on local disk; network filesystems are unsupported");
+                logger.LogError("{Reason}", WhyNotLocal(drive.DriveFormat));
                 return;
             }
 
@@ -206,6 +206,11 @@ public sealed class DurableStorageInitializer(
         "fuseblk" or "ecryptfs" => false,
         _ => type == DriveType.Network
     };
+
+    // Docker Desktop hands a folder on a Windows drive to the container over 9p, which .NET rightly counts as a network.
+    internal static string WhyNotLocal(string format) => format.ToLowerInvariant() is "9p" or "v9fs"
+        ? "The data folder is on a drive that Docker only shares into the container, such as a Windows drive, and a database is not safe there. Keep the folder inside WSL, or set ALLSTARR_DATA_PATH=allstarr-data in .env to use a Docker volume"
+        : "The database data directory must be on local disk; network filesystems are unsupported";
 
     private void SetIncompatible(DurableSchemaCompatibilitySnapshot compatibility) =>
         state.Set(DurableStorageReadiness.SchemaIncompatible, compatibility.AppliedSchemaVersion,

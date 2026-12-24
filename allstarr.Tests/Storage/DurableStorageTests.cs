@@ -169,6 +169,7 @@ public sealed class DurableStorageTests : IAsyncLifetime
     [InlineData(DriveType.Fixed, "nfs", true)]
     [InlineData(DriveType.Fixed, "SMBFS", true)]
     [InlineData(DriveType.Fixed, "cifs", true)]
+    [InlineData(DriveType.Network, "9p", true)]
     [InlineData(DriveType.Fixed, "ext4", false)]
     [InlineData(DriveType.Fixed, "apfs", false)]
     [InlineData(DriveType.Network, "fuseblk", false)]
@@ -176,6 +177,13 @@ public sealed class DurableStorageTests : IAsyncLifetime
     [InlineData(DriveType.Unknown, "fuse.shfs", false)]
     public void NetworkStorage_IsRejected(DriveType type, string format, bool rejected) =>
         Assert.Equal(rejected, DurableStorageInitializer.IsNetworkFileSystem(type, format));
+
+    [Fact]
+    public void AFolderOnAWindowsDriveIsToldWhereToGo()
+    {
+        Assert.Contains("ALLSTARR_DATA_PATH=allstarr-data", DurableStorageInitializer.WhyNotLocal("9p"), StringComparison.Ordinal);
+        Assert.DoesNotContain("Windows", DurableStorageInitializer.WhyNotLocal("nfs"), StringComparison.Ordinal);
+    }
 
     [Fact]
     public async Task NativeSqliteLibraryIncludesTheAggregateMemorySafetyFix()
