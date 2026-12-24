@@ -125,7 +125,7 @@ Home moves the shown position forward between reports while the app says it is p
 
 ## Similar songs and mixes
 
-When the seed's service has no similar songs, radio, autoplay, Instant Mix and personal mixes ask one chain of sources in order and use the first that answers:
+When the seed's service has no similar songs, radio, autoplay, Instant Mix and personal mixes ask one chain of sources in order and use the first that answers. If that one knows fewer than five songs, the next adds to them:
 
 1. **Last.fm**, through a connected account, while its key may read (since December 2026 only keys whose owner has Last.fm Pro; see [Last.fm reads need Last.fm Pro](scrobbling.md#lastfm-reads-need-lastfm-pro)).
 2. **ListenBrainz**: the public [similar-recordings dataset](https://labs.api.listenbrainz.org/similar-recordings), which needs the seed to have a MusicBrainz recording ID already. A listener's connected ListenBrainz token goes with the read; none is required.

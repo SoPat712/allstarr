@@ -9,8 +9,8 @@ using Microsoft.Extensions.Options;
 namespace allstarr.Core.Music;
 
 /// <summary>
-/// One chain's answer. <see cref="Source"/> names the source whose suggestions these are ("Last.fm", "ListenBrainz",
-/// "Deezer"), <see cref="Outcome"/> lists what each source tried said, and <see cref="Error"/> is set only when Last.fm
+/// One chain's answer. <see cref="Source"/> names the source whose suggestions these are, or the first of them ("Last.fm",
+/// "ListenBrainz", "Deezer"), <see cref="Outcome"/> lists what each source tried said, and <see cref="Error"/> is set only when Last.fm
 /// failed for a reason other than the Pro-only refusal and no later source had anything.
 /// </summary>
 public sealed record SimilarSongsAnswer(IReadOnlyList<SimilarTrackSuggestion> Suggestions, string? Source, string Outcome,
@@ -32,6 +32,8 @@ public sealed class SimilarSongSources(
 {
     // Each fallback source gets a share of the caller's budget so a slow one cannot starve the next.
     private static readonly TimeSpan SourceBudget = TimeSpan.FromSeconds(3);
+    // A source that knows only a song or two for a seed doesn't make a mix, so the next one adds to it.
+    private const int Enough = 5;
     private readonly PlaybackSettings _playback = playback?.Value ?? new();
     private readonly SimilarSourceStatus _status = status ?? new();
 
@@ -45,12 +47,14 @@ public sealed class SimilarSongSources(
     {
         var outcomes = new List<string>();
         ProviderError? lastFmError = null;
+        var found = new List<SimilarTrackSuggestion>();
+        string? first = null;
         if (lastFm != null)
         {
             var answer = await lastFm.FindWithOutcomeAsync(context, artist, title, limit, token);
             outcomes.Add(answer.Outcome);
             RecordLastFm(answer.Outcome, answer.Suggestions.Count, answer.Error);
-            if (answer.Suggestions.Count > 0) return new(answer.Suggestions, "Last.fm", Join(outcomes));
+            if (Add("Last.fm", answer.Suggestions)) return Answer();
             if (answer.Error is { } error && error.Code != ProviderError.LastFmProRequiredCode) lastFmError = error;
         }
         if (listenBrainz != null && !string.IsNullOrWhiteSpace(publicId))
@@ -61,16 +65,25 @@ public sealed class SimilarSongSources(
             var (suggestions, state) = await WithinBudgetAsync(c => listenBrainz.FindWithStateAsync(context, publicId, limit, c), token, budget);
             outcomes.Add("listenbrainz: " + state);
             Record(SimilarSourceStatus.ListenBrainz, state, suggestions.Count);
-            if (suggestions.Count > 0) return new(suggestions, "ListenBrainz", Join(outcomes));
+            if (Add("ListenBrainz", suggestions)) return Answer();
         }
         if (deezer != null)
         {
             var (suggestions, state) = await WithinBudgetAsync(c => DeezerSimilarAsync(artist, title, limit, c), token);
             outcomes.Add("deezer: " + state);
             Record(SimilarSourceStatus.Deezer, state, suggestions.Count);
-            if (suggestions.Count > 0) return new(suggestions, "Deezer", Join(outcomes));
+            Add("Deezer", suggestions);
         }
-        return new([], null, outcomes.Count == 0 ? "lastfm: unavailable" : Join(outcomes), lastFmError);
+        return found.Count > 0 ? Answer() : new([], null, outcomes.Count == 0 ? "lastfm: unavailable" : Join(outcomes), lastFmError);
+
+        bool Add(string source, IReadOnlyList<SimilarTrackSuggestion> suggestions)
+        {
+            if (suggestions.Count > 0) first ??= source;
+            found.AddRange(suggestions);
+            return found.Count >= Math.Min(Enough, limit);
+        }
+
+        SimilarSongsAnswer Answer() => new(found.Distinct().Take(limit).ToArray(), first, Join(outcomes));
     }
 
     /// <summary>Whether any tag chart source could answer without sending a read that is sure to be refused.</summary>

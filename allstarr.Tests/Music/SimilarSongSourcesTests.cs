@@ -18,7 +18,10 @@ public sealed class SimilarSongSourcesTests
     private const string Mbid = "8a49dba0-253a-4535-b87f-78bb035336ce";
     private const string RadioTrack = "f3bba4cd-8018-468b-902e-bc8f029593e5";
 
-    private const string LastFmSimilar = """{"similartracks":{"track":[{"name":"Last song","artist":{"name":"Last artist"}}]}}""";
+    private static readonly string LastFmSimilar = JsonSerializer.Serialize(new
+    {
+        similartracks = new { track = Enumerable.Range(1, 5).Select(song => new { name = $"Last song {song}", artist = new { name = "Last artist" } }) }
+    });
     private const string LastFmRefusal = """{"message":"Pro Required","error":33}""";
     private const string DeezerArtist = """{"data":[{"id":7,"name":"Other band"},{"id":42,"name":"Seed Band"}]}""";
     private const string DeezerRadio = """
@@ -85,7 +88,7 @@ public sealed class SimilarSongSourcesTests
         var answer = await sources.FindAsync(MusicObservationsTests.Context(), "Seed Band", "Seed Song", "seed", 10, default);
 
         Assert.Equal("Last.fm", answer.Source);
-        Assert.Equal(new SimilarTrackSuggestion("Last artist", "Last song"), Assert.Single(answer.Suggestions));
+        Assert.Equal(Enumerable.Range(1, 5).Select(song => new SimilarTrackSuggestion("Last artist", $"Last song {song}")), answer.Suggestions);
         Assert.Equal(new[] { "ws.audioscrobbler.com" }, handler.Requests.Select(item => item.Host));
     }
 
@@ -107,16 +110,40 @@ public sealed class SimilarSongSourcesTests
     [Fact]
     public async Task Listenbrainz_similar_recordings_come_before_deezer()
     {
-        var handler = new RouteHandler().On("labs.api.listenbrainz.org", HttpStatusCode.OK,
-            $$"""[{"reference_mbid":"{{Mbid}}","recording_mbid":"{{RadioTrack}}","recording_name":"Brainz song","artist_credit_name":"Brainz artist"}]""");
+        var handler = new RouteHandler().On("labs.api.listenbrainz.org", HttpStatusCode.OK, SimilarRecordings(5));
         var sources = Create(handler, new SimilarSourceStatus(), listenBrainz: true);
 
         var answer = await sources.FindAsync(MusicObservationsTests.Context(), "Seed Band", "Seed Song", "seed", 10, default);
 
         Assert.Equal("ListenBrainz", answer.Source);
-        Assert.Equal("Brainz song", Assert.Single(answer.Suggestions).Title);
+        Assert.Equal(Enumerable.Range(1, 5).Select(song => $"Brainz song {song}"), answer.Suggestions.Select(item => item.Title));
         Assert.DoesNotContain(handler.Requests, item => item.Host == "api.deezer.com");
     }
+
+    // ListenBrainz knew one similar song for an album's first song, and that one song was the whole mix.
+    [Fact]
+    public async Task A_source_with_only_a_song_or_two_is_added_to_by_the_next()
+    {
+        var handler = new RouteHandler()
+            .On("labs.api.listenbrainz.org", HttpStatusCode.OK, SimilarRecordings(1))
+            .On("/search/artist", HttpStatusCode.OK, DeezerArtist)
+            .On("/artist/42/radio", HttpStatusCode.OK, DeezerRadio);
+        var sources = Create(handler, new SimilarSourceStatus(), listenBrainz: true);
+
+        var answer = await sources.FindAsync(MusicObservationsTests.Context(), "Seed Band", "Seed Song", "seed", 3, default);
+
+        Assert.Equal("ListenBrainz", answer.Source);
+        Assert.Equal(["Brainz song 1", "Neighbour song", "Second neighbour song"], answer.Suggestions.Select(item => item.Title));
+        Assert.Equal("listenbrainz: ok; deezer: ok", answer.Outcome);
+    }
+
+    private static string SimilarRecordings(int count) => JsonSerializer.Serialize(Enumerable.Range(1, count).Select(song => new
+    {
+        reference_mbid = Mbid,
+        recording_mbid = Guid.CreateVersion7(),
+        recording_name = $"Brainz song {song}",
+        artist_credit_name = "Brainz artist"
+    }));
 
     [Fact]
     public async Task Deezer_quota_answer_is_shown_as_rate_limited()
