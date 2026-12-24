@@ -45,6 +45,21 @@ public sealed class StreamingArtistCatalogTests
         gateway.Verify(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Grimes", 0, 0, 20, null), Times.Once);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AServiceThatHangsOrTimesOutDoesNotHideTheOthers(bool timesOut)
+    {
+        var gateway = Gateway();
+        gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "applemusic", "apple"))
+            .ReturnsAsync([Album("applemusic", "a1", "Visions"), Album("applemusic", "a2", "Miss Anthropocene")]);
+        gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "qobuz", "namesake"))
+            .Returns(timesOut ? Task.FromException<List<Album>>(new TaskCanceledException()) : new TaskCompletionSource<List<Album>>().Task);
+        var catalog = new StreamingArtistCatalog(gateway.Object) { FirstWait = TimeSpan.FromMilliseconds(200) };
+
+        Assert.Equal(3, (await catalog.AlbumsAsync(_context, "deezer", "grimes", Grimes())).Count);
+    }
+
     [Fact]
     public async Task AServiceThatFailedIsCheckedAgainNextTime()
     {

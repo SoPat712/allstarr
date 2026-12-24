@@ -114,3 +114,4 @@
 - Downloading a library song through Allstarr from a Subsonic server passes the file on while it arrives. It was read into memory first, however big it was, and picking up a cut-off download started over. Players that ask for a song's size first, or for a part past its end, get the answer your media server gives.
 - Saving a long playlist or play queue from a Subsonic app works. Some apps put every song in the address, and Allstarr refused more than about 250 songs; now it takes 2,000.
 - A media server that hangs holds up an app or a dashboard sign-in for 30 seconds at most, not 100.
+- An artist's page shows the albums that arrived in time even when one of your services hangs. A service that never answered used to take the other services' albums off the page on the first visit.

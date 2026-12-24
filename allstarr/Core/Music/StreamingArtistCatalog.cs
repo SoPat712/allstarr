@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
@@ -21,13 +22,16 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
     private sealed record Found(IReadOnlyList<Link> Links, bool Whole);
 
     // Known holds what an earlier look found, so a list shown once never gets shorter while the next look runs.
-    private sealed record Kept(DateTimeOffset AskedAt, Task<Found> Work, IReadOnlyList<Link> Known)
+    private sealed record Kept(DateTimeOffset AskedAt, Task<Found> Work, IReadOnlyList<Link> Known, ConcurrentQueue<Link> SoFar)
     {
         public DateTimeOffset AskAgainAt => AskedAt + (Work.IsCompletedSuccessfully && !Work.Result.Whole ? PartLifetime : LinkLifetime);
         public IReadOnlyList<Link> Links => Work.IsCompletedSuccessfully ? Work.Result.Links : Known;
     }
 
     internal TimeSpan FirstWait { get; init; } = TimeSpan.FromSeconds(2.5);
+
+    // A service that says nothing for this long counts as failed, so the links to the others are kept without it.
+    private static readonly TimeSpan HangsAfter = TimeSpan.FromSeconds(10);
 
     /// <param name="artistTask">The artist the page already loads; its name finds the artist on other services.</param>
     public async Task<List<Album>> AlbumsAsync(ProtocolExecutionContext context, string provider, string artistId,
@@ -85,21 +89,23 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
             {
                 if (links.Count >= KeptLinks) links.Remove(links.MinBy(item => item.Value.AskedAt).Key);
                 var known = kept?.Links ?? [];
-                kept = new(now, DiscoverAsync(context, provider, name, own, known), known);
+                var soFar = new ConcurrentQueue<Link>();
+                kept = new(now, DiscoverAsync(context, provider, name, own, known, soFar), known, soFar);
                 links[key] = kept;
             }
         }
         // What an earlier visit found shows at once; the missing services finish in the background for the next one.
         if (kept.Known.Count > 0 && !kept.Work.IsCompletedSuccessfully) return new(kept.Known, false);
-        // A slow first visit shows this service's albums; the links finish in the background for the next one.
+        // A slow first visit shows this service's albums and those of the services found by then; the others finish in the
+        // background for the next one.
         try { return await kept.Work.WaitAsync(wait ?? FirstWait, context.CancellationToken); }
-        catch (TimeoutException) when (!unfinishedThrows) { return new([], false); }
+        catch (TimeoutException) when (!unfinishedThrows) { return new(kept.SoFar.ToArray(), false); }
         catch (OperationCanceledException) when (!unfinishedThrows && !context.CancellationToken.IsCancellationRequested) { return new([], false); }
         catch (Exception error) when (!unfinishedThrows && error is not OperationCanceledException) { return new([], false); }
     }
 
     private async Task<Found> DiscoverAsync(ProtocolExecutionContext context, string provider, string name,
-        Task<List<Album>> ownTask, IReadOnlyList<Link> known)
+        Task<List<Album>> ownTask, IReadOnlyList<Link> known, ConcurrentQueue<Link> soFar)
     {
         var artistKey = FuzzyMatcher.NormalizeForMatching(name);
         var service = Service(provider);
@@ -116,17 +122,25 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
             return (albums.Select(MusicAlbumReleases.PlainTitleKey).ToHashSet(StringComparer.Ordinal),
                 albums.Select(album => MusicAlbumReleases.NormalizeUpc(album.Upc)).OfType<string>().ToHashSet(StringComparer.Ordinal));
         });
+        var hangs = Task.Delay(HangsAfter, context.CancellationToken);
         var found = await Task.WhenAll(candidates.Select(async group =>
         {
             foreach (var candidate in group)
             {
-                List<Album> albums;
-                try { albums = await providers.GetArtistAlbumsAsync(context, candidate.ExternalProvider!, candidate.ExternalId!); }
-                catch (Exception error) when (error is not OperationCanceledException) { failed = true; continue; }
+                if (await MusicCatalogMerge.InTimeAsync(context,
+                        () => providers.GetArtistAlbumsAsync(context, candidate.ExternalProvider!, candidate.ExternalId!), hangs) is not { } albums)
+                {
+                    failed = true;
+                    continue;
+                }
                 var (titles, barcodes) = await own.Value;
                 if (albums.Any(album => MusicAlbumReleases.NormalizeUpc(album.Upc) is { } upc && barcodes.Contains(upc) ||
                         titles.Contains(MusicAlbumReleases.PlainTitleKey(album))))
-                    return new Link(candidate.ExternalProvider!, candidate.ExternalId!);
+                {
+                    var link = new Link(candidate.ExternalProvider!, candidate.ExternalId!);
+                    soFar.Enqueue(link);
+                    return link;
+                }
             }
             return null;
         }));
@@ -143,9 +157,8 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
     // Only the artist's own releases come along, filed under the artist being viewed so apps list them as its albums.
     private async Task<IEnumerable<Album>> OtherAlbumsAsync(ProtocolExecutionContext context, Link link, string pageId, string name)
     {
-        List<Album> albums;
-        try { albums = await providers.GetArtistAlbumsAsync(context, link.Provider, link.ArtistId); }
-        catch (Exception error) when (error is not OperationCanceledException) { return []; }
+        if (await MusicCatalogMerge.InTimeAsync(context, () => providers.GetArtistAlbumsAsync(context, link.Provider, link.ArtistId),
+                Task.Delay(FirstWait, context.CancellationToken)) is not { } albums) return [];
         var artistKey = FuzzyMatcher.NormalizeForMatching(name);
         return albums.Where(album => string.IsNullOrWhiteSpace(album.Artist) || MusicCatalogMerge.LeadArtistMatches(album.Artist, artistKey))
             .Select(album => Filed(album, pageId, name)).ToArray();

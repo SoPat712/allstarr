@@ -160,6 +160,29 @@ public sealed class MusicCatalogMergeKeptTests
         Assert.Equal(["Art Angels", "Halfaxa"], await ArtistPageAsync());
     }
 
+    // A service that hangs says nothing at all, which is not the same as one that fails: the quick ones are shown without it.
+    [Fact]
+    public async Task ArtistAlbums_AServiceThatHangsDoesNotHideTheOthers()
+    {
+        var hang = new TaskCompletionSource<List<Album>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "a")).Returns(hang.Task);
+
+        // The first visit already has them, and the hanging service joins once it answers.
+        Assert.Equal(["Art Angels"], await ArtistPageAsync());
+        hang.SetResult(_catalogs["deezer"]!);
+        await GatheredAsync(2);
+        Assert.Equal(["Art Angels", "Halfaxa"], await ArtistPageAsync());
+    }
+
+    // What a service's own time limit throws looks like a cancelled request.
+    [Fact]
+    public async Task ArtistAlbums_AServiceThatTimesOutDoesNotHideTheOthers()
+    {
+        _gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "a")).ThrowsAsync(new TaskCanceledException());
+
+        Assert.Equal(["Art Angels"], await ArtistPageAsync());
+    }
+
     [Theory]
     [InlineData("cut short", 1)]
     [InlineData("empty", 0)]

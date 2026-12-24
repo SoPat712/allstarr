@@ -27,6 +27,9 @@ public sealed partial class MusicCatalogMerge
     // A search answers once a few services have, and the others' answers are there for the next one a moment later. Without
     // a second look the page would be missing them until somebody opens it again after the ten minutes above.
     internal TimeSpan LateAnswersAfter { get; init; } = TimeSpan.FromSeconds(4);
+    // The page is put together a little before its wait is over, so what has arrived is on it. The second look has nobody
+    // waiting and only gives up on a service that hangs, well before the time for the whole search is up.
+    private static readonly TimeSpan PutTogetherIn = TimeSpan.FromMilliseconds(300), HangsAfter = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan KeptFor = TimeSpan.FromDays(7);
     private static readonly TimeSpan GatherFor = TimeSpan.FromSeconds(30);
 
@@ -42,13 +45,14 @@ public sealed partial class MusicCatalogMerge
 
     /// <summary>
     /// The additions found before, at once, while newer ones are gathered behind the page; without any yet, those found
-    /// within <paramref name="wait"/>. What takes longer is there on the next visit.
+    /// within <paramref name="wait"/>. What takes longer is there on the next visit. <paramref name="find"/> is also given
+    /// the moment by which it should answer with what it has.
     /// </summary>
     private async Task<IReadOnlyList<T>> KeptAsync<T>(ProtocolExecutionContext context, string kind, string[] about, TimeSpan wait,
-        Func<ProtocolExecutionContext, Task<Additions<T>>> find, Func<IReadOnlyList<T>, IReadOnlyList<T>, IReadOnlyList<T>> keep)
+        Func<ProtocolExecutionContext, Task, Task<Additions<T>>> find, Func<IReadOnlyList<T>, IReadOnlyList<T>, IReadOnlyList<T>> keep)
     {
         if (cache is not { IsEnabled: true } store || context.Actor?.EffectiveUserId is not { } listener || listener == Guid.Empty)
-            return await WithinWaitAsync(context, async () => (await find(context)).Items, wait);
+            return await WithinWaitAsync(context, async () => (await find(context, Task.Delay(wait - PutTogetherIn))).Items, wait);
         // Another choice of services or of explicit songs, or a change in the library, is another page.
         var sources = (await providers.GetAlbumSourcesAsync(context)).Where(source => source.Playable).Select(source => source.ProviderId);
         var key = $"protocol:metadata:v2:library-additions:{kind}:{listener:N}:" + CanonicalCatalogKeys.Hash(string.Join('\n',
@@ -67,11 +71,11 @@ public sealed partial class MusicCatalogMerge
             {
                 try
                 {
-                    var (items, someLate) = await AskAsync(kept?.Items ?? []);
+                    var (items, someLate) = await AskAsync(kept?.Items ?? [], wait - PutTogetherIn);
                     first.SetResult(items);
                     if (!someLate) return true;
                     await Task.Delay(LateAnswersAfter);
-                    await AskAsync(items);
+                    await AskAsync(items, HangsAfter);
                     return true;
                 }
                 catch (Exception error) { return first.TrySetException(error); }
@@ -83,18 +87,36 @@ public sealed partial class MusicCatalogMerge
             return first.Task;
         }
 
-        async Task<(IReadOnlyList<T> Items, bool SomeLate)> AskAsync(IReadOnlyList<T> before)
+        async Task<(IReadOnlyList<T> Items, bool SomeLate)> AskAsync(IReadOnlyList<T> before, TimeSpan patience)
         {
             using var stop = new CancellationTokenSource(GatherFor);
             var background = ClientApiV2.V2AutoplayReader.Bounded(context, DateTimeOffset.UtcNow.Add(GatherFor), stop.Token);
             Additions<T> found;
-            try { found = await find(background); }
+            try { found = await find(background, Task.Delay(patience, stop.Token)); }
             // A service that fails is as silent as one that isn't there; asking it on every visit doesn't help it.
             catch (Exception) { found = new([], AskAgainAfterNothing); }
             var items = keep(before, found.Items);
             await store.SetAsync(key, new KeptAdditions<T>(_clock.GetUtcNow() + found.Stands, items), KeptFor);
             return (items, found.SomeLate);
         }
+    }
+
+    /// <summary>
+    /// What a service gives before <paramref name="soon"/>, or null when it failed or is still at work: one service must
+    /// never hold back what the others gave. A read that is still going finishes for the next visit.
+    /// </summary>
+    internal static async Task<T?> InTimeAsync<T>(ProtocolExecutionContext context, Func<Task<T>> ask, Task soon) where T : class
+    {
+        try
+        {
+            var asking = ask();
+            if (await Task.WhenAny(asking, soon) == asking) return await asking;
+            _ = asking.ContinueWith(late => _ = late.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+        }
+        // A service's own time limit looks like a cancellation, so only the page's own cancellation counts as one.
+        catch (Exception) when (!context.CancellationToken.IsCancellationRequested) { }
+        context.CancellationToken.ThrowIfCancellationRequested();
+        return null;
     }
 
     // One service's album gives all of the songs, so they stay that service's while it is one of the listener's.

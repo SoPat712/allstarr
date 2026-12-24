@@ -39,7 +39,7 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         return await KeptAsync(context, "artist-albums", [artistName,
             string.Join(',', linked.Select(link => $"{link.ProviderId}:{link.ArtistId}").Order(StringComparer.Ordinal)),
             .. libraryAlbums.Select(album => album.Title).Order(StringComparer.Ordinal)], AdditionsWait,
-            during => FindMissingArtistAlbumsAsync(during, artistName, libraryAlbums, linked), KeepArtistAlbums);
+            (during, soon) => FindMissingArtistAlbumsAsync(during, artistName, libraryAlbums, linked, soon), KeepArtistAlbums);
     }
 
     /// <summary>
@@ -54,7 +54,7 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         IReadOnlyCollection<string> librarySongTitles)
     {
         var songs = await KeptAsync(context, "album-songs", [albumTitle, artistName, .. librarySongTitles.Order(StringComparer.Ordinal)], AlbumAdditionsWait,
-            during => FindMissingAlbumSongsAsync(during, albumTitle, artistName, librarySongTitles), KeepAlbumSongs);
+            (during, _) => FindMissingAlbumSongsAsync(during, albumTitle, artistName, librarySongTitles), KeepAlbumSongs);
         if (songs.Count == 0) return songs;
         // A song played since it was kept goes by its recording's id everywhere else, and hearts are looked up by that id.
         // Should that fail, the songs are still there to play.
@@ -116,13 +116,14 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         ProtocolExecutionContext context,
         string artistName,
         IReadOnlyCollection<Album> libraryAlbums,
-        IReadOnlyList<LibraryArtistLink> linked)
+        IReadOnlyList<LibraryArtistLink> linked,
+        Task soon)
     {
         var artistKey = FuzzyMatcher.NormalizeForMatching(artistName);
         var owned = libraryAlbums.Select(MusicAlbumReleases.PlainTitleKey).ToHashSet(StringComparer.Ordinal);
         // The artist search does not depend on the linked albums, so both are read at once.
-        var searching = owned.Count > 0 ? providers.SearchAsync(context, artistName, 0, 0, 20) : null;
-        var linkedAlbums = await Task.WhenAll(linked.Select(link => AlbumsAsync(context, link.ProviderId, link.ArtistId)));
+        var searching = owned.Count > 0 ? InTimeAsync(context, () => providers.SearchAsync(context, artistName, 0, 0, 20), soon) : null;
+        var linkedAlbums = await Task.WhenAll(linked.Select(link => AlbumsAsync(context, link.ProviderId, link.ArtistId, soon)));
         // A linked source can fail while another of the listener's reads the same service. The service is covered once it
         // gives albums; until then only the linked artist may come from the search.
         var services = linked.Where((_, index) => linkedAlbums[index] is { Count: > 0 }).Select(link => Service(link.ProviderId))
@@ -136,8 +137,8 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         if (searching != null)
         {
             var search = await searching;
-            part |= late = search.Incomplete;
-            var artists = search.Artists;
+            part |= late = search?.Incomplete != false;
+            var artists = search?.Artists ?? [];
             answered |= artists.Count > 0;
             var candidates = artists
                 .Where(artist => !string.IsNullOrEmpty(artist.ExternalId) && !string.IsNullOrEmpty(artist.ExternalProvider) &&
@@ -153,7 +154,7 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
                     .OrderByDescending(artist => artist.Max(item => item.AlbumCount ?? 0)).Take(CandidatesPerService))
                 .SelectMany(artist => artist).ToArray();
             // Each candidate's catalog is read at once rather than one after another; they are still weighed in order.
-            var catalogs = chosen.Select(candidate => AlbumsAsync(context, candidate.ExternalProvider!, candidate.ExternalId!)).ToArray();
+            var catalogs = chosen.Select(candidate => AlbumsAsync(context, candidate.ExternalProvider!, candidate.ExternalId!, soon)).ToArray();
             for (var index = 0; index < chosen.Length; index++)
             {
                 var candidate = chosen[index];
@@ -169,6 +170,8 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
                 albums.AddRange(Led(catalog, artistKey));
             }
         }
+        // Somebody was still at work when the time was up, so it is worth a second look.
+        late |= part && soon.IsCompleted;
         if (albums.Count == 0) return new([], !answered ? AskAgainAfterNothing : part ? AskAgainAfterPart : AskAgainAfter, late);
         var nativeIds = libraryAlbums.Select(album => album.Id).ToHashSet(StringComparer.Ordinal);
         return new(MusicAlbumReleases.WithoutServiceRepeats(MusicAlbumReleases.Collapse(libraryAlbums.Concat(albums)))
@@ -191,12 +194,8 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         catch (Exception error) when (error is not OperationCanceledException) { return []; }
     }
 
-    // One service failing (null) leaves the others' albums on the page.
-    private async Task<List<Album>?> AlbumsAsync(ProtocolExecutionContext context, string provider, string artistId)
-    {
-        try { return await providers.GetArtistAlbumsAsync(context, provider, artistId); }
-        catch (Exception error) when (error is not OperationCanceledException) { return null; }
-    }
+    private Task<List<Album>?> AlbumsAsync(ProtocolExecutionContext context, string provider, string artistId, Task soon) =>
+        InTimeAsync(context, () => providers.GetArtistAlbumsAsync(context, provider, artistId), soon);
 
     // Some services list what an artist only appears on among their albums, and the page files every one under the artist.
     // A service that knows the artist by another name leads none of them here, so its list stays as it is.
