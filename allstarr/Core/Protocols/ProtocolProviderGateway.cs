@@ -119,6 +119,9 @@ public interface IProtocolProviderGateway
 
     Task RememberTrackAsync(ProtocolExecutionContext protocol, string itemId);
 
+    /// <summary>Remembers a song a mix lists, as <see cref="RememberTrackAsync"/> does, without the mix waiting for it.</summary>
+    void RememberListedTrack(ProtocolExecutionContext protocol, string itemId) { }
+
     Task<CanonicalRecordingIdentity?> ResolveRecordingOnlySongAsync(ProtocolExecutionContext protocol, string providerId, string externalId) =>
         Task.FromResult<CanonicalRecordingIdentity?>(null);
 

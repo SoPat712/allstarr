@@ -66,8 +66,8 @@ public sealed partial class ProtocolProviderGateway
         if (services.Length == 0) return;
         var clock = timeProvider ?? TimeProvider.System;
         var linked = LinksOf(sources);
-        // What the play itself teaches about the song is stored first, since the search goes by it. Other searches aren't waited for.
-        var remembered = Task.WhenAll(_remembering.Where(item => item.Value != SearchForBetterCopy).Select(item => item.Key));
+        // What the play itself teaches about the song is stored first, since the search goes by it. Other searches and the songs of a mix aren't waited for.
+        var remembered = Task.WhenAll(_remembering.Where(item => item.Value is not (SearchForBetterCopy or ListedTrack)).Select(item => item.Key));
         Task running;
         // Nothing of the request travels with it: the listener can be done with the song long before this is.
         using (ExecutionContext.SuppressFlow())
@@ -77,10 +77,7 @@ public sealed partial class ProtocolProviderGateway
                 {
                     await remembered.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                     using var timeout = new CancellationTokenSource(BetterCopySearchTime, clock);
-                    var context = new ProtocolExecutionContext(protocol.Protocol, protocol.BackendInstanceId, protocol.VerifiedBackendPrincipalId,
-                        protocol.Principal, protocol.CorrelationId, clock.GetUtcNow() + BetterCopySearchTime, timeout.Token, protocol.Client)
-                    { Policy = protocol.Policy, RequestedItemId = protocol.RequestedItemId };
-                    await FindBetterCopyAsync(context, track, services, linked, policy, quality, answers);
+                    await FindBetterCopyAsync(Detached(protocol, BetterCopySearchTime, timeout.Token), track, services, linked, policy, quality, answers);
                 }
                 catch (Exception error) when (error is not OutOfMemoryException)
                 { logger?.LogDebug("A better copy could not be looked for ({ErrorType})", error.GetType().Name); }

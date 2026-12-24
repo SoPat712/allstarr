@@ -23,9 +23,8 @@ public sealed class MusicRadioTests
         var gateway = Gateway();
         var context = MusicObservationsTests.Context(linked);
         var retained = new List<(Guid? User, string Id)>();
-        gateway.Setup(item => item.RememberTrackAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>()))
-            .Callback<ProtocolExecutionContext, string>((actor, id) => retained.Add((actor.Actor?.EffectiveUserId, id)))
-            .Returns(Task.CompletedTask);
+        gateway.Setup(item => item.RememberListedTrack(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>()))
+            .Callback<ProtocolExecutionContext, string>((actor, id) => retained.Add((actor.Actor?.EffectiveUserId, id)));
         using var service = new MusicMixService(gateway.Object);
 
         var result = await Radio(service, context, 1);
@@ -162,6 +161,54 @@ public sealed class MusicRadioTests
         Assert.Equal(8, mix.Count);
         Assert.False(mix.Complete);
         hanging.SetResult([]);
+    }
+
+    // Resolving a stream for every song used up the time limit: a mix of an album came back with two songs.
+    [Theory]
+    [InlineData("album")]
+    [InlineData("song")]
+    public async Task Radio_TakesSongsSearchWouldListWithoutResolvingAStream(string from)
+    {
+        var gateway = Gateway();
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed"))
+            .ReturnsAsync(new Album { Artist = "Artist", Songs = [Song("seed")] });
+        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", It.IsAny<int>()))
+            .ReturnsAsync([Song("listed"), Song("elsewhere", "qobuz"), Song("missing", "qobuz")]);
+        gateway.Setup(item => item.ListPlayableSongsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyList<Song>>()))
+            .ReturnsAsync((ProtocolExecutionContext _, IReadOnlyList<Song> songs) => songs.Where(song => song.ExternalProvider == "deezer").ToList());
+        gateway.Setup(item => item.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>()))
+            .ReturnsAsync((ProtocolExecutionContext _, Song song) => song.ExternalId == "elsewhere");
+
+        var service = new MusicMixService(gateway.Object);
+        var mix = from == "album" ? await AlbumRadio(service, 50) : await Radio(service, Context(), 50);
+
+        Assert.Equal(["ext-deezer-song-seed", "ext-deezer-song-listed", "ext-qobuz-song-elsewhere"], mix.Select(row => row.Song!.Id));
+        gateway.Verify(item => item.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.Is<Song>(song => song.ExternalProvider == "deezer")), Times.Never);
+    }
+
+    // The clean and explicit versions of one song, and its copies on two albums, played one after the other.
+    [Fact]
+    public async Task Radio_HasASongOnceWhateverItsVersion()
+    {
+        var gateway = Gateway();
+        Song Copy(string id, string title, string album, string artist = "Artist", int? isExplicit = 0)
+        {
+            var song = Song(id);
+            (song.Title, song.Album, song.Artist, song.Isrc, song.ExplicitContentLyrics) = (title, album, artist, "USUG1200000" + id, isExplicit);
+            return song;
+        }
+        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", 50)).ReturnsAsync(
+        [
+            Copy("1", "Same", "Album", isExplicit: 1), Copy("2", "Same", "Album"), Copy("3", "Same", "Single", "Artist, Guest"),
+            Copy("4", "Same (Live)", "Album"), Copy("5", "Same", "Album", "Somebody Else"), Copy("6", "Seed", "Single")
+        ]);
+        var seed = Song("seed");
+        seed.Title = "Seed";
+        gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed")).ReturnsAsync(seed);
+
+        var mix = await Radio(new MusicMixService(gateway.Object), Context(), 50);
+
+        Assert.Equal(["seed", "1", "4", "5"], mix.Select(row => row.Song!.ExternalId));
     }
 
     [Fact]
@@ -417,13 +464,12 @@ public sealed class MusicRadioTests
     {
         var waiting = new HashSet<string>(ids, StringComparer.Ordinal);
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        gateway.Setup(item => item.RememberTrackAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>()))
+        gateway.Setup(item => item.RememberListedTrack(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>()))
             .Callback<ProtocolExecutionContext, string>((_, id) =>
             {
                 lock (waiting)
                     if (waiting.Remove(id) && waiting.Count == 0) done.TrySetResult();
-            })
-            .Returns(Task.CompletedTask);
+            });
         return done.Task;
     }
 
@@ -466,9 +512,8 @@ public sealed class MusicRadioTests
             .Returns(hanging.Task);
         // A taken song is remembered for its listener, which shows the radio has it before its deadline is reached.
         var taken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        gateway.Setup(item => item.RememberTrackAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>()))
-            .Callback<ProtocolExecutionContext, string>((_, id) => { if (id == studio.Id) taken.TrySetResult(); })
-            .Returns(Task.CompletedTask);
+        gateway.Setup(item => item.RememberListedTrack(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>()))
+            .Callback<ProtocolExecutionContext, string>((_, id) => { if (id == studio.Id) taken.TrySetResult(); });
         using var handler = new SuggestionsHandler();
         using var http = new HttpClient(handler);
         var clients = new Mock<IHttpClientFactory>();
@@ -488,6 +533,14 @@ public sealed class MusicRadioTests
         hanging.SetResult(new());
 
         Assert.Equal(["ext-deezer-song-seed", "ext-qobuz-song-studio"], result.Select(row => row.Song!.Id));
+    }
+
+    /// <summary>Last.fm suggesting the songs "Suggested" and "Missing" by "Artist".</summary>
+    internal static SimilarSongSources Suggestions()
+    {
+        var clients = new Mock<IHttpClientFactory>();
+        clients.Setup(item => item.CreateClient(nameof(LastFmSimilarTracks))).Returns(() => new HttpClient(new SuggestionsHandler()));
+        return new(new LastFmSimilarTracks(clients.Object, new SuggestionAccount(), NullLogger<LastFmSimilarTracks>.Instance));
     }
 
     private sealed class SuggestionAccount : IScopedRecommendationAccountAccessor
@@ -562,6 +615,7 @@ public sealed class MusicRadioTests
         gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed")).ReturnsAsync(Song("seed"));
         gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", It.IsAny<int>())).ReturnsAsync([]);
         gateway.Setup(item => item.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>())).ReturnsAsync(true);
+        gateway.Setup(item => item.RememberListedTrack(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>()));
         return gateway;
     }
 

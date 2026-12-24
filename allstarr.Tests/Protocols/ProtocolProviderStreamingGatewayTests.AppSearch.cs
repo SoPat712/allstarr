@@ -1,6 +1,8 @@
 using allstarr.Core.Capabilities;
+using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Core.Routing;
+using allstarr.Models.Domain;
 using allstarr.Models.Search;
 using Moq;
 
@@ -151,6 +153,41 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         var result = await search.WaitAsync(guard.Token);
         Assert.Equal(withTheSecond, SearchProviders(result).Contains("qobuz"));
         Assert.InRange(waited, answersAfterMs, answersAfterMs + 200);
+    }
+
+    // A mix looks up its suggestions by name. Each lookup waited up to 1.2 seconds for slow services when another already
+    // had the song, so a mix ran out of time after a few of them.
+    [Fact]
+    public async Task MixLookup_GoesOnSoonAfterAServiceHasTheSong()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var services = UseModeGateway(clock, [], DelayedSearchProvider("deezer", clock, TimeSpan.Zero, "Suggested").Object,
+            DelayedSearchProvider("tidal", clock, TimeSpan.FromSeconds(8)).Object);
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed"))
+            .ReturnsAsync(new Song { Id = "ext-deezer-song-seed", ExternalProvider = "deezer", ExternalId = "seed", Title = "Seed", Artist = "Artist" });
+        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", It.IsAny<int>())).ReturnsAsync([]);
+        gateway.Setup(item => item.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>())).ReturnsAsync(true);
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist Suggested", 3, 0, 0, null))
+            .Returns((ProtocolExecutionContext context, string query, int songs, int albums, int artists, string? _) =>
+                services.SearchAsync(context, query, songs, albums, artists));
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist Missing", 3, 0, 0, null)).ReturnsAsync(new SearchResult());
+        using var mixes = new MusicMixService(gateway.Object, MusicRadioTests.Suggestions(), timeProvider: clock);
+
+        var mix = mixes.RadioAsync(MusicObservationsTests.Context(), "deezer", "song", "seed", "ext-deezer-song-seed", 50,
+            Mock.Of<INativeMusicSearch<string>>(MockBehavior.Strict));
+        await clock.WaitForTimersAsync(TimeSpan.FromSeconds(8));
+        var waited = 0;
+        while (!mix.IsCompleted && waited < 3000)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(100));
+            waited += 100;
+            await Task.Delay(30, guard.Token);
+        }
+
+        Assert.Equal(["Seed", "Suggested"], (await mix.WaitAsync(guard.Token)).Select(row => row.Song!.Title));
+        Assert.InRange(waited, 300, 600);
     }
 
     [Fact]

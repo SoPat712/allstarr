@@ -29,6 +29,8 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.Setup(service => service.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "42", 50))
             .ReturnsAsync(new[] { seed }.Concat(Enumerable.Range(43, 60)
                 .Select(id => RadioSong(id.ToString(), $"Recommendation {id}"))).ToList());
+        gateway.Setup(service => service.ListPlayableSongsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyList<Song>>()))
+            .ReturnsAsync([]);
         gateway.Setup(service => service.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>()))
             .ReturnsAsync(true);
         using var factory = RadioFactory(backend, gateway);
@@ -69,6 +71,8 @@ public sealed partial class ProtocolRouteFixtureTests
             gateway.Setup(service => service.GetArtistTracksAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", relatedId))
                 .ReturnsAsync([RadioSong(relatedId, $"Related track {id}")]);
         }
+        gateway.Setup(service => service.ListPlayableSongsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyList<Song>>()))
+            .ReturnsAsync([]);
         gateway.Setup(service => service.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>()))
             .ReturnsAsync((ProtocolExecutionContext _, Song song) => song.ExternalId != "blocked");
         using var factory = RadioFactory(backend, gateway);
@@ -106,6 +110,8 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync(RadioSong("42", "Seed"));
         gateway.Setup(service => service.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "42", 2))
             .ReturnsAsync([RadioSong("43", "Blocked recommendation")]);
+        gateway.Setup(service => service.ListPlayableSongsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyList<Song>>()))
+            .ReturnsAsync([]);
         gateway.Setup(service => service.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>()))
             .ReturnsAsync(false);
         using var factory = RadioFactory(backend, gateway);

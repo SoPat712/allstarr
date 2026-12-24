@@ -196,6 +196,39 @@ public sealed partial class ProtocolProviderGateway
         }
     }
 
+    // A mix lists up to fifty songs at once, and remembering one can read its page at its service. A few at a time leave
+    // the services to the songs being played.
+    private readonly SemaphoreSlim _listedSlots = new(4);
+    private const byte ListedTrack = 2;
+
+    public void RememberListedTrack(ProtocolExecutionContext protocol, string itemId)
+    {
+        if (identities == null) return;
+        Task running;
+        // Nothing of the request travels with it: the mix has been answered long before the last song is remembered.
+        using (ExecutionContext.SuppressFlow())
+            running = Task.Run(async () =>
+            {
+                await _listedSlots.WaitAsync();
+                try
+                {
+                    var time = TimeSpan.FromSeconds(30);
+                    using var timeout = new CancellationTokenSource(time, timeProvider ?? TimeProvider.System);
+                    await RememberTrackAsync(Detached(protocol, time, timeout.Token), itemId);
+                }
+                finally { _listedSlots.Release(); }
+            });
+        _remembering.TryAdd(running, ListedTrack);
+        _ = running.ContinueWith(done => _remembering.TryRemove(done, out _), CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    // The same listener and settings, with a time limit of its own in place of the request's.
+    private ProtocolExecutionContext Detached(ProtocolExecutionContext protocol, TimeSpan time, CancellationToken cancellationToken) =>
+        new(protocol.Protocol, protocol.BackendInstanceId, protocol.VerifiedBackendPrincipalId, protocol.Principal, protocol.CorrelationId,
+            (timeProvider ?? TimeProvider.System).GetUtcNow() + time, cancellationToken, protocol.Client)
+        { Policy = protocol.Policy, RequestedItemId = protocol.RequestedItemId };
+
     // A song from a service that can't play it plays and is added as its recording. One only shown so far, on an artist
     // page or in search, has no recording yet, so its own service is read once to name one by its ISRC.
     public async Task<CanonicalRecordingIdentity?> ResolveRecordingOnlySongAsync(ProtocolExecutionContext protocol, string providerId,

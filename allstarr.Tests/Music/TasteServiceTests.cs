@@ -387,14 +387,26 @@ public sealed partial class TasteServiceTests
         Assert.Equal("You asked for more r&b", similar[0].TasteReason);
         var native = Mock.Of<INativeMusicSearch<string>>(MockBehavior.Strict);
         var radio = await mix.RadioAsync(context, "deezer", "song", "seed", seed.Id, 10, native);
-        Assert.Equal(3, radio.Count);
-        Assert.Equal(rhythm.Id, radio[0].Song!.Id);
-        Assert.Equal("You asked for more r&b", radio[0].TasteReason);
+        // The song the radio starts from stays first; taste orders what follows it.
+        Assert.Equal([seed.Id, rhythm.Id, pop.Id], radio.Select(item => item.Song!.Id));
+        Assert.Equal("You asked for more r&b", radio[1].TasteReason);
         await fixture.Service.PutNudgeAsync(fixture.User, new("tag", "r&b", "never"));
         radio = await mix.RadioAsync(context, "deezer", "song", "seed", seed.Id, 10, native);
-        Assert.Equal(2, radio.Count);
-        Assert.DoesNotContain(radio, item => item.Song!.Id == rhythm.Id);
+        Assert.Equal([seed.Id, pop.Id], radio.Select(item => item.Song!.Id));
         gateway.Verify(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed"), Times.Exactly(2));
+
+        // An album's songs lead its mix in the same way, also when it is asked for again.
+        seed.Title = "Own song";
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "album"))
+            .ReturnsAsync(new Album { Artist = "Artist", Songs = [seed] });
+        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", 20)).ReturnsAsync([pop, rhythm]);
+        await fixture.Service.PutNudgeAsync(fixture.User, new("tag", "r&b", "more"));
+        for (var turn = 0; turn < 2; turn++)
+        {
+            radio = await mix.RadioAsync(context, "deezer", "album", "album", "ext-deezer-album-album", 20, native);
+            Assert.Equal([seed.Id, rhythm.Id, pop.Id], radio.Select(item => item.Song!.Id));
+        }
+        gateway.Verify(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "album"), Times.Once);
     }
 
     [Theory]
