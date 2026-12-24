@@ -113,7 +113,7 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
                      (name.StartsWith("Apple_Media_Services", StringComparison.OrdinalIgnoreCase) ||
                       name.Equals(LibraryTracksName + ".zip", StringComparison.OrdinalIgnoreCase)))
             {
-                if (entry.Length is < 0 or > MaximumNestedArchiveBytes) throw ArchiveLimit();
+                RequirePlausibleSize(entry);
                 using var copy = new MemoryStream((int)entry.Length);
                 await using (var stream = entry.Open()) await CopyBoundedAsync(stream, copy, budget, cancellationToken);
                 copy.Position = 0;
@@ -125,10 +125,17 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
 
     private static async Task<string> ReadTextAsync(ZipArchiveEntry entry, ExpandedBudget budget, CancellationToken cancellationToken)
     {
-        if (entry.Length is < 0 or > MaximumNestedArchiveBytes) throw ArchiveLimit();
+        RequirePlausibleSize(entry);
         using var copy = new MemoryStream((int)entry.Length);
         await using (var stream = entry.Open()) await CopyBoundedAsync(stream, copy, budget, cancellationToken);
         return new UTF8Encoding(false).GetString(copy.GetBuffer(), 0, (int)copy.Length).TrimStart('﻿');
+    }
+
+    // The files are held whole in memory, so a small archive must not be able to ask for hundreds of megabytes.
+    private static void RequirePlausibleSize(ZipArchiveEntry entry)
+    {
+        if (entry.Length is < 0 or > MaximumNestedArchiveBytes || entry.CompressedLength < 0 ||
+            entry.Length > 1024 * 1024 + entry.CompressedLength * 100) throw ArchiveLimit();
     }
 
     private static async Task CopyBoundedAsync(Stream source, Stream target, ExpandedBudget budget, CancellationToken cancellationToken)

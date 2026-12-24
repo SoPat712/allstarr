@@ -89,6 +89,20 @@ public class WebSocketProxyMiddlewareTests
         Assert.Equal("finished", destination.CloseStatusDescription);
     }
 
+    [Fact]
+    public async Task ProxyMessagesAsync_ClosesAConnectionWhoseMessageNeverEnds()
+    {
+        var chunk = new byte[4096];
+        var source = new ScriptedWebSocket(Enumerable.Range(0, WebSocketProxyMiddleware.MaximumMessageBytes / chunk.Length + 1)
+            .Select(_ => Frame.Binary(chunk, false)).ToArray());
+        var destination = new ScriptedWebSocket();
+
+        await CreateMiddleware().ProxyMessagesAsync(source, destination, "test", CancellationToken.None);
+
+        Assert.Empty(destination.Sent);
+        Assert.Equal(WebSocketCloseStatus.MessageTooBig, source.CloseStatus);
+    }
+
     [Theory]
     [InlineData(200, false)]
     [InlineData(200, true)]

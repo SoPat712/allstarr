@@ -47,8 +47,9 @@ public static partial class SafeOperationalText
     [GeneratedRegex("https?://(?:[^\\s,;\\\"'<>?#]|<redacted>)+(?:[?#](?:[^\\s\\\"'<>]|<redacted>)*)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex UrlPattern();
 
-    // Any version prefix: links handed out before the client API moved to /allstarr/v1 carry /allstarr/v2.
-    [GeneratedRegex(@"(/allstarr/v\d+/stream/)[^\s/?#\""'<>]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    // A song link and the release calendar's address work for whoever holds them. Any version prefix: links handed out
+    // before the client API moved to /allstarr/v1 carry /allstarr/v2.
+    [GeneratedRegex(@"(/allstarr/v\d+/(?:stream|calendar)/)[^\s/?#\""'<>]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex StreamTokenPattern();
 
     [GeneratedRegex(

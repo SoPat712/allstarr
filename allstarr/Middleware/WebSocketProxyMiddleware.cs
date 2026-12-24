@@ -289,6 +289,9 @@ public class WebSocketProxyMiddleware
         return parts.Count > 0 ? "?" + string.Join("&", parts) : string.Empty;
     }
 
+    // A media server's messages are small; a library change that names thousands of songs stays well below this.
+    internal const int MaximumMessageBytes = 16 * 1024 * 1024;
+
     internal async Task ProxyMessagesAsync(
         WebSocket source,
         WebSocket destination,
@@ -311,6 +314,14 @@ public class WebSocketProxyMiddleware
                         result.CloseStatus ?? WebSocketCloseStatus.NormalClosure,
                         result.CloseStatusDescription,
                         cancellationToken);
+                    break;
+                }
+
+                if (messageBuffer.Count + result.Count > MaximumMessageBytes)
+                {
+                    _logger.LogWarning("WEBSOCKET {Direction}: Closed a connection whose message passed {Limit} bytes",
+                        direction, MaximumMessageBytes);
+                    await source.CloseAsync(WebSocketCloseStatus.MessageTooBig, "Message too big", cancellationToken);
                     break;
                 }
 

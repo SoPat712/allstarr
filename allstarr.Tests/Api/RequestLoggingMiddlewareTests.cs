@@ -28,6 +28,7 @@ public sealed class RequestLoggingMiddlewareTests
         Assert.DoesNotContain("private-stream-token", SafeOperationalText.Sanitize("GET https://music.test/allstarr/v1/stream/private-stream-token"));
         // Links handed out before the client API moved to /allstarr/v1 still name /allstarr/v2.
         Assert.DoesNotContain("private-stream-token", SafeOperationalText.Sanitize("GET /allstarr/v2/stream/private-stream-token HTTP/1.1"));
+        Assert.DoesNotContain("private-calendar-key", SafeOperationalText.Sanitize("GET /allstarr/v1/calendar/private-calendar-key.ics HTTP/1.1"));
     }
 
     [Theory]

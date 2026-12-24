@@ -83,6 +83,8 @@ public sealed class AdminSignInRateLimitingTests
             "/allstarr/api/admin/auth/login",
             "203.0.113.24",
             forwardedFor: "203.0.113.24");
+        using var musicApp = await fixture.PostAsync(
+            "/Users/AuthenticateByName", "203.0.113.24", forwardedFor: "203.0.113.24");
         using var native = await fixture.GetAsync(
             "/native?Download=true&Range=0-3",
             "203.0.113.24",
@@ -97,7 +99,9 @@ public sealed class AdminSignInRateLimitingTests
         Assert.Equal("native-bytes", await native.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.OK, oidc.StatusCode);
         Assert.Equal("oidc", await oidc.Content.ReadAsStringAsync());
-        Assert.Equal(3, fixture.AcceptedActions);
+        // Music apps have a budget of their own, so neither side can use up the other's.
+        Assert.Equal(HttpStatusCode.OK, musicApp.StatusCode);
+        Assert.Equal(4, fixture.AcceptedActions);
     }
 
     [Fact]
@@ -378,6 +382,10 @@ public sealed class AdminSignInRateLimitingTests
                             endpoints.MapPost("/api/admin/auth/native-login", async context =>
                             {
                                 await WriteAcceptedAsync(context, accessor, "accepted-native");
+                            }).RequireRateLimiting(AdminSignInRateLimiting.PolicyName);
+                            endpoints.MapPost("/Users/AuthenticateByName", async context =>
+                            {
+                                await WriteAcceptedAsync(context, accessor, "accepted-music-app");
                             }).RequireRateLimiting(AdminSignInRateLimiting.PolicyName);
                             endpoints.MapGet("/native", context =>
                             {

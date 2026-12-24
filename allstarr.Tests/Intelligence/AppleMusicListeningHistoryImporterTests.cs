@@ -112,6 +112,15 @@ public sealed class AppleMusicListeningHistoryImporterTests
     }
 
     // Apple's download: a zip holding Apple_Media_Services.zip, which holds the CSVs and a zipped library list.
+    [Fact]
+    public async Task Scan_RefusesASmallArchiveThatUnpacksToFarMore()
+    {
+        var error = await Assert.ThrowsAsync<ListeningHistoryImportException>(() => new AppleMusicListeningHistoryImporter().ScanAsync(
+            Export(PlayHeader + new string(' ', 8 * 1024 * 1024), "x", "[]"), new(new(2026, 9, 1, 0, 0, 0, TimeSpan.Zero))));
+
+        Assert.Equal("history_import_archive_limit", error.Code);
+    }
+
     private static MemoryStream Export(string plays, string daily, string library)
     {
         var libraryZip = new MemoryStream();

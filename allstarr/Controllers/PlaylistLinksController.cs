@@ -694,6 +694,9 @@ public sealed partial class PlaylistLinksController(
             if (!await TargetIdentityAllowed(context, session.AllstarrUserId!.Value,
                     request.TargetProtocol, request.TargetBackendInstanceId, cancellationToken))
                 return BadRequest(new { error = "The target backend identity is not linked to this user" });
+            if (!await TargetPlaylistAllowed(context, request.TargetProtocol, request.TargetBackendInstanceId,
+                    request.TargetPlaylistId, request.TargetCredentialReferenceId, cancellationToken))
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = TargetPlaylistRefusal });
             if (!await ScheduleAllowed(context, session.AllstarrUserId!.Value, request.ScheduleId, cancellationToken))
                 return BadRequest(new { error = "ScheduleId is unavailable for this owner" });
             if (sourceProvider == "listenbrainz")
@@ -779,6 +782,10 @@ public sealed partial class PlaylistLinksController(
                 return BadRequest(new { error = "TargetCredentialReferenceId is unavailable for this backend identity" });
             if (!await ScheduleAllowed(context, existing.OwnerUserId, request.ScheduleId, cancellationToken))
                 return BadRequest(new { error = "ScheduleId is unavailable for this owner" });
+            if (!string.Equals(request.TargetPlaylistId?.Trim(), existing.TargetPlaylistId, StringComparison.OrdinalIgnoreCase) &&
+                !await TargetPlaylistAllowed(context, existing.TargetProtocol, existing.TargetBackendInstanceId,
+                    request.TargetPlaylistId, request.TargetCredentialReferenceId ?? existing.TargetCredentialReferenceId, cancellationToken))
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = TargetPlaylistRefusal });
             var updated = await playlists.UpdateLinkAsync(context, id, new PlaylistLinkUpdate(
                 request.ExpectedRevision, mode, materialization, request.RuleVersion ?? existing.RuleVersion,
                 request.PolicyVersion ?? existing.PolicyVersion, request.ScheduleId, request.TargetPlaylistId,
@@ -1355,6 +1362,17 @@ public sealed partial class PlaylistLinksController(
             (ownerUserId != actor.EffectiveUserId ||
              item.BackendPrincipalId == context.VerifiedBackendPrincipalId), cancellationToken);
     }
+
+    private const string TargetPlaylistRefusal =
+        "Allstarr couldn't confirm that you can edit that playlist on your media server. Choose one of your own playlists, or try again.";
+
+    // Everyone who can open the playlist sees the linked songs in it, so only somebody who may edit it can link to it.
+    private async Task<bool> TargetPlaylistAllowed(ProtocolExecutionContext context, string targetProtocol, string backendInstanceId,
+        string? playlistId, Guid? credentialReferenceId, CancellationToken cancellationToken) =>
+        string.IsNullOrWhiteSpace(playlistId) || context.RequireActor().Kind == ProviderActorKind.Administrator ||
+        await targetResolver.Resolve(NormalizeTargetProtocol(targetProtocol)).CanWriteAsync(
+            new BackendPlaylistTargetContext(backendInstanceId, context.VerifiedBackendPrincipalId, credentialReferenceId?.ToString()),
+            playlistId.Trim(), cancellationToken);
 
     private async Task<bool> ScheduleAllowed(
         ProtocolExecutionContext context, Guid ownerUserId, Guid? id,

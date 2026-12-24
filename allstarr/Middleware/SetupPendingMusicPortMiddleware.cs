@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Xml.Linq;
 using allstarr.Core.Operations;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace allstarr.Middleware;
 
@@ -93,6 +94,8 @@ public sealed class SetupPendingMusicPortMiddleware(RequestDelegate next, IConfi
         var format = context.Request.Query["f"].ToString();
         if (format.Length == 0 && context.Request.HasFormContentType)
         {
+            // Nobody is signed in yet, and the usual size limits come later.
+            if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = 64 * 1024;
             try { format = (await context.Request.ReadFormAsync(context.RequestAborted))["f"].ToString(); }
             catch (Exception exception) when (exception is InvalidDataException or IOException) { }
         }

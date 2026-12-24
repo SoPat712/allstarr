@@ -13,7 +13,8 @@ public static class AdminSignInRateLimiting
     private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
     private const string UnknownAddressPartition = "unknown";
     private const string UnrestrictedPartition = "unrestricted";
-    private const string GlobalPartition = "all-admin-sign-ins";
+    private const string DashboardPartition = "all-dashboard-sign-ins";
+    private const string MusicAppPartition = "all-music-app-sign-ins";
     internal const string RejectionMessage = "Too many sign-in attempts. Try again later.";
 
     public static IServiceCollection AddAdminSignInRateLimiting(this IServiceCollection services) =>
@@ -37,7 +38,8 @@ public static class AdminSignInRateLimiting
             options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
                 IsSignInEndpoint(context)
                     ? RateLimitPartition.GetFixedWindowLimiter(
-                        GlobalPartition,
+                        // Somebody trying passwords on the public music address must not keep administrators out.
+                        context.Request.Path.StartsWithSegments("/api/admin") ? DashboardPartition : MusicAppPartition,
                         _ => CreateFixedWindowOptions(window, globalPermitLimit))
                     : RateLimitPartition.GetNoLimiter(UnrestrictedPartition));
 
