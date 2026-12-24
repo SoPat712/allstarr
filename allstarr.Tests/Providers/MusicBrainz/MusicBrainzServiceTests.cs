@@ -7,6 +7,7 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Settings;
 using allstarr.Models.Settings;
 using allstarr.Services.MusicBrainz;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
@@ -326,6 +327,33 @@ public sealed class MusicBrainzServiceTests
         Assert.Equal(TimeSpan.FromSeconds(2), handler.RequestTimes[1] - handler.RequestTimes[0]);
     }
 
+    [Fact]
+    public async Task Busy_ForHoursIsNotedOnceEveryTenMinutes()
+    {
+        var clock = new ManualTimeProvider();
+        var handler = new QueueHandler([.. Enumerable.Repeat<Func<HttpRequestMessage, HttpResponseMessage>>(
+            _ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable), 5)])
+        { Clock = clock };
+        var logger = new Mock<ILogger<MusicBrainzService>>();
+        logger.Setup(item => item.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+        var service = Create(new RecordingFactory(handler), timeProvider: clock, logger: logger.Object);
+        string[] Notes() => logger.Invocations.Where(item => item.Method.Name == nameof(ILogger.Log))
+            .Select(item => item.Arguments[2].ToString()!).Where(text => text.Contains("is busy")).ToArray();
+
+        foreach (var minutes in new[] { 0, 3, 3, 3 })
+        {
+            clock.Advance(TimeSpan.FromMinutes(minutes));
+            await Assert.ThrowsAsync<MusicBrainzLookupException>(() => service.LookupByMbidAsync(Guid.NewGuid().ToString("D")));
+        }
+        Assert.Contains("since the last note: 1;", Assert.Single(Notes()));
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await Assert.ThrowsAsync<MusicBrainzLookupException>(() => service.LookupByMbidAsync(Guid.NewGuid().ToString("D")));
+        Assert.Contains("since the last note: 4;", Notes()[^1]);
+        Assert.Equal(2, Notes().Length);
+        Assert.Equal(5, handler.Calls);
+    }
+
     [Theory]
     [InlineData("https://musicbrainz.org/ws/2", 1000)]
     [InlineData("https://beta.musicbrainz.org/ws/2", 1000)]
@@ -547,7 +575,8 @@ public sealed class MusicBrainzServiceTests
         RecordingFactory factory,
         MusicBrainzSettings? settings = null,
         TimeProvider? timeProvider = null,
-        IEffectiveProviderPolicyResolver? providerPolicies = null) => new(
+        IEffectiveProviderPolicyResolver? providerPolicies = null,
+        ILogger<MusicBrainzService>? logger = null) => new(
         factory,
         Options.Create(settings ?? new MusicBrainzSettings
         {
@@ -558,7 +587,7 @@ public sealed class MusicBrainzServiceTests
         Options.Create(new CacheSettings()),
         new TestMemoryApplicationCache(),
         new ApplicationCacheRequestCoalescer(new ApplicationCacheActivityMetrics()),
-        NullLogger<MusicBrainzService>.Instance,
+        logger ?? NullLogger<MusicBrainzService>.Instance,
         timeProvider,
         providerPolicies);
 

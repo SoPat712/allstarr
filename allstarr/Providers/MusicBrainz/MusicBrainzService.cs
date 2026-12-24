@@ -87,6 +87,10 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
     private static readonly TimeSpan MaximumInlineWait = TimeSpan.FromSeconds(5);
     private readonly object _busyGate = new();
     private DateTimeOffset _busyUntil = DateTimeOffset.MinValue;
+    // MusicBrainz can be overloaded for hours, and nearly every request then gets a busy answer.
+    private static readonly TimeSpan BusyNoteInterval = TimeSpan.FromMinutes(10);
+    private DateTimeOffset _busyNotedAt = DateTimeOffset.MinValue;
+    private int _busyAnswers;
     private readonly HttpClient _httpClient;
     private readonly MusicBrainzSettings _settings;
     private readonly CacheSettings _cacheSettings;
@@ -515,16 +519,17 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
     // requests per address, so asking again at once only keeps it busy.
     private void PauseAfterBusy(TimeSpan pause, int statusCode)
     {
-        var until = _timeProvider.GetUtcNow() + pause;
-        bool started;
+        var now = _timeProvider.GetUtcNow();
+        var answers = 0;
         lock (_busyGate)
         {
-            started = _busyUntil < _timeProvider.GetUtcNow();
-            if (until > _busyUntil) _busyUntil = until;
+            if (now + pause > _busyUntil) _busyUntil = now + pause;
+            _busyAnswers++;
+            if (now - _busyNotedAt >= BusyNoteInterval) (answers, _busyAnswers, _busyNotedAt) = (_busyAnswers, 0, now);
         }
-        if (started)
-            _logger.LogInformation("{Source} is busy; Allstarr will wait {PauseSeconds} seconds before asking again ({Code}, {StatusCode}).",
-                SourceName, Math.Ceiling(pause.TotalSeconds), BusyCode, statusCode);
+        if (answers > 0)
+            _logger.LogInformation("{Source} is busy; Allstarr will wait {PauseSeconds} seconds before asking again ({Code}, {StatusCode}). Busy answers since the last note: {Answers}; noted every {Minutes} minutes at most.",
+                SourceName, Math.Ceiling(pause.TotalSeconds), BusyCode, statusCode, answers, BusyNoteInterval.TotalMinutes);
     }
 
     private async Task<T?> GetCachedAsync<T>(
