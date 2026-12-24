@@ -276,6 +276,7 @@ public partial class JellyfinController
                 row["ParentId"] = requestedAlbumId;
                 row["IndexNumber"] = trackNumber;
                 row["ParentIndexNumber"] = discNumber;
+                row["SortName"] = JellyfinSortName.Song(discNumber, trackNumber, JellyfinProviderQuery.Text(row, "Name"));
                 if (!row.ContainsKey("AlbumPrimaryImageTag") || row["AlbumPrimaryImageTag"] == null)
                     row["AlbumPrimaryImageTag"] = JellyfinItemArtwork.AlbumImageTag(requestedAlbumId, false);
                 _albumSongs[row] = song;

@@ -51,6 +51,8 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("/Items?userId=user-1&parentId=ext-deezer-album-192713912&recursive=true&includeItemTypes=Audio&fields=MediaSources,MediaStreams&enableUserData=true&enableTotalRecordCount=true&limit=200&startIndex=0&api_key=fixture-key")]
     [InlineData("/Users/user-1/Items?ParentId=ext-deezer-album-192713912&IncludeItemTypes=Audio&Recursive=true&SortBy=ParentIndexNumber,IndexNumber,SortName&api_key=fixture-key")]
     [InlineData("/Items?AlbumIds=ext-deezer-album-192713912&IncludeItemTypes=Audio&Recursive=true&api_key=fixture-key")]
+    // Jellyfin Web's play button. It names no numbers: in Jellyfin a song's sort name begins with its disc and track.
+    [InlineData("/Users/user-1/Items?ParentId=ext-deezer-album-192713912&Filters=IsNotFolder&Recursive=true&SortBy=SortName&MediaTypes=Audio,Video&Limit=300&Fields=Chapters&ExcludeLocationTypes=Virtual&EnableTotalRecordCount=false&CollapseBoxSetItems=false&api_key=fixture-key")]
     public async Task JellyfinServiceAlbumChildren_ListEverySongThoughTheyShareTheAlbumBarcode(string children)
     {
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);

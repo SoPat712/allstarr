@@ -7,6 +7,7 @@ using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
 using allstarr.Models.Domain;
+using allstarr.Services.Local;
 
 namespace allstarr.Core.Protocols;
 
@@ -189,6 +190,46 @@ public sealed partial class ProtocolProviderGateway
             string.IsNullOrWhiteSpace(song.CoverArtUrl) || ProviderArtworkFallback.IsFallback(song.ExternalProvider, song.CoverArtUrl, "song")) return;
         try { await applicationCache.SetStringAsync(SongArtworkKey(protocol, policy, recording.ToString("D")), song.CoverArtUrl, TimeSpan.FromMinutes(1)); }
         catch (Exception error) { logger?.LogDebug("Could not retain song artwork ({ErrorType})", error.GetType().Name); }
+        await RememberShownCoversAsync([song]);
+    }
+
+    private readonly ShownCovers shownCovers = new(applicationCache);
+
+    // Notes the covers of what a listener is shown, under the ids the app will ask for them by. Covers of a service whose
+    // catalog needs an account stay behind the sign-in.
+    private async Task RememberShownCoversAsync(IEnumerable<Song> songs, IEnumerable<Album>? albums = null)
+    {
+        try
+        {
+            foreach (var album in albums ?? [])
+                RememberShownCover(ProviderResourceKind.Album, album.Id, album.ExternalProvider, album.CoverArtUrl);
+            foreach (var song in songs)
+                if (RememberShownCover(ProviderResourceKind.Track, song.Id, song.ExternalProvider, song.CoverArtUrl) is { } recording &&
+                    IsPublicMetadataProvider(song.ExternalProvider))
+                    await shownCovers.RememberRecordingAsync(recording, song.CoverArtUrl);
+        }
+        catch (Exception error) { logger?.LogDebug("Could not retain shown artwork ({ErrorType})", error.GetType().Name); }
+    }
+
+    // The recording this id names, whose cover isn't one service's alone.
+    private string? RememberShownCover(ProviderResourceKind kind, string itemId, string? source, string? cover)
+    {
+        if (string.IsNullOrWhiteSpace(cover) || ProviderArtworkFallback.IsFallback(source, cover, kind == ProviderResourceKind.Album ? "album" : "song") ||
+            LocalLibraryService.ParseExternalResource(itemId) is not { isExternal: true, provider: { } provider, externalId: { } externalId }) return null;
+        if (provider == "allstarr") return kind == ProviderResourceKind.Track ? externalId : null;
+        shownCovers.Remember(kind, NormalizeProvider(provider), externalId, cover);
+        return null;
+    }
+
+    private async Task<Uri?> ShownCoverAsync(ProviderResourceKind kind, string providerId, string externalId) =>
+        kind is ProviderResourceKind.Track or ProviderResourceKind.Album && (providerId == "allstarr" || IsPublicMetadataProvider(providerId) &&
+            ResolveProviderOrder(ProviderCapabilityKind.Metadata).Contains(providerId))
+            ? await shownCovers.ReadAsync(kind, providerId, externalId) : null;
+
+    private async Task<Song?> ShownAsync(Song? song)
+    {
+        if (song != null) await RememberShownCoversAsync([song]);
+        return song;
     }
 
     public async Task<Album?> GetStoredAlbumAsync(ProtocolExecutionContext protocol, string providerId, string externalId)
@@ -203,7 +244,7 @@ public sealed partial class ProtocolProviderGateway
         if (album == null || string.IsNullOrWhiteSpace(album.Id)) return null;
         var policy = await ResolveEffectivePolicyAsync(protocol);
         Music.ServiceAlbumReads.KeepAllowed(album, policy);
-        await UseStoredPublicIdsAsync(protocol, NormalizeProvider(providerId), album.Songs, policy);
+        await NameAlbumSongsAsync([album], songs => UseStoredPublicIdsAsync(protocol, NormalizeProvider(providerId), songs, policy));
         return album;
     }
 
@@ -256,6 +297,7 @@ public sealed partial class ProtocolProviderGateway
     private async Task CacheResourcesAsync(ProviderExecutionContext context, IReadOnlyList<Album> albums,
         IReadOnlyList<Artist> artists, bool detail = false)
     {
+        await RememberShownCoversAsync([], albums);
         foreach (var album in albums.Where(item => !item.IsLocal && !string.IsNullOrWhiteSpace(item.ExternalId)))
         {
             await CacheMetadataAsync(context, ProviderResourceKind.Album, album.ExternalId!, album);

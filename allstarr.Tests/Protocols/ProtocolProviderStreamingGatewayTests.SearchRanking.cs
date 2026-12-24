@@ -111,8 +111,9 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         if (mode == ProviderUseMode.Automatic)
         {
             Assert.Equal("apple-download", song.ExternalProvider);
-            Assert.Equal("Preferred album", song.Album);
-            Assert.Equal("ext-apple-download-album-release", song.AlbumId);
+            // On the page of an album it is a song of that album, whichever source names it.
+            Assert.Equal("Album", song.Album);
+            Assert.Equal("ext-deezer-album-album", song.AlbumId);
             Assert.Equal(displayAliases ? new[] { "Preferred alias" } : [], song.AlternateTitles);
         }
         else

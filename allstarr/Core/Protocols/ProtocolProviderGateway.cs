@@ -345,6 +345,7 @@ public sealed partial class ProtocolProviderGateway(
             var cleaned = await ArtistArtworkCache.ResolveResourceAsync(applicationCache, null, providerId, externalId, stored.AbsoluteUri);
             return Uri.TryCreate(cleaned, UriKind.Absolute, out var image) ? image : null;
         }
+        if (!storedOnly && await ShownCoverAsync(resourceKind, providerId, externalId) is { } shown) return shown;
         if (storedOnly || storedRecordingOnly && providerId == "allstarr") return null;
         if (providerId != "allstarr" && (!IsPublicMetadataProvider(providerId) ||
             !ResolveProviderOrder(ProviderCapabilityKind.Metadata).Contains(providerId))) return null;
@@ -611,6 +612,8 @@ public sealed partial class ProtocolProviderGateway(
             routed.Songs.Where(song => effectivePolicy?.Includes(song) != false).ToArray(),
             trackLookups.Where(item => effectivePolicy?.Includes(item.Song) != false).ToArray(),
             playableOrder, providerOrder, effectivePolicy, protocol);
+        // The answer doesn't wait for this: it only lets the covers load without a sign-in.
+        _ = RememberShownCoversAsync(songs, routed.Albums);
         logger?.LogInformation("Search results merged at {Milliseconds} ms from {Rows} rows (albums checked at {AlbumsChecked} ms)",
             (long)clock.GetElapsedTime(searchStarted).TotalMilliseconds, routed.Songs.Count + routed.Albums.Count + routed.Artists.Count, albumsChecked);
         var knownDurationTitles = songs.Where(song => song.Duration is > 0)
@@ -974,7 +977,7 @@ public sealed partial class ProtocolProviderGateway(
         {
             // Its sources are only asked for the album's id here. What is already known names the song without them, and an
             // app that is refused the song's facts never starts it, though another source may play it.
-            try { return await GetKnownSongAsync(protocol, routedProviderId, externalId) ?? stored; }
+            try { return await ShownAsync(await GetKnownSongAsync(protocol, routedProviderId, externalId)) ?? stored; }
             catch (Exception error) when (stored != null && !protocol.CancellationToken.IsCancellationRequested)
             {
                 logger?.LogDebug("A {Provider} song is shown from what is known about it ({ErrorType})", routedProviderId, error.GetType().Name);
@@ -982,7 +985,7 @@ public sealed partial class ProtocolProviderGateway(
             }
         }
         if (stored != null) return stored;
-        if (routedProviderId == "allstarr") return await GetKnownSongAsync(protocol, routedProviderId, externalId);
+        if (routedProviderId == "allstarr") return await ShownAsync(await GetKnownSongAsync(protocol, routedProviderId, externalId));
         var routed = await PlanExactAsync<IProviderMetadataCapability>(
             protocol, routedProviderId, ProviderCapabilityKind.Metadata, "protocol-metadata-get-track");
         if (routed.Candidate != null)
@@ -1081,7 +1084,7 @@ public sealed partial class ProtocolProviderGateway(
             using var matching = RequestTiming.Current?.Stage("match");
             var policy = await ResolveEffectivePolicyAsync(protocol);
             Music.ServiceAlbumReads.KeepAllowed(album, policy);
-            await ApplyKnownPublicIdsAsync(routed.Candidate.Context, album.Songs, protocol, policy);
+            await NameAlbumSongsAsync([album], songs => ApplyKnownPublicIdsAsync(routed.Candidate.Context, songs, protocol, policy));
             return album;
         }
 
@@ -1140,7 +1143,7 @@ public sealed partial class ProtocolProviderGateway(
             var policy = await ResolveEffectivePolicyAsync(protocol);
             var albums = await FullMetadataAsync<List<Album>>(routed.Candidate.Context, ProviderResourceKind.Artist,
                 $"{externalId}:albums:{limit}:{policy?.Preferences.ExplicitFilter}", FetchAsync) ?? [];
-            await ApplyKnownPublicIdsAsync(routed.Candidate.Context, albums.SelectMany(album => album.Songs).ToArray(), protocol);
+            await NameAlbumSongsAsync(albums, songs => ApplyKnownPublicIdsAsync(routed.Candidate.Context, songs, protocol));
             await CacheResourcesAsync(routed.Candidate.Context, albums, []);
             if (limit == null) await CacheKnownRelationshipsAsync(protocol, routed.Candidate.Context, externalId, "albums", albums);
             return CleanAlbums(MusicAlbumReleases.Collapse(albums), policy).ToList();

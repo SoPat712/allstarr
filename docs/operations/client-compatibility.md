@@ -20,6 +20,8 @@ Allstarr keeps normal Jellyfin sign-in and relays the music routes it allows; ev
 For your own library, an app should get the answer Jellyfin itself gives. A few cases are worth knowing:
 
 - Allstarr behaves like a Jellyfin server that only holds music. A listing that asks for films, shows, books or collections comes back empty, and a mixed one (`Audio,AudioBook`) keeps the music. Fetching one item that isn't music is still refused with 403.
+- A search for several kinds at once, like Jellyfin Web's search page, finds your services' songs, albums and artists and then your playlists. A search for playlists alone lists only playlists.
+- A song's `SortName` starts with its disc and track number, as in Jellyfin, so an app that sorts an album by `SortName` plays it in album order.
 - An item Jellyfin doesn't know returns 404 and an expired sign-in returns 401, so an app can drop a deleted song or ask you to sign in again.
 - Opening a library or folder without a type filter lists one level, like Jellyfin's folder view.
 - `/` and `/web` send a browser to `/web/`, and Jellyfin Web can read the server's sign-in note, custom CSS and splash screen before sign-in.

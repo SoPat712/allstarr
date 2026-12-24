@@ -146,8 +146,16 @@ internal sealed class JellyfinProviderQuery(IQueryCollection query, string? sear
 
     private static long HistoryNumber(Dictionary<string, object?> item) => long.TryParse(HistoryText(item, "PlayCount"), out var count) ? count : 0;
 
-    private static string SortText(Dictionary<string, object?> item, string key) => key == "SortName" && string.IsNullOrWhiteSpace(Text(item, key))
-        ? Text(item, "Name") : Text(item, key);
+    private string SortText(Dictionary<string, object?> item, string key)
+    {
+        if (key != "SortName") return Text(item, key);
+        // On an album a song is filed under its place there, a library copy too: its own sort name is its place on the
+        // library's album.
+        var placed = AlbumPlaces?.ContainsKey(item) == true;
+        if (!placed && Text(item, key) is { Length: > 0 } named && !string.IsNullOrWhiteSpace(named)) return named;
+        return placed || Text(item, "Type") == "Audio"
+            ? JellyfinSortName.Song(Place(item, "ParentIndexNumber"), Place(item, "IndexNumber"), Text(item, "Name")) : Text(item, "Name");
+    }
 
     private long? Place(Dictionary<string, object?> item, string key) =>
         key is "ParentIndexNumber" or "IndexNumber" && AlbumPlaces?.TryGetValue(item, out var place) == true

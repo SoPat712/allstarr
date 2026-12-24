@@ -396,6 +396,63 @@ public sealed partial class TrackIdentityServiceTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AlbumSongs_KeepTheirPlaceAndLoadTheirCoverWithoutASignIn(bool shownFromItsSingle)
+    {
+        // The recording is known from another service's single, where it is track 1 of its own album.
+        var known = await SeedDisplaySourcesAsync(retainSnapshots: shownFromItsSingle);
+        const string cover = "https://images.example.test/album";
+        ProviderExternalResourceId Track(string id) => new("deezer", ProviderResourceKind.Track, id);
+        var release = new ProviderExternalResourceId("deezer", ProviderResourceKind.Album, "release");
+        var artwork = new ProviderArtworkReference(publicUri: new Uri(cover));
+        var metadata = new Mock<IProviderMetadataCapability>(MockBehavior.Strict);
+        metadata.SetupGet(item => item.ProviderId).Returns("deezer");
+        metadata.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Metadata);
+        metadata.Setup(item => item.GetAlbumAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderAlbumLookupRequest>()))
+            .ReturnsAsync(ProviderOutcome<ProviderAlbumMetadata>.Success(new(release, "The Album", [new("FLO")], 2, artwork, tracks:
+            [
+                new(Track("other"), "Other", [new("FLO")], release, "The Album", artwork: artwork, trackNumber: 4, discNumber: 2),
+                new(Track("2925172991"), "Check", [new("FLO")], release, "The Album", artwork: artwork, trackNumber: 5, discNumber: 2)
+            ])));
+        var descriptor = new ProviderCapabilityDescriptor(ProviderCapabilityKind.Metadata,
+            ProviderCapabilitySupportState.Supported, ProviderAccountRequirement.None, "1.0", ["searchTracks", "getTrack", "getAlbum"]);
+        var registration = new ProviderRegistration(new ProviderDescriptor("deezer", "Deezer", "Fixture",
+            ProviderOrigin.BuiltIn, "1", "1.0", [descriptor], new ProviderPermissionDescriptor()), [metadata.Object]);
+        var router = new Mock<IProviderRouter>();
+        router.Setup(item => item.PlanAsync<IProviderMetadataCapability>(It.IsAny<ProviderRouteRequest>()))
+            .ReturnsAsync((ProviderRouteRequest request) => new ProviderRoutePlan<IProviderMetadataCapability>(request,
+                [new(0, registration.Descriptor, descriptor, metadata.Object,
+                    new(request.Actor, "deezer", null, request.Policy, request.OperationId, request.CorrelationId,
+                        request.Deadline, request.CancellationToken), null)],
+                new(request.CorrelationId, ProviderCapabilityKind.Metadata, "deezer", null, [])));
+        using var cache = new MemoryApplicationCache(_clock);
+        var gateway = new ProtocolProviderGateway(router.Object, new ProviderRegistry([registration]), Mock.Of<IHttpClientFactory>(),
+            identities: _service, applicationCache: cache, audioVerifier: FixtureAudioVerifier.Instance);
+        var recording = known[0].Id["ext-allstarr-song-".Length..];
+
+        var album = await gateway.GetAlbumAsync(DisplayProtocol(ProtocolKind.Jellyfin), "deezer", "release");
+
+        Assert.Equal(["ext-deezer-song-other", known[0].Id], album!.Songs.Select(song => song.Id));
+        Assert.Equal([(2, 4), (2, 5)], album.Songs.Select(song => (song.DiscNumber ?? 0, song.Track ?? 0)));
+        Assert.All(album.Songs, song => Assert.Equal(("The Album", "ext-deezer-album-release"), (song.Album, song.AlbumId)));
+        Assert.All(album.Songs, song => Assert.Equal(cover, song.CoverArtUrl));
+        // A web player loads the picture without a sign-in; it was refused for a song that has no stored cover.
+        var shown = await gateway.GetPublicArtworkUriAsync("allstarr", ProviderResourceKind.Track, recording, storedRecordingOnly: true);
+        Assert.Equal(shownFromItsSingle ? known[3].CoverArtUrl : cover, shown?.AbsoluteUri);
+        Assert.Null(await gateway.GetPublicArtworkUriAsync("allstarr", ProviderResourceKind.Track, Guid.NewGuid().ToString("D"), storedRecordingOnly: true));
+        // The album and its other songs were shown a moment ago, so the service isn't asked about them again.
+        Assert.Equal(cover, (await gateway.GetPublicArtworkUriAsync("deezer", ProviderResourceKind.Track, "other"))?.AbsoluteUri);
+        Assert.Equal(cover, (await gateway.GetPublicArtworkUriAsync("deezer", ProviderResourceKind.Album, "release"))?.AbsoluteUri);
+        metadata.Verify(item => item.GetAlbumAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderAlbumLookupRequest>()), Times.Once);
+
+        // A recording's cover has no service to be read from again, so it is still known after a restart.
+        var restarted = new ProtocolProviderGateway(router.Object, new ProviderRegistry([registration]), Mock.Of<IHttpClientFactory>(),
+            identities: _service, applicationCache: cache, audioVerifier: FixtureAudioVerifier.Instance);
+        Assert.Equal(shown, await restarted.GetPublicArtworkUriAsync("allstarr", ProviderResourceKind.Track, recording, storedRecordingOnly: true));
+    }
+
     [Fact]
     public async Task PublicSongAliases_UseTheSameStoredDisplaySourceAndArtwork()
     {

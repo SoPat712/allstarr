@@ -180,7 +180,8 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(11, whole.Distinct().Count());
             string[] joined = [.. await Ids(sort + "&StartIndex=0&Limit=4"), .. await Ids(sort + "&StartIndex=4&Limit=4"), .. await Ids(sort + "&StartIndex=8&Limit=4")];
             Assert.Equal(whole, joined);
-            if (sort != "&SortBy=SortName") Assert.All(whole.Take(4), id => Assert.StartsWith("5e11", id));
+            // The library copies are the album's first four songs, whatever number the library gives them.
+            Assert.All(whole.Take(4), id => Assert.StartsWith("5e11", id));
         }
     }
 
