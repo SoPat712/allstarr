@@ -816,6 +816,7 @@ public static class BackendLibraryIndexingRegistration
         services.AddSingleton<LibraryGoneTracks>();
         services.AddSingleton<ILibraryListenerMarksBackend, allstarr.Services.Jellyfin.JellyfinListenerMarks>();
         services.AddSingleton<ILibraryListenerMarksBackend, allstarr.Services.Subsonic.SubsonicListenerMarks>();
+        services.AddSingleton<allstarr.Services.Subsonic.SubsonicMediaProbe>();
         services.AddSingleton<LibraryMovedTracks>();
         services.AddSingleton<LibraryFileCodes>();
         services.AddSingleton<LibraryIndexDiagnostics>();

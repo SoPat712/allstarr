@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using allstarr.Models.Settings;
 using allstarr.Filters;
 using allstarr.Services.Jellyfin;
+using allstarr.Services.Subsonic;
 using allstarr.Services.Admin;
 
 namespace allstarr.Controllers;
@@ -74,13 +75,11 @@ public class DiagnosticsController : ControllerBase
         var backendType = _backendSelection.EffectiveValue;
         if (!backendType.Equals("Jellyfin", StringComparison.OrdinalIgnoreCase))
         {
-            return Ok(new
-            {
-                success = false,
-                backend = backendType,
-                code = "probe_not_supported",
-                message = "The media probe currently supports Jellyfin backends."
-            });
+            if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession { IsAdministrator: true } administrator)
+                return StatusCode(StatusCodes.Status403Forbidden);
+            var probed = await HttpContext.RequestServices.GetRequiredService<SubsonicMediaProbe>()
+                .CheckAsync(administrator.BackendInstanceId, administrator.UserId, cancellationToken);
+            return Ok(new { success = probed.Success, backend = backendType, code = probed.Code, message = probed.Message });
         }
 
         var proxy = HttpContext.RequestServices.GetService<JellyfinProxyService>();

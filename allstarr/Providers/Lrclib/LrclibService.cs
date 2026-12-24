@@ -186,7 +186,8 @@ public class LrclibService
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (HttpRequestException ex)
         {
-            _logger.LogError(ex, "Failed to fetch lyrics from LRCLIB for {Artist} - {Track}", artistName, trackName);
+            // The service is away or refuses; other lyrics sources answer meanwhile.
+            _logger.LogWarning("LRCLIB did not answer for {Artist} - {Track} ({Reason})", artistName, trackName, ex.HttpRequestError);
             throw;
         }
         catch (Exception ex)

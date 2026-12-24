@@ -195,6 +195,26 @@ public sealed partial class BackendSetupServiceTests : IAsyncLifetime
         Assert.Single(completion.Callbacks);
     }
 
+    [Theory]
+    [InlineData("http://localhost:4533", "In a container that address is Allstarr itself")]
+    [InlineData("http://music.example.test:4533", "couldn't reach a media server at that address")]
+    public async Task Controller_SaysWhyAnAddressCannotBeReached(string url, string reason)
+    {
+        verifier.Setup(item => item.VerifyAsync(It.IsAny<BackendType>(), url, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("Connection refused"));
+        var antiforgery = new Mock<IAntiforgery>();
+        antiforgery.Setup(item => item.IsRequestValidAsync(It.IsAny<HttpContext>())).ReturnsAsync(true);
+        var controller = new BackendSetupController(Service(), storage, antiforgery.Object, Mock.Of<IHostApplicationLifetime>())
+        { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
+        var request = Request();
+        request.Url = url;
+
+        var refused = Assert.IsType<ObjectResult>(await controller.Save(request, default));
+
+        Assert.Equal(503, refused.StatusCode);
+        Assert.Contains(reason, refused.Value!.GetType().GetProperty("error")!.GetValue(refused.Value) as string, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void Controller_StatusOffersTheSharedFirstStepWithoutExposingConnectionOrCredentials()
     {

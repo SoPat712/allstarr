@@ -10,7 +10,7 @@ Catalog search and lookups use the account's storefront; without an account they
 
 ## Set up the gateway
 
-The **Apple Music setup** card in **Sources → Services → Apple Music** has two steps. Use the same Apple account for both.
+The **Apple Music setup** card in **Sources → Services → All → Apple Music** has two steps. Use the same Apple account for both.
 
 1. **Apple Music account**: the account above.
 2. **Apple Music sign-in for playback**: signs the gateway in to Apple, for streaming, downloads and synced lyrics.

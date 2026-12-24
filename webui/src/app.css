@@ -4837,6 +4837,10 @@
     padding: 0 var(--space-6) var(--space-4);
   }
 
+  section.migration-notes {
+    padding-top: var(--space-4);
+  }
+
   .migration-feedback {
     margin: 0 var(--space-6) var(--space-4);
   }
@@ -4883,6 +4887,9 @@
 
   .migration-notes {
     padding: 0 var(--space-4) var(--space-4);
+  }
+  section.migration-notes {
+    padding-top: var(--space-4);
   }
 }
 

@@ -75,7 +75,15 @@ public sealed class BackendSetupController(BackendSetupService setup, DurableSto
             };
             return StatusCode(status, new { error = error.Message, code = error.Code });
         }
-        catch (Exception error) when (error is HttpRequestException or JsonException or IOException or InvalidOperationException)
+        catch (HttpRequestException)
+        {
+            // Inside a container the usual reason is an address that only works on the host itself.
+            var message = Uri.TryCreate(request.Url, UriKind.Absolute, out var address) && address.IsLoopback
+                ? $"Allstarr couldn't reach {address.Host}. In a container that address is Allstarr itself, so enter the address your media server has on your network."
+                : "Allstarr couldn't reach a media server at that address. Check the address and that the server is running, then retry.";
+            return StatusCode(503, new { error = message, code = "setup_unavailable" });
+        }
+        catch (Exception error) when (error is JsonException or IOException or InvalidOperationException)
         { return StatusCode(503, new { error = "Media-server verification or storage is unavailable. Check the server and data folder, then retry.", code = "setup_unavailable" }); }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         { return StatusCode(503, new { error = "Media-server verification timed out. Check its address and retry.", code = "setup_timeout" }); }
