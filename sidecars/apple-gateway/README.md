@@ -64,9 +64,11 @@ sample rate. Original, converted, and compatibility-stream outputs have separate
 Uncached `/api/audio` responses have no `Content-Length` or `Accept-Ranges`. HTTP chunking delivers encoded
 bytes as they become available. `X-Allstarr-Duration-Seconds` supplies catalog duration when available;
 Allstarr applies FLAC duration guidance without waiting for the song to finish. The progressive FLAC header
-has no final sample count or seek table. `X-Allstarr-Prepare-Download-Ms` reports time to the pipeline's first
-encoded chunk, shared by coalesced listeners. `X-Allstarr-Prepare-Process-Ms` is zero because processing
-overlaps delivery. Cache hits report zero preparation time.
+has no final sample count or seek table, but it leaves 8 KB of padding: the finished file's seek table goes there,
+so the audio stays at the same byte and an app can go on with a song it began while it was streamed.
+`X-Allstarr-Prepare-Download-Ms` reports time to the pipeline's first encoded chunk, shared by coalesced
+listeners. `X-Allstarr-Prepare-Process-Ms` is zero because processing overlaps delivery. Cache hits report zero
+preparation time.
 
 Each pipeline writes identical output bytes into a private disk spool. Requests for the same account,
 storefront, song, quality, and output variant share that pipeline; later listeners replay from byte zero.

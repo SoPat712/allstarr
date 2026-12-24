@@ -11,11 +11,13 @@ from pathlib import Path
 
 import pytest
 from fastapi.responses import FileResponse
-from mutagen.flac import FLAC
+from gamdl.interface.types import MediaTags
+from mutagen.flac import FLAC, SeekPoint, SeekTable
 from mutagen.mp4 import MP4
 
 from apple_gateway.app import create_app
-from apple_gateway.progressive import AudioHeader, boxes
+from apple_gateway.finalization import _fill_room
+from apple_gateway.progressive import SEEK_TABLE_ROOM, AudioHeader, _tagged_output, boxes
 from progressive_fixtures import FIXTURES
 from test_gateway import ACCOUNT, FakeWrapper, settings
 from test_progressive import endpoint
@@ -30,13 +32,36 @@ def probe(ffmpeg, path, *arguments):
         *arguments, "-of", "json", str(path)], check=True, capture_output=True).stdout)
 
 
+def audio_offset(data):
+    offset = 4
+    while True:
+        last = data[offset] & 128
+        offset += 4 + int.from_bytes(data[offset + 1:offset + 4], "big")
+        if last:
+            return offset
+
+
+def with_room(data, room=SEEK_TABLE_ROOM):
+    """The sample as the gateway streams it, with padding at the end of its header."""
+    offset = 4
+    while True:
+        last, final = offset, data[offset] & 128
+        offset += 4 + int.from_bytes(data[offset + 1:offset + 4], "big")
+        if final:
+            break
+    header = bytearray(data[:offset])
+    header[last] &= 127
+    return bytes(header) + b"\x81" + room.to_bytes(3, "big") + bytes(room) + data[offset:]
+
+
 class FixtureRunner:
-    def __init__(self, sample):
+    def __init__(self, sample, data):
         self.sample = sample
+        self.data = data
 
     @asynccontextmanager
     async def open_audio(self, *args, **kwargs):
-        data = (FIXTURES / self.sample["file"]).read_bytes()
+        data = self.data
 
         async def chunks():
             for offset in range(0, len(data), 8192):
@@ -48,14 +73,16 @@ class FixtureRunner:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("sample", SAMPLES, ids=lambda sample: sample["file"])
-async def test_cached_progressive_audio_has_complete_metadata_and_identical_packets(settings, sample):
+async def test_cached_progressive_audio_has_complete_metadata_and_identical_packets(settings, tmp_path, sample):
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         pytest.skip("ffmpeg is required")
-    app = create_app(replace(settings, ffmpeg_path=ffmpeg), FakeWrapper(), FixtureRunner(sample))
+    source = tmp_path / f"streamed{Path(sample['file']).suffix}"
+    data = (FIXTURES / sample["file"]).read_bytes()
+    source.write_bytes(with_room(data) if sample["codec"] == "flac" else data)
+    app = create_app(replace(settings, ffmpeg_path=ffmpeg), FakeWrapper(), FixtureRunner(sample, source.read_bytes()))
     response = await endpoint(app)("101", "alac-16-44", ACCOUNT)
     streamed = b"".join([chunk async for chunk in response.body_iterator])
-    source = FIXTURES / sample["file"]
     assert streamed == source.read_bytes()
     cached = await endpoint(app)("101", "alac-16-44", ACCOUNT)
     assert isinstance(cached, FileResponse)
@@ -78,13 +105,8 @@ async def test_cached_progressive_audio_has_complete_metadata_and_identical_pack
         assert tags.info.md5_signature == int.from_bytes(hashlib.md5(pcm).digest(), "big")
         table = next(block for block in tags.metadata_blocks if block.code == 3)
         assert table.seekpoints and table.seekpoints[0].first_sample == 0
-        raw = path.read_bytes()
-        offset = 4
-        while True:
-            last = raw[offset] & 128
-            offset += 4 + int.from_bytes(raw[offset + 1:offset + 4], "big")
-            if last:
-                break
+        offset = audio_offset(streamed)
+        assert path.read_bytes()[offset:] == streamed[offset:] and audio_offset(path.read_bytes()) == offset
         frames = probe(ffmpeg, path, "-select_streams", "a:0", "-show_packets",
             "-show_entries", "packet=pts,pos,duration")["packets"]
         for point in table.seekpoints:
@@ -98,6 +120,33 @@ async def test_cached_progressive_audio_has_complete_metadata_and_identical_pack
         assert MP4(path)["\xa9nam"] == MP4(source)["\xa9nam"]
         assert MP4(path).get("covr") == MP4(source).get("covr")
     assert not list(path.parent.glob("*.partial"))
+
+
+@pytest.mark.parametrize(("room", "count"), [(0, 0), (4, 0), (21, 0), (22, 1), (23, 0), (40, 2), (41, 1), (44, 2), (58, 3),
+    (80, 4), (8196, 14), (9_000_000, 14)])
+def test_the_seek_table_and_padding_fill_exactly_the_room_the_stream_left(room, count):
+    table = SeekTable(b"")
+    table.seekpoints = [SeekPoint(index * 441_000, index * 1_000_000, 4096) for index in range(14)]
+    blocks = _fill_room(table, room)
+    assert sum(len(data) + 4 for _, data in blocks) == room
+    points = SeekTable(b"".join(data for code, data in blocks if code == 3)).seekpoints
+    assert all(point in table.seekpoints for point in points)
+    assert len(points) == count
+    assert not points or points[0].first_sample == 0
+
+
+@pytest.mark.asyncio
+async def test_a_streamed_flac_leaves_room_for_its_seek_table():
+    data = (FIXTURES / "alac-16-44100.flac").read_bytes()
+
+    async def encoded():
+        yield data
+
+    media = type("Media", (), {"tags": MediaTags(title="Song"), "cover_bytes": None})
+    streamed = b"".join([chunk async for chunk in _tagged_output(encoded(), AudioHeader("audio/flac", ".flac"), media)])
+    offset = audio_offset(streamed)
+    assert streamed[offset - SEEK_TABLE_ROOM - 4:offset] == b"\x81" + SEEK_TABLE_ROOM.to_bytes(3, "big") + bytes(SEEK_TABLE_ROOM)
+    assert streamed[offset:] == data[audio_offset(data):]
 
 
 @pytest.mark.asyncio

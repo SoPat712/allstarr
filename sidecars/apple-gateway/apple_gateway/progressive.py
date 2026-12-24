@@ -313,6 +313,11 @@ def _flac_comments(tags):
     return struct.pack("<II", 0, len(values)) + b"".join(struct.pack("<I", len(value)) + value for value in values)
 
 
+# The finished file gets a seek table. With room for it in the streamed header, the audio keeps its place, and an app
+# that asks for the rest of a song it began while it was streamed gets bytes that fit.
+SEEK_TABLE_ROOM = 8192
+
+
 async def _tagged_output(source, header, media):
     pending = bytearray()
     ready = False
@@ -348,6 +353,7 @@ async def _tagged_output(source, header, media):
                         picture = Picture()
                         picture.type, picture.mime, picture.data = 3, "image/jpeg", media.cover_bytes
                         blocks.append((6, picture.write()))
+                    blocks.append((1, bytes(SEEK_TABLE_ROOM)))
                     prefix = b"fLaC" + b"".join(bytes([kind | (128 if index == len(blocks) - 1 else 0)])
                         + len(data).to_bytes(3, "big") + data for index, (kind, data) in enumerate(blocks))
                     audio_bytes += len(pending) - offset

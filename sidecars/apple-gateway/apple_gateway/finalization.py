@@ -36,6 +36,27 @@ async def _process(executable, *arguments):
         await errors
 
 
+def _fill_room(table, room):
+    """The seek table and padding for exactly the room the streamed header left, so the audio keeps its place."""
+    if room < 0:
+        raise ValueError("audio_finalization_failed")
+    blocks = []
+    most = min(len(table.seekpoints), max(room - 4, 0) // 18)
+    # What is left over becomes padding, and that takes four bytes by itself.
+    if most and 0 < room - 4 - most * 18 < 4:
+        most -= 1
+    if most:
+        points = SeekTable(b"")
+        points.seekpoints = table.seekpoints[::-(-len(table.seekpoints) // most)]
+        blocks.append((3, points.write()))
+        room -= len(blocks[0][1]) + 4
+    while room > 0:
+        padding = min(room - 4, 0x800000)
+        blocks.append((1, bytes(padding)))
+        room -= padding + 4
+    return blocks
+
+
 async def finalize_audio(source: Path, target: Path, ffmpeg: str):
     with source.open("rb") as stream:
         flac = stream.read(4) == b"fLaC"
@@ -107,14 +128,12 @@ async def finalize_audio(source: Path, target: Path, ffmpeg: str):
         raise ValueError("audio_finalization_failed")
     tags.info.total_samples = total
     tags.info.md5_signature = int.from_bytes(digest.digest(), "big")
-    blocks = [block for block in tags.metadata_blocks if block.code not in {1, 3}]
-    blocks.append(table)
+    blocks = [(block.code, block.write()) for block in tags.metadata_blocks if block.code not in {1, 3}]
+    blocks += _fill_room(table, first_position - 4 - sum(len(data) + 4 for _, data in blocks))
     with source.open("rb") as input, target.open("xb") as output:
         output.write(b"fLaC")
-        for index, block in enumerate(blocks):
-            data = block.write()
-            output.write(bytes([block.code | (128 if index == len(blocks) - 1 else 0)])
-                + len(data).to_bytes(3, "big") + data)
+        for index, (code, data) in enumerate(blocks):
+            output.write(bytes([code | (128 if index == len(blocks) - 1 else 0)]) + len(data).to_bytes(3, "big") + data)
         input.seek(first_position)
         while chunk := input.read(64 * 1024):
             output.write(chunk)
