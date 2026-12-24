@@ -25,6 +25,8 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("/", HttpStatusCode.Redirect, "web/")]
     [InlineData("/web", HttpStatusCode.MovedPermanently, "web/")]
     [InlineData("/web?serverid=1", HttpStatusCode.MovedPermanently, "web/?serverid=1")]
+    [InlineData("/web?//elsewhere.example.com/", HttpStatusCode.MovedPermanently, "web/?//elsewhere.example.com/")]
+    [InlineData("/web?url=https://elsewhere.example.com/", HttpStatusCode.MovedPermanently, "web/?url=https://elsewhere.example.com/")]
     public async Task JellyfinWeb_OpensInItsOwnFolder(string path, HttpStatusCode status, string location)
     {
         using var factory = new ProtocolFactory("Jellyfin", _ => throw new InvalidOperationException("Unexpected upstream request"));
@@ -34,6 +36,34 @@ public sealed partial class ProtocolRouteFixtureTests
 
         Assert.Equal(status, response.StatusCode);
         Assert.Equal(location, response.Headers.Location!.OriginalString);
+        var opened = new Uri(new Uri(client.BaseAddress!, path), response.Headers.Location);
+        Assert.Equal(client.BaseAddress!.Authority, opened.Authority);
+        Assert.Equal("/web/", opened.AbsolutePath);
+    }
+
+    // A listing with playlists is read by Allstarr instead of relayed. A refusal without a body is passed on as it is:
+    // apps ask for a new sign-in after a 401 and show a 403 or 404 for what it is.
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task ReadListing_PassesOnTheMediaServersRefusal(HttpStatusCode refusal)
+    {
+        var asked = 0;
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, AppUser);
+            Interlocked.Increment(ref asked);
+            return new HttpResponseMessage(refusal);
+        }, configuration: new Dictionary<string, string?> { ["SpotifyImport:Enabled"] = "true" });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync($"/MusicGenres?IncludeItemTypes=Playlist&{AppKey}");
+
+        Assert.Equal(refusal, response.StatusCode);
+        Assert.Equal(1, asked);
     }
 
     [Theory]

@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -94,6 +95,59 @@ public class AdminAuthenticationMiddlewareTests
         }, auth.Service, NullLogger<AdminAuthenticationMiddleware>.Instance);
         var context = CreateContext("/api/admin/invented", HttpMethods.Get, 5275, session.SessionId);
         context.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(marked ? [new allstarr.Filters.ListenerAccessAttribute()] : Array.Empty<object>()), "route"));
+
+        await middleware.InvokeAsync(context);
+
+        Assert.Equal(expected, context.Response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(typeof(allstarr.Controllers.JellyfinController), 5275, StatusCodes.Status404NotFound)]
+    [InlineData(typeof(allstarr.Controllers.SubsonicController), 5275, StatusCodes.Status404NotFound)]
+    [InlineData(typeof(allstarr.Controllers.JellyfinController), 8080, StatusCodes.Status204NoContent)]
+    [InlineData(null, 5275, StatusCodes.Status204NoContent)]
+    public async Task InvokeAsync_MusicAppRoutes_AnswerOnTheMusicPortOnly(Type? controller, int port, int expected)
+    {
+        var middleware = new AdminAuthenticationMiddleware(context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status204NoContent;
+            return Task.CompletedTask;
+        }, AdminAuthSessionTestSupport.Create(), NullLogger<AdminAuthenticationMiddleware>.Instance);
+        var context = CreateContext("/Users/Me", HttpMethods.Get, port);
+        object[] metadata = controller == null ? [] :
+            [new Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor { ControllerTypeInfo = controller.GetTypeInfo() }];
+        context.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(metadata), "route"));
+
+        await middleware.InvokeAsync(context);
+
+        Assert.Equal(expected, context.Response.StatusCode);
+    }
+
+    // A browser says nothing in Sec-Fetch-Site to a plain HTTP address; the origin it names is compared instead.
+    [Theory]
+    [InlineData("nas.example.test:5275", "http://nas.example.test:5275", false, StatusCodes.Status204NoContent)]
+    [InlineData("nas.example.test", "http://NAS.example.test", false, StatusCodes.Status204NoContent)]
+    [InlineData("nas.example.test:5275", "http://nas.example.test:8090", false, StatusCodes.Status403Forbidden)]
+    [InlineData("nas.example.test:5275", "http://nas.example.test", false, StatusCodes.Status403Forbidden)]
+    [InlineData("nas.example.test:5275", "http://other.example.test:5275", false, StatusCodes.Status403Forbidden)]
+    [InlineData("nas.example.test:5275", "null", false, StatusCodes.Status403Forbidden)]
+    [InlineData("allstarr:5275", "http://music.example.test", true, StatusCodes.Status204NoContent)]
+    [InlineData("nas.example.test:5275", null, false, StatusCodes.Status204NoContent)]
+    public async Task InvokeAsync_ChangeWithoutFetchSite_ComparesOriginWithHost(string host, string? origin, bool dashboard, int expected)
+    {
+        await using var auth = await AdminAuthSessionTestSupport.CreateLinkedAsync();
+        var session = await auth.CreateSessionAsync(userId: "user-1", userName: "avery", isAdministrator: true,
+            jellyfinAccessToken: "token", jellyfinServerId: "server");
+        var middleware = new AdminAuthenticationMiddleware(context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status204NoContent;
+            return Task.CompletedTask;
+        }, auth.Service, NullLogger<AdminAuthenticationMiddleware>.Instance);
+        var context = CreateContext("/api/admin/storage/restore", HttpMethods.Post, 5275, session.SessionId);
+        context.Request.Scheme = "http";
+        context.Request.Host = new HostString(host);
+        if (origin != null) context.Request.Headers.Origin = origin;
+        if (dashboard) context.Request.Headers["X-Allstarr-Dashboard"] = "1";
 
         await middleware.InvokeAsync(context);
 

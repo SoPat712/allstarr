@@ -185,9 +185,13 @@ describe("mix requests", () => {
       "/api/admin/mixes/external",
       expect.objectContaining({
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ source: "lastfm", kind: "loved" }),
       }),
+    ]);
+    const [, sent] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect([...new Headers(sent.headers)]).toEqual([
+      ["content-type", "application/json"],
+      ["x-allstarr-dashboard", "1"],
     ]);
     const controller = new AbortController();
     expect((await activityWork.detail("job", "", "", controller.signal)).progress[0].detailsJson).toContain(

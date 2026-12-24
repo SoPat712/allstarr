@@ -4,6 +4,7 @@ using System.Text.Json;
 using allstarr.Core.Identity;
 using allstarr.Core.Secrets;
 using allstarr.Core.Storage;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Services.Admin;
@@ -25,6 +26,13 @@ public sealed class AdminOidcLinks(
         if (principal.Identity?.IsAuthenticated != true || string.IsNullOrEmpty(issuer) || string.IsNullOrEmpty(subject))
             return null;
         return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new[] { issuer, subject, clientId })));
+    }
+
+    /// <summary>The identity that signed in through SSO and still waits to be linked or signed in, if this browser has one.</summary>
+    public static async Task<string?> PendingIdentityKeyAsync(HttpContext context, string clientId)
+    {
+        var pending = await context.AuthenticateAsync(AdminOidcOptions.PendingScheme);
+        return pending.Principal == null ? null : IdentityKey(pending.Principal, clientId);
     }
 
     public async Task LinkAsync(string key, AllstarrPrincipal principal, AdminOidcCredential credential,

@@ -1685,35 +1685,9 @@ public partial class JellyfinController : ControllerBase
                 (result, statusCode) = await _proxyService.GetJsonAsync(fullPath, null, Request.Headers);
             }
 
+            // The media server's own refusal or failure is the answer; anything else without a body has no content.
             if (result == null)
-            {
-                if (statusCode == 204)
-                {
-                    return NoContent();
-                }
-                else if (statusCode == 401)
-                {
-                    return Unauthorized();
-                }
-                else if (statusCode == 403)
-                {
-                    return Forbid();
-                }
-                else if (statusCode == 404)
-                {
-                    return NotFound();
-                }
-                else if (statusCode >= 400 && statusCode < 500)
-                {
-                    return StatusCode(statusCode);
-                }
-                else if (statusCode >= 500)
-                {
-                    return StatusCode(statusCode);
-                }
-
-                return NoContent();
-            }
+                return statusCode >= StatusCodes.Status400BadRequest ? StatusCode(statusCode) : NoContent();
 
             if (ShouldProcessSpotifyPlaylistCounts(result, Request.Query["IncludeItemTypes"].ToString()))
             {

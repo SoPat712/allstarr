@@ -60,8 +60,7 @@ public sealed class AdminOidcController(
     {
         if (!options.Enabled) return NotFound();
         if (!options.IsRequestAllowed(Request)) return BadRequest(new { error = "SSO requires HTTPS unless the public address uses private/local HTTP on the admin port." });
-        var pending = await HttpContext.AuthenticateAsync(AdminOidcOptions.PendingScheme);
-        var key = pending.Principal == null ? null : AdminOidcLinks.IdentityKey(pending.Principal, options.ClientId);
+        var key = await AdminOidcLinks.PendingIdentityKeyAsync(HttpContext, options.ClientId);
         if (key == null) return Redirect(options.PublicUrl + "/?oidc=failed");
         try
         {

@@ -1,6 +1,6 @@
 import { newUuid } from "./uuid";
 import { adminUrl } from "./admin-url";
-import { ApiError, json, normalizeResponse, request } from "./api-client";
+import { ApiError, dashboardHeader, json, normalizeResponse, request } from "./api-client";
 import type { NewVersion } from "./new-version";
 import { readActivity } from "./activity-requests";
 
@@ -2933,6 +2933,7 @@ export const historyImports = {
       const abort = () => xhr.abort();
       xhr.open("POST", adminUrl(`/api/admin/history/imports?${new URLSearchParams({ fileName: file.name })}`));
       xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      xhr.setRequestHeader(...dashboardHeader);
       xhr.responseType = "json";
       xhr.upload.onprogress = event => progress(event.loaded);
       xhr.onload = () => {

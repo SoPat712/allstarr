@@ -248,20 +248,23 @@ public sealed class AppleMusicControllerTests
         Assert.DoesNotContain("sessionKey", content.Content, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task Setup_StagesApkmForHostHelper()
+    [Theory]
+    [InlineData("apple-music.apkm", ".apkm")]
+    [InlineData("Apple Music.APK", ".apk")]
+    public async Task Setup_StagesPackageUnderServerMadeNameForHostHelper(string uploaded, string extension)
     {
         var directory = Path.Combine(Path.GetTempPath(), "allstarr-apple-" + Guid.NewGuid().ToString("N"));
         try
         {
             var controller = CreateController(_ => Json(HttpStatusCode.OK, "{}"), directory);
-            var form = new FormFile(new MemoryStream([1, 2, 3]), 0, 3, "file", "apple-music.apkm");
+            var form = new FormFile(new MemoryStream([1, 2, 3]), 0, 3, "file", uploaded);
 
             var result = await controller.Setup(form);
 
             var accepted = Assert.IsType<AcceptedResult>(result);
             Assert.Equal(StatusCodes.Status202Accepted, accepted.StatusCode);
-            Assert.EndsWith("-apple-music.apkm", Directory.EnumerateFiles(directory).Single(), StringComparison.Ordinal);
+            Assert.Matches($"^[0-9]{{14}}-[0-9a-f]{{32}}\\{extension}$", Path.GetFileName(Directory.EnumerateFiles(directory).Single()));
+            Assert.Contains($"fileName = {uploaded}", accepted.Value?.ToString(), StringComparison.Ordinal);
         }
         finally
         {

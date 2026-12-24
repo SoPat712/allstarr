@@ -2,7 +2,6 @@ using allstarr.Core.Artwork;
 using allstarr.Core.Caching;
 using allstarr.Core.Identity;
 using allstarr.Middleware;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Options;
 using allstarr.Models.Settings;
@@ -335,26 +334,16 @@ public class JellyfinProxyService : IDisposable
                            url.Contains("/Branding/", StringComparison.OrdinalIgnoreCase) ||
                            url.Contains("/Startup/", StringComparison.OrdinalIgnoreCase);
 
-        var authHeaderAdded = false;
-
-        if (clientHeaders != null && clientHeaders.Count > 0)
+        if (AuthHeaderHelper.ForwardAuthHeaders(clientHeaders, request))
         {
-            authHeaderAdded = AuthHeaderHelper.ForwardAuthHeaders(clientHeaders, request);
-
-            if (authHeaderAdded)
-            {
-                _logger.LogTrace("Forwarded authentication headers");
-            }
-
-            // Some Jellyfin clients authenticate through the query string.
-            if (!authHeaderAdded && url.Contains("ApiKey=", StringComparison.Ordinal))
-            {
-                authHeaderAdded = true;
-                _logger.LogTrace("Using the query string credential");
-            }
+            _logger.LogTrace("Forwarded authentication headers");
         }
-
-        if (!authHeaderAdded && !isBrowserStaticRequest && !isPublicEndpoint)
+        // Some Jellyfin clients authenticate through the query string.
+        else if (url.Contains("ApiKey=", StringComparison.Ordinal))
+        {
+            _logger.LogTrace("Using the query string credential");
+        }
+        else if (!isBrowserStaticRequest && !isPublicEndpoint)
         {
             _logger.LogDebug(
                 "No client auth provided for {Url} - Jellyfin will handle authentication",
@@ -438,23 +427,14 @@ public class JellyfinProxyService : IDisposable
 
         if (body != null)
         {
-            var requestContent = new StringContent(body, System.Text.Encoding.UTF8);
-            try
+            if (!MediaTypeHeaderValue.TryParse(contentType, out var mediaType))
             {
-                requestContent.Headers.ContentType = !string.IsNullOrWhiteSpace(contentType)
-                    ? MediaTypeHeaderValue.Parse(contentType)
-                    : new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
+                if (!string.IsNullOrWhiteSpace(contentType))
+                    _logger.LogWarning("Invalid content type '{ContentType}' for {Method} {Url}; falling back to application/json",
+                        contentType, method, safeUrl);
+                mediaType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
             }
-            catch (FormatException)
-            {
-                _logger.LogWarning("Invalid content type '{ContentType}' for {Method} {Url}; falling back to application/json",
-                    contentType,
-                    method,
-                    safeUrl);
-                requestContent.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
-            }
-
-            request.Content = requestContent;
+            request.Content = new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes(body)) { Headers = { ContentType = mediaType } };
         }
 
         var authHeaderAdded = AuthHeaderHelper.ForwardAuthHeaders(clientHeaders, request);
@@ -730,8 +710,7 @@ public class JellyfinProxyService : IDisposable
             ["limit"] = "1"
         };
         IHeaderDictionary? effectiveHeaders = clientHeaders;
-        var usesInternalCredential = effectiveHeaders == null ||
-                                     !AuthHeaderHelper.HasAuthentication(effectiveHeaders);
+        var usesInternalCredential = !AuthHeaderHelper.HasAuthentication(clientHeaders);
         AddEffectiveUserId(queryParams, clientHeaders);
 
         if (usesInternalCredential && !string.IsNullOrWhiteSpace(_settings.ApiKey))
@@ -809,8 +788,7 @@ public class JellyfinProxyService : IDisposable
         {
             queryParams["userId"] = clientUserId;
         }
-        else if (!string.IsNullOrEmpty(_settings.UserId) &&
-                 (clientHeaders == null || !AuthHeaderHelper.HasAuthentication(clientHeaders)))
+        else if (!string.IsNullOrEmpty(_settings.UserId) && !AuthHeaderHelper.HasAuthentication(clientHeaders))
         {
             queryParams["userId"] = _settings.UserId;
         }
@@ -826,87 +804,6 @@ public class JellyfinProxyService : IDisposable
             foreach (var name in new[] { "Range", "If-Range" })
                 if (headers.TryGetValue(name, out var value)) request.Headers.TryAddWithoutValidation(name, value.ToArray());
         return await SendBackendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-    }
-
-    public async Task<IActionResult> StreamAudioAsync(
-        string itemId,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var httpContext = _httpContextAccessor.HttpContext;
-            if (httpContext == null)
-            {
-                return new ObjectResult(new { error = "HTTP context not available" })
-                {
-                    StatusCode = 500
-                };
-            }
-
-            var incomingRequest = httpContext.Request;
-            var outgoingResponse = httpContext.Response;
-
-            var queryParams = new Dictionary<string, string>
-            {
-                ["static"] = "true",
-                ["mediaSourceId"] = itemId
-            };
-
-            var url = BuildUrl($"Audio/{itemId}/stream", queryParams);
-
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Add("Authorization", GetAuthorizationHeader());
-
-            LogOutboundRequest(HttpMethod.Get, url);
-
-            if (incomingRequest.Headers.TryGetValue("Range", out var range))
-            {
-                request.Headers.TryAddWithoutValidation("Range", range.ToArray());
-            }
-
-            if (incomingRequest.Headers.TryGetValue("If-Range", out var ifRange))
-            {
-                request.Headers.TryAddWithoutValidation("If-Range", ifRange.ToArray());
-            }
-
-            var response = await SendBackendAsync(
-                request,
-                HttpCompletionOption.ResponseHeadersRead,
-                cancellationToken);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                return new StatusCodeResult((int)response.StatusCode);
-            }
-
-            outgoingResponse.StatusCode = (int)response.StatusCode;
-
-            var streamingHeaders = new[] { "Accept-Ranges", "Content-Range", "Content-Length", "ETag", "Last-Modified" };
-            foreach (var header in streamingHeaders)
-            {
-                if (response.Headers.TryGetValues(header, out var values) ||
-                    response.Content.Headers.TryGetValues(header, out values))
-                {
-                    outgoingResponse.Headers[header] = values.ToArray();
-                }
-            }
-
-            var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var contentType = response.Content.Headers.ContentType?.ToString() ?? "audio/mpeg";
-
-            return new FileStreamResult(stream, contentType)
-            {
-                EnableRangeProcessing = true
-            };
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error streaming from Jellyfin item {ItemId}", itemId);
-            return new ObjectResult(new { error = "Error streaming" })
-            {
-                StatusCode = 500
-            };
-        }
     }
 
     public async Task<(byte[]? Body, string? ContentType)> GetImageAsync(

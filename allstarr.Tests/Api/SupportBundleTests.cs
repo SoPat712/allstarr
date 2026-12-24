@@ -53,6 +53,17 @@ public sealed class SupportBundleTests
     }
 
     [Fact]
+    public async Task LogPartKeepsEveryEntryOnOneLine()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var log = await fixture.Service.ReadPartAsync("log.jsonl", default);
+        Assert.DoesNotContain(log, character => character != '\n' && char.IsControl(character) || character is '\u2028' or '\u2029');
+        var levels = log.TrimEnd('\n').Split('\n').Select(line => JsonDocument.Parse(line).RootElement.GetProperty("level").GetString());
+        Assert.DoesNotContain("forged", levels);
+        Assert.Contains("Client {Client} connected", log, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task RecentErrorsAreGroupedByMessageTemplateWithCounts()
     {
         await using var fixture = await Fixture.CreateAsync();
@@ -226,6 +237,7 @@ public sealed class SupportBundleTests
                     "4f9c2e1d8b7a6c5d4e3f2a1b0c9d8e7f");
                 logger.LogInformation("Upstream answered {Answer}", "{\"password\": \"json-fixture-password\"}");
                 logger.LogInformation("Using address fd12:3456:789a::42 for {Address}", "198.51.100.23");
+                logger.LogInformation("Client {Client} connected", "Fixture\r\n{\"level\":\"forged\"}\u2028\u001b[2K{\"level\":\"forged\"}");
                 // The one-time dashboard access code is written to the log on purpose, never into a bundle.
                 logger.LogWarning("Dashboard access code {AccessCode} was asked for from {AskedFrom}", "K7QM-2XPA-9RTV", "192.0.2.40");
             }

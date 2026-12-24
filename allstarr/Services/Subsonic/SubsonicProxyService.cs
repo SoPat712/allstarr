@@ -195,11 +195,10 @@ public class SubsonicProxyService
             method != HttpMethod.Head &&
             parameters.RawBody != null)
         {
-            request.Content = new StringContent(parameters.RawBody, Encoding.UTF8);
-            if (!string.IsNullOrWhiteSpace(parameters.ContentType))
-            {
-                request.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(parameters.ContentType);
-            }
+            request.Content = new ByteArrayContent(Encoding.UTF8.GetBytes(parameters.RawBody));
+            request.Content.Headers.ContentType = string.IsNullOrWhiteSpace(parameters.ContentType)
+                ? new MediaTypeHeaderValue("text/plain") { CharSet = "utf-8" }
+                : MediaTypeHeaderValue.Parse(parameters.ContentType);
         }
 
         return request;

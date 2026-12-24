@@ -66,6 +66,36 @@ public class SubsonicProxyServiceTests
         Assert.Equal("application/json", contentType);
     }
 
+    [Theory]
+    [InlineData("text/html", "text/html")]
+    [InlineData(null, "text/plain; charset=utf-8")]
+    public async Task RelayAsync_ABodyGoesToTheMediaServerAndIsNotPartOfTheAnswer(string? contentType, string sentType)
+    {
+        const string page = "<script>alert(1)</script>";
+        string? sentBody = null, sentContentType = null;
+        _mockHttpMessageHandler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>())
+            .Returns<HttpRequestMessage, CancellationToken>(async (request, token) =>
+            {
+                sentBody = await request.Content!.ReadAsStringAsync(token);
+                sentContentType = request.Content.Headers.ContentType?.ToString();
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("<subsonic-response/>", System.Text.Encoding.UTF8, "application/xml")
+                };
+            });
+
+        var (body, answerType) = await _service.RelayAsync("rest/ping",
+            new SubsonicRequestParameters("POST", contentType, page, []));
+
+        Assert.Equal("<subsonic-response/>", System.Text.Encoding.UTF8.GetString(body));
+        Assert.StartsWith("application/xml", answerType);
+        Assert.Equal(page, sentBody);
+        Assert.Equal(sentType, sentContentType);
+    }
+
     [Fact]
     public async Task RelayAsync_BuildsCorrectUrl()
     {

@@ -1,11 +1,20 @@
 import { adminUrl } from "./admin-url";
 
+/**
+ * Allstarr takes changes only from the dashboard's own pages. This header tells it which requests those are where the
+ * browser doesn't: over plain HTTP, behind a reverse proxy.
+ */
+export const dashboardHeader = ["X-Allstarr-Dashboard", "1"] as const;
+
 export async function request(input: RequestInfo | URL, init?: RequestInit) {
   const requestInput = typeof input === "string" ? adminUrl(input) : input;
+  const headers = new Headers(init?.headers);
+  headers.set(...dashboardHeader);
   const response = await fetch(requestInput, {
     cache: "no-store",
     credentials: "same-origin",
     ...init,
+    headers,
   });
 
   if (!response.ok) {

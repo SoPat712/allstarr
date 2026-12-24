@@ -90,7 +90,7 @@ public sealed class AdminAuthController : ControllerBase
         // which ends in an SSO session. Every other password is refused the same way, whoever it names and whether or
         // not it is right, and the media server is never asked.
         if (!request.LinkOidc && _passwordSignIn?.Allowed == false)
-            return Unauthorized(new { error = AdminPasswordSignInPolicy.RefusalMessage });
+            return Refuse(AdminPasswordSignInPolicy.RefusalMessage);
         if (request.LinkOidc)
         {
             if (_oidcOptions?.IsRequestAllowed(Request) != true) return BadRequest(new { error = "SSO linking requires HTTPS unless the public address uses private/local HTTP on the admin port." });
@@ -98,9 +98,8 @@ public sealed class AdminAuthController : ControllerBase
                 return BadRequest(new { error = "SSO is not enabled." });
             if (!await _antiforgery.IsRequestValidAsync(HttpContext))
                 return BadRequest(new { error = "Reload the page before linking SSO." });
-            var pending = await HttpContext.AuthenticateAsync(AdminOidcOptions.PendingScheme);
-            _pendingOidcKey = pending.Principal == null ? null : AdminOidcLinks.IdentityKey(pending.Principal, _oidcOptions.ClientId);
-            if (_pendingOidcKey == null) return Unauthorized(new { error = "Sign in through SSO again before linking." });
+            _pendingOidcKey = await AdminOidcLinks.PendingIdentityKeyAsync(HttpContext, _oidcOptions.ClientId);
+            if (_pendingOidcKey == null) return Refuse("Sign in through SSO again before linking.");
         }
 
         var attemptedName = request.Username?.Trim();
@@ -115,6 +114,8 @@ public sealed class AdminAuthController : ControllerBase
         if (result is UnauthorizedObjectResult && !string.IsNullOrEmpty(attemptedName)) _attempts?.RecordFailure(attemptedName);
         return result;
     }
+
+    private UnauthorizedObjectResult Refuse(string message) => Unauthorized(new { error = message });
 
     private async Task<IActionResult> LoginWithJellyfinAsync(LoginRequest request)
     {
@@ -158,7 +159,7 @@ public sealed class AdminAuthController : ControllerBase
                 if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or
                     System.Net.HttpStatusCode.Forbidden)
                 {
-                    return Unauthorized(new { error = "Invalid Jellyfin credentials" });
+                    return Refuse("Invalid Jellyfin credentials");
                 }
 
                 if (response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable)
@@ -371,7 +372,7 @@ public sealed class AdminAuthController : ControllerBase
                 if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or
                     System.Net.HttpStatusCode.Forbidden)
                 {
-                    return Unauthorized(new { error = "Invalid Subsonic credentials" });
+                    return Refuse("Invalid Subsonic credentials");
                 }
 
                 return StatusCode((int)response.StatusCode, new
@@ -385,7 +386,7 @@ public sealed class AdminAuthController : ControllerBase
                 cancellationToken: HttpContext.RequestAborted);
             if (!AdminBackendIdentity.TryReadSubsonic(document.RootElement, username, out var identity, allowMissingUserName: true))
             {
-                return Unauthorized(new { error = "Invalid Subsonic credentials" });
+                return Refuse("Invalid Subsonic credentials");
             }
 
             return await CompleteLoginAsync(
@@ -459,11 +460,11 @@ public sealed class AdminAuthController : ControllerBase
                 return await GrantJellyfinPlaylistConsentAsync(session, request.Password, cancellationToken);
             using var authentication = SubsonicAuthenticationRequest(session.UserId, request.Password);
             using var response = await _httpClient.SendAsync(authentication, cancellationToken);
-            if (!response.IsSuccessStatusCode) return Unauthorized(new { error = "Backend reauthentication failed." });
+            if (!response.IsSuccessStatusCode) return Refuse("Backend reauthentication failed.");
             using var document = await JsonDocument.ParseAsync(
                 await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
             if (!AdminBackendIdentity.TryReadSubsonic(document.RootElement, session.UserId, out var reauthenticated))
-                return Unauthorized(new { error = "Backend reauthentication failed." });
+                return Refuse("Backend reauthentication failed.");
             var principal = await ConsentPrincipalAsync(session, cancellationToken, reauthenticated);
             if (principal == null) return Unauthorized();
             var grant = await _secrets.StoreSubsonicPlaylistGrantAsync(principal, request.Password, cancellationToken);
@@ -540,7 +541,7 @@ public sealed class AdminAuthController : ControllerBase
         };
         authentication.Headers.TryAddWithoutValidation("Authorization", JellyfinPlaylistSignIn.Authorization(principal.UserId));
         using var response = await _httpClient.SendAsync(authentication, cancellationToken);
-        if (!response.IsSuccessStatusCode) return Unauthorized(new { error = "Backend reauthentication failed." });
+        if (!response.IsSuccessStatusCode) return Refuse("Backend reauthentication failed.");
         using var document = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken),
             cancellationToken: cancellationToken);
         var root = document.RootElement;
@@ -549,7 +550,7 @@ public sealed class AdminAuthController : ControllerBase
             !SameJellyfinPrincipal(id.GetString(), session.UserId) ||
             !root.TryGetProperty("AccessToken", out var token) || token.ValueKind != JsonValueKind.String ||
             string.IsNullOrWhiteSpace(token.GetString()))
-            return Unauthorized(new { error = "Backend reauthentication failed." });
+            return Refuse("Backend reauthentication failed.");
         var grant = await _secrets!.StoreJellyfinPlaylistGrantAsync(principal, token.GetString()!, cancellationToken);
         var queuedSyncs = _jobs == null ? 0 : await _jobs.EnqueueJellyfinPlaylistConsentSyncsAsync(
             principal.UserId, HttpContext.TraceIdentifier, cancellationToken);

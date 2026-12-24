@@ -745,6 +745,37 @@ public class JellyfinProxyServiceTests
         Assert.Equal("application/json; charset=utf-8", captured.Content!.Headers.ContentType!.ToString());
     }
 
+    [Theory]
+    [InlineData("text/html", "text/html")]
+    [InlineData("not a type", "application/json; charset=utf-8")]
+    [InlineData(null, "application/json; charset=utf-8")]
+    public async Task SendAsync_ABodyGoesToTheMediaServerAndIsNotPartOfTheAnswer(string? contentType, string sentType)
+    {
+        const string page = "<script>alert(1)</script>";
+        string? sentBody = null, sentContentType = null;
+        _mockHandler.Protected()
+            .Setup<Task<HttpResponseMessage>>("SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>())
+            .Returns<HttpRequestMessage, CancellationToken>(async (request, token) =>
+            {
+                sentBody = await request.Content!.ReadAsStringAsync(token);
+                sentContentType = request.Content.Headers.ContentType?.ToString();
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"ok":true}""") };
+            });
+
+        var (answer, status) = await _service.SendAsync(
+            HttpMethod.Post, "Sessions/session-123/Message", page, new HeaderDictionary(), contentType);
+
+        using (answer)
+        {
+            Assert.Equal(200, status);
+            Assert.Equal("""{"ok":true}""", answer!.RootElement.GetRawText());
+        }
+        Assert.Equal(page, sentBody);
+        Assert.Equal(sentType, sentContentType);
+    }
+
     [Fact]
     public async Task GetJsonAsync_WithEndpointAndExplicitQuery_MergesWithExplicitPrecedence()
     {
@@ -871,32 +902,6 @@ public class JellyfinProxyServiceTests
         Assert.False(success);
         Assert.Null(serverName);
         Assert.Null(version);
-    }
-
-
-
-    [Fact]
-    public async Task StreamAudioAsync_NullContext_ReturnsError()
-    {
-        var httpContextAccessor = new HttpContextAccessor { HttpContext = null };
-        var mockLogger = new Mock<ILogger<JellyfinProxyService>>();
-        var cache = new DisabledApplicationCache();
-
-        var service = new JellyfinProxyService(
-            _mockHttpClientFactory.Object,
-            Options.Create(_settings),
-            httpContextAccessor,
-            mockLogger.Object,
-            cache,
-            new MediaAssetResolver(
-                cache,
-                new Mock<ILogger<MediaAssetResolver>>().Object),
-            new ConfigurationBuilder().Build());
-
-        var result = await service.StreamAudioAsync("song-123", CancellationToken.None);
-
-        var objectResult = Assert.IsType<ObjectResult>(result);
-        Assert.Equal(500, objectResult.StatusCode);
     }
 
     [Fact]

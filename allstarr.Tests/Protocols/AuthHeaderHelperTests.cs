@@ -83,6 +83,15 @@ public class AuthHeaderHelperTests
     }
 
     [Fact]
+    public void ForwardAuthHeaders_WithoutClientHeaders_AddsNothing()
+    {
+        using var request = new HttpRequestMessage();
+        Assert.False(AuthHeaderHelper.ForwardAuthHeaders(null, request));
+        Assert.False(AuthHeaderHelper.ForwardAuthHeaders(new HeaderDictionary(), request));
+        Assert.Empty(request.Headers);
+    }
+
+    [Fact]
     public void ForwardAuthHeaders_ShouldUpgradeXEmbyToken()
     {
         var headers = new HeaderDictionary

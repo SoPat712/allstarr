@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace allstarr.Core.Identity;
 
 public static class AuthHeaderHelper
@@ -5,14 +7,15 @@ public static class AuthHeaderHelper
     // Jellyfin accepts its token on either header name; the MediaBrowser one is the current spelling.
     private static readonly string[] TokenHeaderNames = ["X-Emby-Token", "X-MediaBrowser-Token"];
 
-    public static bool HasAuthentication(IHeaderDictionary headers) =>
-        headers.ContainsKey("X-Emby-Authorization") ||
-        TokenHeaderNames.Any(headers.ContainsKey) ||
-        headers.ContainsKey("Authorization");
+    public static bool HasAuthentication([NotNullWhen(true)] IHeaderDictionary? headers) =>
+        headers != null &&
+        (headers.ContainsKey("X-Emby-Authorization") ||
+         TokenHeaderNames.Any(headers.ContainsKey) ||
+         headers.ContainsKey("Authorization"));
 
-    public static bool ForwardAuthHeaders(IHeaderDictionary sourceHeaders, HttpRequestMessage targetRequest)
+    public static bool ForwardAuthHeaders(IHeaderDictionary? sourceHeaders, HttpRequestMessage targetRequest)
     {
-        var authorization = BuildForwardedAuthorization(sourceHeaders);
+        var authorization = BuildForwardedAuthorization(sourceHeaders ?? new HeaderDictionary());
         return authorization is not null &&
                targetRequest.Headers.TryAddWithoutValidation("Authorization", authorization);
     }

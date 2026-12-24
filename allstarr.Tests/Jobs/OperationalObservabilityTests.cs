@@ -308,6 +308,50 @@ public sealed class OperationalObservabilityTests
         Assert.Contains("Database command failed", error.ToString(), StringComparison.Ordinal);
     }
 
+    // What a client sends is logged as data: no value, scope, category or template can start a line of its own or send a
+    // terminal control sequence, in the console and in the lines kept for the support bundle.
+    [Theory]
+    [InlineData("\r")]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    [InlineData("\u0085")]
+    [InlineData("\u2028")]
+    [InlineData("\u2029")]
+    [InlineData("\u001b[2K\u001b[1G")]
+    public void RuntimeLogger_KeepsEveryEntryOnOneLine(string separator)
+    {
+        const string forged = "{\"level\":\"error\",\"messageTemplate\":\"forged\"}";
+        var hostile = "Fixture" + separator + forged;
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var recent = new RecentLogLines();
+        using var provider = new RedactingConsoleLoggerProvider(new ConfigurationBuilder().Build(), output, error, recent);
+        var logger = provider.CreateLogger("allstarr.fixture" + separator + forged);
+
+        using (logger.BeginScope(new Dictionary<string, object> { ["Client"] = hostile }))
+        {
+            logger.Log(LogLevel.Information, default,
+                new Dictionary<string, object?> { ["Path"] = hostile, ["Object"] = new Version(1, 0), ["{OriginalFormat}"] = "Asked for {Path}" + separator + forged },
+                new InvalidOperationException(hostile), (_, _) => hostile);
+            logger.Log(LogLevel.Warning, default, hostile, null, (state, _) => state);
+        }
+
+        foreach (var line in new[] { Written(output), Written(error) }.Concat(recent.Lines(10).Select(item => item.Line)))
+        {
+            Assert.DoesNotContain(line, character => char.IsControl(character) || character is '\u2028' or '\u2029');
+            using var entry = System.Text.Json.JsonDocument.Parse(line);
+            Assert.NotEqual("forged", entry.RootElement.GetProperty("messageTemplate").GetString());
+        }
+        Assert.Equal(2, recent.Lines(10).Count);
+
+        static string Written(StringWriter writer)
+        {
+            var text = writer.ToString();
+            Assert.EndsWith(Environment.NewLine, text, StringComparison.Ordinal);
+            return text[..^Environment.NewLine.Length];
+        }
+    }
+
     [Fact]
     public async Task GlobalExceptionHandler_LogsSafeRoutePatternAndErrorClassification()
     {

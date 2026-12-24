@@ -188,9 +188,13 @@ public class AppleMusicController : ControllerBase
             return BadRequest(new { error = "package_too_large", message = "Apple Music packages must be 512 MB or smaller." });
         }
 
-        var extension = Path.GetExtension(file.FileName);
-        if (!extension.Equals(".apk", StringComparison.OrdinalIgnoreCase) &&
-            !extension.Equals(".apkm", StringComparison.OrdinalIgnoreCase))
+        var extension = Path.GetExtension(file.FileName).ToLowerInvariant() switch
+        {
+            ".apk" => ".apk",
+            ".apkm" => ".apkm",
+            _ => null
+        };
+        if (extension == null)
         {
             return BadRequest(new { error = "unsupported_package", message = "Upload an .apk or .apkm file." });
         }
@@ -198,9 +202,8 @@ public class AppleMusicController : ControllerBase
         try
         {
             Directory.CreateDirectory(_setupUploadDirectory);
-            var safeName = Path.GetFileName(file.FileName);
-            var stagedName = $"{DateTimeOffset.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid():N}-{safeName}";
-            var destination = Path.Combine(_setupUploadDirectory, stagedName);
+            // The server names the staged file; ./allstarr.sh enable apple finds it by its lower-case extension.
+            var destination = Path.Combine(_setupUploadDirectory, $"{DateTimeOffset.UtcNow:yyyyMMddHHmmss}-{Guid.NewGuid():N}{extension}");
             await using var stream = System.IO.File.Create(destination);
             await file.CopyToAsync(stream, cancellationToken);
 
@@ -208,7 +211,7 @@ public class AppleMusicController : ControllerBase
             return Accepted(new
             {
                 state = "staged",
-                fileName = safeName,
+                fileName = Path.GetFileName(file.FileName),
                 sizeBytes = file.Length,
                 stagedAt = DateTimeOffset.UtcNow,
                 architecture = "auto",

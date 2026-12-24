@@ -1,6 +1,8 @@
 using System.Text.Json;
+using allstarr.Controllers;
 using allstarr.Filters;
 using allstarr.Services.Admin;
+using Microsoft.AspNetCore.Mvc.Controllers;
 
 namespace allstarr.Middleware;
 
@@ -10,6 +12,9 @@ namespace allstarr.Middleware;
 public class AdminAuthenticationMiddleware
 {
     private const int AdminPort = 5275;
+
+    /// <summary>Marks a request the dashboard's own pages made; see <see cref="IsCrossOriginBrowserChange"/>.</summary>
+    internal const string DashboardHeader = "X-Allstarr-Dashboard";
 
     private readonly RequestDelegate _next;
     private readonly AdminAuthSessionService _sessionService;
@@ -30,6 +35,12 @@ public class AdminAuthenticationMiddleware
         var path = context.Request.Path.Value ?? string.Empty;
         if (!path.StartsWith("/api/admin", StringComparison.OrdinalIgnoreCase))
         {
+            // Music apps' routes answer on the music port only, where the endpoint policy keeps them to music.
+            if (context.Connection.LocalPort == AdminPort && IsMusicAppEndpoint(context.GetEndpoint()))
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                return;
+            }
             await _next(context);
             return;
         }
@@ -94,15 +105,28 @@ public class AdminAuthenticationMiddleware
         await _next(context);
     }
 
-    // Only a browser sends Sec-Fetch-Site; apps and scripts without it are unaffected. Reads stay allowed because a
-    // cross-origin page cannot see their answers.
+    // Browsers send Sec-Fetch-Site to HTTPS and localhost addresses only. On a plain HTTP address Origin, which they add
+    // to every change, says where it came from. It can also differ from the address Allstarr sees behind a reverse
+    // proxy, so the dashboard adds a header of its own; a browser lets another site's page send that only to a server
+    // that allows it (CORS), which this one doesn't. Apps and scripts send neither and are unaffected. Reads stay allowed
+    // because a cross-origin page cannot see their answers.
     internal static bool IsCrossOriginBrowserChange(HttpRequest request)
     {
         if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method) || HttpMethods.IsOptions(request.Method))
             return false;
         var site = request.Headers["Sec-Fetch-Site"].ToString();
-        return site.Length > 0 && !site.Equals("same-origin", StringComparison.OrdinalIgnoreCase) &&
-            !site.Equals("none", StringComparison.OrdinalIgnoreCase);
+        if (site.Length > 0)
+            return !site.Equals("same-origin", StringComparison.OrdinalIgnoreCase) && !site.Equals("none", StringComparison.OrdinalIgnoreCase);
+        var origin = request.Headers.Origin.ToString();
+        return origin.Length > 0 && !request.Headers.ContainsKey(DashboardHeader) &&
+            !(Uri.TryCreate(origin, UriKind.Absolute, out var page) &&
+              page.Authority.Equals(request.Host.Value, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsMusicAppEndpoint(Endpoint? endpoint)
+    {
+        var controller = endpoint?.Metadata.GetMetadata<ControllerActionDescriptor>()?.ControllerTypeInfo.AsType();
+        return controller == typeof(JellyfinController) || controller == typeof(SubsonicController);
     }
 
     private static bool IsAdminEndpoint(RouteEndpoint endpoint) =>

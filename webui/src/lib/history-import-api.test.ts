@@ -45,7 +45,10 @@ describe("history upload transport", () => {
     const result = historyImports.upload(file, progress, controller.signal);
     expect(xhr.open).toHaveBeenCalledWith("POST", "/control-room/api/admin/history/imports?fileName=my+history.zip");
     expect(xhr.send).toHaveBeenCalledWith(file);
-    expect(xhr.setRequestHeader).toHaveBeenCalledExactlyOnceWith("Content-Type", "application/octet-stream");
+    expect(xhr.setRequestHeader.mock.calls).toEqual([
+      ["Content-Type", "application/octet-stream"],
+      ["X-Allstarr-Dashboard", "1"],
+    ]);
     xhr.upload.onprogress?.({ loaded: 4 });
     expect(progress).toHaveBeenCalledWith(4);
     xhr.response = { ImportId: "import", State: 0, Preview: { Songs: 2, Completed: 3 } };
