@@ -35,6 +35,10 @@
     extensionAttentionRow,
     extensionFailureReason,
     extensionReviewAction,
+    goBackChoice,
+    goBackKeepsSignIn,
+    heldUpdate,
+    installedPackage,
     noAccountFirst,
     noAccountRank,
     permissionHost,
@@ -42,6 +46,7 @@
     redundantOffers,
     valueChanges,
     extensionCapabilityLabel,
+    type GoBack,
   } from "$lib/extensions";
   import { humanize, sourceDescription } from "$lib/sources";
 
@@ -101,6 +106,7 @@
   let removePackage = $state<ExtensionPackage | null>(null);
   let removeRegistry = $state<ExtensionRegistry | null>(null);
   let reviewAccessPackage = $state<ExtensionPackage | null>(null);
+  let goBack = $state<GoBack | null>(null);
   let confirmOpen = $state(false);
   type BulkEntry = {
     item: ExtensionPackage;
@@ -141,6 +147,7 @@
     installed.filter(
       item =>
         !updateFor(item) &&
+        !item.goingBack &&
         (item.permissionReviewRequired || ["reviewrequired", "staged"].includes(item.state.toLowerCase())),
     ),
   );
@@ -169,6 +176,7 @@
     ),
   );
   const reviewKeepOff = $derived(Boolean(previousPackage && !previousPackage.active && !reviewTurnOnRequested));
+  const reviewGoesBack = $derived(Boolean(reviewPackage?.goingBack));
 
   function definition(item: ExtensionPackage | ExtensionStoreItem) {
     return {
@@ -187,6 +195,9 @@
   function extensionActions(item: ExtensionPackage): (MenuAction | false | null | undefined)[] {
     const state = item.state.toLowerCase();
     const disabled = Boolean(action);
+    const back = goBackChoice(packages, item);
+    const held = heldUpdate(store, item);
+    const running = installedPackage(packages, item);
     return [
       item.permissionReviewRequired &&
         updateFor(item) && { label: "Review permissions", disabled, onSelect: () => void openReview(item) },
@@ -200,7 +211,29 @@
       item.hasPermissions &&
         state === "disabled" && { label: "Review and enable", disabled, onSelect: () => confirmPermissionReview(item) },
       state === "failed" && { label: "Retry", disabled, onSelect: () => void retryPackage(item) },
-      { label: "Uninstall", destructive: true, disabled, onSelect: () => confirmRemoval(item) },
+      held && { label: `Update to version ${held.version} anyway`, disabled, onSelect: () => void stage(held) },
+      item.goingBack
+        ? running && {
+            label: `Stay on version ${running.version}`,
+            disabled,
+            onSelect: () =>
+              void run(
+                item.id,
+                () => extensions.uninstall(item),
+                `${item.displayName} stays on version ${running.version}.`,
+              ),
+          }
+        : back && {
+            label: `Go back to version ${back.to.version}`,
+            disabled,
+            onSelect: () => confirmGoBack(back),
+          },
+      !item.goingBack && {
+        label: "Uninstall",
+        destructive: true,
+        disabled,
+        onSelect: () => confirmRemoval(item),
+      },
     ];
   }
 
@@ -383,6 +416,7 @@
       return;
     action = `review:${reviewPackage.id}`;
     reviewError = "";
+    const back = reviewGoesBack;
     try {
       if (reviewNeedsReset) {
         reviewPackage = await extensions.revokePermissions(reviewPackage);
@@ -403,17 +437,31 @@
       }));
       const reviewed = reviewPackage;
       packages = packages.map(item => (item.id === reviewed.id ? reviewed : item));
+      if (back && reviewed.state.toLowerCase() === "uninstalled") {
+        leaveGoingBack(
+          `Version ${reviewed.version} needs the access you denied. ${reviewed.displayName} stays on version ${previousPackage?.version}.`,
+        );
+        return;
+      }
       if (reviewed.state.toLowerCase() === "staged" && !reviewKeepOff) {
-        activationRetry = true;
-        await extensions.activate(reviewed);
+        activationRetry = !back;
+        try {
+          await extensions.activate(reviewed);
+        } catch (cause) {
+          if (!back) throw cause;
+          leaveGoingBack(cause instanceof Error ? cause.message : "Going back failed. Try again.");
+          return;
+        }
       }
       const enabled = reviewed.state.toLowerCase() === "staged" && !reviewKeepOff;
       toast.success(
-        enabled
-          ? `${reviewed.displayName} ${reviewed.previousPackageId ? "updated and enabled" : reviewed.installed ? "enabled" : "installed and enabled"}.`
-          : reviewKeepOff
-            ? `${reviewed.displayName} updated. It stays off.`
-            : "Extension permissions saved.",
+        back
+          ? `${reviewed.displayName} ${enabled ? "is back on" : "goes back to"} version ${reviewed.version}.${enabled ? "" : " It stays off."}`
+          : enabled
+            ? `${reviewed.displayName} ${reviewed.previousPackageId ? "updated and enabled" : reviewed.installed ? "enabled" : "installed and enabled"}.`
+            : reviewKeepOff
+              ? `${reviewed.displayName} updated. It stays off.`
+              : "Extension permissions saved.",
         enabled
           ? {
               label: "Open source",
@@ -434,6 +482,13 @@
     } finally {
       action = "";
     }
+  }
+
+  // Going back didn't work out: the installed version stays as it is, so nothing is left to review or try again.
+  function leaveGoingBack(message: string) {
+    toast.error(message);
+    closeReview();
+    void changed();
   }
 
   const permissionKeys = (rows: ExtensionPermission[]) =>
@@ -545,6 +600,7 @@
     dialogError = "";
     activatePackage = null;
     reviewAccessPackage = null;
+    goBack = null;
     if ("extensionId" in item) {
       removePackage = item;
       removeRegistry = null;
@@ -555,9 +611,20 @@
     confirmOpen = true;
   }
 
+  function confirmGoBack(choice: GoBack) {
+    dialogError = "";
+    activatePackage = null;
+    removePackage = null;
+    removeRegistry = null;
+    reviewAccessPackage = null;
+    goBack = choice;
+    confirmOpen = true;
+  }
+
   async function confirmActivation(item: ExtensionPackage) {
     const request = ++activationAccessRequest;
     dialogError = "";
+    goBack = null;
     activatePackage = item;
     activationPermissions = [];
     activationAccessReady = !item.hasPermissions;
@@ -590,6 +657,7 @@
     activatePackage = null;
     removePackage = null;
     removeRegistry = null;
+    goBack = null;
     reviewAccessPackage = item;
     confirmOpen = true;
   }
@@ -601,7 +669,14 @@
     let successMessage = "";
     let resetPackage: ExtensionPackage | null = null;
     let enabledPackage: ExtensionPackage | null = null;
-    if (reviewAccessPackage) {
+    let earlierPackage: ExtensionPackage | null = null;
+    if (goBack) {
+      const { from } = goBack;
+      operationKey = `go-back:${from.id}`;
+      operation = async () => {
+        earlierPackage = await extensions.goBack(from);
+      };
+    } else if (reviewAccessPackage) {
       const target = reviewAccessPackage;
       operationKey = `review-access:${target.id}`;
       successMessage = "Permissions reset. Complete the review before re-enabling.";
@@ -637,29 +712,34 @@
       activatePackage = null;
       removePackage = null;
       removeRegistry = null;
+      goBack = null;
       const source = enabledPackage;
-      toast.success(
-        successMessage,
-        source
-          ? {
-              label: "Open source",
-              run: () =>
-                goto(`#/sources/services/${encodeURIComponent(source.extensionId)}`, {
-                  keepFocus: true,
-                  noScroll: true,
-                }),
-            }
-          : undefined,
-      );
+      if (successMessage)
+        toast.success(
+          successMessage,
+          source
+            ? {
+                label: "Open source",
+                run: () =>
+                  goto(`#/sources/services/${encodeURIComponent(source.extensionId)}`, {
+                    keepFocus: true,
+                    noScroll: true,
+                  }),
+              }
+            : undefined,
+        );
       void changed();
       if (view === "catalog" && source) open = false;
       succeeded = true;
     } catch (cause) {
-      dialogError = cause instanceof Error ? cause.message : `${successMessage} failed.`;
+      dialogError = cause instanceof Error ? cause.message : `${successMessage || "Going back"} failed.`;
+      // The kept version may be gone now, and the menu shouldn't offer it again.
+      if (goBack) void changed();
     } finally {
       action = "";
     }
     if (succeeded && resetPackage) await openReview(resetPackage, "", true);
+    if (succeeded && earlierPackage) await openReview(earlierPackage);
   }
 
   async function addRegistry(event: SubmitEvent) {
@@ -736,6 +816,9 @@
           <small>Version {item.version}{item.author ? ` · ${item.author}` : ""}</small>
         </span>
         <p>{item.description ? sourceDescription(item.description) : "No description from the publisher."}</p>
+        {#if item.heldVersion && !item.goingBack}<p>
+            You went back from version {item.heldVersion}, so Allstarr won't offer it again. It will offer the next one.
+          </p>{/if}
         {#if item.state.toLowerCase() === "failed"}<p class="extension-failure" role="status">
             <CircleAlert size={14} aria-hidden="true" />{extensionFailureReason(item.failureCode)}
           </p>{/if}
@@ -1202,7 +1285,9 @@
     {/if}
     {#if previousPackage}
       <div class="extension-review-update">
-        <strong>Update from {previousPackage.version} to {reviewPackage?.version}</strong>
+        <strong>
+          {reviewGoesBack ? "Go back" : "Update"} from {previousPackage.version} to {reviewPackage?.version}
+        </strong>
         <div
           class="source-capabilities"
           aria-label={`Capability changes from ${previousPackage.version} to ${reviewPackage?.version}`}
@@ -1300,11 +1385,13 @@
       <p class="extension-review-hint">
         {activationRetry
           ? "Access is saved. Try again to turn on the extension."
-          : reviewKeepOff
-            ? "Save this access and keep the extension off."
-            : reviewNeedsPermissions
-              ? "Save this access and turn on the extension."
-              : "Turn on the extension with its saved access."}
+          : reviewGoesBack
+            ? `Version ${reviewPackage?.version} replaces version ${previousPackage?.version}. Allstarr won't offer ${previousPackage?.version} again.`
+            : reviewKeepOff
+              ? "Save this access and keep the extension off."
+              : reviewNeedsPermissions
+                ? "Save this access and turn on the extension."
+                : "Turn on the extension with its saved access."}
       </p>
     </div>
     <Button variant="secondary" disabled={Boolean(action)} onclick={closeReview}>Close review</Button><Button
@@ -1314,6 +1401,7 @@
       {extensionReviewAction({
         needsPermissions: reviewNeedsPermissions,
         update: Boolean(reviewPackage?.previousPackageId),
+        back: reviewGoesBack,
         keepOff: reviewKeepOff,
         busy: action.startsWith("review:"),
         retry: activationRetry,
@@ -1417,34 +1505,43 @@
       }
     }
   }
-  title={reviewAccessPackage
-    ? `Review access for ${reviewAccessPackage.displayName}?`
-    : activatePackage
-      ? `Turn on ${activatePackage.displayName}?`
-      : removePackage
-        ? `Uninstall ${removePackage.displayName}?`
-        : `Remove ${removeRegistry?.name ?? "this registry"}?`}
-  description={reviewAccessPackage
-    ? "The extension runtime will stop now and remain disabled until you save a fresh permission review and reactivate it."
-    : activatePackage
-      ? "This starts the extension with the access you approved. You can turn it off or remove it from its source page."
-      : removePackage
-        ? "The package and runtime are removed. Encrypted Source accounts remain available for a later reinstall."
-        : "You can add this registry URL again later."}
-  confirmVariant={activatePackage || reviewAccessPackage ? "default" : "destructive"}
-  confirmLabel={action
-    ? reviewAccessPackage
-      ? "Stopping…"
-      : activatePackage
-        ? "Turning on…"
-        : "Removing…"
+  title={goBack
+    ? `Go back to ${goBack.to.displayName} ${goBack.to.version}?`
     : reviewAccessPackage
-      ? "Stop and review"
+      ? `Review access for ${reviewAccessPackage.displayName}?`
       : activatePackage
-        ? "Turn on"
+        ? `Turn on ${activatePackage.displayName}?`
         : removePackage
-          ? "Uninstall"
-          : "Remove registry"}
+          ? `Uninstall ${removePackage.displayName}?`
+          : `Remove ${removeRegistry?.name ?? "this registry"}?`}
+  description={goBack
+    ? `Version ${goBack.to.version} replaces version ${goBack.from.version} after you review its access. Allstarr won't offer ${goBack.from.version} again, only versions after it.${goBackKeepsSignIn(goBack) ? "" : ` Its settings stay. Version ${goBack.to.version} came from another catalog, so it uses the sign-in it had there, or asks you to sign in again.`}`
+    : reviewAccessPackage
+      ? "The extension runtime will stop now and remain disabled until you save a fresh permission review and reactivate it."
+      : activatePackage
+        ? "This starts the extension with the access you approved. You can turn it off or remove it from its source page."
+        : removePackage
+          ? "The package and runtime are removed. Encrypted Source accounts remain available for a later reinstall."
+          : "You can add this registry URL again later."}
+  safe={goBack && goBackKeepsSignIn(goBack) ? "Its accounts and settings stay." : ""}
+  confirmVariant={goBack || activatePackage || reviewAccessPackage ? "default" : "destructive"}
+  confirmLabel={goBack
+    ? action
+      ? "Checking…"
+      : "Review and go back"
+    : action
+      ? reviewAccessPackage
+        ? "Stopping…"
+        : activatePackage
+          ? "Turning on…"
+          : "Removing…"
+      : reviewAccessPackage
+        ? "Stop and review"
+        : activatePackage
+          ? "Turn on"
+          : removePackage
+            ? "Uninstall"
+            : "Remove registry"}
   disabled={Boolean(action)}
   confirmDisabled={Boolean(activatePackage && !activationAccessReady)}
   closeOnConfirm={false}

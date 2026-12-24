@@ -2501,6 +2501,12 @@ export type ExtensionPackage = {
   compatibility?: string | null;
   usesSignedSession?: boolean;
   failureCode?: string | null;
+  // The version its last update replaced, whose files are still here to go back to.
+  kept?: boolean;
+  // Waits to replace a newer version, because someone is going back to it.
+  goingBack?: boolean;
+  // Not offered again until a newer version appears.
+  heldVersion?: string | null;
   stagedAt?: string | null;
   revision: number;
 };
@@ -2598,6 +2604,9 @@ export const extensions = {
     json<ExtensionPackage>(`/api/admin/extensions/packages/${item.id}/activate`, revisionBody(item.revision)),
   retry: (item: ExtensionPackage) =>
     json<ExtensionPackage>(`/api/admin/extensions/packages/${item.id}/retry`, revisionBody(item.revision)),
+  // Prepares the version the last update replaced; it is reviewed and activated like an update.
+  goBack: (item: ExtensionPackage) =>
+    json<ExtensionPackage>(`/api/admin/extensions/packages/${item.id}/go-back`, revisionBody(item.revision)),
   disable: (item: ExtensionPackage) =>
     json<void>(`/api/admin/extensions/packages/${item.id}/disable`, revisionBody(item.revision)),
   revokePermissions: (item: ExtensionPackage) =>

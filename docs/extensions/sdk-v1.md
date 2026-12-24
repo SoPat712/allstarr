@@ -153,12 +153,20 @@ The runtime supports these `requiredRuntimeFeatures`: `fetch@1`, `file@1`, `stor
 
 Permission changes require administrator review before an update can activate. Disable, uninstall, and registry removal are control-plane operations with durable state and audit events.
 
-Activating an update uninstalls the previous active or disabled version and removes
-its package files. Historical records, permission reviews and Activity remain
-available for later update comparisons. Extension sign-ins and provider accounts
-are retained. Startup also removes historical rollback-version files when the
-same extension has a newer active or disabled version. Interrupted file cleanup
-is retried at startup and reported in Activity; it never removes runtime sign-in state.
+Activating an update uninstalls the previous active or disabled version but keeps
+its package files, so an administrator can go back to it. Only the last replaced
+version is kept: the next update, going back, or uninstalling the extension removes it.
+Historical records, permission reviews and Activity remain available for later update
+comparisons. Extension sign-ins and provider accounts are retained. Startup also removes
+historical rollback-version files when the same extension has a newer active or disabled
+version. Interrupted file cleanup is retried at startup and reported in Activity; it never
+removes runtime sign-in state.
+
+Going back stages a verified copy of the kept package, which then takes the same content
+check, permission review and activation as an update. The version it replaces is held: it
+isn't offered as an update again until the catalog has a newer one. A kept package that is
+missing, was changed or no longer passes the checks is refused, and the running version
+stays as it is.
 
 ### Download compatibility
 

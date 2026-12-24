@@ -102,6 +102,13 @@ export function extensionAttentionRow(
 ) {
   const state = item.state.toLowerCase();
   const review = item.permissionReviewRequired || state === "reviewrequired";
+  if (item.goingBack)
+    return {
+      subtitle: `Going back ${previous ? `${previous.version} → ` : "to version "}${item.version}`,
+      pill: "Going back",
+      tone: "neutral" as const,
+      action: review ? "review" : "enable",
+    };
   const change = update
     ? `${item.version} → ${update.version}`
     : previous
@@ -196,6 +203,43 @@ export function currentPackages(items: ExtensionPackage[]) {
   return [...current.values()];
 }
 
+const sameExtension = (left: ExtensionPackage, right: ExtensionPackage) =>
+  left.extensionId.toLowerCase() === right.extensionId.toLowerCase();
+
+/** The version an extension runs on, or ran on before it was turned off, whatever waits to replace it. */
+export function installedPackage(items: ExtensionPackage[], item: ExtensionPackage) {
+  return items.find(entry => sameExtension(entry, item) && ["active", "disabled"].includes(entry.state.toLowerCase()));
+}
+
+export type GoBack = { from: ExtensionPackage; to: ExtensionPackage };
+
+/** The step back an extension can take: from its installed version to the one the last update replaced. */
+export function goBackChoice(items: ExtensionPackage[], item: ExtensionPackage): GoBack | null {
+  const from = installedPackage(items, item);
+  const to = items.find(entry => entry.kept && sameExtension(entry, item));
+  return from && to ? { from, to } : null;
+}
+
+/** Whether an extension's sign-ins stay when it goes back. One made in another catalog isn't used by this one. */
+export function goBackKeepsSignIn({ from, to }: GoBack) {
+  return from.registryId === to.registryId || !(from.usesSignedSession || to.usesSignedSession);
+}
+
+/** A held version isn't offered again until a newer one appears. */
+export function isHeldVersion(version: string, heldVersion?: string | null) {
+  return Boolean(heldVersion) && compareVersions(version, heldVersion!) <= 0;
+}
+
+/** The held version, while a catalog still offers it for this extension. */
+export function heldUpdate(store: ExtensionStoreItem[], item: ExtensionPackage) {
+  return store.find(
+    entry =>
+      entry.id.toLowerCase() === item.extensionId.toLowerCase() &&
+      compareVersions(entry.version, item.version) > 0 &&
+      isHeldVersion(entry.version, item.heldVersion),
+  );
+}
+
 /**
  * What extensions added to the sources: those turned on, one per extension, and those downloaded but waiting for their
  * review before they can be turned on. One the administrator turned off isn't listed.
@@ -249,12 +293,13 @@ export const redundantExtensions: Readonly<Record<string, string>> = {
 };
 
 export function availablePackages(store: ExtensionStoreItem[], installed: ExtensionPackage[]) {
-  const versions = new Map(installed.map(item => [item.extensionId.toLowerCase(), item.version]));
-  return store.filter(item =>
-    versions.has(item.id.toLowerCase())
-      ? compareVersions(item.version, versions.get(item.id.toLowerCase())!) > 0
-      : !Object.hasOwn(redundantExtensions, item.id.toLowerCase()),
-  );
+  const own = new Map(installed.map(item => [item.extensionId.toLowerCase(), item]));
+  return store.filter(item => {
+    const current = own.get(item.id.toLowerCase());
+    return current
+      ? compareVersions(item.version, current.version) > 0 && !isHeldVersion(item.version, current.heldVersion)
+      : !Object.hasOwn(redundantExtensions, item.id.toLowerCase());
+  });
 }
 
 export function redundantOffers(store: ExtensionStoreItem[], installed: ExtensionPackage[]) {
@@ -276,20 +321,23 @@ export function valueChanges(current: string[], previous: string[]) {
 export function extensionReviewAction({
   needsPermissions,
   update,
+  back = false,
   keepOff = false,
   busy = false,
   retry = false,
 }: {
   needsPermissions: boolean;
   update: boolean;
+  back?: boolean;
   keepOff?: boolean;
   busy?: boolean;
   retry?: boolean;
 }) {
-  if (busy) return update ? "Updating…" : "Turning on…";
+  if (busy) return back ? "Going back…" : update ? "Updating…" : "Turning on…";
   if (retry) return "Try again";
-  if (needsPermissions) return keepOff ? "Approve, keep off" : update ? "Approve and update" : "Approve and turn on";
-  return update ? "Update" : "Turn on";
+  const step = back ? "Go back" : update ? "Update" : "Turn on";
+  if (!needsPermissions) return step;
+  return keepOff ? "Approve, keep off" : `Approve and ${step.toLowerCase()}`;
 }
 
 // The catalog the setup guide offers every installation: version 2's built-in source has shut down, and these

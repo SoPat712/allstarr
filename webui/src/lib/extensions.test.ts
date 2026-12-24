@@ -9,6 +9,10 @@ import {
   compareVersions,
   currentPackages,
   extensionFailureReason,
+  goBackChoice,
+  goBackKeepsSignIn,
+  heldUpdate,
+  installedPackage,
   redundantOffers,
   renewalFailureText,
   sessionReasonText,
@@ -260,6 +264,58 @@ describe("extension review actions", () => {
     [{ needsPermissions: false, update: true, retry: true, busy: true }, "Updating…"],
   ])("describes the reviewed action for %j", (input, label) => {
     expect(extensionReviewAction(input)).toBe(label);
+  });
+});
+
+describe("going back to the version before an update", () => {
+  const running = pkg({ id: "two", version: "2.0.0", registryId: "one-catalog" });
+  const kept = pkg({
+    id: "one",
+    version: "1.0.0",
+    registryId: "one-catalog",
+    state: "uninstalled",
+    active: false,
+    kept: true,
+  });
+  const store = (version: string) => [{ id: "Demo", displayName: "Demo", version }] as ExtensionStoreItem[];
+
+  it("offers the kept version for the installed one, also while an update waits for its review", () => {
+    const waiting = pkg({ id: "three", version: "3.0.0", state: "reviewrequired", active: false });
+    const items = [waiting, running, kept];
+    expect(goBackChoice(items, waiting)).toEqual({ from: running, to: kept });
+    expect(installedPackage(items, waiting)).toBe(running);
+    expect(goBackChoice([running, { ...kept, kept: false }], running)).toBeNull();
+    expect(goBackChoice([kept], kept)).toBeNull();
+    expect(goBackChoice([{ ...running, extensionId: "other" }, kept], running)).toBeNull();
+  });
+
+  it("says when the sign-in of another catalog isn't used", () => {
+    expect(goBackKeepsSignIn({ from: running, to: kept })).toBe(true);
+    const elsewhere = { ...kept, registryId: "other-catalog" };
+    expect(goBackKeepsSignIn({ from: running, to: elsewhere })).toBe(true);
+    expect(goBackKeepsSignIn({ from: { ...running, usesSignedSession: true }, to: elsewhere })).toBe(false);
+  });
+
+  it("holds the version somebody went back from until a newer one appears", () => {
+    const back = pkg({ version: "1.0.0", heldVersion: "2.0.0" });
+    expect(availablePackages(store("2.0.0"), [back])).toEqual([]);
+    expect(availablePackages(store("1.5.0"), [back])).toEqual([]);
+    expect(availablePackages(store("2.0.1"), [back])).toHaveLength(1);
+    expect(heldUpdate(store("2.0.0"), back)?.version).toBe("2.0.0");
+    expect(heldUpdate(store("2.0.1"), back)).toBeUndefined();
+    expect(heldUpdate(store("2.0.0"), pkg())).toBeUndefined();
+  });
+
+  it("names both versions while the step back waits", () => {
+    const back = pkg({ version: "1.0.0", state: "reviewrequired", permissionReviewRequired: true, goingBack: true });
+    expect(extensionAttentionRow(back, undefined, running)).toEqual({
+      subtitle: "Going back 2.0.0 → 1.0.0",
+      pill: "Going back",
+      tone: "neutral",
+      action: "review",
+    });
+    expect(extensionReviewAction({ needsPermissions: true, update: true, back: true })).toBe("Approve and go back");
+    expect(extensionReviewAction({ needsPermissions: false, update: true, back: true })).toBe("Go back");
   });
 });
 

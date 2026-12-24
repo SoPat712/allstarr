@@ -177,6 +177,15 @@ public sealed class ExtensionController(
             : await _runtime.ActivateAsync(packageId, request.ExpectedRevision, cancellationToken))));
     }
 
+    // Stages the version the last update replaced. Its review and activation are the ones every update takes.
+    [HttpPost("packages/{packageId:guid}/go-back")]
+    public async Task<IActionResult> GoBack(Guid packageId, [FromBody] RevisionRequest request, CancellationToken cancellationToken)
+    {
+        if (RequireAdministrator() is { } error) return error;
+        return await ControlPlaneAsync(async () => Ok(PackageResponse(
+            await _controlPlane.StageGoingBackAsync(packageId, request.ExpectedRevision, cancellationToken))));
+    }
+
     [HttpPost("packages/{packageId:guid}/retry")]
     public async Task<IActionResult> Retry(Guid packageId, [FromBody] RevisionRequest request, CancellationToken cancellationToken)
     {
@@ -494,6 +503,10 @@ public sealed class ExtensionController(
             compatibility = manifest?.Compatibility,
             usesSignedSession = manifest?.SignedSession != null,
             state = item.State.ToString().ToLowerInvariant(),
+            kept = item.KeptAt.HasValue,
+            item.HeldVersion,
+            goingBack = item.State is ExtensionPackageState.Staged or ExtensionPackageState.ReviewRequired &&
+                        ExtensionControlPlaneService.IsGoingBack(item),
             item.FailureCode,
             item.StagedAt,
             item.ReviewedAt,
@@ -518,6 +531,8 @@ public sealed class ExtensionController(
             "package.disabled" => "Extension disabled",
             "package.uninstalled" => "Extension uninstalled",
             "package.superseded" => "Previous extension version uninstalled",
+            "package.kept" => "Previous extension version kept to go back to",
+            "package.went-back" => "Extension went back to its previous version",
             "package.contents-removed" => "Previous extension version files removed",
             "package.cleanup-pending" => "Extension files await cleanup",
             "package.rollback" or "package.rolled_back" => "Extension rolled back",

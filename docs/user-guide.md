@@ -322,6 +322,8 @@ Every service and account says one word: **Working**, **Partly working**, **Sign
 
 Opening a page never runs a check; **Check again** does. It tries every capability of the account at once and answers within about 30 seconds; a capability that takes longer shows as timed out. It doesn't time a play: **Measure playback start** does that. A new sign-in is checked straight away, and an older "sign in again" result no longer shows once you've signed in.
 
+Did an update make an extension worse? Allstarr keeps the version the last update replaced. Open it in **Services**, then **Settings, accounts and tests**, and choose **Go back to version …** in the menu of its **Extension** card. You review its access and turn it on, just like an update, and its accounts and settings stay. Allstarr won't offer the version you left again, only versions after it (**Update to version … anyway** in the same menu brings it back if you want it). If the kept version can't be used any more, Allstarr says so and leaves the running one alone. Only one earlier version is kept, so there's no going back twice.
+
 When an extension moves to another catalog, its connection from the old catalog stays behind, signed out. Allstarr shows it as a quiet card that says "Left over from an older catalog. Allstarr doesn't use it." and stops checking and renewing it, but never deletes it on its own: choose **Remove…** on that card.
 
 To connect a service:

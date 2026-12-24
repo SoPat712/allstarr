@@ -256,15 +256,22 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
             await _controlPlane.AbandonStagingAsync(packageId, expectedRevision, CancellationToken.None);
             throw;
         }
-        catch
+        catch (Exception exception)
         {
             await _controlPlane.FailStagingAsync(
                 packageId, expectedRevision, "runtime_validation_failed", CancellationToken.None);
+            if (ExtensionControlPlaneService.IsGoingBack(package))
+                throw await _controlPlane.CannotGoBackAsync(package, exception);
             throw;
         }
         return await WithRuntimeGateAsync(async () =>
         {
-            var active = await _controlPlane.ActivateAsync(packageId, expectedRevision, cancellationToken);
+            ExtensionPackageRecord active;
+            try { active = await _controlPlane.ActivateAsync(packageId, expectedRevision, cancellationToken); }
+            catch (ExtensionSdkValidationException exception) when (ExtensionControlPlaneService.IsGoingBack(package))
+            {
+                throw await _controlPlane.CannotGoBackAsync(package, exception);
+            }
             await RegisterRuntimeAsync(package, build, cancellationToken);
             return active;
         }, cancellationToken);
@@ -321,7 +328,8 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);
         var remainingSources = await db.ExtensionPackages.AsNoTracking()
             .Where(item => item.Id != package.Id && item.ExtensionId == package.ExtensionId &&
-                           item.State != ExtensionPackageState.Uninstalled && item.State != ExtensionPackageState.RolledBack)
+                           (item.State != ExtensionPackageState.Uninstalled && item.State != ExtensionPackageState.RolledBack ||
+                            item.KeptAt != null))
             .Select(item => item.RegistryId)
             .ToListAsync(cancellationToken);
         if (remainingSources.Count == 0) return ContainedPath(_runtimeRoot, Path.Combine(_runtimeRoot, package.ExtensionId));

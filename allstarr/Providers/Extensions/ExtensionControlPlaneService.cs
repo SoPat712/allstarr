@@ -234,38 +234,7 @@ public sealed partial class ExtensionControlPlaneService
                                (item.State == ExtensionPackageState.Active || item.State == ExtensionPackageState.Disabled))
                 .OrderByDescending(item => item.ActivatedAt).ThenByDescending(item => item.StagedAt)
                 .FirstOrDefaultAsync(cancellationToken);
-            var now = _clock.UtcNow;
-            var package = new ExtensionPackageRecord
-            {
-                Id = Guid.CreateVersion7(),
-                RegistryId = registryId,
-                PreviousPackageId = previous?.Id,
-                ExtensionId = verified.Manifest.Id,
-                DisplayName = verified.Manifest.DisplayName,
-                Version = verified.Manifest.Version,
-                SdkVersion = verified.Manifest.SdkVersion,
-                Sha256 = verified.Sha256,
-                ContentSha256 = verified.ContentSha256,
-                PackagePath = Path.GetFullPath(verified.PackageRoot),
-                ManifestJson = File.ReadAllText(Path.Combine(verified.PackageRoot, "manifest.json")),
-                State = verified.Manifest.Permissions.Count == 0
-                    ? ExtensionPackageState.Staged
-                    : ExtensionPackageState.ReviewRequired,
-                StagedAt = now
-            };
-            db.ExtensionPackages.Add(package);
-            db.ExtensionPermissionReviews.AddRange(verified.Manifest.Permissions.Select(permission =>
-                new ExtensionPermissionReviewRecord
-                {
-                    Id = Guid.CreateVersion7(),
-                    ExtensionPackageId = package.Id,
-                    PermissionKind = permission.Kind.ToString().ToLowerInvariant(),
-                    PermissionValue = permission.Value,
-                    Required = permission.Required,
-                    Decision = ExtensionPermissionDecision.Pending,
-                    CreatedAt = now
-                }));
-            await AddLogAsync(db, package, "information", "package.staged", "Package staged for permission review.", "extension-stage", now);
+            var package = await AddStagedPackageAsync(db, verified, registryId, previous?.Id);
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return package;
@@ -275,6 +244,45 @@ public sealed partial class ExtensionControlPlaneService
             DeletePackageContents(verified.PackageRoot);
             throw;
         }
+    }
+
+    private async Task<ExtensionPackageRecord> AddStagedPackageAsync(AllstarrDbContext db,
+        VerifiedExtensionPackage verified, Guid? registryId, Guid? previousPackageId, string? goingBackFrom = null)
+    {
+        var now = _clock.UtcNow;
+        var package = new ExtensionPackageRecord
+        {
+            Id = Guid.CreateVersion7(),
+            RegistryId = registryId,
+            PreviousPackageId = previousPackageId,
+            ExtensionId = verified.Manifest.Id,
+            DisplayName = verified.Manifest.DisplayName,
+            Version = verified.Manifest.Version,
+            SdkVersion = verified.Manifest.SdkVersion,
+            Sha256 = verified.Sha256,
+            ContentSha256 = verified.ContentSha256,
+            PackagePath = Path.GetFullPath(verified.PackageRoot),
+            ManifestJson = File.ReadAllText(Path.Combine(verified.PackageRoot, "manifest.json")),
+            State = verified.Manifest.Permissions.Count == 0
+                ? ExtensionPackageState.Staged
+                : ExtensionPackageState.ReviewRequired,
+            HeldVersion = goingBackFrom,
+            StagedAt = now
+        };
+        db.ExtensionPackages.Add(package);
+        db.ExtensionPermissionReviews.AddRange(verified.Manifest.Permissions.Select(permission =>
+            new ExtensionPermissionReviewRecord
+            {
+                Id = Guid.CreateVersion7(),
+                ExtensionPackageId = package.Id,
+                PermissionKind = permission.Kind.ToString().ToLowerInvariant(),
+                PermissionValue = permission.Value,
+                Required = permission.Required,
+                Decision = ExtensionPermissionDecision.Pending,
+                CreatedAt = now
+            }));
+        await AddLogAsync(db, package, "information", "package.staged", "Package staged for permission review.", "extension-stage", now);
+        return package;
     }
 
     public async Task<ExtensionPackageRecord> ReviewAsync(
@@ -308,18 +316,17 @@ public sealed partial class ExtensionControlPlaneService
             review.Revision++;
         }
         package.ReviewedAt = now;
-        package.State = reviews.Any(item => item.Required && item.Decision == ExtensionPermissionDecision.Denied)
-            ? ExtensionPackageState.Failed
-            : ExtensionPackageState.Staged;
-        package.FailureCode = package.State == ExtensionPackageState.Failed ? "required_permission_denied" : null;
+        var denied = reviews.Any(item => item.Required && item.Decision == ExtensionPermissionDecision.Denied);
+        package.State = denied ? FailedState(package) : ExtensionPackageState.Staged;
+        package.FailureCode = denied ? "required_permission_denied" : null;
         package.Revision++;
-        await AddLogAsync(db, package, package.State == ExtensionPackageState.Failed ? "warning" : "information",
-            "permissions.reviewed", package.State == ExtensionPackageState.Failed
+        await AddLogAsync(db, package, denied ? "warning" : "information",
+            "permissions.reviewed", denied
                 ? "A required permission was denied."
                 : "Permissions reviewed; package is ready for activation.", "extension-review", now);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        if (package.State == ExtensionPackageState.Failed)
+        if (denied)
             DeletePackageContents(package.PackagePath);
         return package;
     }
@@ -408,7 +415,7 @@ public sealed partial class ExtensionControlPlaneService
         var normalizedFailure = string.IsNullOrWhiteSpace(failureCode)
             ? "activation_failed"
             : failureCode.Trim();
-        package.State = ExtensionPackageState.Failed;
+        package.State = FailedState(package);
         package.FailureCode = normalizedFailure[..Math.Min(normalizedFailure.Length, 100)];
         package.DisabledAt = _clock.UtcNow;
         package.Revision++;
@@ -484,8 +491,12 @@ public sealed partial class ExtensionControlPlaneService
         var package = await db.ExtensionPackages.SingleOrDefaultAsync(item => item.Id == packageId, cancellationToken)
                       ?? throw new KeyNotFoundException("Extension package not found.");
         if (package.Revision != expectedRevision) throw new DbUpdateConcurrencyException();
-        if (package.State is ExtensionPackageState.Active or ExtensionPackageState.ReviewRequired or ExtensionPackageState.Uninstalled)
+        if (package.State is ExtensionPackageState.Active or ExtensionPackageState.Uninstalled ||
+            package.State == ExtensionPackageState.ReviewRequired && !IsGoingBack(package))
             throw new InvalidOperationException("Disable or finish reviewing the package before uninstalling it.");
+        var dropped = package.State == ExtensionPackageState.Disabled
+            ? await DropPackagesToGoBackToAsync(db, package.ExtensionId, _clock.UtcNow, cancellationToken)
+            : [];
         package.State = ExtensionPackageState.Uninstalled;
         package.DisabledAt ??= _clock.UtcNow;
         package.Revision++;
@@ -493,6 +504,8 @@ public sealed partial class ExtensionControlPlaneService
             "Extension package content removed; provider account records were retained.",
             "extension-uninstall", _clock.UtcNow);
         await db.SaveChangesAsync(cancellationToken);
+        foreach (var item in dropped)
+            await CleanupSupersededPackageAsync(item, CancellationToken.None);
         return package;
     }
 
@@ -536,7 +549,7 @@ public sealed partial class ExtensionControlPlaneService
         }
         catch (ExtensionSdkValidationException)
         {
-            target.State = ExtensionPackageState.Failed;
+            target.State = FailedState(target);
             target.FailureCode = "staged_contents_invalid";
             target.DisabledAt = _clock.UtcNow;
             target.Revision++;
@@ -555,6 +568,7 @@ public sealed partial class ExtensionControlPlaneService
         var now = _clock.UtcNow;
         foreach (var current in superseded)
             await RetireSupersededPackageAsync(db, current, now);
+        var dropped = await KeepReplacedPackageAsync(db, target, superseded, now, cancellationToken);
         target.State = ExtensionPackageState.Active;
         target.ActivatedAt = now;
         target.DisabledAt = null;
@@ -563,7 +577,7 @@ public sealed partial class ExtensionControlPlaneService
             "Extension package activated.", "extension-activate", now);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        foreach (var current in superseded)
+        foreach (var current in superseded.Where(item => item.KeptAt == null).Concat(dropped))
             await CleanupSupersededPackageAsync(current, CancellationToken.None);
         return target;
     }

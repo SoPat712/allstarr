@@ -506,6 +506,7 @@ public sealed class ProviderHealthMigrationTests
                                         !(name == "job_schedules" && reader.GetName(index) is "LastFailureCode" or "LastFailureAt" or "ConsecutiveFailures") &&
                                         !(name == "library_tracks" && reader.GetName(index) is "Genres" or "Year" or "AddedAt" or "FileIsrc") &&
                                         !(name == "users" && reader.GetName(index) is "IsSynthetic" or "IsTrustedListener") &&
+                                        !(name == "extension_packages" && reader.GetName(index) is "KeptAt" or "HeldVersion") &&
                                         !(name == "downloaded_song_mappings" && reader.GetName(index) == "CacheIdentityJson"))
                         .Select(index => $"{reader.GetName(index)}={CanonicalValue(reader.GetValue(index))}")
                         .Order(StringComparer.Ordinal)
@@ -570,6 +571,7 @@ public sealed class ProviderHealthMigrationTests
             "\"Revision\" INTEGER NOT NULL DEFAULT 0" or "\"SendCount\" INTEGER NOT NULL DEFAULT 0" or
             "\"SignalPayloadJson\" TEXT NULL" or "\"SubmissionJson\" TEXT NULL") ||
         (table == "favorite_states" && component == "\"DisplayMetadataJson\" TEXT NULL") ||
+        (table == "extension_packages" && component is "\"KeptAt\" INTEGER NULL" or "\"HeldVersion\" TEXT NULL") ||
         (table == "listening_events" && component == "\"ResumePositionTicks\" INTEGER NULL") ||
         (table == "audit_events" && component is "\"SubjectId\" TEXT NULL" or "\"SubjectType\" TEXT NULL");
 

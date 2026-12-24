@@ -36,6 +36,7 @@ public sealed partial class AllstarrDbContext
             entity.Property(item => item.ManifestJson).IsRequired();
             entity.Property(item => item.State).HasConversion<string>().HasMaxLength(32);
             entity.Property(item => item.FailureCode).HasMaxLength(100);
+            entity.Property(item => item.HeldVersion).HasMaxLength(100);
             entity.Property(item => item.Revision).IsConcurrencyToken();
             entity.HasIndex(item => new { item.ExtensionId, item.Version, item.Sha256 });
             entity.HasIndex(item => new { item.ExtensionId, item.State });

@@ -22,7 +22,7 @@ public sealed partial class ExtensionControlPlaneService
 
         // The durable event also lets the next startup finish an interrupted filesystem cleanup.
         var pending = await db.ExtensionPackages.AsNoTracking().Where(package =>
-            package.State == ExtensionPackageState.Uninstalled && db.ExtensionLogs.Any(log =>
+            package.State == ExtensionPackageState.Uninstalled && package.KeptAt == null && db.ExtensionLogs.Any(log =>
                 log.ExtensionPackageId == package.Id && log.EventCode == "package.superseded"))
             .ToListAsync(cancellationToken);
         foreach (var package in pending)
@@ -55,7 +55,7 @@ public sealed partial class ExtensionControlPlaneService
                     throw new UnauthorizedAccessException("Package cleanup cannot traverse symbolic links.");
             await using var db = await _factory.CreateDbContextAsync(cancellationToken);
             var retainedPaths = await db.ExtensionPackages.Where(item => item.Id != package.Id &&
-                    item.State != ExtensionPackageState.Uninstalled)
+                    (item.State != ExtensionPackageState.Uninstalled || item.KeptAt != null))
                 .Select(item => item.PackagePath).ToListAsync(cancellationToken);
             var packagePath = Path.GetFullPath(package.PackagePath);
             if (retainedPaths.Any(path => Path.GetFullPath(path).Equals(packagePath, StringComparison.OrdinalIgnoreCase) ||

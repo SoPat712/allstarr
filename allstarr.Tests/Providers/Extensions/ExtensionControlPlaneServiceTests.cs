@@ -65,7 +65,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
 
         first = (await _service.ListPackagesAsync()).Single(item => item.Id == first.Id);
         Assert.Equal(ExtensionPackageState.Uninstalled, first.State);
-        Assert.False(Directory.Exists(first.PackagePath));
+        Assert.True(Directory.Exists(first.PackagePath)); // Kept to go back to.
         Assert.True(Directory.Exists(second.PackagePath));
         Assert.Equal(2, (await _service.ListPermissionReviewsAsync(first.Id)).Count);
         Assert.Equal(ExtensionPackageState.Active, second.State);
@@ -427,7 +427,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
             previous = (await _service.ListPackagesAsync()).Single(item => item.Id == previous.Id);
             await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.UninstallAsync(previous.Id, previous.Revision));
         }
-        Assert.False(Directory.Exists(previous.PackagePath));
+        Assert.True(Directory.Exists(previous.PackagePath)); // Kept to go back to.
         Assert.True(Directory.Exists(package.PackagePath));
         Assert.True(registry.TryGetCapability<IProviderMetadataCapability>(package.ExtensionId,
             ProviderCapabilityKind.Metadata, out var retainedCapability));
@@ -439,6 +439,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         package = await coordinator.UninstallAsync(package.Id, package.Revision);
         Assert.Equal(ExtensionPackageState.Uninstalled, package.State);
         Assert.False(Directory.Exists(package.PackagePath));
+        Assert.False(Directory.Exists(previous.PackagePath));
         var reinstalled = await _service.StageAsync(Package("4.0.0", "runtime"));
         Assert.NotEqual(package.Id, reinstalled.Id);
         Assert.Equal(ExtensionPackageState.ReviewRequired, reinstalled.State);
@@ -810,7 +811,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task UpdateRetiresFilesButPreservesSignInAccountsAndPermissionHistory(bool disabled)
+    public async Task UpdateKeepsTheReplacedFilesSignInAccountsAndPermissionHistory(bool disabled)
     {
         var handler = new SignedSessionHandler();
         var coordinator = Coordinator(handler);
@@ -832,7 +833,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         Assert.Equal(second.Id, Assert.Single(packages, item => item.State is
             ExtensionPackageState.Active or ExtensionPackageState.Disabled).Id);
         Assert.Equal(ExtensionPackageState.Uninstalled, packages.Single(item => item.Id == first.Id).State);
-        Assert.False(Directory.Exists(first.PackagePath));
+        Assert.True(Directory.Exists(first.PackagePath));
         Assert.True(Directory.Exists(second.PackagePath));
         Assert.Equal(protectedSession, File.ReadAllBytes(sessionPath));
         var retainedSession = await coordinator.SignedSessionStatusAsync(second.Id);
@@ -842,7 +843,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         Assert.Equal(firstReviews.Select(item => item.Id),
             (await _service.ListPermissionReviewsAsync(first.Id)).Select(item => item.Id));
 
-        // A subsequent review can still compare both historical versions, without their files.
+        // A subsequent review can still compare both historical versions.
         var third = await _service.StageAsync(Package("3.0.0", "third", signedSession: true));
         Assert.Equal(second.Id, third.PreviousPackageId);
         Assert.All(await _service.ListPermissionReviewsAsync(third.Id),
@@ -855,6 +856,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         await coordinator.DisableAsync(second.Id, second.Revision);
         second = (await _service.ListPackagesAsync()).Single(item => item.Id == second.Id);
         await coordinator.UninstallAsync(second.Id, second.Revision);
+        Assert.False(Directory.Exists(first.PackagePath));
         Assert.False(Directory.Exists(runtimeState));
         await using var db = await _factory.CreateDbContextAsync();
         Assert.Equal(2, await db.ProviderAccounts.CountAsync());

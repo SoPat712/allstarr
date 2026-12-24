@@ -48,6 +48,14 @@ public sealed class ExtensionPackageRecord
     public DateTimeOffset? ReviewedAt { get; set; }
     public DateTimeOffset? ActivatedAt { get; set; }
     public DateTimeOffset? DisabledAt { get; set; }
+    /// <summary>
+    /// Set on the package an update replaced: its files stay, so an administrator can go back to it. Only the last one is kept.
+    /// </summary>
+    public DateTimeOffset? KeptAt { get; set; }
+    /// <summary>
+    /// The version that isn't offered again until a newer one appears: the one an administrator went back from.
+    /// </summary>
+    public string? HeldVersion { get; set; }
     public long Revision { get; set; }
 }
 

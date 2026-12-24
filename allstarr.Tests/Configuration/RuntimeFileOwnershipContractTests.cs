@@ -62,6 +62,7 @@ public sealed class RuntimeFileOwnershipContractTests
             ["Core/Storage/DurableBackupService.DataProtection.cs"] = "data-protection keys restored from a backup, never replacing a key the server has",
             ["Core/Secrets/FileSecretKeyRingProvider.cs"] = "private encryption key ring",
             ["Providers/Extensions/ExtensionManager.cs"] = "extension packages",
+            ["Providers/Extensions/ExtensionControlPlaneService.GoBack.cs"] = "a new copy of the kept extension package, in the packages folder",
             ["Providers/Extensions/ExtensionHostBridge.Transform.cs"] = "invocation-scoped temporary audio",
             ["Providers/Extensions/ExtensionHostBridge.Segments.cs"] = "invocation-scoped temporary audio",
             ["Providers/Extensions/ExtensionHostBridge.Utilities.cs"] = "invocation-scoped temporary audio",

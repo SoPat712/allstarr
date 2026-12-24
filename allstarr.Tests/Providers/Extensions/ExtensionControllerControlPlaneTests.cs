@@ -135,6 +135,58 @@ public sealed class ExtensionControllerControlPlaneTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task GoingBackIsForAdministratorsAndShowsWhatIsKeptAndHeld()
+    {
+        await InstallAsync("1.0.0");
+        var second = await InstallAsync("2.0.0");
+        var request = new RevisionRequest { ExpectedRevision = second.Revision };
+        Assert.IsType<UnauthorizedObjectResult>(await Controller().GoBack(second.Id, request, default));
+        Assert.Equal(StatusCodes.Status403Forbidden,
+            Assert.IsType<ObjectResult>(await Controller(Session(administrator: false)).GoBack(second.Id, request, default)).StatusCode);
+        var administrator = Controller(Session(administrator: true));
+        Assert.True(Assert.Single(await PackagesAsync(administrator), item => item.GetProperty("Version").GetString() == "1.0.0")
+            .GetProperty("kept").GetBoolean());
+
+        var staged = Assert.IsType<OkObjectResult>(await administrator.GoBack(second.Id, request, default));
+
+        using var json = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(staged.Value));
+        Assert.Equal("1.0.0", json.RootElement.GetProperty("Version").GetString());
+        Assert.True(json.RootElement.GetProperty("goingBack").GetBoolean());
+        Assert.IsType<OkObjectResult>(await administrator.Activate(json.RootElement.GetProperty("Id").GetGuid(),
+            new RevisionRequest { ExpectedRevision = json.RootElement.GetProperty("Revision").GetInt64() }, default));
+        var packages = await PackagesAsync(administrator);
+        var running = Assert.Single(packages, item => item.GetProperty("active").GetBoolean());
+        Assert.Equal("1.0.0", running.GetProperty("Version").GetString());
+        Assert.Equal("2.0.0", running.GetProperty("HeldVersion").GetString());
+        Assert.False(running.GetProperty("goingBack").GetBoolean());
+        Assert.DoesNotContain(packages, item => item.GetProperty("kept").GetBoolean());
+        // Nothing is left to go back to, and that is said plainly.
+        var refused = Assert.IsType<BadRequestObjectResult>(await administrator.GoBack(running.GetProperty("Id").GetGuid(),
+            new RevisionRequest { ExpectedRevision = running.GetProperty("Revision").GetInt64() }, default));
+        Assert.Contains("no earlier version of Fixture to go back to", System.Text.Json.JsonSerializer.Serialize(refused.Value), StringComparison.Ordinal);
+    }
+
+    private static async Task<System.Text.Json.JsonElement[]> PackagesAsync(ExtensionController controller)
+    {
+        var response = Assert.IsType<OkObjectResult>(await controller.ListPackages(null, default));
+        return System.Text.Json.JsonSerializer.SerializeToElement(response.Value).EnumerateArray().ToArray();
+    }
+
+    private async Task<ExtensionPackageRecord> InstallAsync(string version)
+    {
+        var folder = Path.Combine(_root, "extensions", ".staging", version);
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "manifest.json"), $$"""
+            {"id":"fixture","displayName":"Fixture","version":"{{version}}","sdkVersion":"1","entryPoint":"index.js",
+             "capabilities":[{"kind":"metadata","hooks":["searchTracks"],"accountRequired":false,"accountScopes":[]}],"permissions":[]}
+            """);
+        File.WriteAllText(Path.Combine(folder, "index.js"), "registerExtension({ searchTracks: function() { return []; } });");
+        var manifest = ExtensionSdkV1.ParseManifest(File.ReadAllText(Path.Combine(folder, "manifest.json")));
+        var package = await _service.StageAsync(new(manifest, new string('a', 64), 1, 1, 2, folder, ExtensionSdkV1.ComputePackageContentSha256(folder)));
+        return await _service.ActivateAsync(package.Id, package.Revision);
+    }
+
+    [Fact]
     public async Task StoreDoesNotCountLegacyRollbackRowsAsInstalled()
     {
         var registry = await _service.AddRegistryAsync(new("Fixture", "https://extensions.example.test/index.json"));

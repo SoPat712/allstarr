@@ -28,7 +28,9 @@ public sealed class MigrationModelSnapshotTests
             "20261217030000_RemoveNotificationExtras", "20261217090000_RemoveConcerts", "20261221210000_LibraryFileChecks",
             "20261224180000_LibraryFileCodes",
             "20261224190000_LibraryTrackLyrics",
-            "20261224200000_NewVersionSchedule"],
+            "20261224200000_NewVersionSchedule",
+            "20261224180000_LibraryFileCodes", "20261224190000_LibraryTrackLyrics", "20261224200000_NewVersionSchedule",
+            "20261224210000_ExtensionGoingBack"],
             context.Database.GetMigrations());
         var migrations = context.GetService<IMigrationsAssembly>();
         var latest = migrations.CreateMigration(migrations.Migrations.Last().Value, context.Database.ProviderName!);
@@ -56,6 +58,8 @@ public sealed class MigrationModelSnapshotTests
         Assert.Contains(latest.TargetModel.GetEntityTypes(), entity => entity.GetTableName() == "library_better_copies");
         Assert.NotNull(latest.TargetModel.FindEntityType(typeof(LibraryFileCheckRecord)));
         Assert.NotNull(latest.TargetModel.FindEntityType(typeof(LibraryFileCodeRecord)));
+        Assert.NotNull(latest.TargetModel.FindEntityType(typeof(ExtensionPackageRecord))!.FindProperty("KeptAt"));
+        Assert.NotNull(latest.TargetModel.FindEntityType(typeof(ExtensionPackageRecord))!.FindProperty("HeldVersion"));
         Assert.NotNull(latest.TargetModel.FindEntityType(typeof(JobScheduleRecord))!.FindProperty("ConsecutiveFailures"));
         Assert.NotNull(latest.TargetModel.FindEntityType(typeof(LibraryTrackRecord))!.FindProperty("Year"));
         Assert.NotNull(latest.TargetModel.FindEntityType(typeof(LibraryTrackRecord))!.FindProperty("HasLyrics"));
