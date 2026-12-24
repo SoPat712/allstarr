@@ -110,11 +110,17 @@ public sealed class RequestTimingTests
         Assert.Null(RequestTiming.Current);
         for (var i = 0; i < 512; i++)
             using (RequestTiming.Current?.Stage("lock")) { }
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 10_000; i++)
-            using (RequestTiming.Current?.Stage("lock")) { }
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.Equal(0, allocated);
+        // The runtime can allocate a little on this thread once, while it swaps in faster code. A call that allocates
+        // does so in every round, so one round without any proves that the calls don't.
+        var fewest = long.MaxValue;
+        for (var round = 0; round < 10 && fewest > 0; round++)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 10_000; i++)
+                using (RequestTiming.Current?.Stage("lock")) { }
+            fewest = Math.Min(fewest, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.Equal(0, fewest);
     }
 
     [Theory]
