@@ -819,7 +819,7 @@
                     {invalid}
                     bind:value={pastedUrl}
                     type="text"
-                    placeholder="Paste a playlist or album link"
+                    placeholder="Paste a playlist link"
                     oninput={() => {
                       clearLink();
                       sourcePlaylistId = "";

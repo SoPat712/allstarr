@@ -172,7 +172,7 @@ public sealed partial class PlaylistLinksControllerContractTests
     [Theory]
     [InlineData("playlist", 200, null)]
     [InlineData("album", 400, "Albums are not supported yet.")]
-    [InlineData("track", 400, "Use a playlist or album link.")]
+    [InlineData("track", 400, "Use a playlist link.")]
     [InlineData("user", 400, "No source can read this link.")]
     public async Task PastedLinksRequireASessionAndReturnAPreviewOrAnExplicitResourceError(string kind, int status, string? error)
     {

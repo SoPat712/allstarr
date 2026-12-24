@@ -439,7 +439,7 @@ for (const width of [390, 1280]) {
       const dialog = page.getByRole("dialog", { name: "Import a playlist" });
       await dialog.getByRole("tab", { name: "Paste a link", exact: true }).click();
       const input = dialog.getByRole("textbox", { name: "Paste a link" });
-      await expect(input).toHaveAttribute("placeholder", "Paste a playlist or album link");
+      await expect(input).toHaveAttribute("placeholder", "Paste a playlist link");
       if (colorScheme === "dark") {
         await input.evaluate(element => {
           const data = new DataTransfer();

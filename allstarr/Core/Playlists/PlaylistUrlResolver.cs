@@ -113,7 +113,7 @@ public sealed class PlaylistUrlResolver(
         if (resolved.Resource.ResourceKind == ProviderResourceKind.Album)
             return new(resolved, ErrorCode: "album-not-supported", Error: "Albums are not supported yet.");
         if (resolved.Resource.ResourceKind != ProviderResourceKind.Playlist)
-            return new(resolved, ErrorCode: "playlist-required", Error: "Use a playlist or album link.");
+            return new(resolved, ErrorCode: "playlist-required", Error: "Use a playlist link.");
         var descriptor = resolved.Source!.Capabilities.FirstOrDefault(item =>
             item.Capability == ProviderCapabilityKind.Playlist && item.HasUsableImplementation);
         if (descriptor == null)

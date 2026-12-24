@@ -121,12 +121,12 @@ public sealed class ExtensionMetadataCapabilityAdapter : ExtensionCapabilityAdap
     private static object ArtistItemsRequest(ProviderArtistItemsRequest request) =>
         new { id = request.Id.Value, page = new { request.Page.Limit, request.Page.Cursor }, request.ExpectedSnapshotVersion };
 
-    // One malformed item (an untrimmed title, say) is left out instead of failing the whole page.
+    // One malformed item (an untrimmed title or a missing id, say) is left out instead of failing the whole page.
     private ProviderPage<T> MapPage<T>(JsonElement value, Func<JsonElement, T> map) => new(ProviderId,
         value.GetProperty("items").EnumerateArray().Select(item =>
         {
             try { return (Valid: true, Item: map(item)); }
-            catch (Exception error) when (error is ArgumentException or InvalidOperationException or KeyNotFoundException or FormatException)
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or KeyNotFoundException or FormatException or JsonException)
             {
                 return (Valid: false, Item: default(T)!);
             }

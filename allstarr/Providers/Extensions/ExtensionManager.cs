@@ -320,7 +320,7 @@ public class ExtensionManager : IDisposable
         if (Directory.Exists(EnsureContainedPath(package.PackagePath)))
             return await _controlPlane.RetryAsync(packageId, expectedRevision, cancellationToken: cancellationToken);
         if (!package.RegistryId.HasValue)
-            throw new InvalidOperationException("This local package's files are unavailable. Upload the package again before retrying.");
+            throw new InvalidOperationException("This local package's files are unavailable. Install the extension again from its registry.");
         if (!RemoteInstallEnabled && !trustedAdminRequest)
             throw new UnauthorizedAccessException("Restoring package files is limited to this server and trusted admin networks.");
         var registry = (await _controlPlane.ListRegistriesAsync(cancellationToken))

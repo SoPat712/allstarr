@@ -535,6 +535,26 @@ public sealed partial class ExtensionCapabilityAdapterTests
             "search", "fixture", original.Deadline, default));
     }
 
+    [Fact]
+    public async Task OneItemWithoutIdOrTitleIsLeftOutOfThePage()
+    {
+        var sandbox = new ExtensionSandbox(Path.GetTempPath(),
+            """{"id":"fixture-extension","displayName":"Fixture","version":"1.0.0"}""",
+            """
+            registerExtension({searchTracks:function(){return {items:[
+              {title:'No id',artists:[{name:'Artist'}]},
+              {id:'no-title',artists:[{name:'Artist'}]},
+              {id:'no-artist-name',title:'Track',artists:[{}]},
+              {id:'track',title:'Track',artists:[{name:'Artist'}]}]};}});
+            """, new HttpClientFactory(), NullLogger.Instance);
+        var adapter = new ExtensionMetadataCapabilityAdapter(sandbox, Manifest(ProviderCapabilityKind.Metadata, "searchTracks"));
+
+        var result = await adapter.SearchTracksAsync(Context(), new("query", new()));
+
+        Assert.True(result.IsSuccess, result.Error?.SafeMessage);
+        Assert.Equal("track", Assert.Single(result.RequireValue().Items).Id.Value);
+    }
+
     private sealed class WaitingSecretAccessor : allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor
     {
         public bool InUse { get; private set; }
