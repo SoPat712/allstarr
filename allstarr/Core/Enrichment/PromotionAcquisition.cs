@@ -115,7 +115,8 @@ public sealed class PromotionAcquisition(IDbContextFactory<AllstarrDbContext> fa
 }
 
 public sealed class PromotionDownloadJobHandler(IDbContextFactory<AllstarrDbContext> factory,
-    ManagedTrackDownloadService downloads) : IDurableJobHandler
+    ManagedTrackDownloadService downloads, ITrackIdentityService? identities = null, ICrossProviderLinkResolver? links = null,
+    IEffectiveProviderPolicyResolver? policies = null, IProviderRegistry? registry = null) : IDurableJobHandler
 {
     public string JobType => PromotionAcquisition.JobType;
     public async Task<DurableJobCompletion> ExecuteAsync(DurableJobExecutionContext execution, CancellationToken token)
@@ -124,10 +125,50 @@ public sealed class PromotionDownloadJobHandler(IDbContextFactory<AllstarrDbCont
         if (payload == null || execution.Claim.OwnerUserId is not { } owner || payload.Sources.Length == 0)
             return DurableJobCompletion.Failure("promotion_download_invalid", "The saved download request is invalid.");
         await using var db = await factory.CreateDbContextAsync(token);
-        if (!await db.Set<PromotionRunRecord>().AnyAsync(item => item.Id == payload.RunId && item.OwnerUserId == owner && item.Outcome != "Cancelled", token))
-            return DurableJobCompletion.Cancelled();
+        var run = await db.Set<PromotionRunRecord>().AsNoTracking()
+            .SingleOrDefaultAsync(item => item.Id == payload.RunId && item.OwnerUserId == owner && item.Outcome != "Cancelled", token);
+        if (run == null) return DurableJobCompletion.Cancelled();
+        if (LibraryPromotionService.ReadAlbum(run)?.Tracks.FirstOrDefault(item => item.RecordingId == payload.RecordingId)?.Song is { } song)
+            payload = payload with
+            {
+                Sources = await WithFoundCopiesAsync(payload, song, new ProviderActorContext(ProviderActorKind.SystemJob, null,
+                    durableJobId: execution.Claim.JobId, actingForUserId: owner), execution.Claim.CorrelationId, token)
+            };
         return await RunAsync(payload, source => downloads.ExecuteAsync(Command(payload, source, owner, execution.Claim.JobId,
             execution.Claim.CorrelationId, execution.Claim.AttemptNumber), token));
+    }
+
+    // The router only knows the services a song is linked to, and a song added with its album was often never played, so it
+    // is linked to none: the add then depended on the one service the album was opened on. The song is looked up on the
+    // services without a link first, by its ISRC and the matching rules, and a sure copy is downloaded directly.
+    internal async Task<PromotionDownloadSource[]> WithFoundCopiesAsync(PromotionDownloadPayload payload, Song song, ProviderActorContext actor,
+        string correlationId, CancellationToken token)
+    {
+        if (identities == null || links == null || actor.EffectiveUserId is not { } owner || payload.Sources.All(source => !source.Recording))
+            return payload.Sources;
+        try
+        {
+            // A copy found here has no stored rating, so a clean-only listener keeps to the services the router knows.
+            if (policies != null && (await policies.ResolveForUserAsync(owner, token)).Preferences.ExplicitFilter == "CleanOnly") return payload.Sources;
+            // Any link, even one that was replaced or released, was decided already and stays the router's to judge.
+            if (!(await identities.FindLinkedProvidersAsync([payload.RecordingId], token)).TryGetValue(payload.RecordingId, out var linked))
+                return payload.Sources;
+            string Service(string id) => registry?.ResolveProviderId(id) ?? id;
+            var decided = linked.Select(Service).ToHashSet(StringComparer.Ordinal);
+            if (payload.Sources.All(source => !source.Recording || decided.Contains(source.ProviderId))) return payload.Sources;
+            var known = payload.Sources.Where(source => !source.Recording)
+                .Select(source => new ProviderExternalResourceId(source.ProviderId, ProviderResourceKind.Track, source.ExternalId)).ToArray();
+            var found = await links.ResolveAsync(new(payload.RecordingId.ToString("N"), song.ExternalProvider is { Length: > 0 } from ? from : "allstarr",
+                    song.ExternalId is { Length: > 0 } id ? id : payload.RecordingId.ToString("D"), song.Title, song.Artist, song.Album, song.AlbumArtist,
+                    song.Duration * 1000L, song.Isrc, song.ProviderIds.GetValueOrDefault("musicbrainz_recordingid"), null),
+                known, actor, correlationId, token);
+            var copies = found.Where(item => item.Verified).GroupBy(item => Service(item.ProviderId))
+                .ToDictionary(group => group.Key, group => group.MaxBy(item => item.Confidence)!.ExternalId, StringComparer.Ordinal);
+            return payload.Sources.Select(source => source.Recording && !decided.Contains(source.ProviderId) &&
+                copies.TryGetValue(source.ProviderId, out var copy) ? source with { ExternalId = copy, Recording = false } : source).ToArray();
+        }
+        // The lookup only adds sources: when it fails, the add goes on with those it had.
+        catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested) { return payload.Sources; }
     }
 
     // A recording source asks the router for the recording's song on that one service, the way playback finds it.

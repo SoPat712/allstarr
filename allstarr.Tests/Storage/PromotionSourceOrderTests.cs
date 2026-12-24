@@ -1,7 +1,10 @@
+using allstarr.Core.Capabilities;
 using allstarr.Core.Downloads;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Jobs;
+using allstarr.Core.Matching;
 using allstarr.Models.Domain;
+using Moq;
 
 namespace allstarr.Tests;
 
@@ -248,6 +251,46 @@ public sealed class PromotionSourceOrderTests
 
         Assert.Equal(new[] { "deezer", "apple-musickit" }, tried);
         Assert.Equal(DurableJobCompletionKind.Succeeded, completion.Kind);
+    }
+
+    // Songs added with their album were often never played, so no service but the album's own is linked to them.
+    [Fact]
+    public async Task ASongNoOtherServiceIsLinkedToIsLookedUpBeforeItsDownload()
+    {
+        var recording = Guid.NewGuid();
+        var track = Track(recording);
+        (track.Song.Title, track.Song.Artist, track.Song.Duration, track.Song.Isrc) = ("Oblivion", "Grimes", 251, "GBAFL1100342");
+        var payload = new PromotionDownloadPayload(Guid.NewGuid(), recording, PromotionAcquisition.Sources(Profile, track, [track.Song],
+            [.. Order, "qobuz", "tidal"]), Profile);
+        var linked = new HashSet<string>();
+        var identities = new Mock<ITrackIdentityService>();
+        identities.Setup(item => item.FindLinkedProvidersAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new Dictionary<Guid, IReadOnlySet<string>> { [recording] = linked });
+        ExternalTrackMatchSnapshot? asked = null;
+        var links = new Mock<ICrossProviderLinkResolver>();
+        links.Setup(item => item.ResolveAsync(It.IsAny<ExternalTrackMatchSnapshot>(), It.IsAny<IReadOnlyList<ProviderExternalResourceId>>(),
+                It.IsAny<ProviderActorContext>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback((ExternalTrackMatchSnapshot song, IReadOnlyList<ProviderExternalResourceId> _, ProviderActorContext _, string _, CancellationToken _) => asked = song)
+            .ReturnsAsync([new("apple-musickit", "1000000002", true, 0.99, "isrc-lookup"), new("qobuz", "a-namesake", false, 0.6, "cross-service-match")]);
+        var handler = new PromotionDownloadJobHandler(null!, null!, identities.Object, links.Object);
+        Task<PromotionDownloadSource[]> FindAsync() => handler.WithFoundCopiesAsync(payload, track.Song,
+            new(ProviderActorKind.SystemJob, null, durableJobId: Guid.NewGuid(), actingForUserId: Guid.NewGuid()), "correlation", CancellationToken.None);
+
+        var sources = await FindAsync();
+
+        // The order stays; only a sure copy is downloaded directly, and the unsure one is left to the router.
+        Assert.Equal(payload.Sources.Select(item => item.ProviderId), sources.Select(item => item.ProviderId));
+        Assert.Equal(("1000000002", false), (sources[0].ExternalId, sources[0].Recording));
+        Assert.All(sources.Where(item => item.ProviderId is "spotiflac-deezer" or "qobuz" or "tidal"), item => Assert.True(item.Recording));
+        Assert.Equal(("Oblivion", "GBAFL1100342", 251000L), (asked!.Title, asked.Isrc, asked.DurationMilliseconds));
+
+        // A service whose link was already decided, by the listener perhaps, is left to the router.
+        linked.Add("apple-musickit");
+        Assert.True((await FindAsync())[0].Recording);
+        linked.Clear();
+        links.Setup(item => item.ResolveAsync(It.IsAny<ExternalTrackMatchSnapshot>(), It.IsAny<IReadOnlyList<ProviderExternalResourceId>>(),
+            It.IsAny<ProviderActorContext>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException("down"));
+        Assert.Equal(payload.Sources, await FindAsync());
     }
 
     [Fact]

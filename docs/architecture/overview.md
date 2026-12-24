@@ -197,7 +197,7 @@ Optional Odesli jobs run after a saved match, cache and rate-limit public cross-
 
 ## Library additions, kept files and favorites
 
-Album metadata supplies missing parent album links and release metadata for child tracks, preserving explicit track values before caching. Library promotion refreshes incomplete source metadata, resolves provider-native album IDs, and identifies the selected release track by a unique provider identity or ISRC. Song and album additions use the same release metadata.
+Album metadata supplies missing parent album links and release metadata for child tracks, preserving explicit track values before caching. Library promotion refreshes incomplete source metadata, resolves provider-native album IDs, and identifies the selected release track by a unique provider identity or ISRC. Song and album additions use the same release metadata. A song's download tries the listener's download services in order; one the song isn't linked to is asked for it first through `CrossProviderLinkResolver`, by ISRC and the matching rules, and only a verified match is downloaded.
 
 Naming profiles require an explicit confirmation; detection only applies a pattern when all sampled paths agree. Preview, queueing and placement reject missing year or track-number fields used by that pattern rather than silently changing its layout. Indexed album folders are checked within the accessible selected library and approved root. A conflicting year requires a per-add destination choice, preserved in the durable request and revalidated before placement. The choice changes naming fields only, preserving source metadata and tags; an existing layout that cannot be reproduced blocks the add.
 
