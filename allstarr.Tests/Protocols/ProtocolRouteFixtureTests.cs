@@ -2140,6 +2140,7 @@ public sealed partial class ProtocolRouteFixtureTests
 
     [Theory]
     [InlineData("/Albums/ext-deezer-album-42/InstantMix?Limit=2&api_key=fixture-key", "album")]
+    [InlineData("/Items/ext-deezer-album-42/InstantMix?Limit=2&api_key=fixture-key", "album")]
     [InlineData("/Artists/ext-deezer-artist-42/InstantMix?Limit=2&api_key=fixture-key", "artist")]
     [InlineData("/Artists/InstantMix?id=ext-deezer-artist-42&Limit=2&api_key=fixture-key", "artist")]
     public async Task JellyfinExternalInstantMix_UsesTheTypedProviderResource(

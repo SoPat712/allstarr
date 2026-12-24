@@ -49,6 +49,9 @@ public sealed class JellyfinMusicEndpointPolicyTests
     [InlineData("GET", "/Genres/Rock")]
     [InlineData("GET", "/Users/user-id")]
     [InlineData("HEAD", "/Users/user-id")]
+    [InlineData("GET", "/Items/library-album/Ancestors")]
+    [InlineData("GET", "/Items/library-album/ThemeMedia")]
+    [InlineData("GET", "/Items/library-album/Collections")]
     public void Evaluate_AllowsMusicAndRequiredClientRoutes(string method, string target)
     {
         var decision = Evaluate(method, target);
@@ -167,7 +170,9 @@ public sealed class JellyfinMusicEndpointPolicyTests
     [InlineData("HEAD", "/Audio/ext-provider-song-1/stream.flac", true)]
     [InlineData("POST", "/UserFavoriteItems/ext-provider-song-1", true)]
     [InlineData("GET", "/Items/ext-provider-album-1/PlaybackInfo", false)]
-    [InlineData("GET", "/Items/ext-provider-album-1/InstantMix", false)]
+    [InlineData("GET", "/Items/ext-provider-album-1/InstantMix", true)]
+    [InlineData("GET", "/Items/ext-provider-artist-1/InstantMix", true)]
+    [InlineData("GET", "/Items/ext-provider-playlist-1/InstantMix", false)]
     [InlineData("GET", "/Items/ext-provider-artist-1/Similar", true)]
     [InlineData("GET", "/Audio/ext-provider-playlist-1/Lyrics", false)]
     [InlineData("POST", "/UserFavoriteItems/allstarr-vpl-0198a537719c7ea89e5a17e1f2f963f0", false)]

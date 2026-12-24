@@ -58,7 +58,8 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
         // An app may ask for several kinds at once ("Audio,AudioBook") or for films on its search page. It gets what a
         // Jellyfin server with only music libraries answers: the music it named, or an empty list.
         var musicKinds = JellyfinMusicEndpointPolicy.MusicKindsOfMixedListing(context.Request);
-        if (musicKinds is { Count: 0 } && EmptyMusicListingAttribute.Answers(context.Request.Path))
+        if (musicKinds is { Count: 0 } && EmptyMusicListingAttribute.Answers(context.Request.Path) ||
+            JellyfinMusicEndpointPolicy.ItemWithoutExtras(context.Request) != null)
         {
             context.Items[EmptyMusicListingAttribute.ItemKey] = true;
             await next(context);

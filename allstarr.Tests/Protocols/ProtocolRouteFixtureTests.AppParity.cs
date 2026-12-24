@@ -113,13 +113,57 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.All(asked, route => Assert.Equal("/Users/Me", route));
     }
 
+    [Theory]
+    // What Jellyfin Web asks when it opens an album, and other apps when they open a song. Jellyfin answers each with an
+    // empty list; the refusals sent before were read as a lost sign-in by some.
+    [InlineData("/Items/ext-deezer-album-1/Ancestors?userId=user-1", "[]")]
+    [InlineData("/Items/allstarr-vpl-0198a537719c7ea89e5a17e1f2f963f0/Ancestors?userId=user-1", "[]")]
+    [InlineData("/Items/ext-deezer-album-1/Collections?userId=user-1", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")]
+    [InlineData("/Items/ext-deezer-artist-1/ThemeSongs?userId=user-1", """{"Items":[],"TotalRecordCount":0,"StartIndex":0,"OwnerId":"ext-deezer-artist-1"}""")]
+    [InlineData("/Users/user-1/Items/ext-deezer-song-1/Intros?x=1", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")]
+    [InlineData("/Users/user-1/Items/ext-deezer-song-1/SpecialFeatures?x=1", "[]")]
+    public async Task ItemOutsideTheLibrary_HasNoExtrasRatherThanARefusal(string path, string expected)
+    {
+        var asked = new ConcurrentQueue<string>();
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            asked.Enqueue(request.RequestUri!.AbsolutePath);
+            return Json(200, AppUser);
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync($"{path}&{AppKey}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(expected, await response.Content.ReadAsStringAsync());
+        Assert.All(asked, route => Assert.Equal("/Users/Me", route));
+    }
+
     [Fact]
-    public async Task ListingOfOtherKinds_StillNeedsASignIn()
+    public async Task ItemOutsideTheLibrary_HasEmptyThemeMediaInJellyfinsShape()
+    {
+        using var factory = new ProtocolFactory("Jellyfin", _ => Json(200, AppUser));
+        using var client = factory.CreateClient();
+
+        using var body = JsonDocument.Parse(await client.GetStringAsync($"/Items/ext-deezer-album-1/ThemeMedia?userId=user-1&{AppKey}"));
+
+        Assert.Equal(["ThemeVideosResult", "ThemeSongsResult", "SoundtrackSongsResult"], body.RootElement.EnumerateObject().Select(part => part.Name));
+        Assert.All(body.RootElement.EnumerateObject(), part =>
+        {
+            Assert.Equal(0, part.Value.GetProperty("Items").GetArrayLength());
+            Assert.Equal("ext-deezer-album-1", part.Value.GetProperty("OwnerId").GetString());
+        });
+    }
+
+    [Theory]
+    [InlineData("/Items?IncludeItemTypes=Movie")]
+    [InlineData("/Items/ext-deezer-album-1/ThemeMedia")]
+    public async Task ListingOfOtherKinds_StillNeedsASignIn(string path)
     {
         using var factory = new ProtocolFactory("Jellyfin", _ => Json(401, "{}"));
         using var client = factory.CreateClient();
 
-        using var response = await client.GetAsync("/Items?IncludeItemTypes=Movie");
+        using var response = await client.GetAsync(path);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }

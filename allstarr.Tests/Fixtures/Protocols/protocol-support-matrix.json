@@ -97,7 +97,7 @@
     "authBoundary": "Unreviewed operations deny by default; opaque native items require backend type verification and synthesized IDs are admitted only on implemented client routes.",
     "fixture": "jellyfin-openapi-qualification.json; jellyfin-openapi-10.11-qualification.json",
     "testLocation": "ProtocolSupportMatrixTests; JellyfinMusicEndpointPolicyTests; JellyfinImageAuthenticationContractTests",
-    "notes": "All 364 v12 operations are checked: 115 are explicitly allowed and 249 denied. All 388 v10.11 operations are checked: 125 allowed and 263 denied. Typed synthetic resources and playlist operations are separately partitioned into supported, target-required, controller-denied, policy-denied, and not-applicable modes. Intentional differences, DTO identifiers, safe live modes, and the unavailable Jellyfin 12 runtime are recorded."
+    "notes": "All 364 v12 operations are checked: 135 are explicitly allowed and 229 denied. All 388 v10.11 operations are checked: 145 allowed and 243 denied. Typed synthetic resources and playlist operations are separately partitioned into supported, target-required, controller-denied, policy-denied, and not-applicable modes. Intentional differences, DTO identifiers, safe live modes, and the unavailable Jellyfin 12 runtime are recorded."
   },
   {
     "protocol": "jellyfin",

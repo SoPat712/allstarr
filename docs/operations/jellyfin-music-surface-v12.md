@@ -53,7 +53,7 @@ Allstarr upgrades the client connection.
 
 | Area | Routes | Behavior |
 | --- | --- | --- |
-| Browse and search | `Items`, user `Items`, `Search/Hints`, `Artists`, `Albums`, `Songs`, `Genres`, `MusicGenres` | Untyped, nonrecursive root requests return native music library and playlist folders. Other untyped generic requests are constrained to music kinds. Search interleaves local and enabled provider results. |
+| Browse and search | `Items`, user `Items`, `Search/Hints`, `Artists`, `Albums`, `Songs`, `Genres`, `MusicGenres` | Untyped, nonrecursive root requests return native music library and playlist folders. Other untyped generic requests are constrained to music kinds. Search interleaves local and enabled provider results; a search that asks for playlists beside music lists the playlists after them. |
 | Recommendations | `Items/Latest`, `Items/Suggestions`, `UserItems/Resume`, instant mixes, similar items | Generic queries are constrained to music/audio. Opaque item routes require a verified music item. |
 | Library discovery | `Library/MediaFolders`, `UserViews`, `Items/Root`, `Items/Counts`, `Items/Filters*` | Views and folders are filtered to the configured/detected music libraries and Jellyfin's playlists folder, which apps show as the Playlists tile. Non-music counts are zeroed. |
 | Metadata and art | item detail, music item images, ancestors, collections, external IDs, remote images | Local opaque IDs are type-checked before proxying. External resources are synthesized by Allstarr. |
@@ -114,8 +114,8 @@ that an older user-scoped route is sent in its Jellyfin 12 shape (see
 
 `allstarr.Tests/Fixtures/Protocols/jellyfin-openapi-qualification.json` is the
 machine-readable 12.0 review record. It classifies all 364 operations:
-46 client-control, 46 music-scoped, 36 requiring a verified music item, two
-requiring a verified native playlist, and 234 denied by default. Dashboard
+46 client-control, 46 music-scoped, 41 requiring a verified music item, two
+requiring a verified native playlist, and 229 denied by default. Dashboard
 configuration APIs under `/web/ConfigurationPage(s)` remain denied even though
 static Jellyfin web bootstrap assets are public.
 
@@ -124,14 +124,16 @@ operations in Jellyfin 10.11.11. It records the 25 version-only operations:
 query-form artist instant mix and the old music-genre root, legacy audio HLS and
 playing-item reports are allowed with their documented checks; video HLS,
 network-share, recording, encoding-control, and other non-music operations are
-denied. In total 140 operations are allowed and 248 are denied.
+denied. In total 145 operations are allowed and 243 are denied.
 
 The same contract separately classifies synthesized IDs. Core detail, artwork,
 playback-info, download/file, audio stream, lyrics read, similar/instant-mix,
-and favorite routes are handled by Allstarr. Unimplemented editing,
-remote-image, ancestors/collections, rating, played, and generic user-data
-routes are denied for synthesized IDs rather than forwarding an Allstarr-only
-identifier to Jellyfin.
+and favorite routes are handled by Allstarr. What Jellyfin lists beside an item
+(ancestors, collections, theme media, theme songs and videos, intros, local
+trailers, special features and external ID types) is answered as an empty list in
+Jellyfin's shape, after the sign-in check. Unimplemented editing, remote-image,
+rating, played, and generic user-data routes are denied for synthesized IDs
+rather than forwarding an Allstarr-only identifier to Jellyfin.
 
 External and virtual playlist IDs are separately checked. Pure virtual reads
 are projected by Allstarr. Writable hybrid aliases use the same injected

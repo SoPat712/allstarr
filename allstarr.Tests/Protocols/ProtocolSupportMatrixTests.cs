@@ -127,7 +127,12 @@ public sealed class ProtocolSupportMatrixTests
             .EnumerateArray()
             .Select(value => value.GetString()!)
             .ToHashSet(StringComparer.Ordinal);
-        Assert.All(synthesizedDenied, operationId =>
+        // What Jellyfin lists beside an item; one outside the library has none of it.
+        var synthesizedEmpty = contract.GetProperty("synthesizedEmptyOperations")
+            .EnumerateArray()
+            .Select(value => value.GetString()!)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.All(synthesizedDenied.Concat(synthesizedEmpty), operationId =>
             Assert.Equal(JellyfinEndpointAccess.RequiresMusicItem, reviewed[operationId]));
 
         var operations = new List<(string Id, string Method, string Path)>();
@@ -176,8 +181,10 @@ public sealed class ProtocolSupportMatrixTests
             var supportsSynthesized = JellyfinMusicEndpointPolicy.SupportsSynthesizedItemRoute(
                 synthesizedContext.Request,
                 synthesizedId);
+            Assert.Equal(synthesizedEmpty.Contains(operation.Id),
+                JellyfinMusicEndpointPolicy.ItemWithoutExtras(synthesizedContext.Request) != null);
             Assert.True(
-                supportsSynthesized != synthesizedDenied.Contains(operation.Id),
+                supportsSynthesized != (synthesizedDenied.Contains(operation.Id) || synthesizedEmpty.Contains(operation.Id)),
                 $"{operation.Method} {operation.Path} ({operation.Id}) has an unreviewed synthesized-resource mode");
         }
 

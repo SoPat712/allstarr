@@ -162,6 +162,25 @@ public static class JellyfinMusicEndpointPolicy
         return music.Length == kinds.Length ? null : music;
     }
 
+    private static readonly HashSet<string> ItemExtras = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ancestors", "collections", "externalidinfos", "intros", "localtrailers", "specialfeatures", "thememedia", "themesongs", "themevideos"
+    };
+
+    /// <summary>
+    /// The item whose extras an app reads for its page (the folders above it, theme music, collections it is in), when
+    /// the item isn't in the library. Such an item has none, and Jellyfin says so with an empty list, never a refusal.
+    /// </summary>
+    public static string? ItemWithoutExtras(HttpRequest request)
+    {
+        if (!HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method)) return null;
+        var segments = Normalize(request.Path.Value).Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var item = segments.Length == 3 && segments[0].Equals("items", StringComparison.OrdinalIgnoreCase) ? segments[1]
+            : segments.Length == 5 && segments[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
+              segments[2].Equals("items", StringComparison.OrdinalIgnoreCase) ? segments[3] : null;
+        return item != null && ItemExtras.Contains(segments[^1]) && IsSynthesizedMusicItemId(item) ? item : null;
+    }
+
     private static readonly HashSet<string> OtherMediaTypes = new(StringComparer.OrdinalIgnoreCase) { "Video", "Photo", "Book" };
 
     // Jellyfin Web reads these on its home and search pages whatever the server holds, and asks again when refused.
@@ -274,11 +293,11 @@ public static class JellyfinMusicEndpointPolicy
             if (segments[2].Equals("playbackinfo", StringComparison.OrdinalIgnoreCase))
                 return isSong && (isGet || HttpMethods.IsPost(method)) && segments.Length == 3;
             if (!isGet || segments.Length != 3) return false;
-            if (segments[2].Equals("similar", StringComparison.OrdinalIgnoreCase))
+            // Jellyfin Web asks for the mix of an album or artist here, other apps under Albums and Artists.
+            if (segments[2].Equals("similar", StringComparison.OrdinalIgnoreCase) ||
+                segments[2].Equals("instantmix", StringComparison.OrdinalIgnoreCase))
                 return isSong || IsSynthesizedArtistId(itemId) || IsSynthesizedAlbumId(itemId);
-            return isSong &&
-                   (segments[2].Equals("instantmix", StringComparison.OrdinalIgnoreCase) ||
-                    segments[2].Equals("lyrics", StringComparison.OrdinalIgnoreCase));
+            return isSong && segments[2].Equals("lyrics", StringComparison.OrdinalIgnoreCase);
         }
 
         if (segments[0].Equals("audio", StringComparison.OrdinalIgnoreCase) && segments.Length == 5 &&
@@ -685,14 +704,11 @@ public static class JellyfinMusicEndpointPolicy
                suffix.Equals("download", StringComparison.OrdinalIgnoreCase) ||
                suffix.Equals("file", StringComparison.OrdinalIgnoreCase) ||
                suffix.Equals("similar", StringComparison.OrdinalIgnoreCase) ||
-               suffix.Equals("collections", StringComparison.OrdinalIgnoreCase) ||
                suffix.Equals("instantmix", StringComparison.OrdinalIgnoreCase) ||
                suffix.Equals("playbackinfo", StringComparison.OrdinalIgnoreCase) ||
                suffix.Equals("lyrics", StringComparison.OrdinalIgnoreCase) ||
-               suffix.Equals("themesongs", StringComparison.OrdinalIgnoreCase) ||
-               suffix.Equals("ancestors", StringComparison.OrdinalIgnoreCase) ||
                suffix.Equals("remoteimages", StringComparison.OrdinalIgnoreCase) ||
-               suffix.Equals("externalidinfos", StringComparison.OrdinalIgnoreCase);
+               segments.Length == 3 && ItemExtras.Contains(suffix);
     }
 
     private static bool IsMusicQueryRoute(string method, string path, IQueryCollection query)
