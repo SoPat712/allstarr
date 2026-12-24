@@ -94,8 +94,10 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("native-track", Assert.Single(manager.GetActivePlaybackStates(TimeSpan.FromMinutes(5))).ItemId);
     }
 
-    [Fact]
-    public async Task SyntheticActivity_JellyfinSessionsHideExistingProviderStateAfterPersistedDesignation()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SyntheticActivity_JellyfinSessionsHideExistingProviderStateAfterPersistedDesignation(bool acceptsCompressed)
     {
         var recorded = new List<PlaybackSignalRequest>();
         using var factory = SyntheticJellyfinFactory(recorded, [], false);
@@ -127,8 +129,12 @@ public sealed partial class ProtocolRouteFixtureTests
             await db.SaveChangesAsync();
         }
 
+        if (acceptsCompressed) client.DefaultRequestHeaders.AcceptEncoding.ParseAdd("gzip");
         using var response = await client.GetAsync("/Sessions");
-        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        await using var answer = await response.Content.ReadAsStreamAsync();
+        await using var unpacked = acceptsCompressed
+            ? new System.IO.Compression.GZipStream(answer, System.IO.Compression.CompressionMode.Decompress) : answer;
+        using var body = await JsonDocument.ParseAsync(unpacked);
         var rows = body.RootElement.EnumerateArray().ToArray();
         Assert.False(rows[0].TryGetProperty("NowPlayingItem", out _));
         Assert.Equal("native-track", rows[1].GetProperty("NowPlayingItem").GetProperty("Id").GetString());

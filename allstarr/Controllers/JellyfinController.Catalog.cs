@@ -27,7 +27,7 @@ public partial class JellyfinController
         var endpoint = userId == null ? $"Items{Request.QueryString}" : JellyfinItemRoutes.Items(userId, Request.QueryString.Value);
         var unfiltered = IsUnfilteredNativeCatalogView(artistAlbums ? parent : null);
         var upstreamTask = _proxyService.SendPassthroughResponseAsync(
-            Request, endpoint, HttpContext.RequestAborted);
+            Request, endpoint, HttpContext.RequestAborted, readHere: unfiltered);
         using var detailCancellation = albumSongs && unfiltered
             ? CancellationTokenSource.CreateLinkedTokenSource(HttpContext.RequestAborted) : null;
         var detailTask = albumSongs && unfiltered ? _proxyService.GetJsonAsync(

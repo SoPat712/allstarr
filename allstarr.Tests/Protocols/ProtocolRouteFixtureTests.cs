@@ -4767,7 +4767,23 @@ public sealed partial class ProtocolRouteFixtureTests
                 throw new InvalidOperationException(
                     $"Allstarr asked for {request.RequestUri.AbsolutePath}; use the Jellyfin 12 route (Items?userId=, UserViews?userId=, ...).");
             }
-            return _responder(request);
+            return CompressedWhenAsked(request, _responder(request));
+        }
+
+        // Jellyfin compresses its JSON for a request that accepts it, and nearly every app's request does.
+        private HttpResponseMessage CompressedWhenAsked(HttpRequestMessage request, HttpResponseMessage response)
+        {
+            if (_backend != "Jellyfin" || !request.Headers.AcceptEncoding.Any(encoding => encoding.Value == "gzip") ||
+                response.Content.Headers.ContentType?.MediaType != "application/json" || response.Content.Headers.ContentEncoding.Count > 0)
+                return response;
+            using var packed = new MemoryStream();
+            using (var gzip = new System.IO.Compression.GZipStream(packed, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true))
+                response.Content.CopyTo(gzip, null, CancellationToken.None);
+            var content = new ByteArrayContent(packed.ToArray());
+            content.Headers.ContentType = response.Content.Headers.ContentType;
+            content.Headers.ContentEncoding.Add("gzip");
+            response.Content = content;
+            return response;
         }
 
         protected override void Dispose(bool disposing)

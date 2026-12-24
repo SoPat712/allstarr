@@ -52,6 +52,38 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.VerifyAll();
     }
 
+    // Apps ask for compressed answers. The page is read all the same, and the app still gets it compressed.
+    [Theory]
+    [InlineData("artist")]
+    [InlineData("album")]
+    public async Task JellyfinNativeCatalog_AppendsForAnAppThatAcceptsCompressedAnswers(string kind)
+    {
+        var gateway = JellyfinCatalogGateway(kind, false);
+        var name = kind == "artist" ? "Visions" : "Oblivion";
+        var type = kind == "artist" ? "MusicAlbum" : "Audio";
+        using var factory = JellyfinCatalogFactory(gateway.Object, kind,
+            $$$"""{"Items":[{"Id":"native-child","Name":"{{{name}}}","Type":"{{{type}}}","ProviderIds":{"UPC":"012345678905"}}],"TotalRecordCount":1}""");
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.AcceptEncoding.ParseAdd("gzip, deflate, br, zstd");
+        if (kind == "album")
+        {
+            using var parent = await client.GetAsync("/Users/user-1/Items/native-parent?api_key=fixture-key");
+            Assert.Equal(HttpStatusCode.OK, parent.StatusCode);
+        }
+        var filter = kind == "artist" ? "ArtistIds=native-parent&IncludeItemTypes=MusicAlbum" : "ParentId=native-parent";
+
+        using var response = await client.GetAsync($"/Users/user-1/Items?{filter}&api_key=fixture-key");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("br", Assert.Single(response.Content.Headers.ContentEncoding));
+        await using var unpacked = new System.IO.Compression.BrotliStream(await response.Content.ReadAsStreamAsync(),
+            System.IO.Compression.CompressionMode.Decompress);
+        using var body = await JsonDocument.ParseAsync(unpacked);
+        Assert.Equal(["native-child", kind == "artist" ? "ext-deezer-album-missing" : "ext-deezer-song-missing"],
+            body.RootElement.GetProperty("Items").EnumerateArray().Select(row => row.GetProperty("Id").GetString()));
+        gateway.VerifyAll();
+    }
+
     [Theory]
     [InlineData("artist", false)]
     [InlineData("album", false)]

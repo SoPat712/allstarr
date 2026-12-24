@@ -117,7 +117,7 @@ public partial class JellyfinController
     private async Task<IActionResult> ReadPlaybackSessionsAsync()
     {
         var endpoint = "Sessions" + Request.QueryString.Value;
-        var upstream = await _proxyService.SendPassthroughResponseAsync(Request, endpoint, HttpContext.RequestAborted);
+        var upstream = await _proxyService.SendPassthroughResponseAsync(Request, endpoint, HttpContext.RequestAborted, readHere: true);
         if (upstream.IsSuccessStatusCode && upstream.Content.Headers.ContentType?.MediaType == "application/json")
         {
             try

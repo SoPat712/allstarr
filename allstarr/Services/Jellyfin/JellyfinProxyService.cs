@@ -193,11 +193,14 @@ public class JellyfinProxyService : IDisposable
         return await GetJsonAsyncInternal(finalUrl, clientHeaders, cancellationToken);
     }
 
-    // Catch-all relays must preserve arbitrary bodies and client-owned authentication.
+    // Catch-all relays must preserve arbitrary bodies and client-owned authentication. An answer that is read here
+    // (readHere) is asked for uncompressed: an app's own Accept-Encoding would have Jellyfin send bytes that can't be
+    // read as JSON. The app still gets it compressed, by this server.
     public async Task<HttpResponseMessage> SendPassthroughResponseAsync(
         HttpRequest incoming,
         string endpoint,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool readHere = false)
     {
         ArgumentNullException.ThrowIfNull(incoming);
         var method = new HttpMethod(incoming.Method);
@@ -212,6 +215,7 @@ public class JellyfinProxyService : IDisposable
 
         _ = AuthHeaderHelper.ForwardAuthHeaders(incoming.Headers, request);
         ForwardRelayRequestHeaders(incoming.Headers, request);
+        if (readHere) request.Headers.Remove("Accept-Encoding");
 
         if (MethodCanHaveBody(method) &&
             (incoming.HttpContext.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true ||
