@@ -73,15 +73,7 @@ public static class ProgressiveAudioFinalizer
         BinaryPrimitives.WriteUInt64BigEndian(info.AsSpan(10), (packed & ~((1UL << 36) - 1)) | (ulong)timeline.Samples);
         digest.CopyTo(info, 18);
         blocks.RemoveAll(block => block.Kind is 1 or 3);
-        var seekTable = new byte[timeline.Points.Count * 18];
-        for (var index = 0; index < timeline.Points.Count; index++)
-        {
-            var point = timeline.Points[index];
-            BinaryPrimitives.WriteUInt64BigEndian(seekTable.AsSpan(index * 18), (ulong)point.Sample);
-            BinaryPrimitives.WriteUInt64BigEndian(seekTable.AsSpan(index * 18 + 8), (ulong)point.Offset);
-            BinaryPrimitives.WriteUInt16BigEndian(seekTable.AsSpan(index * 18 + 16), (ushort)point.Count);
-        }
-        blocks.Add(new(3, seekTable));
+        blocks.AddRange(FillRoom(timeline.Points, metadataBytes - blocks.Sum(block => block.Body.Length + 4L)));
         await using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
         await output.WriteAsync(signature, token);
@@ -97,6 +89,32 @@ public static class ProgressiveAudioFinalizer
         }
         await input.CopyToAsync(output, 81920, token);
         await output.FlushAsync(token);
+    }
+
+    // The audio of the saved copy starts at the same byte as the streamed song's: an app that began the song while it was
+    // streamed may ask for the rest once the copy is saved, and shifted audio stops it with an error. So the seek table
+    // only takes the room the stream left for it, with fewer points when it is small.
+    private static IEnumerable<MetadataBlock> FillRoom(List<SeekPoint> points, long room)
+    {
+        if (room == 0) yield break;
+        var most = (int)Math.Min(points.Count, (room - 4) / 18);
+        // What is left over becomes padding, and that takes four bytes by itself.
+        if (most > 0 && room - 4 - most * 18 is > 0 and < 4) most--;
+        if (most > 0)
+        {
+            var step = (points.Count + most - 1) / most;
+            var chosen = points.Where((_, index) => index % step == 0).ToArray();
+            var table = new byte[chosen.Length * 18];
+            for (var index = 0; index < chosen.Length; index++)
+            {
+                BinaryPrimitives.WriteUInt64BigEndian(table.AsSpan(index * 18), (ulong)chosen[index].Sample);
+                BinaryPrimitives.WriteUInt64BigEndian(table.AsSpan(index * 18 + 8), (ulong)chosen[index].Offset);
+                BinaryPrimitives.WriteUInt16BigEndian(table.AsSpan(index * 18 + 16), (ushort)chosen[index].Count);
+            }
+            yield return new(3, table);
+            room -= table.Length + 4;
+        }
+        for (; room > 0; room -= 0x800004) yield return new(1, new byte[Math.Min(room - 4, 0x800000)]);
     }
 
     private static Task<FlacTimeline> ReadTimelineAsync(string source, long audioOffset, long length, int rate, CancellationToken token) =>

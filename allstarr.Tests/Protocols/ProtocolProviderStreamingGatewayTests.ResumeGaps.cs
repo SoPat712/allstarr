@@ -181,6 +181,87 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         finally { Directory.Delete(root, true); }
     }
 
+    public static IEnumerable<object[]> AppleSongs => AppleProgressiveFixtures.Samples.SelectMany(sample =>
+        ((string)sample[0]).EndsWith(".flac", StringComparison.Ordinal) ? new object[][] { [sample[0], 0], [sample[0], 8192] } : [[sample[0], 0]]);
+
+    // The start of the song was streamed, its copy is rewritten and saved, and then the app asks for the rest: its player let
+    // go of a part, or the listener pauses and goes on. Bytes that don't fit the start stop a song with an error.
+    [MediaToolsTheory]
+    [MemberData(nameof(AppleSongs))]
+    public async Task Resume_TheRestOfAnAppleSongFitsItsStartOnceTheCopyIsSaved(string file, int room)
+    {
+        var sample = AppleProgressiveFixtures.Sample(file);
+        var bytes = AppleProgressiveFixtures.Bytes(file);
+        if (room > 0) bytes = AppleProgressiveFixtures.WithRoom(bytes, room);
+        var root = Directory.CreateTempSubdirectory("allstarr-resume-").FullName;
+        try
+        {
+            string? published = null;
+            var done = new TaskCompletionSource<DownloadedSongMappingScope>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var local = new Mock<ILocalLibraryService>();
+            local.Setup(item => item.GetLocalPathForExternalSongAsync(It.IsAny<DownloadedSongMappingScope>(), "apple-musickit", "source-track"))
+                .ReturnsAsync(() => published);
+            local.Setup(item => item.RegisterDownloadedSongAsync(It.IsAny<DownloadedSongMappingScope>(), It.IsAny<Song>(), It.IsAny<string>()))
+                .Callback<DownloadedSongMappingScope, Song, string>((scope, _, path) => { published = path; done.TrySetResult(scope); })
+                .Returns(Task.CompletedTask);
+            var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+            await using var cache = new ManagedTrackCacheService(new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { ["Library:DownloadPath"] = root }).Build(), Options.Create(new SubsonicSettings()), local.Object,
+                NullLogger<ManagedTrackCacheService>.Instance, timeProvider: clock);
+            using var activity = new PlaybackDeliveryActivityStore();
+            var opens = 0;
+            var source = Capability("apple-musickit", ProviderOutcome<ProviderStreamLease>.Success(new("lease",
+                new Uri("https://media.example.test/audio"), DateTimeOffset.UtcNow.AddMinutes(1), false, false, sample.Media,
+                ProviderStreamRetryBehavior.DoNotRetry, (_, _) =>
+                {
+                    Interlocked.Increment(ref opens);
+                    return Task.FromResult(AppleProgressiveFixtures.Response(new UnknownLengthStream(bytes), sample.Mime));
+                })));
+            var gateway = ResumeGateway(TimeProvider.System, new ProviderRuntimeHealth(), activity, cache, null, source);
+            var context = ResumeContext(TimeProvider.System, default, "apple-musickit");
+            Task<ProtocolProviderStream?> OpenAsync(string? range) =>
+                gateway.OpenStreamAsync(context, "apple-musickit", "source-track", ProviderAudioQuality.Any, range);
+            async Task<byte[]> RestAsync(int from)
+            {
+                using var response = (await OpenAsync($"bytes={from}-"))!.Response;
+                await using var body = await response.Content.ReadAsStreamAsync();
+                Assert.Equal(body.Length, response.Content.Headers.ContentLength);
+                body.Position = from;
+                using var rest = new MemoryStream();
+                await body.CopyToAsync(rest);
+                return rest.ToArray();
+            }
+
+            byte[] sent;
+            PlaybackStreamSource served;
+            using (var start = await OpenAsync(null) is { } stream ? stream.Response : null)
+            {
+                served = activity.StreamFor(context.Actor!.EffectiveUserId, context.Client.DeviceId, "ext-apple-download-song-source-track")!;
+                sent = await start!.Content.ReadAsByteArrayAsync();
+            }
+            var scope = await done.Task.WaitAsync(TimeSpan.FromSeconds(60));
+            await cache.TransferCompletionAsync(new("apple-musickit", ProviderResourceKind.Track, "source-track"), scope, null)
+                .WaitAsync(TimeSpan.FromSeconds(60));
+            var saved = await File.ReadAllBytesAsync(published!);
+            // The header of a FLAC may differ, and a request from the first byte is a new play.
+            var audio = sample.Codec == "flac" ? AppleProgressiveFixtures.FlacAudioOffset(sent) : 1000;
+            var middle = audio + (sent.Length - audio) * 3 / 4;
+
+            Assert.NotEqual(sent, saved);
+            Assert.Equal(sent[middle..], await RestAsync(middle));
+            Assert.Equal(sent[audio..], await RestAsync(audio));
+            using (var streamed = cache.OpenStreamed(served)?.Response) Assert.Equal(sample.Codec != "flac", streamed != null);
+
+            // Played again, the song comes from the saved copy, and so does its rest.
+            using (var again = (await OpenAsync(null))!.Response) Assert.Equal(saved, await again.Content.ReadAsByteArrayAsync());
+            Assert.Equal(saved[middle..], await RestAsync(middle));
+            clock.Advance(TimeSpan.FromMinutes(31));
+            Assert.Null(cache.OpenStreamed(served));
+            Assert.Equal(1, opens);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     private sealed class UnknownLengthStream(byte[] bytes) : MemoryStream(bytes)
     {
         public override bool CanSeek => false;

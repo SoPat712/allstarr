@@ -1689,7 +1689,7 @@ public sealed partial class ProtocolProviderGateway(
                     if (!checkedCacheRoutes.Add((cachedTrack.ProviderId, candidate.Context.Account?.AccountId,
                         candidate.Context.Account?.Revision, cachedTrack.Value))) continue;
                     var cached = await OpenAvailableCacheAsync(protocol, candidate.Context, cachedTrack, quality,
-                        rangeStart, true, true, protocol.CancellationToken);
+                        rangeStart, true, true, protocol.CancellationToken, resuming ? previous : null);
                     if (cached != null && resuming && !ContinuesServedFile(previous, cached))
                     {
                         cached.Response.Dispose();
@@ -2019,7 +2019,8 @@ public sealed partial class ProtocolProviderGateway(
                 originalDownload: protocol.IsOriginalDownload) : null;
             if (coordinate && cacheOpening == null) return null;
             var cached = protocol.IsReadOnly ? null : await OpenAvailableCacheAsync(protocol, candidate.Context,
-                servingTrack, sourceQuality, rangeStart, false, parsedRange != null, protocol.CancellationToken);
+                servingTrack, sourceQuality, rangeStart, false, parsedRange != null, protocol.CancellationToken,
+                resuming ? previous : null);
             if (cached != null && resuming && !ContinuesServedFile(previous, cached))
             {
                 cached.Response.Dispose();

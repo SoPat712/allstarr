@@ -112,6 +112,20 @@ internal static class AppleProgressiveFixtures
         return response;
     }
 
+    /// <summary>A FLAC sample whose header ends with padding, where the gateway leaves room for a seek table.</summary>
+    internal static byte[] WithRoom(byte[] bytes, int room = 8192)
+    {
+        int offset = 4, last;
+        do
+        {
+            last = offset;
+            offset += 4 + (bytes[offset + 1] << 16 | bytes[offset + 2] << 8 | bytes[offset + 3]);
+        } while ((bytes[last] & 128) == 0);
+        byte[] result = [.. bytes[..offset], 129, (byte)(room >> 16), (byte)(room >> 8), (byte)room, .. new byte[room], .. bytes[offset..]];
+        result[last] &= 127;
+        return result;
+    }
+
     internal static int FlacAudioOffset(byte[] bytes)
     {
         var offset = 4;

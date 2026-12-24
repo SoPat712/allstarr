@@ -494,7 +494,7 @@ public sealed partial class ProtocolProviderGateway
                     gate = await managedTrackCache.BeginOpenAsync(track, scope, candidate.Context.Account?.Revision, false, cancellation,
                         originalDownload: protocol.IsOriginalDownload);
                     var cached = await OpenAvailableCacheAsync(protocol, candidate.Context, track, sourceQuality,
-                        requestedRange?.Ranges.Single().From, false, requestedRange != null, cancellation);
+                        requestedRange?.Ranges.Single().From, false, requestedRange != null, cancellation, resuming ? served : null);
                     if (cached != null)
                     {
                         if (resuming ? !ContinuesServedFile(served, cached) :

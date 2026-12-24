@@ -57,8 +57,8 @@ public sealed partial class ProtocolProviderGateway
         if (served == null || served.SeekRung == "transcoded") return true;
         var sameRoute = stream.ServingProviderId == served.ProviderId && stream.ServingExternalId == served.ExternalId &&
             stream.ServingManagedFileId == served.ManagedFileId && stream.EffectiveQuality == served.SourceQuality;
-        // Apple audio is streamed while it is prepared and rewritten once complete, so its length changes though it is the
-        // same song from the same source.
+        // Apple audio is streamed while it is prepared and rewritten once complete. A FLAC keeps its length and an MP4 is
+        // continued from the streamed bytes; when those are gone, the rewritten file is the only one left.
         if (sameRoute && ProviderIds.IsAppleMusicKitOrDownload(served.ProviderId)) return true;
         // A source without byte ranges answers with the whole song again, which joins nothing.
         if (sameRoute && !stream.IsCached && stream.Response.StatusCode == HttpStatusCode.OK) return true;

@@ -437,6 +437,7 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
         await shutdown.CancelAsync();
         await upgradeWork;
         await Task.WhenAll(transfers.Select(transfer => transfer.Work));
+        DropAllStreamed();
         shutdown.Dispose();
         completedMedia.Dispose();
         lock (audioAllocationGate) { originalRootHandle?.Dispose(); originalRootHandle = null; }
@@ -1083,6 +1084,8 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
                         preparedUnplayed = !playbackOwned;
                     }
                 }
+                // A rewritten FLAC keeps every byte of audio in its place.
+                if (publicationPath != path && !preparedUnplayed && Media.Container != "flac") owner.KeepStreamed(FileFacts, path, Media);
                 await owner.MarkAudioPublishedAsync(allocation, scope, provider, track, preparedUnplayed, cancel.Token);
             }
             finally { if (preparation) owner.audioBudgetGate.Release(); }

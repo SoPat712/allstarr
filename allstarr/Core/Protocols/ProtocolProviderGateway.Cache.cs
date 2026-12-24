@@ -80,9 +80,16 @@ public sealed partial class ProtocolProviderGateway
 
     private async Task<ProtocolProviderStream?> OpenAvailableCacheAsync(ProtocolExecutionContext protocol,
         ProviderExecutionContext execution, ProviderExternalResourceId track, ProviderAudioQuality quality,
-        long? offset, bool completeOnly, bool range, CancellationToken token)
+        long? offset, bool completeOnly, bool range, CancellationToken token, PlaybackStreamSource? resumes = null)
     {
         if (managedTrackCache == null || !await AllowsCleanPlaybackAsync(protocol, track, execution)) return null;
+        if (resumes is { SeekRung: not "transcoded" } && resumes.ProviderId == track.ProviderId && resumes.ExternalId == track.Value &&
+            resumes.AccountId == execution.Account?.AccountId && resumes.AccountRevision == execution.Account?.Revision &&
+            managedTrackCache.OpenStreamed(resumes) is { } streamed)
+        {
+            if (CanDeliverCached(protocol, streamed)) return streamed;
+            streamed.Response.Dispose();
+        }
         foreach (var variant in CachedQualities(protocol, quality, range))
         {
             var scope = managedTrackCache.ScopeFor(protocol, execution.Account?.AccountId, variant, execution.Account?.Revision);

@@ -16,6 +16,7 @@ public sealed class ProgressiveAudioFinalizerTests : IDisposable
     {
         var sample = AppleProgressiveFixtures.Sample(file);
         var bytes = AppleProgressiveFixtures.Bytes(file);
+        if (sample.Codec == "flac") bytes = AppleProgressiveFixtures.WithRoom(bytes);
         var source = Path.Combine(directory, "source" + Path.GetExtension(file));
         var target = Path.Combine(directory, "complete" + Path.GetExtension(file));
         await File.WriteAllBytesAsync(source, bytes);
@@ -55,6 +56,31 @@ public sealed class ProgressiveAudioFinalizerTests : IDisposable
         await AssertFlacAsync(source, target, 24, 48000, 1);
         var table = FlacBlocks(await File.ReadAllBytesAsync(target)).Single(block => block.Kind == 3).Body;
         Assert.Equal(3 * 18, table.Length);
+    }
+
+    // An older gateway, or another service's file, leaves less room or none; the audio still stays where it was.
+    [MediaToolsTheory]
+    [InlineData(null, 0)]
+    [InlineData(0, 0)]
+    [InlineData(17, 0)]
+    [InlineData(18, 1)]
+    [InlineData(19, 0)]
+    [InlineData(36, 2)]
+    [InlineData(37, 1)]
+    [InlineData(54, 3)]
+    public async Task TheSeekTableOnlyTakesTheRoomTheStreamLeft(int? room, int points)
+    {
+        var plain = Path.Combine(directory, "plain.flac");
+        var source = Path.Combine(directory, "source.flac");
+        var target = Path.Combine(directory, "complete.flac");
+        await RunAsync("ffmpeg", ["-v", "error", "-nostdin", "-f", "lavfi", "-i", "sine=duration=22:sample_rate=48000", "-threads", "1",
+            "-c:a", "flac", "-sample_fmt", "s32", "-metadata_header_padding", "0", "-y", plain]);
+        var bytes = await File.ReadAllBytesAsync(plain);
+        await File.WriteAllBytesAsync(source, room is { } size ? AppleProgressiveFixtures.WithRoom(bytes, size) : bytes);
+
+        await ProgressiveAudioFinalizer.FinalizeAsync(source, target, new("audio/flac", "flac", "flac"), default);
+
+        await AssertFlacAsync(source, target, 24, 48000, 1, points);
     }
 
     [Theory]
@@ -109,7 +135,7 @@ public sealed class ProgressiveAudioFinalizerTests : IDisposable
         Assert.Equal(bytes, await File.ReadAllBytesAsync(source));
     }
 
-    private static async Task AssertFlacAsync(string source, string target, int bits, int rate, int channels)
+    private static async Task AssertFlacAsync(string source, string target, int bits, int rate, int channels, int? points = null)
     {
         var before = await File.ReadAllBytesAsync(source);
         var after = await File.ReadAllBytesAsync(target);
@@ -117,7 +143,8 @@ public sealed class ProgressiveAudioFinalizerTests : IDisposable
         var blocks = FlacBlocks(after);
         Assert.Equal(original.Where(block => block.Kind is not (0 or 1 or 3)).Select(block => Convert.ToHexString(block.Body)),
             blocks.Where(block => block.Kind is not (0 or 1 or 3)).Select(block => Convert.ToHexString(block.Body)));
-        Assert.DoesNotContain(blocks, block => block.Kind == 1);
+        Assert.Equal(before.Length, after.Length);
+        Assert.Equal(AppleProgressiveFixtures.FlacAudioOffset(before), AppleProgressiveFixtures.FlacAudioOffset(after));
         Assert.Equal(before.AsSpan(AppleProgressiveFixtures.FlacAudioOffset(before)).ToArray(),
             after.AsSpan(AppleProgressiveFixtures.FlacAudioOffset(after)).ToArray());
         using var packets = await ProbeAsync(target, "packet=pts,duration,pos", packets: true);
@@ -132,8 +159,13 @@ public sealed class ProgressiveAudioFinalizerTests : IDisposable
             "-threads", "1", "-c:a", $"pcm_s{bits}le", "-f", "md5", "pipe:1"]);
         Assert.Equal(md5.Trim().Split('=')[1], Convert.ToHexString(info.AsSpan(18, 16)), ignoreCase: true);
         Assert.Equal(channels, ((info[12] >> 1) & 7) + 1);
+        if (points == 0)
+        {
+            Assert.DoesNotContain(blocks, block => block.Kind == 3);
+            return;
+        }
         var table = blocks.Single(block => block.Kind == 3).Body;
-        Assert.True(table.Length > 0 && table.Length % 18 == 0);
+        Assert.True(table.Length > 0 && table.Length % 18 == 0 && (points ?? table.Length / 18) == table.Length / 18);
         long previous = -10L * rate;
         for (var offset = 0; offset < table.Length; offset += 18)
         {
