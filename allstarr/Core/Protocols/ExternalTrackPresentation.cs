@@ -70,6 +70,6 @@ public static class ExternalTrackPresentation
                 policy.Includes(Explicitness(track) is { } value ? value ? 1 : 0 : null)).ToArray()
         };
 
-    public const string PlaybackDescription =
-        "Injected by Allstarr. Playback uses an available verified source; the catalog provider is not necessarily the streaming provider.";
+    /// <summary>What a Jellyfin app shows as a service song's description.</summary>
+    public const string PlaybackDescription = "This song isn't in your library. Allstarr plays it from your music services.";
 }

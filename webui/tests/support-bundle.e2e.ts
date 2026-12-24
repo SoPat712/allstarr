@@ -131,6 +131,8 @@ for (const width of [360, 768, 1280])
   }
 
 test("Parts open from the keyboard, step through in order, and the zip downloads from one link", async ({ page }) => {
+  // The panel slides in, and a click on a busy machine can land beside a button that is still moving.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const state = await mockBundle(page);
   await page.goto("/#/settings/health");
   const card = page.getByRole("region", { name: "Support bundle", exact: true });

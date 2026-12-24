@@ -405,12 +405,12 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         var song = new Song { Id = "ext-deezer-song-source-track", Title = "Track", ExternalProvider = "deezer", ExternalId = "source-track" };
         var result = Assert.IsType<JsonResult>(adapter.ShapeSong(song));
         var json = JsonSerializer.Serialize(result.Value);
-        Assert.Contains("Last stream: qobuz", json);
+        Assert.Contains("Last played from Qobuz", json);
         Assert.DoesNotContain("https://media", json);
         Assert.Equal("private, no-store", http.Response.Headers.CacheControl);
         http.Items[ProtocolExecutionContextFactory.HttpContextItemKey] = ClientContext();
         var other = Assert.IsType<JsonResult>(adapter.ShapeSong(song));
-        Assert.DoesNotContain("Last stream:", JsonSerializer.Serialize(other.Value));
+        Assert.DoesNotContain("Last played from", JsonSerializer.Serialize(other.Value));
     }
 
     [Fact]
