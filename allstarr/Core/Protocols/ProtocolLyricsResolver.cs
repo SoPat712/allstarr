@@ -674,11 +674,23 @@ public sealed partial class ProtocolLyricsResolver(
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                logger.LogWarning("Lyrics source {Provider} failed; trying the next configured source", providerId);
+                // A source that is off, paused or has no account for this lookup is passed over, on every song until that
+                // changes; only one that was asked and failed is worth a warning.
+                var passedOver = exception is UnauthorizedAccessException or ProtocolProviderUnavailableException;
+                logger.Log(passedOver ? LogLevel.Debug : LogLevel.Warning,
+                    "Lyrics source {Provider} gave no answer ({Reason}); trying the next one", providerId, FailureReason(exception));
             }
             return null;
         }
     }
+
+    // What the log may say: a service's own words can carry an address or a token.
+    private static string FailureReason(Exception exception) => exception switch
+    {
+        ProtocolProviderUnavailableException unavailable => unavailable.Message,
+        HttpRequestException { StatusCode: { } status } => $"HTTP {(int)status}",
+        _ => exception.GetType().Name
+    };
 
     private static string? ResolveExternalId(
         string providerId,

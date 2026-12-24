@@ -51,6 +51,28 @@ public sealed class ProtocolLyricsQualityTests
         Assert.Equal(serviceCalls, providers.Invocations.Count(call => call.Method.Name == nameof(IProtocolProviderGateway.GetLyricsAsync)));
     }
 
+    // Every downloaded song logged a failure of each source that may not serve it, without a word on why.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnlyASourceThatWasAskedAndFailedIsAWarning(bool asked)
+    {
+        var context = Context();
+        var providers = Providers(context, ["lrclib"], "lrclib", "line");
+        providers.Setup(item => item.GetLyricsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<ProviderLyricsFormat?>(), It.IsAny<string?>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<string?>(),
+                It.IsAny<int?>(), It.IsAny<string?>()))
+            .ThrowsAsync(asked ? new HttpRequestException("https://lyrics.example.com/?token=private", null, System.Net.HttpStatusCode.BadGateway)
+                : new UnauthorizedAccessException());
+        var logger = new Mock<Microsoft.Extensions.Logging.ILogger<ProtocolLyricsResolver>>();
+
+        Assert.Null(await new ProtocolLyricsResolver(providers.Object, logger.Object).FindAsync(context, Song(), "recording"));
+
+        var line = Assert.Single(logger.Invocations, call => call.Method.Name == "Log" && call.Arguments[2].ToString()!.Contains("lrclib"));
+        Assert.Equal(asked ? Microsoft.Extensions.Logging.LogLevel.Warning : Microsoft.Extensions.Logging.LogLevel.Debug, line.Arguments[0]);
+        Assert.Contains(asked ? "(HTTP 502)" : "(UnauthorizedAccessException)", line.Arguments[2].ToString());
+    }
+
     [Fact]
     public async Task EarlierProviderWinsARealWordTimingTieWithLocalLyrics()
     {
