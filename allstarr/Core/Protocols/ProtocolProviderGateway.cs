@@ -1486,6 +1486,8 @@ public sealed partial class ProtocolProviderGateway(
     private static readonly TimeSpan QuickAvailabilityWait = TimeSpan.FromMilliseconds(200);
     // How long the song's own page and links may take before it is also looked for by name at the other sources.
     private static readonly TimeSpan LinkedSourcePatience = TimeSpan.FromSeconds(2);
+    // Beside a source nobody can vouch for, only as long as it takes to note down the song both searches go by.
+    private static readonly TimeSpan LinkedSourceHeadStart = TimeSpan.FromMilliseconds(300);
     private static readonly ProviderMediaFormat UnknownMedia = new("application/octet-stream", "unknown", "unknown");
 
     /// <param name="standsIn">The song plays in place of the one asked for, which keeps an identity of its own.</param>
@@ -1802,11 +1804,13 @@ public sealed partial class ProtocolProviderGateway(
             : Request(context, actor, ProviderCapabilityKind.Streaming, "protocol-stream-open", streamRequest.ProviderPriority,
                 streamRequest.SourceTrackId, quality, allowFallback: true, allowManagedDownloads: true);
         // The song is looked for at the listener's other sources once per request: a slow start and a failed one share it.
-        // When the source it found failed too, the search goes on; it leaves out the sources already linked.
-        Task<bool> MatchAlternativeAsync(bool afterFailure = false)
+        // When the source it found failed too, or nobody can vouch for it (further), the search goes on; it leaves out the
+        // sources already linked.
+        Task<bool> MatchAlternativeAsync(bool afterFailure = false, bool further = false)
         {
             lock (alternativeGate)
             {
+                alternativeTried |= further;
                 if (alternativeMatch != null && !(alternativeTried && alternativeMatch is { IsCompletedSuccessfully: true, Result: true }))
                 {
                     alternativeTried |= afterFailure;
@@ -1817,12 +1821,13 @@ public sealed partial class ProtocolProviderGateway(
                 var racing = plan.Candidates.Count > 1
                     ? plan.Candidates.Select(candidate => candidate.Provider.Id).ToHashSet(StringComparer.Ordinal) : null;
                 alternativeMatch = TryMatchPlaybackAlternativeAsync(SearchContext(), trackId, availabilityOrder, effectivePolicy, quality,
-                    alternatives, LinksOf(plan.Candidates), racing, waiting: afterFailure || racing != null);
+                    alternatives, LinksOf(plan.Candidates), racing, waiting: afterFailure || further || racing != null || NobodyVouched());
                 _ = alternativeMatch.ContinueWith(task => _ = task.Exception, CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 return alternativeMatch;
             }
         }
+        bool NobodyVouched() => outcomes != null && !plan.Candidates.Any(candidate => outcomes.GetPlaybackTrust(candidate.Context) == PlaybackTrust.Proven);
         // Asked again only by a race, which counts its starts; the plain loop below starts over after each find.
         async Task<bool> ResolveAvailabilityAsync(bool afterFailure = false, bool again = false)
         {
@@ -1976,24 +1981,36 @@ public sealed partial class ProtocolProviderGateway(
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                 return looking;
             }
+            var lookedFurther = false;
             Func<CancellationToken, Task<ProviderRoutePlan<IProviderStreamingCapability>?>>? laterSources =
                 laterLookup == null && !soleSource && !noneQuick && better.Length == 0 ? null : async token =>
                 {
-                    var found = better.Length > 0 ? await LookForBetterAsync().WaitAsync(token)
+                    // Asked again when what it found first is a source nobody can vouch for.
+                    var further = lookedFurther;
+                    lookedFurther = true;
+                    var found = further ? await MatchAlternativeAsync(further: true).WaitAsync(token)
+                        : better.Length > 0 ? await LookForBetterAsync().WaitAsync(token)
                         : laterLookup == null ? await MatchAlternativeAsync().WaitAsync(token)
                         : !soleSource ? await laterLookup.WaitAsync(token)
-                        : await PlaybackStartRace.FirstFoundAsync([() => laterLookup, () => MatchAlternativeAsync()], 2, LinkedSourcePatience, clock, token);
+                        : await PlaybackStartRace.FirstFoundAsync([() => laterLookup, () => MatchAlternativeAsync()], 2,
+                            NobodyVouched() ? LinkedSourceHeadStart : LinkedSourcePatience, clock, token);
                     if (!(alternatives.TakeFound() || found)) return null;
                     return await router.PlanAsync<IProviderStreamingCapability>(StreamRequestFor(SearchContext()));
                 };
             // A sole source not known to deliver, and to start quickly, is looked for elsewhere as the play begins rather
             // than once its start turns out slow, so a source that has the song can race it.
-            if (laterSources != null && soleSource && !Quick(plan.Candidates[0]))
+            if (laterSources is { } look && soleSource && !Quick(plan.Candidates[0]))
             {
-                var early = laterSources(protocol.CancellationToken);
+                var early = look(protocol.CancellationToken);
                 _ = early.ContinueWith(task => _ = task.Exception, CancellationToken.None,
                     TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-                laterSources = token => early.WaitAsync(token);
+                var first = true;
+                laterSources = token =>
+                {
+                    if (!first) return look(token);
+                    first = false;
+                    return early.WaitAsync(token);
+                };
             }
             return await OpenWithStartPreferenceAsync(protocol, plan, trackId, quality,
                 effectivePolicy, startDeadline, DownloadTransferDeadline(streamOpeningStartedAt, protocolDeadline),

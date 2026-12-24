@@ -30,6 +30,8 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
     private readonly HashSet<int> heldBack = [];
     private int heldFor = -1;
     private TimeSpan heldUntil;
+    // Wakes the race when a source joins it, since the search that found it may go on.
+    private TaskCompletionSource joined = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private sealed record Entry(Func<CancellationToken, CancellationToken, Task<T>> Start, TimeSpan Hedge, TimeSpan NotBefore,
         TimeSpan? Limit, bool Ahead);
@@ -77,7 +79,11 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
     public void Add(Func<CancellationToken, CancellationToken, Task<T>> start, TimeSpan hedge, TimeSpan notBefore = default,
         TimeSpan? limit = null, bool ahead = false)
     {
-        lock (sync) entries.Add(new(start, hedge < TimeSpan.Zero ? TimeSpan.Zero : hedge, notBefore, limit, ahead));
+        lock (sync)
+        {
+            entries.Add(new(start, hedge < TimeSpan.Zero ? TimeSpan.Zero : hedge, notBefore, limit, ahead));
+            joined.TrySetResult();
+        }
     }
 
     /// <summary>
@@ -116,6 +122,12 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                Task another;
+                lock (sync)
+                {
+                    if (joined.Task.IsCompleted) joined = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    another = joined.Task;
+                }
                 StartDue(cancellationToken);
                 Running[] current;
                 bool lookForMore;
@@ -148,10 +160,16 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
                         continue;
                     }
                 }
-                if (current.Length == 0 && outside == null && refilling == null) return (null, -1);
+                if (current.Length == 0 && outside == null && refilling == null)
+                {
+                    // A search that ended just now may have left a source to start.
+                    if (another.IsCompleted) continue;
+                    return (null, -1);
+                }
                 var waits = current.Select(item => (Task)item.Task).ToList();
                 if (outside != null) waits.Add(outside);
                 if (refilling != null) waits.Add(refilling);
+                waits.Add(another);
                 using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 if (NextDue(outside == null) is { } due) waits.Add(Task.Delay(due, clock, timer.Token));
                 try { await Task.WhenAny(waits).WaitAsync(cancellationToken).ConfigureAwait(false); }

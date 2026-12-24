@@ -476,6 +476,23 @@ public sealed class PlaybackStartRaceTests
         found.Dispose();
     }
 
+    // The search that found a source may go on for more. The one it found doesn't wait for that.
+    [Fact]
+    public async Task ASourceFoundWhileTheSearchGoesOnStartsAtOnce()
+    {
+        var race = Race(TimeProvider.System);
+        var search = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var found = new Result(true);
+        race.Add(async (cancellation, _) => { await Task.Delay(Timeout.Infinite, cancellation); return new Result(false); }, TimeSpan.Zero);
+        var opening = race.RunAsync(null, (_, _) => false, null, _ => search.Task, default);
+        await Task.Delay(50);
+        Assert.False(opening.IsCompleted);
+        race.Add((_, _) => Task.FromResult(found), TimeSpan.Zero);
+        var (winner, index) = await opening.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(found, winner);
+        Assert.Equal(1, index);
+    }
+
     // The search for another source is an extra chance: its failure is no failure of the play.
     [Fact]
     public async Task OutsideWorkThatFailsDoesNotEndTheRaceWithAnError()

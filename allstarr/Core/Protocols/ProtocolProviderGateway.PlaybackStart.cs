@@ -441,22 +441,33 @@ public sealed partial class ProtocolProviderGateway
         {
             if (due > TimeSpan.Zero) await Task.Delay(due, clock, cancellation);
             Volatile.Write(ref laterUnderway, true);
-            ProviderRoutePlan<IProviderStreamingCapability>? found;
-            try { found = await laterSources!(cancellation); }
-            catch (Exception error) when (!cancellation.IsCancellationRequested)
+            // One nobody can vouch for may hang like the ones before it, so it joins and the search goes on beside it.
+            for (var search = 0; search < MaximumPlaybackStarts && !cancellation.IsCancellationRequested; search++)
             {
-                logger?.LogDebug("Other playback sources are unavailable ({ErrorType})", error.GetType().Name);
-                return;
+                ProviderRoutePlan<IProviderStreamingCapability>? found;
+                try { found = await laterSources!(cancellation); }
+                catch (Exception error) when (!cancellation.IsCancellationRequested)
+                {
+                    logger?.LogDebug("Other playback sources are unavailable ({ErrorType})", error.GetType().Name);
+                    return;
+                }
+                if (found == null) return;
+                await JoinAsync(found, cancellation);
+                if (!NoneProven(Queued())) return;
             }
+        }
+
+        // The first source found that isn't in the race yet joins it, one that delivers before the others.
+        async Task JoinAsync(ProviderRoutePlan<IProviderStreamingCapability> found, CancellationToken cancellation)
+        {
             HashSet<(string, Guid?, string)> known;
             lock (queueGate) known = [.. queuedKeys];
             // A source known before but paused for this song is in the plan too, and must not hide the one just found.
-            ProviderRouteCandidate<IProviderStreamingCapability>? added = null;
-            PlaybackStartCandidate? fact = null;
-            foreach (var candidate in found?.Candidates.Where(candidate => IsAutomaticProvider(candidate.Provider.Id, policy) &&
-                !known.Contains(KeyOf(candidate))) ?? [])
+            foreach (var candidate in found.Candidates.Where(candidate => IsAutomaticProvider(candidate.Provider.Id, policy) &&
+                !known.Contains(KeyOf(candidate))).OrderByDescending(candidate => TrustOf(candidate.Context) == PlaybackTrust.Proven))
             {
                 if (cancellation.IsCancellationRequested) return;
+                PlaybackStartCandidate? fact = null;
                 try { fact = await ReadPlaybackStartCandidateAsync(protocol, candidate, requestedTrack, quality, Queued()); }
                 catch (Exception error) when (!cancellation.IsCancellationRequested)
                 {
@@ -464,20 +475,19 @@ public sealed partial class ProtocolProviderGateway
                     logger?.LogDebug("The other playback source could not be read ({ErrorType})", error.GetType().Name);
                 }
                 if (fact == null) continue;
-                added = candidate;
-                break;
+                // A lossy source still waits out the patience a lossless start is given, counted from the start of the play,
+                // so a slow search does not add to it.
+                var patience = PlaybackStartPolicy.HedgeDelay(mode, quality, fact.Media, QueuedMedia(0));
+                // It waits no longer than a known source of its quality would.
+                var fair = !UsuallyFail(knownCount) ? BetterCopyPatience(knownCount, MediaOf(fact))
+                    : NeverDeliver(knownCount) ? TimeSpan.Zero : PlaybackStartPolicy.HedgeDelay(mode);
+                if (fair < patience) patience = fair;
+                if (knownAreSlow && patience <= PlaybackStartPolicy.HedgeDelay(mode)) patience = TimeSpan.Zero;
+                Enqueue(candidate, fact, patience, found: true);
+                return;
             }
-            if (added == null || fact == null) return;
-            // A lossy source still waits out the patience a lossless start is given, counted from the start of the play,
-            // so a slow search does not add to it.
-            var patience = PlaybackStartPolicy.HedgeDelay(mode, quality, fact.Media, QueuedMedia(0));
-            // It waits no longer than a known source of its quality would.
-            var fair = !UsuallyFail(knownCount) ? BetterCopyPatience(knownCount, MediaOf(fact))
-                : NeverDeliver(knownCount) ? TimeSpan.Zero : PlaybackStartPolicy.HedgeDelay(mode);
-            if (fair < patience) patience = fair;
-            if (knownAreSlow && patience <= PlaybackStartPolicy.HedgeDelay(mode)) patience = TimeSpan.Zero;
-            Enqueue(added, fact, patience, found: true);
         }
+
         async Task<PlaybackStartResult> StartAsync(int index, CancellationToken cancellation, CancellationToken abandonment)
         {
             var candidate = QueuedCandidate(index);

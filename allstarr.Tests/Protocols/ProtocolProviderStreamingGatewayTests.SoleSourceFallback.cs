@@ -460,6 +460,27 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(1, fixture.Searches);
     }
 
+    // The song's only known source hangs, and so does the first copy found while it does. One nobody can vouch for doesn't
+    // end the search: the next service that has the song starts beside both, long before either gives up.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SoleSourceFallback_ACopyThatHangsTooDoesNotEndTheSearch(bool householdKnownToDeliver)
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.FromSeconds(12), slowToAnswer: ["slow-one"],
+            failsAfterFound: "found-first", foundFailsAfterMs: 12_000);
+        if (householdKnownToDeliver) fixture.ProveHousehold();
+        var started = Stopwatch.StartNew();
+
+        var opened = await fixture.Open(TimeSpan.FromSeconds(30));
+
+        Assert.NotNull(opened);
+        using var response = opened.Response;
+        Assert.Equal("qobuz", opened.ServingProviderId);
+        Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(2.5));
+        Assert.Equal(1, fixture.Searches);
+    }
+
     // Search can name a song by a source that is set to Manual only, and that source may have no more than a preview of it.
     // Pressing the song used to end there, though another service had it.
     [Fact]
