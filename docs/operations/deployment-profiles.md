@@ -29,6 +29,69 @@ On a server without a desktop, reach the dashboard through an SSH tunnel, for ex
 
 Open the dashboard, choose Jellyfin or Subsonic / OpenSubsonic, and verify a media-server administrator. Use an address the container can reach; `localhost` inside the container is Allstarr itself. The connection is saved in the database and the password is discarded, except on Subsonic with **Allow Subsonic access** ticked, where it is kept encrypted so Allstarr can index the library. Until then, music apps on port 5274 are told that Allstarr isn't set up yet. Allstarr restarts and opens the setup guide, keeping the administrator who just connected signed in; if that sign-in couldn't be kept (the media server didn't answer, say), it asks for the same account once more. The guide remembers reviewed and skipped steps across browsers; reopen it from **Settings → Setup guide** without resetting anything. Settings and accounts live in the dashboard; see [configuration](configuration.md). If the media server can't be reached, the dashboard doesn't open or apps can't sign in, [troubleshooting](troubleshooting.md) should help.
 
+## Start from nothing
+
+This is for you if you don't have a media server at all yet. **If you already run Jellyfin, Navidrome or another Subsonic server, on this machine or any other, don't use this part:** the [normal install](#install) connects to the one you have, and this would give you a second, empty one.
+
+It's the normal install plus one more file, which adds a new media server next to Allstarr. Pick Jellyfin or Navidrome. If you can't decide, I'd take Jellyfin: it's what Allstarr is tested with the most, and Allstarr can only [add songs to your library](../user-guide.md#adding-to-your-library) there.
+
+With Jellyfin:
+
+```bash
+mkdir -p allstarr/music
+cd allstarr
+curl -fLO https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml \
+  -o docker-compose.override.yml https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.new-jellyfin.yml
+docker compose up -d
+```
+
+With Navidrome:
+
+```bash
+mkdir -p allstarr/music
+cd allstarr
+curl -fLO https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml \
+  -o docker-compose.override.yml https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.new-navidrome.yml
+docker compose up -d
+```
+
+The second file is saved as `docker-compose.override.yml`, the name Compose reads by itself. Releases from `3.0.0-rc.1` on have both files attached too, so if you want one exact version, take everything from the same release.
+
+Put your music in the `music` folder. If it's already somewhere else, make a file called `.env` in the `allstarr` folder before you start, with one line in it:
+
+```dotenv
+MUSIC_PATH=/path/to/your/music
+```
+
+Then set the two up, the media server first:
+
+1. Open the media server and create your account there. It becomes the administrator. Please do this right after starting, since until then anybody on your network could create it.
+   - Jellyfin is at `http://<your server>:8096`. Its setup asks for a library too, so add one of the type **Music** with the folder `/music`. If your songs aren't there after a few minutes, start another library scan from Jellyfin's dashboard: its very first one can miss a library you add right after starting.
+   - Navidrome is at `http://<your server>:4533` and finds `/music` on its own.
+2. Open the dashboard at `http://localhost:5275` ([through a tunnel](#install) on a server without a desktop). **Connect your media server** already lists the new one, as `http://jellyfin:8096` or `http://navidrome:4533`. Choose it and sign in with the account you just made. The setup guide takes it from there.
+3. Connect your music apps to Allstarr, on port 5274, and not to the media server's own port.
+
+You're running two projects now, and it helps to know which is which:
+
+| | Media server | Allstarr |
+| --- | --- | --- |
+| Made by | [Jellyfin](https://jellyfin.org) or [Navidrome](https://www.navidrome.org). I have nothing to do with either; the file uses the image they publish | Me |
+| Comes from | `docker-compose.override.yml` | `docker-compose.yml` |
+| Keeps its data in | `./jellyfin` or `./navidrome` | `./data` |
+| Your music folder | Reads it, can't write to it | With Jellyfin, can write to it, but only does when somebody asks for that, such as adding a song to the library or saving lyrics to its file. With Navidrome, never sees it |
+| Help | Their documentation and forums | [Troubleshooting](troubleshooting.md) |
+
+[Updating Allstarr](#update) replaces `docker-compose.yml` only, so your media server stays on the version it has. To move it to a newer one, set `MEDIA_SERVER_IMAGE` and run `docker compose up -d`, after reading that project's release notes. Allstarr's backups don't include the media server or your music, so please back up `./jellyfin` or `./navidrome` and your music folder yourself.
+
+These settings go in `.env`, and all of them are optional:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `MUSIC_PATH` | `./music` | The one folder with your music |
+| `MEDIA_SERVER_PORT` | `8096` for Jellyfin, `4533` for Navidrome | The port you open the media server on. Allstarr's address for it stays the same |
+| `MEDIA_SERVER_BIND_ADDRESS` | `0.0.0.0` | `127.0.0.1` keeps the media server off your network. Your apps don't need it, since they go through Allstarr |
+| `MEDIA_SERVER_IMAGE` | A fixed version | Another version of the same media server |
+
 ## Update
 
 Before you update, create and download a backup in **Settings → Backups**, and keep the previous image and a stopped copy of the data folder. If you forget, Allstarr saves a backup by itself before an update changes its database. With a database of a few gigabytes that first start takes half a minute longer.
@@ -81,7 +144,7 @@ cd ../allstarr-clone
 docker compose up -d
 ```
 
-If you have a `.env` or a `docker-compose.override.yml`, move them along before you start it.
+If you have a `.env` or a `docker-compose.override.yml`, move them along before you start it. If you [started from nothing](#start-from-nothing), `music` and the `jellyfin` or `navidrome` folder have to come along too.
 
 First, get a supported Apple Music for Android APK or APKM legally. In **Sources → Services → All → Apple Music**, choose **Sign in to Apple Music**, open **Advanced setup** and upload the package. Then run:
 

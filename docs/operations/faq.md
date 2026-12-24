@@ -10,7 +10,7 @@ A server you run at home that sits between your music apps and your Jellyfin or 
 
 ### Do I need a media server?
 
-Yes. Allstarr sits in front of Jellyfin, or a Subsonic or OpenSubsonic server such as Navidrome. It has no library of its own to browse, and Plex isn't supported. [Supported Jellyfin versions](jellyfin-music-surface-v12.md#supported-jellyfin-versions) has the details.
+Yes. Allstarr sits in front of Jellyfin, or a Subsonic or OpenSubsonic server such as Navidrome. It has no library of its own to browse, and Plex isn't supported. If you don't have a media server yet, [start from nothing](deployment-profiles.md#start-from-nothing) sets up a new one along with Allstarr. [Supported Jellyfin versions](jellyfin-music-surface-v12.md#supported-jellyfin-versions) has the details.
 
 ### Can one Allstarr serve both Jellyfin and Subsonic?
 

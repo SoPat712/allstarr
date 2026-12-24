@@ -474,7 +474,8 @@ jobs:
           cp .env.example example.env
           for attempt in {1..60}; do
             if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-              gh release upload "${GITHUB_REF_NAME}" docker-compose.yml example.env --clobber
+              gh release upload "${GITHUB_REF_NAME}" docker-compose.yml docker-compose.new-jellyfin.yml \
+                docker-compose.new-navidrome.yml example.env --clobber
               exit 0
             fi
             sleep 30

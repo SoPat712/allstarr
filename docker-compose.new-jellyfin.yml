@@ -1,0 +1,38 @@
+# Only for people who don't have a media server yet: this adds a new, empty Jellyfin to Allstarr's own Compose file.
+# If you already run Jellyfin anywhere, you don't want this file. docker-compose.yml on its own is your install.
+#
+# It goes beside docker-compose.yml under the name docker-compose.override.yml, and "docker compose" reads the two
+# together. To change the music folder or a port, use a .env file instead of editing this one.
+# Guide: https://github.com/SoPat712/allstarr/blob/beta/docs/operations/deployment-profiles.md#start-from-nothing
+services:
+  # Jellyfin is a project of its own, https://jellyfin.org, and this is the image they publish. Allstarr's updates never
+  # change it. It listens on port 8096, and your music is /music in there, which it can only read.
+  jellyfin:
+    image: "${MEDIA_SERVER_IMAGE:-jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771}"
+    restart: unless-stopped
+    ports:
+    - "${MEDIA_SERVER_BIND_ADDRESS:-0.0.0.0}:${MEDIA_SERVER_PORT:-8096}:8096"
+    volumes:
+    - "./jellyfin/config:/config"
+    - "./jellyfin/cache:/cache"
+    - "${MUSIC_PATH:-./music}:/music:ro"
+    healthcheck:
+      test:
+      - CMD
+      - curl
+      - "--fail"
+      - "--silent"
+      - http://localhost:8096/health
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    networks:
+    - allstarr
+    security_opt:
+    - no-new-privileges:true
+  # The same folder at the same path, so "Add to library" has somewhere to put a song. Nothing is written to it unless
+  # somebody asks for that.
+  allstarr:
+    volumes:
+    - "${MUSIC_PATH:-./music}:/music"

@@ -362,6 +362,8 @@ jobs:
           docker compose -f docker-compose.yml --profile apple config --quiet
           docker compose -f docker-compose.yml --profile sessions config --quiet
           docker compose -f docker-compose.yml --profile apple --profile sessions config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.new-jellyfin.yml config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.new-navidrome.yml config --quiet
 
   v2-image-upgrade:
     # The published image also runs on 64-bit ARM, such as a Raspberry Pi, so the upgrade runs on a machine of each kind.

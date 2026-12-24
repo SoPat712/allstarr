@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using allstarr.Core.Configuration;
 
 namespace allstarr.Tests;
 
@@ -285,6 +286,102 @@ public sealed class ComposeContractTests
             });
         }
         finally { Directory.Delete(root, recursive: true); }
+    }
+
+    // Somebody without a media server saves one more file beside docker-compose.yml, under the name Compose reads by itself.
+    [Theory]
+    [InlineData("jellyfin", 8096)]
+    [InlineData("navidrome", 4533)]
+    public async Task NewMediaServer_JoinsTheNormalInstallWithoutChangingAllstarrsPart(string server, int port)
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"allstarr-new-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            File.Copy(Path.Combine(_repositoryRoot, "docker-compose.yml"), Path.Combine(root, "docker-compose.yml"));
+            using var alone = await RenderAsync(root);
+            File.Copy(Path.Combine(_repositoryRoot, $"docker-compose.new-{server}.yml"), Path.Combine(root, "docker-compose.override.yml"));
+            using var together = await RenderAsync(root);
+
+            var before = alone.RootElement.GetProperty("services");
+            var after = together.RootElement.GetProperty("services");
+            Assert.Equal(before.EnumerateObject().Select(item => item.Name).Append(server).Order(StringComparer.Ordinal),
+                after.EnumerateObject().Select(item => item.Name).Order(StringComparer.Ordinal));
+            Assert.Equal(before.GetProperty("session-verifier").GetRawText(), after.GetProperty("session-verifier").GetRawText());
+            // Allstarr adds songs to a Jellyfin library only, so that is the one whose folder it gets as well.
+            Assert.Equal(server == "jellyfin" ? ["/app/data", "/music"] : ["/app/data"], Mounts(after.GetProperty("allstarr")).Select(mount => mount.Target));
+            Assert.All(before.GetProperty("allstarr").EnumerateObject().Where(item => item.Name != "volumes"),
+                item => Assert.Equal(item.Value.GetRawText(), after.GetProperty("allstarr").GetProperty(item.Name).GetRawText()));
+            Assert.False(after.GetProperty("allstarr").TryGetProperty("depends_on", out _));
+
+            // Setup looks for a media server at these names and ports, so nobody has to type its address.
+            Assert.Contains(server, BackendDiscovery.Hosts);
+            Assert.Contains(port, BackendDiscovery.Ports);
+            var added = after.GetProperty(server);
+            Assert.True(added.GetProperty("networks").TryGetProperty("allstarr", out _));
+            var published = Assert.Single(added.GetProperty("ports").EnumerateArray());
+            Assert.Equal(port, published.GetProperty("target").GetInt32());
+            Assert.Equal($"{port}", published.GetProperty("published").GetString());
+            // A version people can read and the exact image behind it, like the bases of our own images.
+            Assert.Matches(@"^[a-z]+/[a-z]+:\d+(\.\d+)+@sha256:[0-9a-f]{64}$", added.GetProperty("image").GetString());
+            Assert.True(added.TryGetProperty("healthcheck", out _));
+            Assert.Equal("unless-stopped", added.GetProperty("restart").GetString());
+
+            // Everything stays in this folder, and the music is one folder that the media server only reads.
+            Assert.All(Mounts(added), mount => Assert.StartsWith(root, mount.Source, StringComparison.Ordinal));
+            Assert.Equal((Path.Combine(root, "music"), "/music", true), Mounts(added).Single(mount => mount.Target == "/music"));
+            File.WriteAllText(Path.Combine(root, ".env"), "MUSIC_PATH=/srv/songs\n");
+            using var moved = await RenderAsync(root);
+            var music = moved.RootElement.GetProperty("services").EnumerateObject().SelectMany(item => Mounts(item.Value))
+                .Where(mount => mount.Target == "/music").ToArray();
+            Assert.Equal(server == "jellyfin" ? 2 : 1, music.Length);
+            Assert.All(music, mount => Assert.Equal("/srv/songs", mount.Source));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+
+        static (string Source, string Target, bool ReadOnly)[] Mounts(JsonElement service) =>
+            !service.TryGetProperty("volumes", out var volumes) ? [] : volumes.EnumerateArray().Select(volume => (
+                volume.GetProperty("source").GetString()!, volume.GetProperty("target").GetString()!,
+                volume.TryGetProperty("read_only", out var only) && only.GetBoolean())).OrderBy(mount => mount.Item2, StringComparer.Ordinal).ToArray();
+    }
+
+    [Fact]
+    public void NewMediaServer_IsASectionOfItsOwnBesideTheNormalInstall()
+    {
+        var readme = File.ReadAllText(Path.Combine(_repositoryRoot, "README.md"));
+        var quickStart = readme[readme.IndexOf("\n## Quick start\n", StringComparison.Ordinal)..readme.IndexOf("\n## First-run setup\n", StringComparison.Ordinal)];
+        Assert.Contains("docs/operations/deployment-profiles.md#start-from-nothing", quickStart, StringComparison.Ordinal);
+        Assert.DoesNotContain("docker-compose.new-", quickStart, StringComparison.Ordinal);
+
+        var guide = File.ReadAllText(Path.Combine(_repositoryRoot, "docs", "operations", "deployment-profiles.md"));
+        var start = guide.IndexOf("\n## Start from nothing\n", StringComparison.Ordinal);
+        Assert.True(start > guide.IndexOf("\n## Install\n", StringComparison.Ordinal));
+        var section = guide[start..guide.IndexOf("\n## Update\n", start, StringComparison.Ordinal)];
+        foreach (var server in new[] { "jellyfin", "navidrome" })
+            Assert.Contains($"-o docker-compose.override.yml https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.new-{server}.yml",
+                section, StringComparison.Ordinal);
+    }
+
+    // The folder's Compose files as "docker compose" reads them, with only what Docker itself needs from this machine.
+    private static async Task<JsonDocument> RenderAsync(string root)
+    {
+        var start = new ProcessStartInfo("docker")
+        {
+            WorkingDirectory = root,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        foreach (var key in start.Environment.Keys.Where(key => key is not ("PATH" or "HOME")).ToArray()) start.Environment.Remove(key);
+        foreach (var argument in new[] { "compose", "config", "--format", "json" }) start.ArgumentList.Add(argument);
+        using var process = Process.Start(start)!;
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        Assert.True(process.ExitCode == 0, await error);
+        // A warning here is the first thing a new user would see.
+        Assert.Equal("", (await error).Trim());
+        return JsonDocument.Parse(await output);
     }
 
     [Fact]

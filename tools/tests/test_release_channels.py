@@ -256,7 +256,8 @@ class ReleaseFilesTests(unittest.TestCase):
         result, calls = self.attach(True)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("example.env", calls)
-        self.assertEqual("release upload v3.1.0 docker-compose.yml example.env --clobber", calls[-1])
+        self.assertEqual("release upload v3.1.0 docker-compose.yml docker-compose.new-jellyfin.yml "
+                         "docker-compose.new-navidrome.yml example.env --clobber", calls[-1])
 
     def test_a_missing_release_is_reported(self):
         result, calls = self.attach(False)
