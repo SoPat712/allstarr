@@ -529,6 +529,29 @@ public sealed class DurableRuntimeSettingsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ASettingSavedWhileTheSavedOnesAreReadKeepsItsNewValue()
+    {
+        var configuration = new ConfigurationBuilder().Build();
+        var playback = new PlaybackSettings();
+        var live = LiveOptions(configuration, playback);
+        var service = new DurableRuntimeSettingsService(_factory, configuration, _clock, new RuntimeSettingsChangeSignal(),
+            live, NullLogger<DurableRuntimeSettingsService>.Instance);
+        await service.ApplyBatchAsync([new("Playback:DeezerSimilarEnabled", "true")], "webui", _userId);
+        var reading = new Moq.Mock<IDurableRuntimeSettings>(Moq.MockBehavior.Strict);
+        reading.Setup(item => item.GetManyAsync(Moq.It.IsAny<IEnumerable<string>>(), Moq.It.IsAny<CancellationToken>()))
+            .Returns(async (IEnumerable<string> keys, CancellationToken token) =>
+            {
+                var old = await service.GetManyAsync(keys, token);
+                await service.ApplyBatchAsync([new("Playback:DeezerSimilarEnabled", "false", 1)], "webui", _userId, token);
+                return old;
+            });
+
+        await live.ProjectAsync(reading.Object, default);
+
+        Assert.False(playback.DeezerSimilarEnabled);
+    }
+
+    [Fact]
     public async Task Get_ReportsBootstrapFallbackThenTypedDurableOverride()
     {
         var service = CreateService(new Dictionary<string, string?> { ["Cache:SearchResultsMinutes"] = "7" });

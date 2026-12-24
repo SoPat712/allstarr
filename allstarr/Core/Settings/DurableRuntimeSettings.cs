@@ -1043,6 +1043,8 @@ public sealed class RuntimeSettingsLiveOptions
     private readonly SubsonicSettings _subsonic;
     private readonly string? _bootstrapAppleBaseUrl;
     private readonly MediaCapacityLimits _capacity;
+    private readonly Lock _applying = new();
+    private long _committed;
 
     public RuntimeSettingsLiveOptions(
         IConfiguration configuration, IOptions<CacheSettings> cache, IOptions<DeezerSettings> deezer,
@@ -1063,10 +1065,16 @@ public sealed class RuntimeSettingsLiveOptions
 
     public async Task ProjectAsync(IDurableRuntimeSettings settings, CancellationToken cancellationToken)
     {
+        var committed = Interlocked.Read(ref _committed);
         var values = await settings.GetManyAsync(RuntimeSettingCatalog.Definitions.Keys, cancellationToken);
-        foreach (var setting in values.Values.Where(item =>
-                     item.Origin == RuntimeSettingOrigin.Durable && item.Key != AudioQualityPolicy.SettingKey))
-            Apply(setting);
+        lock (_applying)
+        {
+            // Something was saved while these were read, so they may be old. Every save asks for another read.
+            if (committed != _committed) return;
+            foreach (var setting in values.Values.Where(item =>
+                         item.Origin == RuntimeSettingOrigin.Durable && item.Key != AudioQualityPolicy.SettingKey))
+                Apply(setting);
+        }
 
         var audio = values[AudioQualityPolicy.SettingKey];
         if (audio.Origin != RuntimeSettingOrigin.Durable &&
@@ -1086,7 +1094,11 @@ public sealed class RuntimeSettingsLiveOptions
 
     internal void ApplyCommitted(IEnumerable<EffectiveRuntimeSetting> settings)
     {
-        foreach (var setting in settings) Apply(setting);
+        lock (_applying)
+        {
+            Interlocked.Increment(ref _committed);
+            foreach (var setting in settings) Apply(setting);
+        }
     }
 
     private static bool LegacyQualityIsDurable(IReadOnlyDictionary<string, EffectiveRuntimeSetting> values) =>
