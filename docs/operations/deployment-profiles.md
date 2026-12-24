@@ -18,7 +18,7 @@ The Compose file is all you need. Which link to use depends on the version you w
 | Version | Link to `docker-compose.yml` |
 | --- | --- |
 | Newest version 3 beta | `https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml` |
-| One exact version, from `3.0.0-rc.1` on | `https://github.com/SoPat712/allstarr/releases/download/v<version>/docker-compose.yml` |
+| One exact version, from `3.0.0-beta.16` on | `https://github.com/SoPat712/allstarr/releases/download/v<version>/docker-compose.yml` |
 | Newest stable version, once 3.0.0 is out | `https://github.com/SoPat712/allstarr/releases/latest/download/docker-compose.yml` |
 
 The last one doesn't work yet: GitHub's latest release and the default branch, `main`, are still version 2. Each release also has the example settings attached, as `example.env`.
@@ -55,7 +55,7 @@ curl -fLO https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compos
 docker compose up -d
 ```
 
-The second file is saved as `docker-compose.override.yml`, the name Compose reads by itself. Releases from `3.0.0-rc.1` on have both files attached too, so if you want one exact version, take everything from the same release.
+The second file is saved as `docker-compose.override.yml`, the name Compose reads by itself. Releases from `3.0.0-beta.16` on have both files attached too, so if you want one exact version, take everything from the same release.
 
 Put your music in the `music` folder. If it's already somewhere else, make a file called `.env` in the `allstarr` folder before you start, with one line in it:
 
@@ -227,7 +227,7 @@ Run the commands in the folder that holds the version 2 `docker-compose.yml`.
    ```yaml
    services:
      allstarr:
-       image: ghcr.io/sopat712/allstarr:3.0.0-rc.1
+       image: ghcr.io/sopat712/allstarr:3.0.0-beta.16
    ```
 
    Compose reads this file on its own when you run it without `-f`. If you start Allstarr with `-f`, add `-f docker-compose.override.yml` after your own files.

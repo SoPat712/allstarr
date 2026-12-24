@@ -692,7 +692,7 @@ export type ProviderAccount = {
   };
   createdAt: string;
   updatedAt: string;
-  // One word for the account from its own checks and sign-in; absent from servers older than 3.0.0-rc.2.
+  // One word for the account from its own checks and sign-in; absent from servers older than 3.0.0-beta.16.
   summary?: AccountSummary | null;
   working?: string[];
   failing?: string[];

@@ -31,7 +31,7 @@ A self-hosted music gateway for your Jellyfin or Subsonic/OpenSubsonic server.</
 
 Allstarr is a self-hosted music gateway that sits between your music apps and your Jellyfin or Subsonic/OpenSubsonic server. You point your apps at Allstarr instead of the media server, and your own library keeps working just like before. On top of that, Allstarr adds the music services you connect: their playlists, mixes, lyrics, scrobbling and listening history. You get to keep the apps you already use, and everything stays on your own server.
 
-> **Beta:** version 3 is in public beta, and `3.0.0-rc.1` is meant for testing. Please back up before you upgrade, and never run two Allstarr versions against the same data or media folders. The default branch, `main`, still holds version 2; the version 3 beta lives on the `beta` branch. Already running version 2? Keep your Compose file and read [upgrading from version 2](#upgrading-from-version-2) instead of the quick start.
+> **Beta:** version 3 is in public beta, and `3.0.0-beta.16` is meant for testing. Please back up before you upgrade, and never run two Allstarr versions against the same data or media folders. The default branch, `main`, still holds version 2; the version 3 beta lives on the `beta` branch. Already running version 2? Keep your Compose file and read [upgrading from version 2](#upgrading-from-version-2) instead of the quick start.
 
 ## What you get
 
@@ -101,7 +101,7 @@ ssh -L 5275:127.0.0.1:5275 you@your-server
 
 If you'd rather open the dashboard from other machines on your network, see [private dashboard access](docs/operations/webui-access.md).
 
-**About the download link:** it's the version 3 beta, from the `beta` branch. GitHub's latest release and the default branch, `main`, are both still version 2, so don't use those for version 3 yet. Once 3.0.0 is out as a stable release, the link to use is `https://github.com/SoPat712/allstarr/releases/latest/download/docker-compose.yml`. If you'd rather have one exact version, version 3 releases from `3.0.0-rc.1` on have their own `docker-compose.yml` attached on the [releases page](https://github.com/SoPat712/allstarr/releases).
+**About the download link:** it's the version 3 beta, from the `beta` branch. GitHub's latest release and the default branch, `main`, are both still version 2, so don't use those for version 3 yet. Once 3.0.0 is out as a stable release, the link to use is `https://github.com/SoPat712/allstarr/releases/latest/download/docker-compose.yml`. If you'd rather have one exact version, version 3 releases from `3.0.0-beta.16` on have their own `docker-compose.yml` attached on the [releases page](https://github.com/SoPat712/allstarr/releases).
 
 ## First-run setup
 
@@ -177,7 +177,7 @@ Most settings live in the dashboard. A few values are needed before Allstarr eve
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `ALLSTARR_IMAGE` | `ghcr.io/sopat712/allstarr:3.0.0-rc.1` | Image to run. Leave it out to follow the Compose file. |
+| `ALLSTARR_IMAGE` | `ghcr.io/sopat712/allstarr:3.0.0-beta.16` | Image to run. Leave it out to follow the Compose file. |
 | `ALLSTARR_DATA_PATH` | `./data` | Host folder or named volume for the data folder. |
 | `PROXY_BIND_ADDRESS`, `PROXY_PORT` | `0.0.0.0`, `5274` | Where music apps connect. |
 | `ADMIN_BIND_ADDRESS`, `ADMIN_PORT` | `127.0.0.1`, `5275` | Where the dashboard listens on the host. |
