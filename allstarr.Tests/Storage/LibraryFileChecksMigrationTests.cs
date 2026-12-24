@@ -27,23 +27,14 @@ public sealed class LibraryFileChecksMigrationTests
             UpdatedAt = now
         };
         db.Users.Add(listener);
-        db.LibraryTracks.Add(new()
-        {
-            Id = Guid.CreateVersion7(),
-            OwnerUserId = listener.Id,
-            Protocol = "jellyfin",
-            BackendInstanceId = "primary",
-            BackendLibraryId = "music",
-            BackendItemId = "item-1",
-            Title = "Song",
-            Artist = "Artist",
-            ProviderIdsJson = "{}",
-            IndexedAt = now,
-            SourceModifiedAt = now,
-            UpdatedAt = now,
-            Revision = 1
-        });
         await db.SaveChangesAsync();
+        // Written in SQL, because later updates add columns that this version of the table doesn't have yet.
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO library_tracks ("Id", "OwnerUserId", "BackendLibraryId", "Protocol", "BackendInstanceId", "BackendItemId", "FilePath",
+                "Title", "Artist", "ProviderIdsJson", "Genres", "AddedAt", "IndexedAt", "SourceModifiedAt", "UpdatedAt", "Revision")
+            VALUES ({Guid.CreateVersion7()}, {listener.Id}, 'music', 'jellyfin', 'primary', 'item-1', '', 'Song', 'Artist', '{"{}"}', '',
+                {now.UtcTicks}, {now.UtcTicks}, {now.UtcTicks}, {now.UtcTicks}, 1)
+            """);
 
         await migrator.MigrateAsync();
         db.ChangeTracker.Clear();

@@ -316,7 +316,8 @@ public sealed class ProviderHealthMigrationTests
             "IX_library_listener_marks_Protocol_BackendInstanceId_BackendItemId", "library_quarantine", "IX_library_quarantine_ManagedFileId",
             "IX_library_quarantine_QuarantinedAt", "library_better_copies", "IX_library_better_copies_LibraryTrackId",
             "IX_library_better_copies_OwnerUserId", "IX_library_better_copies_Protocol_BackendInstanceId_State",
-            "library_file_checks", "IX_library_file_checks_Protocol_BackendInstanceId_BackendItemId"];
+            "library_file_checks", "IX_library_file_checks_Protocol_BackendInstanceId_BackendItemId",
+            "library_file_codes", "IX_library_file_codes_Protocol_BackendInstanceId_BackendItemId", "IX_library_track_scoped_file_isrc"];
         Assert.DoesNotContain(before, row => libraryCareObjects.Contains(row.Name));
         Assert.Equal(libraryCareObjects.Order(StringComparer.Ordinal), after.Where(row => libraryCareObjects.Contains(row.Name))
             .Select(row => row.Name).Order(StringComparer.Ordinal));
@@ -503,7 +504,7 @@ public sealed class ProviderHealthMigrationTests
                                         !(name == "playlist_source_entries" && reader.GetName(index) == "SourceAddedAt") &&
                                         !(name == "favorite_actions" && reader.GetName(index) == "WaitingUntil") &&
                                         !(name == "job_schedules" && reader.GetName(index) is "LastFailureCode" or "LastFailureAt" or "ConsecutiveFailures") &&
-                                        !(name == "library_tracks" && reader.GetName(index) is "Genres" or "Year" or "AddedAt") &&
+                                        !(name == "library_tracks" && reader.GetName(index) is "Genres" or "Year" or "AddedAt" or "FileIsrc") &&
                                         !(name == "users" && reader.GetName(index) is "IsSynthetic" or "IsTrustedListener") &&
                                         !(name == "downloaded_song_mappings" && reader.GetName(index) == "CacheIdentityJson"))
                         .Select(index => $"{reader.GetName(index)}={CanonicalValue(reader.GetValue(index))}")
@@ -557,7 +558,8 @@ public sealed class ProviderHealthMigrationTests
         (table == "favorite_actions" && component == "\"WaitingUntil\" INTEGER NULL") ||
         (table == "job_schedules" && component is "\"LastFailureCode\" TEXT NULL" or "\"LastFailureAt\" INTEGER NULL" or
             "\"ConsecutiveFailures\" INTEGER NOT NULL DEFAULT 0") ||
-        (table == "library_tracks" && component is "\"Genres\" TEXT NULL" or "\"Year\" INTEGER NULL" or "\"AddedAt\" INTEGER NULL") ||
+        (table == "library_tracks" && component is "\"Genres\" TEXT NULL" or "\"Year\" INTEGER NULL" or "\"AddedAt\" INTEGER NULL" or
+            "\"FileIsrc\" TEXT NULL") ||
         (table == "playlist_target_memberships" && component == "\"RemovalConfirmedAt\" INTEGER NULL") ||
         (table == "durable_jobs" && component is "\"LeaseOwner\" TEXT NULL" or "\"LeaseExpiresAt\" INTEGER NULL" or
             "\"LastAttemptStartedAt\" INTEGER NULL" or "\"LastAttemptCompletedAt\" INTEGER NULL" or "\"LastAttemptOutcome\" TEXT NULL") ||
