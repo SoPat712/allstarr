@@ -67,7 +67,7 @@ dashboard: http://localhost:5275
 
 Each installation fronts one server type, Jellyfin or Subsonic, and serves one household. Every music service is optional: with none connected, your apps behave just like they do against the media server. Allstarr isn't trying to replace Jellyfin, Navidrome or any other media server.
 
-Allstarr keeps its database, encryption key ring and the music it saves in one data folder, and it treats your media server's files as read-only, unless you turn on saving chosen lyrics to them. Third-party extensions only get installed after their checksum is verified, and only run after you've reviewed their permissions.
+Allstarr keeps its database, encryption key ring and the music it saves in one data folder, and it treats your media server's files as read-only, unless you turn on saving chosen lyrics to them or approve lyrics for a song that has none. Third-party extensions only get installed after their checksum is verified, and only run after you've reviewed their permissions.
 
 ## Requirements
 

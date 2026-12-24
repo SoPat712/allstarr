@@ -27,7 +27,7 @@ What you see depends on whether you're a listener or an administrator:
 
 | Page | Listeners | Administrators also get |
 | --- | --- | --- |
-| Library | Playlists, Smart playlists, Matches, To library, Wanted, Move your music | Cached, Kept, Duplicates and Damaged, artist matches in Matches, and any listener's wanted songs |
+| Library | Playlists, Smart playlists, Matches, To library, Wanted, Move your music | Cached, Kept, Duplicates, Damaged, Lyrics and covers, artist matches in Matches, and any listener's wanted songs |
 | Sources | **Available services** and **My accounts** | Every account, shared accounts, extensions and checks |
 | Activity | Events and Plays | Jobs, Tasks, Reports, and an **Everyone** view of household work |
 | Settings | Listening, Appearance, Adding to the library, Alerts | Every household and server setting |
@@ -72,7 +72,7 @@ If you're curious how playback picks a source, or what `[A]` titles mean in each
 
 ## Library
 
-**Library** has Playlists, Smart playlists, Matches, To library, Wanted and Move your music. Administrators also see Cached, Kept, Duplicates and Damaged; see [Cached and kept songs](#cached-and-kept-songs), [Duplicate songs](#duplicate-songs) and [Damaged files](#damaged-files).
+**Library** has Playlists, Smart playlists, Matches, To library, Wanted and Move your music. Administrators also see Cached, Kept, Duplicates, Damaged, and Lyrics and covers; see [Cached and kept songs](#cached-and-kept-songs), [Duplicate songs](#duplicate-songs), [Damaged files](#damaged-files) and [Songs without lyrics, albums without a cover](#songs-without-lyrics-albums-without-a-cover).
 
 ### Playlists
 
@@ -97,6 +97,9 @@ Open a playlist to see its songs and details. Its **Actions** menu has:
 - **Update now** to check the source for changes, and **Refresh source**.
 - **Export playlist…** to download the playlist's songs in order as **M3U8** (a playlist file music players can open), **CSV** or **JSON**. You can export a playlist once its first update has finished.
 - **Export missing songs as CSV** or **as JSON** to download the songs that have nothing to play, in source order.
+- **Rematch playlist songs** to look again at the songs in all your playlists that have no match or an out-of-date one. Songs you chose yourself stay as they are.
+- **Add streaming songs to library…** to add the songs that only play from a service to your own library. You see the list first; see [To library](#to-library).
+- **Stop syncing, keep playlist…** to turn it into an ordinary playlist in your media server that you add to yourself. The songs from your library stay in it; streaming-only songs, which were never stored there, no longer show.
 - **Edit settings** for the schedule and sync options, and **Pause** to stop automatic updates.
 
 **Remove from apps**, at the bottom of a playlist Allstarr keeps in sync with Jellyfin, stops syncing and takes the playlist out of your music apps. The source playlist, your matches and your settings stay. The confirmation lists any songs you added yourself in Jellyfin. **Undo**, or importing the same playlist again with **Keep in sync**, brings it back with its name, artwork, order and the songs you added.
@@ -140,13 +143,13 @@ Open a song to compare it with what actually plays, then:
 
 Choose **Select** to act on several songs at once. **Rematch songs** (administrators only) re-runs automatic matching for every song, and your own choices and rejections stay. Saved choices survive playlist refreshes and restarts.
 
-Allstarr only accepts a match on its own when it's confident both are the same recording. A different version, like karaoke, an instrumental, a cover or a DJ-mix excerpt, isn't accepted on its own; I'd much rather it ask you than play the wrong thing. Among good matches, a song in your library wins; otherwise the streaming order in **Settings → Music sources** decides. If you want the details of how matching scores songs, they're in the [architecture overview](architecture/overview.md).
+Allstarr only accepts a match on its own when it's confident both are the same recording. A different version, like karaoke, an instrumental, a cover or a DJ-mix excerpt, isn't accepted on its own; I'd much rather it ask you than play the wrong thing. The surest sign is the recording code (ISRC). Jellyfin doesn't pass on the ones in your own files, so Allstarr reads them itself after a library scan, once your music folder is set under **Settings → Library → Where added songs go**. Among good matches, a song in your library wins; otherwise the streaming order in **Settings → Music sources** decides. If you want the details of how matching scores songs, they're in the [architecture overview](architecture/overview.md).
 
 ### To library
 
 **To library** follows songs and albums on their way into your media-server library. Filter by **Active**, **Needs a look**, **Added** or **All**.
 
-You can start an addition with **Add to library…** in a mix song's menu (administrators can also start one from Kept). If you need approval, your request shows under **Waiting for approval** until an administrator approves or declines it; **Cancel request** withdraws it. Your own file naming and quality choices live in **Settings → Adding to the library**. Administrators set up the folder; see [Adding to your library](#adding-to-your-library).
+You can start an addition with **Add to library…** in a mix song's menu, or **Add streaming songs to library…** in a playlist's **Actions** menu (administrators can also start one from Kept). If you need approval, your request shows under **Waiting for approval** until an administrator approves or declines it; **Cancel request** withdraws it. Your own file naming and quality choices live in **Settings → Adding to the library**. Administrators set up the folder; see [Adding to your library](#adding-to-your-library).
 
 When the household sets an allowance, **Your allowance** at the top shows how many additions and how much storage you've used in the window, and, once it's used up, when room frees up again. An addition past your allowance waits under **Waiting for your allowance** and starts by itself when there's room; **Cancel** withdraws it. If a song's download is waiting its turn on a paced service account, it says when it starts.
 
@@ -318,7 +321,7 @@ Open a service to see:
 - **Last 30 checks**, and under **Automatic routing**, any pause after repeated failures, with **Resume now**. An extension whose sign-in has to be verified again is paused after its first refusal, for five minutes or until the sign-in helper (or you, from its **Sign-in** section) verifies it and its next check passes. Other sources keep playing during a pause, and a song found at another source plays from there.
 - **Settings, accounts and tests**: **Connect account**, **Measure playback start** and any **Server settings**.
 
-Every service and account says one word: **Working**, **Partly working**, **Sign in needed**, **Not working**, **Off** or **Not checked yet**, with a line saying what does and doesn't work ("Streaming isn't working. Metadata and Playlists work."). Who can use an account reads **Everyone in the household**, **Only you** or **Only** and a name.
+Every service and account says one word: **Working**, **Partly working**, **Sign in needed**, **Not working**, **Off** or **Not checked yet**, with a line saying what does and doesn't work ("Streaming isn't working. Metadata and Playlists work."). A service can also say **Available** (in use, with nothing to check) or **Manual only**. Who can use an account reads **Everyone in the household**, **Only you** or **Only** and a name.
 
 Opening a page never runs a check; **Check again** does. It tries every capability of the account at once and answers within about 30 seconds; a capability that takes longer shows as timed out. It doesn't time a play: **Measure playback start** does that. A new sign-in is checked straight away, and an older "sign in again" result no longer shows once you've signed in.
 
@@ -362,15 +365,14 @@ Some services have their own setup:
 
 ### Settings
 
-Settings save as you change them. Settings marked **Restarts Allstarr** restart it when saved. **Find a setting** at the top searches every setting. Each page says whether it affects **Just you** or **Everyone**.
+Settings save as you change them. Settings marked **Restarts Allstarr** restart it when saved. **Find a setting** at the top searches every setting. Each page says whether it affects **Just you**, **Everyone** or **This server**.
 
 **Sound quality**
 
-![Settings → Sound quality: the household quality slider set to CD lossless, What each source sends, and Prefer your own music when unsure](images/guide-settings-sound-quality.webp)
+![Settings → Sound quality: the household quality slider set to CD lossless, and What each source sends](images/guide-settings-sound-quality.webp)
 
 - **Audio quality** is the household ceiling for what services send. Songs in your own library play and download as they are, and a music app's own quality setting is always followed. **What each source sends** shows what each service is asked for and what it actually delivered.
 - **Playback start for everyone** is the default listeners start from.
-- **Prefer your own music when unsure** favors your library among matches that aren't certain. It never raises a match's confidence.
 
 **Music sources**
 
@@ -382,6 +384,7 @@ Settings save as you change them. Settings marked **Restarts Allstarr** restart 
 **Library**
 
 - **Libraries to use** picks which media-server libraries Allstarr reads. Changes apply without a restart.
+- **Prefer your own music when unsure** favors your library among matches that aren't certain. It never raises a match's confidence.
 - The [Adding to your library](#adding-to-your-library) settings live here too.
 - **Downloads**: **Just the song** or **Whole album**.
 - **Imported playlists** and **Folders** hold playlist matching and download paths.

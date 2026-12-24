@@ -23,7 +23,7 @@ The key ring, download and kept folders can live outside the data folder through
 
 The database also holds problem reports. They're included in backups and never sent to an outside service.
 
-Your original media-server music is only ever read, never changed, unless you turn on [saving chosen lyrics to the song's file](lyrics.md#saving-a-chosen-version-to-the-songs-file).
+Your original media-server music is only ever read, never changed, unless you turn on [saving chosen lyrics to the song's file](lyrics.md#saving-a-chosen-version-to-the-songs-file) or approve lyrics under [Library → Lyrics and covers](../user-guide.md#songs-without-lyrics-albums-without-a-cover).
 
 ## Song cache and kept songs
 
@@ -103,7 +103,7 @@ In **Settings → Backups**, choose **Restore…** on a saved backup, or pick a 
 
 On restart, Allstarr moves the current database and key ring to a private `pre-restore-*` folder, then installs the staged pair. It adds the backup's data-protection keys to `data-protection/` beside the ones already there and never removes a key, so sessions saved before or after the backup stay readable. I'd keep the `pre-restore-*` folder until you've checked accounts, playlists and settings; backup retention never removes it. Caches, music and extension packages are not part of a restore.
 
-Backups made by earlier versions have no data-protection keys. After restoring one onto another server, or onto a data folder that lost `data-protection/`, each extension's saved sign-in can't be read. Allstarr then treats that extension as signed out: it logs `session.load-failed` once in the extension's log, moves the file aside as `signed-session-*.protected.unreadable-<time>`, and the dashboard asks for a new sign-in (automatic sign-in runs where it is on). Other sources, searches and playlists keep working. The moved file is still readable with the original keys, so only delete it once the extension is signed in again.
+Backups made by earlier versions, and the ones Allstarr saves before an update, have no data-protection keys. After restoring one onto another server, or onto a data folder that lost `data-protection/`, each extension's saved sign-in can't be read. Allstarr then treats that extension as signed out: it logs `session.load-failed` once in the extension's log, moves the file aside as `signed-session-*.protected.unreadable-<time>`, and the dashboard asks for a new sign-in (automatic sign-in runs where it is on). Other sources, searches and playlists keep working. The moved file is still readable with the original keys, so only delete it once the extension is signed in again.
 
 If the restore is interrupted, it is retried at the next restart. If it fails, storage stays unavailable with `restore_application_failed`; fix the disk or permission problem and restart again. While you recover, keep the database and key-ring paths unchanged, and please don't remove pending files or swap individual files by hand: the database and key ring must stay a matching pair. A key ring on a read-only mount can't be replaced, and restore paths must not be symbolic links.
 

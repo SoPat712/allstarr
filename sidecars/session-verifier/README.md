@@ -68,8 +68,8 @@ Docker socket. It runs as an unprivileged user with a read-only root filesystem 
 counts. Chromium uses a temporary profile and an internal virtual display; its sandbox is turned off inside this
 locked-down container. The browser may only reach `api.zarz.moe` and `challenges.cloudflare.com` for extensions, and
 `monochrome.st`, `apiv2.monochrome.st` and `challenges.cloudflare.com` for Monochrome. Everything else a page asks
-for (analytics, for example) is blocked. Allstarr only accepts a `grant` from the exact challenge verification
-endpoint, or a session from Monochrome's exact session endpoint. Tokens, sessions, cookies, profiles and raw
+for (analytics, for example) is blocked. The helper only accepts a `grant` from the exact challenge verification
+endpoint or from the finished sign-in link on the challenge page itself, or a session from Monochrome's exact session endpoint. Tokens, sessions, cookies, profiles and raw
 responses are never saved or logged. If the browser stalls, a deadline in the parent process kills its whole process
 group.
 

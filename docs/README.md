@@ -6,7 +6,7 @@ Pick the guide for what you're trying to do. These pages describe Allstarr as it
 
 - [User guide](user-guide.md): the dashboard, first setup, playlists, matches, cache and For you.
 - [Configuration](operations/configuration.md): deployment values, dashboard settings and saved secrets.
-- [Deployment profiles](operations/deployment-profiles.md): install, update, optional services, backup and rollback.
+- [Deployment profiles](operations/deployment-profiles.md): install (also with a new Jellyfin or Navidrome), update, optional services, backup and rollback.
 - [Connect a music app](operations/connect-apps.md): steps for Feishin, Finamp, Symfonium and others, and how far each has been checked.
 - [Frequently asked questions](operations/faq.md): short answers, with links to the full ones.
 - [Troubleshooting](operations/troubleshooting.md): problems with the media-server address, the dashboard, music apps, search, scrobbling and library additions.

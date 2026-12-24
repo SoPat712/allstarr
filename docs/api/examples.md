@@ -159,7 +159,7 @@ curl -H "Authorization: Bearer $ALLSTARR_TOKEN" -H 'Content-Type: application/js
   "trackGainDb": null,
   "albumGainDb": null,
   "provider": { "id": "deezer", "name": "Deezer" },
-  "routeReason": "priority",
+  "routeReason": "provider-priority",
   "loweredBy": null
 }
 ```
@@ -203,7 +203,7 @@ data: {}
 
 id: 2
 event: keep.updated
-data: {"trackId":"trk_0193b7a25c1e7b109f002d1c3e4f5a6b","aliases":["ext-deezer-song-1000001"],"state":"kept"}
+data: {"trackId":"trk_0193b7a25c1e7b109f002d1c3e4f5a6b","aliases":["ext-deezer-song-1000001"],"state":"kept","progress":null,"waitingUntil":null}
 ```
 
 Remember the last `id` and send it as `Last-Event-ID` when you reconnect. On `resync`, read what's on screen again.
@@ -224,10 +224,10 @@ curl -H "Authorization: Bearer $ALLSTARR_TOKEN" -H 'Content-Type: application/js
   "itemId": "trk_0193b7a25c1e7b109f002d1c3e4f5a6b",
   "unit": "song",
   "state": "waitingForApproval",
-  "reason": "Waiting for an administrator to approve it.",
+  "reason": "Waiting for household approval.",
   "libraryItemId": null,
   "requestedItemId": "trk_0193b7a25c1e7b109f002d1c3e4f5a6b",
-  "aliases": ["ext-deezer-song-1000001"]
+  "aliases": ["ext-allstarr-song-0193b7a2-5c1e-7b10-9f00-2d1c3e4f5a6b"]
 }
 ```
 

@@ -48,9 +48,9 @@ If you can't find something, use **Find a setting** at the top of Settings to se
 
 | Settings | Where |
 | --- | --- |
-| Audio quality, playback start, preferring your own copy | Settings → Sound quality |
+| Audio quality, playback start | Settings → Sound quality |
 | Source order for Search, Downloads, Streaming, Playlists and Lyrics; lyric translation; whether listeners can connect their own accounts | Settings → Music sources |
-| Libraries to use, where added songs go, downloads, imported playlist matching, folders | Settings → Library |
+| Libraries to use, preferring your own copy, where added songs go, downloads, imported playlist matching, folders | Settings → Library |
 | Apps built for Allstarr, music-client address, websites that may use the API | Settings → Apps |
 | AudioMuse, mixes in apps, similar-song fallbacks | Settings → Mixes and discovery |
 | Scrobbling songs from your own library, activity history retention | Settings → History and scrobbling |

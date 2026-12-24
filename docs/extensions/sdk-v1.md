@@ -194,6 +194,10 @@ fails its checks or its start is held and never tried a second time; if it had a
 the kept package is activated again. A registry or download that can't be reached is tried again
 later and holds nothing.
 
+The manifest has no field for a minimum Allstarr version. List what your package needs under
+`requiredRuntimeFeatures` instead: an Allstarr without one of those features keeps the running
+version and holds yours, and the extension updates itself again once the registry has a newer one.
+
 ### Download compatibility
 
 Download hooks have a five-minute cancellation budget; other hooks have twelve seconds.
@@ -206,8 +210,8 @@ preserves segment order, and reports progress on the script thread. Common heade
 overridden per segment. Downloads and transforms use invocation-owned temporary files,
 enforce the managed artifact size limit, and publish completed output atomically.
 Persistent segment checkpoints are accepted but are not retained between invocations.
-Direct FLAC downloads may stream from a private host-owned capture when the script
-can only download, read or delete files. The capture must contain a valid FLAC header;
+Direct FLAC downloads of a converted SpotiFLAC package may stream from a private host-owned
+capture when the script can only download, read or delete files. The capture must contain a valid FLAC header;
 the normal playback verifier checks its first audio chunk. Deleting the selected file
 after playback starts fails the transfer. Only an identical, complete final artifact
 can enter the cache. Scripts with writable or processing capabilities still finish first.
@@ -224,7 +228,7 @@ The `gobackend` global is `null` for native packages; converted SpotiFLAC packag
 
 A package whose service needs a verified installation declares `signedSession` in its manifest: a `namespace`, an HTTPS `baseUrl`, and optionally `appVersion`, `platform`, `callbackUrl`, `schemeLabel`, `headerPrefix`, `timeWindowSeconds` (30–3600, default 300) and `endpoints` (`bootstrap`, `challenge`, `exchange`, and an optional `refresh`). The base URL's origin must also be an approved network permission.
 
-The host performs bootstrap, challenge, grant exchange and request signing. Session secrets are encrypted on disk and never reach the script, the administrator API or logs; scripts see only session status and the responses to signed requests. Session operations for a package run one at a time, and each signed request has a 30-second limit.
+The host performs bootstrap, challenge, grant exchange and request signing. Session secrets are encrypted on disk and never reach the script, the administrator API or logs; scripts see only session status and the responses to signed requests. Session operations for a package run one at a time, and each signed request has a 30-second limit, or 120 seconds inside a download hook.
 
 Active packages with a refresh endpoint renew signed-in sessions automatically. Every
 15 minutes the host checks for sessions with at most one hour remaining and renews

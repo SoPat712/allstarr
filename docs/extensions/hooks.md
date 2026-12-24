@@ -187,7 +187,7 @@ download(request) {
 }
 ```
 
-When a download can't work, the text of the error you throw decides what happens next, so say it plainly: `rate limited` (add `retry_after_seconds=60` when you know the wait), `verification required`, `track not found` or `service unavailable`. Anything else is a temporary failure.
+When a download can't work, the text of the error you throw decides what happens next, so say it plainly: `rate limited` (add `retry_after_seconds=60` when you know the wait), `verification required`, `track not found`, `service unavailable`, or `decryption failed` or `preview` when the audio itself can't be used. Other text usually counts as a temporary failure.
 
 Allstarr checks the file on disk against that answer and refuses it when the hash or size differs. For files that need joining, decrypting or remuxing first, see [download compatibility](sdk-v1.md#download-compatibility).
 
@@ -200,7 +200,7 @@ Allstarr checks the file on disk against that answer and refuses it when the has
 | `getPlaylistTracks` | `playlistId`, `page: {limit, cursor}`, `expectedRevision` | `{playlist, tracks}`: the summary and a page of entries |
 | `resolveArtwork` | `playlistId`, `revision`, `maximumBytes` | `{artworkUrl, revision}` |
 
-A summary needs `id`, `name`, `owner: {providerUserId, displayName?}` and `sourceRevision`, a string that changes whenever the playlist does. `description`, `artworkUrl`, `artworkRevision`, `trackCount` and `sourceETag` are optional.
+A summary needs `id`, `name`, `owner: {providerUserId, displayName?}` and `sourceRevision`, a string that changes whenever the playlist does. `description`, `artworkUrl`, `artworkRevision`, `trackCount` and `sourceETag` are optional. With `resolveArtwork` declared, Allstarr asks for a cover only when the summary has an `artworkRevision` or `hasArtwork: true`.
 
 An entry needs `position` (counting from 0 across every page) and `trackId`. Add `title`, `artists`, `albumTitle`, `albumId`, `durationMs`, `isrc` and `isExplicit`, or a whole track under `metadata`, so Allstarr can match the song without asking you for each one. Keep repeated songs: they're separate entries with their own positions.
 
@@ -230,7 +230,7 @@ An entry needs `position` (counting from 0 across every page) and `trackId`. Add
 | `artifacts.download(url, name, headers)` | Saves a file for a `download` answer. |
 | `file.*`, `ffmpeg.convert` | Work on files inside one download; see [download compatibility](sdk-v1.md#download-compatibility). |
 | `matching.*` | String similarity, normalization and length comparison. |
-| `utils.*` | `sleep`, `md5`, `sha256`, `hmacSHA1`, `base64Decode`, `appUserAgent`, `appVersion`, `getResolutionRemainingMs`, `isRequestCancelled` and more. |
+| `utils.*` | `sleep`, `md5`, `sha256`, `hmacSHA1`, `base64Decode`, `appUserAgent`, `appVersion`, `getResolutionRemainingMs`, `isRequestCancelled` and more. `appUserAgent` and `appVersion` name the SpotiFLAC app Allstarr is compatible with, not Allstarr itself. |
 | `log.debug`, `info`, `warn`, `error` | Lines in the extension's own log. Please never log a token. |
 | `URL`, `URLSearchParams`, `TextEncoder`, `TextDecoder`, `atob`, `btoa` | As in a browser. `URLSearchParams` takes a query string, not an object. |
 

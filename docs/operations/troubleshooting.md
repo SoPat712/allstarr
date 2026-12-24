@@ -61,7 +61,7 @@ Unless you change it, the dashboard only listens on the host's loopback address.
 - Sign in with your usual media-server username and password. Music apps work once setup has saved the media-server connection and Allstarr has restarted. Before that, port 5274 answers every app request with "Allstarr isn't set up yet. Finish setup in its dashboard." (a Jellyfin app gets HTTP 503, a Subsonic app a failed answer with error 0), or, during the restart, with a message to try again in a minute.
 - After a lot of failed sign-ins in a minute, Allstarr answers `429` for a short while. Wait a minute and try again.
 - The address listeners copy comes from **Settings → Apps → Music-client address**. For apps outside your home, see [music clients over HTTPS](webui-access.md#music-clients-over-https).
-- The browser shows nothing useful on port 5274. That's the music port: the dashboard is on 5275.
+- The browser shows nothing useful on port 5274. That's the music port: the dashboard is on 5275. Before setup is finished, the page there tells you where the dashboard is.
 
 [Connect a music app](connect-apps.md) has the steps for each app, and [client compatibility](client-compatibility.md) lists the limits I know of.
 

@@ -33,9 +33,10 @@ Allstarr writes its logs only to the container's output, never to log files. Tok
 similar values get replaced with `<redacted>` before a line is written, and support bundles are redacted the same
 way.
 
-Allstarr only ever reads your media server's own files; it never changes them. The one exception is off by default:
-with **Save a chosen lyrics version to the song's file** on, an administrator's pick is written to that song's lyrics
-tags.
+Allstarr only ever reads your media server's own files; it never changes them. The two exceptions are both lyrics, and
+both an administrator's choice: a pick is written to that song's lyrics tags with **Save a chosen lyrics version to the
+song's file** on (it's off by default), and so are lyrics approved under **Library → Lyrics and covers** for a song that
+has none.
 
 ## What Allstarr sends to other services
 

@@ -2,7 +2,7 @@
 
 Go through this checklist before you publish a release or update a deployment.
 
-- Run the warnings-as-errors build, both .NET test lanes, formatting, Compose contracts, and WebUI check, unit, build, budget, and browser checks.
+- Run the warnings-as-errors build, both .NET test lanes, formatting, Compose contracts, and WebUI lint, format, check, unit, build, budget, and browser checks.
 - Exercise native and external playback, artwork, provider account tests, and a linked playlist on the candidate build.
 - Verify migrations and backup restoration against an existing database. Preserve a matching database, encryption key ring, configuration, and previous image for rollback.
 - Check the current [GAMDL release](https://github.com/glomatico/gamdl/releases/latest) against `sidecars/apple-gateway/pyproject.toml`. Qualify a changed pin with the frozen lock, gateway tests, actual CLI options, and the account-bound wrapper entrypoint. Record the date, version, and any failed qualification before release.
@@ -31,7 +31,7 @@ Replace `<version>` with the published version. To keep the exact bytes, use `gh
 
 ### What a release publishes
 
-`docker-compose.yml` names two images, Allstarr and its sign-in helper, and both carry Allstarr's version. A tag's run of the publication workflow builds both, so the Compose file of a release can only name images that release published. There's no separate helper version to bump: when the helper didn't change, the new tag shares its layers with the last one. When you change the application version, change both image names in `docker-compose.yml` too; the Compose contract tests fail until they match.
+`docker-compose.yml` names two images, Allstarr and its sign-in helper, and both carry Allstarr's version. A tag's run of the publication workflow builds both, so the Compose file of a release can only name images that release published. There's no separate helper version to bump: when the helper didn't change, the new tag shares its layers with the last one. When you change the application version, change both image names in `docker-compose.yml` and the one in `.env.example` too; the Compose contract tests fail until they match. Raise `PREVIOUS_IMAGE` in `tools/tests/v2_image_upgrade.sh` to the newest public version 3 release, so CI tests updating from that one.
 
 The two `docker-compose.new-*.yml` files name Jellyfin's and Navidrome's own images, each with its version and digest. They don't follow Allstarr's version: raise one when you've tried Allstarr with the newer media server. Nobody who already installed gets it by updating, which is on purpose.
 

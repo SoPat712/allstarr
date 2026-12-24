@@ -1,6 +1,6 @@
 # Provider brand marks
 
-These files show which service or source a song comes from. Every mark is a trademark of its owner and is shown only to identify that service. Each brand folder holds `color` (full-colour mark) and `glyph` (single-colour mark) in SVG where a vector exists, plus 512 px PNG masters. Marks were re-centred on a square canvas with consistent padding; their artwork was not otherwise changed, except where noted.
+These files show which service or source a song comes from. Every mark is a trademark of its owner and is shown only to identify that service. Each brand folder holds `color` (full-colour mark) and `glyph` (single-colour mark) in SVG where a vector exists, plus 512 px PNG masters. AudioMuse has only its 128 px `color` icon. Marks were re-centred on a square canvas with consistent padding; their artwork was not otherwise changed, except where noted.
 
 | Brand | Source | Licence or terms |
 |---|---|---|
@@ -36,4 +36,5 @@ These files show which service or source a song comes from. Every mark is a trad
 | Kugou | Official app icon; glyph traced from it | Kugou trademark |
 | LRCMux | lrcmux.dev logo | LRCMux |
 | lrc.red | Simple lettermarks drawn for Allstarr; this source publishes no logo | Allstarr |
+| Zarz-LRC | Made from the service's own badge | Zarz-LRC |
 | Allstarr | Allstarr | Allstarr |
