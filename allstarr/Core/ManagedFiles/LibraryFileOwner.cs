@@ -47,6 +47,19 @@ internal static class LibraryFileOwner
         finally { Marshal.FreeHGlobal(buffer); }
     }
 
+    /// <summary>
+    /// Whether Allstarr may add and replace files in a folder, asked without putting anything there. A folder that is
+    /// mounted read-only says no as well. Where the question can't be asked, the write itself finds out.
+    /// </summary>
+    public static bool CanWriteIn(string directory)
+    {
+        if (OperatingSystem.IsWindows()) return true;
+        try { return Access(directory, MayWrite | MayEnter) == 0; }
+        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { return true; }
+    }
+
+    private const int MayEnter = 1;
+    private const int MayWrite = 2;
     private const int AtCurrentDirectory = -100;
     private const int AtSymlinkNoFollow = 0x100;
     private const uint StatxUid = 0x8;
@@ -54,6 +67,9 @@ internal static class LibraryFileOwner
 
     [DllImport("libc", EntryPoint = "statx", SetLastError = true, CharSet = CharSet.Ansi, BestFitMapping = false, ThrowOnUnmappableChar = true)]
     private static extern int StatX(int directory, string path, int flags, uint mask, IntPtr buffer);
+
+    [DllImport("libc", EntryPoint = "access", SetLastError = true, CharSet = CharSet.Ansi, BestFitMapping = false, ThrowOnUnmappableChar = true)]
+    private static extern int Access(string path, int mode);
 
     [DllImport("libc", EntryPoint = "lchown", SetLastError = true, CharSet = CharSet.Ansi, BestFitMapping = false, ThrowOnUnmappableChar = true)]
     internal static extern int LChown(string path, uint owner, uint group);

@@ -40,6 +40,7 @@ public sealed class ExtensionAutomaticUpdateTests : IAsyncLifetime
     private ExtensionUpdateCheck _check = null!;
     private ExtensionUpdateJobHandler _handler = null!;
     private ExtensionRegistryRecord _catalog = null!;
+    private Func<Registrations, ExtensionRuntimeCoordinator> _runtimeWith = null!;
 
     public async Task InitializeAsync()
     {
@@ -54,10 +55,11 @@ public sealed class ExtensionAutomaticUpdateTests : IAsyncLifetime
         clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(_catalogs, false));
         _manager = new(clients.Object, NullLogger<ExtensionManager>.Instance, configuration, _service);
         var workspace = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_root, "downloads") };
-        _runtime = new(_factory, _service, _registry, _registry.Inner, clients.Object,
+        _runtimeWith = registry => new(_factory, _service, registry, registry.Inner, clients.Object,
             Mock.Of<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(),
             new ProviderDownloadArtifactResolver(Mock.Of<IProviderDownloadArtifactStore>(), workspace, audioVerifier: FixtureAudioVerifier.Instance),
             workspace, configuration, NullLogger<ExtensionRuntimeCoordinator>.Instance);
+        _runtime = _runtimeWith(_registry);
         var options = new DurableJobOptions();
         _jobs = new(_factory, options, new JobPayloadPolicy(options), _clock);
         _check = new(_service, _manager, _jobs, _factory, _clock, NullLogger<ExtensionUpdateCheck>.Instance);
@@ -502,6 +504,37 @@ public sealed class ExtensionAutomaticUpdateTests : IAsyncLifetime
         Assert.Equal(second.Revision, (await _service.SetUpdatesItselfAsync(second.Id, false, second.Revision)).Revision);
     }
 
+    [Fact]
+    public async Task AnUpdateInstalledWhileAllstarrStartsIsNotReplacedByTheVersionBeforeIt()
+    {
+        await InstallAsync("1.0.0", id: "a-source");
+        await SelfUpdatingAsync("1.0.0");
+        Offer("2.0.0");
+        var claim = (await CheckAsync())!;
+        await _runtime.StopAsync(default);
+
+        // Allstarr starts again. The first extension takes a while to come back, and the update that was waiting runs.
+        using var comingBack = new ManualResetEventSlim();
+        var registry = new Registrations { HoldsUp = ("a-source", comingBack) };
+        await using var restarted = _runtimeWith(registry);
+        var handler = new ExtensionUpdateJobHandler(_service, _manager, restarted, _clock, NullLogger<ExtensionUpdateJobHandler>.Instance, [_playing], _deliveries.Object);
+        await restarted.StartAsync(default);
+        await registry.Held.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var update = Task.Run(() => handler.ExecuteAsync(new DurableJobExecutionContext(claim, Mock.Of<IServiceProvider>()), default));
+        // Checked and approved, the new version waits for its turn behind the extension that is coming back.
+        for (var tries = 0; tries < 200 && (await _service.ListPackagesAsync(Id)).All(item => item.Version != "2.0.0" || item.State == ExtensionPackageState.ReviewRequired); tries++)
+            await Task.Delay(50);
+        await Task.Delay(500);
+        comingBack.Set();
+        Assert.Equal(DurableJobCompletionKind.Succeeded, (await update).Kind);
+        await restarted.Restored;
+
+        Assert.Equal("2.0.0", (await _service.ListPackagesAsync(Id)).Single(item => item.State == ExtensionPackageState.Active).Version);
+        Assert.True(registry.Inner.TryGet(Id, out var running));
+        Assert.Equal("Fixture source 2.0.0", running!.Description);
+        Assert.True(registry.Inner.TryGet("a-source", out _));
+    }
+
     private async Task<ExtensionPackageRecord> SelfUpdatingAsync(string version, string? change = null)
     {
         var package = await InstallAsync(version, change);
@@ -610,6 +643,7 @@ public sealed class ExtensionAutomaticUpdateTests : IAsyncLifetime
         {
             ["id"] = id,
             ["displayName"] = "Fixture source",
+            ["description"] = "Fixture source " + version,
             ["version"] = version,
             ["sdkVersion"] = "1",
             ["entryPoint"] = "index.js",
@@ -655,9 +689,17 @@ public sealed class ExtensionAutomaticUpdateTests : IAsyncLifetime
     {
         public ProviderRegistry Inner { get; } = new([]);
         public bool FailNext { get; set; }
+        /// <summary>An extension whose registration waits until it is let go.</summary>
+        public (string Id, ManualResetEventSlim Until)? HoldsUp { get; set; }
+        public TaskCompletionSource Held { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public void RegisterOrReplaceExtension(ProviderRegistration registration)
         {
+            if (HoldsUp is { } held && held.Id == registration.Descriptor.Id)
+            {
+                Held.TrySetResult();
+                held.Until.Wait(TimeSpan.FromSeconds(30));
+            }
             if (FailNext)
             {
                 FailNext = false;

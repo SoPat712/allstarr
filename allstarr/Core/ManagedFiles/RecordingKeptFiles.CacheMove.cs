@@ -141,7 +141,7 @@ public sealed partial class RecordingKeptFiles
         if (File.Exists(lyrics) && !File.Exists(keptLyrics))
         {
             files.InspectLegacyFile(Path.GetDirectoryName(source)!, lyrics);
-            var partial = keptLyrics + ".partial";
+            var partial = WorkingCopyNames.For(keptLyrics, ".partial");
             if (File.Exists(partial))
             {
                 files.InspectLegacyFile(owned.TargetRootPath, partial);
@@ -163,7 +163,7 @@ public sealed partial class RecordingKeptFiles
                     physical.MoveNoReplace(source, owned.CanonicalPath);
                 else
                 {
-                    var partial = owned.CanonicalPath + ".partial";
+                    var partial = WorkingCopyNames.For(owned.CanonicalPath, ".partial");
                     if (File.Exists(partial)) File.Delete(partial);
                     await physical.CopyAsync(source, partial, token);
                     await VerifyMoveBytesAsync(partial, owned.ContentSha256, token);

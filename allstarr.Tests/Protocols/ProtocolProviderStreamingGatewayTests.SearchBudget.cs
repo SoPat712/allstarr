@@ -129,6 +129,23 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     }
 
     [Fact]
+    public async Task MetadataSearch_ARefreshAsksTheSourceAgainAndReplacesWhatWasKept()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var provider = DelayedSearchProvider("deezer", clock, TimeSpan.Zero);
+        var gateway = BudgetGateway(clock, new TestMemoryApplicationCache(), provider.Object);
+        var context = Context();
+        await gateway.SearchAsync(context, "Track Artist", 0, 8, 0);
+        await gateway.SearchAsync(context, "Track Artist", 0, 8, 0);
+        VerifySearchCount(provider, "albums", 1);
+
+        await gateway.SearchAsync(context with { RefreshSearch = true }, "Track Artist", 0, 8, 0);
+        VerifySearchCount(provider, "albums", 2);
+        await gateway.SearchAsync(context, "Track Artist", 0, 8, 0);
+        VerifySearchCount(provider, "albums", 2);
+    }
+
+    [Fact]
     public async Task MetadataSearch_AnswersAsSoonAsAnySourceHasResultsAfterTheFirstWindow()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);

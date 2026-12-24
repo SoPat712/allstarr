@@ -36,6 +36,8 @@ public sealed record ProtocolClientDescriptor
 public sealed record ProtocolExecutionContext
 {
     internal bool RefreshLyrics { get; init; }
+    /// <summary>Asks the services again instead of using what they answered to the same search a while ago.</summary>
+    internal bool RefreshSearch { get; init; }
     public ProtocolExecutionContext(
         ProtocolKind protocol,
         string backendInstanceId,

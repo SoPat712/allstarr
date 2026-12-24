@@ -18,9 +18,15 @@ namespace allstarr.Core.Music;
 /// </param>
 /// <param name="Timing"><c>word</c>, <c>line</c> or <c>plain</c>.</param>
 /// <param name="Lyrics">The text exactly as it would be written; left out of the list of songs.</param>
-/// <param name="CanSave">Whether Allstarr reaches the song's file.</param>
+/// <param name="SaveProblem">
+/// Why what was found can't be saved: <c>unreachable</c> when Allstarr doesn't find the song's file, <c>read-only</c>
+/// when it may not write in its folder.
+/// </param>
 public sealed record LyricsSuggestion(string State, string? SourceId = null, string? Source = null, string? Timing = null,
-    string? Lyrics = null, string? Revision = null, bool CanSave = false);
+    string? Lyrics = null, string? Revision = null, string? SaveProblem = null)
+{
+    public bool CanSave => State == "found" && SaveProblem == null;
+}
 
 public sealed record SongWithoutLyrics(Guid Id, string Title, string Artist, string? Album, long? DurationMs, LyricsSuggestion? Suggestion);
 
@@ -44,8 +50,7 @@ public sealed class LibraryMissingLyrics(IDbContextFactory<AllstarrDbContext> fa
     // Sources that answer slowly are waited for this long; asking again later goes on from there.
     internal static readonly TimeSpan LongestLookup = TimeSpan.FromSeconds(12);
     private static readonly TimeSpan KeptFor = TimeSpan.FromHours(1);
-    // Nothing found may only mean a source was busy. Asking again costs little: the lyrics lookup itself remembers for a
-    // day which songs no source has anything for.
+    // What the list says about a song nothing was found for. Asking again always asks the sources.
     private static readonly TimeSpan NothingKeptFor = TimeSpan.FromMinutes(10);
     private readonly LyricsLookupOptions options = options ?? new();
     private readonly TimeProvider time = time ?? TimeProvider.System;
@@ -80,9 +85,16 @@ public sealed class LibraryMissingLyrics(IDbContextFactory<AllstarrDbContext> fa
         var page = await missing.OrderBy(track => EF.Functions.Collate(track.AlbumArtist ?? track.Artist, "NOCASE"))
             .ThenBy(track => EF.Functions.Collate(track.Album ?? "", "NOCASE")).ThenBy(track => track.FilePath).ThenBy(track => track.Id)
             .Skip(Math.Max(0, offset)).Take(Math.Clamp(limit, 1, MaximumPage))
-            .Select(track => new { track.Id, track.Title, track.Artist, track.Album, track.DurationMilliseconds }).ToArrayAsync(token);
-        return new(true, page.Select(track => new SongWithoutLyrics(track.Id, track.Title, track.Artist, track.Album, track.DurationMilliseconds,
-            Kept(execution, track.Id) is { } kept ? kept with { Lyrics = null } : null)).ToArray(), total, notRead);
+            .Select(track => new { track.Id, track.Title, track.Artist, track.Album, track.DurationMilliseconds, track.FilePath }).ToArrayAsync(token);
+        var songs = new List<SongWithoutLyrics>(page.Length);
+        foreach (var track in page)
+        {
+            var kept = Kept(execution, track.Id);
+            // A folder Allstarr was given since counts when the list is read again.
+            if (kept is { State: "found" }) kept = Checked(kept, await files.LocalPathAsync(track.FilePath, token)) with { Lyrics = null };
+            songs.Add(new(track.Id, track.Title, track.Artist, track.Album, track.DurationMilliseconds, kept));
+        }
+        return new(true, songs, total, notRead);
     }
 
     /// <summary>Lyrics for one library song that has none; null when the song isn't in the administrator's libraries.</summary>
@@ -90,26 +102,30 @@ public sealed class LibraryMissingLyrics(IDbContextFactory<AllstarrDbContext> fa
     {
         var token = execution.CancellationToken;
         if (await SongAsync(execution, songId) is not { } track) return null;
-        // One question to the media server about one song: its lyrics may be newer than the last scan.
-        if (track.HasLyrics == true || await jellyfin.HasAsync(track.BackendItemId, token))
+        var local = await files.LocalPathAsync(track.FilePath, token);
+        // One question to the media server about one song: its lyrics may be newer than the last scan. A lyrics file
+        // beside the song is the song's own too; the media server reads it at its next scan.
+        if (track.HasLyrics == true || await jellyfin.HasAsync(track.BackendItemId, token) || local != null && LibraryFileLyrics.HasFileBeside(local))
         {
             if (track.HasLyrics != true) await MarkAsync(track, token);
             suggestions.Remove(Key(execution, songId));
             return new("has-lyrics");
         }
-        var local = await files.LocalPathAsync(track.FilePath, token);
-        // Asked for again soon, the same lyrics answer; only the folder settings may have changed since.
-        if (Kept(execution, songId) is { } kept) return Keep(execution, songId, kept with { CanSave = local != null });
-        // A file can hold lyrics its media server never took in; those need no service.
+        // A file can hold lyrics its media server never took in; those need no service, and they come before any that
+        // were suggested while it held none.
         if (local != null && await Task.Run(() => LibraryFileLyrics.Own(local), token) is { } own)
-            return Keep(execution, songId, Found(FileSourceId, "The song's own file", own, canSave: true));
+            return Keep(execution, songId, Checked(Found(FileSourceId, "The song's own file", own), local));
+        var kept = Kept(execution, songId);
+        // Asked for again soon, the same lyrics answer; only the folder may have changed since.
+        if (kept is { State: "found" } && kept.SourceId != FileSourceId) return Keep(execution, songId, Checked(kept, local));
 
-        var (found, pending) = await LookUpAsync(execution, track);
+        // Nothing found may only mean a source was busy, so asking again asks them all, whatever was remembered.
+        var (found, pending) = await LookUpAsync(execution, track, again: kept is { State: "none" });
         if (pending) return new("pending");
         var text = found == null || !HasWords(found) ? null : LyricsTiming.SidecarContent(found, track.DurationMilliseconds);
         if (string.IsNullOrWhiteSpace(text)) return Keep(execution, songId, new("none"));
         var sourceId = found!.Source ?? "unknown";
-        return Keep(execution, songId, Found(sourceId, RichLyricsMapper.SourceName(sourceId, registry), text, local != null));
+        return Keep(execution, songId, Checked(Found(sourceId, RichLyricsMapper.SourceName(sourceId, registry), text), local));
     }
 
     /// <summary>Queues exactly the lyrics that were suggested; null when the song isn't in the administrator's libraries.</summary>
@@ -119,13 +135,13 @@ public sealed class LibraryMissingLyrics(IDbContextFactory<AllstarrDbContext> fa
         if (Kept(execution, songId) is not { State: "found", Lyrics: { } text, SourceId: { } source } kept || kept.Revision != revision)
             return new(null, "changed");
         if (track.HasLyrics == true) return new(null, "has-lyrics");
-        if (await files.LocalPathAsync(track.FilePath, execution.CancellationToken) == null) return new(null, "unreachable");
+        if (Checked(kept, await files.LocalPathAsync(track.FilePath, execution.CancellationToken)).SaveProblem is { } problem) return new(null, problem);
         return await chosen.ApproveAsync(execution, track, source, text) is { } job ? new(job) : new(null, "not-accepted");
     }
 
     // The same automatic choice every listener's app gets. An answer that took the whole reading time means sources are
     // still being asked in the background, and asking again joins them.
-    private async Task<(LyricsInfo? Found, bool Pending)> LookUpAsync(ProtocolExecutionContext execution, LibraryTrackRecord track)
+    private async Task<(LyricsInfo? Found, bool Pending)> LookUpAsync(ProtocolExecutionContext execution, LibraryTrackRecord track, bool again)
     {
         var song = MusicLyrics.ForLookup(Song(track));
         await lookups.WaitAsync(execution.CancellationToken);
@@ -135,8 +151,8 @@ public sealed class LibraryMissingLyrics(IDbContextFactory<AllstarrDbContext> fa
             while (true)
             {
                 var asked = time.GetTimestamp();
-                var found = await lyrics.FindAsync(execution with { RequestedItemId = track.BackendItemId, IsReadOnly = true }, song,
-                    track.BackendItemId, new ProtocolLyricsSources());
+                var found = await lyrics.FindAsync(execution with { RequestedItemId = track.BackendItemId, IsReadOnly = true, RefreshLyrics = again },
+                    song, track.BackendItemId, new ProtocolLyricsSources());
                 if (found != null) return (found, false);
                 if (time.GetElapsedTime(asked) < options.ResponseBudget * 0.9) return (null, false);
                 if (time.GetElapsedTime(started) >= LongestLookup) return (null, true);
@@ -170,9 +186,13 @@ public sealed class LibraryMissingLyrics(IDbContextFactory<AllstarrDbContext> fa
     // An instrumental's lone note sign is nothing to put in a file.
     private static bool HasWords(LyricsInfo found) => RichLyricsMapper.Map(found)?.Lines.Any(line => line.Text.Any(char.IsLetterOrDigit)) == true;
 
-    private static LyricsSuggestion Found(string sourceId, string source, string text, bool canSave) => new("found", sourceId, source,
+    private static LyricsSuggestion Found(string sourceId, string source, string text) => new("found", sourceId, source,
         LyricsTiming.HasWordTimes(text) ? "word" : LyricsTiming.HasLineTimes(text) ? "line" : "plain", text,
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sourceId + "\n" + text))), canSave);
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sourceId + "\n" + text))));
+
+    // Lyrics the file holds already only go to the media server, so a folder that can't be written to is no problem.
+    private LyricsSuggestion Checked(LyricsSuggestion found, string? local) => files.WriteProblem(local) is var problem &&
+        found.SourceId == FileSourceId && problem == LibraryFileLyrics.ReadOnly ? found with { SaveProblem = null } : found with { SaveProblem = problem };
 
     private static (Guid, Guid) Key(ProtocolExecutionContext execution, Guid songId) => (execution.Principal!.UserId, songId);
     private LyricsSuggestion? Kept(ProtocolExecutionContext execution, Guid songId) => suggestions.Get<LyricsSuggestion>(Key(execution, songId));

@@ -77,9 +77,16 @@ public sealed partial class LibraryMissingCovers(IDbContextFactory<AllstarrDbCon
     public async Task<CoverSuggestion?> SuggestAsync(ProtocolExecutionContext execution, string albumId)
     {
         if ((await ListedAsync(execution, refresh: false)).FirstOrDefault(album => album.Id == albumId) is not { } album) return null;
-        if (Kept(execution, albumId) is { } known) return known.Suggestion;
-        var (cover, complete) = await FindAsync(execution, album);
-        if (cover == null && !complete) return new("pending");
+        var known = Kept(execution, albumId);
+        if (known?.Bytes != null) return known.Suggestion;
+        // Asked again after nothing was found, the services are really asked again.
+        var (cover, complete) = await FindAsync(known == null ? execution : execution with { RefreshSearch = true }, album);
+        if (cover == null && !complete)
+        {
+            // What comes in late is kept by the search, so the next look can use it.
+            covers.Remove(Key(execution, albumId));
+            return new("pending");
+        }
         var kept = cover ?? new(new("none"), null, null);
         covers.Set(Key(execution, albumId), kept, new MemoryCacheEntryOptions
         {

@@ -105,7 +105,7 @@ public sealed partial class RecordingKeptFilesTests
         Assert.Equal(path, (await db.DownloadedSongMappings.SingleAsync()).LocalPath);
     }
 
-    private async Task<string> SeedKeepCacheAsync()
+    private async Task<string> SeedKeepCacheAsync(string title = "Cached title")
     {
         var path = Path.Combine(root, "cache", "cached.flac");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -122,7 +122,7 @@ public sealed partial class RecordingKeptFilesTests
             ProviderId = "deezer",
             ExternalId = "source-track",
             LocalPath = path,
-            Title = "Cached title",
+            Title = title,
             Artist = "Cached artist",
             Album = "Cached album",
             DownloadedAt = DateTimeOffset.UtcNow

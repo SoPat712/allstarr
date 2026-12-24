@@ -283,6 +283,18 @@ public sealed class LyricsRefreshTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ASidecarWithTheLongestNameAFileCanHaveIsReplacedToo()
+    {
+        var path = Path.Combine(database.StorageOptions.DataDirectory, new string('歌', 83) + ".flac");
+        var sidecar = Path.ChangeExtension(path, ".lrc");
+        const string original = "[00:01.000]Old line\n[01:59.000]Last line";
+        await File.WriteAllTextAsync(sidecar, original);
+        Assert.True(await LyricsRefreshSidecars.ReplaceAsync(path, Song, Lyrics("word"), 120_000, default));
+        Assert.Equal(original, await File.ReadAllTextAsync(Directory.GetFiles(database.StorageOptions.DataDirectory, "*.previous-*").Single()));
+        Assert.Contains("<00:02.000>", await File.ReadAllTextAsync(sidecar));
+    }
+
+    [Fact]
     public async Task SavedSidecarUsesTheMeasuredFileEndForInferredWordEnds()
     {
         var path = Path.Combine(database.StorageOptions.DataDirectory, "Song.flac");

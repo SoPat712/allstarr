@@ -50,6 +50,11 @@ public sealed class LibraryLyricsAndCoversController(LibraryMissingLyrics lyrics
                     error = "Allstarr can't reach this song's file. Add its music folder under Settings → Library.",
                     code = "unreachable"
                 }),
+                { Refused: LibraryFileLyrics.ReadOnly } => Conflict(new
+                {
+                    error = "Allstarr isn't allowed to write in this song's folder. Give it write access, then try again.",
+                    code = LibraryFileLyrics.ReadOnly
+                }),
                 { Refused: "not-accepted" } => Conflict(new { error = "Allstarr couldn't take these lyrics. Choose another version in the song's lyrics.", code = "not-accepted" }),
                 _ => Conflict(new { error = "The suggestion has changed. Open the song again to see the new one.", code = "changed" })
             };

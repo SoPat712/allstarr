@@ -42,6 +42,16 @@ public sealed partial class RecordingKeptFilesTests
         Assert.Equal(kept.ManagedFileId, (await ExplicitKeepService().RetainRequestedKeepAsync(claim))!.ManagedFileId);
     }
 
+    [Fact]
+    public async Task CachedKeepWithTheLongestNameAFileCanHaveTakesItsLyricsAlong()
+    {
+        await SeedKeepCacheAsync(new string('歌', 120));
+        var kept = Assert.IsType<KeptRecordingFile>(await ExplicitKeepService().RetainRequestedKeepAsync(await AcceptKeepAsync()));
+        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(Path.GetFileName(kept.Path)), 250, 255);
+        Assert.Equal("[00:01.000]Cached words", await File.ReadAllTextAsync(Path.ChangeExtension(kept.Path, ".lrc")));
+        Assert.Equal(2, Directory.GetFiles(Path.GetDirectoryName(kept.Path)!).Length);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

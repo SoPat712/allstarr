@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using allstarr.Core.ClientEvents;
+using allstarr.Core.Configuration;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
@@ -54,9 +55,12 @@ public sealed class JellyfinItemLyrics
         saved.EnsureSuccessStatusCode();
     }
 
-    private Uri Address(string itemId) => string.IsNullOrWhiteSpace(_settings.Url) || string.IsNullOrWhiteSpace(_settings.ApiKey)
-        ? throw new InvalidOperationException("Jellyfin lyrics are not configured.")
-        : new(new Uri(_settings.Url.TrimEnd('/') + "/"), $"Audio/{Uri.EscapeDataString(itemId)}/Lyrics");
+    private Uri Address(string itemId)
+    {
+        if (string.IsNullOrWhiteSpace(_settings.ApiKey)) throw new BackendAccessMissingException();
+        if (string.IsNullOrWhiteSpace(_settings.Url)) throw new HttpRequestException("Jellyfin lyrics are not available.");
+        return new(new Uri(_settings.Url.TrimEnd('/') + "/"), $"Audio/{Uri.EscapeDataString(itemId)}/Lyrics");
+    }
 
     private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage message, CancellationToken token)
     {
@@ -78,8 +82,8 @@ public sealed class AddedSongLyrics(LibraryFileLyrics files, JellyfinItemLyrics 
     public async Task HandOverAsync(string backendItemId, string? backendPath, CancellationToken token)
     {
         var local = await files.LocalPathAsync(backendPath, token);
-        // A lyrics file beside the song is read by the media server itself, words and all.
-        if (local == null || File.Exists(Path.ChangeExtension(local, ".lrc"))) return;
+        // A lyrics file beside the song is the media server's to read.
+        if (local == null || LibraryFileLyrics.HasFileBeside(local)) return;
         try
         {
             var words = await Task.Run(() => File.Exists(local) ? TagLibManagedTagFileMutator.ReadWordLyrics(local) : null, token);
@@ -107,6 +111,8 @@ public sealed class ChosenLyricsFiles(IDurableRuntimeSettings settings, IDbConte
 {
     public const string JobType = "lyrics.write-file";
     public const string SettingKey = "Lyrics:WriteChosenToFile";
+    /// <summary>What a finished approval says when the song had lyrics of its own by then and nothing was written.</summary>
+    public const string HasOwnLyrics = "lyrics_file_has_lyrics";
     string IDurableJobHandler.JobType => JobType;
 
     /// <summary>Whether a version this listener chooses for the song at this path would also go into its file.</summary>
@@ -167,30 +173,29 @@ public sealed class ChosenLyricsFiles(IDurableRuntimeSettings settings, IDbConte
         if (path == null)
             return DurableJobCompletion.Failure("lyrics_file_unreachable", "No music folder Allstarr knows holds this song's file.");
 
-        if (payload.Approved && user.BackendType == "jellyfin")
-        {
-            try
-            {
-                // Approved for a song without lyrics: one that got some since keeps them.
-                if (await jellyfin.HasAsync(payload.BackendItemId, cancellationToken))
-                {
-                    await MarkAsync(db, user, payload.BackendItemId, cancellationToken);
-                    return DurableJobCompletion.Success();
-                }
-            }
-            catch (Exception error) when (error is HttpRequestException or InvalidOperationException)
-            {
-                logger.LogWarning("The media server did not say whether a song has lyrics ({ErrorType})", error.GetType().Name);
-                return DurableJobCompletion.Retry("lyrics_file_server_away", "The media server could not be reached, so the song's file was left as it is.");
-            }
-        }
-
+        bool hasOwn;
         string? kept;
+        var serverHasLyrics = false;
         try
         {
-            kept = await WriteAsync(path, payload, cancellationToken);
+            if (payload.Approved && user.BackendType == "jellyfin")
+                try { serverHasLyrics = await jellyfin.HasAsync(payload.BackendItemId, cancellationToken); }
+                catch (Exception error) when (error is HttpRequestException or InvalidOperationException)
+                {
+                    logger.LogWarning("The media server did not say whether a song has lyrics ({ErrorType})", error.GetType().Name);
+                    // An earlier try may have written the file before the media server went away.
+                    return Holds(path, payload) ? NotHandedOver()
+                        : DurableJobCompletion.Retry("lyrics_file_server_away", "The media server could not be reached, so the song's file was left as it is.");
+                }
+            (hasOwn, kept) = await WriteAsync(path, payload, serverHasLyrics, cancellationToken);
         }
-        catch (Exception error) when (error is TagLib.CorruptFileException or TagLib.UnsupportedFormatException or InvalidDataException or UnauthorizedAccessException)
+        catch (Exception error) when (error is UnauthorizedAccessException ||
+            error is IOException && library.WriteProblem(path) == LibraryFileLyrics.ReadOnly)
+        {
+            logger.LogWarning("Allstarr may not write in the folder of a song ({ErrorType})", error.GetType().Name);
+            return DurableJobCompletion.Failure("lyrics_file_read_only", "Allstarr is not allowed to write in the song's folder.");
+        }
+        catch (Exception error) when (error is TagLib.CorruptFileException or TagLib.UnsupportedFormatException or InvalidDataException)
         {
             logger.LogWarning("Chosen lyrics could not be written to a song file ({ErrorType})", error.GetType().Name);
             return DurableJobCompletion.Failure("lyrics_file_write_failed", "The song's file could not take the chosen lyrics.");
@@ -200,6 +205,11 @@ public sealed class ChosenLyricsFiles(IDurableRuntimeSettings settings, IDbConte
             logger.LogWarning("Chosen lyrics could not be written to a song file ({ErrorType})", error.GetType().Name);
             return DurableJobCompletion.Retry("lyrics_file_busy", "The song's file could not be rewritten just now.");
         }
+        if (serverHasLyrics) await MarkAsync(db, user, payload.BackendItemId, cancellationToken);
+        if (hasOwn)
+            return new(DurableJobCompletionKind.Succeeded, HasOwnLyrics, "The song has its own lyrics by now, so nothing was written.");
+        // An earlier try wrote the file, and the media server has read it since.
+        if (serverHasLyrics) return DurableJobCompletion.Success();
         if (kept != null)
         {
             db.AuditEvents.Add(new AuditEventRecord
@@ -224,13 +234,16 @@ public sealed class ChosenLyricsFiles(IDurableRuntimeSettings settings, IDbConte
             catch (Exception error) when (error is HttpRequestException or InvalidOperationException)
             {
                 logger.LogWarning("The media server did not take the chosen lyrics ({ErrorType})", error.GetType().Name);
-                return DurableJobCompletion.Retry("lyrics_file_server_unavailable", "The file holds the chosen lyrics; the media server has not taken them yet.");
+                return NotHandedOver();
             }
             await MarkAsync(db, user, payload.BackendItemId, cancellationToken);
         }
         if (events != null && payload.RecordingId != Guid.Empty) await events.LyricsAsync(payload.RecordingId, null);
         return DurableJobCompletion.Success();
     }
+
+    private static DurableJobCompletion NotHandedOver() =>
+        DurableJobCompletion.Retry("lyrics_file_server_unavailable", "The file holds the chosen lyrics; the media server has not taken them yet.");
 
     // The index knows the song has lyrics now, without waiting for the next library scan to say so.
     private static Task MarkAsync(AllstarrDbContext db, UserRecord user, string itemId, CancellationToken token) =>
@@ -244,19 +257,28 @@ public sealed class ChosenLyricsFiles(IDurableRuntimeSettings settings, IDbConte
         ["wordlyrics"] = LyricsTiming.HasWordTimes(lyrics) ? lyrics : ""
     };
 
-    // Returns where the lyrics the file held before were kept, "" when it held none, or null when it already holds these.
-    private async Task<string?> WriteAsync(string path, ChosenLyricsFilePayload payload, CancellationToken token)
+    // Lyrics approved from the song's own file are in it as they are, which may be without the tag added songs also get.
+    private bool Holds(string path, ChosenLyricsFilePayload payload) => File.Exists(path) && (mutator.Matches(path, Tags(payload.Lyrics)) ||
+        payload.Approved && TagLibManagedTagFileMutator.ReadLyrics(path) == payload.Lyrics);
+
+    // Whether the song has lyrics of its own that an approval must not replace, and otherwise where the ones the file
+    // held before were kept: "" when it held none, null when it already holds these.
+    private async Task<(bool HasOwn, string? Kept)> WriteAsync(string path, ChosenLyricsFilePayload payload, bool serverHasLyrics, CancellationToken token)
     {
         var file = new FileInfo(path);
         if (!file.Exists) throw new FileNotFoundException("The song's file is gone.");
+        if (Holds(path, payload)) return (false, null);
+        // Approved for a song without lyrics: one that got some since keeps them, wherever they are.
+        bool HasOwn() => payload.Approved && (serverHasLyrics || LibraryFileLyrics.HasFileBeside(path) ||
+            TagLibManagedTagFileMutator.ReadLyrics(path) != null);
+        if (HasOwn()) return (true, null);
         var tags = Tags(payload.Lyrics);
-        if (mutator.Matches(path, tags)) return null;
         var (length, modified) = (file.Length, file.LastWriteTimeUtc);
         var kept = await KeepPreviousAsync(path, payload, token);
         // The changed copy takes the file's place in one step, so a reader never meets a half-written song. Its name
         // is not a song's, so a library scan passing by leaves it alone.
         var type = "taglib/" + file.Extension.TrimStart('.').ToLowerInvariant();
-        var staging = Path.Combine(file.DirectoryName!, $".{file.Name}.{Guid.NewGuid():N}.partial");
+        var staging = WorkingCopyNames.For(path, $".{Guid.NewGuid():N}.partial", prefix: ".");
         try
         {
             await files.CopyAsync(path, staging, token);
@@ -272,11 +294,13 @@ public sealed class ChosenLyricsFiles(IDurableRuntimeSettings settings, IDbConte
                 if (LibraryFileOwner.TryOwner(path, out var owner)) _ = LibraryFileOwner.LChown(staging, owner.User, owner.Group);
             }
             token.ThrowIfCancellationRequested();
+            // Asked once more now that the copy is ready: some tag editors leave a file's size and time as they were.
+            if (HasOwn()) return (true, null);
             file.Refresh();
             if (!file.Exists || file.Length != length || file.LastWriteTimeUtc != modified)
                 throw new IOException("The song's file changed while its lyrics were being written.");
             File.Move(staging, path, overwrite: true);
-            return kept;
+            return (false, kept);
         }
         finally
         {

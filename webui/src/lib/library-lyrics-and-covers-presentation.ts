@@ -3,8 +3,14 @@ import { formatSize } from "./format-size";
 import type { CoverSuggestion, LyricsSuggestion, SongWithoutLyrics } from "./library-lyrics-and-covers";
 
 export type MissingFilter = "lyrics" | "covers";
-/** What this visit is doing with a row, on top of what its suggestion says. */
-export type RowWork = "looking" | "saving" | "failed";
+/**
+ * How saving a song's lyrics ended. `own`: the song had lyrics of its own by then, so nothing was written. `file-only`:
+ * they are in the song's file, but the media server didn't take them. `unchanged`: they couldn't be saved and the file
+ * is as it was. `failed`: they couldn't be saved, and nothing more is known.
+ */
+export type SaveOutcome = "saved" | "own" | "file-only" | "read-only" | "unchanged" | "failed";
+/** What this visit is doing with a row, or how saving it ended, on top of what its suggestion says. */
+export type RowWork = "looking" | "saving" | Exclude<SaveOutcome, "saved" | "own">;
 export type RowState = { tone: "ok" | "warn" | "stop" | "neutral" | "info"; label: string; detail: string };
 
 export const songSubtitle = (song: Pick<SongWithoutLyrics, "artist" | "album">) =>
@@ -18,7 +24,10 @@ export function timingLabel(timing: LyricsSuggestion["timing"]) {
 /** Null when nobody has asked for a suggestion yet. */
 export function lyricsState(suggestion: LyricsSuggestion | null, work?: RowWork): RowState | null {
   if (work === "saving") return { tone: "info", label: "Saving…", detail: "" };
-  if (work === "failed") return { tone: "stop", label: "Not saved", detail: "File unchanged" };
+  if (work === "file-only") return { tone: "warn", label: "In the file only", detail: "Not in your media server" };
+  if (work === "read-only") return { tone: "stop", label: "Not saved", detail: "Can't write in its folder" };
+  if (work === "unchanged") return { tone: "stop", label: "Not saved", detail: "File unchanged" };
+  if (work === "failed") return { tone: "stop", label: "Not saved", detail: "" };
   if (work === "looking") return { tone: "info", label: "Looking…", detail: "" };
   if (suggestion?.state === "found")
     return {
@@ -65,17 +74,47 @@ export const canApprove = (suggestion: LyricsSuggestion | null, work?: RowWork) 
 /** Rows worth asking about: nobody asked yet, or not every source had answered. */
 export const needsLookup = (suggestion: { state: string } | null) => !suggestion || suggestion.state === "pending";
 
-/** What came of saving one or more songs' lyrics, as one message. */
-export function savedMessage(saved: readonly string[], failed: readonly string[], waiting: readonly string[]) {
-  const name = (titles: readonly string[]) =>
-    titles.length === 1 ? `“${titles[0]}”` : countLabel(titles.length, "song");
+/** How a finished save went, from the state of its background work and the reason that gave. */
+export function saveOutcome(finished: boolean, code: string | null | undefined): SaveOutcome {
+  if (finished) return code === "lyrics_file_has_lyrics" ? "own" : "saved";
+  if (code === "lyrics_file_server_unavailable") return "file-only";
+  if (code === "lyrics_file_read_only") return "read-only";
+  // Only these say for certain that the file wasn't touched.
+  return ["lyrics_file_write_failed", "lyrics_file_busy", "lyrics_file_server_away"].includes(code ?? "")
+    ? "unchanged"
+    : "failed";
+}
+
+/** What came of saving one or more songs' lyrics, as one message; `waiting` songs haven't had their turn yet. */
+export function savedMessage(songs: readonly { title: string; outcome: SaveOutcome | "waiting" }[]) {
   const parts: string[] = [];
-  if (saved.length) parts.push(`Saved lyrics for ${name(saved)}.`);
-  if (failed.length)
-    parts.push(
-      `Lyrics for ${name(failed)} couldn't be saved. ${failed.length === 1 ? "The file is" : "The files are"} unchanged.`,
-    );
-  if (waiting.length) parts.push(`Lyrics for ${name(waiting)} are still waiting to be saved. Refresh in a while.`);
-  const kind: "success" | "error" | "info" = failed.length ? "error" : waiting.length ? "info" : "success";
+  const say = (outcome: SaveOutcome | "waiting", text: (name: string, one: boolean) => string) => {
+    const titles = songs.filter(song => song.outcome === outcome).map(song => song.title);
+    const one = titles.length === 1;
+    if (titles.length) parts.push(text(one ? `“${titles[0]}”` : countLabel(titles.length, "song"), one));
+  };
+  say("saved", name => `Saved lyrics for ${name}.`);
+  say("own", (name, one) => `${name} ${one ? "has its" : "have their"} own lyrics now, so nothing was saved.`);
+  say(
+    "file-only",
+    (name, one) =>
+      `The lyrics for ${name} are in ${one ? "the song's file" : "the songs' files"}, but your media server didn't take them. Approve them again to try once more.`,
+  );
+  say(
+    "read-only",
+    (name, one) =>
+      `Lyrics for ${name} couldn't be saved. Allstarr isn't allowed to write in ${one ? "the song's folder" : "the songs' folders"}.`,
+  );
+  say(
+    "unchanged",
+    (name, one) => `Lyrics for ${name} couldn't be saved. ${one ? "The file is" : "The files are"} unchanged.`,
+  );
+  say("failed", name => `Lyrics for ${name} couldn't be saved.`);
+  say("waiting", name => `Lyrics for ${name} are still waiting to be saved. Refresh in a while.`);
+  const kind: "success" | "error" | "info" = songs.some(song => !["saved", "own", "waiting"].includes(song.outcome))
+    ? "error"
+    : songs.some(song => song.outcome !== "saved")
+      ? "info"
+      : "success";
   return { kind, message: parts.join(" ") };
 }

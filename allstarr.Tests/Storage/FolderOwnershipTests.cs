@@ -1,4 +1,5 @@
 using allstarr.Core.Enrichment;
+using allstarr.Core.ManagedFiles;
 
 namespace allstarr.Tests;
 
@@ -65,5 +66,32 @@ public sealed class FolderOwnershipTests
             File.SetUnixFileMode(directory.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             directory.Delete(true);
         }
+    }
+
+    [Fact]
+    public void WhetherAFolderCanBeWrittenInIsAskedWithoutPuttingAnythingThere()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var directory = Directory.CreateTempSubdirectory("allstarr-write-");
+        try
+        {
+            var before = directory.LastWriteTimeUtc;
+            Assert.True(LibraryFileOwner.CanWriteIn(directory.FullName));
+            directory.Refresh();
+            Assert.Equal(before, directory.LastWriteTimeUtc);
+            Assert.Empty(directory.GetFileSystemInfos());
+            File.SetUnixFileMode(directory.FullName, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+            // Root may write whatever a folder's mode says.
+            Assert.Equal(Environment.IsPrivilegedProcess, LibraryFileOwner.CanWriteIn(directory.FullName));
+        }
+        finally
+        {
+            File.SetUnixFileMode(directory.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            directory.Delete(true);
+        }
+        // A read-only mount refuses root too. Which ones a machine has differs, so whatever is there is asked.
+        if (OperatingSystem.IsLinux() && File.ReadLines("/proc/mounts").Select(line => line.Split(' '))
+                .FirstOrDefault(mount => mount[3].Split(',').Contains("ro") && Directory.Exists(mount[1])) is { } readOnly)
+            Assert.False(LibraryFileOwner.CanWriteIn(readOnly[1]));
     }
 }

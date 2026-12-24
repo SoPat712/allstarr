@@ -47,6 +47,8 @@ public sealed class LibraryLyricsAndCoversTests : IAsyncLifetime
     private ChosenLyricsFiles _writer = null!;
     private LibraryMissingLyrics _lyrics = null!;
     private LibraryMissingCovers _covers = null!;
+    private LibraryFileLyrics _files = null!;
+    private Func<IManagedFileOperations, ChosenLyricsFiles> _writerWith = null!;
 
     private string Music => Path.Combine(_directory, "music");
     private string SongFile => Path.Combine(Music, "Artist", "Album", "01 Song.wav");
@@ -85,19 +87,20 @@ public sealed class LibraryLyricsAndCoversTests : IAsyncLifetime
         // Saving a chosen version to the file is off, as it is unless a household turns it on.
         household.Setup(item => item.GetAsync(ChosenLyricsFiles.SettingKey, It.IsAny<CancellationToken>())).ReturnsAsync(
             new EffectiveRuntimeSetting(ChosenLyricsFiles.SettingKey, RuntimeSettingValueType.Boolean, false, "false", RuntimeSettingOrigin.Bootstrap, 0, null, null, null));
-        var files = new LibraryFileLyrics(new PromotionRoots(household.Object, _factory, new ConfigurationBuilder().AddInMemoryCollection(
+        _files = new LibraryFileLyrics(new PromotionRoots(household.Object, _factory, new ConfigurationBuilder().AddInMemoryCollection(
             new Dictionary<string, string?> { ["Promotion:AllowedBase"] = _directory }).Build()));
         var jellyfin = _settings;
         var held = new JellyfinItemLyrics(new HttpClient(_server), jellyfin);
-        _writer = new(household.Object, _factory, _jobs, files, new TagLibManagedTagFileMutator(), new PhysicalManagedFileOperations(), held,
+        _writerWith = operations => new(household.Object, _factory, _jobs, _files, new TagLibManagedTagFileMutator(), operations, held,
             new StorageOptions { DataDirectory = Path.Combine(_directory, "data") }, TimeProvider.System, NullLogger<ChosenLyricsFiles>.Instance);
+        _writer = _writerWith(new PhysicalManagedFileOperations());
         _lookup.Setup(item => item.FindAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>(), It.IsAny<string>(), It.IsAny<ProtocolLyricsSources>()))
             .ReturnsAsync((ProtocolExecutionContext context, Song _, string _, ProtocolLyricsSources _) =>
             {
                 _lookups.Add(context);
                 return _found?.Copy();
             });
-        _lyrics = new(_factory, _access, _lookup.Object, files, _writer, held, time: _clock);
+        _lyrics = new(_factory, _access, _lookup.Object, _files, _writer, held, time: _clock);
         _covers = new(_factory, _access, _services.Object, _server, Options.Create(jellyfin), NullLogger<LibraryMissingCovers>.Instance);
     }
 
@@ -300,10 +303,189 @@ public sealed class LibraryLyricsAndCoversTests : IAsyncLifetime
         // Somebody else gave the song lyrics while it was away: those stay, and the file isn't touched.
         _server.Away = false;
         _server.Lyrics.Add("item-Song");
-        Assert.Equal(DurableJobCompletionKind.Succeeded, (await _writer.ExecuteAsync(new(claim!, null!), default)).Kind);
+        var kept = await _writer.ExecuteAsync(new(claim!, null!), default);
+        Assert.Equal((DurableJobCompletionKind.Succeeded, ChosenLyricsFiles.HasOwnLyrics), (kept.Kind, kept.ErrorCode));
         Assert.Null(LibraryFileLyrics.Own(SongFile));
         Assert.DoesNotContain(_server.Requests, request => request.StartsWith("POST", StringComparison.Ordinal));
         Assert.Equal(0, (await _lyrics.ListAsync(Execution(_administrator), null, 0, 50)).Total);
+    }
+
+    [Fact]
+    public async Task LyricsTaggedIntoTheFileAfterTheSuggestionSurviveAnApproval()
+    {
+        var song = await SongAsync("Song");
+        var suggestion = await _lyrics.SuggestAsync(Execution(_administrator), song);
+        await _lyrics.ApproveAsync(Execution(_administrator), song, suggestion!.Revision);
+        // Somebody tags the file by hand; the media server hasn't looked at it again yet.
+        const string own = "[00:02.00]My own words";
+        new TagLibManagedTagFileMutator().Apply(SongFile, new Dictionary<string, string> { ["lyrics"] = own }, default);
+        var before = await File.ReadAllBytesAsync(SongFile);
+
+        var done = await RunAsync();
+
+        Assert.Equal((DurableJobCompletionKind.Succeeded, ChosenLyricsFiles.HasOwnLyrics), (done!.Kind, done.ErrorCode));
+        Assert.Equal(before, await File.ReadAllBytesAsync(SongFile));
+        Assert.Empty(Handed());
+        await using (var db = _factory.CreateDbContext())
+            Assert.Equal(ChosenLyricsFiles.HasOwnLyrics, (await db.Jobs.AsNoTracking().SingleAsync()).LastErrorCode);
+        // The media server doesn't show them yet, so they are what is suggested next, in place of the ones shown before.
+        var next = await _lyrics.SuggestAsync(Execution(_administrator), song);
+        Assert.Equal(("file", own), (next!.SourceId, next.Lyrics));
+        await _lyrics.ApproveAsync(Execution(_administrator), song, next.Revision);
+        Assert.Null((await RunAsync())!.ErrorCode);
+        Assert.Equal(own, LibraryFileLyrics.Own(SongFile));
+        Assert.EndsWith(own, Assert.Single(Handed()));
+    }
+
+    [Theory]
+    [InlineData(".lrc")]
+    [InlineData(".elrc")]
+    [InlineData(".txt")]
+    public async Task ALyricsFileBesideTheSongIsTheSongsOwn(string type)
+    {
+        var song = await SongAsync("Song");
+        var suggestion = await _lyrics.SuggestAsync(Execution(_administrator), song);
+        await _lyrics.ApproveAsync(Execution(_administrator), song, suggestion!.Revision);
+        var before = await File.ReadAllBytesAsync(SongFile);
+        await File.WriteAllTextAsync(Path.ChangeExtension(SongFile, type), "[00:02.00]My own file");
+
+        var done = await RunAsync();
+
+        Assert.Equal((DurableJobCompletionKind.Succeeded, ChosenLyricsFiles.HasOwnLyrics), (done!.Kind, done.ErrorCode));
+        Assert.Equal(before, await File.ReadAllBytesAsync(SongFile));
+        Assert.Empty(Handed());
+        _lookups.Clear();
+        Assert.Equal("has-lyrics", (await _lyrics.SuggestAsync(Execution(_administrator), song))!.State);
+        Assert.Empty(_lookups);
+        Assert.Equal(0, (await _lyrics.ListAsync(Execution(_administrator), null, 0, 50)).Total);
+    }
+
+    [Fact]
+    public async Task LyricsThatArriveWhileTheFileIsBeingWrittenAreKeptToo()
+    {
+        var song = await SongAsync("Song");
+        var suggestion = await _lyrics.SuggestAsync(Execution(_administrator), song);
+        await _lyrics.ApproveAsync(Execution(_administrator), song, suggestion!.Revision);
+        var before = await File.ReadAllBytesAsync(SongFile);
+        var operations = new Mock<IManagedFileOperations>();
+        operations.Setup(item => item.CopyAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string source, string destination, CancellationToken token) =>
+            {
+                await new PhysicalManagedFileOperations().CopyAsync(source, destination, token);
+                await File.WriteAllTextAsync(Path.ChangeExtension(SongFile, ".lrc"), "[00:02.00]Just in time", token);
+            });
+        _writer = _writerWith(operations.Object);
+
+        Assert.Equal(ChosenLyricsFiles.HasOwnLyrics, (await RunAsync())!.ErrorCode);
+
+        Assert.Equal(before, await File.ReadAllBytesAsync(SongFile));
+        Assert.Empty(Handed());
+        Assert.Equal(2, Directory.GetFiles(Path.GetDirectoryName(SongFile)!).Length);
+    }
+
+    [Theory]
+    [InlineData("a", 251)]
+    [InlineData("歌", 83)]
+    public async Task ASongWithTheLongestNameAFileCanHaveTakesItsLyrics(string letter, int count)
+    {
+        var name = string.Concat(Enumerable.Repeat(letter, count)) + ".wav";
+        var file = Path.Combine(Music, "Artist", "Album", name);
+        await File.WriteAllBytesAsync(file, AudioDamageCheckTests.Wave(4, 4));
+        var song = await SongAsync("Song", path: "/media/music/Artist/Album/" + name);
+        var suggestion = await _lyrics.SuggestAsync(Execution(_administrator), song);
+        await _lyrics.ApproveAsync(Execution(_administrator), song, suggestion!.Revision);
+
+        var done = await RunAsync();
+
+        Assert.Equal((DurableJobCompletionKind.Succeeded, null), (done!.Kind, done.ErrorCode));
+        Assert.Equal(Lines, LibraryFileLyrics.Own(file));
+        Assert.Equal(new[] { file, SongFile }.Order(), Directory.GetFiles(Path.GetDirectoryName(file)!).Order());
+    }
+
+    [Fact]
+    public async Task AFolderAllstarrMayNotWriteInSaysSoBeforeAnythingIsApproved()
+    {
+        var song = await SongAsync("Song");
+        _files.CanWriteIn = _ => false;
+
+        var suggestion = await _lyrics.SuggestAsync(Execution(_administrator), song);
+        Assert.Equal((false, "read-only"), (suggestion!.CanSave, suggestion.SaveProblem));
+        var refused = Assert.IsType<ConflictObjectResult>(await Controller(_administrator).ApproveLyrics(song, new(suggestion.Revision), default));
+        Assert.Equal("read-only", Body(refused.Value).GetProperty("code").GetString());
+        Assert.Null(await RunAsync());
+        var listed = Body(((OkObjectResult)await Controller(_administrator).Songs(default)).Value).GetProperty("songs")[0].GetProperty("suggestion");
+        Assert.Equal((false, "read-only"), (listed.GetProperty("canSave").GetBoolean(), listed.GetProperty("saveProblem").GetString()));
+
+        // Once it may, reading the list again is enough.
+        _files.CanWriteIn = _ => true;
+        Assert.True((await _lyrics.ListAsync(Execution(_administrator), null, 0, 50)).Songs[0].Suggestion!.CanSave);
+        Assert.NotNull((await _lyrics.ApproveAsync(Execution(_administrator), song, suggestion.Revision))!.JobId);
+
+        // Lyrics the file holds already aren't written, so they can be handed over from a folder that only reads.
+        new TagLibManagedTagFileMutator().Apply(SongFile, new Dictionary<string, string> { ["lyrics"] = Lines }, default);
+        _files.CanWriteIn = _ => false;
+        Assert.True((await _lyrics.SuggestAsync(Execution(_administrator), song))!.CanSave);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASaveThatIsNotAllowedToWriteSaysThatAndIsNotTriedAgain(bool mountedReadOnly)
+    {
+        var song = await SongAsync("Song");
+        var suggestion = await _lyrics.SuggestAsync(Execution(_administrator), song);
+        await _lyrics.ApproveAsync(Execution(_administrator), song, suggestion!.Revision);
+        // A read-only mount fails like a busy file does; only the folder itself tells them apart.
+        var operations = new Mock<IManagedFileOperations>();
+        operations.Setup(item => item.CopyAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(mountedReadOnly ? new IOException("Read-only file system") : new UnauthorizedAccessException());
+        _files.CanWriteIn = _ => !mountedReadOnly;
+        _writer = _writerWith(operations.Object);
+
+        var failed = await RunAsync();
+
+        Assert.Equal((DurableJobCompletionKind.Failed, "lyrics_file_read_only"), (failed!.Kind, failed.ErrorCode));
+        Assert.Null(LibraryFileLyrics.Own(SongFile));
+        Assert.Empty(Handed());
+    }
+
+    [Fact]
+    public async Task LyricsTheMediaServerRefusedAreNeverCalledUnwritten()
+    {
+        var song = await SongAsync("Song");
+        var suggestion = await _lyrics.SuggestAsync(Execution(_administrator), song);
+        await _lyrics.ApproveAsync(Execution(_administrator), song, suggestion!.Revision);
+        _server.RefusesLyrics = true;
+        var claim = await _jobs.ClaimNextAsync("lyrics-test", [ChosenLyricsFiles.JobType]);
+        async Task<(DurableJobCompletionKind, string?)> TryAsync() =>
+            await _writer.ExecuteAsync(new(claim!, null!), default) is var done ? (done.Kind, done.ErrorCode) : default;
+
+        Assert.Equal((DurableJobCompletionKind.Retry, "lyrics_file_server_unavailable"), await TryAsync());
+        Assert.Equal(Lines, LibraryFileLyrics.Own(SongFile));
+        // The next try doesn't even reach the media server. The file is written all the same.
+        _server.Away = true;
+        Assert.Equal((DurableJobCompletionKind.Retry, "lyrics_file_server_unavailable"), await TryAsync());
+        // By now the media server has read them from the file itself: that is what was approved, not something of its own.
+        (_server.Away, _server.RefusesLyrics) = (false, false);
+        _server.Lyrics.Add("item-Song");
+        Assert.Equal((DurableJobCompletionKind.Succeeded, null), await TryAsync());
+        Assert.Equal(0, (await _lyrics.ListAsync(Execution(_administrator), null, 0, 50)).Total);
+    }
+
+    [Fact]
+    public async Task LookingAgainAfterNothingWasFoundAsksAgain()
+    {
+        var song = await SongAsync("Song");
+        _found = null;
+        Assert.Equal("none", (await _lyrics.SuggestAsync(Execution(_administrator), song))!.State);
+        Assert.False(Assert.Single(_lookups).RefreshLyrics);
+        Assert.Equal("none", (await _lyrics.ListAsync(Execution(_administrator), null, 0, 50)).Songs[0].Suggestion!.State);
+
+        _found = new() { SyncedLyrics = Lines, Source = "lrclib" };
+        Assert.Equal("found", (await _lyrics.SuggestAsync(Execution(_administrator), song))!.State);
+        // Past what the lookup remembers of its own, too: it doesn't ask again for a day about a song nobody had.
+        Assert.True(_lookups[^1].RefreshLyrics);
+        Assert.Equal(2, _lookups.Count);
     }
 
     [Fact]
@@ -376,6 +558,17 @@ public sealed class LibraryLyricsAndCoversTests : IAsyncLifetime
     {
         _settings.ApiKey = "";
         var refused = Assert.IsType<ObjectResult>(await Controller(_administrator).Albums(default));
+        Assert.Equal((503, "backend_access_missing"), (refused.StatusCode, Body(refused.Value).GetProperty("code").GetString()));
+        Assert.Contains("Settings → Access", Body(refused.Value).GetProperty("error").GetString());
+        Assert.Empty(_server.Requests);
+    }
+
+    [Fact]
+    public async Task WithoutSavedAccessASongsSuggestionSaysTheSame()
+    {
+        var song = await SongAsync("Song");
+        _settings.ApiKey = "";
+        var refused = Assert.IsType<ObjectResult>(await Controller(_administrator).SuggestLyrics(song, default));
         Assert.Equal((503, "backend_access_missing"), (refused.StatusCode, Body(refused.Value).GetProperty("code").GetString()));
         Assert.Contains("Settings → Access", Body(refused.Value).GetProperty("error").GetString());
         Assert.Empty(_server.Requests);
@@ -474,6 +667,13 @@ public sealed class LibraryLyricsAndCoversTests : IAsyncLifetime
         Assert.Equal("none", (await _covers.SuggestAsync(Execution(_administrator), "album-1"))!.State);
         Assert.Equal("none", (await _covers.ListAsync(Execution(_administrator), "bare", 0, 50)).Albums[0].Suggestion!.State);
         Assert.Null((await _covers.ListAsync(Execution(_administrator), "other", 0, 50)).Albums[0].Suggestion);
+
+        // Looking again after nothing was found asks the services again, not what they answered a moment ago.
+        _services.Verify(item => item.SearchAsync(It.Is<ProtocolExecutionContext>(context => context.RefreshSearch), It.IsAny<string>(), 0, 8, 0, null), Times.Never);
+        _server.Pictures["https://img.example.com/bare.jpg"] = Picture(640);
+        answer = new() { Albums = [new() { Title = "Bare", Artist = "Artist", ExternalProvider = "qobuz", CoverArtUrl = "https://img.example.com/bare.jpg" }] };
+        Assert.Equal("found", (await _covers.SuggestAsync(Execution(_administrator), "album-1"))!.State);
+        _services.Verify(item => item.SearchAsync(It.Is<ProtocolExecutionContext>(context => context.RefreshSearch), It.IsAny<string>(), 0, 8, 0, null), Times.Once);
     }
 
     private void Search(string? source, params Album[] albums) =>
@@ -518,6 +718,8 @@ public sealed class LibraryLyricsAndCoversTests : IAsyncLifetime
         await db.SaveChangesAsync();
         return id;
     }
+
+    private IEnumerable<string> Handed() => _server.Requests.Where(request => request.StartsWith("POST", StringComparison.Ordinal));
 
     private async Task<DurableJobCompletion?> RunAsync()
     {
@@ -574,6 +776,7 @@ public sealed class LibraryLyricsAndCoversTests : IAsyncLifetime
     private sealed class MediaServer : HttpMessageHandler, IHttpClientFactory
     {
         public bool Away { get; set; }
+        public bool RefusesLyrics { get; set; }
         public HashSet<string> Lyrics { get; } = [];
         public (string Id, string Title, string? Cover)[] Albums { get; set; } = [];
         public Dictionary<string, byte[]> Pictures { get; } = [];
@@ -607,6 +810,7 @@ public sealed class LibraryLyricsAndCoversTests : IAsyncLifetime
             }
             var item = address.AbsolutePath.Split('/')[2];
             if (request.Method == HttpMethod.Get) return new(Lyrics.Contains(item) ? HttpStatusCode.OK : HttpStatusCode.NotFound);
+            if (RefusesLyrics) return new(HttpStatusCode.InternalServerError);
             Lyrics.Add(item);
             return new(HttpStatusCode.OK);
         }

@@ -9,6 +9,7 @@ import {
   needsLookup,
   readableLyrics,
   savedMessage,
+  saveOutcome,
   songSubtitle,
 } from "./library-lyrics-and-covers-presentation";
 
@@ -20,6 +21,7 @@ const lyrics = (values: Partial<LyricsSuggestion> = {}): LyricsSuggestion => ({
   lyrics: "[00:01.00]First line",
   revision: "r1",
   canSave: true,
+  saveProblem: null,
   ...values,
 });
 const cover = (values: Partial<CoverSuggestion> = {}): CoverSuggestion => ({
@@ -50,7 +52,18 @@ describe("rows without lyrics or a cover", () => {
 
   it("puts what is happening now before what was found", () => {
     expect(lyricsState(lyrics(), "saving")?.label).toBe("Saving…");
-    expect(lyricsState(lyrics(), "failed")).toMatchObject({ label: "Not saved", detail: "File unchanged" });
+    expect(lyricsState(lyrics(), "unchanged")).toMatchObject({ label: "Not saved", detail: "File unchanged" });
+    expect(lyricsState(lyrics(), "read-only")).toMatchObject({
+      label: "Not saved",
+      detail: "Can't write in its folder",
+    });
+    expect(lyricsState(lyrics(), "failed")).toMatchObject({ label: "Not saved", detail: "" });
+    // The file did get them, so this one isn't "Not saved".
+    expect(lyricsState(lyrics(), "file-only")).toEqual({
+      tone: "warn",
+      label: "In the file only",
+      detail: "Not in your media server",
+    });
     expect(lyricsState(null, "looking")?.label).toBe("Looking…");
     expect(coverState(null, "looking")?.label).toBe("Looking…");
   });
@@ -58,6 +71,7 @@ describe("rows without lyrics or a cover", () => {
   it("lets only a suggestion that can be written be approved, and not twice at once", () => {
     expect(canApprove(lyrics())).toBe(true);
     expect(canApprove(lyrics(), "failed")).toBe(true);
+    expect(canApprove(lyrics(), "file-only")).toBe(true);
     expect(canApprove(lyrics(), "saving")).toBe(false);
     expect(canApprove(lyrics({ canSave: false }))).toBe(false);
     expect(canApprove(lyrics({ state: "none" }))).toBe(false);
@@ -89,22 +103,54 @@ describe("rows without lyrics or a cover", () => {
 });
 
 describe("saving lyrics", () => {
+  const all = (outcome: Parameters<typeof savedMessage>[0][number]["outcome"], ...titles: string[]) =>
+    titles.map(title => ({ title, outcome }));
+
   it("says what was saved and what wasn't", () => {
-    expect(savedMessage(["Blue morning"], [], [])).toEqual({
+    expect(savedMessage(all("saved", "Blue morning"))).toEqual({
       kind: "success",
       message: "Saved lyrics for “Blue morning”.",
     });
-    expect(savedMessage(["a", "b"], ["Afterglow"], [])).toEqual({
+    expect(savedMessage([...all("unchanged", "Afterglow"), ...all("saved", "a", "b")])).toEqual({
       kind: "error",
       message: "Saved lyrics for 2 songs. Lyrics for “Afterglow” couldn't be saved. The file is unchanged.",
     });
-    expect(savedMessage([], ["a", "b"], []).message).toBe(
+    expect(savedMessage(all("unchanged", "a", "b")).message).toBe(
       "Lyrics for 2 songs couldn't be saved. The files are unchanged.",
     );
-    expect(savedMessage([], [], ["Blue morning"])).toEqual({
+    expect(savedMessage(all("waiting", "Blue morning"))).toEqual({
       kind: "info",
       message: "Lyrics for “Blue morning” are still waiting to be saved. Refresh in a while.",
     });
+  });
+
+  it("says why a song kept what it had", () => {
+    expect(savedMessage(all("own", "Blue morning"))).toEqual({
+      kind: "info",
+      message: "“Blue morning” has its own lyrics now, so nothing was saved.",
+    });
+    expect(savedMessage(all("own", "a", "b")).message).toBe("2 songs have their own lyrics now, so nothing was saved.");
+    expect(savedMessage(all("read-only", "Blue morning"))).toEqual({
+      kind: "error",
+      message: "Lyrics for “Blue morning” couldn't be saved. Allstarr isn't allowed to write in the song's folder.",
+    });
+  });
+
+  it("calls a file unchanged only when that is certain", () => {
+    expect(saveOutcome(true, null)).toBe("saved");
+    expect(saveOutcome(true, "lyrics_file_has_lyrics")).toBe("own");
+    expect(saveOutcome(false, "lyrics_file_write_failed")).toBe("unchanged");
+    expect(saveOutcome(false, "lyrics_file_server_away")).toBe("unchanged");
+    expect(saveOutcome(false, "lyrics_file_read_only")).toBe("read-only");
+    expect(saveOutcome(false, "lyrics_file_server_unavailable")).toBe("file-only");
+    expect(saveOutcome(false, "worker_interrupted_repeatedly")).toBe("failed");
+    expect(saveOutcome(false, null)).toBe("failed");
+    for (const outcome of ["file-only", "failed"] as const)
+      expect(savedMessage(all(outcome, "Blue morning")).message).not.toContain("unchanged");
+    expect(savedMessage(all("file-only", "Blue morning")).message).toBe(
+      "The lyrics for “Blue morning” are in the song's file, but your media server didn't take them. Approve them again to try once more.",
+    );
+    expect(savedMessage(all("file-only", "a", "b")).message).toContain("are in the songs' files, but");
   });
 
   it("addresses a suggested cover by the version that was shown", () => {

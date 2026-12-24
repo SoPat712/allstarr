@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using allstarr.Core.Enrichment;
+using allstarr.Core.ManagedFiles;
 using allstarr.Models.Lyrics;
 
 namespace allstarr.Core.Music;
@@ -11,6 +12,12 @@ namespace allstarr.Core.Music;
 /// </summary>
 public sealed class LibraryFileLyrics(PromotionRoots roots)
 {
+    /// <summary>No music folder Allstarr knows holds the song's file.</summary>
+    public const string Unreachable = "unreachable";
+    /// <summary>Allstarr reads the song's folder but may not write in it.</summary>
+    public const string ReadOnly = "read-only";
+    // What a media server reads as a song's lyrics when it stands beside the song under the song's name.
+    private static readonly string[] FilesBeside = [".lrc", ".elrc", ".txt"];
     private const int MaximumRemembered = 1024;
     private readonly ConcurrentDictionary<string, (long Length, DateTime Modified, string? Lyrics)> remembered = new(StringComparer.Ordinal);
 
@@ -57,6 +64,19 @@ public sealed class LibraryFileLyrics(PromotionRoots roots)
         }
         return null;
     }
+
+    /// <summary>
+    /// Why Allstarr can't change the song file at this path (<see cref="Unreachable"/> or <see cref="ReadOnly"/>), or
+    /// null when nothing stands in the way. Nothing is written to find out, so the write itself still has the last word.
+    /// </summary>
+    public string? WriteProblem(string? path) =>
+        path == null || !File.Exists(path) ? Unreachable : CanWriteIn(Path.GetDirectoryName(path)!) ? null : ReadOnly;
+
+    // Settable for tests: a test run may be allowed to write everywhere.
+    internal Func<string, bool> CanWriteIn { get; set; } = LibraryFileOwner.CanWriteIn;
+
+    /// <summary>Whether a lyrics file stands beside the song, which the media server reads itself.</summary>
+    internal static bool HasFileBeside(string path) => FilesBeside.Any(type => File.Exists(Path.ChangeExtension(path, type)));
 
     /// <summary>The lyrics a song file itself holds, with their word times where it has them; null when it has none or can't be read.</summary>
     internal static string? Own(string path)

@@ -25,11 +25,13 @@
     needsLookup,
     readableLyrics,
     savedMessage,
+    saveOutcome,
     songSubtitle,
     timingLabel,
     type MissingFilter,
     type RowState,
     type RowWork,
+    type SaveOutcome,
   } from "$lib/library-lyrics-and-covers-presentation";
   import { toast } from "$lib/toasts";
   import CopyButton from "./patterns/CopyButton.svelte";
@@ -119,7 +121,10 @@
           ...result,
           songs: result.songs.map(song => {
             const known = texts.get(song.id);
-            return known && known.revision === song.suggestion?.revision ? { ...song, suggestion: known } : song;
+            // The list has no text, but it knows whether the file can be written now.
+            return known && song.suggestion && known.revision === song.suggestion.revision
+              ? { ...song, suggestion: { ...song.suggestion, lyrics: known.lyrics } }
+              : song;
           }),
         };
       } else {
@@ -128,6 +133,8 @@
         albums = result;
       }
       error = "";
+      // Asked to look afresh, the list doesn't go on about how an earlier save ended.
+      if (refresh) for (const [id, state] of work) if (state !== "looking" && state !== "saving") work.delete(id);
       // The last rows of the last page may have been dealt with.
       if (!rows.length && page > 1 && page > pages) page = pages;
     } catch (cause) {
@@ -152,8 +159,8 @@
     if (selectedId === id) open = false;
   }
 
-  // One suggestion. Whoever asked says what to do about a failure.
-  async function look(row: Row) {
+  // One suggestion. Whoever asked says what to do about a failure, and about lyrics the song got by itself.
+  async function look(row: Row, quiet = false) {
     if (work.get(row.id) === "looking" || work.get(row.id) === "saving") return;
     work.set(row.id, "looking");
     try {
@@ -162,7 +169,7 @@
         : await lyricsAndCovers.suggestCover(row.id, leaving.signal);
       if (suggestion.state === "has-lyrics") {
         removeSong(row.id);
-        toast.info(`“${row.title}” has lyrics by now.`);
+        if (!quiet) toast.info(`“${row.title}” has lyrics by now.`);
       } else setSuggestion(row.id, suggestion);
     } finally {
       if (work.get(row.id) === "looking") work.delete(row.id);
@@ -260,6 +267,7 @@
         }
         refusals.add(messageOf(cause, `The lyrics for “${song.title}” could not be saved. Try again.`));
         if (code === "has-lyrics" || (cause instanceof ApiError && cause.status === 404)) removeSong(song.id);
+        else if (code === "unreachable" || code === "read-only") await look(song, true).catch(() => undefined);
         else if (code === "changed") {
           texts.delete(song.id);
           if (songs)
@@ -276,8 +284,7 @@
 
   // The work runs in the order it was approved, so only the first song still open is asked about.
   async function follow(queued: { song: SongWithoutLyrics; jobId: string }[]) {
-    const saved: string[] = [],
-      failed: string[] = [],
+    const ended: { song: SongWithoutLyrics; outcome: SaveOutcome }[] = [],
       until = Date.now() + CHECK_FOR;
     try {
       for (let pause = 1_000; queued.length && Date.now() < until; pause = CHECK_EVERY) {
@@ -285,16 +292,15 @@
         while (queued.length) {
           if (leaving.signal.aborted) return;
           const { song, jobId } = queued[0];
-          const outcome = checkOutcome((await activityWork.detail(jobId, "", "", leaving.signal)).job.state);
-          if (outcome === "waiting") break;
+          const { job } = await activityWork.detail(jobId, "", "", leaving.signal),
+            state = checkOutcome(job.state);
+          if (state === "waiting") break;
           queued.shift();
-          if (outcome === "failed") {
-            failed.push(song.title);
-            work.set(song.id, "failed");
-          } else {
-            saved.push(song.title);
-            removeSong(song.id);
-          }
+          const outcome = saveOutcome(state === "finished", job.lastErrorCode);
+          ended.push({ song, outcome });
+          if (outcome === "saved") removeSong(song.id);
+          else if (outcome === "own") work.delete(song.id);
+          else work.set(song.id, outcome);
         }
       }
     } catch {
@@ -302,14 +308,24 @@
       if (leaving.signal.aborted) return;
     }
     for (const { song } of queued) work.delete(song.id);
-    const { kind, message } = savedMessage(
-      saved,
-      failed,
-      queued.map(({ song }) => song.title),
-    );
+    const { kind, message } = savedMessage([
+      ...ended.map(({ song, outcome }) => ({ title: song.title, outcome })),
+      ...queued.map(({ song }) => ({ title: song.title, outcome: "waiting" as const })),
+    ]);
     toast[kind](message);
+    // What was suggested may not fit any more: the song's file holds lyrics now, or can't be written to.
+    for (const { song, outcome } of ended) {
+      if (outcome !== "own" && outcome !== "file-only" && outcome !== "read-only") continue;
+      await look(song, true).catch(() => undefined);
+      if (outcome !== "own" && !work.has(song.id)) work.set(song.id, outcome);
+    }
     // The next songs move up into the places that came free.
-    if (saved.length && filter === "lyrics") await load();
+    if (
+      !leaving.signal.aborted &&
+      filter === "lyrics" &&
+      ended.some(({ outcome }) => outcome === "saved" || outcome === "own")
+    )
+      await load();
   }
 
   function approveSelected() {
@@ -529,7 +545,10 @@
 </SidePanel>
 
 {#snippet lyricsFound(suggestion: LyricsSuggestion)}
-  {#if !suggestion.canSave}<Notice tone="warn" title="Allstarr can't reach this song's file">
+  {#if suggestion.saveProblem === "read-only"}<Notice tone="warn" title="Allstarr can't write in this song's folder">
+      It is mounted read-only or belongs to another user. Give Allstarr write access, then refresh this list.
+    </Notice>
+  {:else if !suggestion.canSave}<Notice tone="warn" title="Allstarr can't reach this song's file">
       Add its music folder under Settings → Library, then refresh this list.
     </Notice>{/if}
   <Facts

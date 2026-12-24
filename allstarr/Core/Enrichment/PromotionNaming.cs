@@ -272,7 +272,7 @@ public static class PromotionNaming
         return stem + suffix + extension;
     }
 
-    private static string TruncateUtf8(string value, int bytes)
+    internal static string TruncateUtf8(string value, int bytes)
     {
         var builder = new StringBuilder();
         foreach (var rune in value.EnumerateRunes())

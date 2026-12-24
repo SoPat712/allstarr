@@ -121,6 +121,12 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
                         var build = await BuildRegistrationAsync(package, cancellationToken);
                         await WithRuntimeGateAsync(async () =>
                         {
+                            // An update may have replaced this version while it was being built.
+                            if ((await GetPackageAsync(package.Id, cancellationToken)).State != ExtensionPackageState.Active)
+                            {
+                                build.Sandbox.Cleanup();
+                                return false;
+                            }
                             await RegisterRuntimeAsync(package, build, cancellationToken);
                             return true;
                         }, cancellationToken);

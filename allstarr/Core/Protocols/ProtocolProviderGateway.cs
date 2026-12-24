@@ -531,7 +531,7 @@ public sealed partial class ProtocolProviderGateway(
         var searchTasks = plan.Candidates.Select(async candidate =>
         {
             var snapshot = await SearchProviderWithinWindowAsync(
-                candidate, query, fetchLimit, songLimit > 0, albumLimit > 0, artistLimit > 0, settings);
+                candidate, query, fetchLimit, songLimit > 0, albumLimit > 0, artistLimit > 0, settings, refresh: protocol.RefreshSearch);
             return (Snapshot: snapshot, CompletedAfter: clock.GetElapsedTime(searchStarted));
         }).ToArray();
         // A manual-only source (ArtistGrid's trackers, say) joins when it has answered in time but is never waited for:

@@ -28,7 +28,8 @@ const found = (values: Partial<LyricsSuggestion> = {}): LyricsSuggestion => ({
   timing: "line",
   lyrics: lineTimed,
   revision: "rev-1",
-  canSave: true,
+  canSave: !values.saveProblem,
+  saveProblem: null,
   ...values,
 });
 const empty = (state: "none" | "pending" | "has-lyrics"): LyricsSuggestion => ({
@@ -39,6 +40,7 @@ const empty = (state: "none" | "pending" | "has-lyrics"): LyricsSuggestion => ({
   lyrics: null,
   revision: null,
   canSave: false,
+  saveProblem: null,
 });
 
 const songs = (): SongWithoutLyrics[] =>
@@ -58,7 +60,7 @@ const suggestions = (): Record<string, LyricsSuggestion> => ({
   [songId(1)]: found(),
   [songId(2)]: found({ timing: "word", lyrics: wordTimed, source: "LyricsPlus", sourceId: "lyricsplus" }),
   [songId(3)]: empty("none"),
-  [songId(4)]: found({ canSave: false }),
+  [songId(4)]: found({ saveProblem: "unreachable" }),
   [songId(5)]: found({ sourceId: "file", source: "The song's own file" }),
 });
 
@@ -129,7 +131,7 @@ type Options = {
   suggestions?: Record<string, LyricsSuggestion>;
   server?: "jellyfin" | "subsonic";
   notRead?: number;
-  /** The states a song's job goes through, by song id; one that isn't named succeeds at once. */
+  /** The states a song's job goes through, by song id, each with its reason after a colon; one that isn't named succeeds at once. */
   jobs?: Record<string, string[]>;
   refuse?: { status: number; code?: string; error: string };
   fail?: string;
@@ -153,11 +155,11 @@ async function mockMissing(page: Page, options: Options = {}) {
   await page.route("**/api/admin/jobs/c0000000-**", route => {
     const id = new URL(route.request().url()).pathname.split("/").at(-1)!,
       song = id.replace(/^c/, "e"),
-      next = options.jobs?.[song]?.shift() ?? "Succeeded";
-    if (next === "Succeeded") state.songs = state.songs.filter(item => item.id !== song);
+      [next, lastErrorCode = null] = (options.jobs?.[song]?.shift() ?? "Succeeded").split(":");
+    if (next === "Succeeded" && !lastErrorCode) state.songs = state.songs.filter(item => item.id !== song);
     return route.fulfill({
       json: {
-        job: { id, type: "lyrics.write-file", state: next },
+        job: { id, type: "lyrics.write-file", state: next, lastErrorCode },
         attempts: [],
         progress: [],
         hasMore: false,
@@ -207,10 +209,12 @@ async function mockMissing(page: Page, options: Options = {}) {
         return route.fulfill({ json: answer });
       }
       const answer = state.suggestions[id];
-      // Like the server, the list remembers the suggestion without its text.
-      state.songs = state.songs.map(item =>
-        item.id === id && answer.state !== "pending" ? { ...item, suggestion: { ...answer, lyrics: null } } : item,
-      );
+      // Like the server, the list remembers the suggestion without its text, and drops a song that has lyrics.
+      state.songs = state.songs
+        .filter(item => item.id !== id || answer.state !== "has-lyrics")
+        .map(item =>
+          item.id === id && answer.state !== "pending" ? { ...item, suggestion: { ...answer, lyrics: null } } : item,
+        );
       return route.fulfill({ json: answer });
     }
     const { revision } = request.postDataJSON() as { revision: string };
@@ -300,7 +304,7 @@ test("Finds suggestions for the songs on screen and approves several together", 
 });
 
 test("Says when lyrics couldn't be saved and keeps the song", async ({ page }) => {
-  const state = await mockMissing(page, { jobs: { [songId(1)]: ["Failed", "Succeeded"] } });
+  const state = await mockMissing(page, { jobs: { [songId(1)]: ["Failed:lyrics_file_write_failed", "Succeeded"] } });
   await page.goto("/#/library/lyrics-and-covers");
   const approve = async () => {
     await open(page, "Blue morning");
@@ -311,6 +315,7 @@ test("Says when lyrics couldn't be saved and keeps the song", async ({ page }) =
     timeout: 15_000,
   });
   await expect(songRow(page, "Blue morning")).toContainText("Not saved");
+  await expect(songRow(page, "Blue morning")).toContainText("File unchanged");
 
   // A suggestion that has changed since is asked for again before anything is saved.
   state.refuse = {
@@ -336,6 +341,106 @@ test("Says when lyrics couldn't be saved and keeps the song", async ({ page }) =
   await expect(page.getByText("Saved lyrics for “Blue morning”.")).toBeVisible({ timeout: 15_000 });
 });
 
+test("Keeps the lyrics a song got by itself, and shows them instead", async ({ page }) => {
+  const state = await mockMissing(page, {
+    jobs: {
+      [songId(1)]: ["Succeeded:lyrics_file_has_lyrics"],
+      [songId(2)]: ["Succeeded:lyrics_file_has_lyrics"],
+    },
+  });
+  await page.goto("/#/library/lyrics-and-covers");
+  await open(page, "Blue morning");
+  await expect(panel(page).getByLabel("Suggested lyrics")).toHaveValue(lineTimed);
+  // Tagged by hand in the meantime: the media server doesn't show them yet, so they are what can be handed over.
+  state.suggestions[songId(1)] = found({
+    sourceId: "file",
+    source: "The song's own file",
+    lyrics: "[00:02.00]My own words",
+    revision: "rev-2",
+  });
+  await panel(page).getByRole("button", { name: "Approve these lyrics" }).click();
+  await expect(page.getByText("“Blue morning” has its own lyrics now, so nothing was saved.")).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(songRow(page, "Blue morning")).toContainText("The song's own file · Line timed");
+  await open(page, "Blue morning");
+  await expect(panel(page).getByLabel("Suggested lyrics")).toHaveValue("[00:02.00]My own words");
+
+  // This one has them where its media server finds them, so it leaves the list, with one message and not two.
+  await panel(page).getByRole("button", { name: "Next song" }).click();
+  await expect(panel(page)).toContainText("Word timed");
+  state.suggestions[songId(2)] = empty("has-lyrics");
+  await panel(page).getByRole("button", { name: "Approve these lyrics" }).click();
+  await expect(page.getByText("“Hold the line longer” has its own lyrics now, so nothing was saved.")).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(songRow(page, "Hold the line longer")).toHaveCount(0);
+  await expect(page.getByText("has lyrics by now.")).toHaveCount(0);
+});
+
+test("Never calls a file unchanged that did get its lyrics", async ({ page }) => {
+  const state = await mockMissing(page, { jobs: { [songId(1)]: ["Failed:lyrics_file_server_unavailable"] } });
+  await page.goto("/#/library/lyrics-and-covers");
+  await open(page, "Blue morning");
+  await expect(panel(page).getByLabel("Suggested lyrics")).toHaveValue(lineTimed);
+  state.suggestions[songId(1)] = found({ sourceId: "file", source: "The song's own file", revision: "rev-2" });
+  await panel(page).getByRole("button", { name: "Approve these lyrics" }).click();
+  await expect(
+    page.getByText("The lyrics for “Blue morning” are in the song's file, but your media server didn't take them."),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(songRow(page, "Blue morning")).toContainText("In the file only");
+  await expect(page.getByText(/unchanged/)).toHaveCount(0);
+  // Approving again hands over what the file holds.
+  await open(page, "Blue morning");
+  await expect(panel(page)).toContainText("Approving hands them to it; the file stays as it is.");
+  await panel(page).getByRole("button", { name: "Approve these lyrics" }).click();
+  await expect(page.getByText("Saved lyrics for “Blue morning”.")).toBeVisible({ timeout: 15_000 });
+  expect(state.approved.map(item => item.revision)).toEqual(["rev-1", "rev-2"]);
+});
+
+test("Says when Allstarr can't write in a song's folder, and notices when it can", async ({ page }) => {
+  const state = await mockMissing(page, {
+    suggestions: { ...suggestions(), [songId(2)]: found({ saveProblem: "read-only" }) },
+    jobs: { [songId(1)]: ["Failed:lyrics_file_read_only"] },
+  });
+  await page.goto("/#/library/lyrics-and-covers");
+  await open(page, "Hold the line longer");
+  await expect(panel(page).getByText("Allstarr can't write in this song's folder")).toBeVisible();
+  await expect(panel(page)).toContainText("mounted read-only or belongs to another user");
+  await expect(panel(page).getByRole("button", { name: "Approve these lyrics" })).toBeDisabled();
+  await panel(page).getByRole("button", { name: "Close" }).click();
+  await expect(songRow(page, "Hold the line longer")).toContainText("Can't be saved");
+  // Given access since, a refresh of the list is enough.
+  state.songs = state.songs.map(song =>
+    song.id === songId(2) ? { ...song, suggestion: { ...song.suggestion!, canSave: true, saveProblem: null } } : song,
+  );
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(songRow(page, "Hold the line longer")).toContainText("LRCLIB · Line timed");
+  await open(page, "Hold the line longer");
+  await expect(panel(page).getByLabel("Suggested lyrics")).toHaveValue(lineTimed);
+  await expect(panel(page).getByRole("button", { name: "Approve these lyrics" })).toBeEnabled();
+
+  // The save itself has the last word.
+  await panel(page).getByRole("button", { name: "Previous song" }).click();
+  await panel(page).getByRole("button", { name: "Approve these lyrics" }).click();
+  await expect(
+    page.getByText(
+      "Lyrics for “Blue morning” couldn't be saved. Allstarr isn't allowed to write in the song's folder.",
+    ),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(songRow(page, "Blue morning")).toContainText("Can't write in its folder");
+});
+
+test("Says where to give access when Allstarr has none", async ({ page }) => {
+  const state = await mockMissing(page);
+  await page.goto("/#/library/lyrics-and-covers");
+  await expect(songRow(page, "Blue morning")).toBeVisible();
+  state.fail =
+    "Allstarr doesn't have access to your media server yet. Give it access under Settings → Access → Media-server access.";
+  await open(page, "Blue morning");
+  await expect(panel(page)).toContainText("Give it access under Settings → Access → Media-server access.");
+});
+
 test("Explains a song that can't be saved, has nothing, or has lyrics by now", async ({ page }) => {
   const state = await mockMissing(page, {
     suggestions: { ...suggestions(), [songId(2)]: empty("has-lyrics"), [songId(3)]: empty("pending") },
@@ -353,6 +458,11 @@ test("Explains a song that can't be saved, has nothing, or has lyrics by now", a
   state.suggestions[songId(3)] = empty("none");
   await panel(page).getByRole("button", { name: "Look again" }).click();
   await expect(panel(page).getByText("It may be an instrumental.")).toBeVisible();
+  // Looking again after nothing was found asks once more.
+  state.suggestions[songId(3)] = found();
+  await panel(page).getByRole("button", { name: "Look again" }).click();
+  await expect(panel(page).getByLabel("Suggested lyrics")).toHaveValue(lineTimed);
+  expect(state.asked.filter(id => id === songId(3))).toHaveLength(3);
   await panel(page).getByRole("button", { name: "Close" }).click();
 
   await open(page, "Hold the line longer");
@@ -445,6 +555,46 @@ test("Listeners don't get the page", async ({ page }) => {
 });
 
 const shots = "test-results/shots-ui-lyrics-and-covers";
+for (const width of [1440, 1024, 390])
+  for (const theme of ["light", "dark"] as const)
+    test(`Saves that ended differently fit at ${width}px in ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+      const state = await mockMissing(page, {
+        suggestions: { ...suggestions(), [songId(3)]: found(), [songId(4)]: found({ saveProblem: "read-only" }) },
+        jobs: {
+          [songId(1)]: ["Failed:lyrics_file_server_unavailable"],
+          [songId(2)]: ["Failed:lyrics_file_read_only"],
+          [songId(3)]: ["Succeeded:lyrics_file_has_lyrics"],
+        },
+      });
+      await page.goto("/#/library/lyrics-and-covers");
+      await page.getByRole("button", { name: "Find suggestions" }).click();
+      await expect(page.getByText("Found lyrics for 5 of 5 songs.")).toBeVisible();
+      await page.getByRole("button", { name: "Dismiss notification" }).click();
+      for (const index of [1, 3])
+        state.suggestions[songId(index)] = found({
+          sourceId: "file",
+          source: "The song's own file",
+          revision: "rev-2",
+        });
+      state.suggestions[songId(2)] = found({ saveProblem: "read-only" });
+      for (const name of ["Blue morning", "Hold the line longer", "Interlude"])
+        await page.getByRole("checkbox", { name: `Select ${name}` }).click();
+      await page.getByRole("button", { name: "Approve 3 selected" }).click();
+      await expect(songRow(page, "Hold the line longer")).toContainText("Can't write in its folder", {
+        timeout: 15_000,
+      });
+      await expect(songRow(page, "Interlude")).toContainText("The song's own file");
+      await expectNoEscapedText(page);
+      await page.evaluate(() => scrollTo(0, 0));
+      await page.screenshot({ path: `${shots}/save-results-${width}-${theme}.png` });
+      await page.getByRole("button", { name: "Dismiss notification" }).click();
+      await open(page, songs()[3].title);
+      await expect(panel(page).getByText("Allstarr can't write in this song's folder")).toBeVisible();
+      await expectNoEscapedText(page);
+      await page.screenshot({ path: `${shots}/read-only-panel-${width}-${theme}.png` });
+    });
 for (const width of [1920, 1440, 1280, 1024, 768])
   for (const theme of ["light", "dark"] as const)
     test(`Lyrics and covers fit at ${width}px in ${theme}`, async ({ page }) => {

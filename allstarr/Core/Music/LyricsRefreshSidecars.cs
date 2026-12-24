@@ -58,8 +58,8 @@ public sealed class LyricsRefreshSidecars(IDbContextFactory<AllstarrDbContext> f
         if (!LyricsQuality.Better(score, LyricsQuality.Evaluate(old, song, measuredDurationMs))) return false;
         var content = Content(candidate, measuredDurationMs);
         if (string.IsNullOrWhiteSpace(content)) return false;
-        var backup = path + ".previous-" + Convert.ToHexStringLower(SHA256.HashData(previous))[..16];
-        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var backup = WorkingCopyNames.For(path, ".previous-" + Convert.ToHexStringLower(SHA256.HashData(previous))[..16]);
+        var temporary = WorkingCopyNames.For(path, "." + Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
             await File.WriteAllTextAsync(temporary, content, token);

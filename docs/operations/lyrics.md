@@ -44,7 +44,7 @@ A listener's pick is theirs alone. To make an administrator's pick the lyrics of
 
 Only the lyrics tags change, and the file keeps its owner and permissions. The file must sit in one of the music folders under **Settings → Library**. The lyrics it held before are kept as a small file in `replaced-lyrics` in Allstarr's data folder. Heads up: removing the pick later doesn't put the old lyrics back.
 
-**Library → Lyrics and covers** writes files the same way, for songs that have no lyrics at all, but only the ones an administrator approves there. Approving is the permission, so it works with the setting off. The media server is asked first: if the song got lyrics in the meantime, those stay and the file isn't touched, and if the server can't be reached, Allstarr waits and tries again before writing anything.
+**Library → Lyrics and covers** writes files the same way, for songs that have no lyrics at all, but only the ones an administrator approves there. Approving is the permission, so it works with the setting off. The media server is asked first, and the file itself and any lyrics file beside it (`.lrc`, `.elrc` or `.txt`) are checked right before the write: if the song got lyrics in the meantime, those stay and the file isn't touched. If the server can't be reached, Allstarr waits and tries again before writing anything.
 
 ### Media server lyrics
 

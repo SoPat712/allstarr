@@ -110,7 +110,7 @@ public sealed partial class ProtocolProviderGateway
     private async Task<SearchSnapshot?> SearchProviderWithinWindowAsync(
         ProviderRouteCandidate<IProviderMetadataCapability> candidate, string query, int limit,
         bool songs, bool albums, bool artists, CacheSettings settings, CancellationToken? streamCancellation = null,
-        bool backgroundWork = false)
+        bool backgroundWork = false, bool refresh = false)
     {
         var context = candidate.Context;
         var scope = JsonSerializer.Serialize(new { context.Actor, context.Policy });
@@ -119,7 +119,7 @@ public sealed partial class ProtocolProviderGateway
         var history = Intelligence.HistoryRequestBudget.Current != null;
         backgroundWork |= history || ProviderRequestPriority.IsBackground;
         // Background work is held off on its own schedule, so a listener never waits on (or shares the skip of) its search.
-        var workKey = history ? key + ":history" : backgroundWork ? key + ":background" : key;
+        var workKey = history ? key + ":history" : backgroundWork ? key + ":background" : refresh ? key + ":refresh" : key;
         // Some sources do real work before their first await, so each starts on its own and can't hold up the others.
         var serialized = await RunSharedSearchAsync(workKey, SearchAsync, streamCancellation ?? CancellationToken.None);
         if (serialized == null) return null;
@@ -149,7 +149,7 @@ public sealed partial class ProtocolProviderGateway
             var deadline = clock.GetUtcNow() + settings.SearchBackgroundWindow;
             using var background = new CancellationTokenSource(settings.SearchBackgroundWindow, clock);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(background.Token, cancellationToken);
-            if (applicationCache?.IsEnabled == true)
+            if (applicationCache?.IsEnabled == true && !refresh)
             {
                 try
                 {

@@ -15,8 +15,9 @@ export type LyricsSuggestion = {
   lyrics: string | null;
   /** Names this suggestion, so only the text that was shown can be approved. */
   revision: string | null;
-  /** Whether Allstarr reaches the song's file. */
   canSave: boolean;
+  /** Why it can't be saved: Allstarr doesn't find the song's file, or may not write in its folder. */
+  saveProblem: "unreachable" | "read-only" | null;
 };
 
 export type SongWithoutLyrics = {
