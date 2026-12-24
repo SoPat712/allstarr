@@ -295,6 +295,19 @@ public sealed class StreamingArtistCatalogTests
             new HashSet<string> { "ext-spotiflac-soundcloud-album-s1" }).Select(album => album.Id));
     }
 
+    // YouTube Music doesn't say how many songs its single "Visions" has.
+    [Fact]
+    public void ASingleIsNotTakenForTheAlbumItIsNamedAfter()
+    {
+        var album = Album("applemusic", "a1", "Visions");
+        var single = Album("spotiflac-ytmusic-spotiflac", "y1", "Visions");
+        (album.Year, album.SongCount, single.Year, single.ReleaseType) = (2012, 13, 2012, "single");
+        var copy = Album("spotiflac-tidal-web", "t1", "Visions");
+        copy.Year = 2012;
+
+        Assert.Equal(["a1", "y1"], MusicAlbumReleases.WithoutServiceRepeats([album, single, copy]).Select(item => item.ExternalId));
+    }
+
     [Fact]
     public void CopiesOfOneAlbumDoNotUseUpThePlacesOfOthers()
     {

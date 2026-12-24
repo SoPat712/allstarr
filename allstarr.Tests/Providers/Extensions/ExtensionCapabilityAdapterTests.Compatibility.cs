@@ -472,6 +472,38 @@ public sealed partial class ExtensionCapabilityAdapterTests
         Assert.Equal("answer 1", again.RootElement.GetProperty("biography").GetString());
     }
 
+    // YouTube Music's artist page: playlists beside the releases, and singles whose line says only the kind and the year.
+    [Fact]
+    public async Task ArtistPage_ListsReleasesWithTheirKindAndNoPlaylists()
+    {
+        const string script = """
+            registerExtension({
+              getArtist:function(id) {
+                return {id:id,name:'Daft Punk',albums:[
+                  {id:'list-1',name:'Best Of French Touch',artists:'YouTube Music',album_type:'playlist'},
+                  {id:'album-1',name:'Human After All',artists:'Daft Punk',total_tracks:0,album_type:'album'},
+                  {id:'single-1',name:'Human After All',artists:'2005',total_tracks:0,album_type:'single'},
+                  {id:'list-2',name:'Daft Punk Essentials',artists:'Daft Punk',item_type:'playlist',album_type:'album'},
+                  {id:'ep-1',name:'Robot Rock',artists:'Daft Punk',total_tracks:5,album_type:'SINGLE'}]};
+              }
+            });
+            """;
+        var (sandbox, manifest) = CompatibilitySandbox(script);
+        var adapter = new ExtensionMetadataCapabilityAdapter(sandbox, manifest);
+        var id = new ProviderExternalResourceId(manifest.Id, ProviderResourceKind.Artist, "artist-1");
+
+        var first = (await adapter.GetArtistAlbumsAsync(Context(manifest.Id), new(id, new(2)))).RequireValue();
+        var rest = (await adapter.GetArtistAlbumsAsync(Context(manifest.Id), new(id, new(2, first.NextCursor)))).RequireValue();
+
+        Assert.Equal(["album-1", "single-1"], first.Items.Select(album => album.Id.Value));
+        Assert.Equal(["ep-1"], rest.Items.Select(album => album.Id.Value));
+        Assert.Null(rest.NextCursor);
+        // "album" is also what an extension says when it doesn't know, so it is not taken for the service's word.
+        Assert.Equal([null, "single", "ep"], first.Items.Concat(rest.Items).Select(album => album.ReleaseType));
+        Assert.Equal(2005, first.Items[1].Year);
+        Assert.All(first.Items, album => Assert.Equal("Daft Punk", Assert.Single(album.Artists).Name));
+    }
+
     private static (ExtensionSandbox Sandbox, ExtensionSdkManifest Manifest) CompatibilitySandbox(string script, string type = "metadata_provider")
     {
         var source = "{\"name\":\"fixture\",\"version\":\"1.0.0\",\"type\":[\"" + type + "\"]}";

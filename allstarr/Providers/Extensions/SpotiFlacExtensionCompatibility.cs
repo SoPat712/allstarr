@@ -1097,6 +1097,13 @@ public static class SpotiFlacExtensionCompatibility
             return 'sample-unavailable';
           });
         }
+        // What an extension calls a release says something only when it isn't "album", which they also use for not knowing.
+        function _sfReleaseType(value, songs) {
+          var type = String(_sfFirst(value, ['album_type','albumType']) || '').toLowerCase();
+          if (type === 'ep') return 'ep';
+          // Some services have no EPs and call them singles.
+          return type === 'single' ? (songs > 3 ? 'ep' : 'single') : null;
+        }
         function _sfAlbum(value) {
           value = value && (value.album || value) || {};
           var explicit = null;
@@ -1121,8 +1128,9 @@ public static class SpotiFlacExtensionCompatibility
             if (nativeId.indexOf(prefix) === 0) nativeId = nativeId.substring(prefix.length);
             ids[catalog] = nativeId;
           }
+          var songs = _sfPositive(_sfFirst(value, ['trackCount','total_tracks','tracks_count']) || (value.tracks && value.tracks.length));
           return { id: String(value.id || ''), title: String(value.name || value.title || '').trim(), artists: _sfArtists(value),
-            trackCount: _sfPositive(_sfFirst(value, ['trackCount','total_tracks','tracks_count']) || (value.tracks && value.tracks.length)),
+            trackCount: songs, releaseType: _sfReleaseType(value, songs),
             artworkUrl: _sfArtwork(value), snapshotVersion: _sfFirst(value, ['snapshotVersion','snapshot_version']),
             year: _sfPositive(value.year), releaseDate: _sfFirst(value, ['releaseDate','release_date']),
             genre: value.genre || _sfGenres(value)[0] || null, label: value.label || null, notes: value.notes || value.description || null,
@@ -1156,13 +1164,24 @@ public static class SpotiFlacExtensionCompatibility
           while (_sfArtistAnswerOrder.length > 32) delete _sfArtistAnswers[_sfArtistAnswerOrder.shift()];
           return value;
         }
-        function _sfArtistPage(request, names, mapper) {
+        // An artist's releases: a service's page also has playlists the artist is on, and its line "Single • 2005" can
+        // come back with the year for the artist.
+        function _sfIsRelease(item) {
+          return !/^(playlist|artist)$/i.test(String(item && (item.item_type || item.album_type || item.type) || ''));
+        }
+        function _sfArtistRelease(item) {
+          var credit = String(item && item.artists || '').trim();
+          if (!/^(19|20)[0-9]{2}$/.test(credit)) return _sfAlbum(item);
+          return _sfAlbum(Object.assign({}, item, { artists: null, artist: null, year: item.year || Number(credit) }));
+        }
+        function _sfArtistPage(request, names, mapper, listed) {
           var raw = _sfRawArtist(request.id) || {};
           var artist = _sfArtist(raw);
           var all = [];
           [raw, raw.artist || {}].forEach(function(source) {
             names.forEach(function(name) { if (all.length === 0 && source[name]) all = _sfArray(source[name]); });
           });
+          if (listed) all = all.filter(listed);
           var offset = Math.max(0, Number(request.page && request.page.cursor) || 0);
           var limit = request.page && request.page.limit || 50;
           // Items listed under an artist often leave the artist out; they are that artist's.
@@ -1231,7 +1250,7 @@ public static class SpotiFlacExtensionCompatibility
           getAlbum: function(request) { return _sfAlbum(typeof _spotiflacExtension.getAlbum === 'function' ? _spotiflacExtension.getAlbum(request.id) : null); },
           searchArtists: function(request) { return _sfSearch(request, 'artists', _sfArtist); },
           getArtist: function(request) { return _sfArtist(_sfRawArtist(request.id)); },
-          getArtistAlbums: function(request) { return _sfArtistPage(request, ['albums', 'releases'], _sfAlbum); },
+          getArtistAlbums: function(request) { return _sfArtistPage(request, ['albums', 'releases'], _sfArtistRelease, _sfIsRelease); },
           getArtistTracks: function(request) {
             return _sfArtistPage(request, ['top_tracks', 'topTracks'], function(item) { return _sfRememberTrack(_sfTrack(item), item); });
           },
