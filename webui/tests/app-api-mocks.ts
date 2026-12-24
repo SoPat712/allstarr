@@ -275,6 +275,15 @@ const responses: Record<string, unknown> = {
     coverArtwork: ["ext-spotify-song-track-a"],
   })),
   "/api/admin/mixes/publish-setting": { enabled: false },
+  "/api/admin/new-version": {
+    enabled: true,
+    running: "3.0.0",
+    runningUrl: "https://github.com/SoPat712/allstarr/releases/tag/v3.0.0",
+    newest: "3.0.0",
+    newestUrl: "https://github.com/SoPat712/allstarr/releases/tag/v3.0.0",
+    newer: false,
+    notice: false,
+  },
   "/api/admin/audiomuse/status": {
     reason: "not_enabled",
     accessibleLibrarySongs: 0,

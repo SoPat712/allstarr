@@ -50,6 +50,7 @@ describe("Find a setting", () => {
     expect(settingPage("CORS_ALLOWED_ORIGINS")).toBe("apps");
     expect(settingPage("CHALLENGE_SOLVER_URL")).toBe("advanced");
     expect(settingPage("DEBUG_LOG_ALL_REQUESTS")).toBe("health");
+    expect(settingPage("NEW_VERSION_CHECK_ENABLED")).toBe("health");
     expect(settingPage("MATCHING_LOCAL_PREFERENCE_PERCENT")).toBe("library");
     expect(settingPage("EXPLICIT_FILTER")).toBe("people");
     expect(settingPage("SPOTIFY_IMPORT_ENABLED")).toBe("library");

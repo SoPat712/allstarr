@@ -2429,6 +2429,7 @@ public class AdminUiController : ControllerBase
         "Cors:AllowedMethods" => "Browser HTTP methods (blank uses defaults)",
         "Cors:AllowedHeaders" => "Browser request headers (blank uses defaults)",
         "Cors:AllowCredentials" => "Allow browser credentials for explicit origins",
+        allstarr.Core.Operations.NewVersionCheck.EnabledKey => "Check for new versions",
         "Storage:BackupRetentionCount" => "Automatic backup copies to retain",
         "Operations:EventLog:RetentionDays" => "Activity retention days",
         "Operations:EventLog:MaximumRows" => "Maximum activity rows",

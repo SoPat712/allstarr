@@ -26,6 +26,7 @@ internal static class ActivityJobPresentation
         "listening.musicbrainz.enrich", "favorite.display-backfill", "health.cleanup", "recording.kept-cleanup",
         Core.Music.PersonalMixService.JobType, Core.Music.LyricsRefreshService.Type, Core.Playlists.Smart.SmartPlaylistService.JobType,
         Core.Jobs.UpkeepSchedules.RecordingDiscoveryJobType, Core.Jobs.UpkeepSchedules.WantedSongsJobType,
+        Core.Jobs.UpkeepSchedules.NewVersionJobType,
         // Each successful scan writes its own "Library scanned" event with the counts; its job row would repeat it.
         "library.index"
     ];
@@ -413,6 +414,7 @@ internal static class ActivityJobPresentation
         Core.Music.LyricsRefreshService.Type => "Look for better lyrics",
         Core.Jobs.UpkeepSchedules.RecordingDiscoveryJobType => "Recording identity backfill",
         Core.Jobs.UpkeepSchedules.WantedSongsJobType => "Wanted song retries",
+        Core.Jobs.UpkeepSchedules.NewVersionJobType => "Check for a new version",
         Core.Wanted.WantedSongs.JobType => "Look for wanted songs",
         _ => "Background task"
     };

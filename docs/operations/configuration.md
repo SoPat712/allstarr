@@ -58,7 +58,7 @@ If you can't find something, use **Find a setting** at the top of Settings to se
 | Alert and notification channels and events ([details](notifications.md)) | Settings → Alerts |
 | Song cache, streams per listener, conversions, how long searches and apps' searches wait for services | Settings → Storage and speed |
 | Backups and restore | Settings → Backups |
-| Health checks, request logging, support bundle | Settings → Health |
+| Health checks, check for new versions, request logging, support bundle | Settings → Health |
 | Setup checklist, Allstarr 2 import | Settings → Setup guide |
 | Song links, extension installs, challenge solver | Settings → Advanced |
 | Each service's own settings, extensions | Sources → Services |
@@ -145,6 +145,21 @@ Spotify's private web API changes from time to time (it's private, after all). *
 - **Clean only** needs proof that a song is clean, including songs from your own library. Missing or unknown ratings are hidden. In playlists, a verified clean version replaces an explicit entry when title, artist, album, version and duration agree; otherwise the entry is skipped. Lyrics come only from your media server or kept copies.
 
 Listeners can pick **Clean only** for themselves in Settings → Listening when the household shows everything, but they can't loosen a household **Clean only**. The same page has **Mark external songs** ([A]) and **Mark explicit songs** ([E]), both on by default.
+
+## New version check
+
+Once a day, at 05:20 UTC and once on the very first start, Allstarr asks GitHub which versions are out:
+
+| | |
+| --- | --- |
+| Address | `https://api.github.com/repos/SoPat712/allstarr/releases?per_page=50` |
+| Sent | `User-Agent: Allstarr` and `Accept: application/vnd.github+json`, the same for every installation: no id, no version, no cookies |
+| Kept | the release tags and whether each is a pre-release |
+| Turn it off | **Settings → Health → Check for new versions**. Nothing is asked while it's off. |
+
+When a newer version is out, administrators see it on Home and in **Settings → Health**. A finished version such as `3.0.0` only hears about finished versions; a beta or a release candidate also hears about newer betas and candidates. Allstarr never updates itself: you do that, as [deployment](deployment-profiles.md) describes.
+
+If your server can't reach GitHub, or GitHub is busy, nothing happens and it asks again the next day. The run shows in **Activity → Everyone → Tasks** as **Check for a new version**, and the reason is in the container's log at debug level.
 
 ## Optional services
 

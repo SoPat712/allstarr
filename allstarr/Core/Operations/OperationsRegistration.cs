@@ -20,6 +20,7 @@ public static class OperationsRegistration
         services.AddSingleton<ProblemReportService>();
         services.AddSingleton<SupportBundleService>();
         services.AddHostedService<SidecarHealthMonitor>();
+        services.AddNewVersionCheck();
         return services;
     }
 }

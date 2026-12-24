@@ -32,6 +32,7 @@
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
   import HomeSetup from "$lib/components/HomeSetup.svelte";
+  import NewVersionNotice from "$lib/components/NewVersionNotice.svelte";
   import MixShelf from "$lib/components/MixShelf.svelte";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
   import RecapBars from "$lib/components/RecapBars.svelte";
@@ -728,7 +729,7 @@
         </Notice>
       </section>
     {/if}
-    {#if administrator}<HomeSetup
+    {#if administrator}<NewVersionNotice /><HomeSetup
         {snapshot}
         {audio}
         {matchStats}

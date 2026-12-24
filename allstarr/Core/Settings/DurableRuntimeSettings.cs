@@ -152,6 +152,11 @@ public static class RuntimeSettingCatalog
             Choices: new HashSet<string>([allstarr.Core.Releases.ReleaseFollowRule.Notify, allstarr.Core.Releases.ReleaseFollowRule.AddToLibrary], StringComparer.Ordinal)));
         items.Add(new(allstarr.Core.Releases.ReleaseSettingKeys.AddTypes, RuntimeSettingValueType.StringList,
             allstarr.Core.Releases.ReleaseSettingKeys.AddTypes, DefaultValue: "album,ep,single"));
+        // What the daily check for a new version last heard, and the version an administrator said "Not now" to.
+        items.Add(new(NewVersionCheck.PublishedKey, RuntimeSettingValueType.String, NewVersionCheck.PublishedKey,
+            MaximumLength: NewVersionCheck.PublishedMaximumLength, DefaultValue: "[]"));
+        items.Add(new(NewVersionCheck.HiddenKey, RuntimeSettingValueType.String, NewVersionCheck.HiddenKey,
+            AllowEmpty: true, MaximumLength: 100, DefaultValue: ""));
         items.Add(new("Promotion:Roots", RuntimeSettingValueType.String, "Promotion:Roots", MaximumLength: 4000, DefaultValue: "[]"));
         items.Add(new("Storage:BackupEnabled", RuntimeSettingValueType.Boolean, "Storage:BackupEnabled", DefaultValue: "true"));
         items.Add(new("Storage:BackupTimeUtc", RuntimeSettingValueType.String, "Storage:BackupTimeUtc", MaximumLength: 5, DefaultValue: "03:00"));

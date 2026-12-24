@@ -215,7 +215,7 @@ The steps, what comes across, what happens to your playlists, and how to go back
 
 ## Privacy and security
 
-Allstarr runs on your own server, and the project collects nothing from it: no telemetry, no analytics, no update checks. The [privacy policy](PRIVACY.md) explains what stays on your server and what each connected service receives. If you find a security problem, please report it privately, as the [security policy](SECURITY.md) describes.
+Allstarr runs on your own server, and the project collects nothing from it: no telemetry and no analytics. Once a day it asks GitHub whether a newer version is out, without saying anything about your server, and you can turn that off. The [privacy policy](PRIVACY.md) explains what stays on your server and what each connected service receives. If you find a security problem, please report it privately, as the [security policy](SECURITY.md) describes.
 
 ## Contributing
 

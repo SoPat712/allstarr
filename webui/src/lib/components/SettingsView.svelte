@@ -312,6 +312,7 @@
   const everyoneHears = $derived(group("everyone-hears", "What everyone hears", pick("EXPLICIT_FILTER")));
   const networkFields = $derived(pick("ADMIN_BIND_ANY_IP", "ADMIN_TRUSTED_SUBNETS"));
   const diagnosticsFields = $derived(pick("DEBUG_LOG_ALL_REQUESTS"));
+  const versionFields = $derived(pick("NEW_VERSION_CHECK_ENABLED"));
   const mediaServer = $derived(group("media-server", "Media server", pick("BACKEND_TYPE")));
   // Settings no page claims yet still show, so nothing new is ever hidden.
   const unplaced = $derived(
@@ -881,6 +882,17 @@
               </Button>
             </div>
           </section>
+          {#if versionFields.length}{#await import("./VersionCard.svelte")}<RowsSkeleton
+                count={2}
+              />{:then { default: Version }}<Version
+                section={group("version", "Allstarr version", versionFields)}
+                {config}
+                scope={cardScope}
+                onChanged={refresh}
+              />{:catch}<ErrorState
+                title="This settings page could not be opened"
+                onretry={() => window.location.reload()}
+              />{/await}{/if}
           {#if diagnosticsFields.length}<SettingsFields
               section={group("diagnostics", "Request logging", diagnosticsFields)}
               {config}

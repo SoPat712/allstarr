@@ -453,7 +453,7 @@ public class ConfigController : ControllerBase
     // search, lookup, picture or lyric holds, so saving them keeps the cache. Any other setting clears it, because
     // it can change what the next answer would be.
     private static readonly string[] CacheNeutralPrefixes =
-        ["Scrobbling:", "WebUi:", "Storage:Backup", "Admin:Oidc:", "Operations:EventLog:", "Cors:", "Debug:"];
+        ["Scrobbling:", "WebUi:", "Storage:Backup", "Admin:Oidc:", "Operations:EventLog:", "Cors:", "Debug:", "Updates:"];
 
     private static readonly HashSet<string> CacheNeutralKeys = new(StringComparer.OrdinalIgnoreCase)
     {

@@ -44,7 +44,7 @@
         <p><strong>In short:</strong> Allstarr runs on your own server and the project collects nothing: no telemetry, no analytics, no accounts. Your data stays on your server. The services you connect receive what they need to search, play, show lyrics or record your listens. This website sets no cookies.</p>
       </div>
 <h2 id="the-allstarr-project-collects-nothing">The Allstarr project collects nothing</h2>
-<p>Allstarr is not a hosted service and has no accounts with the project. It has no telemetry, analytics, crash reporting or update check, and it never sends anything to the project or its maintainers. Nobody working on Allstarr can see your server, your music, your accounts or what you listen to.</p>
+<p>Allstarr is not a hosted service and has no accounts with the project. It has no telemetry, analytics or crash reporting, and it never sends anything to the project or its maintainers. Nobody working on Allstarr can see your server, your music, your accounts or what you listen to. It does ask GitHub once a day whether a newer version is out; what that request holds, and how to turn it off, is <a href="#what-allstarr-sends-to-other-services">below</a>.</p>
 <p>The person who runs your Allstarr server (the administrator) is responsible for it and for the data on it. If you listen through someone else's Allstarr, ask them how they look after it.</p>
 <h2 id="what-stays-on-your-server">What stays on your server</h2>
 <p>Allstarr keeps its data on the machine it runs on, almost all of it in its data folder:</p>
@@ -67,6 +67,7 @@
   <li><strong>MusicBrainz</strong> receives recording codes (ISRCs) and MusicBrainz ids, to identify songs and find their genres.</li>
   <li><strong>ListenBrainz and Deezer</strong> receive song or artist ids and genres when Allstarr looks for similar songs for mixes and radio.</li>
   <li><strong>Source checks:</strong> every few hours Allstarr checks that the sources it can use still answer, with a few sample songs. Some samples are songs the household played recently, so a source receives their title and artist.</li>
+  <li><strong>GitHub</strong>, once a day, is asked for the list of Allstarr's public releases, so administrators hear about a new version. Every installation sends the exact same request: it has no id, does not say which version you run, and calls itself just "Allstarr". GitHub sees your server's internet address, as any website would, and handles it under the <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a>. Turn off <strong>Check for new versions</strong> in <strong>Settings → Health</strong> and nothing is asked any more.</li>
 </ul>
 <p><strong>Only when you connect or turn them on:</strong></p>
 <ul>

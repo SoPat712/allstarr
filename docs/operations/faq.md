@@ -30,7 +30,7 @@ No. Version 3 keeps everything in SQLite inside its data folder. That folder has
 
 ### Does it send anything to the project?
 
-No: no telemetry, no analytics and no update check. The [privacy policy](../../PRIVACY.md) lists what each connected service receives.
+No: no telemetry and no analytics. Once a day it asks GitHub for the list of Allstarr releases, so you hear about a new version; the request says nothing about your server, and you can [turn it off](configuration.md#new-version-check). The [privacy policy](../../PRIVACY.md) lists what each connected service receives.
 
 ## Coming from version 2
 

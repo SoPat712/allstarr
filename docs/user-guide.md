@@ -527,6 +527,8 @@ To restore, choose **Restore…** on a saved backup or **Restore from a file**, 
 
 An optional **Webhook URL** gets an alert when the same step fails twice in a row, and a message when it passes again. App sign-in and service checks are separate: service checks live in **Sources**.
 
+**New versions.** When a newer Allstarr is out, administrators see one line on Home with a link to its release notes. **Not now** hides that version for good; the next one shows again. **Settings → Health → Allstarr version** always has the version you run and the newest one. If you're on a finished version you only hear about finished versions, and on a beta or a release candidate about newer ones of those too. Allstarr finds out by asking GitHub once a day, which says nothing about your server, and it never updates itself. Turn off **Check for new versions** if you don't want it to ask. The details are in [new version check](operations/configuration.md#new-version-check).
+
 **Support bundle** gathers the version, settings, health, recent errors and the last log lines for a bug report, with secrets, addresses and ids removed. Don't just take my word for that: open any part to read exactly what it holds, then **Download zip** to attach it.
 
 Under **Tests**, **Test media pipeline** and **Test playlist readiness** run one-off checks.

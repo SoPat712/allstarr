@@ -27,7 +27,8 @@ public sealed class MigrationModelSnapshotTests
             "20261217020000_DropShelvedIntelligence", "20261217020100_DropListeningAppTokens",
             "20261217030000_RemoveNotificationExtras", "20261217090000_RemoveConcerts", "20261221210000_LibraryFileChecks",
             "20261224180000_LibraryFileCodes",
-            "20261224190000_LibraryTrackLyrics"],
+            "20261224190000_LibraryTrackLyrics",
+            "20261224200000_NewVersionSchedule"],
             context.Database.GetMigrations());
         var migrations = context.GetService<IMigrationsAssembly>();
         var latest = migrations.CreateMigration(migrations.Migrations.Last().Value, context.Database.ProviderName!);

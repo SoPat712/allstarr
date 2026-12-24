@@ -1,6 +1,4 @@
 using allstarr.Core.Storage;
-using System.Globalization;
-using System.Numerics;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Extensions;
@@ -76,26 +74,6 @@ public sealed partial class ExtensionControlPlaneService
         }
     }
 
-    private static bool IsNewerVersion(string current, string previous)
-    {
-        var left = current.Split('-', 2);
-        var right = previous.Split('-', 2);
-        if (!Version.TryParse(left[0], out var a) || !Version.TryParse(right[0], out var b)) return false;
-        var comparison = a.CompareTo(b);
-        if (comparison != 0) return comparison > 0;
-        if (left.Length != right.Length) return left.Length == 1;
-        if (left.Length == 1) return false;
-        var leftParts = left[1].Split('.');
-        var rightParts = right[1].Split('.');
-        for (var index = 0; index < Math.Min(leftParts.Length, rightParts.Length); index++)
-        {
-            var leftNumeric = BigInteger.TryParse(leftParts[index], NumberStyles.None, CultureInfo.InvariantCulture, out var leftNumber);
-            var rightNumeric = BigInteger.TryParse(rightParts[index], NumberStyles.None, CultureInfo.InvariantCulture, out var rightNumber);
-            comparison = leftNumeric && rightNumeric ? leftNumber.CompareTo(rightNumber)
-                : leftNumeric != rightNumeric ? (leftNumeric ? -1 : 1)
-                : string.CompareOrdinal(leftParts[index], rightParts[index]);
-            if (comparison != 0) return comparison > 0;
-        }
-        return leftParts.Length > rightParts.Length;
-    }
+    private static bool IsNewerVersion(string current, string previous) =>
+        allstarr.Core.Operations.ReleaseVersion.IsNewer(current, previous);
 }

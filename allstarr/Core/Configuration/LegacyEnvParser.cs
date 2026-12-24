@@ -97,6 +97,7 @@ public static class LegacyEnvParser
             ["ODESLI_RATE_LIMIT_MS"] = "Odesli:RateLimitMs",
             ["EXTENSIONS_ALLOW_REMOTE_INSTALL"] = "Extensions:AllowRemoteInstall",
             ["DEBUG_LOG_ALL_REQUESTS"] = "Debug:LogAllRequests",
+            ["NEW_VERSION_CHECK_ENABLED"] = allstarr.Core.Operations.NewVersionCheck.EnabledKey,
             ["STORAGE_BACKUP_RETENTION_COUNT"] = "Storage:BackupRetentionCount",
             ["EVENT_LOG_RETENTION_DAYS"] = "Operations:EventLog:RetentionDays",
             ["EVENT_LOG_MAXIMUM_ROWS"] = "Operations:EventLog:MaximumRows",

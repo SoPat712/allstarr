@@ -29,6 +29,7 @@ internal static class OperatorSettingPolicy
         new("Cors:AllowedOrigins", RuntimeSettingValueType.String, "Cors:AllowedOrigins", AllowEmpty: true, DefaultValue: "", MaximumLength: 8192, RequiresRestart: true),
         new("Cors:AllowedMethods", RuntimeSettingValueType.String, "Cors:AllowedMethods", AllowEmpty: true, DefaultValue: "", MaximumLength: 1000, RequiresRestart: true),
         new("Cors:AllowedHeaders", RuntimeSettingValueType.String, "Cors:AllowedHeaders", AllowEmpty: true, DefaultValue: "", MaximumLength: 4000, RequiresRestart: true),
+        new(NewVersionCheck.EnabledKey, RuntimeSettingValueType.Boolean, NewVersionCheck.EnabledKey, DefaultValue: "true"),
         new("Cors:AllowCredentials", RuntimeSettingValueType.Boolean, "Cors:AllowCredentials", DefaultValue: "false", RequiresRestart: true),
     ];
 

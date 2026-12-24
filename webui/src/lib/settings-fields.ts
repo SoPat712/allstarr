@@ -48,11 +48,14 @@ export const settingNames: Record<string, string> = {
   ADMIN_BIND_ANY_IP: "Admin page on all network interfaces",
   ADMIN_TRUSTED_SUBNETS: "Trusted admin networks",
   DEBUG_LOG_ALL_REQUESTS: "Log request usage",
+  NEW_VERSION_CHECK_ENABLED: "Check for new versions",
   LIBRARY_DOWNLOAD_PATH: "Downloads",
   LIBRARY_KEPT_PATH: "Kept songs",
 };
 
 export const settingHelp: Record<string, string> = {
+  NEW_VERSION_CHECK_ENABLED:
+    "Asks GitHub once a day which versions are out, without saying anything about this server. It never updates anything.",
   CLIENT_API_ENABLED: "Let apps made for Allstarr, such as Songbird, use song details, synced lyrics and mixes.",
   LISTENERS_CAN_CONNECT_OWN_ACCOUNTS: "Let listeners connect personal accounts. Existing connections stay usable.",
   DOWNLOAD_MODE: "Save just the song, or its whole album.",

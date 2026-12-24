@@ -6,9 +6,10 @@ works with. It covers Allstarr version 3 and the project website.
 
 ## The Allstarr project collects nothing
 
-Allstarr isn't a hosted service, and there are no accounts with the project. It has no telemetry, analytics, crash
-reporting or update check, and it never sends anything to the project or to me as its maintainer. Nobody working on
-Allstarr, me included, can see your server, your music, your accounts or what you listen to.
+Allstarr isn't a hosted service, and there are no accounts with the project. It has no telemetry, analytics or crash
+reporting, and it never sends anything to the project or to me as its maintainer. Nobody working on Allstarr, me
+included, can see your server, your music, your accounts or what you listen to. It does ask GitHub once a day whether a
+newer version is out; what that request holds, and how to turn it off, is [below](#what-allstarr-sends-to-other-services).
 
 The person who runs your Allstarr server (the administrator) is responsible for it and for the data on it. If you
 listen through someone else's Allstarr, it's worth asking them how they look after it.
@@ -58,6 +59,11 @@ apps send through Allstarr, and Allstarr reads your library from it.
   and radio.
 - **Source checks:** every few hours Allstarr checks that the sources it can use still answer, with a few sample
   songs. Some samples are songs the household played recently, so a source receives their title and artist.
+- **GitHub**, once a day, is asked for the list of Allstarr's public releases, so administrators hear about a new
+  version. Every installation sends the exact same request: it has no id, doesn't say which version you run, and calls
+  itself just "Allstarr". GitHub sees your server's internet address, as any website would, and handles it under the
+  [GitHub privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement); I
+  see nothing. Turn off **Check for new versions** in **Settings → Health** and nothing is asked any more.
 
 **Only when you connect or turn them on:**
 
