@@ -118,6 +118,10 @@ public static class ApplicationCachePolicyRegistry
                 "backend:libraries:v1:",
                 "playback:route:available:v1:"))
             category = ApplicationCacheCategory.ProviderResponse;
+        // What the services add to an artist's or an album's page took several searches to find, so it has its own place
+        // beside the records those searches leave.
+        if (StartsWithAny(key, "protocol:metadata:v2:library-additions:", "protocol:metadata:v2:album-twins:"))
+            category = ApplicationCacheCategory.CanonicalMetadata;
 
         return category != default ||
                StartsWithAny(key, "search:v2:", "search:v3:", "search:v4:");
@@ -167,7 +171,7 @@ public static class ApplicationCachePolicyRegistry
                 ApplicationCacheWarmingRule.VisibleOrSelected, "provider-or-library-revision"),
             ApplicationCacheCategory.ProviderResponse => new(
                 category, "provider-gateway", ApplicationCacheStorageTier.Metadata,
-                settings.MetadataTTL, TimeSpan.FromMinutes(30), 64 * Megabyte, 50_000,
+                settings.MetadataTTL, TimeSpan.FromMinutes(30), 64 * Megabyte, 30_000,
                 ApplicationCacheWarmingRule.None, "provider-account-or-storefront-revision"),
             ApplicationCacheCategory.AudioQuality => new(
                 category, "audio-quality", ApplicationCacheStorageTier.Media,

@@ -92,10 +92,12 @@ public sealed partial class FileMediaApplicationCache
         return overflow.Count;
     }
 
+    // Each kind of entry has its own count: a search leaves a small record of everything it found, and under one count
+    // for all of them those pushed out every cover, lyric and artist page within minutes.
     private List<string> QuotaOverflow(EntryIndex index) => index.Overflow(
-        category => ApplicationCachePolicyRegistry.Resolve(category, _settings),
-        _options.MaximumBytes,
-        _options.MaximumCleanupFiles);
+        category => ApplicationCachePolicyRegistry.Resolve(category, _settings) is var policy && category == ApplicationCacheCategory.Artwork
+            ? policy with { MaximumEntries = Math.Min(policy.MaximumEntries, _options.MaximumCleanupFiles) } : policy,
+        _options.MaximumBytes);
 
     // Runs read under the index lock once the index is complete, counting the folder first if nothing has yet.
     private async Task<T> ReadIndexAsync<T>(Func<EntryIndex, T> read, CancellationToken cancellationToken)
@@ -252,6 +254,8 @@ public sealed partial class FileMediaApplicationCache
         // A full cache passes its limits by one entry on most writes, so the trim finds the oldest entry by a pass
         // over the index this many times before it sorts the whole index instead.
         private const int OldestEntryPasses = 16;
+        // Of a kind with many entries, one in this many is dropped at once, so it isn't sorted again on the next write.
+        private const int LargeCategory = 1_000, SpareShare = 50;
         private readonly Dictionary<string, IndexEntry> _entries = new(StringComparer.Ordinal);
         private readonly Dictionary<ApplicationCacheCategory, (int Entries, long Bytes)> _categories = [];
         private long _bytes;
@@ -279,12 +283,11 @@ public sealed partial class FileMediaApplicationCache
 
         /// <summary>
         /// The entries over the quota, in the order the cache has always dropped them: least recently used first
-        /// (then by key), each category down to its own limits, then the whole cache down to its limits.
+        /// (then by key), each category down to its own limits, then the whole cache down to its size.
         /// </summary>
         public List<string> Overflow(
             Func<ApplicationCacheCategory, ApplicationCacheCategoryPolicy> policyFor,
-            long maximumBytes,
-            int maximumEntries)
+            long maximumBytes)
         {
             var dropped = new List<string>();
             var droppedKeys = new HashSet<string>(StringComparer.Ordinal);
@@ -295,9 +298,11 @@ public sealed partial class FileMediaApplicationCache
                 var policy = policyFor(category);
                 var (left, leftBytes) = totals;
                 if (left <= policy.MaximumEntries && leftBytes <= policy.MaximumBytes) continue;
+                var (keep, keepBytes) = left < LargeCategory ? (policy.MaximumEntries, policy.MaximumBytes)
+                    : (policy.MaximumEntries - policy.MaximumEntries / SpareShare, policy.MaximumBytes - policy.MaximumBytes / SpareShare);
                 foreach (var (key, entry) in LeastRecentlyUsed(_entries.Where(item => item.Value.Category == category)))
                 {
-                    if (left <= policy.MaximumEntries && leftBytes <= policy.MaximumBytes) break;
+                    if (left <= keep && leftBytes <= keepBytes) break;
                     Drop(key, entry);
                     left--;
                     leftBytes -= entry.PayloadBytes;
@@ -319,7 +324,7 @@ public sealed partial class FileMediaApplicationCache
 
             return dropped;
 
-            bool OverAll() => bytes > maximumBytes || entries > maximumEntries;
+            bool OverAll() => bytes > maximumBytes;
 
             void Drop(string key, IndexEntry entry)
             {

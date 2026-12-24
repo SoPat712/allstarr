@@ -207,6 +207,32 @@ public sealed class FileMediaApplicationCacheTests : IAsyncLifetime
         Assert.Equal("value", await cache.GetStringAsync("artwork:payload:v1:song-035"));
     }
 
+    // One search leaves a record of every song, album and artist it found.
+    [Fact]
+    public async Task SearchRecordsDoNotPushOutCoversLyricsOrArtistPages()
+    {
+        var settings = new allstarr.Models.Settings.CacheSettings();
+        settings.CategoryMaximumEntries[nameof(ApplicationCacheCategory.ProviderResponse)] = 1_100;
+        using var cache = new FileMediaApplicationCache(
+            new FileMediaCacheOptions(Path.Combine(_root, "kinds"), MaximumBytes: 16 * 1024 * 1024, MaximumEntryBytes: 64 * 1024,
+                MaximumCleanupFiles: 100), _clock, NullLogger<FileMediaApplicationCache>.Instance,
+            Microsoft.Extensions.Options.Options.Create(settings));
+        string[] kept = ["artwork:payload:v1:cover", "lyrics:v3:service:song", "protocol:metadata:v2:library-additions:artist-albums:listener:page"];
+        foreach (var key in kept) Assert.True(await cache.SetStringAsync(key, "\"value\""));
+        for (var index = 0; index < 1_102; index++)
+        {
+            _clock.UtcNow = _clock.UtcNow.AddSeconds(1);
+            Assert.True(await cache.SetStringAsync($"protocol:metadata:v1:deezer:scope:track:{index:D4}", "\"record\""));
+        }
+        await cache.FlushWritesAsync();
+
+        foreach (var key in kept) Assert.Equal("\"value\"", await cache.GetStringAsync(key));
+        // The oldest records went at once with some to spare, so a full cache isn't sorted on every write.
+        var records = (await cache.IndexedEntriesAsync()).Count(entry => entry.Category == ApplicationCacheCategory.ProviderResponse);
+        Assert.InRange(records, 1_078, 1_080);
+        Assert.NotNull(await cache.GetStringAsync("protocol:metadata:v1:deezer:scope:track:1101"));
+    }
+
     [Fact]
     public async Task OneLargeWriteDropsAsManyOfTheOldestEntriesAsItsSizeNeeds()
     {
