@@ -437,6 +437,9 @@ public class AdminUiController : ControllerBase
             ? await summariesRead
             : new { providers = Array.Empty<object>(), signInExpiredAccounts };
         var activity = await activityRead;
+        // Part of this answer, so opening Home asks no separate question for its new-version notice.
+        var newVersion = session.IsAdministrator && services.GetService<allstarr.Core.Operations.NewVersionCheck>() is { } versions
+            ? await versions.StatusAsync(cancellationToken) : null;
         services.GetService<ILogger<AdminUiController>>()?.LogInformation("Home timing: {Steps}", string.Join(", ", steps.Select(item =>
             $"{item.Step} {(int)item.Took.TotalMilliseconds} ms")));
 
@@ -476,7 +479,8 @@ public class AdminUiController : ControllerBase
             },
             providerHealth,
             signInExpiredAccounts,
-            activity
+            activity,
+            newVersion
         });
     }
 

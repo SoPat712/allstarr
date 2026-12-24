@@ -19,6 +19,7 @@ export type HomeSnapshot = {
   nowPlaying?: NowPlayingItem[];
   stats?: HomeOverview["stats"];
   signInExpired?: SignInExpiredAccount[];
+  newVersion?: HomeOverview["newVersion"];
   failures: string[];
 };
 

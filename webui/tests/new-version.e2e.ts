@@ -14,7 +14,7 @@ async function mockVersions(
   options: { administrator?: boolean; failHide?: boolean; unknown?: boolean } = {},
 ) {
   await mockApi(page);
-  const state = { enabled: true, hidden: "", reads: 0, hides: [] as unknown[] };
+  const state = { enabled: true, hidden: "", reads: 0, homes: 0, hides: [] as unknown[] };
   if (options.administrator === false)
     await page.route("**/api/admin/auth/me", route =>
       route.fulfill({
@@ -39,6 +39,16 @@ async function mockVersions(
   await page.route("**/api/admin/new-version", route => {
     state.reads++;
     return route.fulfill({ json: answer() });
+  });
+  // Home gets the same facts with its overview.
+  await page.route("**/api/admin/ui/home", route => {
+    state.homes++;
+    return route.fulfill({
+      json: {
+        ...(responses["/api/admin/ui/home"] as object),
+        newVersion: options.administrator === false ? null : answer(),
+      },
+    });
   });
   await page.route("**/api/admin/new-version/hide", route => {
     state.hides.push(route.request().postDataJSON());
@@ -124,9 +134,11 @@ test("Not now hides that version for good and leaves it in Health", async ({ pag
   await notice(page).getByRole("button", { name: "Not now", exact: true }).click();
   await expect(notice(page)).toHaveCount(0);
   expect(state.hides).toEqual([{ version: "3.0.1" }]);
+  // It came with Home's overview; Home asks nothing extra for it.
+  expect(state.reads).toBe(0);
   await page.reload();
   await expect(page.getByRole("region", { name: "This week", exact: true })).toBeVisible();
-  await expect.poll(() => state.reads).toBeGreaterThan(1);
+  await expect.poll(() => state.homes).toBeGreaterThan(1);
   await expect(notice(page)).toHaveCount(0);
   await page.goto("/#/settings/health");
   await expect(page.getByRole("link", { name: "Release notes for 3.0.1" })).toBeVisible();
@@ -165,7 +177,7 @@ test("Before the first answer Health says so and Home says nothing", async ({ pa
   await expect(notice(page)).toHaveCount(0);
 });
 
-test("Listeners never see it, and their Home doesn't ask", async ({ page }) => {
+test("Listeners never see it", async ({ page }) => {
   const state = await mockVersions(page, { administrator: false });
   await page.goto("/#/");
   await expect(page.getByRole("region", { name: "Your week", exact: true })).toBeVisible();

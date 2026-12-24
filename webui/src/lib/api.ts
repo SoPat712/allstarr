@@ -1,6 +1,7 @@
 import { newUuid } from "./uuid";
 import { adminUrl } from "./admin-url";
 import { ApiError, json, normalizeResponse, request } from "./api-client";
+import type { NewVersion } from "./new-version";
 import { readActivity } from "./activity-requests";
 
 export { ApiError, json, normalizeResponse } from "./api-client";
@@ -364,6 +365,8 @@ export type HomeOverview = {
   activity: ActivityResponse;
   // Accounts the viewer may manage whose sign-in a service refused (an expired ARL, a revoked session).
   signInExpiredAccounts?: SignInExpiredAccount[];
+  // Administrators only.
+  newVersion?: NewVersion | null;
 };
 
 export type SignInExpiredAccount = { providerId: string; accountId: string; accountName: string };

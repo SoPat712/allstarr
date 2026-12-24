@@ -109,6 +109,55 @@ public sealed partial class AdminUiActivityTests
         Assert.Equal(12, history.Count(item => item.Label == "Health check"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Home_TellsAdministratorsAboutANewVersionInTheSameAnswer(bool administrator)
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new Factory(database.Options);
+        var owner = Guid.CreateVersion7();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Users.Add(new() { Id = owner, DisplayName = "Somebody", BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            await db.SaveChangesAsync();
+        }
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Library:DownloadPath"] = Path.GetDirectoryName(database.DatabasePath)
+        }).Build();
+        var settings = new allstarr.Core.Settings.DurableRuntimeSettingsService(factory, configuration, new SystemPlatformClock(), new allstarr.Core.Settings.RuntimeSettingsChangeSignal());
+        var matches = new TrackMatchCommandService(factory, new TrackMatchDecisionEngine(), new ProviderAccountResolver(factory), new SystemPlatformClock(), Mock.Of<IBackendLibraryAccessResolver>());
+        await using var services = new ServiceCollection().AddSingleton<Microsoft.EntityFrameworkCore.IDbContextFactory<AllstarrDbContext>>(factory)
+            .AddSingleton(new DurablePlaylistProjectionReader(factory, null!))
+            .AddSingleton(new NewVersionCheck(Mock.Of<IHttpClientFactory>(), settings, NullLogger<NewVersionCheck>.Instance) { RunningVersion = "3.0.0" })
+            .BuildServiceProvider();
+        var status = new ProviderStatusManager(configuration, null!, NullLogger<ProviderStatusManager>.Instance,
+            Options.Create(new SpotifyApiSettings()), Options.Create(new AppleDownloadSettings()),
+            Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()));
+        var overview = new AdminUiController(configuration,
+            Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
+            Options.Create(new AppleDownloadSettings()), Options.Create(new MusicBrainzSettings()), null!, status,
+            new ProviderAccountOptions(), matches)
+        { ControllerContext = new() { HttpContext = new DefaultHttpContext { RequestServices = services } } };
+        overview.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
+        {
+            SessionId = "fixture",
+            UserId = owner.ToString("N"),
+            UserName = "Somebody",
+            AllstarrUserId = owner,
+            IsAdministrator = administrator,
+            JellyfinAccessToken = "fixture",
+            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
+        };
+
+        using var answer = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(await overview.GetHome()).Value));
+
+        var told = answer.RootElement.GetProperty("newVersion");
+        if (administrator) Assert.Equal("3.0.0", told.GetProperty("Running").GetString());
+        else Assert.Equal(JsonValueKind.Null, told.ValueKind);
+    }
+
     [Fact]
     public async Task Activity_TheVersion2ImportOpensItsReport_AndASubsonicIndexWaitingForAccessSaysWhatFixesIt()
     {

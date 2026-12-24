@@ -321,6 +321,7 @@
         next.activity = overview.activity.items;
         next.providers = overview.providerHealth.providers;
         next.signInExpired = overview.signInExpiredAccounts ?? [];
+        next.newVersion = overview.newVersion;
       }
       if (label === "Now playing") {
         nextPlayback = result.value as Awaited<ReturnType<typeof readNowPlaying>>;
@@ -729,7 +730,7 @@
         </Notice>
       </section>
     {/if}
-    {#if administrator}<NewVersionNotice /><HomeSetup
+    {#if administrator}<NewVersionNotice status={snapshot?.newVersion} /><HomeSetup
         {snapshot}
         {audio}
         {matchStats}
