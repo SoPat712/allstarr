@@ -201,6 +201,45 @@ public sealed class MusicCatalogMergeTests
         Assert.Equal(["ext-deezer-album-r2"], albums.Select(album => album.Id));
     }
 
+    // The links come from playlists read at Spotify and from another Apple Music source; the ids are the services' own.
+    [Fact]
+    public async Task ArtistAlbums_LinksAreReadThroughTheListenersOwnSources()
+    {
+        var links = Links(new("spotify", "4NHQ"), new("tidal", "59165707"), new("apple-musickit", "271256"), new("qobuz", "9"));
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        gateway.Setup(item => item.GetAlbumSourcesAsync(_listener)).ReturnsAsync(new[] { "apple-download", "spotiflac-spotify-web", "spotiflac-tidal-web" }
+            .Select(source => new ProtocolAlbumSource(source, true, true)).ToArray());
+        gateway.Setup(item => item.SearchAsync(_listener, "Grimes", 0, 0, 20, null)).ReturnsAsync(new SearchResult());
+        var asked = new List<string>();
+        gateway.Setup(item => item.GetArtistAlbumsAsync(_listener, It.IsAny<string>(), It.IsAny<string>()))
+            .Callback((ProtocolExecutionContext _, string provider, string id) => asked.Add($"{provider}/{id}")).ReturnsAsync([]);
+
+        await new MusicCatalogMerge(gateway.Object, links.Object).MissingArtistAlbumsAsync(_listener, "Grimes", [NativeAlbum("Visions")]);
+
+        Assert.Equal(["apple-download/271256", "spotiflac-spotify-web/4NHQ", "spotiflac-tidal-web/tidal:59165707", "qobuz/9"], asked);
+    }
+
+    // The links name the built-in Apple Music and Deezer; this listener has an Apple Music extension, and Deezer is down.
+    [Fact]
+    public async Task ArtistAlbums_ALinkedSourceThatGivesNothingLeavesItsServiceToTheSearch()
+    {
+        var links = Links(new("deezer", "linked"), new("apple-musickit", "271256"));
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        var extension = AppleArtist("271256", "Grimes", 2);
+        extension.ExternalProvider = "spotiflac-apple-music";
+        gateway.Setup(item => item.SearchAsync(_listener, "Grimes", 0, 0, 20, null))
+            .ReturnsAsync(new SearchResult { Artists = [ProviderArtist("namesake", "Grimes", 50), extension] });
+        gateway.Setup(item => item.GetArtistAlbumsAsync(_listener, "deezer", "linked")).ThrowsAsync(new HttpRequestException("Deezer is down"));
+        gateway.Setup(item => item.GetArtistAlbumsAsync(_listener, "apple-musickit", "271256")).ReturnsAsync([]);
+        gateway.Setup(item => item.GetArtistAlbumsAsync(_listener, "spotiflac-apple-music", "271256"))
+            .ReturnsAsync([AppleAlbum("a2", "Miss Anthropocene")]);
+
+        var albums = await new MusicCatalogMerge(gateway.Object, links.Object).MissingArtistAlbumsAsync(_listener, "Grimes", [NativeAlbum("Visions")]);
+
+        // The same id at the same service is the linked artist, shared album or not; another Deezer artist of the name isn't.
+        Assert.Equal(["ext-applemusic-album-a2"], albums.Select(album => album.Id));
+    }
+
     [Fact]
     public async Task ArtistAlbums_NeedAnArtistName()
     {

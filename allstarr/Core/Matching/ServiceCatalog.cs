@@ -14,7 +14,7 @@ internal static class ServiceCatalog
         ProviderArtworkResolver.Brand(AppleMusicClient.NormalizeProviderId(providerId));
 
     /// <summary>Whether anybody can put an album up at the service, so one release may be there several times, each cut its own way.</summary>
-    internal static bool TakesUploads(string providerId) => Of(providerId) is "soundcloud" or "youtube";
+    internal static bool TakesUploads(string providerId) => Of(providerId) == "soundcloud";
 
     /// <summary>One key for an id whichever of a service's sources gave it.</summary>
     internal static string Key(string providerId, string id)
@@ -28,9 +28,16 @@ internal static class ServiceCatalog
     internal static bool Same(string providerId, string id, string otherProviderId, string otherId) =>
         string.Equals(Key(providerId, id), Key(otherProviderId, otherId), StringComparison.Ordinal);
 
-    // Community sources known to spell a service's song ids "service:id". A song id is translated toward them only for
+    /// <summary>The id as <paramref name="source"/> spells it, another source of the same service.</summary>
+    internal static string IdAt(string source, string providerId, string id)
+    {
+        var key = Key(providerId, id);
+        return PrefixedSources.Contains(source) ? key : key[(Of(providerId).Length + 1)..];
+    }
+
+    // Community sources known to spell a service's ids "service:id". A song id is translated toward them only for
     // these, so a guess at another source's spelling never becomes a request.
-    private static readonly HashSet<string> PrefixedSongSources = new(StringComparer.Ordinal)
+    private static readonly HashSet<string> PrefixedSources = new(StringComparer.Ordinal)
     {
         "spotiflac-deezer", "spotiflac-tidal-web", "spotiflac-qobuz-web"
     };
@@ -50,7 +57,7 @@ internal static class ServiceCatalog
         var prefixed = id.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
         var bare = prefixed ? id[prefix.Length..] : id;
         if (bare.Length == 0 || bare.Contains(':')) return null;
-        if (PrefixedSongSources.Contains(toProvider)) return prefix + bare;
+        if (PrefixedSources.Contains(toProvider)) return prefix + bare;
         // Toward a source that spells ids plainly, only an id spelled with the service's own prefix is translated.
         return prefixed && !toProvider.StartsWith("spotiflac-", StringComparison.Ordinal) ? bare : null;
     }

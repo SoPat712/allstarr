@@ -70,6 +70,22 @@ public sealed class MusicCatalogMergeKeptTests
         VerifySearches(3);
     }
 
+    // One time Qobuz is read through its extension, the next through the built-in source.
+    [Fact]
+    public async Task ArtistAlbums_AServiceReadThroughAnotherSourceIsListedOnce()
+    {
+        _catalogs.Remove("qobuz");
+        _catalogs["spotiflac-qobuz-web"] = [Release("spotiflac-qobuz-web", "q1", "Visions"), Release("spotiflac-qobuz-web", "q9", "Art Angels (Clean)")];
+        Assert.Equal(["Art Angels (Clean)", "Halfaxa"], await ArtistPageAsync());
+
+        _catalogs.Remove("spotiflac-qobuz-web");
+        _catalogs["qobuz"] = [Release("qobuz", "q1", "Visions"), Release("qobuz", "q2", "Art Angels")];
+        _clock.Now += MusicCatalogMerge.AskAgainAfter;
+        await ArtistPageAsync();
+        await GatheredAsync(2);
+        Assert.Equal(["Art Angels", "Halfaxa"], await ArtistPageAsync());
+    }
+
     // The first visit waits for the services, so what they are asked goes ahead of background work; a later visit shows what
     // is kept, and the services are asked behind it.
     [Fact]

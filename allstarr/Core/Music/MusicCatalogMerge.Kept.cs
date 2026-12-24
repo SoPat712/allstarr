@@ -89,11 +89,11 @@ public sealed partial class MusicCatalogMerge
     private static IReadOnlyList<Song> KeepAlbumSongs(IReadOnlyList<Song> before, IReadOnlyList<Song> now) =>
         before.Count == 0 || now.Count > 0 && Source(now[0].ExternalProvider) == Source(before[0].ExternalProvider) ? now : before;
 
-    // A service that didn't answer this time keeps the albums it gave before.
+    // A service that didn't answer this time keeps the albums it gave before. It has answered whichever of its sources did.
     private static IReadOnlyList<Album> KeepArtistAlbums(IReadOnlyList<Album> before, IReadOnlyList<Album> now)
     {
-        var answered = now.Select(album => Source(album.ExternalProvider)).ToHashSet(StringComparer.Ordinal);
-        var silent = before.Where(album => !answered.Contains(Source(album.ExternalProvider))).ToArray();
+        var answered = now.Select(album => Service(album.ExternalProvider ?? "")).ToHashSet(StringComparer.Ordinal);
+        var silent = before.Where(album => !answered.Contains(Service(album.ExternalProvider ?? ""))).ToArray();
         return silent.Length == 0 ? now : MusicAlbumReleases.WithoutServiceRepeats(MusicAlbumReleases.Collapse(now.Concat(silent)));
     }
 

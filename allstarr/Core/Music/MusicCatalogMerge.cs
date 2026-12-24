@@ -121,8 +121,13 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         var owned = libraryAlbums.Select(album => FuzzyMatcher.NormalizeForMatching(album.Title)).ToHashSet(StringComparer.Ordinal);
         // The artist search does not depend on the linked albums, so both are read at once.
         var searching = owned.Count > 0 ? providers.SearchAsync(context, artistName, 0, 0, 20) : null;
-        var services = linked.Select(link => Service(link.ProviderId)).ToHashSet(StringComparer.Ordinal);
         var linkedAlbums = await Task.WhenAll(linked.Select(link => AlbumsAsync(context, link.ProviderId, link.ArtistId)));
+        // A linked source can fail while another of the listener's reads the same service. The service is covered once it
+        // gives albums; until then only the linked artist may come from the search.
+        var services = linked.Where((_, index) => linkedAlbums[index] is { Count: > 0 }).Select(link => Service(link.ProviderId))
+            .ToHashSet(StringComparer.Ordinal);
+        var known = linked.ToLookup(link => Service(link.ProviderId), link => ServiceCatalog.Key(link.ProviderId, link.ArtistId), StringComparer.Ordinal);
+        bool IsLinked(Artist artist) => known[Service(artist.ExternalProvider!)].Contains(ServiceCatalog.Key(artist.ExternalProvider!, artist.ExternalId!));
         var albums = linkedAlbums.OfType<List<Album>>().SelectMany(found => found).ToList();
         var answered = albums.Count > 0;
         var part = linkedAlbums.Contains(null);
@@ -137,8 +142,9 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
                                  FuzzyMatcher.NormalizeForMatching(artist.Name) == artistKey && emptyArtists?.IsEmpty(artist) != true).ToArray();
             if (links != null && context.Actor?.EffectiveUserId is { } owner)
                 await links.RecordCandidatesAsync(owner, [artistName], candidates, context.CancellationToken);
-            var chosen = candidates.Where(artist => !services.Contains(Service(artist.ExternalProvider!)))
-                .OrderByDescending(artist => artist.AlbumCount ?? 0).Take(CandidateArtists).ToArray();
+            var chosen = candidates.Where(artist => Service(artist.ExternalProvider!) is var service && !services.Contains(service) &&
+                    (!known.Contains(service) || IsLinked(artist)))
+                .OrderByDescending(IsLinked).ThenByDescending(artist => artist.AlbumCount ?? 0).Take(CandidateArtists).ToArray();
             // Each candidate's catalog is read at once rather than one after another; they are still weighed in order.
             var catalogs = chosen.Select(candidate => AlbumsAsync(context, candidate.ExternalProvider!, candidate.ExternalId!)).ToArray();
             for (var index = 0; index < chosen.Length; index++)
@@ -150,7 +156,8 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
                     part = true;
                     continue;
                 }
-                if (!catalog.Any(album => owned.Contains(FuzzyMatcher.NormalizeForMatching(album.Title)))) continue;
+                if (catalog.Count == 0 || !IsLinked(candidate) &&
+                    !catalog.Any(album => owned.Contains(FuzzyMatcher.NormalizeForMatching(album.Title)))) continue;
                 services.Add(Service(candidate.ExternalProvider!));
                 albums.AddRange(catalog);
             }
@@ -170,7 +177,9 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
             var found = await links.ReadAsync(owner, artistName, context.CancellationToken);
             // Matching runs in the background, so the next visit can use songs instead of names.
             if (found.Count == 0) await links.RequestAsync(owner, artistName, context.CancellationToken);
-            return found;
+            return (await ListenerArtistSources.OwnAsync(providers, context,
+                    found.Select(link => new ArtistServiceLink(link.ProviderId, link.ArtistId, "songs")).ToArray()))
+                .Select(link => new LibraryArtistLink(link.Provider, link.ArtistId)).ToArray();
         }
         catch (Exception error) when (error is not OperationCanceledException) { return []; }
     }

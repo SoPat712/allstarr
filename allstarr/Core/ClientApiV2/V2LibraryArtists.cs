@@ -179,7 +179,7 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
                 await SameActAsync(candidate.ProviderId, candidate.ArtistId) == true &&
                 settled.Add(ServiceCatalog.Key(candidate.ProviderId, candidate.ArtistId)))
                 found.Add(new(candidate.ProviderId, candidate.ArtistId, "musicbrainz"));
-        return found.DistinctBy(link => ServiceCatalog.Key(link.Provider, link.ArtistId)).ToArray();
+        return await ListenerArtistSources.OwnAsync(providers, execution, found);
     }
 
     private const int MusicBrainzCandidates = 8;
