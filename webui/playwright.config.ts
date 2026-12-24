@@ -26,6 +26,10 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${port}/`,
     trace: "retain-on-failure",
+    // On a busy machine a side panel's slide-in can stand still for two frames, which Playwright takes for settled. The
+    // button then moves away between press and release, and the click is lost without an error. A spec that checks
+    // motion turns it back on with emulateMedia({ reducedMotion: "no-preference" }).
+    contextOptions: { reducedMotion: "reduce" },
   },
   webServer: {
     command: webServerCommand,

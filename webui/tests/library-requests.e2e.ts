@@ -264,6 +264,24 @@ for (const note of ["", "We already have the edition we want."])
       body: note ? { note } : {},
     });
   });
+test("A click as the request opens reaches its button", async ({ page }) => {
+  // What a busy machine does by chance: the panel's slide stands still while the click is aimed, then moves on before
+  // the release. Browser tests run without the slide (see playwright.config.ts), so nothing moves here.
+  await page.addInitScript(() =>
+    document.addEventListener("animationstart", event => {
+      const panel = event.target as Element;
+      const slide = panel.matches("[data-side-panel]") ? panel.getAnimations()[0] : undefined;
+      if (!slide) return;
+      slide.pause();
+      slide.currentTime = 40;
+      document.addEventListener("pointerdown", () => slide.finish(), { capture: true, once: true });
+    }),
+  );
+  await fixture(page);
+  await page.goto(`/#/library/to-library?request=${pendingId}`);
+  await page.getByRole("button", { name: "Decline…", exact: true }).click();
+  await expect(page.getByRole("alertdialog", { name: "Decline this request?", exact: true })).toBeVisible();
+});
 test("A failed approval keeps the request review open and retryable", async ({ page }) => {
   const state = await fixture(page);
   state.failApprove = true;

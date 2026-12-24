@@ -751,6 +751,7 @@ test("Compact dialogs share symmetric actions and readable progress", async ({ p
   const serviceButtons = page.locator(".sources-heading-actions button");
   await expect(serviceButtons).toHaveCount(2);
   await expect(serviceButtons.last()).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   const entranceSamples = await page.locator(".integrations-workspace").evaluate(element => {
     const animation = getComputedStyle(element).animation;
     (element as HTMLElement).style.animation = "none";
@@ -758,7 +759,7 @@ test("Compact dialogs share symmetric actions and readable progress", async ({ p
     (element as HTMLElement).style.animation = animation;
     element.getBoundingClientRect();
     const entrance = element.getAnimations()[0];
-    if (!entrance) return [];
+    if (!entrance) throw new Error("The page has no entrance to check.");
     entrance.pause();
     const duration = Number(entrance.effect!.getComputedTiming().duration);
     const samples = Array.from({ length: 100 }, (_, index) => {
@@ -776,6 +777,7 @@ test("Compact dialogs share symmetric actions and readable progress", async ({ p
     return samples.filter(sample => sample.heights.some(height => height < 44));
   });
   expect(entranceSamples, JSON.stringify(entranceSamples.slice(0, 5))).toEqual([]);
+  await page.emulateMedia({ reducedMotion: "reduce" });
   for (const width of [320, 390, 650]) {
     await page.setViewportSize({ width, height: 844 });
     const serviceActions = await serviceButtons.evaluateAll(buttons =>
