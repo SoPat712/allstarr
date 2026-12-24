@@ -14,7 +14,12 @@ public sealed partial class MusicMixService : IDisposable
     private const int AlbumLeads = 5;
     private static readonly IReadOnlySet<string> NoneListed = new HashSet<string>(StringComparer.Ordinal);
 
-    // How long a suggestion's lookup gives the services, once one of them has the song.
+    // How many suggested names a radio looks up, and how many at a time.
+    private const int RadioLookups = 25;
+    private const int LookupsAtOnce = 5;
+    // How long a lookup waits for the listener's first source before it asks the others too, and how long it gives those
+    // once one of them has the song.
+    private static readonly TimeSpan FirstSourceWait = TimeSpan.FromMilliseconds(600);
     private static readonly TimeSpan LookupWait = TimeSpan.FromMilliseconds(300);
 
     /// <summary>
@@ -276,53 +281,83 @@ public sealed partial class MusicMixService : IDisposable
             {
                 using (RequestTiming.Current?.Stage("sources"))
                     suggestions = (await similarSongs.FindAsync(context, seed.Artist, seed.Title, seed.Id,
-                        Math.Min(limit, SuggestionLookups), enough.Token).WaitAsync(enough.Token)).Suggestions;
+                        Math.Min(limit, RadioLookups), enough.Token).WaitAsync(enough.Token)).Suggestions;
             }
             catch (OperationCanceledException) when (enough.IsCancellationRequested && !IsCallerAbort()) { cutShort = true; return; }
             catch (Exception) when (!IsCallerAbort()) { failed = true; return; }
+            if (suggestions.Count == 0) return;
+            var preferred = await FirstSourceAsync();
             // The suggestions are looked up a few at a time, and each one's songs are checked as soon as it is found.
-            using var lookupSlots = new SemaphoreSlim(4);
+            using var lookupSlots = new SemaphoreSlim(LookupsAtOnce);
             await Task.WhenAll(suggestions.Select(async (suggestion, index) =>
             {
                 try { await lookupSlots.WaitAsync(enough.Token); }
                 catch (OperationCanceledException) { cutShort = true; return; }
-                allstarr.Models.Search.SearchResult? found;
+                IReadOnlyList<Song>? found;
                 try
                 {
                     using (RequestTiming.Current?.Stage("sources"))
-                        found = await ReadSourceAsync(LookUp($"{suggestion.Artist} {suggestion.Title}"));
+                        found = await ReadSourceAsync(LookUpAsync(suggestion, preferred));
                 }
                 finally { lookupSlots.Release(); }
-                var artist = FuzzyMatcher.NormalizeForMatching(suggestion.Artist);
-                var title = FuzzyMatcher.NormalizeForMatching(suggestion.Title);
-                await OfferAsync(found?.Songs.Where(song => MusicCatalogMerge.LeadArtistMatches(song.Artist, artist) &&
-                    FuzzyMatcher.NormalizeForMatching(song.Title) == title).ToArray() ?? [], first + index);
+                await OfferAsync(found ?? [], first + index);
             }));
         }
 
-        // One name to find: it answers soon after a service has the song, as an app's search box does, and slower services
-        // answer for the next search.
-        Task<allstarr.Models.Search.SearchResult> LookUp(string name)
+        // The copies of one suggested song. The listener's first source usually has it, so the others are asked only when it
+        // doesn't or takes too long. They answer soon after one has the song, as an app's search box does.
+        async Task<IReadOnlyList<Song>> LookUpAsync(SimilarTrackSuggestion suggestion, string? preferred)
         {
+            var name = $"{suggestion.Artist} {suggestion.Title}";
+            var artist = FuzzyMatcher.NormalizeForMatching(suggestion.Artist);
+            var title = FuzzyMatcher.NormalizeForMatching(suggestion.Title);
+            if (preferred != null)
+            {
+                var asked = ReadRadioSourceAsync(providers.SearchAsync(context, name, 3, 0, 0, preferred), enough.Token);
+                if (await Task.WhenAny(asked, Task.Delay(FirstSourceWait, clock, enough.Token)) == asked && Copies(await asked) is { Length: > 0 } there)
+                    return there;
+            }
+            enough.Token.ThrowIfCancellationRequested();
+            Task<allstarr.Models.Search.SearchResult> searching;
             using (ProtocolProviderGateway.AnswerAppBy(AppSearchAnswer.Start(Task.FromResult(false), LookupWait, clock, enough.Token)))
-                return providers.SearchAsync(context, name, 3, 0, 0);
+                searching = providers.SearchAsync(context, name, 3, 0, 0);
+            return Copies(await searching);
+
+            Song[] Copies(allstarr.Models.Search.SearchResult? result) => result?.Songs.Where(song =>
+                MusicCatalogMerge.LeadArtistMatches(song.Artist, artist) && FuzzyMatcher.NormalizeForMatching(song.Title) == title).ToArray() ?? [];
+        }
+
+        // The first source in the listener's search order that can be read and played now.
+        async Task<string?> FirstSourceAsync()
+        {
+            try { return (await providers.GetAlbumSourcesAsync(context).WaitAsync(enough.Token))?.FirstOrDefault(source => source.Available)?.ProviderId; }
+            // Without it every source is asked.
+            catch (Exception) { return null; }
         }
 
         async Task ArtistAsync()
         {
-            await OfferAsync((await ReadSourceAsync(providers.GetArtistTracksAsync(context, providerId, externalId), main: true) ?? [])
-                .Take(10).ToArray(), 0);
-            if (enough.IsCancellationRequested) { cutShort = true; return; }
-            var related = await ReadSourceAsync(providers.GetSimilarArtistsAsync(context, providerId, externalId, 5)) ?? [];
-            var source = 1;
-            foreach (var artist in related.Take(5))
+            var relating = ReadSourceAsync(providers.GetSimilarArtistsAsync(context, providerId, externalId, 5));
+            var own = (await ReadSourceAsync(providers.GetArtistTracksAsync(context, providerId, externalId), main: true) ?? []).Take(10).ToArray();
+            var lead = own.FirstOrDefault(song => !string.IsNullOrWhiteSpace(song.ExternalId));
+            if (lead != null) leads = [lead.Id];
+            var found = new List<Task> { OfferAsync(own, 0) };
+            var related = (await relating ?? []).Take(5)
+                .Where(artist => !string.IsNullOrWhiteSpace(artist.ExternalId) && !string.IsNullOrWhiteSpace(artist.ExternalProvider)).ToArray();
+            if (enough.IsCancellationRequested) cutShort = true;
+            else if (related.Length > 0) found.AddRange(related.Select((artist, index) => RelatedAsync(artist, index + 1)));
+            // Not every service names similar artists. The mix goes on like one from the artist's first song then.
+            else if (lead != null)
             {
-                if (enough.IsCancellationRequested) { cutShort = true; break; }
-                if (string.IsNullOrWhiteSpace(artist.ExternalId) || string.IsNullOrWhiteSpace(artist.ExternalProvider)) continue;
-                await OfferAsync((await ReadSourceAsync(providers.GetArtistTracksAsync(context,
-                    artist.ExternalProvider, artist.ExternalId)) ?? []).Take(10).ToArray(), source++);
+                found.Add(SimilarAsync(lead.ExternalProvider ?? providerId, lead.ExternalId!, 1));
+                found.Add(SuggestedAsync(lead, 2));
             }
+            await Task.WhenAll(found);
         }
+
+        async Task RelatedAsync(Artist artist, int source) =>
+            await OfferAsync((await ReadSourceAsync(providers.GetArtistTracksAsync(context, artist.ExternalProvider!, artist.ExternalId!)) ?? [])
+                .Take(10).ToArray(), source);
 
         // A source's answer, or nothing once the reads end. A source that had not answered by then marks the list short,
         // also when it stopped because the reads ended; the main source failing on its own marks the radio failed.

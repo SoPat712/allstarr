@@ -220,6 +220,10 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync(new Artist { Id = "ext-deezer-artist-7", Name = "Grimes", ExternalProvider = "deezer", ExternalId = "7" });
         gateway.Setup(item => item.GetArtistTracksAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "7"))
             .ReturnsAsync([ProviderSong("ext-deezer-song-43", "Genesis"), ProviderSong("ext-deezer-song-44", "Realiti")]);
+        gateway.Setup(item => item.GetSimilarArtistsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "7", It.IsAny<int>()))
+            .ReturnsAsync([]);
+        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "43", It.IsAny<int>()))
+            .ReturnsAsync([]);
         gateway.Setup(item => item.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>()))
             .ReturnsAsync(true);
         var observed = new List<ObservedRequest>();

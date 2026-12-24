@@ -113,6 +113,30 @@ public sealed class MusicRadioTests
         Assert.Equal(["ext-deezer-song-own", "ext-deezer-song-neighbor"], result.Select(row => row.Song!.Id));
     }
 
+    // Apple Music names no similar artists, so an artist's mix there was ten of the artist's own songs.
+    [Fact]
+    public async Task ArtistRadio_GoesOnFromTheArtistsFirstSongWhereAServiceNamesNoSimilarArtists()
+    {
+        var gateway = Gateway();
+        gateway.Setup(item => item.GetArtistAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed")).ReturnsAsync(new Artist { Name = "Artist" });
+        gateway.Setup(item => item.GetArtistTracksAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed")).ReturnsAsync([Song("top"), Song("second")]);
+        gateway.Setup(item => item.GetSimilarArtistsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", 5)).ReturnsAsync([]);
+        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "top", 50)).ReturnsAsync([Song("second"), Song("like it")]);
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), 3, 0, 0, null))
+            .ReturnsAsync((ProtocolExecutionContext _, string name, int _, int _, int _, string? _) =>
+            {
+                var song = Song("suggested", "qobuz");
+                song.Title = "Suggested";
+                return new() { Songs = name == "Artist Suggested" ? [song] : [] };
+            });
+        using var service = new MusicMixService(gateway.Object, Suggestions());
+
+        var mix = await service.RadioAsync(MusicObservationsTests.Context(), "deezer", "artist", "seed", "ext-deezer-artist-seed", 50, Native());
+
+        Assert.Equal(["ext-deezer-song-top", "ext-deezer-song-second", "ext-deezer-song-like it", "ext-qobuz-song-suggested"],
+            mix.Select(row => row.Song!.Id));
+    }
+
     // An album's mix was the album itself in another order, with a search for its artist added.
     [Fact]
     public async Task AlbumRadio_LeadsWithAFewAlbumSongsThenSimilarOnesAndTheAlbumFillsTheRest()
@@ -533,6 +557,34 @@ public sealed class MusicRadioTests
         hanging.SetResult(new());
 
         Assert.Equal(["ext-deezer-song-seed", "ext-qobuz-song-studio"], result.Select(row => row.Song!.Id));
+    }
+
+    // Every suggestion was looked up at every service, ten requests for one song, which put slow services on hold for
+    // searches as well.
+    [Fact]
+    public async Task SongRadio_AsksTheOtherSourcesOnlyForWhatTheListenersFirstOneDoesNotHave()
+    {
+        var gateway = Gateway();
+        Song Named(string title, string provider)
+        {
+            var song = Song(title.ToLowerInvariant(), provider);
+            song.Title = title;
+            return song;
+        }
+        gateway.Setup(item => item.GetAlbumSourcesAsync(It.IsAny<ProtocolExecutionContext>()))
+            .ReturnsAsync([new("tidal", true, false), new("qobuz", true, true), new("deezer", true, true)]);
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist Suggested", 3, 0, 0, "qobuz"))
+            .ReturnsAsync(new allstarr.Models.Search.SearchResult { Songs = [Named("Suggested", "qobuz")] });
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist Missing", 3, 0, 0, "qobuz"))
+            .ReturnsAsync(new allstarr.Models.Search.SearchResult { Songs = [Named("Something else", "qobuz")] });
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist Missing", 3, 0, 0, null))
+            .ReturnsAsync(new allstarr.Models.Search.SearchResult { Songs = [Named("Missing", "tidal")] });
+
+        using var service = new MusicMixService(gateway.Object, Suggestions());
+        var mix = await Radio(service, MusicObservationsTests.Context(), 50);
+
+        Assert.Equal(["ext-deezer-song-seed", "ext-qobuz-song-suggested", "ext-tidal-song-missing"], mix.Select(row => row.Song!.Id));
+        gateway.Verify(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist Suggested", 3, 0, 0, null), Times.Never);
     }
 
     /// <summary>Last.fm suggesting the songs "Suggested" and "Missing" by "Artist".</summary>
