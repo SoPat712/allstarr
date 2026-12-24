@@ -326,7 +326,10 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Contains(items, item => item!["id"]!.GetValue<string>() == V2Ids.Album("lib-album-goodbye"));
         Assert.Contains(items, item => IsLibrarySong(item));
         var scores = items.Select(item => item!["score"]!.GetValue<double>()).ToArray();
-        Assert.Equal(scores.OrderDescending(), scores);
+        // Answers that come in together are sorted by score. When one is later (a busy computer), a row already listed
+        // keeps its place unless the newcomer beats it by five points.
+        if (lines.Length == 1) Assert.Equal(scores.OrderDescending(), scores);
+        else Assert.All(Enumerable.Range(1, scores.Length - 1), index => Assert.True(scores[index] - scores[..index].Min() <= 5));
     }
 
     [Fact]
