@@ -161,6 +161,9 @@ public class AdminAuthenticationMiddleware
             return HttpMethods.IsPost(method);
         if (reportPath.Equals("/api/admin/ui/listener-context", StringComparison.OrdinalIgnoreCase))
             return HttpMethods.IsGet(method);
+        // A listener's own first steps on Home; the setup guide beside them stays an administrator's.
+        if (reportPath.Equals("/api/admin/onboarding/first-visit", StringComparison.OrdinalIgnoreCase))
+            return HttpMethods.IsGet(method) || HttpMethods.IsPost(method);
 
         if (path.StartsWith("/api/admin/audiomuse/", StringComparison.OrdinalIgnoreCase))
             return traceSegments.Length == 4 && (HttpMethods.IsGet(method) && traceSegments[3] is "status" or "seeds" ||

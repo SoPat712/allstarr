@@ -9,12 +9,14 @@
 
   // What a music app asks for when it is added: the server address and the listener's username. An administrator
   // sees it beside the household's address setting, so theirs follows that setting; `revision` changes when it is saved,
-  // and `onsaved` reloads that setting after the suggested address is taken from here.
+  // and `onsaved` reloads that setting after the suggested address is taken from here. `embedded` leaves out the title
+  // where the step around it already has one.
   let {
     administrator = false,
     revision = undefined,
     onsaved = undefined,
-  }: { administrator?: boolean; revision?: unknown; onsaved?: () => unknown } = $props();
+    embedded = false,
+  }: { administrator?: boolean; revision?: unknown; onsaved?: () => unknown; embedded?: boolean } = $props();
   let context = $state<ListenerContext | null>(null);
   let failed = $state(false);
   let address = $state("");
@@ -65,10 +67,10 @@
 {#if failed && !context}
   <ErrorState title="Couldn't load the app connection details." label="Connect a music app" onretry={load} />
 {:else if context}
-  <section class="settings-card connect-card" aria-labelledby="connect-card-title">
+  <section class="settings-card connect-card" aria-label="Connect a music app">
     <header>
       <div>
-        <h3 id="connect-card-title">Connect a music app</h3>
+        {#if !embedded}<h3>Connect a music app</h3>{/if}
         <small>
           Add a {kind} server in your music app with this address, your username and your usual media-server password.
         </small>

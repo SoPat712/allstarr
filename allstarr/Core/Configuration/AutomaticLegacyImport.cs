@@ -133,7 +133,9 @@ public sealed class AutomaticLegacyImport(
         if (!source.IsAvailable) return AutomaticLegacyImportOutcome.NotNeeded;
         await using (var db = await factory.CreateDbContextAsync(token))
         {
-            if (await db.LegacyEnvImports.AnyAsync(token) || await db.OnboardingStates.AnyAsync(token))
+            // A listener who followed the first steps on Home hasn't decided anything about the old settings.
+            if (await db.LegacyEnvImports.AnyAsync(token) ||
+                await db.OnboardingStates.AnyAsync(item => item.CompletionSource != OnboardingStateService.FirstVisitSource, token))
                 return AutomaticLegacyImportOutcome.NotNeeded;
         }
 

@@ -9,8 +9,13 @@
   import PageHeader from "$lib/components/patterns/PageHeader.svelte";
 
   // The artists a listener picks so their mixes have somewhere to start before they have listening history.
-  // Each change saves at once; the server keeps the order and drops repeats.
-  let { administrator = false }: { administrator?: boolean } = $props();
+  // Each change saves at once; the server keeps the order and drops repeats. `embedded` leaves out the title and the
+  // explanation where the step around it already has them, and `onsaved` tells that step about a change.
+  let {
+    administrator = false,
+    embedded = false,
+    onsaved = undefined,
+  }: { administrator?: boolean; embedded?: boolean; onsaved?: () => unknown } = $props();
   // Like the libraries card, it stays hidden when the server can't read the choice (or predates it).
   let picked = $state<StartingArtists | null>(null),
     saving = $state(false);
@@ -62,6 +67,7 @@
     try {
       picked = await listeningPreferences.saveStartingArtists(names);
       toast.success(done);
+      void onsaved?.();
     } catch (cause) {
       toast.error(cause instanceof Error && cause.message ? cause.message : "Your starting artists were not changed.");
     } finally {
@@ -85,14 +91,14 @@
 
 {#if picked}
   <section class="settings-card preferences-panel starting-artists" aria-label="Starting artists" aria-busy={saving}>
-    <PageHeader
-      level={3}
-      title="Starting artists"
-      description={`Discover Weekly and your mood mixes grow from the artists you play most. Until you have played enough, they start from these, up to ${picked.maximum}. With none, they start from the charts.`}
-    >
-      {#snippet actions()}{#if administrator}<span class="scope-tag" data-scope="you">Just you</span>{/if}{/snippet}
-    </PageHeader>
-    <div class="starting-body">
+    {#if !embedded}<PageHeader
+        level={3}
+        title="Starting artists"
+        description={`Discover Weekly and your mood mixes grow from the artists you play most. Until you have played enough, they start from these, up to ${picked.maximum}. With none, they start from the charts.`}
+      >
+        {#snippet actions()}{#if administrator}<span class="scope-tag" data-scope="you">Just you</span>{/if}{/snippet}
+      </PageHeader>{/if}
+    <div class="starting-body" class:embedded>
       {#if picked.names.length}
         <ul class="picked" aria-label="Your starting artists">
           {#each picked.names as name (name)}
@@ -164,6 +170,9 @@
     display: grid;
     gap: var(--space-3);
     padding: 0 var(--space-4) var(--space-4);
+  }
+  .starting-body.embedded {
+    padding-top: var(--space-4);
   }
   .picked {
     display: flex;

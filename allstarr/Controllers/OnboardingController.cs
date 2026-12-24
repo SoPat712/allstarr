@@ -8,7 +8,7 @@ namespace allstarr.Controllers;
 [ApiController]
 [Route("api/admin/onboarding")]
 [ServiceFilter(typeof(AdminPortFilter))]
-public sealed class OnboardingController(
+public sealed partial class OnboardingController(
     OnboardingStateService onboarding,
     LegacyEnvMigrationService legacyMigration) : ControllerBase
 {

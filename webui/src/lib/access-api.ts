@@ -2,6 +2,7 @@ import { json } from "./api-client";
 import type {
   BackendAccess,
   FileVerification,
+  FirstVisit,
   OidcAccess,
   OnboardingState,
   PasswordSignInAccess,
@@ -38,6 +39,14 @@ export const onboarding = {
       body: JSON.stringify({ stepId, action, expectedRevision }),
     }),
   reopen: () => json<OnboardingState>("/api/admin/onboarding/reopen", { method: "POST" }),
+  /** The signed-in listener's own first steps; an administrator has none. */
+  firstVisit: () => json<FirstVisit>("/api/admin/onboarding/first-visit"),
+  changeFirstVisit: (action: "skip" | "reset" | "hide" | "show", stepId?: string) =>
+    json<FirstVisit>("/api/admin/onboarding/first-visit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, stepId }),
+    }),
   /** Marks an automatic import's result as looked at, so Home stops pointing to it. */
   acknowledgeImport: (importId: string) =>
     json<OnboardingState>("/api/admin/onboarding/legacy-import/acknowledge", {

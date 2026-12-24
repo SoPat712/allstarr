@@ -738,7 +738,9 @@
         {tasks}
         sources={sourceTotals}
         loaded={{ ...extrasLoaded, sources: extrasLoaded.sources && extrasLoaded.listeners }}
-      />{/if}
+      />{:else}{#await import("$lib/components/HomeFirstVisit.svelte") then { default: HomeFirstVisit }}<HomeFirstVisit
+          revision={snapshot}
+        />{/await}{/if}
 
     <div class="home-summary" class:administrator>
       <section class="week-panel panel" aria-label={administrator ? "This week" : "Your week"} aria-busy={refreshing}>

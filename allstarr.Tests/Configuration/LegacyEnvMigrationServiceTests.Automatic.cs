@@ -139,6 +139,19 @@ public sealed partial class LegacyEnvMigrationServiceTests
     }
 
     [Fact]
+    public async Task Automatic_AListenersFirstStepsOnHomeDontStandInForSetup()
+    {
+        await new OnboardingStateService(_factory, new SystemPlatformClock()).GetFirstVisitAsync(_userId, ownAccounts: true);
+        var verifier = new Mock<IBackendConnectionVerifier>();
+        verifier.Setup(item => item.ReadAdministratorsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("connection refused"));
+
+        // It got as far as asking the media server, so the import still runs.
+        Assert.Equal(AutomaticLegacyImportOutcome.RetryLater,
+            await AutomaticImporter(BackendConfiguration(), verifier.Object, Mock.Of<IHostApplicationLifetime>(), AutomaticSource).RunOnceAsync(default));
+    }
+
+    [Fact]
     public async Task Automatic_AMediaServerThatDoesNotAnswerYetIsTriedAgainLater_WithNothingWritten()
     {
         var verifier = new Mock<IBackendConnectionVerifier>();

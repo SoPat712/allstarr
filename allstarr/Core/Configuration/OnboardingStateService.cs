@@ -200,6 +200,8 @@ public sealed partial class OnboardingStateService(
             cancellationToken);
         if (state != null)
         {
+            // Someone who followed the listener's steps and is an administrator now starts the setup guide itself.
+            if (state.CompletionSource == FirstVisitSource) state.CompletionSource = source;
             return state;
         }
 
@@ -279,7 +281,8 @@ public sealed partial class OnboardingStateService(
         CancellationToken cancellationToken)
     {
         var guide = SetupGuide.For(await IsUpgradeAsync(db, state, cancellationToken));
-        var steps = state == null ? [] : ReadSteps(state);
+        // The listener's own steps share the row and are nobody's business in the administrator's guide.
+        var steps = state == null ? [] : ReadSteps(state).Where(item => !IsFirstVisitMarker(item)).ToArray();
         var identityCompleted = steps.Contains(BackendIdentityStep, StringComparer.Ordinal);
         var setupOpen = state?.ReopenedAt.HasValue == true;
         return new(

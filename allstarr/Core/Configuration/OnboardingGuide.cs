@@ -73,7 +73,7 @@ public sealed partial class OnboardingStateService
             throw UnknownStep();
         if ((current?.Revision ?? 0) != expectedRevision)
             throw new OnboardingStateException("setup_changed", "Setup changed in another tab. Reload the guide and try again.");
-        var state = current ?? await GetOrCreateAsync(db, userId, "setup-guide", clock.UtcNow, cancellationToken);
+        var state = await GetOrCreateAsync(db, userId, "setup-guide", clock.UtcNow, cancellationToken);
         var steps = ReadSteps(state).Where(item => item != stepId && item != "skip:" + stepId).ToList();
         if (action != "reset") steps.Add(action == "skip" ? "skip:" + stepId : stepId);
         SetSteps(state, steps);

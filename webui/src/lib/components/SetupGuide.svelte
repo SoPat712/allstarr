@@ -9,6 +9,7 @@
   import EnvMigrationCard from "$lib/components/EnvMigrationCard.svelte";
   import StorageVerificationCard from "$lib/components/StorageVerificationCard.svelte";
   import ExtensionCatalogOffer from "$lib/components/ExtensionCatalogOffer.svelte";
+  import StepMark from "$lib/components/patterns/StepMark.svelte";
   let {
     state: guideState,
     onChanged,
@@ -212,7 +213,7 @@
     <ol class="setup-overview settings-card" aria-label="Setup steps">
       {#each showAll ? steps : steps.slice(0, 7) as step, index (step.id)}
         <li class:current={nextStep?.id === step.id}>
-          <span class="step-number">{step.state === "reviewed" ? "✓" : index + 1}</span>
+          <StepMark number={index + 1} done={step.state === "reviewed"} />
           <div>
             <button type="button" class="step-title" onclick={() => (selected = step.id)}>
               {step.title}
@@ -257,7 +258,7 @@
               stepsOpen = false;
             }}
           >
-            <span class="step-number">{step.state === "reviewed" ? "✓" : index + 1}</span><span>
+            <StepMark number={index + 1} done={step.state === "reviewed"} /><span>
               {step.title}<small>{stepNote(step)}</small>
             </span>
           </button>{/each}
@@ -404,17 +405,6 @@
     font-weight: 500;
     text-align: left;
     cursor: pointer;
-  }
-  .step-number {
-    display: grid;
-    width: 28px;
-    height: 28px;
-    flex: 0 0 auto;
-    place-items: center;
-    border-radius: 50%;
-    background: var(--color-panel-raised);
-    color: var(--color-ink-muted);
-    font-size: var(--text-xs);
   }
   .setup-layout {
     display: grid;

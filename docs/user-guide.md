@@ -34,6 +34,19 @@ What you see depends on whether you're a listener or an administrator:
 
 Pages update on their own when something changes, even when the change was made in another tab. Anything you've typed into a form and haven't saved yet is kept.
 
+### Your first visit
+
+The first time a listener signs in, Home has a **Get started** card with a few steps:
+
+- **Connect a music app** shows the server address and your username right there, each with **Copy**. It's done once you play a song in an app through Allstarr.
+- **Connect your own account** opens **Sources → My accounts**. You only see it if your household lets listeners connect accounts and has a service on that takes one.
+- **Bring a playlist** opens **Library → Playlists**.
+- **Pick a few artists** gives your first mixes somewhere to start.
+
+Do them in any order. Each one ticks itself, also when you did it somewhere else. **Skip for now** puts a step aside, and **Undo** brings it back. **Hide these steps** puts the whole card away, and once every step is done or skipped it's gone for good. That's remembered for your account, so it's the same in every browser. Everything in it stays in **Listening settings**, **Sources** and **Library**.
+
+If you've been listening through Allstarr for a while, you won't see the card. Administrators have the [setup guide](#first-setup) instead.
+
 ## Connect your music app
 
 Your settings show everything a music app asks for. Open **Listening settings** (your name in the sidebar; on a phone, **More → Listening settings**) and find **Connect a music app** at the bottom. Administrators also find the same card in **Settings → Apps**. It shows the server address your administrator set, plus your username. Use **Copy** next to each one, then sign in to your app with your usual media-server password. If the address is empty, ask your administrator for it; typing one in there only changes what you copy.

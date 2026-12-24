@@ -28,6 +28,8 @@ export type PlaylistConsentStatus = {
   needsSignIn?: boolean;
 };
 
+/** A listener's first steps on Home; `show` turns false for good once they are finished or hidden. */
+export type FirstVisit = { show: boolean; steps: NonNullable<OnboardingState["steps"]> };
 export type OnboardingState = {
   completed: boolean;
   setupOpen: boolean;

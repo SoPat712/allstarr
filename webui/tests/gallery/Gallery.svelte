@@ -29,6 +29,7 @@
   import SplitButton from "$lib/components/patterns/SplitButton.svelte";
   import StatePill from "$lib/components/patterns/StatePill.svelte";
   import StatusGauge from "$lib/components/patterns/StatusGauge.svelte";
+  import StepMark from "$lib/components/patterns/StepMark.svelte";
   import type { FilterOption, StatusSegment } from "$lib/components/patterns/helpers";
   import SelectField from "$lib/components/SelectField.svelte";
   import Badge from "$lib/components/ui/badge/Badge.svelte";
@@ -273,8 +274,8 @@
     { id: "page-status", title: "PageStatus", about: "Status items with a gauge and its legend.", content: statuses },
     {
       id: "state-pill",
-      title: "StatePill, Badge and SavedMark",
-      about: "Every tone, filled, outlined and compact.",
+      title: "StatePill, Badge, SavedMark and StepMark",
+      about: "Every tone, filled, outlined and compact; a step's number and its tick.",
       content: pills,
     },
     {
@@ -542,6 +543,8 @@
       <Badge {tone}>{tag(mode, `Badge ${tone}`) || " "}</Badge>
     {/each}
     <SavedMark show={saved} label={tag(mode, "Saved") || "Saved"} />
+    <StepMark number={1} />
+    <StepMark number={2} done />
   </div>
 {/snippet}
 {#snippet gauges(mode: TextCase)}
