@@ -193,6 +193,26 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.InRange(elapsed, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(7));
     }
 
+    // A source nobody can vouch for may come first in a start, since a proven one starts right beside it. The rest of a
+    // song asks its sources in turn, so there the proven one goes first.
+    [Fact]
+    public async Task SourceRaceRecovery_ASeekAfterARestartAsksTheSourceThatDeliversFirst()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var health = new ProviderRuntimeHealth();
+        var context = RaceContext("Balanced", clock, "deezer", "qobuz");
+        Played(health, context, "deezer", 1, 1, media: new("audio/flac", "flac", "flac", sampleRate: 96000, bitDepth: 24));
+        Played(health, context, "qobuz", 3, 1);
+        var gateway = RaceGateway(clock, health, Slow("deezer", clock, 600), Rest("qobuz", 4));
+
+        var opening = gateway.OpenStreamAsync(context, "deezer", "source-track", ProviderAudioQuality.Any, "bytes=1-");
+        var elapsed = await AdvanceUntilAsync(clock, opening);
+
+        using var response = (await opening)!.Response;
+        Assert.Equal("qobuz", Assert.Single(response.Headers.GetValues("X-Allstarr-Provider")));
+        Assert.InRange(elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(2));
+    }
+
     // The usual source is only slow after a restart: it is likeliest to hold the listener's file, so it still serves.
     [Fact]
     public async Task SourceRaceRecovery_ASeekAfterARestartWaitsForTheUsualSource()

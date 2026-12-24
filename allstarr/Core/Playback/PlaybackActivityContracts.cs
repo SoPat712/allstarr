@@ -94,6 +94,7 @@ public sealed class PlaybackDeliveryActivityStore(allstarr.Core.ClientEvents.ICl
 {
     private static readonly TimeSpan Retention = TimeSpan.FromHours(1);
     private readonly object sourceGate = new();
+    private readonly Dictionary<object, SongStart> starting = [];
     private readonly Microsoft.Extensions.Caching.Memory.MemoryCache _delivered = new(
         new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions
         {
@@ -131,6 +132,49 @@ public sealed class PlaybackDeliveryActivityStore(allstarr.Core.ClientEvents.ICl
             _delivered.Set(key, now, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1), Size = 1 });
             return now;
         }
+    }
+
+    /// <summary>
+    /// Notes that a song starts for this listener's app until the result is disposed, so a later part asked for
+    /// meanwhile can wait for the source it gets.
+    /// </summary>
+    internal IDisposable? Starting(ProtocolExecutionContext context, string itemId, ProviderAudioQuality quality)
+    {
+        if (context.Actor?.EffectiveUserId is not { } userId || string.IsNullOrWhiteSpace(StreamDeviceId(context))) return null;
+        var key = ContinuationKey(userId, context, itemId, quality);
+        lock (sourceGate)
+        {
+            if (!starting.TryGetValue(key, out var start)) starting[key] = start = new();
+            start.Attempts++;
+            return new StartAttempt(() =>
+            {
+                lock (sourceGate)
+                {
+                    if (--start.Attempts > 0) return;
+                    starting.Remove(key);
+                }
+                start.Ended.TrySetResult();
+            });
+        }
+    }
+
+    /// <summary>Completes once the start under way for this listener's app has its source or has failed; null when none is.</summary>
+    internal Task? StartUnderway(ProtocolExecutionContext context, string itemId, ProviderAudioQuality quality)
+    {
+        if (context.Actor?.EffectiveUserId is not { } userId) return null;
+        lock (sourceGate) return starting.GetValueOrDefault(ContinuationKey(userId, context, itemId, quality))?.Ended.Task;
+    }
+
+    private sealed class SongStart
+    {
+        public int Attempts;
+        public TaskCompletionSource Ended { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private sealed class StartAttempt(Action ended) : IDisposable
+    {
+        private Action? ended = ended;
+        public void Dispose() => Interlocked.Exchange(ref ended, null)?.Invoke();
     }
 
     public bool WasStreamOpened(string itemId) => _delivered.TryGetValue((StreamItemKey(itemId), "opened"), out _);
@@ -186,6 +230,7 @@ public sealed class PlaybackDeliveryActivityStore(allstarr.Core.ClientEvents.ICl
                 _delivered.Remove((userId, context.Protocol, context.BackendInstanceId, deviceId, StreamItemKey(itemId), "interrupted"));
             }
             Set(ContinuationKey(userId, context, itemId, quality), source);
+            starting.GetValueOrDefault(ContinuationKey(userId, context, itemId, quality))?.Ended.TrySetResult();
             _delivered.Remove((ContinuationKey(userId, context, itemId, quality), "asked"));
         }
         if (changed && events != null && scopes != null)

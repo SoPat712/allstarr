@@ -234,6 +234,10 @@ public sealed partial class ProtocolProviderGateway
                 .Where(candidate => !known.Contains(KeyOf(candidate)))
                 .DistinctBy(KeyOf).Take(32).ToArray();
             var (offeredFacts, order) = await OrderStartAsync(protocol, offeredNow, requestedTrack, quality, qualityMode, served: served);
+            // After a restart nobody knows who served the start. A source that has been delivering most likely did, and the
+            // rest of a song has no time to wait for one that may not answer.
+            if (resuming && served == null)
+                order = [.. order.OrderByDescending(index => TrustOf(offeredNow[index].Context) == PlaybackTrust.Proven)];
             for (var index = 0; index < offeredNow.Length; index++)
             {
                 if (offeredFacts.Any(fact => fact.Index == index)) continue;

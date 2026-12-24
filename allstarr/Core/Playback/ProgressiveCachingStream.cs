@@ -15,6 +15,8 @@ internal readonly record struct ProgressiveCacheReadState(
 public sealed class ProgressiveCachingStream : Stream
 {
     internal static readonly TimeSpan SeekWaitTimeout = TimeSpan.FromSeconds(8);
+    // A song that keeps arriving is worth waiting for: an error in the middle stops the app, and asking again starts over.
+    internal static readonly TimeSpan LongestSeekWait = TimeSpan.FromSeconds(30);
     internal static readonly TimeSpan InitialReadWaitTimeout = TimeSpan.FromSeconds(60);
     // Well under the seconds of silence after which apps give up on a connection.
     internal static readonly TimeSpan PlaybackEndWait = TimeSpan.FromSeconds(3);
@@ -188,27 +190,33 @@ public sealed class ProgressiveCachingStream : Stream
         ThrowIfDisposed();
         if (range.Ranges.Single().From == 0) return;
         InvokeStarted();
-        using var timeout = new CancellationTokenSource(SeekWaitTimeout, timeProvider);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
-        try
+        var waitingStarted = timeProvider.GetTimestamp();
+        var advanced = waitingStarted;
+        var reached = -1L;
+        while (true)
         {
-            while (true)
+            var snapshot = State();
+            if (snapshot.Failed && snapshot.Failure is LocalCapacityException local) throw new LocalCapacityException(local.Resource);
+            if (snapshot.Failed) throw FailedTransfer();
+            if (snapshot.TotalLength is { } total)
             {
-                var snapshot = State();
-                if (snapshot.Failed && snapshot.Failure is LocalCapacityException local) throw new LocalCapacityException(local.Resource);
-                if (snapshot.Failed) throw FailedTransfer();
-                if (snapshot.TotalLength is { } total)
-                {
-                    if (!StreamByteRanges.TryResolve(range, total, out var start, out _) || snapshot.AvailableLength > start)
-                        return;
-                }
-                if (snapshot.Finished) throw FailedTransfer();
-                await snapshot.Changed.WaitAsync(linked.Token);
+                if (!StreamByteRanges.TryResolve(range, total, out var start, out _) || snapshot.AvailableLength > start)
+                    return;
             }
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new TimeoutException("The progressive media cache did not reach the requested position before the seek timeout.");
+            if (snapshot.Finished) throw FailedTransfer();
+            if (snapshot.AvailableLength > reached)
+            {
+                reached = snapshot.AvailableLength;
+                advanced = timeProvider.GetTimestamp();
+            }
+            var left = SeekWaitTimeout - timeProvider.GetElapsedTime(advanced);
+            var longest = LongestSeekWait - timeProvider.GetElapsedTime(waitingStarted);
+            if (longest < left) left = longest;
+            if (left <= TimeSpan.Zero)
+                throw new TimeoutException("The progressive media cache did not reach the requested position before the seek timeout.");
+            // The song may have advanced just before the wait ran out, so its state decides.
+            try { await snapshot.Changed.WaitAsync(left, timeProvider, cancellationToken); }
+            catch (TimeoutException) { }
         }
     }
 

@@ -262,6 +262,78 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         finally { Directory.Delete(root, true); }
     }
 
+    // Some apps load a song in several parts at once, so a later part can be asked for before the first has its source.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Resume_APartAskedForWhileTheSongStartsWaitsForItsSource(bool starts)
+    {
+        var root = Directory.CreateTempSubdirectory("allstarr-resume-").FullName;
+        try
+        {
+            var bytes = Enumerable.Range(0, 64).Select(value => (byte)value).ToArray();
+            await using var cache = new ManagedTrackCacheService(new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { ["Library:DownloadPath"] = root }).Build(), Options.Create(new SubsonicSettings()),
+                Mock.Of<ILocalLibraryService>(), NullLogger<ManagedTrackCacheService>.Instance, audioVerifier: FixtureAudioVerifier.Instance);
+            using var activity = new PlaybackDeliveryActivityStore();
+            var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var (failingOpens, appleOpens) = (0, 0);
+            var failing = Streaming("deezer", (_, _) =>
+            {
+                Interlocked.Increment(ref failingOpens);
+                return Task.FromResult(AudioResponse(HttpStatusCode.BadGateway));
+            });
+            var apple = Streaming("apple-musickit", async (request, token) =>
+            {
+                Interlocked.Increment(ref appleOpens);
+                if (request.Headers.Range != null) return RangeOf(request, bytes);
+                asked.TrySetResult();
+                await answer.Task.WaitAsync(token);
+                if (!starts) return AudioResponse(HttpStatusCode.BadGateway);
+                var start = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new UnknownLengthStream(bytes)) };
+                start.Content.Headers.ContentType = new("audio/flac");
+                return start;
+            });
+            var gateway = ResumeGateway(TimeProvider.System, null, activity, cache, null, failing, apple);
+            var context = ResumeContext(TimeProvider.System, default, "deezer", "apple-musickit");
+            Task<ProtocolProviderStream?> OpenAsync(string? range) =>
+                gateway.OpenStreamAsync(context, "deezer", "source-track", ProviderAudioQuality.Any, range);
+
+            var first = OpenAsync(null);
+            await asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var before = failingOpens;
+            var later = OpenAsync("bytes=32-");
+            await Task.WhenAny(later, Task.Delay(300));
+            Assert.False(later.IsCompleted);
+            Assert.Equal(before, failingOpens);
+            answer.TrySetResult();
+
+            if (!starts)
+            {
+                // The start failed, so the later part looks for a source of its own.
+                await Assert.ThrowsAnyAsync<Exception>(() => first);
+                using var own = (await later.WaitAsync(TimeSpan.FromSeconds(10)))!.Response;
+                Assert.Equal(bytes[32..], await own.Content.ReadAsByteArrayAsync());
+                return;
+            }
+            using var whole = (await first)!.Response;
+            var part = (await later.WaitAsync(TimeSpan.FromSeconds(10)))!;
+            using var rest = part.Response;
+            Assert.Equal(bytes, await whole.Content.ReadAsByteArrayAsync());
+            Assert.Equal(("apple-musickit", true), (part.ServingProviderId, part.IsCached));
+            await ManagedTrackCacheService.WaitForRangeAsync(rest.Content, "bytes=32-", default);
+            var body = await rest.Content.ReadAsStreamAsync();
+            body.Position = 32;
+            using var read = new MemoryStream();
+            await body.CopyToAsync(read);
+            Assert.Equal(bytes[32..], read.ToArray());
+            // The song is loaded once: a source that can't say how long it is has no later part to send yet.
+            Assert.Equal((before, 1), (failingOpens, appleOpens));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
     private sealed class UnknownLengthStream(byte[] bytes) : MemoryStream(bytes)
     {
         public override bool CanSeek => false;

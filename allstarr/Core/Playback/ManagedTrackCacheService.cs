@@ -645,9 +645,13 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
             get { lock (gate) return readers == 0 ? owner.clock.GetUtcNow() - left : null; }
         }
 
+        /// <summary>
+        /// Whether the source can send this part sooner than the running load gets there. A source that couldn't say how
+        /// long the song is still prepares it, and would only prepare it a second time.
+        /// </summary>
         public bool CanFetchRange(long offset)
         {
-            lock (gate) return supportsUpstreamRanges && !finished && offset >= available;
+            lock (gate) return supportsUpstreamRanges && total != null && !finished && offset >= available;
         }
 
         public ProgressiveCachingStream? TryOpen(bool playback)

@@ -368,6 +368,50 @@ public sealed class ProgressiveCachingStreamTests
         }
     }
 
+    // A long song that is still being prepared arrives steadily for more than eight seconds. An error would stop the app.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnknownLengthSeekWait_GoesOnWhileTheSongArrives(bool ends)
+    {
+        await using var file = FixtureFile([1, 2, 3]);
+        var clock = new ManualTimeProvider();
+        var changed = Signal();
+        var available = 1L;
+        long? total = null;
+        await using var reader = new ProgressiveCachingStream(file,
+            () => new(available, total, false, false, changed.Task, NeverCompletingTask()),
+            static () => { }, TimeSpan.FromSeconds(60), timeProvider: clock);
+        void Arrive(long length)
+        {
+            available = length;
+            var before = changed;
+            changed = Signal();
+            before.TrySetResult();
+        }
+
+        var waiting = reader.WaitForRangeAsync(new System.Net.Http.Headers.RangeHeaderValue(8, null), default);
+        for (var second = 0; second < 28; second += 7)
+        {
+            Assert.Equal(TimeSpan.FromSeconds(8), await clock.NextTimerAsync());
+            clock.Advance(TimeSpan.FromSeconds(7));
+            Assert.False(waiting.IsCompleted);
+            Arrive(available + 1);
+        }
+        Assert.Equal(TimeSpan.FromSeconds(2), await clock.NextTimerAsync());
+        if (ends)
+        {
+            total = 10;
+            Arrive(10);
+            await waiting.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        else
+        {
+            clock.Advance(TimeSpan.FromSeconds(2));
+            await Assert.ThrowsAsync<TimeoutException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+    }
+
     private static FileStream FixtureFile(ReadOnlySpan<byte> payload)
     {
         var path = Path.Combine(Path.GetTempPath(), $"allstarr-progressive-{Guid.NewGuid():N}.tmp");
