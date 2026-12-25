@@ -115,3 +115,4 @@
 - Saving a long playlist or play queue from a Subsonic app works. Some apps put every song in the address, and Allstarr refused more than about 250 songs; now it takes 2,000.
 - A media server that hangs holds up an app or a dashboard sign-in for 30 seconds at most, not 100.
 - An artist's page shows the albums that arrived in time even when one of your services hangs. A service that never answered used to take the other services' albums off the page on the first visit.
+- A playlist with many streaming songs opens within a few seconds the first time. Jellyfin apps used to wait until Allstarr had looked up every song at its service, four at a time and with no limit: 48 songs took seven seconds, several hundred would take a minute, and a service that hung could keep the page from ever arriving. After 2.5 seconds the rest is shown the way the playlist lists it, and the next visit has the details.
