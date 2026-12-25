@@ -384,6 +384,85 @@ test("Audio quality supports keyboard changes, provider outcomes, save, and relo
   );
 });
 
+for (const width of [390, 1280])
+  test(`What each source sends shows each source's mark, origin and quality at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockApi(page);
+    await page.route("**/api/admin/ui/schema", route =>
+      route.fulfill({
+        json: {
+          ...schema,
+          providers: [
+            ...schema.providers,
+            { id: "deezer", name: "Deezer", categories: ["streaming"] },
+            { id: "qobuz", name: "Qobuz", categories: ["streaming"] },
+            { id: "community-deezer", name: "Deezer", categories: ["streaming"], implementationOrigin: "extension" },
+            { id: "community-tidal", name: "Tidal", categories: ["streaming"], implementationOrigin: "extension" },
+          ],
+        },
+      }),
+    );
+    const measured = (providerId: string, typical: string) => ({
+      providerId,
+      score: 90,
+      uptimePercent: 100,
+      checks: 30,
+      capabilities: [],
+      days: [],
+      quality: { typical, best: null, lossless: typical.startsWith("Lossless"), samples: 30 },
+    });
+    await page.route("**/api/admin/providers/scores", route =>
+      route.fulfill({
+        json: {
+          providers: [
+            measured("apple-musickit", "Lossless 24-bit/48 kHz"),
+            measured("deezer", "Lossless 16-bit/44.1 kHz"),
+            measured("community-deezer", "MP3"),
+            measured("community-tidal", "Lossless 24-bit/44.1 kHz"),
+          ],
+        },
+      }),
+    );
+    await page.goto("#/settings/quality");
+    await page.getByRole("button", { name: /What each source sends/ }).click();
+    const sends = page.getByRole("dialog", { name: "What each source sends" });
+    const rows = sends.getByRole("listitem");
+    // One row per source: a built-in and an extension that share a name stay apart, each with what it sent.
+    await expect(rows).toHaveCount(5);
+    await expect(rows.nth(0)).toContainText("Apple Music");
+    await expect(rows.nth(0).locator("small")).toHaveText("Built-in · Asks for up to ALAC 24-bit/192 kHz");
+    await expect(rows.nth(0).locator(".source-sends-got")).toContainText("Lossless 24-bit/48 kHz");
+    await expect(rows.nth(1).locator("small")).toHaveText("Built-in · Asks for FLAC");
+    await expect(rows.nth(1).locator(".source-sends-got")).toContainText("Lossless 16-bit/44.1 kHz");
+    await expect(rows.nth(2).locator(".source-sends-got")).toContainText("Not measured yet");
+    await expect(rows.nth(3).locator("strong")).toHaveText("Deezer");
+    await expect(rows.nth(3).locator("small")).toHaveText("Extension · Asks for its best, up to your limit");
+    await expect(rows.nth(3).locator(".source-sends-got")).toContainText("MP3");
+    await expect(rows.nth(4).locator("small")).toContainText("Extension");
+    await expect(sends.locator(".source-sends-columns span:not(:empty)")).toHaveText(["Source", "Sends"]);
+    // Every row leads with the source's mark, the names start under "Source", and nothing runs off the panel.
+    await expect(rows.locator(".provider-art")).toHaveCount(5);
+    const layout = await sends.locator(".source-sends").evaluate(list => {
+      const heading = list.previousElementSibling!.children[1].getBoundingClientRect();
+      const edge = list.getBoundingClientRect();
+      return [...list.children].map(row => {
+        const [mark, name, got, detail] = [".provider-art", "strong", ".source-sends-got", "small"].map(selector =>
+          row.querySelector(selector)!.getBoundingClientRect(),
+        );
+        return {
+          underHeading: Math.abs(name.left - heading.left),
+          markFirst: mark.right <= name.left,
+          clear: name.right <= got.left && got.right <= edge.right + 1 && detail.right <= edge.right + 1,
+          detailBelow: detail.top >= name.bottom - 1 && Math.abs(detail.left - name.left) <= 1,
+        };
+      });
+    });
+    for (const row of layout) {
+      expect(row.underHeading).toBeLessThanOrEqual(1);
+      expect(row).toMatchObject({ markFirst: true, clear: true, detailBelow: true });
+    }
+  });
+
 test("Settings preserves dirty drafts during live refresh and shows one page at a time on a phone", async ({
   page,
 }) => {

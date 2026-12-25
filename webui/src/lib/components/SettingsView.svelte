@@ -45,7 +45,6 @@
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import CacheDiagnosticsCard from "$lib/components/CacheDiagnosticsCard.svelte";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
-  import SidePanel from "$lib/components/patterns/SidePanel.svelte";
   import { searchSettings, settingPage } from "$lib/settings-search";
   import { settingsSummary } from "$lib/settings-status";
   import { tick } from "svelte";
@@ -230,7 +229,9 @@
     action = $state("");
   let purgeOpen = $state(false),
     purgeTarget = $state("");
-  let sendsOpen = $state(false);
+  // The panel loads when it is first opened and stays mounted, so closing it can animate.
+  let sendsOpen = $state(false),
+    sendsShown = $state(false);
   let scores = $state<ProviderScore[]>([]);
   // The old address for these settings lands on them inside Library.
   $effect(() => {
@@ -360,24 +361,6 @@
   const summaries = $derived(
     Object.fromEntries(pageIds.map(id => [id, settingsSummary(id, config, fields, administrator)])),
   );
-  // "What each source sends": what Allstarr asks each service for at this setting, beside what real plays delivered.
-  function sendsRows(requested: readonly string[]) {
-    const asked = new Map(
-      requested.map(line => {
-        const at = line.indexOf(": ");
-        return [line.slice(0, at), line.slice(at + 2)] as const;
-      }),
-    );
-    const name = (id: string) => schema?.providers?.find(item => item.id === id)?.name ?? id;
-    const measured = scores
-      .filter(item => item.quality)
-      .map(item => ({ name: name(item.providerId), got: item.quality!.typical }));
-    return [...new Set([...asked.keys(), ...measured.map(item => item.name)])].map(source => ({
-      source,
-      asked: asked.get(source) ?? "its best, up to your limit",
-      got: measured.find(item => item.name === source)?.got ?? null,
-    }));
-  }
   const setupReviewed = $derived(onboardingState?.steps?.filter(step => step.state !== "pending").length ?? 0);
   const setupFinished = $derived(onboardingState?.completed === true);
   // Pages for the server itself carry "This server" in their heading, so their cards need no tag of their own.
@@ -567,32 +550,19 @@
   </div>
 {/snippet}
 {#snippet qualitySends(requested: readonly string[])}
-  <button type="button" class="settings-row settings-link-row" onclick={() => (sendsOpen = true)}>
+  <button type="button" class="settings-row settings-link-row" onclick={() => (sendsShown = sendsOpen = true)}>
     <div>
       <strong>What each source sends</strong>
       <small>What Allstarr asks each service for at this setting, and what it actually got.</small>
     </div>
     <span>Open<ChevronRight size={18} aria-hidden="true" /></span>
   </button>
-  <SidePanel
-    bind:open={sendsOpen}
-    title="What each source sends"
-    description="Asked for at this setting, and measured from real plays over the last 30 days."
-    width={420}
-    minimumContentWidth={560}
-    wrapTitle
-    browsable={false}
-  >
-    <ul class="source-sends">
-      {#each sendsRows(requested) as row (row.source)}<li>
-          <div><strong>{row.source}</strong> <small>Asks for {row.asked}</small></div>
-          <span>{row.got ?? "Not measured yet"}</span>
-        </li>{/each}
-    </ul>
-    <p class="settings-muted source-sends-note">
-      Your library always plays as it is. A listener's own limit lowers what they get.
-    </p>
-  </SidePanel>
+  {#if sendsShown}{#await import("./SourceSendsPanel.svelte") then { default: Sends }}<Sends
+        bind:open={sendsOpen}
+        {requested}
+        providers={schema?.providers ?? []}
+        {scores}
+      />{/await}{/if}
 {/snippet}
 {#snippet downloadPacing()}
   {#await import("./DownloadPacingCard.svelte")}<RowsSkeleton count={2} />{:then { default: Pacing }}<Pacing
@@ -1097,38 +1067,6 @@
   }
   .settings-link-row:hover {
     background: var(--row-hover);
-  }
-  .source-sends {
-    display: grid;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .source-sends li {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-3) 0;
-    border-bottom: 1px solid var(--color-edge);
-  }
-  .source-sends strong {
-    display: block;
-    font-weight: 500;
-  }
-  .source-sends small {
-    display: block;
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
-  }
-  .source-sends li > span {
-    color: var(--color-ink);
-    font-size: var(--text-sm);
-    text-align: right;
-  }
-  .source-sends-note {
-    margin: var(--space-3) 0 0;
-    font-size: var(--text-sm);
   }
   @media (max-width: 900px) {
     .settings-split {
