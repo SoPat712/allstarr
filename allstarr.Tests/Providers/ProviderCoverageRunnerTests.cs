@@ -61,10 +61,24 @@ public sealed class ProviderCoverageRunnerTests : IAsyncLifetime
     private ProviderCoverageRunner Runner() => new(factory,
         new TrackMatchPlayableSearch(gateway.Object, new(), NullLogger<TrackMatchPlayableSearch>.Instance), gateway.Object, clock);
 
-    private async Task Play(string title, int times, Guid? recording = null)
+    private async Task Play(string title, int times, Guid? recording = null, long? length = 200_400, long? fileLength = null)
     {
         await using var db = factory.CreateDbContext();
         if (recording is { } id) db.CanonicalRecordings.Add(new() { Id = id, CreatedByUserId = admin });
+        if (recording != null && fileLength != null)
+            db.LibraryTracks.Add(new()
+            {
+                Id = Guid.CreateVersion7(),
+                OwnerUserId = admin,
+                CanonicalRecordingId = recording,
+                BackendInstanceId = "main",
+                BackendLibraryId = "music",
+                BackendItemId = Guid.NewGuid().ToString("N"),
+                Protocol = "jellyfin",
+                Title = title,
+                Artist = "Artist",
+                DurationMilliseconds = fileLength
+            });
         for (var index = 0; index < times; index++)
             db.ListeningEvents.Add(new()
             {
@@ -81,6 +95,7 @@ public sealed class ProviderCoverageRunnerTests : IAsyncLifetime
                 Title = title,
                 Artist = "Artist",
                 Album = "Album",
+                DurationMilliseconds = length,
                 CanonicalRecordingId = recording
             });
         await db.SaveChangesAsync();
@@ -98,7 +113,7 @@ public sealed class ProviderCoverageRunnerTests : IAsyncLifetime
     {
         await Play("Song", 3, Guid.NewGuid());
         gateway.Setup(item => item.GetRecordingLyricsAsync(It.IsAny<ProtocolExecutionContext>(), "words", It.IsAny<Guid>(),
-                It.IsAny<ProviderLyricsFormat?>(), "Song", It.IsAny<IReadOnlyList<string>?>(), "Album", null, false, null))
+                It.IsAny<ProviderLyricsFormat?>(), "Song", It.IsAny<IReadOnlyList<string>?>(), "Album", 200, false, null))
             .ReturnsAsync((ProviderLyricsResult?)null);
         await Runner().RunAsync(default);
         var recorded = await Recorded();
@@ -107,6 +122,67 @@ public sealed class ProviderCoverageRunnerTests : IAsyncLifetime
         Assert.False(recorded.ContainsKey("broken/streaming"));
         Assert.Equal("missing", recorded["words/lyrics"]);
         Assert.False(recorded.ContainsKey("kept/lyrics"));
+    }
+
+    [Fact]
+    public async Task ASourceThatFindsLyricsByTitleIsAskedThatWayEvenForASongWithNoLinks()
+    {
+        // Imported plays have no recording behind them, and these sources have no id of their own for any song.
+        await Play("Song", 3);
+        gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Lyrics)).Returns(["lrclib", "qqlyrics", "words"]);
+        var asked = new List<string>();
+        gateway.Setup(item => item.GetLyricsAsync(It.IsAny<ProtocolExecutionContext>(), "lrclib", It.IsAny<string>(),
+                It.IsAny<ProviderLyricsFormat?>(), "Song", It.IsAny<IReadOnlyList<string>?>(), "Album", 200, null))
+            .Callback<ProtocolExecutionContext, string, string, ProviderLyricsFormat?, string?, IReadOnlyList<string>?, string?, int?, string?>(
+                (_, _, id, _, _, _, _, _, _) => asked.Add(id))
+            .ReturnsAsync(new ProviderLyricsResult(ProviderLyricsAvailabilityState.Available, "lrclib", ProviderLyricsFormat.LineTimed,
+                "[00:01.00] words"));
+        gateway.Setup(item => item.GetLyricsAsync(It.IsAny<ProtocolExecutionContext>(), "qqlyrics", It.IsAny<string>(),
+                It.IsAny<ProviderLyricsFormat?>(), "Song", It.IsAny<IReadOnlyList<string>?>(), "Album", 200, null))
+            .ReturnsAsync((ProviderLyricsResult?)null);
+
+        await Runner().RunAsync(default);
+
+        var recorded = await Recorded();
+        Assert.Equal("found", recorded["lrclib/lyrics"]);
+        Assert.Equal("missing", recorded["qqlyrics/lyrics"]);
+        // One that reads by its own id has nothing to go on for this song, and says nothing.
+        Assert.False(recorded.ContainsKey("words/lyrics"));
+        Assert.Equal(64, Assert.Single(asked).Length);
+        gateway.Verify(item => item.GetRecordingLyricsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<Guid>(),
+            It.IsAny<ProviderLyricsFormat?>(), It.IsAny<string?>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<string?>(), It.IsAny<int?>(),
+            It.IsAny<bool>(), It.IsAny<string?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ASongWithNoKnownLengthSaysNothingAboutLyrics()
+    {
+        // Sources that tell songs apart by length answer "no lyrics" at once without it; that isn't a miss to count.
+        await Play("Song", 3, Guid.NewGuid(), length: null);
+        gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Lyrics)).Returns(["qqlyrics", "words"]);
+
+        await Runner().RunAsync(default);
+
+        var recorded = await Recorded();
+        Assert.Equal("found", recorded["has-it/streaming"]);
+        Assert.DoesNotContain(recorded.Keys, key => key.EndsWith("/lyrics", StringComparison.Ordinal));
+        gateway.Verify(item => item.GetLyricsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<ProviderLyricsFormat?>(), It.IsAny<string?>(), It.IsAny<IReadOnlyList<string>?>(), It.IsAny<string?>(), It.IsAny<int?>(),
+            It.IsAny<string?>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AnImportedPlayWithNoLengthUsesTheLibraryFilesLength()
+    {
+        await Play("Song", 3, Guid.NewGuid(), length: null, fileLength: 187_600);
+        gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Lyrics)).Returns(["lrclib"]);
+        gateway.Setup(item => item.GetLyricsAsync(It.IsAny<ProtocolExecutionContext>(), "lrclib", It.IsAny<string>(),
+                It.IsAny<ProviderLyricsFormat?>(), "Song", It.IsAny<IReadOnlyList<string>?>(), "Album", 188, null))
+            .ReturnsAsync(new ProviderLyricsResult(ProviderLyricsAvailabilityState.Available, "lrclib", ProviderLyricsFormat.LineTimed, "[00:01.00]la"));
+
+        await Runner().RunAsync(default);
+
+        Assert.Equal("found", (await Recorded())["lrclib/lyrics"]);
     }
 
     [Fact]

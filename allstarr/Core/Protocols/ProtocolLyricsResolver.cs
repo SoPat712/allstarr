@@ -692,6 +692,15 @@ public sealed partial class ProtocolLyricsResolver(
         _ => exception.GetType().Name
     };
 
+    /// <summary>
+    /// A source that finds lyrics by title and artist has no id of its own for a song, so it is given a made-up one that
+    /// stays the same for the same song. Any other source needs an id it knows, and gets none here.
+    /// </summary>
+    internal static string? SearchLookupId(string providerId, string resourceKey) =>
+        providerId.Trim().ToLowerInvariant() is "lrclib" or "lyricsplus" or "musixmatch" or "lrcred" or "amll" or "zarzlrc" or
+            "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius"
+            ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(resourceKey))).ToLowerInvariant() : null;
+
     private static string? ResolveExternalId(
         string providerId,
         string resourceKey,
@@ -727,8 +736,7 @@ public sealed partial class ProtocolLyricsResolver(
             !string.IsNullOrWhiteSpace(sourceExternalId)) return "apple:" + sourceExternalId;
         if (providerId.Equals(sourceProvider, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(sourceExternalId))
             return sourceExternalId;
-        if (providerId is "lrclib" or "lyricsplus" or "musixmatch" or "lrcred" or "amll" or "zarzlrc" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius")
-            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(resourceKey))).ToLowerInvariant();
+        if (SearchLookupId(providerId, resourceKey) is { } searched) return searched;
         if (providerId.Equals(sourceProvider, StringComparison.OrdinalIgnoreCase)) return sourceExternalId;
         var sourceIsApple = sourceProvider is not null &&
                             (sourceProvider.Equals("applemusic", StringComparison.OrdinalIgnoreCase) ||

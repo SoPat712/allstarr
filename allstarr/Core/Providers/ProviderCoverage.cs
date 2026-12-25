@@ -18,7 +18,8 @@ public sealed class ProviderCoverageRunner(
     TrackMatchPlayableSearch matches,
     IProtocolProviderGateway providers,
     TimeProvider time,
-    IEffectiveProviderPolicyResolver? policies = null)
+    IEffectiveProviderPolicyResolver? policies = null,
+    ILogger<ProviderCoverageRunner>? logger = null)
 {
     public const string Category = "provider-coverage";
     internal const int PoolSize = 200;
@@ -28,7 +29,7 @@ public sealed class ProviderCoverageRunner(
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
     private static readonly string[] LocalLyricsSources = ["backend", "kept"];
 
-    private sealed record PoolSong(string Title, string Artist, string? Album);
+    private sealed record PoolSong(string Title, string Artist, string? Album, int? DurationSeconds, string? Isrc);
 
     public async Task<DateTimeOffset?> LastRunAsync(CancellationToken token)
     {
@@ -48,7 +49,15 @@ public sealed class ProviderCoverageRunner(
                 (play.State == ListeningEventState.Completed || play.PositionTicks >= 30 * TimeSpan.TicksPerSecond) &&
                 db.Users.Any(owner => owner.Id == play.OwnerUserId && !owner.IsSynthetic))
             .GroupBy(play => new { play.Title, play.Artist })
-            .Select(group => new { group.Key.Title, group.Key.Artist, Album = group.Max(play => play.Album), Plays = group.Count() })
+            .Select(group => new
+            {
+                group.Key.Title,
+                group.Key.Artist,
+                Album = group.Max(play => play.Album),
+                Duration = group.Max(play => play.DurationMilliseconds),
+                Isrc = group.Max(play => play.Isrc),
+                Plays = group.Count()
+            })
             .OrderByDescending(song => song.Plays).ThenBy(song => song.Title).ThenBy(song => song.Artist)
             .Take(PoolSize).ToArrayAsync(token);
         if (pool.Length == 0) return;
@@ -68,7 +77,8 @@ public sealed class ProviderCoverageRunner(
         for (var index = 0; index < Math.Min(count, pool.Length); index++)
         {
             var picked = pool[(offset + index) % pool.Length];
-            var song = new PoolSong(picked.Title!, picked.Artist!, picked.Album);
+            var song = new PoolSong(picked.Title!, picked.Artist!, picked.Album,
+                picked.Duration is > 0 ? (int)Math.Round(picked.Duration.Value / 1000d) : null, picked.Isrc);
             var key = ListeningHistoryImportService.Hash(FuzzyKey(song));
             var source = new ExternalTrackMatchSnapshot(key, "history", key, song.Title, song.Artist, song.Album, null, null, null, null, null);
             var results = new List<ProviderCoverageResult>();
@@ -78,9 +88,16 @@ public sealed class ProviderCoverageRunner(
             var recording = await db.ListeningEvents.AsNoTracking()
                 .Where(play => play.Title == song.Title && play.Artist == song.Artist && play.CanonicalRecordingId != null)
                 .Select(play => play.CanonicalRecordingId).FirstOrDefaultAsync(token);
-            if (recording is { } known)
+            // An imported play carries no length; the song's file in the library knows it.
+            if (song.DurationSeconds is not > 0 && recording is { } known &&
+                await db.LibraryTracks.AsNoTracking().Where(item => item.CanonicalRecordingId == known)
+                    .MaxAsync(item => item.DurationMilliseconds, token) is > 0 and var length)
+                song = song with { DurationSeconds = (int)Math.Round(length / 1000d) };
+            // Several lyrics sources tell songs apart by their length and answer "no lyrics" at once without it, so a
+            // song whose length isn't known says nothing about lyrics.
+            if (song.DurationSeconds is > 0)
                 foreach (var provider in lyrics)
-                    if (await HasLyricsAsync(Context(), provider, known, song, token) is { } found)
+                    if (await HasLyricsAsync(Context(), provider, recording, key, song, token) is { } found)
                         results.Add(new(provider, "lyrics", key, found, time.GetUtcNow()));
             await SaveAsync(results, token);
         }
@@ -92,14 +109,26 @@ public sealed class ProviderCoverageRunner(
         allstarr.Services.Common.FuzzyMatcher.NormalizeTitleForMatching(song.Title, song.Artist) + ":" + allstarr.Services.Common.FuzzyMatcher.NormalizeForMatching(song.Artist);
 
     // A source that can't answer says nothing about what it has, and its reliability score already reflects the failure.
-    private async Task<bool?> HasLyricsAsync(ProtocolExecutionContext context, string provider, Guid recording, PoolSong song, CancellationToken token)
+    // Most lyrics sources find a song by its title and artist, and are asked that way, as a lyrics request asks them. One
+    // that reads by its own id can only be asked about a song Allstarr has linked to it.
+    private async Task<bool?> HasLyricsAsync(ProtocolExecutionContext context, string provider, Guid? recording, string key, PoolSong song,
+        CancellationToken token)
     {
         try
         {
-            return await providers.GetRecordingLyricsAsync(context, provider, recording, null, song.Title, [song.Artist], song.Album)
-                .WaitAsync(Patience, token) != null;
+            if (ProtocolLyricsResolver.SearchLookupId(provider, key) is { } searched)
+                return await providers.GetLyricsAsync(context, provider, searched, null, song.Title, [song.Artist], song.Album,
+                    song.DurationSeconds, song.Isrc).WaitAsync(Patience, token) != null;
+            if (recording is not { } known) return null;
+            return await providers.GetRecordingLyricsAsync(context, provider, known, null, song.Title, [song.Artist], song.Album,
+                song.DurationSeconds, isrc: song.Isrc).WaitAsync(Patience, token) != null;
         }
-        catch (Exception) when (!token.IsCancellationRequested) { return null; }
+        catch (Exception error) when (!token.IsCancellationRequested)
+        {
+            // Only the kind of failure: a message could name an address or an account.
+            logger?.LogDebug("Song check could not ask {Provider} for lyrics ({Failure})", provider, error.GetType().Name);
+            return null;
+        }
     }
 
     private async Task SaveAsync(IReadOnlyList<ProviderCoverageResult> results, CancellationToken token)
