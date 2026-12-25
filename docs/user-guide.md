@@ -393,7 +393,7 @@ Settings save as you change them. Settings marked **Restarts Allstarr** restart 
 
 - **Apps built for Allstarr** lets signed-in apps use Allstarr's extra features, such as song details, synced lyrics and mixes. It's off by default. See the [client API](api/README.md).
 - **Music-client address** is the address listeners use in their apps. **Connect a music app**, below it and in each listener's settings, shows it along with their username.
-- **Websites that may use the API** lists the browser addresses allowed to call Allstarr. With Jellyfin, leave it empty to let any web app connect, as Jellyfin does; once you list addresses, only those can. With a Subsonic server, a music app that runs in a browser from its own address, such as Feishin's web version, needs its address here. See [a web app reports a network error](operations/troubleshooting.md#a-web-app-reports-a-network-error).
+- **Websites that may use the API** lists the browser addresses allowed to call Allstarr. Leave it empty to let any web app connect, as Jellyfin and Navidrome do; once you list addresses, only those can. See [a web app reports a network error](operations/troubleshooting.md#a-web-app-reports-a-network-error).
 
 **Mixes and discovery**
 

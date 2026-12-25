@@ -862,7 +862,7 @@ builder.Services.AddCors(options =>
     });
 });
 builder.Services.AddSingleton<Microsoft.AspNetCore.Cors.Infrastructure.ICorsPolicyProvider>(services =>
-    ActivatorUtilities.CreateInstance<AllstarrCorsPolicyProvider>(services, backendType));
+    ActivatorUtilities.CreateInstance<AllstarrCorsPolicyProvider>(services));
 // Last of the hosted services: its first attempt runs once the others have started and before the ports open, so the
 // restart an import may need never cuts off a music app (the web server is started after every hosted service).
 builder.Services.AddHostedService<AutomaticLegacyImport>();

@@ -29,9 +29,11 @@ None of this is a promise for every version of an app: apps change, and so does 
 
 ## Feishin
 
-Open **Manage servers**, add a server and choose **Jellyfin**, or the Subsonic type if that's what your household runs. Enter the address, your username and your password.
+Open **Manage servers**, add a server and choose **Jellyfin**, or **OpenSubsonic** if your household runs a Subsonic server. Enter the address, your username and your password.
 
-That's all it needs. With a Subsonic server, Feishin's web version also needs its own address on a list; see [a web app reports a network error](troubleshooting.md#a-web-app-reports-a-network-error).
+With Navidrome behind Allstarr, pick **OpenSubsonic** too, not **Navidrome**. Feishin's Navidrome type signs in through Navidrome's own API, which Allstarr doesn't offer, so it can't connect.
+
+That's all it needs, on the desktop and in Feishin's web version. If it says "A network error occurred", see [a web app reports a network error](troubleshooting.md#a-web-app-reports-a-network-error).
 
 ## Finer Player and Musiver
 

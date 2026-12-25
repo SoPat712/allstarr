@@ -42,7 +42,7 @@ Mixes and smart playlists added to apps are Allstarr's own and read-only. Every 
 
 These apps work with a Subsonic server:
 
-- [Feishin](https://github.com/jeffvli/feishin) on desktop
+- [Feishin](https://github.com/jeffvli/feishin) on desktop, added as an **OpenSubsonic** server (its Navidrome type uses Navidrome's own API, which Allstarr doesn't offer)
 - [Tempo](https://github.com/CappielloAntonio/tempo) on Android
 - [Symfonium](https://symfonium.app/) on Android (paid after a trial)
 
@@ -51,6 +51,8 @@ These apps work with a Subsonic server:
 Other Subsonic apps may well work too! If one gives you trouble, see [reporting a client problem](#reporting-a-client-problem).
 
 Allstarr advertises the OpenSubsonic `songLyrics` extension at versions 1 and 2: with `enhanced=true`, `getLyricsBySongId` marks the lyrics `kind="main"` and adds word timing as `cueLine` entries with UTF-8 byte offsets when the lyrics have it. It also advertises `transcodeOffset`, since `stream` honours `timeOffset` in seconds for library and service songs. API keys (`apiKeyAuthentication`) work when the media server offers them; Allstarr asks the media server whose key it is.
+
+An app built like a browser, such as Feishin on the desktop or on the web, can connect without extra setup: the music port answers any origin, as Navidrome does, and never allows cookies or other browser credentials. To allow only some addresses, list them in **Settings → Apps → Websites that may use the API**. The dashboard port and `/allstarr` client API don't get this default.
 
 The Subsonic surface accepts query and form-post requests and keeps XML or JSON responses. It handles integrated search, item lookup, streaming, cover art, structured lyrics, stars, ratings, playlists and playback reports, and relays the media server's other music methods unchanged. Methods outside music library access (video, podcasts, internet radio, shares, chat, user administration, starting library scans and jukebox control) return Subsonic error 70 with HTTP 404 and never reach the media server.
 

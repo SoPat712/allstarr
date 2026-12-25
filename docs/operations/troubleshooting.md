@@ -67,9 +67,11 @@ Unless you change it, the dashboard only listens on the host's loopback address.
 
 ## A web app reports a network error
 
-This one is for music apps that run in a browser from their own address, such as Feishin's web version or its Docker image. Sign-in fails with something like "A network error occurred", while a desktop or phone app signs in fine. The browser refuses to let one website call another unless the server allows it.
+This one is for music apps that are built like a browser: Feishin's web version and its Docker image, and Feishin on the desktop too. Sign-in fails with something like "A network error occurred", while a phone app signs in fine. A browser refuses to let one website call another unless the server allows it.
 
-With Jellyfin, Allstarr lets any web app connect, just as Jellyfin does, so this normally works by itself. You need to list the web app's address in two cases: your household runs a Subsonic server, or somebody already filled in **Websites that may use the API**, because then only the addresses on that list are allowed.
+Allstarr lets any web app connect, just as Jellyfin and Navidrome do, so this normally works by itself. You only need to list the app's address when somebody already filled in **Websites that may use the API**, because then only the addresses on that list are allowed.
+
+In Feishin with a Subsonic server, also check the server type you picked: it has to be **OpenSubsonic**. See [Feishin](connect-apps.md#feishin).
 
 1. In the dashboard, open **Settings → Apps → Websites that may use the API**.
 2. Enter the web app's address exactly as your browser shows it: scheme, host and port, with nothing after it, for example `http://192.0.2.10:9180`. Separate several with commas.

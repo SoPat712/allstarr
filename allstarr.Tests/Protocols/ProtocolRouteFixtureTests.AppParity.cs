@@ -73,8 +73,13 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("Jellyfin", "/Items?IncludeItemTypes=Audio", "https://other.example.com", null)]
     [InlineData("Jellyfin", "/allstarr/v1/session", null, null)]
     [InlineData("Jellyfin", "/api/admin/status", null, null)]
-    [InlineData("Subsonic", "/rest/ping.view", null, null)]
-    public async Task BrowserApp_OnAnotherAddressIsAnsweredLikeJellyfin(
+    [InlineData("Subsonic", "/rest/ping.view", null, "*")]
+    [InlineData("Subsonic", "/rest/getArtists", null, "*")]
+    [InlineData("Subsonic", "/rest/ping.view", "https://app.example.com", "https://app.example.com")]
+    [InlineData("Subsonic", "/rest/ping.view", "https://other.example.com", null)]
+    [InlineData("Subsonic", "/allstarr/v1/session", null, null)]
+    [InlineData("Subsonic", "/api/admin/status", null, null)]
+    public async Task BrowserApp_OnAnotherAddressIsAnsweredLikeTheMediaServer(
         string backend, string path, string? configured, string? allowed)
     {
         using var factory = new ProtocolFactory(backend, _ => throw new InvalidOperationException("Unexpected upstream request"),
