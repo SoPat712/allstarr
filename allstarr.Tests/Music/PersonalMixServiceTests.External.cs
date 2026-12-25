@@ -328,78 +328,113 @@ public sealed partial class PersonalMixServiceTests
         Assert.Null(await virtualization.ReadBySourceAsync(Context(owner), "lastfm", "loved"));
     }
 
+    // Four songs of a linked playlist, each matched to a Deezer song.
+    private async Task ExternalSongs(PlaylistLinkRecord link)
+    {
+        await using var db = factory.CreateDbContext();
+        var snapshot = await db.PlaylistSourceSnapshots.SingleAsync(item => item.PlaylistLinkId == link.Id);
+        for (var index = 0; index < 4; index++)
+        {
+            var recording = Guid.NewGuid();
+            var hash = new string((char)('a' + index), 64);
+            db.CanonicalRecordings.Add(new() { Id = recording, CreatedByUserId = owner });
+            var identity = new ProviderTrackIdentityRecord
+            {
+                Id = Guid.NewGuid(),
+                CanonicalRecordingId = recording,
+                ProviderAccountId = link.ProviderAccountId,
+                ProviderId = link.SourceProviderId,
+                Scope = ProviderIdentityScope.Account,
+                ResourceKind = ProviderResourceKind.Track,
+                ExternalId = "source-" + index,
+                ExternalIdHash = hash,
+                Verification = ProviderIdentityVerification.Verified,
+                VerificationMethod = "fixture",
+                DecisionVersion = 1
+            };
+            db.ProviderTrackIdentities.Add(identity);
+            db.ProviderTrackIdentities.Add(new()
+            {
+                Id = Guid.NewGuid(),
+                CanonicalRecordingId = recording,
+                ProviderId = "deezer",
+                Scope = ProviderIdentityScope.Catalog,
+                ResourceKind = ProviderResourceKind.Track,
+                ExternalId = index.ToString(),
+                ExternalIdHash = hash,
+                Verification = ProviderIdentityVerification.Verified,
+                VerificationMethod = "fixture",
+                DecisionVersion = 1
+            });
+            var external = new ExternalMetadataSnapshotRecord
+            {
+                Id = Guid.NewGuid(),
+                OwnerUserId = owner,
+                ProviderAccountId = link.ProviderAccountId,
+                ProviderTrackIdentityId = identity.Id,
+                ProviderId = link.SourceProviderId,
+                Protocol = protocol,
+                BackendInstanceId = "main",
+                BackendPrincipalId = owner.ToString(),
+                ResourceKind = "Track",
+                ExternalIdHash = hash,
+                SnapshotVersion = 1,
+                ProviderRevision = "1",
+                PayloadSha256 = hash,
+                CorrelationId = "external-test",
+                RetrievedAt = clock.UtcNow,
+                PayloadJson = JsonSerializer.Serialize(new PlaylistSourceMetadata("Song " + index, ["Artist " + index],
+                    IsExplicit: index == 3 ? null : index == 1, CanonicalRecordingId: recording))
+            };
+            db.ExternalMetadataSnapshots.Add(external);
+            db.PlaylistSourceEntries.Add(new()
+            {
+                Id = Guid.NewGuid(),
+                PlaylistSourceSnapshotId = snapshot.Id,
+                ExternalMetadataSnapshotId = external.Id,
+                SourcePosition = index,
+                SourceEntryIdHash = hash
+            });
+        }
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task FeedCover_IsDrawnFromItsMatchedSongsOnceTheirCoversWereRead()
+    {
+        var link = await ExternalLink("listenbrainz", "createdfor:weekly-exploration");
+        await ExternalSongs(link);
+        var steps = new List<string>();
+        void Note(string step) { lock (steps) steps.Add(step); }
+        gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>()))
+            .ReturnsAsync((ProtocolExecutionContext read, string _, string id) =>
+            {
+                Assert.Equal(owner, read.Actor?.EffectiveUserId);
+                Note("read " + id);
+                return new allstarr.Models.Domain.Song();
+            });
+        var picture = MixCoverRenderer.Render(new("picture", 1, "daily"));
+        var covers = new MixCoverImageService(_ => throw new InvalidOperationException("Unexpected gradient"),
+            loadArt: (reference, _) =>
+            {
+                Note("draw " + reference);
+                return Task.FromResult<byte[]?>(picture);
+            }, cache: new TestMemoryApplicationCache());
+        service = new(factory, clock, tags, taste, new MusicMixService(gateway.Object, timeProvider: clock), gateway.Object,
+            NewReleaseService(), settings.Object, policies.Object, access.Object, artwork: new(gateway.Object), coverImages: covers);
+
+        await service.WarmFeedCoverAsync(owner, link.Id);
+
+        Assert.Equal(["read 0", "read 1", "read 2", "read 3"], steps.Take(4));
+        Assert.Equal(["draw service:ext-deezer-song-0", "draw service:ext-deezer-song-1", "draw service:ext-deezer-song-2", "draw service:ext-deezer-song-3"],
+            steps.Skip(4).Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public async Task ExternalSongs_ApplyNeverAndCleanFiltersToCardsAndVirtualReads()
     {
         var link = await ExternalLink();
-        await using (var db = factory.CreateDbContext())
-        {
-            var snapshot = await db.PlaylistSourceSnapshots.SingleAsync(item => item.PlaylistLinkId == link.Id);
-            for (var index = 0; index < 4; index++)
-            {
-                var recording = Guid.NewGuid();
-                var hash = new string((char)('a' + index), 64);
-                db.CanonicalRecordings.Add(new() { Id = recording, CreatedByUserId = owner });
-                var identity = new ProviderTrackIdentityRecord
-                {
-                    Id = Guid.NewGuid(),
-                    CanonicalRecordingId = recording,
-                    ProviderAccountId = link.ProviderAccountId,
-                    ProviderId = "lastfm",
-                    Scope = ProviderIdentityScope.Account,
-                    ResourceKind = ProviderResourceKind.Track,
-                    ExternalId = "source-" + index,
-                    ExternalIdHash = hash,
-                    Verification = ProviderIdentityVerification.Verified,
-                    VerificationMethod = "fixture",
-                    DecisionVersion = 1
-                };
-                db.ProviderTrackIdentities.Add(identity);
-                db.ProviderTrackIdentities.Add(new()
-                {
-                    Id = Guid.NewGuid(),
-                    CanonicalRecordingId = recording,
-                    ProviderId = "deezer",
-                    Scope = ProviderIdentityScope.Catalog,
-                    ResourceKind = ProviderResourceKind.Track,
-                    ExternalId = index.ToString(),
-                    ExternalIdHash = hash,
-                    Verification = ProviderIdentityVerification.Verified,
-                    VerificationMethod = "fixture",
-                    DecisionVersion = 1
-                });
-                var external = new ExternalMetadataSnapshotRecord
-                {
-                    Id = Guid.NewGuid(),
-                    OwnerUserId = owner,
-                    ProviderAccountId = link.ProviderAccountId,
-                    ProviderTrackIdentityId = identity.Id,
-                    ProviderId = "lastfm",
-                    Protocol = protocol,
-                    BackendInstanceId = "main",
-                    BackendPrincipalId = owner.ToString(),
-                    ResourceKind = "Track",
-                    ExternalIdHash = hash,
-                    SnapshotVersion = 1,
-                    ProviderRevision = "1",
-                    PayloadSha256 = hash,
-                    CorrelationId = "external-test",
-                    RetrievedAt = clock.UtcNow,
-                    PayloadJson = JsonSerializer.Serialize(new PlaylistSourceMetadata("Song " + index, ["Artist " + index],
-                        IsExplicit: index == 3 ? null : index == 1, CanonicalRecordingId: recording))
-                };
-                db.ExternalMetadataSnapshots.Add(external);
-                db.PlaylistSourceEntries.Add(new()
-                {
-                    Id = Guid.NewGuid(),
-                    PlaylistSourceSnapshotId = snapshot.Id,
-                    ExternalMetadataSnapshotId = external.Id,
-                    SourcePosition = index,
-                    SourceEntryIdHash = hash
-                });
-            }
-            await db.SaveChangesAsync();
-        }
+        await ExternalSongs(link);
         publish = true;
         var virtualization = new PlaylistVirtualizationService(factory, new(factory, access.Object), access.Object, personalMixes: service);
         var id = PlaylistVirtualizationService.CreateProtocolId(link.Id);

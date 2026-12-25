@@ -1882,7 +1882,8 @@ public sealed class PlaylistMaterializationJobHandler(
     IDbContextFactory<AllstarrDbContext> factory,
     IPlaylistOrchestrationService orchestration,
     IPlatformClock clock,
-    IPlaylistTrackRetentionQueue? retention = null) : IDurableJobHandler
+    IPlaylistTrackRetentionQueue? retention = null,
+    allstarr.Core.Music.PersonalMixService? mixes = null) : IDurableJobHandler
 {
     public string JobType => "playlist.materialize";
 
@@ -1957,6 +1958,9 @@ public sealed class PlaylistMaterializationJobHandler(
                     }), cancellationToken);
             var completed = result.Plan?.Entries.Count;
             var retry = result.State is PlaylistSyncState.Failed or PlaylistSyncState.Conflicted;
+            // The sync doesn't wait for pictures.
+            if (!retry && mixes != null && allstarr.Core.Music.PersonalMixService.IsExternalLink(link))
+                _ = mixes.WarmFeedCoverAsync(link.OwnerUserId, link.Id);
             if (!retry && result.Plan != null && retention != null)
             {
                 var queued = await retention.EnqueueAsync(

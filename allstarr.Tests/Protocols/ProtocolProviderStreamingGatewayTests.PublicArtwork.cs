@@ -176,6 +176,44 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         accounts.VerifyNoOtherCalls();
     }
 
+    [Theory]
+    [InlineData("private", true)]
+    [InlineData("lists-only", false)]
+    public async Task PublicArtwork_LoadsWhatAListenerWasShownWhicheverServiceItCameFrom(string provider, bool hasCatalog)
+    {
+        var context = Context();
+        var cache = new TestMemoryApplicationCache();
+        const string cover = "https://artwork.example.invalid/shown.jpg";
+        var identities = new Mock<ITrackIdentityService>();
+        identities.Setup(item => item.GetStoredSongsAsync(It.IsAny<ProviderActorContext>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProviderActorContext actor, string id, CancellationToken _) => actor == context.Actor && id == $"ext-{provider}-song-shown"
+                ? [new Song { Id = "ext-other-song-known", Title = "Shown", Artist = "Artist", ExternalProvider = provider, ExternalId = "shown", CoverArtUrl = cover }] : []);
+        var capability = new Mock<IProviderMetadataCapability>(MockBehavior.Strict);
+        capability.SetupGet(item => item.ProviderId).Returns("private");
+        capability.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Metadata);
+        // A source that signs in for its songs, as many extensions do, or one that only has playlists.
+        var registry = new ProviderRegistry(hasCatalog ? [new ProviderRegistration(new ProviderDescriptor(
+            "private", "Private", "Account-bound metadata", ProviderOrigin.BuiltIn, "1", "1",
+            [new(ProviderCapabilityKind.Metadata, ProviderCapabilitySupportState.Supported, ProviderAccountRequirement.Required,
+                "1", ["searchTracks", "getTrack"], [ProviderAccountScope.Personal, ProviderAccountScope.Shared])],
+            new ProviderPermissionDescriptor()), [capability.Object])] : []);
+        var router = new Mock<IProviderRouter>(MockBehavior.Strict);
+        ProtocolProviderGateway Gateway() => new(router.Object, registry, new HttpClientFactory(),
+            identities: identities.Object, applicationCache: cache, audioVerifier: FixtureAudioVerifier.Instance);
+        var gateway = Gateway();
+        Assert.Null(await gateway.GetPublicArtworkUriAsync(provider, ProviderResourceKind.Track, "shown"));
+
+        Assert.NotNull(await gateway.GetSongAsync(context, provider, "shown"));
+
+        Assert.Equal(cover, (await gateway.GetPublicArtworkUriAsync(provider, ProviderResourceKind.Track, "shown"))?.AbsoluteUri);
+        // The song's row in the app may carry the id it is known by now.
+        Assert.Equal(cover, (await gateway.GetPublicArtworkUriAsync("other", ProviderResourceKind.Track, "known"))?.AbsoluteUri);
+        Assert.Null(await gateway.GetPublicArtworkUriAsync(provider, ProviderResourceKind.Track, "never-shown"));
+        // A mix's cover is drawn from these songs again after a restart.
+        Assert.Equal(cover, (await Gateway().GetPublicArtworkUriAsync(provider, ProviderResourceKind.Track, "shown"))?.AbsoluteUri);
+        router.VerifyNoOtherCalls();
+    }
+
     [Fact]
     public async Task PublicArtwork_RespectsDisabledProvidersBeforeLookup()
     {

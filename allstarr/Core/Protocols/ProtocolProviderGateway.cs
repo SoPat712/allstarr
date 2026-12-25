@@ -348,7 +348,7 @@ public sealed partial class ProtocolProviderGateway(
             var cleaned = await ArtistArtworkCache.ResolveResourceAsync(applicationCache, null, providerId, externalId, stored.AbsoluteUri);
             return Uri.TryCreate(cleaned, UriKind.Absolute, out var image) ? image : null;
         }
-        if (!storedOnly && await ShownCoverAsync(resourceKind, providerId, externalId) is { } shown) return shown;
+        if (!storedOnly && await ShownCoverAsync(resourceKind, providerId, externalId, cancellationToken) is { } shown) return shown;
         if (storedOnly || storedRecordingOnly && providerId == "allstarr") return null;
         if (providerId != "allstarr" && (!IsPublicMetadataProvider(providerId) ||
             !ResolveProviderOrder(ProviderCapabilityKind.Metadata).Contains(providerId))) return null;
@@ -965,6 +965,11 @@ public sealed partial class ProtocolProviderGateway(
         string externalId)
     {
         var routedProviderId = NormalizeProvider(providerId);
+        return await ShownAsync(await ReadSongAsync(protocol, routedProviderId, externalId), routedProviderId, externalId);
+    }
+
+    private async Task<Song?> ReadSongAsync(ProtocolExecutionContext protocol, string routedProviderId, string externalId)
+    {
         var policy = await ResolveEffectivePolicyAsync(protocol);
         if (routedProviderId != "allstarr" && policy?.IsEnabled(routedProviderId) == false)
             throw new UnauthorizedAccessException("That source is disabled for this listener.");
@@ -980,7 +985,7 @@ public sealed partial class ProtocolProviderGateway(
         {
             // Its sources are only asked for the album's id here. What is already known names the song without them, and an
             // app that is refused the song's facts never starts it, though another source may play it.
-            try { return await ShownAsync(await GetKnownSongAsync(protocol, routedProviderId, externalId)) ?? stored; }
+            try { return await GetKnownSongAsync(protocol, routedProviderId, externalId) ?? stored; }
             catch (Exception error) when (stored != null && !protocol.CancellationToken.IsCancellationRequested)
             {
                 logger?.LogDebug("A {Provider} song is shown from what is known about it ({ErrorType})", routedProviderId, error.GetType().Name);
@@ -988,7 +993,7 @@ public sealed partial class ProtocolProviderGateway(
             }
         }
         if (stored != null) return stored;
-        if (routedProviderId == "allstarr") return await ShownAsync(await GetKnownSongAsync(protocol, routedProviderId, externalId));
+        if (routedProviderId == "allstarr") return await GetKnownSongAsync(protocol, routedProviderId, externalId);
         var routed = await PlanExactAsync<IProviderMetadataCapability>(
             protocol, routedProviderId, ProviderCapabilityKind.Metadata, "protocol-metadata-get-track");
         if (routed.Candidate != null)

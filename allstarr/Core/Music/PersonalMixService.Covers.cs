@@ -26,6 +26,28 @@ public sealed partial class PersonalMixService
         }
     });
 
+    /// <summary>
+    /// Draws a Last.fm or ListenBrainz feed's cover after a sync. Those feeds bring no pictures, so the cover is made of the
+    /// songs they were matched to, and apps ask for it without a sign-in. The songs' covers are read once while the listener
+    /// is known.
+    /// </summary>
+    internal Task WarmFeedCoverAsync(Guid owner, Guid id) => Task.Run(async () =>
+    {
+        try
+        {
+            var mix = await GetCoverAsync(owner, id);
+            if (mix.ArtworkUrl != null || artwork == null) return;
+            await using var db = await factory.CreateDbContextAsync();
+            var context = await ContextAsync(await UserAsync(db, owner, default), default);
+            await artwork.Warm(context, mix.Songs.Select(item => item.Song));
+            if (coverImages != null) await coverImages.WarmAsync([MixCoverInput.From(mix)], owner);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger?.LogDebug(exception, "Feed cover warm-up deferred");
+        }
+    });
+
     public async Task<PersonalMix> GetCoverAsync(Guid owner, Guid id, CancellationToken token = default,
         DurablePlaylistProjection? projection = null)
     {

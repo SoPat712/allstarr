@@ -13,12 +13,13 @@ internal sealed class ShownCovers(IApplicationCache? stored)
     // An address is about a hundred characters, so this stays below ten megabytes.
     private const int Kept = 10_000;
     private static readonly TimeSpan KeptFor = TimeSpan.FromHours(12);
-    // A recording has no source to ask for its cover, so its cover has to outlast a restart.
-    private static readonly TimeSpan RecordingKeptFor = TimeSpan.FromDays(7);
+    // A recording has no source to ask for its cover, and a service whose catalog needs an account can't be asked without
+    // one, so the covers of songs that were read in full outlast a restart.
+    private static readonly TimeSpan SongKeptFor = TimeSpan.FromDays(7);
     private readonly MemoryCache recent = new(new MemoryCacheOptions { SizeLimit = Kept });
 
-    private static string RecordingKey(string recordingId) =>
-        CacheKeyBuilder.BuildProtocolMetadataKey("allstarr", "public", "song-artwork", recordingId);
+    private static string SongKey(string provider, string externalId) =>
+        CacheKeyBuilder.BuildProtocolMetadataKey(provider, "public", "song-artwork", externalId);
 
     public void Remember(ProviderResourceKind kind, string provider, string externalId, string? cover)
     {
@@ -26,19 +27,19 @@ internal sealed class ShownCovers(IApplicationCache? stored)
             recent.Set((kind, provider, externalId), cover!, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = KeptFor });
     }
 
-    public async Task RememberRecordingAsync(string recordingId, string? cover)
+    public async Task KeepSongAsync(string provider, string externalId, string? cover)
     {
-        if (AddressOf(cover) == null || recent.TryGetValue((ProviderResourceKind.Track, "allstarr", recordingId), out string? known) && known == cover) return;
-        Remember(ProviderResourceKind.Track, "allstarr", recordingId, cover);
-        if (stored?.IsEnabled == true && await stored.GetStringAsync(RecordingKey(recordingId)) != cover)
-            await stored.SetStringAsync(RecordingKey(recordingId), cover!, RecordingKeptFor);
+        if (AddressOf(cover) == null) return;
+        Remember(ProviderResourceKind.Track, provider, externalId, cover);
+        if (stored?.IsEnabled == true && await stored.GetStringAsync(SongKey(provider, externalId)) != cover)
+            await stored.SetStringAsync(SongKey(provider, externalId), cover!, SongKeptFor);
     }
 
     public async Task<Uri?> ReadAsync(ProviderResourceKind kind, string provider, string externalId)
     {
         if (recent.TryGetValue((kind, provider, externalId), out string? cover)) return AddressOf(cover);
-        return kind == ProviderResourceKind.Track && provider == "allstarr" && Guid.TryParse(externalId, out _) && stored?.IsEnabled == true
-            ? AddressOf(await stored.GetStringAsync(RecordingKey(externalId))) : null;
+        return kind == ProviderResourceKind.Track && (provider != "allstarr" || Guid.TryParse(externalId, out _)) && stored?.IsEnabled == true
+            ? AddressOf(await stored.GetStringAsync(SongKey(provider, externalId))) : null;
     }
 
     private static Uri? AddressOf(string? cover) =>

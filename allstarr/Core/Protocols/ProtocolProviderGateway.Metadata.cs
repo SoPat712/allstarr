@@ -195,8 +195,8 @@ public sealed partial class ProtocolProviderGateway
 
     private readonly ShownCovers shownCovers = new(applicationCache);
 
-    // Notes the covers of what a listener is shown, under the ids the app will ask for them by. Covers of a service whose
-    // catalog needs an account stay behind the sign-in.
+    // Notes the covers of what a listener is shown, under the ids the app will ask for them by. Like Jellyfin's own pictures
+    // they load without a sign-in, whichever service they came from: most apps never send one with a picture.
     private async Task RememberShownCoversAsync(IEnumerable<Song> songs, IEnumerable<Album>? albums = null)
     {
         try
@@ -204,9 +204,8 @@ public sealed partial class ProtocolProviderGateway
             foreach (var album in albums ?? [])
                 RememberShownCover(ProviderResourceKind.Album, album.Id, album.ExternalProvider, album.CoverArtUrl);
             foreach (var song in songs)
-                if (RememberShownCover(ProviderResourceKind.Track, song.Id, song.ExternalProvider, song.CoverArtUrl) is { } recording &&
-                    IsPublicMetadataProvider(song.ExternalProvider))
-                    await shownCovers.RememberRecordingAsync(recording, song.CoverArtUrl);
+                if (RememberShownCover(ProviderResourceKind.Track, song.Id, song.ExternalProvider, song.CoverArtUrl) is { } recording)
+                    await shownCovers.KeepSongAsync("allstarr", recording, song.CoverArtUrl);
         }
         catch (Exception error) { logger?.LogDebug("Could not retain shown artwork ({ErrorType})", error.GetType().Name); }
     }
@@ -221,14 +220,18 @@ public sealed partial class ProtocolProviderGateway
         return null;
     }
 
-    private async Task<Uri?> ShownCoverAsync(ProviderResourceKind kind, string providerId, string externalId) =>
-        kind is ProviderResourceKind.Track or ProviderResourceKind.Album && (providerId == "allstarr" || IsPublicMetadataProvider(providerId) &&
-            ResolveProviderOrder(ProviderCapabilityKind.Metadata).Contains(providerId))
+    private async Task<Uri?> ShownCoverAsync(ProviderResourceKind kind, string providerId, string externalId, CancellationToken token) =>
+        kind is ProviderResourceKind.Track or ProviderResourceKind.Album && (providerId == "allstarr" ||
+            (await ResolveEffectivePolicyAsync(PublicMetadataContext(token)))?.IsEnabled(providerId) != false)
             ? await shownCovers.ReadAsync(kind, providerId, externalId) : null;
 
-    private async Task<Song?> ShownAsync(Song? song)
+    // A song goes by the id it was asked for and by the one it has now, and an app may load its cover under either.
+    private async Task<Song?> ShownAsync(Song? song, string providerId, string externalId)
     {
-        if (song != null) await RememberShownCoversAsync([song]);
+        if (song == null) return null;
+        await RememberShownCoversAsync([song]);
+        if (providerId != "allstarr" && !ProviderArtworkFallback.IsFallback(song.ExternalProvider, song.CoverArtUrl, "song"))
+            await shownCovers.KeepSongAsync(providerId, externalId, song.CoverArtUrl);
         return song;
     }
 
