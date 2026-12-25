@@ -268,3 +268,38 @@ section.tonal .faq details { background: var(--surface); }
 .prose .summary p:last-child { margin-bottom: 0; }
 
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Guides and the API reference, built from docs/ */
+.guide { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 clamp(1.5rem, 4vw, 3.5rem); align-items: start; }
+.guide-menu { padding-top: 1.25rem; font-size: 0.93rem; }
+.guide-menu summary { cursor: pointer; padding: 0.65rem 1rem; border-radius: 999px; background: var(--surface-container); font-weight: 600; width: fit-content; }
+.guide-menu h2 { margin: 1.4rem 0 0.4rem; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--on-surface-variant); }
+.guide-menu ul { list-style: none; margin: 0; padding: 0; }
+.guide-menu a { display: block; padding: 0.4rem 0.75rem; border-radius: var(--radius-field); color: var(--on-surface-variant); text-decoration: none; }
+.guide-menu a:hover { background: var(--surface-high); color: var(--on-surface); }
+.guide-menu a[aria-current="page"] { background: var(--primary-container); color: var(--on-primary-container); font-weight: 600; }
+@media (min-width: 900px) {
+  .guide { grid-template-columns: 16.5rem minmax(0, 1fr); }
+  .guide-menu { position: sticky; top: 4rem; max-height: calc(100vh - 4rem); overflow-y: auto; padding: 2.5rem 0 2rem; }
+  .guide-menu summary { display: none; }
+  .guide-menu h2:first-of-type { margin-top: 0; }
+}
+.guide-text { max-width: 50rem; min-width: 0; padding-top: clamp(1.5rem, 4vw, 2.75rem); }
+.guide-text :is(h1, h2, h3, h4) { scroll-margin-top: 5rem; }
+.guide-text h3 { margin-top: 1.8em; }
+.guide-text h4 { margin: 1.5em 0 0.5em; font-size: 1.02rem; }
+.guide-text :is(ul, ol) { padding-left: 1.3rem; }
+.guide-text li > :is(ul, ol) { margin-top: 0.45rem; }
+.guide-text img { max-width: 100%; height: auto; border-radius: var(--radius-compact); }
+.guide-text :not(pre) > code { padding: 0.1em 0.35em; border-radius: 6px; background: var(--surface-high); overflow-wrap: anywhere; }
+.guide-text pre code { font-size: inherit; }
+.guide-text blockquote { margin: 0 0 1rem; padding: 0.9rem 1.2rem; border-left: 4px solid var(--primary); border-radius: 0 var(--radius-compact) var(--radius-compact) 0; background: var(--surface-container); }
+.guide-text blockquote p:last-child { margin-bottom: 0; }
+.guide-text hr { border: 0; border-top: 1px solid var(--outline-variant); margin: 2rem 0; }
+.table-scroll { overflow-x: auto; margin: 0 0 1rem; border: 1px solid var(--outline-variant); border-radius: var(--radius-compact); }
+.table-scroll table { border-collapse: collapse; width: 100%; font-size: 0.93rem; }
+.table-scroll :is(th, td) { padding: 0.6rem 0.85rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--outline-variant); }
+.table-scroll th { background: var(--surface-container); font-weight: 600; white-space: nowrap; }
+.table-scroll tr:last-child td { border-bottom: 0; }
+/* A field name stays in one piece; a table that gets too wide scrolls. */
+.table-scroll :not(pre) > code { overflow-wrap: normal; white-space: nowrap; }

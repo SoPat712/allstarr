@@ -1,16 +1,18 @@
 # Project website
 
-`website/` is the project's public site, published to GitHub Pages at <https://sopat712.github.io/allstarr/>. It is
-plain HTML and CSS with no build step, no scripts, no tracking and nothing loaded from other sites: the Roboto font
+`website/` is the project's public site, published to GitHub Pages at <https://projects.joshpatra.me/allstarr/>. The home
+and privacy pages are plain HTML and CSS, and the guide and API pages are built from the Markdown in `docs/`, so the
+guides have one source. No tracking and nothing loaded from other sites: the Roboto font
 and the logo are served from `website/assets/`, and light and dark follow the visitor's system setting.
 
 | Path | What it is |
 | --- | --- |
 | `index.html` | The home page: features, how it fits, install, screenshots, FAQ and links. |
-| `privacy.html` | The privacy policy. It mirrors [`PRIVACY.md`](../../PRIVACY.md); change both together. |
+| `privacy/index.html` | The privacy policy. It mirrors [`PRIVACY.md`](../../PRIVACY.md); change both together. |
+| `docs/`, `api/` (built) | Every guide in `docs/` and the client API reference, made by `tools/build-docs.mjs`. Not in the repository. |
 | `assets/site.css` | The site's styles, using the dashboard's Material 3 colour roles from `webui/src/app.css`. |
 | `assets/screens/` | Dashboard pictures, light and dark, made by the tools in this folder. |
-| `tools/` | The screenshot tools. They are not published. |
+| `tools/` | The guide builder and the screenshot tools. They are not published. |
 
 ## Preview
 
@@ -22,9 +24,23 @@ python3 -m http.server 8000 --directory website
 
 Then browse to `http://localhost:8000/`. Opening `index.html` straight from disk works too.
 
+That shows the home and privacy pages. For the guide and API pages as well, build the whole site into a folder and
+serve that:
+
+```bash
+rsync -a --exclude tools/ website/ /tmp/allstarr-site/
+npm ci --prefix website/tools
+node website/tools/build-docs.mjs /tmp/allstarr-site
+python3 -m http.server 8000 --directory /tmp/allstarr-site
+```
+
+The builder turns links between guides into links between pages, sends links to other files in the repository to
+GitHub, and stops with a list when a guide links to a page, heading or picture that doesn't exist.
+
 ## Publish
 
-`.github/workflows/pages.yml` publishes `website/` (without `tools/`) when a change to it reaches `main`, and can be
+`.github/workflows/pages.yml` publishes `website/` (without `tools/`) and the built guides when a change to either
+reaches `main`, and can be
 run by hand from the Actions tab. The repository's **Settings → Pages → Build and deployment → Source** must be
 set to **GitHub Actions**.
 

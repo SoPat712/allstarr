@@ -2,5 +2,8 @@
   "name": "allstarr-website-tools",
   "private": true,
   "type": "module",
-  "description": "Screenshot capture for the project website. Uses the WebUI's installed Playwright; run capture-screenshots.sh."
+  "description": "Tools for the project website: build-docs.mjs makes the guide and API pages from docs/, and capture-screenshots.sh takes the dashboard pictures with the WebUI's installed Playwright.",
+  "devDependencies": {
+    "marked": "18.4.4"
+  }
 }

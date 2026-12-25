@@ -12,9 +12,9 @@
   <meta property="og:title" content="Allstarr">
   <meta property="og:description" content="A self-hosted music gateway for Jellyfin and Subsonic servers. Keep your music app; add your services, playlists, lyrics, scrobbling and mixes.">
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://sopat712.github.io/allstarr/">
-  <meta property="og:image" content="https://sopat712.github.io/allstarr/assets/screens/home-light.webp">
-  <link rel="canonical" href="https://sopat712.github.io/allstarr/">
+  <meta property="og:url" content="https://projects.joshpatra.me/allstarr/">
+  <meta property="og:image" content="https://projects.joshpatra.me/allstarr/assets/screens/home-light.webp">
+  <link rel="canonical" href="https://projects.joshpatra.me/allstarr/">
   <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/roboto-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="assets/site.css">
@@ -34,7 +34,8 @@
           <li class="optional"><a href="#how-it-fits">How it fits</a></li>
           <li><a href="#install">Install</a></li>
           <li class="optional"><a href="#faq">FAQ</a></li>
-          <li class="secondary"><a href="https://github.com/SoPat712/allstarr/tree/main/docs">Docs</a></li>
+          <li class="secondary"><a href="docs/">Guides</a></li>
+          <li class="secondary"><a href="api/">API</a></li>
           <li><a href="https://github.com/SoPat712/allstarr">GitHub</a></li>
         </ul>
       </nav>
@@ -197,7 +198,7 @@
         <div class="flow-notes">
           <p><strong>One household per server.</strong> Each installation fronts one Jellyfin or Subsonic server, and its people sign in with their media-server accounts.</p>
           <p><strong>Not a media server.</strong> Allstarr doesn't replace Jellyfin or Navidrome. With no services connected, your apps behave as they do today.</p>
-          <p><strong>Private by design.</strong> Your data stays on your server, credentials are encrypted, and the project collects nothing. <a href="privacy.html">Privacy policy</a>.</p>
+          <p><strong>Private by design.</strong> Your data stays on your server, credentials are encrypted, and the project collects nothing. <a href="privacy/">Privacy policy</a>.</p>
         </div>
       </div>
     </section>
@@ -230,7 +231,7 @@ docker compose up -d</code></pre>
           </li>
         </ol>
         <div class="note">
-          <p>The link is the version 3 beta; GitHub's latest release is still version 2. The <a href="https://github.com/SoPat712/allstarr#quick-start">quick start</a> has every detail, <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/deployment-profiles.md">deployment profiles</a> cover updates and optional services, and <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/troubleshooting.md">troubleshooting</a> covers the usual first-run problems. Keep Allstarr on a private network, a VPN or behind an authenticated proxy; don't expose it directly to the internet.</p>
+          <p>The link is the version 3 beta; GitHub's latest release is still version 2. The <a href="https://github.com/SoPat712/allstarr#quick-start">quick start</a> has every detail, <a href="docs/operations/deployment-profiles/">deployment profiles</a> cover updates and optional services, and <a href="docs/operations/troubleshooting/">troubleshooting</a> covers the usual first-run problems. Keep Allstarr on a private network, a VPN or behind an authenticated proxy; don't expose it directly to the internet.</p>
         </div>
       </div>
     </section>
@@ -301,7 +302,7 @@ docker compose up -d</code></pre>
           <details>
             <summary>Which music apps work with Allstarr?</summary>
             <div class="answer">
-              <p>Apps that talk to Jellyfin or Subsonic, depending on which server your Allstarr fronts. For Jellyfin: Finer Player, Musiver, Feishin, Finamp and Symfonium. For Subsonic and OpenSubsonic: Feishin, Tempo and Symfonium. <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/connect-apps.md">Connect a music app</a> has the steps for each one and says how far it has been checked, and <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/client-compatibility.md">client compatibility</a> lists known limits.</p>
+              <p>Apps that talk to Jellyfin or Subsonic, depending on which server your Allstarr fronts. For Jellyfin: Finer Player, Musiver, Feishin, Finamp and Symfonium. For Subsonic and OpenSubsonic: Feishin, Tempo and Symfonium. <a href="docs/operations/connect-apps/">Connect a music app</a> has the steps for each one and says how far it has been checked, and <a href="docs/operations/client-compatibility/">client compatibility</a> lists known limits.</p>
             </div>
           </details>
           <details>
@@ -319,7 +320,7 @@ docker compose up -d</code></pre>
           <details>
             <summary>What does Allstarr store, and where?</summary>
             <div class="answer">
-              <p>Everything stays on your server, in Allstarr's data folder: a SQLite database with settings, playlists, matches and listening history; service credentials, encrypted; caches; and the music it saves for you. The project collects nothing. The <a href="privacy.html">privacy policy</a> explains what each connected service receives.</p>
+              <p>Everything stays on your server, in Allstarr's data folder: a SQLite database with settings, playlists, matches and listening history; service credentials, encrypted; caches; and the music it saves for you. The project collects nothing. The <a href="privacy/">privacy policy</a> explains what each connected service receives.</p>
             </div>
           </details>
           <details>
@@ -331,13 +332,13 @@ docker compose up -d</code></pre>
           <details>
             <summary>Which media server versions are supported?</summary>
             <div class="answer">
-              <p>Allstarr targets Jellyfin 12; Jellyfin 10.11 still works for now. Any Subsonic or OpenSubsonic server, such as Navidrome, works too. See <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/jellyfin-music-surface-v12.md#supported-jellyfin-versions">supported Jellyfin versions</a>.</p>
+              <p>Allstarr targets Jellyfin 12; Jellyfin 10.11 still works for now. Any Subsonic or OpenSubsonic server, such as Navidrome, works too. See <a href="docs/operations/jellyfin-music-surface-v12/#supported-jellyfin-versions">supported Jellyfin versions</a>.</p>
             </div>
           </details>
           <details>
             <summary>Can I reach it from outside my home?</summary>
             <div class="answer">
-              <p>Yes, through a VPN or an authenticated HTTPS proxy. Allstarr holds access to your media server and your service accounts, so don't expose it directly to the internet. See <a href="https://github.com/SoPat712/allstarr/blob/main/docs/operations/webui-access.md">HTTPS, private dashboard access and SSO</a>.</p>
+              <p>Yes, through a VPN or an authenticated HTTPS proxy. Allstarr holds access to your media server and your service accounts, so don't expose it directly to the internet. See <a href="docs/operations/webui-access/">HTTPS, private dashboard access and SSO</a>.</p>
             </div>
           </details>
           <details>
@@ -356,9 +357,9 @@ docker compose up -d</code></pre>
           <h2 id="links-title">Learn more</h2>
         </div>
         <ul class="link-grid">
-          <li><a href="https://github.com/SoPat712/allstarr/blob/main/docs/user-guide.md"><strong>User guide</strong><span>Every page of the dashboard and common tasks.</span></a></li>
-          <li><a href="https://github.com/SoPat712/allstarr/blob/main/docs/README.md"><strong>Documentation</strong><span>Setup, operations, the client API and extensions.</span></a></li>
-          <li><a href="privacy.html"><strong>Privacy</strong><span>What stays on your server and what services receive.</span></a></li>
+          <li><a href="docs/user-guide/"><strong>User guide</strong><span>Every page of the dashboard and common tasks.</span></a></li>
+          <li><a href="docs/"><strong>Documentation</strong><span>Setup, operations, the client API and extensions.</span></a></li>
+          <li><a href="privacy/"><strong>Privacy</strong><span>What stays on your server and what services receive.</span></a></li>
           <li><a href="https://github.com/SoPat712/allstarr/blob/main/SECURITY.md"><strong>Security</strong><span>How to report a vulnerability privately.</span></a></li>
           <li><a href="https://github.com/SoPat712/allstarr/releases"><strong>Releases</strong><span>What's new in each version.</span></a></li>
           <li><a href="https://github.com/SoPat712/allstarr"><strong>GitHub</strong><span>Source code, issues and contributing.</span></a></li>
@@ -370,8 +371,9 @@ docker compose up -d</code></pre>
   <footer class="site-footer">
     <div class="wrap">
       <ul>
-        <li><a href="https://github.com/SoPat712/allstarr/tree/main/docs">Docs</a></li>
-        <li><a href="privacy.html">Privacy</a></li>
+        <li><a href="docs/">Guides</a></li>
+        <li><a href="api/">API</a></li>
+        <li><a href="privacy/">Privacy</a></li>
         <li><a href="https://github.com/SoPat712/allstarr/blob/main/SECURITY.md">Security</a></li>
         <li><a href="https://github.com/SoPat712/allstarr/blob/main/LICENSE">License (GPL-3.0)</a></li>
         <li><a href="https://github.com/SoPat712/allstarr">GitHub</a></li>

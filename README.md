@@ -15,7 +15,7 @@ A self-hosted music gateway for your Jellyfin or Subsonic/OpenSubsonic server.</
 </p>
 
 <p align="center">
-  <a href="https://sopat712.github.io/allstarr/">Website</a> ·
+  <a href="https://projects.joshpatra.me/allstarr/">Website</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="PRIVACY.md">Privacy</a> ·
@@ -53,7 +53,7 @@ Allstarr is a self-hosted music gateway that sits between your music apps and yo
   </tr>
 </table>
 
-Don't worry, the listeners and playlists in these pictures are made up. There are more on the [website](https://sopat712.github.io/allstarr/#screenshots).
+Don't worry, the listeners and playlists in these pictures are made up. There are more on the [website](https://projects.joshpatra.me/allstarr/#screenshots).
 
 ## How it fits
 

@@ -1,12 +1,14 @@
 name: Website
 
-# Publishes the static project website in website/ to GitHub Pages. The site has no build step: the folder is
-# uploaded as it is. The screenshot tools under website/tools/ are left out of the published copy.
+# Publishes the project website to GitHub Pages: the pages in website/ as they are, plus the guide and API pages,
+# which website/tools/build-docs.mjs makes from the Markdown in docs/. The tools under website/tools/ are left out
+# of the published copy.
 on:
   push:
     branches: [main]
     paths:
       - "website/**"
+      - "docs/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -36,6 +38,18 @@ jobs:
           mkdir -p "$RUNNER_TEMP/site"
           rsync -a --exclude tools/ website/ "$RUNNER_TEMP/site/"
           test -f "$RUNNER_TEMP/site/index.html"
+
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "22.23.1"
+
+      - name: Build the guide and API pages from docs/
+        run: |
+          npm ci --prefix website/tools --ignore-scripts
+          node website/tools/build-docs.mjs "$RUNNER_TEMP/site"
+          test -f "$RUNNER_TEMP/site/docs/index.html"
+          test -f "$RUNNER_TEMP/site/api/v1/index.html"
 
       - name: Configure Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
