@@ -193,11 +193,13 @@
     const order = orders[group.id] ?? group.providers;
     const quality = audioGroups.has(group.id) && order.some(id => Boolean(scoreFor(id)?.quality?.typical));
     const score = order.some(id => localLyrics.has(id) || Boolean(scoreFor(id)));
+    // "Manual" is wider than a number, so a list with a manual source gets a wider score column.
+    const word = order.some(id => Boolean(scoreFor(id)) && provider(id)?.useMode === "manualOnly");
     return {
       quality,
       score,
-      wide: `3rem 2.5rem minmax(0, 1fr)${quality ? " 8rem" : ""}${score ? " 3.5rem" : ""} 44px`,
-      narrow: `2rem 2.5rem minmax(0, 1fr)${score ? " 3rem" : ""} 44px`,
+      wide: `3rem 2.5rem minmax(0, 1fr)${quality ? " 8rem" : ""}${score ? (word ? " 4.75rem" : " 3.5rem") : ""} 44px`,
+      narrow: `2rem 2.5rem minmax(0, 1fr)${score ? (word ? " 4.25rem" : " 3rem") : ""} 44px`,
     };
   }
 
@@ -541,8 +543,9 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
+    justify-content: center;
     min-height: 2.5rem;
-    padding: var(--space-1) var(--space-2);
+    padding: var(--space-1);
     border: 0;
     border-radius: 999px;
     background: transparent;
@@ -631,6 +634,8 @@
     font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
     font-weight: 700;
+    white-space: nowrap;
+    flex: none;
   }
   .score-chip[data-tier="great"] {
     background: var(--success-container);

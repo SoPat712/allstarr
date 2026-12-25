@@ -124,7 +124,11 @@ for (const width of [390, 1280])
     await page.route("**/api/admin/ui/schema", route =>
       route.fulfill({
         json: {
-          providers: names.map((name, index) => ({ id: ids[index], name })),
+          providers: names.map((name, index) => ({
+            id: ids[index],
+            name,
+            ...(name === "Lumen Audio" ? { useMode: "manualOnly" } : {}),
+          })),
           configSections: [],
           priorityGroups: [
             { id: "metadata", label: "Search", envKey: "MULTI_PROVIDER_METADATA_ORDER", providers: ids },
@@ -175,6 +179,24 @@ for (const width of [390, 1280])
     await more.click();
     await expect(rows).toHaveCount(8);
     await expect(group.getByRole("button", { name: "Show fewer", exact: true })).toBeVisible();
+    // A manual source's pill holds its whole word, inside its own column.
+    const pill = rows.filter({ hasText: "Lumen Audio" }).locator(".score-chip");
+    await expect(pill).toHaveText("Manual");
+    const fit = await pill.evaluate(chip => {
+      const range = document.createRange();
+      range.selectNodeContents(chip);
+      const [word, edge, button] = [range, chip, chip.parentElement!].map(item => item.getBoundingClientRect());
+      const move = chip.closest("li")!.querySelector(".routing-move")!.getBoundingClientRect();
+      const head = chip.closest(".routing-group")!.querySelector(".routing-score-head")!.getBoundingClientRect();
+      return {
+        inside: word.left >= edge.left + 1 && word.right <= edge.right - 1,
+        clear: button.right <= move.left,
+        centred: Math.abs((edge.left + edge.right) / 2 - (head.left + head.right) / 2),
+      };
+    });
+    expect(fit.inside, "the word sits inside its pill").toBe(true);
+    expect(fit.clear, "the pill stays clear of the move button").toBe(true);
+    expect(fit.centred, "the pill sits under its Score heading").toBeLessThanOrEqual(1);
     await capture(page, "routing-long-list-open", width, "dark");
   });
 
