@@ -122,15 +122,17 @@ export function extensionAttentionRow(
       ? `${previous.version} → ${item.version}`
       : "";
   const action = update ? "update" : review ? "review" : state === "failed" ? "retry" : "enable";
+  // Every update with access waits for a review; only one that asks for more than before is "new access".
+  const newAccess = review && !item.asksNothingNew;
   if (update || review || state === "staged")
     return {
       subtitle: change
-        ? `Update ${change}${review ? " · asks for new access" : ""}`
+        ? `Update ${change}${newAccess ? " · asks for new access" : review ? " · no new access" : ""}`
         : review
           ? "Access needs review"
           : "Ready to enable",
-      pill: review ? "New access" : change ? "New version" : "Off",
-      tone: review ? ("warn" as const) : ("neutral" as const),
+      pill: newAccess ? "New access" : change || review ? "New version" : "Off",
+      tone: newAccess ? ("warn" as const) : ("neutral" as const),
       action,
     };
   if (state === "failed")

@@ -223,6 +223,39 @@ public sealed partial class ExtensionControlPlaneService
     }
 
     /// <summary>
+    /// The waiting versions, of those given, that ask for nothing the version they replace wasn't approved for. A list
+    /// of updates says so, instead of calling every update that waits for its review "new access".
+    /// </summary>
+    public async Task<IReadOnlySet<Guid>> AskingNothingNewAsync(IReadOnlyCollection<ExtensionPackageRecord> packages,
+        CancellationToken cancellationToken = default)
+    {
+        var waiting = packages.Where(item => item.State == ExtensionPackageState.ReviewRequired && item.PreviousPackageId.HasValue &&
+            !IsGoingBack(item)).ToArray();
+        var nothingNew = new HashSet<Guid>();
+        if (waiting.Length == 0) return nothingNew;
+        await using var db = await _factory.CreateDbContextAsync(cancellationToken);
+        var replaced = waiting.Select(item => item.PreviousPackageId!.Value).Distinct().ToArray();
+        var manifests = await db.ExtensionPackages.AsNoTracking().Where(item => replaced.Contains(item.Id))
+            .ToDictionaryAsync(item => item.Id, item => item.ManifestJson, cancellationToken);
+        var approvals = (await db.ExtensionPermissionReviews.AsNoTracking()
+            .Where(item => replaced.Contains(item.ExtensionPackageId)).ToListAsync(cancellationToken))
+            .ToLookup(item => item.ExtensionPackageId);
+        foreach (var item in waiting)
+        {
+            if (!manifests.TryGetValue(item.PreviousPackageId!.Value, out var before)) continue;
+            // A manifest that can't be read says nothing either way, so the update keeps its warning.
+            try
+            {
+                if (NewRequests(ExtensionSdkV1.ParseManifest(before), ExtensionSdkV1.ParseManifest(item.ManifestJson),
+                        approvals[item.PreviousPackageId.Value]).Count == 0)
+                    nothingNew.Add(item.Id);
+            }
+            catch (ExtensionSdkValidationException) { }
+        }
+        return nothingNew;
+    }
+
+    /// <summary>
     /// What a version asks for that the running one isn't approved for, as an administrator would read it. An address has
     /// to be the very same one: a wildcard that happens to cover it was approved for something else.
     /// </summary>

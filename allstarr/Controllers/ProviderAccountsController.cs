@@ -778,13 +778,28 @@ public sealed partial class ProviderAccountsController : ControllerBase
         var summaries = new Dictionary<Guid, AccountConfigurationSummary>();
         var configuredAccounts = accounts.Where(item => item.SecretReferenceId.HasValue)
             .Select(account => (Account: account, Definition: AccountFields(account.ProviderId)))
-            .Where(item => item.Definition.Fields.Count > 0)
+            .Where(item => item.Definition.Fields.Count > 0 || item.Definition.Origin == ProviderOrigin.BuiltIn)
             .ToList();
         await _secretStore.ReadManyAsync(
             configuredAccounts.Select(item => (item.Account.SecretReferenceId!.Value, SecretAccess(item.Account))).ToArray(),
             (index, plaintext) =>
             {
                 var (account, (fields, origin)) = configuredAccounts[index];
+                if (fields.Count == 0)
+                {
+                    // A built-in service that declares no fields still stores its sign-in under their names, and the
+                    // dashboard only needs those names to say "Stored" instead of "Not set".
+                    try
+                    {
+                        using var stored = JsonDocument.Parse(plaintext);
+                        if (stored.RootElement.ValueKind != JsonValueKind.Object) return;
+                        summaries[account.Id] = new AccountConfigurationSummary(new Dictionary<string, JsonElement>(),
+                            stored.RootElement.EnumerateObject().Where(item => HasValue(item.Value))
+                                .Select(item => JsonNamingPolicy.CamelCase.ConvertName(item.Name)).ToArray());
+                    }
+                    catch (JsonException) { }
+                    return;
+                }
                 using var document = JsonDocument.Parse(plaintext);
                 if (document.RootElement.ValueKind != JsonValueKind.Object) return;
 

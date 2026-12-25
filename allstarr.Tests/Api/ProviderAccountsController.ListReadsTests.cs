@@ -138,6 +138,29 @@ public sealed partial class ProviderAccountsControllerTests
     }
 
     [Fact]
+    public async Task List_NamesTheStoredFieldsOfABuiltInServiceThatDeclaresNone()
+    {
+        using var secret = JsonDocument.Parse("""{"Arl":"fixture-arl","arlFallback":""}""");
+        var created = Assert.IsType<CreatedAtActionResult>(await Controller(Session(_userId, true)).Create(new()
+        {
+            ProviderId = "deezer",
+            DisplayName = "Deezer",
+            Scope = "Shared",
+            Secret = secret.RootElement.Clone()
+        }));
+        var id = JsonSerializer.SerializeToElement(created.Value).GetProperty("Id").GetGuid();
+
+        using var result = JsonDocument.Parse(JsonSerializer.Serialize(
+            Assert.IsType<OkObjectResult>(await Controller(Session(_userId, true)).List()).Value));
+        var row = Assert.Single(result.RootElement.GetProperty("accounts").EnumerateArray(), item => item.GetProperty("Id").GetGuid() == id);
+
+        // The dashboard reads this list to say "Stored" for the sign-in; an empty field isn't one, and no value leaves.
+        Assert.Equal(new[] { "arl" }, row.GetProperty("configuredFields").EnumerateArray().Select(item => item.GetString()).ToArray());
+        Assert.Empty(row.GetProperty("configuration").EnumerateObject());
+        Assert.DoesNotContain("fixture-arl", result.RootElement.GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task List_WarmReadsObserveReplacementAndRevocation()
     {
         var account = await CreateListReadAccount(_userId, "Own");

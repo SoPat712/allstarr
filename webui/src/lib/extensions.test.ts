@@ -60,6 +60,21 @@ describe("extension attention rows", () => {
     });
   });
 
+  it("says no new access for a waiting update that asks for nothing more than before", () => {
+    expect(
+      extensionAttentionRow(
+        pkg({ version: "1.4.17", state: "ReviewRequired", permissionReviewRequired: true, asksNothingNew: true }),
+        undefined,
+        pkg({ version: "1.4.16" }),
+      ),
+    ).toEqual({
+      subtitle: "Update 1.4.16 → 1.4.17 · no new access",
+      pill: "New version",
+      tone: "neutral",
+      action: "review",
+    });
+  });
+
   it("describes a downloaded update using its previous version", () => {
     expect(
       extensionAttentionRow(pkg({ version: "1.4.17", state: "ReviewRequired" }), undefined, pkg({ version: "1.4.16" })),

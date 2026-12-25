@@ -95,7 +95,8 @@ public sealed class ExtensionController(
     {
         if (RequireAdministrator() is { } error) return error;
         var packages = await _controlPlane.ListPackagesAsync(extensionId, cancellationToken);
-        return Ok(packages.Select(PackageResponse));
+        var nothingNew = await _controlPlane.AskingNothingNewAsync(packages, cancellationToken);
+        return Ok(packages.Select(item => PackageResponse(item, nothingNew.Contains(item.Id))));
     }
 
     [HttpGet("packages/{packageId:guid}/permissions")]
@@ -507,7 +508,9 @@ public sealed class ExtensionController(
         item.Revision
     };
 
-    private static object PackageResponse(ExtensionPackageRecord item)
+    private static object PackageResponse(ExtensionPackageRecord item) => PackageResponse(item, false);
+
+    private static object PackageResponse(ExtensionPackageRecord item, bool asksNothingNew)
     {
         ExtensionSdkManifest? manifest = null;
         try { manifest = ExtensionSdkV1.ParseManifest(item.ManifestJson); }
@@ -529,6 +532,8 @@ public sealed class ExtensionController(
             installed = item.State is ExtensionPackageState.Active or ExtensionPackageState.Disabled,
             active = item.State == ExtensionPackageState.Active,
             permissionReviewRequired = item.State == ExtensionPackageState.ReviewRequired,
+            // Only the list of packages works this out; a single package answers false, and the dashboard reads that as unknown.
+            asksNothingNew,
             hasPermissions = manifest?.Permissions.Count > 0,
             description = manifest?.Description,
             author = manifest?.Author,

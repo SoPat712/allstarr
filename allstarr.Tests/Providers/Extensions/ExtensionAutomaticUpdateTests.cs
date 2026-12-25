@@ -128,6 +128,25 @@ public sealed class ExtensionAutomaticUpdateTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData(null, true)]
+    [InlineData("address", false)]
+    [InlineData("new use", false)]
+    public async Task AListOfUpdatesKnowsWhichAskForNothingNew(string? change, bool nothingNew)
+    {
+        // Updated by hand, so the new version waits for its review whatever it asks for.
+        var first = await InstallAsync("1.0.0");
+        var offer = Offer("2.0.0", change);
+        var waiting = await _manager.StageExtensionAsync(offer.Url, Hash(offer.Archive), _catalog.Id, true);
+        Assert.Equal(ExtensionPackageState.ReviewRequired, waiting.State);
+
+        var packages = await _service.ListPackagesAsync();
+        var asking = await _service.AskingNothingNewAsync(packages);
+
+        Assert.Equal(nothingNew, asking.Contains(waiting.Id));
+        Assert.DoesNotContain(first.Id, asking);
+    }
+
+    [Theory]
     [InlineData("address", "access to second.example.test")]
     [InlineData("wider address", "access to *.example.test")]
     [InlineData("credential", "the saved “accountToken” setting")]

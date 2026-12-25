@@ -2496,6 +2496,8 @@ export type ExtensionPackage = {
   active: boolean;
   installed: boolean;
   permissionReviewRequired: boolean;
+  /** A waiting update that asks for nothing the version it replaces wasn't approved for. Only the package list says so. */
+  asksNothingNew?: boolean;
   hasPermissions: boolean;
   description?: string | null;
   author?: string | null;
