@@ -106,6 +106,12 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
     private sealed record PlaylistSongCacheEntry(Song Song, long? DurationTicks);
     private sealed record PlaylistFolderCacheEntry(string? Id);
 
+    // A playlist waits this long for the details of its streaming songs, the same as an artist's page. A song whose details
+    // aren't there by then is shown the way the playlist knows it.
+    internal TimeSpan SongDetailsWait { get; init; } = TimeSpan.FromSeconds(2.5);
+    private static readonly TimeSpan SongDetailsLimit = TimeSpan.FromMinutes(2);
+    private const int SongDetailsAtOnce = 8;
+
     private async Task<T?> CachedReadAsync<T>(ProtocolExecutionContext context, string scope, Func<ProtocolExecutionContext, CancellationToken, Task<T?>> read,
         CancellationToken token) where T : class
     {
@@ -754,43 +760,58 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
             await readContexts.CreateDbContextAsync(context.CancellationToken);
         var keys = db == null ? new Dictionary<string, string>() : external.ToDictionary(track => track.BackendItemId,
             track => db.FeedReadKey(context, "library-playlist-song:" + track.RouteProviderId + ":" + track.RouteExternalId));
-        foreach (var batch in external.Chunk(4))
-        {
-            var songs = await Task.WhenAll(batch.Select(async track =>
-            {
-                try
-                {
-                    var key = keys.GetValueOrDefault(track.BackendItemId);
-                    var cached = key == null ? await ReadAsync() :
-                        await readCache!.GetAsync<PlaylistSongCacheEntry>(key) ??
-                        await _readCoalescer.RunAsync(key, async () =>
-                        {
-                            var entry = await readCache!.GetAsync<PlaylistSongCacheEntry>(key) ?? await ReadAsync();
-                            if (entry != null) await readCache.SetAsync(key, entry, TimeSpan.FromMinutes(10));
-                            return entry;
-                        }, context.CancellationToken);
-                    if (cached != null) cached.Song.PreciseDuration = cached.DurationTicks is { } ticks ? TimeSpan.FromTicks(ticks) : null;
-                    return (track.BackendItemId, Song: cached?.Song);
-
-                    async Task<PlaylistSongCacheEntry?> ReadAsync() =>
-                        await providerGateway.GetSongAsync(context, track.RouteProviderId!, track.RouteExternalId!) is { } song
-                            ? new(song, song.PreciseDuration?.Ticks) : null;
-                }
-                catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception exception)
-                {
-                    logger?.LogWarning(exception,
-                        "Could not hydrate a {ProviderId} virtual playlist track", track.RouteProviderId);
-                    return (track.BackendItemId, Song: (Song?)null);
-                }
-            }));
-            foreach (var (id, song) in songs)
-                if (song != null) result[id] = song;
-        }
+        // The lookups outlive the page, so the next visit finds what this one didn't wait for.
+        var stop = new CancellationTokenSource(SongDetailsLimit);
+        var background = ClientApiV2.V2AutoplayReader.Bounded(context, DateTimeOffset.UtcNow.Add(SongDetailsLimit), stop.Token);
+        // Every service has places of its own: one that hangs holds up its own songs only.
+        var places = external.Select(track => track.RouteProviderId!).Distinct(StringComparer.Ordinal)
+            .ToDictionary(provider => provider, _ => new SemaphoreSlim(SongDetailsAtOnce), StringComparer.Ordinal);
+        var work = external.ToDictionary(track => track.BackendItemId, track => Task.Run(() => ReadSongAsync(track)), StringComparer.Ordinal);
+        var all = Task.WhenAll(work.Values);
+        _ = all.ContinueWith(_ => stop.Dispose(), TaskScheduler.Default);
+        try { await all.WaitAsync(SongDetailsWait, context.CancellationToken); }
+        catch (TimeoutException) { }
+        foreach (var (id, read) in work)
+            if (read.IsCompletedSuccessfully && read.Result is { } song) result[id] = song;
         return result;
+
+        async Task<Song?> ReadSongAsync(VirtualPlaylistTrack track)
+        {
+            try
+            {
+                var key = keys.GetValueOrDefault(track.BackendItemId);
+                var entry = key == null ? null : await readCache!.GetAsync<PlaylistSongCacheEntry>(key);
+                if (entry == null)
+                {
+                    var place = places[track.RouteProviderId!];
+                    await place.WaitAsync(background.CancellationToken);
+                    try
+                    {
+                        entry = key == null ? await AskAsync(track) : await _readCoalescer.RunAsync(key, async () =>
+                        {
+                            var found = await readCache!.GetAsync<PlaylistSongCacheEntry>(key) ?? await AskAsync(track);
+                            if (found != null) await readCache.SetAsync(key, found, TimeSpan.FromMinutes(10));
+                            return found;
+                        }, background.CancellationToken);
+                    }
+                    finally { place.Release(); }
+                }
+                if (entry == null) return null;
+                entry.Song.PreciseDuration = entry.DurationTicks is { } ticks ? TimeSpan.FromTicks(ticks) : null;
+                return entry.Song;
+            }
+            catch (OperationCanceledException) when (background.CancellationToken.IsCancellationRequested) { return null; }
+            catch (Exception exception)
+            {
+                logger?.LogWarning(exception,
+                    "Could not hydrate a {ProviderId} virtual playlist track", track.RouteProviderId);
+                return null;
+            }
+        }
+
+        async Task<PlaylistSongCacheEntry?> AskAsync(VirtualPlaylistTrack track) =>
+            await providerGateway.GetSongAsync(background, track.RouteProviderId!, track.RouteExternalId!) is { } song
+                ? new(song, song.PreciseDuration?.Ticks) : null;
     }
 
     private async Task<IReadOnlyDictionary<string, JsonObject>> ReadOriginalItemsAsync(

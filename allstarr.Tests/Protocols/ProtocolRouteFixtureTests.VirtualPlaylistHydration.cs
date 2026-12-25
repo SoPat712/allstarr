@@ -47,7 +47,9 @@ public sealed partial class ProtocolRouteFixtureTests
         {
             if (request.RequestUri!.AbsolutePath != "/Items") return;
             nativeStarted.TrySetResult();
-            Assert.True(externalStarted.Task.IsCompleted, "External hydration must start before waiting for native rows.");
+            // The native rows are held back until the external song was asked for, which never happens when one waits for the other.
+            Assert.True(SpinWait.SpinUntil(() => externalStarted.Task.IsCompleted, TimeSpan.FromSeconds(3)),
+                "External hydration must start before waiting for native rows.");
             release.TrySetResult();
         });
         using var client = CreateClientApiClient(factory);
