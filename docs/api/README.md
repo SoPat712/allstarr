@@ -58,11 +58,6 @@ optional controls. Don't infer feature availability from the server version.
 Treat IDs and continuation cursors as opaque. Preserve unknown response fields
 and tolerate additional fields when reading JSON.
 
-This API used to live at `/allstarr/v2`. Those paths are gone and answer `404`,
-also inside a batch. The older API that used `/allstarr/v1` before it
-(capabilities, `items/…` and its other routes) has been removed too; the
-[API guide](v1.md#earlier-versions) lists where each of its routes went.
-
 ## Errors
 
 Ordinary failures return JSON with `code` and `error`. Use the HTTP status and
