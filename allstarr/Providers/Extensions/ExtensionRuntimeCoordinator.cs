@@ -324,6 +324,14 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
         CancellationToken cancellationToken = default) => WithRuntimeGateAsync(async () =>
         {
             var package = await GetPackageAsync(packageId, cancellationToken);
+            // Uninstalling a running extension turns it off first, so it takes one step instead of a refusal that says
+            // to disable it. The revision the caller saw still has to be the current one.
+            if (package.State == ExtensionPackageState.Active)
+            {
+                await _controlPlane.DisableAsync(packageId, expectedRevision, cancellationToken);
+                await RemoveRuntimeAsync(package);
+                expectedRevision++;
+            }
             var uninstalled = await _controlPlane.UninstallAsync(packageId, expectedRevision, cancellationToken);
             await RemoveRuntimeAsync(package);
             try

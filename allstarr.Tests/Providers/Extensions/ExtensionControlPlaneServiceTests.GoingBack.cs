@@ -237,6 +237,26 @@ public sealed partial class ExtensionControlPlaneServiceTests
     }
 
     [Fact]
+    public async Task UninstallingARunningExtensionTurnsItOffFirst()
+    {
+        var coordinator = Coordinator(new SignedSessionHandler());
+        var first = await InstalledVersion("1.0.0", coordinator);
+        var running = await InstalledVersion("2.0.0", coordinator);
+        Assert.Equal(ExtensionPackageState.Active, running.State);
+
+        // Somebody else changed it in the meantime: nothing is turned off or removed.
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => coordinator.UninstallAsync(running.Id, running.Revision - 1));
+        Assert.Equal(ExtensionPackageState.Active, (await _service.ListPackagesAsync()).Single(item => item.Id == running.Id).State);
+
+        var removed = await coordinator.UninstallAsync(running.Id, running.Revision);
+
+        Assert.Equal(ExtensionPackageState.Uninstalled, removed.State);
+        Assert.All(await _service.ListPackagesAsync(), item => Assert.Equal(ExtensionPackageState.Uninstalled, item.State));
+        Assert.False(Directory.Exists(running.PackagePath));
+        Assert.False(Directory.Exists(first.PackagePath));
+    }
+
+    [Fact]
     public async Task GoingBackNeedsTheInstalledPackageAsItWasRead()
     {
         var first = await InstalledVersion("1.0.0");
