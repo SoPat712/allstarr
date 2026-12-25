@@ -99,7 +99,7 @@ public interface IProtocolProviderGateway
     Task<IReadOnlyList<Song>> ListPlayableSongsAsync(ProtocolExecutionContext protocol, IReadOnlyList<Song> songs) =>
         Task.FromResult(songs);
 
-    /// <summary>Gives service songs read earlier the ids they go by now, as a read from their service would.</summary>
+    /// <summary>Gives album songs read earlier the ids they go by now, as a read of their album would. They keep their place on it.</summary>
     Task UseKnownSongIdsAsync(ProtocolExecutionContext protocol, IReadOnlyList<Song> songs) => Task.CompletedTask;
 
     Task<Song?> GetStoredSongAsync(ProtocolExecutionContext protocol, string providerId, string externalId) =>

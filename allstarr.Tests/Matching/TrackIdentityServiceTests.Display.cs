@@ -438,6 +438,24 @@ public sealed partial class TrackIdentityServiceTests
         Assert.Equal([(2, 4), (2, 5)], album.Songs.Select(song => (song.DiscNumber ?? 0, song.Track ?? 0)));
         Assert.All(album.Songs, song => Assert.Equal(("The Album", "ext-deezer-album-release"), (song.Album, song.AlbumId)));
         Assert.All(album.Songs, song => Assert.Equal(cover, song.CoverArtUrl));
+        // A library album keeps the songs it is missing and names them again on every visit.
+        Song Kept(string id, int track) => new()
+        {
+            Id = "ext-deezer-song-" + id,
+            ExternalProvider = "deezer",
+            ExternalId = id,
+            Title = "Kept",
+            Track = track,
+            DiscNumber = 2,
+            Album = "The Album",
+            AlbumId = "ext-deezer-album-release",
+            CoverArtUrl = cover
+        };
+        Song[] kept = [Kept("other", 4), Kept("2925172991", 5)];
+        await gateway.UseKnownSongIdsAsync(DisplayProtocol(ProtocolKind.Jellyfin), kept);
+        Assert.Equal(["ext-deezer-song-other", known[0].Id], kept.Select(song => song.Id));
+        Assert.Equal([(2, 4), (2, 5)], kept.Select(song => (song.DiscNumber ?? 0, song.Track ?? 0)));
+        Assert.All(kept, song => Assert.Equal(("The Album", "ext-deezer-album-release", cover), (song.Album, song.AlbumId, song.CoverArtUrl)));
         // A web player loads the picture without a sign-in; it was refused for a song that has no stored cover.
         var shown = await gateway.GetPublicArtworkUriAsync("allstarr", ProviderResourceKind.Track, recording, storedRecordingOnly: true);
         Assert.Equal(shownFromItsSingle ? known[3].CoverArtUrl : cover, shown?.AbsoluteUri);

@@ -489,13 +489,20 @@ public sealed partial class ProtocolProviderGateway
         await UseKnownPublicIdsAsync(context, songs, protocol);
     }
 
-    // Album songs take on their recordings' ids and keep their place on the album. The source a recording is shown from often
-    // knows it from the single, which numbers it 1 and names the single as its album.
     private async Task NameAlbumSongsAsync(IReadOnlyList<Album> albums, Func<List<Song>, Task> name)
     {
-        var places = albums.SelectMany(album => album.Songs).Select(song => (Song: song, song.Track, song.DiscNumber, song.TotalTracks,
+        var songs = albums.SelectMany(album => album.Songs).ToList();
+        await KeepAlbumPlacesAsync(songs, name);
+        await RememberShownCoversAsync(songs, albums);
+    }
+
+    // Album songs take on their recordings' ids and keep their place on the album. The source a recording is shown from often
+    // knows it from the single, which numbers it 1 and names the single as its album.
+    private static async Task KeepAlbumPlacesAsync(List<Song> songs, Func<List<Song>, Task> name)
+    {
+        var places = songs.Select(song => (Song: song, song.Track, song.DiscNumber, song.TotalTracks,
             song.TotalDiscs, song.Album, song.AlbumId, song.AlbumArtist, song.AlbumArtists, song.CoverArtUrl, song.CoverArtUrlLarge)).ToArray();
-        await name([.. places.Select(place => place.Song)]);
+        await name(songs);
         foreach (var place in places)
         {
             var song = place.Song;
@@ -508,7 +515,6 @@ public sealed partial class ProtocolProviderGateway
             if (!string.IsNullOrWhiteSpace(place.AlbumArtist)) (song.AlbumArtist, song.AlbumArtists) = (place.AlbumArtist, place.AlbumArtists);
             if (!string.IsNullOrWhiteSpace(place.CoverArtUrl)) (song.CoverArtUrl, song.CoverArtUrlLarge) = (place.CoverArtUrl, place.CoverArtUrlLarge);
         }
-        await RememberShownCoversAsync(places.Select(place => place.Song), albums);
     }
 
     // Songs already known as a recording go by that recording's id, wherever their album or list was read from.
