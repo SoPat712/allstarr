@@ -2,6 +2,7 @@ using allstarr.Core.Artwork;
 using System.Text.Json;
 using allstarr.Core.Playlists;
 using allstarr.Core.Capabilities;
+using allstarr.Core.Protocols;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 
@@ -141,7 +142,9 @@ public sealed partial class PersonalMixService
             if (count > 0)
             {
                 var user = await UserAsync(db, link.OwnerUserId, token);
-                var mix = (await ServiceMixesAsync(user, token, id, coverOnly: true)).SingleOrDefault();
+                var published = await new DurablePlaylistProjectionReader(factory, new SavedLibraryAccess(libraryAccess), providers, policies)
+                    .ReadByLinkIdAsync(user.Id, id, token, user.Id, includeHistory: false);
+                var mix = (await ServiceMixesAsync(user, token, id, coverOnly: true, projection: published)).SingleOrDefault();
                 return mix == null ? null : MixCoverInput.From(mix);
             }
             return new(link.Id.ToString(), snapshot.SnapshotVersion, "external", Source: link.SourceProviderId,

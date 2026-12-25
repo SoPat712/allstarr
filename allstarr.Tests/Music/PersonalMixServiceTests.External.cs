@@ -400,6 +400,49 @@ public sealed partial class PersonalMixServiceTests
     }
 
     [Fact]
+    public async Task FeedCover_ShowsLibrarySongsToAppsThatAskWithoutASignIn()
+    {
+        protocol = "jellyfin";
+        publish = true;
+        await using (var db = factory.CreateDbContext())
+        {
+            (await db.Users.SingleAsync(item => item.Id == owner)).BackendType = protocol;
+            await db.SaveChangesAsync();
+        }
+        var link = await ExternalLink("lastfm", "loved");
+        await ExternalSongs(link);
+        await using (var db = factory.CreateDbContext())
+        {
+            foreach (var song in await db.ProviderTrackIdentities.Where(item => item.ProviderId == "deezer").ToArrayAsync())
+                db.LibraryTracks.Add(new()
+                {
+                    Id = Guid.NewGuid(),
+                    OwnerUserId = owner,
+                    CanonicalRecordingId = song.CanonicalRecordingId,
+                    Protocol = protocol,
+                    BackendInstanceId = "main",
+                    BackendLibraryId = "music",
+                    BackendItemId = "library-" + song.ExternalId,
+                    Title = "Song " + song.ExternalId,
+                    Artist = "Artist " + song.ExternalId,
+                    Album = "Album " + song.ExternalId,
+                    IndexedAt = clock.UtcNow
+                });
+            await db.SaveChangesAsync();
+        }
+        // Nobody is signed in on the request, so only the saved access opens the owner's library.
+        access.Setup(item => item.ResolveUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid id, CancellationToken _) => Task.FromResult(new BackendLibraryAccessContext(Context(id), BackendLibraryAccess.Unavailable)));
+        access.Setup(item => item.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProtocolExecutionContext read, CancellationToken _) =>
+                read.UseStoredBackendCredentials ? new BackendLibraryAccess(true, ["music"]) : BackendLibraryAccess.Unavailable);
+
+        var cover = await service.PublishedCoverAsync(link.Id);
+
+        Assert.Equal(["library:library-0", "library:library-1", "library:library-2", "library:library-3"], cover!.Art);
+    }
+
+    [Fact]
     public async Task FeedCover_IsDrawnFromItsMatchedSongsOnceTheirCoversWereRead()
     {
         var link = await ExternalLink("listenbrainz", "createdfor:weekly-exploration");
