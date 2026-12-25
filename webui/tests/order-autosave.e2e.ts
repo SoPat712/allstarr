@@ -106,7 +106,7 @@ test("Source rows label their measured columns and leave unmeasured ones out", a
   await routing(page);
   const group = page.locator(".routing-group");
   // Search has scores but no audio quality: a Score heading, no Quality column, and no bare dashes.
-  await expect(group.locator(".routing-columns")).toHaveText("Score");
+  await expect(group.locator(".routing-columns span:not(:empty)")).toHaveText(["Source", "Score"]);
   await expect(group.locator(".routing-quality-label")).toHaveCount(0);
   await expect(group.locator("ol")).not.toContainText("—");
   const header = await group.locator(".routing-score-head").boundingBox();
@@ -114,6 +114,69 @@ test("Source rows label their measured columns and leave unmeasured ones out", a
   expect(Math.abs(header!.x + header!.width / 2 - (chip!.x + chip!.width / 2))).toBeLessThanOrEqual(12);
   await expect(page.getByRole("button", { name: /^Reorder / })).toHaveCount(0);
 });
+
+for (const width of [390, 1280])
+  test(`A long source list keeps its heading and its Show more row on the list at ${width}px`, async ({ page }) => {
+    await appearance(page, width, "dark");
+    await mockForYou(page, { admin: true });
+    const names = ["Deezer", "SoundCloud", "Qobuz", "Tidal", "Beatport", "Bandcamp", "Lumen Audio", "Media server"];
+    const ids = names.map(name => (name === "Media server" ? "backend" : name.toLowerCase().replace(" ", "-")));
+    await page.route("**/api/admin/ui/schema", route =>
+      route.fulfill({
+        json: {
+          providers: names.map((name, index) => ({ id: ids[index], name })),
+          configSections: [],
+          priorityGroups: [
+            { id: "metadata", label: "Search", envKey: "MULTI_PROVIDER_METADATA_ORDER", providers: ids },
+            { id: "download", label: "Downloads", envKey: "MULTI_PROVIDER_DOWNLOAD_ORDER", providers: ids.slice(0, 3) },
+          ],
+        },
+      }),
+    );
+    await page.route("**/api/admin/providers/scores", route =>
+      route.fulfill({
+        json: {
+          providers: ids.slice(0, 7).map((providerId, index) => ({
+            providerId,
+            capabilities: [{ capability: "metadata", score: 100 - index * 9 }],
+          })),
+        },
+      }),
+    );
+    await page.route("**/api/admin/config", route =>
+      route.fulfill({ json: { providers: { metadataOrder: ids.join(",") } } }),
+    );
+    await page.goto("/#/settings/routing");
+    const group = page.locator(".routing-group");
+    const rows = group.locator("ol > li");
+    await expect(rows).toHaveCount(5);
+    const box = async (selector: string) => (await group.locator(selector).first().boundingBox())!;
+    // The heading's rule is the top of the first row: no loose band between them.
+    const heading = await box(".routing-columns");
+    const first = await box("ol > li");
+    expect(Math.abs(heading.y + heading.height - first.y)).toBeLessThanOrEqual(1);
+    // Show more follows the last row at once, and its words start where the names do.
+    const more = group.getByRole("button", { name: "Show 3 more", exact: true });
+    const last = (await rows.last().boundingBox())!;
+    const footer = await box("footer.routing-more");
+    expect(Math.abs(last.y + last.height - footer.y)).toBeLessThanOrEqual(1);
+    const name = await box("ol > li strong");
+    await capture(page, "routing-long-list", width, "dark");
+    const words = await more.evaluate(button => {
+      const text = [...button.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())!;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      return [...range.getClientRects()].find(rect => rect.width > 0)!.x;
+    });
+    expect(Math.abs(words - name.x), `words at ${words}, names at ${name.x}`).toBeLessThanOrEqual(2);
+    // The list starts under the card's title, on the same inset.
+    const title = await box("h3");
+    expect(Math.abs(heading.x - title.x)).toBeLessThanOrEqual(1);
+    await more.click();
+    await expect(rows).toHaveCount(8);
+    await expect(group.getByRole("button", { name: "Show fewer", exact: true })).toBeVisible();
+    await capture(page, "routing-long-list-open", width, "dark");
+  });
 
 test("Source order saves drag and score changes automatically", async ({ page }) => {
   const fixture = await routing(page);

@@ -2,7 +2,7 @@
   import { toast } from "$lib/toasts";
   let { embedded = false }: { embedded?: boolean } = $props();
   import { onMount } from "svelte";
-  import { ArrowUpDown, GripVertical, Lock } from "@lucide/svelte";
+  import { ArrowUpDown, ChevronDown, ChevronUp, GripVertical, Lock } from "@lucide/svelte";
   import { Button } from "$lib/components/ui/button";
   import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
   import { ApiError, home, settings, sources, type PriorityGroup, type ProviderScore, type UiSchema } from "$lib/api";
@@ -309,11 +309,11 @@
             {/if}
           </div>
           {#if columns.quality || columns.score}<div class="routing-columns" aria-hidden="true">
-              <span></span><span></span><span></span>{#if columns.quality}<span class="routing-quality-head">
+              <span></span><span></span><span>Source</span>{#if columns.quality}<span class="routing-quality-head">
                   Quality
                 </span>{/if}{#if columns.score}<span class="routing-score-head">Score</span>{/if}<span></span>
             </div>{/if}
-          <ol>
+          <ol class:has-more={(orders[group.id] ?? group.providers).length > 5}>
             {#if group.pinnedProvider}
               <li class="pinned">
                 <span class="routing-index" aria-hidden="true"><Lock size={14} /></span>
@@ -424,9 +424,13 @@
               </li>
             {/each}
           </ol>
-          {#if (orders[group.id] ?? group.providers).length > 5}<footer>
+          {#if (orders[group.id] ?? group.providers).length > 5}<footer class="routing-more">
               <Button variant="text" onclick={() => (expanded = !expanded)}>
                 {expanded ? "Show fewer" : `Show ${(orders[group.id] ?? group.providers).length - 5} more`}
+                {#if expanded}<ChevronUp data-icon="inline-end" aria-hidden="true" />{:else}<ChevronDown
+                    data-icon="inline-end"
+                    aria-hidden="true"
+                  />{/if}
               </Button>
             </footer>{/if}
         </section>
@@ -472,14 +476,45 @@
     padding: 0 var(--space-4) var(--space-3);
     overflow-x: auto;
   }
+  /* The column names sit on the list like a table's heading: a rule under them, the first source right below. */
   .routing-columns {
     display: grid;
     grid-template-columns: var(--routing-wide);
+    align-items: end;
     gap: var(--space-3);
-    padding: 0 var(--space-6);
+    margin: 0 var(--space-4);
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--color-edge);
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
     font-weight: 500;
+  }
+  /* The list keeps the inset of the card's title and tabs, so its rules and handles start under them. */
+  .routing-group ol {
+    padding-inline: var(--space-4);
+  }
+  .routing-columns + ol {
+    padding-top: 0;
+  }
+  /* "Show more" is the list's last row: under the same rule and on the same columns as the sources, so its words
+     start where their names do. */
+  ol.has-more {
+    padding-bottom: 0;
+  }
+  .settings-card > footer.routing-more {
+    display: grid;
+    grid-template-columns: var(--routing-wide);
+    gap: var(--space-3);
+    margin: 0 var(--space-4);
+    padding: var(--space-2) 0 var(--space-3);
+    border-top: 1px solid var(--color-edge);
+  }
+  .settings-card > footer.routing-more :global([data-slot="button"]) {
+    grid-column: 3 / -1;
+    justify-self: start;
+    /* The button's own inset would push its words right of the names. */
+    margin-left: -1rem;
+    white-space: nowrap;
   }
   .routing-score-head {
     text-align: center;
@@ -520,14 +555,10 @@
       color 200ms var(--ease-emphasized);
   }
   /* On a phone the score and the reorder button stay on the source's own row, at its right edge. */
-  @media (max-width: 650px) {
-    .routing-columns {
-      padding: 0 var(--space-4);
-    }
-  }
   @media (max-width: 560px) {
     :global(.routing-group li),
-    .routing-columns {
+    .routing-columns,
+    .settings-card > footer.routing-more {
       grid-template-columns: var(--routing-narrow);
       column-gap: var(--space-2);
       row-gap: 0;
