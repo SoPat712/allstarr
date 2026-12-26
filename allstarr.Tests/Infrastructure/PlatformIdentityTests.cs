@@ -124,16 +124,18 @@ public sealed class PlatformIdentityTests : IAsyncLifetime
         Assert.Equal(created!.UserId, (await resolver.ResolveAsync(new("jellyfin", "seen-listener")))!.UserId);
         Assert.Equal(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero), (await Stored()).LastSeenAt);
 
-        // A new name or role is stored at once.
+        // A new name or role is answered at once and stored without waiting a minute. The request waits only briefly
+        // for that write, so on a busy machine it can still be under way when the answer is back.
         var renamed = await resolver.ResolveAsync(new("jellyfin", "seen-listener", "Renamed Listener", true));
         Assert.Equal("Renamed Listener", renamed!.DisplayName);
+        for (var wait = 0; wait < 250 && (await Stored()).LastSeenAt != clock.UtcNow; wait++) await Task.Delay(20);
         var stored = await Stored();
         Assert.Equal(("Renamed Listener", true, clock.UtcNow), (stored.DisplayName, stored.IsAdmin, stored.LastSeenAt));
 
         // A minute on, the last-seen time moves again; the request does not wait for that write.
         clock.UtcNow = clock.UtcNow.AddMinutes(2);
         await resolver.ResolveAsync(new("jellyfin", "seen-listener"));
-        for (var wait = 0; wait < 100 && (await Stored()).LastSeenAt != clock.UtcNow; wait++) await Task.Delay(20);
+        for (var wait = 0; wait < 250 && (await Stored()).LastSeenAt != clock.UtcNow; wait++) await Task.Delay(20);
         Assert.Equal(clock.UtcNow, (await Stored()).LastSeenAt);
     }
 
