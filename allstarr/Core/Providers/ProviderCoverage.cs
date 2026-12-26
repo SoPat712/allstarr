@@ -24,6 +24,8 @@ public sealed class ProviderCoverageRunner(
     public const string Category = "provider-coverage";
     internal const int PoolSize = 200;
     internal const int SongsPerRun = 10;
+    // A source short of a score is asked up to this many songs in one run.
+    internal const int MostSongsPerRun = 2 * ProviderScoreService.MinimumSongs;
     private const int RunHours = 6;
     private static readonly TimeSpan RetainFor = TimeSpan.FromDays(30);
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
@@ -38,7 +40,8 @@ public sealed class ProviderCoverageRunner(
             .OrderByDescending(row => row.CreatedAt).Select(row => (DateTimeOffset?)row.CreatedAt).FirstOrDefaultAsync(token);
     }
 
-    public async Task RunAsync(CancellationToken token)
+    /// <param name="onlyShort">Ask only the sources that have too few songs for a score yet.</param>
+    public async Task RunAsync(CancellationToken token, bool onlyShort = false)
     {
         await using var db = await factory.CreateDbContextAsync(token);
         var user = await db.Users.AsNoTracking().Where(row => row.Enabled && row.IsAdmin && !row.IsSynthetic)
@@ -71,20 +74,50 @@ public sealed class ProviderCoverageRunner(
             .Except(LocalLyricsSources, StringComparer.OrdinalIgnoreCase).ToArray();
         var scope = new TrackMatchScope(user.Id, user.BackendInstanceId, null, 2, 1, new HashSet<string>());
         var offset = (int)(time.GetUtcNow().ToUnixTimeSeconds() / (RunHours * 3600) * SongsPerRun % pool.Length);
-        // The first run checks enough songs for a score straight away.
-        var count = await LastRunAsync(token) == null ? ProviderScoreService.MinimumSongs : SongsPerRun;
-        using var traffic = new HistoryRequestBudget();
-        for (var index = 0; index < Math.Min(count, pool.Length); index++)
+        // A source with too few songs for a score (every source on a first run, later a new one or one that has only
+        // now become able to answer) is asked for more songs in one run, until it has a score's worth.
+        var window = time.GetUtcNow() - RetainFor;
+        var measured = (await db.AuditEvents.AsNoTracking()
+                .Where(row => row.Category == Category && row.CreatedAt >= window && row.SubjectId != null)
+                .Select(row => new { row.SubjectId, row.CorrelationId }).Distinct().ToArrayAsync(token))
+            .GroupBy(row => row.SubjectId!, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.Select(row => row.CorrelationId).ToHashSet(), StringComparer.OrdinalIgnoreCase);
+        bool Short(string subject) => (measured.GetValueOrDefault(subject)?.Count ?? 0) < ProviderScoreService.MinimumSongs;
+        var shortStreaming = streaming.Where(provider => Short($"{provider}/streaming")).ToArray();
+        var shortLyrics = lyrics.Where(provider => Short($"{provider}/lyrics")).ToArray();
+        if (onlyShort && shortStreaming.Length + shortLyrics.Length == 0) return;
+        if (onlyShort) (streaming, lyrics) = (shortStreaming, shortLyrics);
+        // The extra songs go only to a source that is answering: one that mostly can't answer now isn't asked more.
+        var answers = new Dictionary<string, (int Asked, int Answered)>(StringComparer.OrdinalIgnoreCase);
+        void Note(string subject, string song, bool answered)
         {
+            var seen = answers.GetValueOrDefault(subject);
+            answers[subject] = (seen.Asked + 1, seen.Answered + (answered ? 1 : 0));
+            if (!answered) return;
+            if (!measured.TryGetValue(subject, out var songs)) measured[subject] = songs = [];
+            songs.Add(song);
+        }
+        bool Wanted(string subject) => Short(subject) &&
+            answers.GetValueOrDefault(subject) is { Answered: > 0 } seen && seen.Answered * 2 >= seen.Asked;
+        using var traffic = new HistoryRequestBudget();
+        for (var index = 0; index < Math.Min(MostSongsPerRun, pool.Length); index++)
+        {
+            var extra = index >= SongsPerRun;
+            string[] askStreaming = extra ? [.. shortStreaming.Where(item => Wanted($"{item}/streaming"))] : [.. streaming];
+            string[] askLyrics = extra ? [.. shortLyrics.Where(item => Wanted($"{item}/lyrics"))] : lyrics;
+            if (askStreaming.Length + askLyrics.Length == 0) break;
             var picked = pool[(offset + index) % pool.Length];
             var song = new PoolSong(picked.Title!, picked.Artist!, picked.Album,
                 picked.Duration is > 0 ? (int)Math.Round(picked.Duration.Value / 1000d) : null, picked.Isrc);
             var key = ListeningHistoryImportService.Hash(FuzzyKey(song));
             var source = new ExternalTrackMatchSnapshot(key, "history", key, song.Title, song.Artist, song.Album, null, null, null, null, null);
             var results = new List<ProviderCoverageResult>();
-            foreach (var provider in streaming)
-                if (await matches.SourceHasSongAsync(Context(), provider, source, scope, token) is { } found)
-                    results.Add(new(provider, "streaming", key, found, time.GetUtcNow()));
+            foreach (var provider in askStreaming)
+            {
+                var found = await matches.SourceHasSongAsync(Context(), provider, source, scope, token);
+                Note($"{provider}/streaming", key, found != null);
+                if (found is { } has) results.Add(new(provider, "streaming", key, has, time.GetUtcNow()));
+            }
             var recording = await db.ListeningEvents.AsNoTracking()
                 .Where(play => play.Title == song.Title && play.Artist == song.Artist && play.CanonicalRecordingId != null)
                 .Select(play => play.CanonicalRecordingId).FirstOrDefaultAsync(token);
@@ -96,9 +129,12 @@ public sealed class ProviderCoverageRunner(
             // Several lyrics sources tell songs apart by their length and answer "no lyrics" at once without it, so a
             // song whose length isn't known says nothing about lyrics.
             if (song.DurationSeconds is > 0)
-                foreach (var provider in lyrics)
-                    if (await HasLyricsAsync(Context(), provider, recording, key, song, token) is { } found)
-                        results.Add(new(provider, "lyrics", key, found, time.GetUtcNow()));
+                foreach (var provider in askLyrics)
+                {
+                    var found = await HasLyricsAsync(Context(), provider, recording, key, song, token);
+                    Note($"{provider}/lyrics", key, found != null);
+                    if (found is { } has) results.Add(new(provider, "lyrics", key, has, time.GetUtcNow()));
+                }
             await SaveAsync(results, token);
         }
         var cutoff = time.GetUtcNow() - RetainFor;
@@ -173,24 +209,34 @@ public sealed class ProviderCoverageService(
         try
         {
             await Task.Delay(initialDelay, time, stoppingToken);
-            // A restart shouldn't repeat a run that only just finished.
+            // A restart shouldn't repeat a run that only just finished. A source still short of a score doesn't wait
+            // for the next run, though: it alone is asked now.
             if (await runner.LastRunAsync(stoppingToken) is { } last && time.GetUtcNow() - last < interval)
-                await Task.Delay(interval - (time.GetUtcNow() - last), time, stoppingToken);
+            {
+                await RunAsync(onlyShort: true, stoppingToken);
+                var rest = interval - (time.GetUtcNow() - last);
+                if (rest > TimeSpan.Zero) await Task.Delay(rest, time, stoppingToken);
+            }
             while (!stoppingToken.IsCancellationRequested)
             {
-                activity.Started("provider-coverage");
-                var success = false;
-                try
-                {
-                    await runner.RunAsync(stoppingToken);
-                    success = true;
-                }
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
-                catch (Exception) { logger.LogWarning("Source song checks could not complete; they will resume at the next run"); }
-                await activity.CompletedAsync("provider-coverage", success, stoppingToken);
+                await RunAsync(onlyShort: false, stoppingToken);
                 await Task.Delay(interval, time, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+    }
+
+    private async Task RunAsync(bool onlyShort, CancellationToken stoppingToken)
+    {
+        activity.Started("provider-coverage");
+        var success = false;
+        try
+        {
+            await runner.RunAsync(stoppingToken, onlyShort);
+            success = true;
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
+        catch (Exception) { logger.LogWarning("Source song checks could not complete; they will resume at the next run"); }
+        await activity.CompletedAsync("provider-coverage", success, stoppingToken);
     }
 }

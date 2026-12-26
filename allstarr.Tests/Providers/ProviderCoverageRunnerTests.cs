@@ -202,6 +202,74 @@ public sealed class ProviderCoverageRunnerTests : IAsyncLifetime
         Assert.Contains(titles, query => query.Contains("Song 0", StringComparison.Ordinal) || query.Contains("Song 1 ", StringComparison.Ordinal));
     }
 
+    private async Task<Dictionary<string, int>> SongsMeasured()
+    {
+        await using var db = factory.CreateDbContext();
+        return (await db.AuditEvents.AsNoTracking().Where(row => row.Category == ProviderCoverageRunner.Category).ToArrayAsync())
+            .GroupBy(row => row.SubjectId!).ToDictionary(group => group.Key, group => group.Select(row => row.CorrelationId).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task ASourceShortOfAScoreIsAskedAScoresWorthWhileTheOthersGetAnOrdinaryRun()
+    {
+        for (var index = 0; index < 40; index++) await Play($"Song {index}", index + 1);
+        gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Streaming)).Returns(["has-it", "broken"]);
+        await Runner().RunAsync(default);
+        Assert.Equal(ProviderScoreService.MinimumSongs, (await SongsMeasured())["has-it/streaming"]);
+
+        // A source that arrives later starts from nothing: it gets its score's worth, the measured one its usual ten.
+        gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Streaming)).Returns(["has-it", "missing-it", "broken"]);
+        var asked = new Dictionary<string, int>();
+        foreach (var provider in new[] { "has-it", "missing-it", "broken" })
+            gateway.Setup(item => item.SearchAutomaticProviderSongsAsync(It.IsAny<ProtocolExecutionContext>(), provider, It.IsAny<string>(), 15))
+                .Callback(() => asked[provider] = asked.GetValueOrDefault(provider) + 1)
+                .ReturnsAsync(provider == "broken"
+                    ? ProviderOutcome<IReadOnlyList<Song>>.Failure(new(ProviderErrorKind.TransientFailure))
+                    : ProviderOutcome<IReadOnlyList<Song>>.Success([]));
+        clock.Advance(TimeSpan.FromHours(6));
+        await Runner().RunAsync(default);
+        var songs = await SongsMeasured();
+        Assert.Equal(ProviderScoreService.MinimumSongs, songs["missing-it/streaming"]);
+        // A song can take more than one search, so the sources are compared with each other.
+        Assert.Equal(asked["has-it"] * ProviderScoreService.MinimumSongs / ProviderCoverageRunner.SongsPerRun, asked["missing-it"]);
+        // One that can't answer is short of a score too, but isn't asked the extra songs.
+        Assert.False(songs.ContainsKey("broken/streaming"));
+        Assert.Equal(asked["has-it"], asked["broken"]);
+    }
+
+    [Fact]
+    public async Task ASourceThatCouldNotAnswerForSomeSongsIsAskedMoreUntilItHasAScoresWorth()
+    {
+        for (var index = 0; index < 40; index++) await Play($"Song {index}", index + 1);
+        gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Streaming)).Returns(["has-it"]);
+        // Every fourth song gets no answer, so twenty songs asked leave the source short of twenty answered.
+        gateway.Setup(item => item.SearchAutomaticProviderSongsAsync(It.IsAny<ProtocolExecutionContext>(), "has-it", It.IsAny<string>(), 15))
+            .ReturnsAsync((ProtocolExecutionContext _, string _, string query, int _) =>
+                int.Parse(System.Text.RegularExpressions.Regex.Match(query, @"Song (\d+)").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) % 4 == 0
+                    ? ProviderOutcome<IReadOnlyList<Song>>.Failure(new(ProviderErrorKind.TransientFailure))
+                    : ProviderOutcome<IReadOnlyList<Song>>.Success([]));
+        await Runner().RunAsync(default);
+        Assert.Equal(ProviderScoreService.MinimumSongs, (await SongsMeasured())["has-it/streaming"]);
+    }
+
+    [Fact]
+    public async Task ARunForShortSourcesAsksOnlyThemAndNothingWhenEverySourceHasAScore()
+    {
+        for (var index = 0; index < 40; index++) await Play($"Song {index}", index + 1);
+        gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Streaming)).Returns(["has-it"]);
+        await Runner().RunAsync(default);
+        gateway.Invocations.Clear();
+        await Runner().RunAsync(default, onlyShort: true);
+        gateway.Verify(item => item.SearchAutomaticProviderSongsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>()), Times.Never);
+
+        gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Streaming)).Returns(["has-it", "missing-it"]);
+        await Runner().RunAsync(default, onlyShort: true);
+        gateway.Verify(item => item.SearchAutomaticProviderSongsAsync(It.IsAny<ProtocolExecutionContext>(), "has-it", It.IsAny<string>(), It.IsAny<int>()), Times.Never);
+        var songs = await SongsMeasured();
+        Assert.Equal(ProviderScoreService.MinimumSongs, songs["missing-it/streaming"]);
+        Assert.Equal(ProviderScoreService.MinimumSongs, songs["has-it/streaming"]);
+    }
+
     [Fact]
     public async Task DoesNothingWithoutAnAdministratorOrAnyListening()
     {
