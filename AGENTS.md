@@ -130,7 +130,7 @@ Nothing tied to one machine, person or server lives in the repository.
 
 ## Commits and privacy
 
-- Keep commits small, with a conventional subject (`fix(area): …`, `perf(area): …`, `test: …`) and a body that explains why the change is needed.
+- Keep commits small. The subject follows [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`, with the scope optional and the type one of `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore` or `revert` (`fix(playlists): …`, `test: …`). Mark a breaking change with `!` after the type or scope. The body explains why the change is needed.
 - Tests, fixtures and docs use invented people, accounts and ids, `example.com` or `.test` domains, and `192.0.2.x` or `198.51.100.x` addresses (a made-up private address only when the test is about private ranges). Real, released song and artist titles are fine.
 - Never commit anything personal: real names, home-network addresses, server hostnames, account or user ids, device ids, keys, tokens, passwords, or real playlists and listening history. Copyright lines, credits a license requires and contributors' GitHub handles are fine.
 - Write down the reason for a change in the commit body.
@@ -152,5 +152,7 @@ Sources owns Services, Accounts (sign-ins people add) and Extensions. For you ow
 - `docs/architecture/` owns durable boundaries and code ownership.
 - `docs/extensions/` owns the public extension contract.
 - Module README files stay beside specialized code or tools.
+
+The maintainer words the text people read: the site, README, dashboard, errors and guides. When a change adds or rewords such text, list it in the pull request so it can be reviewed, and leave existing wording alone unless the behavior it describes changed.
 
 Describe shipped behavior, not aspirations. Prefer one canonical explanation and link to it instead of copying it. Do not commit local assistant state, prompts, session logs, design-tool state, private infrastructure details, generated reports, or credentials. A new public document under `docs/` must be inside one of the folders `.gitignore` lists as public, or be added to that list.

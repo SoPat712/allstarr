@@ -210,7 +210,7 @@ It needs the .NET SDK, Node 22 or later and [uv](https://docs.astral.sh/uv/). Fo
 5. Explain the user-visible behavior, compatibility risk, migration impact, and verification in the pull request.
 6. Say whether AI tools helped, which ones and for what, and keep any co-author trailers they add to commits. AI-assisted contributions are welcome; I only ask that you disclose them.
 
-Please keep commits small enough to review. Follow the existing code patterns, use clear names and explicit failure paths, and avoid drive-by formatting in unrelated files. If your work changes a client-visible contract, provider permission, durable schema, filesystem boundary, or recovery procedure, call that out directly.
+Please keep commits small enough to review, with a [Conventional Commits](https://www.conventionalcommits.org) subject such as `fix(playlists): …` or `docs: …`. Follow the existing code patterns, use clear names and explicit failure paths, and avoid drive-by formatting in unrelated files. If your work changes a client-visible contract, provider permission, durable schema, filesystem boundary, or recovery procedure, call that out directly.
 
 ## Security and bug reports
 
