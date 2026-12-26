@@ -396,6 +396,8 @@
         outcomeCode: source?.outcomeCode,
         targetStatus: source?.targetStatus,
         providerRoutes: source?.providerRoutes ?? [],
+        // A row with no source song behind it is one the listener put into the playlist on the media server.
+        addedInTarget: !source,
       };
     });
   });
@@ -420,6 +422,36 @@
     const tracks = filterTracks(projectedTracks, trackQuery, routeFilter, trackSort);
     return trackReversed ? tracks.toReversed() : tracks;
   });
+  // A long playlist draws its rows as they are scrolled to: a thousand rows at once take seconds to draw, and every
+  // filter keystroke would draw them again. Filtering and sorting still go over every song.
+  const trackPage = 100;
+  const trackListKey = $derived(`${selectedId}|${trackQuery}|${routeFilter}|${trackSort}|${trackReversed}`);
+  let trackWindow = $state({ key: "", count: trackPage });
+  const tracksShown = $derived(trackWindow.key === trackListKey ? trackWindow.count : trackPage);
+  const shownTracks = $derived(
+    visibleTracks.length > tracksShown ? visibleTracks.slice(0, tracksShown) : visibleTracks,
+  );
+  // Another filter, order or playlist starts from the first rows again, also when the earlier one comes back. It starts
+  // at the top too: a table left scrolled to its end stays pinned there as rows come back, and would draw them all.
+  let trackTable = $state<HTMLElement>();
+  $effect(() => {
+    if (trackWindow.key && trackWindow.key !== trackListKey) trackWindow = { key: "", count: trackPage };
+  });
+  $effect(() => {
+    void trackListKey;
+    trackTable?.querySelector(".track-scroll")?.scrollTo({ top: 0 });
+  });
+  function drawMoreTracks(node: HTMLElement) {
+    const observer = new IntersectionObserver(
+      entries => {
+        if (entries.some(entry => entry.isIntersecting))
+          trackWindow = { key: trackListKey, count: tracksShown + trackPage };
+      },
+      { root: node.closest(".track-scroll"), rootMargin: "800px 0px" },
+    );
+    observer.observe(node);
+    return { destroy: () => observer.disconnect() };
+  }
   // The track table sorts from its headers: a second press reverses the order and a third goes back to the playlist's
   // own order, which has no header while "#" is hidden. Time runs longest first.
   const trackSortDirection = $derived((trackSort === "duration") !== trackReversed ? "descending" : "ascending");
@@ -1428,7 +1460,12 @@
               </Popover.Root>
             </div>
 
-            <div class="track-table" aria-busy={detailLoading} style={`--track-table-min:${trackTableMinWidth}rem`}>
+            <div
+              class="track-table"
+              bind:this={trackTable}
+              aria-busy={detailLoading}
+              style={`--track-table-min:${trackTableMinWidth}rem`}
+            >
               <DataTable
                 label={`${details.name} tracks`}
                 columns={trackTableColumns}
@@ -1439,7 +1476,7 @@
                 frameClass="track-scroll"
               >
                 <tbody>
-                  {#each visibleTracks as track}
+                  {#each shownTracks as track}
                     <tr>
                       {#if trackColumns.position}
                         <td class="track-index">{track.position}</td>
@@ -1464,6 +1501,9 @@
                           {/if}
                           {#if isReviewTrack(track)}
                             <small class="track-review-badge">Needs a look</small>
+                          {/if}
+                          {#if track.addedInTarget}
+                            <small class="track-added-badge">Added in {targetName}</small>
                           {/if}
                         </span>
                       </th>
@@ -1500,7 +1540,11 @@
                           <Popover.Portal>
                             <Popover.Content class="bits-menu track-details-menu" sideOffset={4} align="end">
                               <div class="track-technical">
-                                <strong>{track.matchState ?? "unmatched"}</strong>
+                                <strong>
+                                  {track.addedInTarget
+                                    ? `Added in ${targetName}, not from ${providerName(details.sourceProviderId)}`
+                                    : (track.matchState ?? "unmatched")}
+                                </strong>
                                 {#if track.isrc}<small>ISRC {track.isrc}</small>{/if}
                                 {#if track.backendItemId}<small>Media server ID {track.backendItemId}</small>{/if}
                                 {#each track.providerRoutes as route}
@@ -1560,6 +1604,16 @@
                       </td>
                     </tr>
                   {/each}
+                  {#if visibleTracks.length > shownTracks.length}
+                    {#key shownTracks.length}
+                      <tr class="track-more" use:drawMoreTracks>
+                        <td class="track-empty track-more-cell" colspan={2 + visibleTrackColumnCount}>
+                          Showing the first {shownTracks.length.toLocaleString()} of {visibleTracks.length.toLocaleString()}
+                          songs
+                        </td>
+                      </tr>
+                    {/key}
+                  {/if}
                 </tbody>
               </DataTable>
             </div>
@@ -1892,9 +1946,11 @@
     top: 0;
     background: var(--color-panel);
   }
+  /* A wide panel fits the table without sideways scrolling, but never by squeezing the song's name away: the other
+     columns have fixed widths, so the name column is what a narrower panel takes from. */
   @container (min-width: 800px) {
     .track-table {
-      --data-table-min: 100%;
+      --data-table-min: max(100%, calc(var(--track-table-min) - 6rem));
     }
   }
   .playlist-panel-footer {

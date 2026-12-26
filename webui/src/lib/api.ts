@@ -1104,6 +1104,7 @@ export type PlaylistTrack = {
   outcomeCode?: string | null;
   targetStatus?: string | null;
   providerRoutes: Array<{ providerId: string; externalId: string; pinned: boolean }>;
+  addedInTarget?: boolean;
 };
 
 export type PlaylistClientTrack = {

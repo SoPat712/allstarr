@@ -1756,7 +1756,8 @@
     white-space: nowrap;
   }
 
-  .track-review-badge {
+  .track-review-badge,
+  .track-added-badge {
     flex: none;
     border: 1px solid color-mix(in srgb, var(--color-warning) 45%, transparent);
     border-radius: 999px;
@@ -1764,6 +1765,11 @@
     padding: 0.15rem 0.4rem;
     font-size: 0.65rem;
     font-weight: 750;
+  }
+
+  .track-added-badge {
+    border-color: var(--color-edge-strong);
+    color: var(--color-ink-muted);
   }
 
   .track-text-cell {
@@ -1779,6 +1785,10 @@
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
     text-align: center;
+  }
+
+  .track-more-cell {
+    height: 3rem;
   }
 
   .track-menu {
