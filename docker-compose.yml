@@ -7,7 +7,7 @@
 name: allstarr
 services:
   allstarr:
-    image: "${ALLSTARR_IMAGE:-ghcr.io/sopat712/allstarr:3.0.0-beta.17}"
+    image: "${ALLSTARR_IMAGE:-ghcr.io/sopat712/allstarr:3.0.0-beta.18}"
     restart: unless-stopped
     ports:
     - "${PROXY_BIND_ADDRESS:-0.0.0.0}:${PROXY_PORT:-5274}:8080"
@@ -50,7 +50,7 @@ services:
   session-verifier:
     # Carries Allstarr's own version: every release publishes both images under the same number. When this one can't be
     # downloaded, Compose builds it from the repository instead, so Allstarr itself still starts.
-    image: "${SESSION_VERIFIER_IMAGE:-ghcr.io/sopat712/allstarr-session-verifier:3.0.0-beta.17}"
+    image: "${SESSION_VERIFIER_IMAGE:-ghcr.io/sopat712/allstarr-session-verifier:3.0.0-beta.18}"
     build:
       context: "https://github.com/SoPat712/allstarr.git#beta:sidecars/session-verifier"
     restart: unless-stopped
