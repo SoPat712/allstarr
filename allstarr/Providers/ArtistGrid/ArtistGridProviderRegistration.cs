@@ -1,4 +1,5 @@
 using allstarr.Core.Capabilities;
+using allstarr.Core.Jobs;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace allstarr.Core.Providers.ArtistGrid;
@@ -13,8 +14,12 @@ public static class ArtistGridProviderRegistration
             })
             .RemoveAllLoggers()
             .ConfigurePrimaryHttpMessageHandler(ArtistGridHttpTransport.CreateHandler);
+        services.TryAddSingleton<ArtistGridStoredLists>();
         services.TryAddSingleton<ArtistGridCatalog>(provider => new(
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient(ArtistGridConstants.HttpClientName)));
+            provider.GetRequiredService<IHttpClientFactory>().CreateClient(ArtistGridConstants.HttpClientName),
+            stored: provider.GetRequiredService<ArtistGridStoredLists>()));
+        services.TryAddSingleton<ArtistGridIndexService>();
+        services.AddSingleton<IDurableJobHandler, ArtistGridIndexJobHandler>();
         services.TryAddSingleton<ArtistGridMetadataCapabilityAdapter>();
         services.TryAddSingleton<ArtistGridStreamingCapabilityAdapter>(provider => new(
             provider.GetRequiredService<ArtistGridCatalog>(),

@@ -62,6 +62,7 @@ internal static class ActivityPresentation
         "recommendation" => "Recommendations",
         "health" => "Health",
         "storage" => "Backups",
+        "artistgrid" => "ArtistGrid",
         _ => "System"
     };
 }

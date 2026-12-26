@@ -420,6 +420,7 @@ internal static class ActivityJobPresentation
         Core.Jobs.UpkeepSchedules.WantedSongsJobType => "Wanted song retries",
         Core.Jobs.UpkeepSchedules.NewVersionJobType => "Check for a new version",
         Core.Wanted.WantedSongs.JobType => "Look for wanted songs",
+        Core.Providers.ArtistGrid.ArtistGridIndexJobHandler.Type => "Store ArtistGrid's lists for title search",
         _ => "Background task"
     };
 

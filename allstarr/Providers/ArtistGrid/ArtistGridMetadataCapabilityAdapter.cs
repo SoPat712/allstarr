@@ -28,12 +28,22 @@ public sealed class ArtistGridMetadataCapabilityAdapter : IProviderMetadataCapab
         if (!TryOffset(request.Page.Cursor, out var offset))
             return Failure<ProviderPage<ProviderTrackMetadata>>(ProviderErrorKind.PermanentFailure);
 
-        var indexResult = await _catalog.GetArtistIndexAsync(context.CancellationToken).ConfigureAwait(false);
+        var titles = await _catalog.GetTitleIndexAsync().ConfigureAwait(false);
+        var stored = titles != null && FindArtists(titles.Artists, tokens).Count == 0
+            ? await _catalog.FindStoredTrackersAsync(titles, tokens).ConfigureAwait(false)
+            : [];
+        var candidates = stored.ToList();
+        var failures = new List<ProviderError>();
+        // Songs found in the stored copy need nothing from ArtistGrid. Otherwise the query may name an artist: one the
+        // copy knows, or one added since it was built.
+        var indexResult = stored.Count > 0
+            ? ProviderOutcome<ArtistGridArtistIndex>.Success(titles!.Artists)
+            : await GetArtistIndexAsync(titles, context.CancellationToken).ConfigureAwait(false);
+        if (!indexResult.IsSuccess && titles != null)
+            return ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Failure(indexResult.Error!);
         var matches = indexResult.IsSuccess
             ? FindArtists(indexResult.RequireValue(), tokens)
             : [];
-        var candidates = new List<(ArtistGridArtist Artist, ArtistGridTracker Tracker)>();
-        var failures = new List<ProviderError>();
 
         if (matches.Count > 0)
         {
@@ -54,7 +64,7 @@ public sealed class ArtistGridMetadataCapabilityAdapter : IProviderMetadataCapab
                     failures.Add(trackerResult.Error!);
             }
         }
-        else
+        else if (titles == null)
         {
             var cached = _catalog.GetCachedTrackers();
             if (!indexResult.IsSuccess && cached.Count == 0)
@@ -86,16 +96,24 @@ public sealed class ArtistGridMetadataCapabilityAdapter : IProviderMetadataCapab
             : tokens;
         var tracks = new List<(ProviderTrackMetadata Metadata, int LengthRank, bool BestVersion)>();
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (artist, tracker) in candidates)
+        AddMatches(candidates, queryTitleTokens);
+        // The name may be part of another artist's song title instead ("Future ..."), so the whole query is tried as one.
+        if (tracks.Count == 0 && matches.Count > 0 && titles != null)
+            AddMatches(await _catalog.FindStoredTrackersAsync(titles, tokens).ConfigureAwait(false), tokens);
+
+        void AddMatches(IEnumerable<(ArtistGridArtist Artist, ArtistGridTracker Tracker)> lists, IReadOnlyList<string> titleTokens)
         {
-            foreach (var rawTrack in tracker.Tracks)
+            foreach (var (artist, tracker) in lists)
             {
-                if (!IsTitleMatch(rawTrack, queryTitleTokens)) continue;
-                foreach (var source in rawTrack.Sources)
+                foreach (var rawTrack in tracker.Tracks)
                 {
-                    var metadata = TryMapTrack(artist, tracker, rawTrack, source);
-                    if (metadata != null && seenIds.Add(metadata.Id.Value))
-                        tracks.Add((metadata, rawTrack.LengthRank, rawTrack.BestVersion));
+                    if (!IsTitleMatch(rawTrack, titleTokens)) continue;
+                    foreach (var source in rawTrack.Sources)
+                    {
+                        var metadata = TryMapTrack(artist, tracker, rawTrack, source);
+                        if (metadata != null && seenIds.Add(metadata.Id.Value))
+                            tracks.Add((metadata, rawTrack.LengthRank, rawTrack.BestVersion));
+                    }
                 }
             }
         }
@@ -171,16 +189,17 @@ public sealed class ArtistGridMetadataCapabilityAdapter : IProviderMetadataCapab
         if (!ArtistGridTrackId.TryParse(request.Id.Value, out var trackerId, out var gid, out var hash))
             return Failure<ProviderAlbumMetadata>(ProviderErrorKind.NotFound);
         var result = await _catalog.GetTrackerAsync(trackerId, gid, true, false, context.CancellationToken);
-        if (!result.IsSuccess) return ProviderOutcome<ProviderAlbumMetadata>.Failure(result.Error!);
-        var tracker = result.RequireValue();
-        var cached = _catalog.GetCachedTrackers().FirstOrDefault(item => item.Artist.Tracker == trackerId);
-        if (cached.Artist == null) return Failure<ProviderAlbumMetadata>(ProviderErrorKind.NotFound);
+        var stored = result.IsSuccess ? null : await _catalog.ReadStoredListAsync(trackerId, gid, result.Error!).ConfigureAwait(false);
+        if (!result.IsSuccess && stored == null) return ProviderOutcome<ProviderAlbumMetadata>.Failure(result.Error!);
+        var tracker = stored?.ToTracker() ?? result.RequireValue();
+        var artist = stored?.Artist ?? _catalog.GetCachedTrackers().FirstOrDefault(item => item.Artist.Tracker == trackerId).Artist;
+        if (artist == null) return Failure<ProviderAlbumMetadata>(ProviderErrorKind.NotFound);
         var tracks = tracker.Tracks.Where(track => track.AlbumTitle != null && AlbumHash(track.AlbumTitle) == hash)
-            .SelectMany(track => track.Sources.Select(source => TryMapTrack(cached.Artist, tracker, track, source)))
+            .SelectMany(track => track.Sources.Select(source => TryMapTrack(artist, tracker, track, source)))
             .Where(track => track != null).Cast<ProviderTrackMetadata>().ToArray();
         if (tracks.Length == 0) return Failure<ProviderAlbumMetadata>(ProviderErrorKind.NotFound);
         return ProviderOutcome<ProviderAlbumMetadata>.Success(new(request.Id, tracks[0].AlbumTitle!,
-            [new(cached.Artist.Name, new(ProviderId, ProviderResourceKind.Artist, trackerId))], tracks.Length,
+            [new(artist.Name, new(ProviderId, ProviderResourceKind.Artist, trackerId))], tracks.Length,
             tracks[0].Artwork, tracker.ETag, tracks: tracks));
     }
 
@@ -301,6 +320,16 @@ public sealed class ArtistGridMetadataCapabilityAdapter : IProviderMetadataCapab
         return null;
     }
 
+    // The stored names stand in while ArtistGrid can't be reached. A search that was given up has no answer to keep.
+    private async Task<ProviderOutcome<ArtistGridArtistIndex>> GetArtistIndexAsync(ArtistGridTitleIndex? titles,
+        CancellationToken cancellationToken)
+    {
+        var current = await _catalog.GetArtistIndexAsync(cancellationToken).ConfigureAwait(false);
+        return current.IsSuccess || titles == null || current.Error!.Kind == ProviderErrorKind.Canceled
+            ? current
+            : ProviderOutcome<ArtistGridArtistIndex>.Success(titles.Artists);
+    }
+
     private static IReadOnlyList<ArtistMatch> FindArtists(
         ArtistGridArtistIndex index,
         IReadOnlyList<string> queryTokens)
@@ -387,7 +416,7 @@ public sealed class ArtistGridMetadataCapabilityAdapter : IProviderMetadataCapab
         tokens.Count == 0 || Tokens(string.Join(' ', new[] { track.Title }.Concat(track.AlternateTitles)))
             .ToHashSet(StringComparer.Ordinal).IsSupersetOf(tokens);
 
-    private static IReadOnlyList<string> Tokens(string value)
+    internal static IReadOnlyList<string> Tokens(string value)
     {
         var normalized = Normalize(value);
         var tokens = new List<string>();

@@ -22,6 +22,13 @@ internal static class ArtistGridConstants
     public const int MaximumTrackerCacheEntries = 16;
     public const long MaximumTrackerCacheBytes = 32L * 1024 * 1024;
     public static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(15);
+
+    // The stored copy is compressed and leaves out songs without a link, so every list takes a fraction of this; the
+    // cap only stops lists that grow out of all proportion from filling the disk the database is on.
+    public const long MaximumStoredBytes = 256L * 1024 * 1024;
+
+    // As many lists as a title search without the stored copy asks for. They are read from disk while a listener waits.
+    public const int MaximumStoredSearchLists = 8;
 }
 
 internal sealed record ArtistGridArtist(
@@ -75,6 +82,8 @@ internal sealed record ArtistGridTracker(
     IReadOnlyList<ArtistGridRawTrack> Tracks,
     string? ETag,
     long BodyBytes);
+
+internal sealed record ArtistGridDownload(ArtistGridTracker? Tracker);
 
 internal sealed record ArtistGridResolvedTrack(
     string Tracker,
@@ -177,6 +186,7 @@ public sealed class ArtistGridCatalog
 {
     private readonly HttpClient _http;
     private readonly TimeProvider _clock;
+    private readonly ArtistGridStoredLists? _stored;
     private readonly SemaphoreSlim _fetchGate = new(1, 1);
     private readonly object _cacheGate = new();
     private readonly Dictionary<string, ArtistGridCachedTracker> _trackerCache = new(StringComparer.Ordinal);
@@ -186,10 +196,54 @@ public sealed class ArtistGridCatalog
     private long _cacheSequence;
     private long _trackerCacheBytes;
 
-    public ArtistGridCatalog(HttpClient http, TimeProvider? clock = null)
+    public ArtistGridCatalog(HttpClient http, TimeProvider? clock = null, ArtistGridStoredLists? stored = null)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _clock = clock ?? TimeProvider.System;
+        _stored = stored;
+    }
+
+    /// <summary>The title index an administrator had built, or null when there is none.</summary>
+    internal async Task<ArtistGridTitleIndex?> GetTitleIndexAsync() =>
+        _stored == null ? null : await _stored.GetIndexAsync().ConfigureAwait(false);
+
+    /// <summary>The stored lists with a song that has every word of the query in its title, best first. Never asks ArtistGrid.</summary>
+    internal async Task<IReadOnlyList<(ArtistGridArtist Artist, ArtistGridTracker Tracker)>> FindStoredTrackersAsync(
+        ArtistGridTitleIndex index, IReadOnlyList<string> queryWords)
+    {
+        var artists = await Task.Run(() => index.Find(queryWords, ArtistGridConstants.MaximumStoredSearchLists)).ConfigureAwait(false);
+        var lists = await Task.WhenAll(artists.Select(artist =>
+            Task.Run(() => _stored!.ReadListAsync(artist.Tracker, CancellationToken.None)))).ConfigureAwait(false);
+        // Without the stored version tag: the list has often changed since, and a lookup that insists on the version it
+        // was found in would then refuse a song that is still there.
+        return artists.Zip(lists).Where(item => item.Second != null)
+            .Select(item => (item.First, item.Second!.ToTracker() with { ETag = null })).ToArray();
+    }
+
+    /// <summary>
+    /// Fetches a list for the stored copy. It stays out of the memory cache, where the lists of a build would push out the
+    /// ones listeners use. A null list means it is still the one with <paramref name="etag"/>.
+    /// </summary>
+    internal async Task<ProviderOutcome<ArtistGridDownload>> DownloadTrackerAsync(string tracker, string? etag,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var fetched = await FetchAsync(TrackerUri(tracker, null), etag, ArtistGridConstants.MaximumTrackerBodyBytes,
+                cancellationToken).ConfigureAwait(false);
+            if (!fetched.IsSuccess) return ProviderOutcome<ArtistGridDownload>.Failure(fetched.Error!);
+            if (fetched.Value!.NotModified)
+                return etag == null ? Failure<ArtistGridDownload>(ProviderErrorKind.CapabilityUnavailable)
+                    : ProviderOutcome<ArtistGridDownload>.Success(new(null));
+            return TryParseTracker(fetched.Value.Body!, tracker, null, fetched.Value.ETag, out var parsed)
+                ? ProviderOutcome<ArtistGridDownload>.Success(new(parsed))
+                : Failure<ArtistGridDownload>(ProviderErrorKind.CapabilityUnavailable);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception error) when (error is OperationCanceledException or HttpRequestException or IOException)
+        {
+            return Failure<ArtistGridDownload>(ProviderErrorKind.TransientFailure);
+        }
     }
 
     internal IReadOnlyList<(ArtistGridArtist Artist, ArtistGridTracker Tracker)> GetCachedTrackers()
@@ -376,7 +430,7 @@ public sealed class ArtistGridCatalog
         var trackerResult = await GetTrackerAsync(tracker, gid, allowNetwork: true, forceRefresh: true,
             cancellationToken).ConfigureAwait(false);
         if (!trackerResult.IsSuccess)
-            return ProviderOutcome<ArtistGridResolvedTrack>.Failure(trackerResult.Error!);
+            return await ResolveStoredTrackAsync(tracker, gid, sourceHash, trackerResult.Error!).ConfigureAwait(false);
 
         ArtistGridArtist? artist = null;
         lock (_cacheGate)
@@ -386,25 +440,37 @@ public sealed class ArtistGridCatalog
         }
         var trackerValue = trackerResult.RequireValue();
         artist ??= new ArtistGridArtist(trackerValue.Name, tracker, null, null);
+        return SelectTrack(artist, trackerValue, gid, sourceHash) is { } track
+            ? ProviderOutcome<ArtistGridResolvedTrack>.Success(track)
+            : Failure<ArtistGridResolvedTrack>(ProviderErrorKind.NotFound);
+    }
 
-        var matches = trackerValue.Tracks
+    // The audio is on another host than the list, so a song still plays from the stored copy while the list can't be had.
+    private async Task<ProviderOutcome<ArtistGridResolvedTrack>> ResolveStoredTrackAsync(string tracker, string gid,
+        string sourceHash, ProviderError error)
+    {
+        if (await ReadStoredListAsync(tracker, gid, error).ConfigureAwait(false) is { } list &&
+            SelectTrack(list.Artist, list.ToTracker(), gid, sourceHash) is { } track)
+            return ProviderOutcome<ArtistGridResolvedTrack>.Success(track);
+        return ProviderOutcome<ArtistGridResolvedTrack>.Failure(error);
+    }
+
+    /// <summary>The stored copy of a list that could not be fetched because of <paramref name="error"/>, if there is one.</summary>
+    internal async Task<ArtistGridStoredList?> ReadStoredListAsync(string tracker, string gid, ProviderError error) =>
+        _stored != null && error.Kind != ProviderErrorKind.Canceled &&
+        await _stored.ReadListAsync(tracker, CancellationToken.None).ConfigureAwait(false) is { } list &&
+        list.Gid.Equals(gid, StringComparison.Ordinal) ? list : null;
+
+    private static ArtistGridResolvedTrack? SelectTrack(ArtistGridArtist artist, ArtistGridTracker tracker, string gid, string sourceHash)
+    {
+        var selected = tracker.Tracks
             .Select(track => (Track: track, Source: SelectSource(track.Sources, sourceHash)))
             .Where(item => item.Source != null && IsUsableTrack(item.Track))
             .OrderBy(item => item.Source!.CanonicalUrl, StringComparer.Ordinal)
             .ThenBy(item => NormalizeForSearch(item.Track.Title), StringComparer.Ordinal)
             .ThenBy(item => NormalizeForSearch(item.Track.AlbumTitle ?? string.Empty), StringComparer.Ordinal)
-            .ToArray();
-        var selected = matches.FirstOrDefault();
-        if (selected.Source == null)
-            return Failure<ArtistGridResolvedTrack>(ProviderErrorKind.NotFound);
-
-        return ProviderOutcome<ArtistGridResolvedTrack>.Success(new(
-            tracker,
-            gid,
-            artist,
-            selected.Track,
-            selected.Source,
-            trackerValue.ETag));
+            .FirstOrDefault();
+        return selected.Source == null ? null : new(tracker.Tracker, gid, artist, selected.Track, selected.Source, tracker.ETag);
     }
 
     private async Task<ProviderOutcome<ArtistGridFetch>> FetchAsync(
@@ -740,6 +806,14 @@ public sealed class ArtistGridCatalog
         Add("Leaked: ", TrackerDate(String(value, "leak_date")));
         Add("Session: ", String(value, "sub_era"));
         return parts.Count == 0 ? null : string.Join("; ", parts);
+    }
+
+    internal static IReadOnlyList<ArtistGridSource> ParseSources(IReadOnlyList<string> urls)
+    {
+        var sources = new List<ArtistGridSource>(urls.Count);
+        foreach (var url in urls)
+            if (TryParseSource(url, out var source)) sources.Add(source);
+        return sources;
     }
 
     private static bool TryParseSource(string? rawUrl, out ArtistGridSource source)
