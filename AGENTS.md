@@ -153,6 +153,4 @@ Sources owns Services, Accounts (sign-ins people add) and Extensions. For you ow
 - `docs/extensions/` owns the public extension contract.
 - Module README files stay beside specialized code or tools.
 
-The maintainer words the text people read: the site, README, dashboard, errors and guides. When a change adds or rewords such text, list it in the pull request so it can be reviewed, and leave existing wording alone unless the behavior it describes changed.
-
 Describe shipped behavior, not aspirations. Prefer one canonical explanation and link to it instead of copying it. Do not commit local assistant state, prompts, session logs, design-tool state, private infrastructure details, generated reports, or credentials. A new public document under `docs/` must be inside one of the folders `.gitignore` lists as public, or be added to that list.
