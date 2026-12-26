@@ -3,11 +3,11 @@
 # Then open the dashboard at http://localhost:5275 on this machine. Music apps connect to port 5274.
 # To change a port or a folder, use a .env file beside this one instead of editing it, so a newer copy of this file
 # can simply replace it when you update.
-# Guide: https://github.com/SoPat712/allstarr/blob/main/README.md#quick-start
+# Guide: https://github.com/SoPat712/allstarr/blob/beta/README.md#quick-start
 name: allstarr
 services:
   allstarr:
-    image: "${ALLSTARR_IMAGE:-ghcr.io/sopat712/allstarr:3.0.0}"
+    image: "${ALLSTARR_IMAGE:-ghcr.io/sopat712/allstarr:3.0.0-beta.17}"
     restart: unless-stopped
     ports:
     - "${PROXY_BIND_ADDRESS:-0.0.0.0}:${PROXY_PORT:-5274}:8080"
@@ -50,9 +50,9 @@ services:
   session-verifier:
     # Carries Allstarr's own version: every release publishes both images under the same number. When this one can't be
     # downloaded, Compose builds it from the repository instead, so Allstarr itself still starts.
-    image: "${SESSION_VERIFIER_IMAGE:-ghcr.io/sopat712/allstarr-session-verifier:3.0.0}"
+    image: "${SESSION_VERIFIER_IMAGE:-ghcr.io/sopat712/allstarr-session-verifier:3.0.0-beta.17}"
     build:
-      context: "https://github.com/SoPat712/allstarr.git#main:sidecars/session-verifier"
+      context: "https://github.com/SoPat712/allstarr.git#beta:sidecars/session-verifier"
     restart: unless-stopped
     deploy:
       replicas: ${SESSION_VERIFIER_INSTANCES:-1}

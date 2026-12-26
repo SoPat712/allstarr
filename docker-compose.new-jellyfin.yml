@@ -3,7 +3,7 @@
 #
 # It goes beside docker-compose.yml under the name docker-compose.override.yml, and "docker compose" reads the two
 # together. To change the music folder or a port, use a .env file instead of editing this one.
-# Guide: https://github.com/SoPat712/allstarr/blob/main/docs/operations/deployment-profiles.md#start-from-nothing
+# Guide: https://github.com/SoPat712/allstarr/blob/beta/docs/operations/deployment-profiles.md#start-from-nothing
 services:
   # Jellyfin is a project of its own, https://jellyfin.org, and this is the image they publish. Allstarr's updates never
   # change it. It listens on port 8096, and your music is /music in there, which it can only read.

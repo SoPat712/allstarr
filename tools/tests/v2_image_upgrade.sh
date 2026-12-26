@@ -14,7 +14,7 @@ V2_IMAGE=ghcr.io/sopat712/allstarr:2.0.4
 V2_SUBSONIC_IMAGE=ghcr.io/sopat712/allstarr:2.0.5
 V3_IMAGE=allstarr-v2-qualification:current
 # The newest public version 3 release, which an installation is updated from. Raise it with each release.
-PREVIOUS_IMAGE=ghcr.io/sopat712/allstarr:3.0.0-beta.17
+PREVIOUS_IMAGE=ghcr.io/sopat712/allstarr:3.0.0-beta.16
 # Version 3 refuses a data or cache folder on tmpfs, as /tmp is on some hosts, so the folders never default to /tmp:
 # they go under ALLSTARR_QUALIFICATION_DIR, else the CI runner's temp folder, else TMPDIR, else this checkout.
 WORK_ROOT="${ALLSTARR_QUALIFICATION_DIR:-${RUNNER_TEMP:-${TMPDIR:-$ROOT}}}"

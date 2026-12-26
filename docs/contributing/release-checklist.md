@@ -39,18 +39,16 @@ Installing and updating mean downloading that one file, so publish in this order
 
 1. Push the tag and create its GitHub release.
 2. Wait for the publication workflow. Its last job, `release-files`, checks that both images can be pulled for amd64 and arm64 without signing in, then attaches `docker-compose.yml`, `example.env` and the two `docker-compose.new-*.yml` files for [people without a media server](../operations/deployment-profiles.md#start-from-nothing) to the release. If the release doesn't exist yet, the job waits half an hour for it and then fails; create it and re-run the job.
-3. Move the `beta` branch to the release commit. People following the newest beta download the Compose file from that branch, so moving it earlier hands people a file whose images don't exist yet.
+3. Move the `beta` branch to the release commit. The README's quick start downloads the Compose file from that branch, so moving it earlier hands people a file whose images don't exist yet.
 
 GitHub creates every new package as private, and the workflow can't change that. Before the first release with a new image, run the publication workflow by hand from `dev`, which publishes that image under the `dev` tag, and make the package public in its settings on GitHub.
 
-The README, [deployment](../operations/deployment-profiles.md#install) (the links under Start from nothing too) and the website download from `releases/latest/download/`, which follows the newest release that isn't a pre-release. A pre-release never moves it.
+After 3.0.0 is released as stable, `releases/latest/download/docker-compose.yml` starts to work. Switch the links in the README, [deployment](../operations/deployment-profiles.md#install) (the ones under Start from nothing too) and the website to it then.
 
 Keep existing version tags fixed. If something needs correcting, publish another version. Announce the version, short changelog and any required setup together, then verify one tester's sign-in, playback and seek before inviting the rest of the group.
 
 ## GAMDL qualification record
 
 On 2026-10-08, [GAMDL 3.9.1](https://github.com/glomatico/gamdl/releases/tag/3.9.1) was the current stable release, published 2026-09-22. The gateway pin was updated from 3.8.2. All 83 gateway and account-binding fixtures and 15 actual CLI parser cases passed; the Docker-pinned uv version accepted the lock and a frozen install. Its Linux wheels support the gateway's Python 3.12 Bookworm image on x64 and ARM64. To be clear, these offline checks aren't a live Apple subscription or wrapper playback test.
-
-On 2026-12-25, [GAMDL 5.0](https://github.com/glomatico/gamdl/releases) was the current release. Version 3.0.0 stays on 3.9.1: 5.0 changes the command line and the sign-in the gateway is built around, so it gets its own qualification after 3.0.0 instead of a late change before it.
 
 The gateway additionally tests its account-bound entrypoint because upstream wrapper mode does not use `--cookies-path`. Selected-account and wrapper-account identities must match before wrapper-backed media can run. The selected account remains the catalog and personal-library API owner.
