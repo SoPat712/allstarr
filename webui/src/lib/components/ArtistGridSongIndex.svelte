@@ -100,7 +100,16 @@
             ? `${building.refresh ? "Refreshing" : "Building"}: ${building.done ?? 0} of ${countLabel(building.total, "list")}`
             : "Starting…"}
       </span>
-      {#if percent !== null}<progress max="100" value={percent} aria-label="Lists fetched">{percent}%</progress>{/if}
+      {#if percent !== null}<div
+          class="song-index-bar"
+          role="progressbar"
+          aria-label="Lists fetched"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+        >
+          <i style:width={`${percent}%`}></i>
+        </div>{/if}
     </div>
     <div class="song-index-actions">
       <Button variant="outline" disabled={busy || building.cancelling} onclick={() => void cancel()}>Stop</Button>
@@ -177,10 +186,17 @@
     gap: var(--space-2);
     font-size: var(--text-sm);
   }
-  .song-index-progress progress {
-    width: 100%;
-    height: 0.375rem;
-    accent-color: var(--color-signal);
+  .song-index-bar {
+    height: 8px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--color-panel-raised);
+  }
+  .song-index-bar i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--color-signal);
   }
   .song-index-actions {
     display: flex;

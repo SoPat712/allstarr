@@ -88,7 +88,7 @@ test("Nothing is fetched until an administrator starts the copy, and the build s
   // The card asks again by itself while a build runs.
   state.status = building(120);
   await expect(card(page)).toContainText("Building: 120 of 606 lists");
-  await expect(card(page).getByRole("progressbar", { name: "Lists fetched" })).toHaveAttribute("value", "20");
+  await expect(card(page).getByRole("progressbar", { name: "Lists fetched" })).toHaveAttribute("aria-valuenow", "20");
 
   state.status = built;
   await expect(card(page)).toContainText("606 lists, 81,234 songs, 48 MB on this server.");
