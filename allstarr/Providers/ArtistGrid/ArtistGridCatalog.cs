@@ -547,7 +547,9 @@ public sealed class ArtistGridCatalog
 
     private static ProviderError? ErrorFor(System.Net.HttpStatusCode status) => status switch
     {
-        System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone => new(ProviderErrorKind.NotFound),
+        // ArtistGrid answers 422 for a list that was taken down, and 404 for one that was deleted or made private.
+        System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone or System.Net.HttpStatusCode.UnprocessableEntity
+            => new(ProviderErrorKind.NotFound),
         System.Net.HttpStatusCode.Unauthorized => new(ProviderErrorKind.Unauthorized),
         System.Net.HttpStatusCode.Forbidden => new(ProviderErrorKind.Forbidden),
         System.Net.HttpStatusCode.TooManyRequests => new(ProviderErrorKind.RateLimited, TimeSpan.FromSeconds(30)),

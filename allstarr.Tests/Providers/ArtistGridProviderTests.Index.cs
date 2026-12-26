@@ -107,6 +107,47 @@ public sealed partial class ArtistGridProviderTests(ITestOutputHelper output) : 
     }
 
     [Fact]
+    public async Task IndexBuild_LeavesOutListsThatNoLongerExistWithoutCountingThemAsFailures()
+    {
+        var gone = Enumerable.Range(0, 7).Select(number => ($"Gone {number}", $"gone-{number}")).ToArray();
+        var site = new Site([("Mira Vane", "mira"), .. gone, ("Otto Lark", "otto"), .. Enumerable.Range(0, 8).Select(number => ($"Act {number}", $"act-{number}"))]);
+        var store = Store();
+        await BuildAsync(site, store);
+        Assert.Equal(17, (await store.GetIndexAsync())!.Lists);
+
+        // Seven lists in a row are taken down (422) or deleted (404): more than the failures a build gives up after.
+        foreach (var (_, tracker) in gone)
+            site.Answers[tracker] = _ => new HttpResponseMessage(tracker.EndsWith('3') ? HttpStatusCode.NotFound : HttpStatusCode.UnprocessableEntity);
+        site.Requests.Clear();
+        var build = await BuildAsync(site, store, refresh: true);
+
+        Assert.Equal(DurableJobCompletionKind.Succeeded, build.Completion.Kind);
+        var index = (await Store().GetIndexAsync())!;
+        Assert.Equal((10, 0), (index.Lists, index.UnreadLists));
+        Assert.Equal("Stored 10 of 10 ArtistGrid lists.", build.Progress[^1].Message);
+        // Each is asked for once, at the usual pace, and what was stored of it is removed.
+        Assert.Equal(17, site.Requests.Count(path => path.StartsWith("/sh/", StringComparison.Ordinal)));
+        Assert.All(build.Waits, wait => Assert.Equal(TimeSpan.FromSeconds(1), wait));
+        Assert.Equal(11, Directory.GetFiles(IndexFolder).Length);
+    }
+
+    [Fact]
+    public async Task IndexBuild_KeepsTheEarlierCopyWhenMostListsAreSaidToBeGone()
+    {
+        var site = new Site(("Mira Vane", "mira"), ("Otto Lark", "otto"), ("Act One", "act-1"));
+        var store = Store();
+        await BuildAsync(site, store);
+        foreach (var tracker in new[] { "mira", "otto" })
+            site.Answers[tracker] = _ => new HttpResponseMessage(HttpStatusCode.NotFound);
+
+        var build = await BuildAsync(site, store, refresh: true);
+
+        Assert.Equal(DurableJobCompletionKind.Failed, build.Completion.Kind);
+        Assert.Equal(ArtistGridIndexJobHandler.UnavailableCode, build.Completion.ErrorCode);
+        Assert.Equal(3, (await Store().GetIndexAsync())!.Lists);
+    }
+
+    [Fact]
     public async Task IndexBuild_StopsStoringAtItsSizeLimitAndStillServesWhatFits()
     {
         var site = new Site(("Mira Vane", "mira"), ("Otto Lark", "otto"));

@@ -47,6 +47,7 @@ public sealed class ArtistGridIndexJobHandler(ArtistGridCatalog catalog, ArtistG
         var wanted = artists.DistinctBy(artist => artist.Tracker, StringComparer.Ordinal).ToArray();
         var titles = new List<ArtistGridListTitles>(wanted.Length);
         var unread = 0;
+        var gone = 0;
         var full = false;
         for (var done = 0; done < wanted.Length; done++)
         {
@@ -60,7 +61,14 @@ public sealed class ArtistGridIndexJobHandler(ArtistGridCatalog catalog, ArtistG
                 if (requests.GaveUp)
                     return DurableJobCompletion.Failure(UnavailableCode,
                         $"ArtistGrid stopped answering after {done} of {wanted.Length} lists. Start again later to go on from there.");
-                if (!download.IsSuccess) unread++;
+                // ArtistGrid still names artists whose lists were taken down or deleted. Such a list is no longer part
+                // of the copy, and neither is what was stored of it.
+                if (download.Error?.Kind == ProviderErrorKind.NotFound)
+                {
+                    gone++;
+                    list = null;
+                }
+                else if (!download.IsSuccess) unread++;
                 else
                 {
                     var current = download.RequireValue().Tracker is { } tracker
@@ -74,8 +82,14 @@ public sealed class ArtistGridIndexJobHandler(ArtistGridCatalog catalog, ArtistG
             if (list != null) titles.Add(ArtistGridTitleIndex.Pack(artist.Tracker, list.ToTracker().Tracks));
         }
 
+        // A few lists are always gone. Most of them gone means the answers are wrong, not the lists, and an index built
+        // from that would replace a good one with nearly nothing.
+        if (gone > wanted.Length / 2)
+            return DurableJobCompletion.Failure(UnavailableCode,
+                $"ArtistGrid said {gone} of {wanted.Length} lists no longer exist, which can't be right. Try again later.");
+
         await store.PublishAsync(new(ArtistGridStoredLists.Version, _clock.GetUtcNow(), unread, full, artists, titles), cancellationToken);
-        await context.ReportProgressAsync(new("Lists", Summary(titles.Count, wanted.Length, unread, full), wanted.Length, wanted.Length),
+        await context.ReportProgressAsync(new("Lists", Summary(titles.Count, wanted.Length - gone, unread, full), wanted.Length, wanted.Length),
             cancellationToken);
         return DurableJobCompletion.Success();
     }
@@ -105,7 +119,8 @@ public sealed class ArtistGridIndexJobHandler(ArtistGridCatalog catalog, ArtistG
                 _asked = true;
                 var outcome = await ask();
                 cancellationToken.ThrowIfCancellationRequested();
-                _failures = outcome.IsSuccess ? 0 : _failures + 1;
+                // A list that no longer exists is an answer, not a sign that ArtistGrid is in trouble.
+                _failures = outcome.IsSuccess || outcome.Error!.Kind == ProviderErrorKind.NotFound ? 0 : _failures + 1;
                 _askedToWait = outcome.Error?.RetryAfter ?? TimeSpan.Zero;
                 if (outcome.IsSuccess || GaveUp || attempt == AttemptsPerList ||
                     outcome.Error!.Kind is not (ProviderErrorKind.TransientFailure or ProviderErrorKind.RateLimited)) return outcome;
