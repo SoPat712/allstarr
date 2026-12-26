@@ -263,6 +263,57 @@ public sealed partial class ExtensionCapabilityAdapterTests
         });
     }
 
+    [Fact]
+    public async Task CatalogProbe_StoppedByItsTimeLimitLeavesTheSourceWorking()
+    {
+        // The first search never comes back, as a service that hangs does; the later ones are ordinary.
+        const string script = """
+            var hangs = true;
+            registerExtension({customSearch:function(){
+              http.get('https://catalog.example.test/search');
+              if (hangs) { hangs = false; while (true) {} }
+              return [{id:'native-track',name:'Song',artists:'Artist',item_type:'track'}];
+            }});
+            """;
+        var root = Path.Combine(Path.GetTempPath(), "allstarr-catalog-probe", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var source = JsonSerializer.Serialize(new
+            {
+                name = "catalog-fixture",
+                type = new[] { "metadata_provider", "download_provider" },
+                permissions = new { network = new[] { "catalog.example.test" } }
+            });
+            var normalized = SpotiFlacExtensionCompatibility.NormalizeManifest(source, script);
+            var manifest = ExtensionSdkV1.ParseManifest(normalized);
+            var requests = 0;
+            var handler = new AppleProviderTestFactory.Handler(request =>
+            {
+                Interlocked.Increment(ref requests);
+                return new HttpResponseMessage(HttpStatusCode.OK) { RequestMessage = request, Content = new StringContent("{}") };
+            });
+            var sandbox = new ExtensionSandbox(root, normalized, script, new HttpClientFactory(handler), NullLogger.Instance,
+                new ExtensionRuntimePermissionSet(new HashSet<string>(["https://catalog.example.test/"]), new HashSet<string>(), new HashSet<string>()),
+                Path.Combine(root, "runtime"), hookTimeout: TimeSpan.FromSeconds(1));
+
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            await new ExtensionHealthCapabilityAdapter(sandbox, manifest).ProbeAsync(Context(manifest.Id), new(ProviderCapabilityKind.Metadata));
+            Assert.True(System.Diagnostics.Stopwatch.GetElapsedTime(started) >= TimeSpan.FromMilliseconds(900), "the check wasn't stopped by its time limit");
+            var checking = Volatile.Read(ref requests);
+
+            // A check may make eight requests. Were its limit still in place, the searches after it would be refused.
+            var metadata = new ExtensionMetadataCapabilityAdapter(sandbox, manifest);
+            for (var search = 1; search <= 12; search++)
+            {
+                var found = await metadata.SearchTracksAsync(Context(manifest.Id), new("song", new ProviderPageRequest(10)));
+                Assert.True(found.IsSuccess, $"search {search}: {found.Error?.Code}");
+                Assert.Single(found.RequireValue().Items);
+            }
+            Assert.Equal(checking + 12, Volatile.Read(ref requests));
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+    }
+
     private static async Task WithCatalogProbe(string script, HttpStatusCode status,
         Func<ExtensionHealthCapabilityAdapter, ExtensionSdkManifest, List<string>, Task> verify, string? nativeCatalog = null)
     {

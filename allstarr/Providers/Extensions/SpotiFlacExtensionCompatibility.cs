@@ -656,6 +656,8 @@ public static class SpotiFlacExtensionCompatibility
         }
         var _sfTrackContext = null;
         function _allstarrPrepareInvocation(accountContext) {
+          // A check that its time limit stopped never reached its own clean-up.
+          if (_sfProbeRestore) _sfProbeRestore();
           var settings = {};
           var defaults = _allstarrDefaultSettings || {};
           for (var defaultKey in defaults) if (Object.prototype.hasOwnProperty.call(defaults, defaultKey)) settings[defaultKey] = defaults[defaultKey];
@@ -1003,7 +1005,12 @@ public static class SpotiFlacExtensionCompatibility
             Number(value.upstreamStatusCode || value.statusCode || 0) >= 400) ? _sfProbeFailure(value) : null;
         }
         var _sfProbeSampleId = null;
+        // Puts back the request functions a check has limited. The engine stops a call that runs out of time without
+        // running the script's finally blocks, so the next call does it; otherwise every later request of this source
+        // would be refused as one request too many for a check.
+        var _sfProbeRestore = null;
         function _sfProbeCatalog(check) {
+          if (_sfProbeRestore) _sfProbeRestore();
           _sfProbeSampleId = null;
           var started = Date.now(), requests = 0, exceeded = false, failure = null, sourceFailure = null, failureSamples = [];
           function rememberFailure(reason) {
@@ -1033,13 +1040,15 @@ public static class SpotiFlacExtensionCompatibility
             http[name] = function() { return bounded(originals[name], http, arguments); };
           });
           globalThis.fetch = function() { return bounded(originalFetch, globalThis, arguments); };
+          _sfProbeRestore = function() {
+            Object.keys(originals).forEach(function(name) { http[name] = originals[name]; });
+            globalThis.fetch = originalFetch;
+            _sfProbeRestore = null;
+          };
           var reason;
           try { reason = check(rememberFailure); }
           catch (error) { reason = failure || _sfProbeFailure(error); }
-          finally {
-            Object.keys(originals).forEach(function(name) { http[name] = originals[name]; });
-            globalThis.fetch = originalFetch;
-          }
+          finally { _sfProbeRestore(); }
           if (exceeded) reason = 'probe-limit-exceeded';
           else if (reason && (sourceFailure || failure)) reason = sourceFailure || failure;
           return { status: reason ? 'Unavailable' : 'Healthy', observedAt: new Date().toISOString(),
