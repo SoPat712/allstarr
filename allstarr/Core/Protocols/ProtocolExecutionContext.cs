@@ -38,6 +38,11 @@ public sealed record ProtocolExecutionContext
     internal bool RefreshLyrics { get; init; }
     /// <summary>Asks the services again instead of using what they answered to the same search a while ago.</summary>
     internal bool RefreshSearch { get; init; }
+    /// <summary>
+    /// The only services a streamed search asks, by id; null asks every service the listener uses. Naming a service picks
+    /// it by hand, so one set to Manual only is asked too, but one that is off or closed to the listener still isn't.
+    /// </summary>
+    internal IReadOnlySet<string>? SearchSources { get; init; }
     public ProtocolExecutionContext(
         ProtocolKind protocol,
         string backendInstanceId,

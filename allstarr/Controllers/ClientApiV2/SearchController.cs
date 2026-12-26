@@ -20,8 +20,9 @@ public sealed class SearchController(V2SearchEndpoints search) : ClientApiV2Cont
     public Task<IActionResult> Get(
         [FromQuery, Description("Search text, from 1 to 200 characters after trimming.")] string? q,
         [FromQuery, Range(1, 200), Description("Maximum mixed results and results per section; defaults to 40.")] int limit = 40,
-        [FromQuery, Description("Comma-separated songs, albums, artists and playlists; defaults to all four.")] string? types = null) =>
-        search.StreamAsync(HttpContext, Execution, q, limit, types);
+        [FromQuery, Description("Comma-separated songs, albums, artists and playlists; defaults to all four.")] string? types = null,
+        [FromQuery, Description("Comma-separated service ids to ask, at most 20, as in providers and source; the library has its own id. Nothing else is searched. An id that is unknown or off adds nothing. Defaults to every service and the library.")] string? sources = null) =>
+        search.StreamAsync(HttpContext, Execution, q, limit, types, sources);
 
     [HttpGet("lyrics")]
     [EndpointName("searchLyricsV2")]

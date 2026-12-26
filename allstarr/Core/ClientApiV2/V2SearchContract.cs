@@ -10,6 +10,10 @@ public sealed record V2SearchSnapshot(
     [property: JsonPropertyName("revision")] int Revision,
     [property: JsonPropertyName("done")] bool Done,
     [property: JsonPropertyName("providers")] IReadOnlyList<string> Providers,
+    [property: JsonPropertyName("matches"), Description("Hits per service id and section before the cut by limit, the library included. A hit that stands for several services counts once for each. Services and sections without hits are left out.")]
+    IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Matches,
+    [property: JsonPropertyName("sourceNames"), Description("The name to show for each service id in matches, as sourceName gives it on a hit.")]
+    IReadOnlyDictionary<string, string> SourceNames,
     [property: JsonPropertyName("top")] V2SearchHit? Top,
     [property: JsonPropertyName("items")] IReadOnlyList<V2SearchHit> Items,
     [property: JsonPropertyName("sections")] IReadOnlyDictionary<string, V2SearchHit[]> Sections,

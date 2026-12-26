@@ -25,12 +25,15 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
     // Songs are read this many at a time, and a snapshot waits only for the details of the first this many it lists.
     private const int ShownFirst = 12;
 
-    public async Task<IActionResult> StreamAsync(HttpContext http, ProtocolExecutionContext execution, string? q, int limit, string? types)
+    public async Task<IActionResult> StreamAsync(HttpContext http, ProtocolExecutionContext execution, string? q, int limit, string? types,
+        string? sources = null)
     {
         var query = q?.Trim() ?? "";
         if (query.Length is < 1 or > 200 || limit is < 1 or > 200 ||
             !V2Query.TryNames(types, Types, out var selected) || (types != null || http.Request.Query.ContainsKey("types")) && selected.Count == 0 ||
-            new[] { "q", "limit", "types" }.Any(key => http.Request.Query[key].Count > 1)) return new BadRequestResult();
+            new[] { "q", "limit", "types", "sources" }.Any(key => http.Request.Query[key].Count > 1)) return new BadRequestResult();
+        HashSet<string>? named = null;
+        if ((sources != null || http.Request.Query.ContainsKey("sources")) && !V2Query.TrySources(sources, out named)) return new BadRequestResult();
         if (types == null) selected = new(Types, StringComparer.Ordinal);
         var requested = selected.Select(type => type switch { "songs" => "Audio", "albums" => "MusicAlbum", "artists" => "MusicArtist", _ => "Playlist" })
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -231,7 +234,8 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
             // The top hit carries the same alsoOn as its row in the lists.
             var top = first == null ? null : sections.Values.SelectMany(values => values).Concat(items)
                 .FirstOrDefault(hit => hit.Kind == first.Kind && hit.Id == first.Id) ?? first;
-            await V2SearchStream.WriteResponseAsync(http, new V2SearchSnapshot(revision, late != null, batch.Providers,
+            var (matches, sourceNames) = Matches(batch.Ranked, read);
+            await V2SearchStream.WriteResponseAsync(http, new V2SearchSnapshot(revision, late != null, batch.Providers, matches, sourceNames,
                 top, items, sections, late), disconnected);
         }
         try
@@ -275,7 +279,7 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
             }
             await WaitAsync(songs, shown, full: batch.Late != null, token);
             await WriteAsync(batch, rows, revision, batch.Late);
-        }, Queue, libraryItems);
+        }, Queue, libraryItems, named);
     }
 
     public async Task<V2Result> LyricsAsync(HttpContext http, ProtocolExecutionContext execution, string? q, int limit)
@@ -318,6 +322,34 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
         .GroupBy(item => item.Id, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First().Track, StringComparer.Ordinal);
 
     private static string Id(RankedSearchRow row) => row.Item["Id"]!.GetValue<string>();
+
+    // Hits per service and section before the cut. Songs already read count as the lists show them: one per track id, and
+    // none for a song that couldn't be read. Songs below the cut are not read, so each counts as ranked.
+    private static (IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Matches, IReadOnlyDictionary<string, string> Names) Matches(
+        IReadOnlyDictionary<string, RankedSearchRow[]> ranked, IReadOnlyDictionary<string, V2Track?> read)
+    {
+        var matches = new Dictionary<string, IReadOnlyDictionary<string, int>>(StringComparer.Ordinal);
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (section, rows) in ranked)
+        {
+            var counted = new HashSet<(string Source, string Hit)>();
+            foreach (var row in rows)
+            {
+                var source = Id(row);
+                var hit = section == "songs" && !read.ContainsKey(source) ? source : HitId(section, source, read.GetValueOrDefault(source));
+                if (hit == null) continue;
+                foreach (var (id, name) in row.Sources())
+                {
+                    if (!counted.Add((id, hit))) continue;
+                    names.TryAdd(id, name);
+                    if (!matches.TryGetValue(id, out var sections)) matches[id] = sections = new Dictionary<string, int>(StringComparer.Ordinal);
+                    var counts = (Dictionary<string, int>)sections;
+                    counts[section] = counts.GetValueOrDefault(section) + 1;
+                }
+            }
+        }
+        return (matches, names);
+    }
 
     // A few songs a search reads together: first without their match summaries, then in full.
     private sealed class SongRead
@@ -365,6 +397,15 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
             .Select(artist => new V2Ref(V2Ids.ArtistRef(artist.Id), artist.Name.Trim())).ToArray();
     }
 
+    // Null for a row that can't be a hit: a song without its track, or an id this API has no form for.
+    private static string? HitId(string section, string source, V2Track? track) => section switch
+    {
+        "songs" => track?.Id,
+        "albums" => V2Ids.IsValidSource(source, V2IdKind.Album) ? V2Ids.Album(source) : null,
+        "artists" => V2Ids.ArtistRef(source),
+        _ => V2Ids.IsValidSource(source, V2IdKind.Playlist) ? V2Ids.Playlist(source) : null
+    };
+
     private static KeyValuePair<string, V2SearchHit>? Project(RankedSearchRow row, V2Track? track)
     {
         var item = JsonSerializer.SerializeToElement(row.Item);
@@ -373,13 +414,7 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
         var external = row.Native == null;
         var artwork = V2ArtworkUrls.For(source, item.TryGetProperty("ImageTags", out var tags) ? Text(tags, "Primary") : null);
         var kind = row.Section switch { "songs" => "track", "albums" => "album", "artists" => "artist", _ => "playlist" };
-        var id = kind switch
-        {
-            "track" => track?.Id,
-            "album" => V2Ids.IsValidSource(source, V2IdKind.Album) ? V2Ids.Album(source) : null,
-            "artist" => V2Ids.ArtistRef(source),
-            _ => V2Ids.IsValidSource(source, V2IdKind.Playlist) ? V2Ids.Playlist(source) : null
-        };
+        var id = HitId(row.Section, source, track);
         if (id == null) return null;
         var hit = new V2SearchHit(id, kind, row.Score, Text(item, "source") ?? "", Text(item, "sourceName") ?? "");
         IReadOnlyList<V2SearchSource>? Copies(V2IdKind copyKind, Func<string, string> v2) => Entries(item, "alsoOn")

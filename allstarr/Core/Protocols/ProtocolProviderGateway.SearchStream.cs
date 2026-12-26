@@ -56,6 +56,8 @@ public sealed partial class ProtocolProviderGateway
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10), clock);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(protocol.CancellationToken, cancellationToken, deadline.Token);
         var token = stop.Token;
+        var named = protocol.SearchSources?.Select(NormalizeProvider).ToHashSet(StringComparer.Ordinal);
+        IReadOnlyList<string> Asked(IReadOnlyList<string> order) => named == null ? order : order.Where(named.Contains).ToArray();
         protocol = new(protocol.Protocol, protocol.BackendInstanceId, protocol.VerifiedBackendPrincipalId,
             protocol.Principal, protocol.CorrelationId, clock.GetUtcNow().AddSeconds(10), token, protocol.Client)
         { Policy = protocol.Policy };
@@ -69,19 +71,22 @@ public sealed partial class ProtocolProviderGateway
             var settings = SearchSettings;
             var searchOrder = ResolveProviderOrder(ProviderCapabilityKind.Metadata, policy);
             limit = Math.Clamp(limit, 1, 200);
-            if (songs || albums || artists)
+            // A plan given no services allows all of them, so a named search that leaves none isn't planned at all.
+            var asked = Asked(searchOrder);
+            if ((songs || albums || artists) && (named == null || asked.Count > 0))
             {
                 var plan = await router.PlanAsync<IProviderMetadataCapability>(Request(protocol, actor,
-                    ProviderCapabilityKind.Metadata, "protocol-stream-search", searchOrder,
+                    ProviderCapabilityKind.Metadata, "protocol-stream-search", asked,
                     null, purpose: ProviderRoutePurpose.ManualSelection)).WaitAsync(token);
                 foreach (var candidate in plan.Candidates)
                     pending.Add((candidate.Provider.Id, MetadataAsync(candidate)));
             }
-            if (playlists)
+            var askedPlaylists = playlists ? Asked(ResolveProviderOrder(ProviderCapabilityKind.Playlist, policy)) : [];
+            if (playlists && (named == null || askedPlaylists.Count > 0))
             {
                 var plan = await router.PlanAsync<IProviderPlaylistCapability>(Request(protocol, actor,
-                    ProviderCapabilityKind.Playlist, "protocol-stream-playlist-search", ResolveProviderOrder(ProviderCapabilityKind.Playlist, policy),
-                    null)).WaitAsync(token);
+                    ProviderCapabilityKind.Playlist, "protocol-stream-playlist-search", askedPlaylists, null,
+                    purpose: named == null ? ProviderRoutePurpose.Automatic : ProviderRoutePurpose.ManualSelection)).WaitAsync(token);
                 foreach (var candidate in plan.Candidates)
                     pending.Add((candidate.Provider.Id, PlaylistsAsync(candidate)));
             }

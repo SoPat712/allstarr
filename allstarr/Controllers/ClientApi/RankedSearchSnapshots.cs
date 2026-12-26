@@ -25,6 +25,28 @@ internal sealed record RankedSearchRow(JsonObject Item, string Section, Song? So
     internal (int Service, int Index) Place { get; set; }
     /// <summary>How well an album fits what was typed, before another artist's album steps back for the one named.</summary>
     internal double? AlbumFit { get; set; }
+    /// <summary>
+    /// Services whose copy joined this row, id to name. It keeps the ones alsoOn leaves out because their copy has an id
+    /// already listed.
+    /// </summary>
+    private Dictionary<string, string> Joined { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Every service this row stands for, the library included, id to name.</summary>
+    internal IReadOnlyDictionary<string, string> Sources()
+    {
+        var sources = new Dictionary<string, string>(Joined, StringComparer.Ordinal);
+        // A combined artist is labelled Allstarr, which is not a service; its parts are all in alsoOn.
+        foreach (var part in (Item["alsoOn"] as JsonArray)?.OfType<JsonObject>().Prepend(Item) ?? [Item])
+            if (part["source"]?.GetValue<string>() is { Length: > 0 } id && id != V2SearchStream.CombinedSource)
+                sources.TryAdd(id, part["sourceName"]?.GetValue<string>() ?? id);
+        return sources;
+    }
+
+    internal void StandsForToo(RankedSearchRow copy)
+    {
+        foreach (var (id, name) in copy.Sources()) Joined.TryAdd(id, name);
+    }
+
     private string? recordingTitle;
     internal string RecordingTitle => recordingTitle ??= SearchRelevanceRanker.RecordingTitle(Song?.Title ?? Native!.Name,
         Song?.Artist ?? Native?.ArtistText, Song?.AlbumArtist ?? Native?.AlbumArtistText);
@@ -82,8 +104,10 @@ internal sealed record RankedSearchRow(JsonObject Item, string Section, Song? So
     }
 }
 
+/// <param name="Ranked">Every section before the cut by the limit.</param>
 internal sealed record RankedSearchBatch(int Revision, IReadOnlyList<string> Providers, RankedSearchRow? Top,
-    IReadOnlyList<RankedSearchRow> Items, IReadOnlyDictionary<string, RankedSearchRow[]> Sections, IReadOnlyList<string>? Late);
+    IReadOnlyList<RankedSearchRow> Items, IReadOnlyDictionary<string, RankedSearchRow[]> Sections, IReadOnlyList<string>? Late,
+    IReadOnlyDictionary<string, RankedSearchRow[]> Ranked);
 
 /// <param name="publish">Given each snapshot when it is due; the last one has its late providers set.</param>
 /// <param name="prepare">
@@ -327,6 +351,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
     // its own service's copies has no alsoOn. Neither does a copy with an id already listed: choosing it would play the same song.
     private void Join(RankedSearchRow listed, RankedSearchRow copy)
     {
+        listed.StandsForToo(copy);
         var listedAlso = listed.Item["alsoOn"] as JsonArray;
         var also = listedAlso ?? [Entry(listed)];
         foreach (var entry in copy.Item["alsoOn"] is JsonArray copies ? copies.OfType<JsonObject>().Select(part => part.DeepClone().AsObject()) : [Entry(copy)])
@@ -362,6 +387,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
     {
         static IEnumerable<JsonObject> Parts(RankedSearchRow row) => row.Item["alsoOn"] is JsonArray parts
             ? parts.OfType<JsonObject>().Select(part => part.DeepClone().AsObject()) : [Entry(row)];
+        copy.StandsForToo(listed);
         var own = copy.Item["source"]?.GetValue<string>();
         var also = new JsonArray(Entry(copy));
         foreach (var part in Parts(copy).Skip(1).Concat(Parts(listed))
@@ -514,7 +540,8 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         if (top != null && !visible[top.Section].Contains(top))
             visible[top.Section] = visible[top.Section].Take(limit - 1).Append(top).ToArray();
         ++revision;
-        await publish(new(revision, providers.ToArray(), top, mixed.Take(limit).ToArray(), visible, late), waiting);
+        await publish(new(revision, providers.ToArray(), top, mixed.Take(limit).ToArray(), visible, late,
+            sections.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray())), waiting);
     }
 
     private static bool IsSong(RankedSearchRow row) => row.Song != null || row.Native?.Kind == MusicItemKind.Song;

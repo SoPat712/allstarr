@@ -57,6 +57,8 @@ The answer is a stream: one whole JSON object per line, and each line replaces t
   "revision": 3,
   "done": true,
   "providers": ["deezer"],
+  "matches": { "deezer": { "songs": 1 } },
+  "sourceNames": { "deezer": "Deezer" },
   "top": null,
   "items": [
     {

@@ -6419,6 +6419,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "sources",
+            "in": "query",
+            "description": "Comma-separated service ids to ask, at most 20, as in providers and source; the library has its own id. Nothing else is searched. An id that is unknown or off adds nothing. Defaults to every service and the library.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -15542,6 +15550,8 @@
           "revision",
           "done",
           "providers",
+          "matches",
+          "sourceNames",
           "top",
           "items",
           "sections",
@@ -15561,6 +15571,24 @@
             "items": {
               "type": "string"
             }
+          },
+          "matches": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "format": "int32"
+              }
+            },
+            "description": "Hits per service id and section before the cut by limit, the library included. A hit that stands for several services counts once for each. Services and sections without hits are left out."
+          },
+          "sourceNames": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The name to show for each service id in matches, as sourceName gives it on a hit."
           },
           "top": {
             "type": [

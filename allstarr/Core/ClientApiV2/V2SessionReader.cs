@@ -104,6 +104,8 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 ["playEdits"] = true,
                 // A pasted service link searches for the song, album or artist it names; a playlist link answers with that playlist.
                 ["searchLinks"] = true,
+                // /search takes sources, to ask named services only, and its snapshots count each service's hits in matches.
+                ["searchSources"] = true,
                 // /me/playlists imports a playlist link or a playlist file, and exports an imported playlist.
                 ["playlistImports"] = true,
                 // /me/stats carries firstSong and topMonth for a year story, and mixes include a "Your <year>" mix from December.

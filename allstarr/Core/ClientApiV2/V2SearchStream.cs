@@ -36,7 +36,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
     internal async Task<IActionResult> StreamAsync(HttpContext http, ProtocolExecutionContext execution, string query,
         int limit, HashSet<string> requested, Func<RankedSearchBatch, CancellationToken, Task> publish,
         Action<IReadOnlyList<RankedSearchRow>, CancellationToken>? prepare = null,
-        ConcurrentDictionary<string, JsonElement>? libraryItems = null)
+        ConcurrentDictionary<string, JsonElement>? libraryItems = null, IReadOnlySet<string>? sources = null)
     {
         var disconnected = http.RequestAborted;
         // A pasted link searches for what it names by its words and keeps only the rows that are it; a playlist link
@@ -50,11 +50,16 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
             linkWait.CancelAfter(LinkWait);
             try
             {
+                // A playlist only ever comes from the link's own service, or a source of the same catalogue; when neither
+                // is among the named services the link isn't read. Other links are read first and then searched for.
                 if (link.Kind == SearchLinkKind.Playlist)
-                    linkedPlaylist = requested.Contains("Playlist") ? await searchLinks!.PlaylistAsync(execution, link, linkWait.Token) : null;
+                    linkedPlaylist = requested.Contains("Playlist") &&
+                        sources?.Any(id => id == link.Service || OdesliService.NormalizeProviderId(id) == link.Service) != false
+                        ? await searchLinks!.PlaylistAsync(execution, link, linkWait.Token) : null;
                 else target = await searchLinks!.ResolveAsync(execution, link, linkWait.Token);
             }
             catch (OperationCanceledException) when (!disconnected.IsCancellationRequested) { }
+            if (linkedPlaylist != null && sources?.Contains(linkedPlaylist.Provider) == false) linkedPlaylist = null;
             if (target is { Text.Length: > 0 }) query = target.Text;
             else target = null;
         }
@@ -72,9 +77,15 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         var headers = http.Request.Headers;
         // Every item names where it came from, so apps can label a library artist and a same-named service artist apart.
         var library = await libraryProvider.ResolveAsync(http, execution);
+        // The library's id names the library alone; the other names are services.
+        var asksLibrary = sources?.Contains(library.Id) != false;
+        var services = sources?.Where(id => id != library.Id).ToHashSet(StringComparer.Ordinal);
+        var asksServices = services is not { Count: 0 };
+        var searching = services == null ? execution : execution with { SearchSources = services };
         var native = new NativeSearch(proxy, headers, execution, spellings, libraries, libraryItems);
         // Library songs found by the query's words join the media server's own results, from the chosen libraries only.
-        var nativeTask = Task.Run(() => requested.Contains("Audio")
+        var nativeTask = !asksLibrary ? Task.FromResult<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>>([]) :
+            Task.Run(() => requested.Contains("Audio")
             ? music.WithLibraryWordsAsync(execution, query, limit, native,
                 native.ReadAsync(query, limit, requested, token), token, native.KeepChosenAsync)
             : native.ReadAsync(query, limit, requested, token), token);
@@ -98,7 +109,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         var capability = requested.SetEquals(["Playlist"]) ? ProviderCapabilityKind.Playlist : ProviderCapabilityKind.Metadata;
         var available = providers.GetProviderOrder(capability) ?? [];
         var sourceOrder = execution.Policy?.ApplyProviderAvailability(capability, available) ?? available;
-        var preferred = sourceOrder.FirstOrDefault();
+        var preferred = sourceOrder.FirstOrDefault(id => services?.Contains(id) != false);
         var sections = new[] { ("Audio", "songs"), ("MusicAlbum", "albums"), ("MusicArtist", "artists"), ("Playlist", "playlists") }
             .Where(kind => requested.Contains(kind.Item1)).Select(kind => kind.Item2).ToArray();
         var snapshots = new RankedSearchSnapshots(query, limit, sections, preferred, clock, publish, async (rows, cancellation) =>
@@ -156,12 +167,12 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                 }
                 return Task.CompletedTask;
             }
-            if (link == null)
-                late = await providers.StreamSearchAsync(execution, query, limit, requested.Contains("Audio"),
+            if (link == null && asksServices)
+                late = await providers.StreamSearchAsync(searching, query, limit, requested.Contains("Audio"),
                     requested.Contains("MusicAlbum"), requested.Contains("MusicArtist"), requested.Contains("Playlist"),
                     (provider, results, playlists, _) => Answer(provider, results, playlists), token);
-            else if (target != null)
-                late = await providers.StreamSearchAsync(execution, query, limit, requested.Contains("Audio"),
+            else if (target != null && asksServices)
+                late = await providers.StreamSearchAsync(searching, query, limit, requested.Contains("Audio"),
                     requested.Contains("MusicAlbum"), requested.Contains("MusicArtist"), false,
                     (provider, results, _, _) => Answer(provider, SearchLinkResolver.Keep(results, target), []), token);
             else if (linkedPlaylist != null)
