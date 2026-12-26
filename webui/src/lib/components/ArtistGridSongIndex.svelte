@@ -9,7 +9,7 @@
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import Notice from "$lib/components/patterns/Notice.svelte";
   import { home } from "$lib/api";
-  import { dayLabel } from "$lib/activity";
+  import { relativeTime } from "$lib/activity";
   import { countLabel } from "$lib/count-label";
   import { formatSize } from "$lib/format-size";
   import { artistGridIndex, buildPercent, type ArtistGridIndexStatus } from "$lib/artistgrid-index";
@@ -117,7 +117,7 @@
   {:else if status?.index}
     <p class="song-index-line">
       {countLabel(status.index.lists, "list")}, {countLabel(status.index.songs, "song")}, {formatSize(status.bytes)} on this
-      server. Built {dayLabel(status.index.builtAt, new Date(), { weekday: false })}.
+      server. Built {relativeTime(status.index.builtAt)}.
     </p>
     {#if status.index.sizeLimitReached}<Notice tone="warn">
         The copy reached its size limit, so some lists were left out. Their songs are still found by artist.
@@ -134,8 +134,8 @@
     </div>
   {:else if status}
     <p class="song-index-line">
-      Building it asks ArtistGrid for each of its lists, one a second, so it takes ten minutes or more. Nothing is
-      fetched until you start it.
+      Building it asks ArtistGrid for each of its lists, one at a time, which takes about twenty minutes. The copy takes
+      around 10 MB. Nothing is fetched until you start it.
     </p>
     <div class="song-index-actions">
       <Button variant="secondary" disabled={busy} onclick={() => void run(() => artistGridIndex.build(csrf))}>
