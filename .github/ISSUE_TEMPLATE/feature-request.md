@@ -29,4 +29,4 @@ Anything else that helps explain the idea, like screenshots.
 - Music app, if relevant:
 - Services, extensions or optional extras involved:
 - Who should it apply to? [just me / everyone in the household / administrators only]
-- Allstarr version you're using: [e.g. 3.0.0-beta.17]
+- Allstarr version you're using: [e.g. 3.0.0]

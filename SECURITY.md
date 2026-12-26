@@ -22,9 +22,8 @@ I'll acknowledge your report as soon as I can, usually within a week. To be hone
 
 | Version | Security fixes |
 | --- | --- |
-| 3.0 betas | Yes, in the newest beta. Upgrade to it before reporting if you can. |
-| 2.0.x | Yes, until 3.0 is released as stable. |
-| Older | No. |
+| 3.0.x | Yes, in the newest release. Upgrade to it before reporting if you can. |
+| 2.0.x and older | No. Version 3 replaces them, and the upgrade keeps your setup. |
 
 ## Scope
 

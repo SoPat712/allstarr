@@ -9,7 +9,7 @@ You need Docker with the Compose plugin. Make a folder on a local disk, download
 ```bash
 mkdir allstarr
 cd allstarr
-curl -fLO https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml
+curl -fLO https://github.com/SoPat712/allstarr/releases/latest/download/docker-compose.yml
 docker compose up -d
 ```
 
@@ -17,11 +17,11 @@ The Compose file is all you need. Which link to use depends on the version you w
 
 | Version | Link to `docker-compose.yml` |
 | --- | --- |
-| Newest version 3 beta | `https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml` |
+| Newest stable version | `https://github.com/SoPat712/allstarr/releases/latest/download/docker-compose.yml` |
 | One exact version, from `3.0.0-beta.16` on | `https://github.com/SoPat712/allstarr/releases/download/v<version>/docker-compose.yml` |
-| Newest stable version, once 3.0.0 is out | `https://github.com/SoPat712/allstarr/releases/latest/download/docker-compose.yml` |
+| Newest beta, when one is being tested | `https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml` |
 
-The last one doesn't work yet: GitHub's latest release and the default branch, `main`, are still version 2. Each release also has the example settings attached, as `example.env`.
+Each release also has the example settings attached, as `example.env`.
 
 This downloads and starts two images: Allstarr, and the extension sign-in helper. The Compose file of a release always names the pair that release published. If the helper's image can't be downloaded, Compose builds it from this repository instead, which takes a minute or a few. Allstarr's only persistent mount is `./data:/app/data`; the helper keeps nothing. You don't need a `.env` file. Music apps use port 5274. The dashboard is at `http://localhost:5275`, bound to the host's loopback address.
 
@@ -40,8 +40,8 @@ With Jellyfin:
 ```bash
 mkdir -p allstarr/music
 cd allstarr
-curl -fLO https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml \
-  -o docker-compose.override.yml https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.new-jellyfin.yml
+curl -fLO https://github.com/SoPat712/allstarr/releases/latest/download/docker-compose.yml \
+  -o docker-compose.override.yml https://github.com/SoPat712/allstarr/releases/latest/download/docker-compose.new-jellyfin.yml
 docker compose up -d
 ```
 
@@ -50,8 +50,8 @@ With Navidrome:
 ```bash
 mkdir -p allstarr/music
 cd allstarr
-curl -fLO https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml \
-  -o docker-compose.override.yml https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.new-navidrome.yml
+curl -fLO https://github.com/SoPat712/allstarr/releases/latest/download/docker-compose.yml \
+  -o docker-compose.override.yml https://github.com/SoPat712/allstarr/releases/latest/download/docker-compose.new-navidrome.yml
 docker compose up -d
 ```
 
@@ -101,7 +101,7 @@ If your installation was upgraded from version 2, keep its own Compose file: cha
 Everyone else runs this in the folder with the Compose file, using the link you [installed from](#install):
 
 ```bash
-curl -fLO https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml
+curl -fLO https://github.com/SoPat712/allstarr/releases/latest/download/docker-compose.yml
 docker compose up -d
 ```
 
@@ -120,7 +120,7 @@ git pull
 docker compose up -d
 ```
 
-`git pull` brings the Compose file of the newest beta. `./allstarr.sh` is a helper script for a clone. You need it for the [Apple extra](#optional-apple-downloads), so with that one, run `./allstarr.sh update` after the pull instead. For everything else, plain `docker compose` does the same job. It reads your `docker-compose.override.yml` too.
+`git pull` brings the Compose file of the newest version. `./allstarr.sh` is a helper script for a clone. You need it for the [Apple extra](#optional-apple-downloads), so with that one, run `./allstarr.sh update` after the pull instead. For everything else, plain `docker compose` does the same job. It reads your `docker-compose.override.yml` too.
 
 - `./allstarr.sh update` checks the deployment files, pulls the configured images and recreates the saved profiles. A failed pull or Apple build stops startup. It doesn't change Git files or delete volumes.
 - `./allstarr.sh up` starts the saved profiles without pulling newer images.
@@ -138,7 +138,7 @@ Both are built on your machine, so this extra needs a clone of the repository. I
 
 ```bash
 docker compose down
-git clone --branch beta https://github.com/SoPat712/allstarr.git ../allstarr-clone
+git clone https://github.com/SoPat712/allstarr.git ../allstarr-clone
 sudo mv ./data ../allstarr-clone/
 cd ../allstarr-clone
 docker compose up -d
@@ -227,7 +227,7 @@ Run the commands in the folder that holds the version 2 `docker-compose.yml`.
    ```yaml
    services:
      allstarr:
-       image: ghcr.io/sopat712/allstarr:3.0.0-beta.17
+       image: ghcr.io/sopat712/allstarr:3.0.0
    ```
 
    Compose reads this file on its own when you run it without `-f`. If you start Allstarr with `-f`, add `-f docker-compose.override.yml` after your own files.

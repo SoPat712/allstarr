@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 3.0.0 (2026-12-26)
+
 - Installing is one file now. Make a folder, download `docker-compose.yml`, run `docker compose up -d`: no clone, no building and nothing to edit first. The extension sign-in helper comes ready-made from `ghcr.io/sopat712/allstarr-session-verifier` instead of being built on your machine, and each release has its Compose file and example settings attached. A cloned folder keeps working with `git pull` and `docker compose up -d`. `.env.example` no longer pins `ALLSTARR_IMAGE`; if you copied that line into your `.env`, remove it, or a newer Compose file can't update Allstarr. Only the Apple extra still needs a clone.
 - Allstarr notices library files that are broken in the middle or cut short, the kind some players skip to the next song on. It reads a file once in the background after somebody plays it, and **Library → Damaged** and Activity say which song it is and which part can't be read. Files are never changed. Apps built for Allstarr get the ranges on the track as `fileDamage` (session feature `trackFileDamage`).
 - Sources says one word for every service and account: Working, Partly working, Sign in needed, Not working, Off or Not checked yet, with a line saying what does and doesn't work. **Check again** checks everything at once and answers within about 30 seconds, a new sign-in is checked straight away, and accounts left over from an older extension catalog get a quiet card with **Remove** instead of failing over and over.

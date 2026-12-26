@@ -31,7 +31,7 @@ A self-hosted music gateway for your Jellyfin or Subsonic/OpenSubsonic server.</
 
 Allstarr is a self-hosted music gateway that sits between your music apps and your Jellyfin or Subsonic/OpenSubsonic server. You point your apps at Allstarr instead of the media server, and your own library keeps working just like before. On top of that, Allstarr adds the music services you connect: their playlists, mixes, lyrics, scrobbling and listening history. You get to keep the apps you already use, and everything stays on your own server.
 
-> **Beta:** version 3 is in public beta, and `3.0.0-beta.17` is meant for testing. Please back up before you upgrade, and never run two Allstarr versions against the same data or media folders. The default branch, `main`, still holds version 2; the version 3 beta lives on the `beta` branch. Already running version 2? Keep your Compose file and read [upgrading from version 2](#upgrading-from-version-2) instead of the quick start.
+> **Already running version 2?** Keep your Compose file and read [upgrading from version 2](#upgrading-from-version-2) instead of the quick start. Please back up before you upgrade, and never run two Allstarr versions against the same data or media folders.
 
 ## What you get
 
@@ -83,11 +83,11 @@ Make a folder, download one file and start it:
 ```bash
 mkdir allstarr
 cd allstarr
-curl -fLO https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml
+curl -fLO https://github.com/SoPat712/allstarr/releases/latest/download/docker-compose.yml
 docker compose up -d
 ```
 
-That's the whole install. There's nothing to clone, build or edit first, and you don't need a `.env` file. If you don't have `curl`, save [docker-compose.yml](https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml) into the folder from your browser instead.
+That's the whole install. There's nothing to clone, build or edit first, and you don't need a `.env` file. If you don't have `curl`, save [docker-compose.yml](https://github.com/SoPat712/allstarr/releases/latest/download/docker-compose.yml) into the folder from your browser instead.
 
 No media server yet? [Start from nothing](docs/operations/deployment-profiles.md#start-from-nothing) sets up a new Jellyfin or Navidrome along with Allstarr.
 
@@ -101,7 +101,7 @@ ssh -L 5275:127.0.0.1:5275 you@your-server
 
 If you'd rather open the dashboard from other machines on your network, see [private dashboard access](docs/operations/webui-access.md).
 
-**About the download link:** it's the version 3 beta, from the `beta` branch. GitHub's latest release and the default branch, `main`, are both still version 2, so don't use those for version 3 yet. Once 3.0.0 is out as a stable release, the link to use is `https://github.com/SoPat712/allstarr/releases/latest/download/docker-compose.yml`. If you'd rather have one exact version, version 3 releases from `3.0.0-beta.16` on have their own `docker-compose.yml` attached on the [releases page](https://github.com/SoPat712/allstarr/releases).
+**About the download link:** it's always the newest stable version. If you'd rather have one exact version, every release has its own `docker-compose.yml` attached on the [releases page](https://github.com/SoPat712/allstarr/releases).
 
 ## First-run setup
 
@@ -160,11 +160,11 @@ On Linux the `sudo` matters: only root can read the encryption key, and a copy w
 For everyone else: have a look at the [release notes](https://github.com/SoPat712/allstarr/releases), then update in the folder with your Compose file:
 
 ```bash
-curl -fLO https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.yml
+curl -fLO https://github.com/SoPat712/allstarr/releases/latest/download/docker-compose.yml
 docker compose up -d
 ```
 
-The new Compose file names the newest beta's images, and `docker compose up -d` downloads them and restarts Allstarr. It replaces the old file, so I'd keep your own changes in `.env` or a `docker-compose.override.yml`. To stay on the version you have, just don't download a newer file.
+The new Compose file names the newest version's images, and `docker compose up -d` downloads them and restarts Allstarr. It replaces the old file, so I'd keep your own changes in `.env` or a `docker-compose.override.yml`. To stay on the version you have, just don't download a newer file.
 
 - **Did you clone the repository?** Your folder keeps working, so there's no need to reinstall. Run `git pull`, then `docker compose up -d`, or `./allstarr.sh update` if you use the Apple extra.
 - **Is there an `ALLSTARR_IMAGE` line in your `.env`?** It wins over the Compose file and keeps you on that version. The example file used to have one, so remove it if you want updates.
@@ -177,7 +177,7 @@ Most settings live in the dashboard. A few values are needed before Allstarr eve
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `ALLSTARR_IMAGE` | `ghcr.io/sopat712/allstarr:3.0.0-beta.17` | Image to run. Leave it out to follow the Compose file. |
+| `ALLSTARR_IMAGE` | `ghcr.io/sopat712/allstarr:3.0.0` | Image to run. Leave it out to follow the Compose file. |
 | `ALLSTARR_DATA_PATH` | `./data` | Host folder or named volume for the data folder. |
 | `PROXY_BIND_ADDRESS`, `PROXY_PORT` | `0.0.0.0`, `5274` | Where music apps connect. |
 | `ADMIN_BIND_ADDRESS`, `ADMIN_PORT` | `127.0.0.1`, `5275` | Where the dashboard listens on the host. |

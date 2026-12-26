@@ -52,7 +52,7 @@ Most settings moved to the dashboard, and a value saved there wins. `.env` is fo
 
 ### Which image tag do I want?
 
-The one in the Compose file you downloaded, so you don't have to pick. The `beta` branch's Compose file names the newest version 3 beta. `:latest` and the default branch, `main`, are still version 2. [Install](deployment-profiles.md#install) lists the links.
+The one in the Compose file you downloaded, so you don't have to pick. It names one exact version. `:latest` follows the newest stable version, and `:beta` the newest beta when one is being tested. [Install](deployment-profiles.md#install) lists the links.
 
 ## Everyday use
 

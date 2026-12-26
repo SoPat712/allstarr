@@ -5,9 +5,7 @@ name: Website
 # of the published copy.
 on:
   push:
-    # dev publishes for as long as main still holds version 2, which has no website; take dev out when version 3
-    # reaches main.
-    branches: [main, dev]
+    branches: [main]
     paths:
       - "website/**"
       - "docs/**"

@@ -4,7 +4,7 @@ Contributions are welcome, and thanks for taking a look! Allstarr sits in the mi
 
 ## Development setup
 
-Clone the repository, then install the .NET 10 SDK (CI uses 10.0.301) and Node.js 22 or later for the WebUI. Version 3 is developed on the `dev` branch; `beta` holds the latest version 3 beta release, and `main` still holds version 2. The developer script builds and runs the full stack from source:
+Clone the repository, then install the .NET 10 SDK (CI uses 10.0.301) and Node.js 22 or later for the WebUI. Allstarr is developed on the `dev` branch; `main` holds the latest release, and `beta` the latest beta when one is being tested. The developer script builds and runs the full stack from source:
 
 ```bash
 git clone --branch dev https://github.com/SoPat712/allstarr.git
