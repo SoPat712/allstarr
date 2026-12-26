@@ -193,6 +193,30 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(0, fixture.Searches);
     }
 
+    // Several players start one new song in the same second: the first to look finds it at another source and links it.
+    // The others chose their sources before that, so the link is news to them too, whether their source is slow or failed.
+    [Theory]
+    [InlineData(30000)]
+    [InlineData(0)]
+    public async Task SoleSourceFallback_ACopyAnotherPlayFoundMeanwhileServesThisPlayToo(int sourceFailsAfterMs)
+    {
+        var fixture = new SoleSourceFixture(TimeSpan.FromMilliseconds(sourceFailsAfterMs));
+        fixture.BeforeAsking = fixture.LinkAsAnotherPlayWould;
+        var started = Stopwatch.StartNew();
+
+        var opened = await fixture.Open(TimeSpan.FromSeconds(10)).WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.NotNull(opened);
+        using var response = opened.Response;
+        Assert.Equal("qobuz", opened.ServingProviderId);
+        Assert.Equal("matched", opened.ServingExternalId);
+        // The other play's search is enough: this one neither searches the source again nor links it a second time.
+        Assert.Equal(0, fixture.Searches);
+        Assert.Single(fixture.Links);
+        Assert.InRange(started.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(8));
+        Assert.Contains(fixture.Log.Lines, line => line.StartsWith("Found a community-source song at qobuz by its link", StringComparison.Ordinal));
+    }
+
     // A failure that may clear by itself is the 503 an app skips the song on, with a short Retry-After, not a 502.
     [Fact]
     public async Task SoleSourceFallback_NoOtherSourceAnswersTheOriginalFailureWithoutLongWaits()
@@ -546,6 +570,16 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         internal int Searches => Volatile.Read(ref searches);
         internal int FirstFoundSearches => Volatile.Read(ref firstFoundSearches);
         internal FallbackLog Log { get; } = new();
+        /// <summary>Runs as the play starts asking another source about the song, after it chose its own sources.</summary>
+        internal Action? BeforeAsking { get; set; }
+        /// <summary>The household source's copy, linked by another play of the same song.</summary>
+        internal void LinkAsAnotherPlayWould()
+        {
+            lock (Links)
+                if (Links.Count == 0)
+                    Links.Add(new(recording, new("qobuz", ProviderResourceKind.Track, "matched"), ProviderIdentityScope.Catalog,
+                        ProviderIdentityVerification.Verified, "availability", 1));
+        }
         private readonly ProviderRuntimeHealth health = new();
         private readonly allstarr.Core.Playback.PlaybackDeliveryActivityStore remembersServed = new();
         private readonly ProtocolExecutionContext listener = ClientContext();
@@ -667,10 +701,18 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                     // Like the real router, an expired request is refused rather than planned.
                     if (request.Deadline <= DateTimeOffset.UtcNow) throw new TimeoutException("The provider route deadline has expired.");
                     if (request.SourceTrackId == null)
+                    {
+                        BeforeAsking?.Invoke();
                         return Plan(request, registry, asked.Single(item => item.Id == request.ProviderPriority.Single()).Stream);
+                    }
                     if (request.SourceTrackId.ProviderId != Source && !PlaysOwnId) return Matched(Plan(request, registry, household.Object));
                     var linked = Links.Count > 0;
                     var copies = asked.Where(item => Linked(item.Id)).Select(item => item.Stream).ToArray();
+                    // Asked whether one source has a copy of the song, the router names that source or none. Like the real
+                    // one, it reads the song's links through the song's own source and names nothing when that is left out.
+                    if (request.OperationId == "playback-alternative")
+                        return Matched(Plan(request, registry, request.ProviderPriority.Contains(request.SourceTrackId.ProviderId)
+                            ? copies.Where(copy => request.ProviderPriority.Contains(copy.ProviderId)).ToArray() : []));
                     if (sourceRejected)
                     {
                         if (!linked) return SourceRejectedPlan(request);

@@ -138,7 +138,20 @@ public sealed partial class ProtocolProviderGateway
             if (evidence == null && await answers.NameAsync(NameAsync))
                 evidence = await recordings.GetRecordingAvailabilityAsync(authorized.Context, ProtocolItemId(source), bounded.Token);
             if (evidence == null || !Guid.TryParse(evidence.SampleId, out var recordingId)) return new(false, "no-recording");
-            if (evidence.ProviderIds.ContainsKey(provider)) return new(false, "already-linked");
+            if (evidence.ProviderIds.ContainsKey(provider))
+            {
+                // Another play of the song can have found this copy after this play chose its sources, and a song first
+                // asked for by this id can be a recording already known from another. Then this play was never offered
+                // the copy, and it counts as found here too.
+                if (linked.Any(track => track.ProviderId == provider)) return new(false, "already-linked");
+                // The router reads a song's links through the song's own source, so that source is named as well.
+                string[] both = source.ProviderId == "allstarr" ? [provider] : [provider, source.ProviderId];
+                var offered = await router.PlanAsync<IProviderStreamingCapability>(Request(protocol.RequireActor(),
+                    ProviderCapabilityKind.Streaming, "playback-alternative", both, source, quality,
+                    allowManagedDownloads: true, correlationId: protocol.CorrelationId, deadline: deadline, cancellationToken: bounded.Token));
+                return offered.Candidates.Any(candidate => candidate.Provider.Id == provider) ? Found("its link")
+                    : new(false, "already-linked");
+            }
             if (policy?.Includes(evidence.ExplicitContentLyrics) == false) return new(false, "filtered");
             var plan = await router.PlanAsync<IProviderMetadataCapability>(Request(protocol.RequireActor(),
                 ProviderCapabilityKind.Metadata, "playback-alternative-match", [provider], null,
