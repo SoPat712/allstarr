@@ -1,3 +1,5 @@
+using allstarr.Core.Matching;
+using allstarr.Core.Playlists;
 using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -103,6 +105,34 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
 
         Assert.Equal(["local-1", "local-1-live"], await ExistingMembersAsync());
         Assert.Equal(["local-1"], await ActiveEntriesAsync());
+    }
+
+    [Fact]
+    public async Task ASongTheListenerAddedIsShownByItsLibraryNameAfterTheSourcesSongs()
+    {
+        await LinkExistingPlaylistAsync(mirrorStale: true);
+        await using (var setup = await _factory.CreateDbContextAsync())
+        {
+            var manual = Local(Guid.CreateVersion7(), "manual", "unused", "Added by hand");
+            manual.Artist = "Someone Else";
+            manual.Album = "Their Album";
+            manual.ProviderIdsJson = "{}";
+            setup.LibraryTracks.Add(manual);
+            await setup.SaveChangesAsync();
+        }
+        // "unlisted" is in the playlist too, but the library index doesn't know it: it keeps the id it came with.
+        _target.Seed("existing", ["manual", "local-1", "unlisted"]);
+        _source.Snapshot = Snapshot("one", Entry(0, "one", "source-1", "One"));
+        await _service.RunAsync(Context(), new(_link, 3041));
+
+        var shown = (await GoneReaders().Virtualization.ReadAsync(Context(),
+            PlaylistVirtualizationService.CreateProtocolId(_link)))!.Tracks;
+
+        Assert.Equal(["local-1", "manual", "unlisted"], shown.Select(item => item.BackendItemId));
+        Assert.Equal(("Added by hand", "Someone Else", "Their Album"), (shown[1].Title, shown[1].Artist, shown[1].Album));
+        Assert.Equal(TrackRouteKind.Local, shown[1].RouteKind);
+        Assert.Null(shown[1].SourceMetadata);
+        Assert.Equal(("unlisted", "Unknown Artist"), (shown[2].Title, shown[2].Artist));
     }
 
     private async Task LinkExistingPlaylistAsync(bool mirrorStale)

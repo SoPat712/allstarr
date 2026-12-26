@@ -482,9 +482,32 @@ public sealed class PlaylistVirtualizationService(
                 var missing = (await db.LibraryTracks.AsNoTracking()
                     .Where(item => item.BackendInstanceId == link.TargetBackendInstanceId && item.IndexedAt == gone)
                     .Select(item => item.BackendItemId).Distinct().ToListAsync(cancellationToken)).Select(Key).ToHashSet(StringComparer.Ordinal);
+                added = added.Where(item => !missing.Contains(Key(item.BackendItemId))).ToArray();
+                // The playlist names these songs only by id; the library index knows what they are called. Apps get the
+                // media server's own entry either way, so this is what the dashboard shows for them.
+                var addedIds = added.SelectMany(item => Guid.TryParse(item.BackendItemId, out var id)
+                    ? new[] { item.BackendItemId, id.ToString("N"), id.ToString("D") } : [item.BackendItemId])
+                    .Distinct(StringComparer.Ordinal).ToArray();
+                var addedCopies = (await LibraryTrackAccess.Query(db, context, access)
+                    .Where(item => item.BackendInstanceId == link.TargetBackendInstanceId && addedIds.Contains(item.BackendItemId))
+                    .OrderBy(item => item.BackendLibraryId).ThenBy(item => item.Id)
+                    .ToListAsync(cancellationToken))
+                    .GroupBy(item => Key(item.BackendItemId), StringComparer.Ordinal)
+                    .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
                 var next = tracks.Count;
-                tracks = tracks.Concat(added.Where(item => !missing.Contains(Key(item.BackendItemId)))
-                    .Select((item, index) => item with { SourcePosition = next + index })).ToArray();
+                tracks = tracks.Concat(added.Select((item, index) =>
+                    addedCopies.TryGetValue(Key(item.BackendItemId), out var copy)
+                        ? item with
+                        {
+                            SourcePosition = next + index,
+                            Title = copy.Title,
+                            Artist = string.IsNullOrWhiteSpace(copy.Artist) ? item.Artist : copy.Artist,
+                            Album = copy.Album,
+                            AlbumArtist = copy.AlbumArtist,
+                            DurationMilliseconds = item.DurationMilliseconds ?? copy.DurationMilliseconds,
+                            CoverArtReference = copy.CoverArtReference
+                        }
+                        : item with { SourcePosition = next + index })).ToArray();
             }
         }
         var name = targetSnapshot != null ? targetSnapshot.Name : own && authorizedTarget != null ? authorizedTarget.Name : projection.Name;
