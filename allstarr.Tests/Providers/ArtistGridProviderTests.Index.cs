@@ -149,6 +149,19 @@ public sealed partial class ArtistGridProviderTests(ITestOutputHelper output) : 
     }
 
     [Fact]
+    public async Task Search_ReadsAListAsLongAsTheLongestRealOne()
+    {
+        var site = new Site(("Mira Vane", "mira"));
+        site.Songs["mira"] = Enumerable.Range(0, 12_000).Select(number => $"Demo {number}").ToArray();
+        using var client = site.Client();
+        var metadata = new ArtistGridMetadataCapabilityAdapter(new ArtistGridCatalog(client));
+
+        var page = (await metadata.SearchTracksAsync(Context(), new("Mira Vane Demo 11999", new(20)))).RequireValue();
+
+        Assert.Equal("Demo 11999", Assert.Single(page.Items).Title);
+    }
+
+    [Fact]
     public async Task TitleSearch_IsAnsweredFromTheStoredCopyWithoutTheNetwork()
     {
         var site = new Site([("Mira Vane", "mira"), ("Otto Lark", "otto"), .. Enumerable.Range(0, 20).Select(number => ($"Act {number:D2}", $"act-{number}"))]);

@@ -16,9 +16,11 @@ internal static class ArtistGridConstants
     public const string ArtistsUri = "https://artists.artistgrid.cx/artists.csv";
     public const string TrackerApiHost = "trackerapi.artistgrid.cx";
     public const int MaximumArtistBodyBytes = 1 * 1024 * 1024;
-    public const int MaximumTrackerBodyBytes = 8 * 1024 * 1024;
+    // The largest list ArtistGrid serves is close to 8 MB and 11,000 songs, and it grows: both limits leave it room
+    // and still stop a list that is out of all proportion.
+    public const int MaximumTrackerBodyBytes = 16 * 1024 * 1024;
     public const int MaximumArtistRows = 4096;
-    public const int MaximumTrackRows = 10_000;
+    public const int MaximumTrackRows = 50_000;
     public const int MaximumTrackerCacheEntries = 16;
     public const long MaximumTrackerCacheBytes = 32L * 1024 * 1024;
     public static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(15);
