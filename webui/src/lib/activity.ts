@@ -425,6 +425,7 @@ export const jobNames: Record<string, string> = {
   "collection.migrate": "Moving your music",
   compilation: "Compilation",
   "listening-history.resolve": "Find imported songs",
+  "artistgrid.index": "Store ArtistGrid's lists for title search",
   "smart-playlist.materialize": "Update smart playlist",
 };
 export function jobName(type: string, displayName?: string | null) {

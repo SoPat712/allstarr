@@ -1,0 +1,190 @@
+<!--
+  ArtistGrid keeps one list of songs per artist, so a search finds a song only when it names the artist. Allstarr can
+  keep its own copy of every list to find songs by title alone. Fetching all of them is a load on ArtistGrid and takes
+  space here, so it happens only when an administrator asks: this card starts, refreshes and removes that copy.
+-->
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { Button } from "$lib/components/ui/button";
+  import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
+  import Notice from "$lib/components/patterns/Notice.svelte";
+  import { home } from "$lib/api";
+  import { dayLabel } from "$lib/activity";
+  import { countLabel } from "$lib/count-label";
+  import { formatSize } from "$lib/format-size";
+  import { artistGridIndex, buildPercent, type ArtistGridIndexStatus } from "$lib/artistgrid-index";
+
+  let status = $state<ArtistGridIndexStatus | null>(null);
+  let csrf = $state("");
+  let busy = $state(false);
+  let failed = $state("");
+  let removeOpen = $state(false);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const building = $derived(status?.state === "building" ? status.build : null);
+  const percent = $derived(buildPercent(building));
+  const lastFailure = $derived(status?.lastBuild?.state === "failed" ? status.lastBuild : null);
+
+  function reason(error: unknown) {
+    return error instanceof Error && error.message ? error.message : "Allstarr could not do that. Try again.";
+  }
+
+  async function load() {
+    try {
+      const answer = await artistGridIndex.status();
+      status = answer.status;
+      csrf = answer.csrfToken;
+      failed = "";
+    } catch (error) {
+      if (!status) failed = reason(error);
+    }
+    schedule();
+  }
+
+  // Only a running build changes by itself.
+  function schedule() {
+    clearTimeout(timer);
+    if (status?.state === "building") timer = setTimeout(() => void load(), 3000);
+  }
+
+  async function run(action: () => Promise<{ status: ArtistGridIndexStatus }>) {
+    busy = true;
+    failed = "";
+    try {
+      status = (await action()).status;
+    } catch (error) {
+      failed = reason(error);
+    } finally {
+      busy = false;
+      schedule();
+    }
+  }
+
+  async function cancel() {
+    if (!building) return;
+    busy = true;
+    failed = "";
+    try {
+      await home.cancelJob(building.jobId);
+    } catch (error) {
+      failed = reason(error);
+    } finally {
+      busy = false;
+      await load();
+    }
+  }
+
+  onMount(() => {
+    void load();
+    return () => clearTimeout(timer);
+  });
+</script>
+
+<section class="song-index" aria-labelledby="artistgrid-song-index-title">
+  <div class="song-index-head">
+    <strong id="artistgrid-song-index-title">Find songs by title</strong>
+    <small>
+      ArtistGrid lists songs by artist, so a search finds a song only when it names the artist. Allstarr can keep its
+      own copy of every list and find songs by title alone.
+    </small>
+  </div>
+
+  {#if !status && !failed}
+    <p class="song-index-line" role="status">Checking…</p>
+  {:else if building}
+    <div class="song-index-progress" role="status">
+      <span>
+        {building.cancelling
+          ? "Stopping…"
+          : building.total
+            ? `${building.refresh ? "Refreshing" : "Building"}: ${building.done ?? 0} of ${countLabel(building.total, "list")}`
+            : "Starting…"}
+      </span>
+      {#if percent !== null}<progress max="100" value={percent} aria-label="Lists fetched">{percent}%</progress>{/if}
+    </div>
+    <div class="song-index-actions">
+      <Button variant="outline" disabled={busy || building.cancelling} onclick={() => void cancel()}>Stop</Button>
+    </div>
+  {:else if status?.index}
+    <p class="song-index-line">
+      {countLabel(status.index.lists, "list")}, {countLabel(status.index.songs, "song")}, {formatSize(status.bytes)} on this
+      server. Built {dayLabel(status.index.builtAt, new Date(), { weekday: false })}.
+    </p>
+    {#if status.index.sizeLimitReached}<Notice tone="warn">
+        The copy reached its size limit, so some lists were left out. Their songs are still found by artist.
+      </Notice>{:else if status.index.unreadLists > 0}<Notice tone="info">
+        {countLabel(status.index.unreadLists, "list")} could not be read and
+        {status.index.unreadLists === 1 ? "was" : "were"} left out. Refresh to try
+        {status.index.unreadLists === 1 ? "it" : "them"} again.
+      </Notice>{/if}
+    <div class="song-index-actions">
+      <Button variant="outline" disabled={busy} onclick={() => void run(() => artistGridIndex.refresh(csrf))}>
+        Refresh
+      </Button>
+      <Button variant="text" disabled={busy} onclick={() => (removeOpen = true)}>Remove…</Button>
+    </div>
+  {:else if status}
+    <p class="song-index-line">
+      Building it asks ArtistGrid for each of its lists, one a second, so it takes ten minutes or more. Nothing is
+      fetched until you start it.
+    </p>
+    <div class="song-index-actions">
+      <Button variant="secondary" disabled={busy} onclick={() => void run(() => artistGridIndex.build(csrf))}>
+        {status.storedLists > 0 ? "Continue building" : "Build the title index"}
+      </Button>
+      {#if status.storedLists > 0}<Button variant="text" disabled={busy} onclick={() => (removeOpen = true)}>
+          Remove…
+        </Button>{/if}
+    </div>
+  {/if}
+
+  {#if lastFailure && !building}<Notice tone="warn" title="The last build stopped early">
+      {lastFailure.message || "ArtistGrid stopped answering."} The lists fetched so far are kept.
+    </Notice>{/if}
+  {#if failed}<Notice tone="error" urgent>{failed}</Notice>{/if}
+</section>
+
+<ConfirmDialog
+  bind:open={removeOpen}
+  title="Remove the copy of ArtistGrid's lists?"
+  description="Allstarr deletes its copy. Searching by title alone stops finding ArtistGrid songs until you build it again."
+  safe="Searching with the artist's name keeps working, and songs already in playlists or matches are not touched."
+  confirmLabel="Remove"
+  disabled={busy}
+  onConfirm={() => run(() => artistGridIndex.remove(csrf))}
+/>
+
+<style>
+  .song-index {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .song-index-head strong,
+  .song-index-head small {
+    display: block;
+    font-size: var(--text-sm);
+  }
+  .song-index-head small,
+  .song-index-line {
+    color: var(--color-ink-muted);
+  }
+  .song-index-line {
+    margin: 0;
+    font-size: var(--text-sm);
+  }
+  .song-index-progress {
+    display: grid;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+  }
+  .song-index-progress progress {
+    width: 100%;
+    height: 0.375rem;
+    accent-color: var(--color-signal);
+  }
+  .song-index-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+</style>
