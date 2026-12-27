@@ -6,6 +6,7 @@
   import { auth, onboarding } from "$lib/access-api";
   import type { OnboardingState, Session } from "$lib/api";
   import { adminUrl } from "$lib/admin-url";
+  import { ApiError, signInRefused } from "$lib/api-client";
   import { adminOidc, type OidcStatus } from "$lib/admin-oidc";
   import { liveUpdates } from "$lib/live-updates.svelte";
   import { toast } from "$lib/toasts";
@@ -459,7 +460,9 @@
         }
       })
       .catch(cause => {
-        if (request === viewRequest && !reloadOnce()) {
+        // A refused sign-in isn't a replaced release: reloading would only lose the way back in.
+        const refused = cause instanceof ApiError && cause.status === 401;
+        if (request === viewRequest && (refused || !reloadOnce())) {
           viewError = cause instanceof Error ? cause.message : "This view could not be loaded.";
           loadedRoute = path;
         }
@@ -508,12 +511,63 @@
             ? "SSO sign-in failed. Try again."
             : "SSO sign-in failed. Try again, or use your media-server account.";
       }
-      if (current.authenticated) liveUpdates.connect(current.user?.isAdministrator ?? false);
+      if (current.authenticated) {
+        liveUpdates.connect(current.user?.isAdministrator ?? false);
+        returnToPlace();
+      }
     } catch (cause) {
       bootstrapFailed = true;
       error = cause instanceof Error ? cause.message : "Allstarr is unavailable.";
     } finally {
       loading = false;
+    }
+  }
+
+  // A sign-in can run out while the page stays open. Allstarr then refuses every request, so the page goes back to signing
+  // in: straight to single sign-on when that is how this person came in (it returns by itself while they are still signed
+  // in there), and to the sign-in screen otherwise. A refusal for another reason leaves the page as it is.
+  const placeKey = "allstarr.sign-in.place",
+    ssoAgainKey = "allstarr.sign-in.sso-again";
+  let checkingSignIn = false;
+  async function signInEnded() {
+    if (checkingSignIn || !session?.authenticated) return;
+    checkingSignIn = true;
+    try {
+      const current = await auth.session();
+      if (current.authenticated) return;
+      const cameBySso = oidc.signedInWithSso === true;
+      liveUpdates.close();
+      onboardingState = null;
+      oidc = await adminOidc.status().catch(() => ({ enabled: false }));
+      const ssoAgain = oidc.enabled && oidc.loginUrl && (cameBySso || oidc.passwordSignIn === false);
+      try {
+        if (window.location.hash.length > 2) sessionStorage.setItem(placeKey, window.location.hash);
+        // Not twice in a row: when coming back signed in doesn't hold, the sign-in screen is shown instead of going round.
+        if (ssoAgain && Date.now() - Number(sessionStorage.getItem(ssoAgainKey)) > 60_000) {
+          sessionStorage.setItem(ssoAgainKey, String(Date.now()));
+          window.location.assign(adminUrl(oidc.loginUrl!));
+          return;
+        }
+      } catch {
+        /* without storage the sign-in screen is the way back */
+      }
+      error = "Your sign-in ended. Sign in again to continue.";
+      session = current;
+    } catch {
+      /* Allstarr didn't answer; the views report that themselves */
+    } finally {
+      checkingSignIn = false;
+    }
+  }
+  // Single sign-on comes back to the dashboard's first page, so the page that was open is put back.
+  function returnToPlace() {
+    try {
+      const place = sessionStorage.getItem(placeKey);
+      sessionStorage.removeItem(placeKey);
+      if (place?.startsWith("#/") && window.location.hash.length <= 2)
+        void goto(place, { replaceState: true, keepFocus: true, noScroll: true });
+    } catch {
+      /* storage can be unavailable; they stay on Home */
     }
   }
 
@@ -545,6 +599,7 @@
 
   onMount(() => {
     window.addEventListener("vite:preloadError", reloadForUpdate);
+    window.addEventListener(signInRefused, signInEnded);
     const compactSidebar = matchMedia("(min-width: 761px) and (max-width: 900px)");
     const mobileNavigation = matchMedia("(max-width: 760px)");
     const colorScheme = matchMedia("(prefers-color-scheme: dark)");
@@ -594,6 +649,7 @@
 
     return () => {
       window.removeEventListener("vite:preloadError", reloadForUpdate);
+      window.removeEventListener(signInRefused, signInEnded);
       mounted = false;
       removeRipple?.();
       compactSidebar.removeEventListener("change", applySidebarBreakpoint);

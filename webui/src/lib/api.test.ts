@@ -1,7 +1,30 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, activityWork, auth, normalizeResponse, playlistLinks, playTraces, settings, sources } from "./api";
+import { json, signInRefused } from "./api-client";
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("a refused sign-in", () => {
+  it("is announced for a dashboard address, and not for the sign-in's own or another refusal", async () => {
+    const heard = vi.fn();
+    const page = new EventTarget();
+    page.addEventListener(signInRefused, heard);
+    vi.stubGlobal("window", page);
+    const refuse = (status: number) =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => Promise.resolve(new Response('{"error":"Authentication required"}', { status }))),
+      );
+
+    refuse(401);
+    await expect(json("/api/admin/jobs")).rejects.toThrow("Authentication required");
+    expect(heard).toHaveBeenCalledTimes(1);
+    await expect(json("/api/admin/auth/login", { method: "POST" })).rejects.toThrow("Authentication required");
+    refuse(403);
+    await expect(json("/api/admin/jobs")).rejects.toBeInstanceOf(ApiError);
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("API response normalization", () => {
   it("rebuilds a playlist and returns its updated link", async () => {

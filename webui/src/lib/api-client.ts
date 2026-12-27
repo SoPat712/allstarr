@@ -6,6 +6,13 @@ import { adminUrl } from "./admin-url";
  */
 export const dashboardHeader = ["X-Allstarr-Dashboard", "1"] as const;
 
+/**
+ * Sent on the window when Allstarr answers that nobody is signed in. A sign-in can run out while a page stays open, and
+ * the page then goes back to signing in instead of every view reporting the refusal. The sign-in's own addresses are
+ * left out: a wrong password is refused the same way.
+ */
+export const signInRefused = "allstarr:sign-in-refused";
+
 export async function request(input: RequestInfo | URL, init?: RequestInit) {
   const requestInput = typeof input === "string" ? adminUrl(input) : input;
   const headers = new Headers(init?.headers);
@@ -18,10 +25,17 @@ export async function request(input: RequestInfo | URL, init?: RequestInit) {
   });
 
   if (!response.ok) {
+    if (response.status === 401 && typeof window !== "undefined" && !signInAddress(requestInput))
+      window.dispatchEvent(new Event(signInRefused));
     const body = normalizeResponse(await response.json().catch(() => null));
     throw new ApiError(response.status, response.statusText, body);
   }
   return response;
+}
+
+function signInAddress(input: RequestInfo | URL) {
+  const address = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  return address.includes("/api/admin/auth/");
 }
 
 export class ApiError extends Error {
