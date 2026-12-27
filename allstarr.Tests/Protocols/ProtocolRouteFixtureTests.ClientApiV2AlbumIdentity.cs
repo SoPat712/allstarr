@@ -47,6 +47,37 @@ public sealed partial class ProtocolRouteFixtureTests
             new Song { Title = title, Artist = artist, Duration = seconds }, "Stored album"));
 
     [Theory]
+    // Shared songs, songs in the library album, songs on the service's.
+    [InlineData(1, 1, 12, true)]
+    [InlineData(5, 6, 17, true)]
+    [InlineData(4, 6, 16, true)]
+    [InlineData(2, 3, 12, true)]
+    // The whole of a shorter edition.
+    [InlineData(4, 12, 4, true)]
+    [InlineData(1, 2, 12, false)]
+    [InlineData(3, 6, 12, false)]
+    [InlineData(0, 1, 1, false)]
+    // Half of a longer album isn't most of it, and neither is one song of a two-song single.
+    [InlineData(6, 12, 9, false)]
+    [InlineData(1, 12, 2, false)]
+    public void LibraryAlbum_IsTheServicesWhenMostOfItsSongsAre(int shared, int own, int listed, bool same) =>
+        Assert.Equal(same, allstarr.Core.Music.AlbumSongs.Prove(shared, own, new Album
+        {
+            SongCount = listed,
+            Songs = [.. Enumerable.Range(0, listed).Select(_ => new Song { Title = "Stored song" })]
+        }));
+
+    [Theory]
+    [InlineData("Tujh Mein Rab Dikhta Hain", 282, "Tujh Mein Rab Dikhta Hai", 281, true)]
+    [InlineData("Tujh Mein Rab Dikhta Hain", 282, "Tujh Mein Rab Dikhta Hai", 290, false)]
+    [InlineData("Interlude 1", 60, "Interlude 2", 60, false)]
+    [InlineData("Obsessed", 134, "I got it bad", 134, false)]
+    [InlineData("Fade", 134, "Faded", 134, false)]
+    public void LibraryAlbum_ASongSpeltAnotherWayIsntMissing(string own, int ownSeconds, string title, int seconds, bool alike) =>
+        Assert.Equal(alike, allstarr.Core.Music.AlbumSongs.SpeltAlike(new(own, "Stored artist", ownSeconds * 1000L), "Stored album",
+            new Song { Title = title, Artist = "Stored artist", Duration = seconds }, "Stored album"));
+
+    [Theory]
     // Every song of the shorter album is on the other, by title and length: one song owned of two, the whole album,
     // and a longer edition that holds both of this album's songs.
     [InlineData(OwnAlbum, FirstSong, false, true, "titles", 1, 1, null, 0)]

@@ -335,6 +335,39 @@ public sealed class MusicCatalogMergeTests
     }
 
     [Fact]
+    public async Task AlbumSongs_ComeFromTheUncensoredPlainEdition()
+    {
+        // As a search lists one album's editions, the closest of them last.
+        static Album Edition(string id, string title, bool isExplicit) =>
+            new() { Title = title, Artist = "Drake", ExternalProvider = "deezer", ExternalId = id, IsExplicit = isExplicit };
+        var gateway = AlbumGateway(
+            [Edition("d", "Scorpion (Deluxe) (Explicit)", true), Edition("dc", "Scorpion (Deluxe) (Clean)", false), Edition("c", "Scorpion (Clean)", false), Edition("9", "Scorpion (Explicit)", true)],
+            [ProviderSong("1", "Nonstop"), ProviderSong("2", "In My Feelings")]);
+
+        var songs = await new MusicCatalogMerge(gateway.Object).MissingAlbumSongsAsync(_context, "Scorpion", "Drake", ["Nonstop"]);
+
+        Assert.Equal(["ext-deezer-song-2"], songs.Select(song => song.Id));
+    }
+
+    [Fact]
+    public async Task AlbumTwins_EachServicesClosestEditionIsComparedFirst()
+    {
+        var editions = new[] { ("d", "Scorpion (Deluxe) (Clean)", false), ("c", "Scorpion (Clean)", false), ("e", "Scorpion (Explicit)", true) }
+            .Select(edition => new Album { Title = edition.Item2, Artist = "Drake", ExternalProvider = "deezer", ExternalId = edition.Item1, IsExplicit = edition.Item3 })
+            .Append(new() { Title = "Scorpion (Deluxe)", Artist = "Drake", ExternalProvider = "qobuz", ExternalId = "q" }).ToList();
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        gateway.Setup(item => item.GetAlbumSourcesAsync(_listener)).ReturnsAsync([new("deezer", true, true), new("qobuz", true, true)]);
+        gateway.Setup(item => item.SearchAsync(_listener, It.IsAny<string>(), 0, 10, 0, null)).ReturnsAsync(new SearchResult { Albums = editions });
+        gateway.Setup(item => item.GetStoredAlbumAsync(_listener, It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync((Album?)null);
+        gateway.Setup(item => item.GetAlbumAsync(_listener, It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync((ProtocolExecutionContext _, string provider, string id) =>
+            new Album { Title = "Scorpion", Artist = "Drake", ExternalProvider = provider, ExternalId = id, Songs = [ProviderSong("1", "Nonstop")] });
+
+        var read = await new MusicCatalogMerge(gateway.Object).AlbumTwinCandidatesAsync(_listener, "Scorpion", "Drake", 3);
+
+        Assert.Equal(["e", "c", "q"], read.Select(album => album.ExternalId));
+    }
+
+    [Fact]
     public async Task AlbumSongs_AddNothingWhenNoAlbumOfThatNameSharesASong()
     {
         var gateway = AlbumGateway(
@@ -437,6 +470,25 @@ public sealed class MusicCatalogMergeTests
     [InlineData("Starhand Visions", "Visions", false)]
     [InlineData("Visions of Gideon", "Visions", false)]
     [InlineData(null, "Visions", false)]
+    // What a service adds to a title: its rating beside the other edition, its format, its edition and what it is music for.
+    [InlineData("Scorpion (Explicit)", "Scorpion", true)]
+    [InlineData("Scorpion (Clean)", "Scorpion", true)]
+    [InlineData("HIGHEST IN THE ROOM - Single (Explicit)", "HIGHEST IN THE ROOM", true)]
+    [InlineData("Death Race For Love (Bonus Track Version) (Explicit)", "Death Race for Love", true)]
+    [InlineData("SO CLOSE TO WHAT??? (deluxe) (Clean)", "So Close to What", true)]
+    [InlineData("Confessions (20th Anniversary Edition)", "Confessions", true)]
+    [InlineData("Animal (Expanded Edition)", "Animal", true)]
+    [InlineData("The Forever Story", "The Forever Story (Extended Version)", true)]
+    [InlineData("Wreck-It Ralph (Original Score)", "Wreck-It Ralph", true)]
+    [InlineData("Dilwale (Original Motion Picture Soundtrack)", "Dilwale - Deluxe Edition", true)]
+    [InlineData("Stay Alive (Prod. SUGA of BTS)", "Stay Alive", true)]
+    // Another recording of it is another album.
+    [InlineData("Red (Taylor's Version)", "Red", false)]
+    [InlineData("The Final Countdown (Remixed)", "The Final Countdown", false)]
+    [InlineData("Ruin My Life (Piano Version)", "Ruin My Life", false)]
+    [InlineData("Animal + Cannibal (15th Anniversary)", "Animal", false)]
+    [InlineData("Clean", "Explicit", false)]
+    [InlineData("(Explicit)", "(Clean)", false)]
     // Titles that are only a sign.
     [InlineData("÷ (Deluxe)", "÷ (Deluxe)", true)]
     [InlineData("÷ (Deluxe)", "× (Deluxe)", false)]

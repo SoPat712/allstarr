@@ -129,6 +129,30 @@ public static partial class FuzzyMatcher
     /// <summary>An album title without the format a service appends to it, as in "Hi, It's Me - EP".</summary>
     public static string WithoutAlbumFormat(string? album) => StripAlbumFormatSuffix(album).Trim();
 
+    [System.Text.RegularExpressions.GeneratedRegex(@"\s*[\(\[](?:explicit|clean)(?:\s+version)?[\)\]]\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex AlbumRatingRegex();
+
+    /// <summary>
+    /// An album title without the "(Explicit)" or "(Clean)" that tells one service's two editions apart, and without its format.
+    /// </summary>
+    public static string PlainAlbumTitle(string? album) =>
+        WithoutAlbumFormat(AlbumRatingRegex().Replace(album ?? string.Empty, string.Empty)) is { Length: > 0 } plain ? plain : (album ?? string.Empty).Trim();
+
+    // "(Expanded Edition)", "[Extended Version]", "(Original Motion Picture Soundtrack)", ": Original Score".
+    [System.Text.RegularExpressions.GeneratedRegex(@"\s*[\(\[](?:[^\(\)\[\]]*\b(?:edition|soundtrack|score)\b[^\(\)\[\]]*|super\s+deluxe|extended(?:\s+version)?)[\)\]]\s*$|\s*[-–—:]\s+(?:the\s+)?(?:original|official)\b[^\(\)\[\]]*\b(?:soundtrack|score)\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex AlbumNoteRegex();
+
+    /// <summary>
+    /// The name an album goes by whatever its edition: without the notes on editions, soundtracks and credits that one
+    /// service or library adds and another doesn't. It says two albums may be one; their songs have to prove it.
+    /// </summary>
+    public static string AlbumNameForMatching(string? album)
+    {
+        var title = PlainAlbumTitle(album);
+        var bare = EditionDecoratorRegex().Replace(AlbumNoteRegex().Replace(StripDecorators(WithoutCreditNotes(title)), ""), "");
+        return KeepTitleWhenAllDecorator(title, bare.Trim());
+    }
+
     [System.Text.RegularExpressions.GeneratedRegex(@"\b(?:ao vivo|en vivo|en directo)\b|\blive\s+(?:at|from)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex LocalizedLiveRegex();
 

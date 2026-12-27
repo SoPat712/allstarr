@@ -130,8 +130,8 @@ public sealed partial class ProtocolRouteFixtureTests
         Song[] songs = [.. TwinSongs("deezer"), .. SecondEdition()];
         var gateway = TwinGateway([TwinAlbum("deezer", "7", songs[..4]), TwinAlbum("deezer", "8", songs[4..])], "deezer");
         using var twins = await AlbumLinksClientAsync(gateway, songs);
-        Assert.Equal(["ext-deezer-album-7", "ext-deezer-album-8"], CouldBeIds(await ReadAlbumAsync(twins, "album1")));
-        Assert.Equal(["ext-deezer-album-7", "ext-deezer-album-8"], LinkIds(await ReadAlbumAsync(twins, "album1/links"), "candidates"));
+        Assert.Equal(["album1", "ext-deezer-album-7"], VersionIds(await ReadAlbumAsync(twins, "album1")));
+        Assert.Empty(LinkIds(await ReadAlbumAsync(twins, "album1/links"), "candidates"));
 
         Assert.Empty((await AnswerAlbumAsync(twins, "ext-deezer-album-8", true))["candidates"]!.AsArray());
         var body = await ReadAlbumAsync(twins, "album1");
@@ -140,9 +140,9 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Empty(CouldBeIds(body));
         Assert.Equal(2, body["missingSongs"]!.AsArray().Count);
 
-        // Both answered the same tells nothing apart, but both answers can still be seen and taken back.
+        // Both answered the same leaves the choice as it was, and both answers can still be seen and taken back.
         Assert.Equal(["ext-deezer-album-7", "ext-deezer-album-8"], LinkIds(await AnswerAlbumAsync(twins, "ext-deezer-album-7", true), "links").Order(StringComparer.Ordinal));
-        Assert.Equal(["album1"], VersionIds(await ReadAlbumAsync(twins, "album1")));
+        Assert.Equal(["album1", "ext-deezer-album-7"], VersionIds(await ReadAlbumAsync(twins, "album1")));
     }
 
     [Fact]

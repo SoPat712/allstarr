@@ -28,6 +28,20 @@ internal static class AlbumSongs
             : FuzzyMatcher.SplitCredits(own.Artist).Select(FuzzyMatcher.NormalizeForMatching)
                 .Intersect(FuzzyMatcher.SplitCredits(song.Artist).Select(FuzzyMatcher.NormalizeForMatching), StringComparer.Ordinal).Any());
 
+    /// <summary>
+    /// Whether the two are one song with its title spelt another way ("Rab Dikhta Hain" and "Rab Dikhta Hai"): a letter or
+    /// so apart and equally long. Too little to prove an album by.
+    /// </summary>
+    internal static bool SpeltAlike(LibrarySong own, string? ownAlbum, Song song, string? album)
+    {
+        if (own.Milliseconds is not > 0 || song.Duration is not > 0 || Math.Abs(own.Milliseconds.Value - song.Duration.Value * 1000L) > 3000 ||
+            !FuzzyMatcher.RecordingVersionsMatch(own.Title, ownAlbum, song.Title, album)) return false;
+        var (left, right) = (FuzzyMatcher.NormalizeTitleForMatching(own.Title, own.Artist, song.Artist), FuzzyMatcher.NormalizeTitleForMatching(song.Title, song.Artist, own.Artist));
+        // "Interlude 1" and "Interlude 2" are a letter apart as well.
+        return left.Where(char.IsDigit).SequenceEqual(right.Where(char.IsDigit)) &&
+            FuzzyMatcher.EditDistance(left, right) <= Math.Min(left.Length, right.Length) / 6;
+    }
+
     /// <summary>The library album's songs found among a service album's, each paired with one of its own.</summary>
     internal static IReadOnlyList<(LibrarySong Own, Song Song)> Shared(IEnumerable<LibrarySong> own, string? ownAlbum, IEnumerable<Song> songs, string? album)
     {
@@ -43,9 +57,17 @@ internal static class AlbumSongs
     }
 
     /// <summary>
-    /// Whether that many shared songs make the two one album: every song of the shorter album is on the other. A list the
-    /// service cut short says nothing about the songs it leaves out, so it proves only what every library song found on it proves.
+    /// Whether that many shared songs make the two one album: most of the library album is on the other, or every song of
+    /// the shorter one is. A list the service cut short says nothing about the songs it leaves out, so it proves only what
+    /// the library songs found on it prove.
     /// </summary>
     internal static bool Prove(int shared, int own, Album album) =>
-        shared > 0 && (shared == own || !ServiceAlbumReads.IsPartial(album) && shared == Math.Min(own, album.Songs.Count));
+        HoldsMost(shared, own) || shared > 0 && !ServiceAlbumReads.IsPartial(album) && shared == Math.Min(own, album.Songs.Count);
+
+    /// <summary>
+    /// Whether an album with that many of the library album's songs holds the library album: all of them, or two thirds
+    /// and at least two. A library album often has a bonus track or a single filed with it that a service's edition
+    /// lacks, while two albums an artist gave one name share hardly any song of the same title, version and length.
+    /// </summary>
+    internal static bool HoldsMost(int shared, int own) => shared > 0 && shared >= own || shared >= 2 && shared * 3 >= own * 2;
 }

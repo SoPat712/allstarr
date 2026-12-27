@@ -233,7 +233,9 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         {
             var result = await providers.SearchAsync(context, $"{artistName} {albumTitle}", 0, 10, 0);
             var matches = result.Albums.Where(album => IsAlbumCandidate(album, albumTitle, artistKey) &&
-                !answers.Any(fix => !fix.Same && fix.Covers(album.ExternalProvider!, album.ExternalId!))).Take(SameNamedAlbums).ToArray();
+                !answers.Any(fix => !fix.Same && fix.Covers(album.ExternalProvider!, album.ExternalId!)))
+                .OrderBy(album => MusicAlbumReleases.EditionDistance(album.Title, album.IsExplicit, albumTitle, context.Policy?.Preferences.ExplicitFilter == "CleanOnly"))
+                .Take(SameNamedAlbums).ToArray();
             if (matches.Length == 0)
                 return new([], result.Albums.Count == 0 ? AskAgainAfterNothing : result.Incomplete ? AskAgainAfterPart : AskAgainAfter, result.Incomplete);
             foreach (var match in matches)
@@ -295,13 +297,13 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
             var order = (await AlbumTwinSourcesAsync(context)).Select(source => source.ProviderId).ToList();
             if (order.Count == 0) return;
             var result = await providers.SearchAsync(context, $"{artistName} {albumTitle}", 0, 10, 0);
-            // A service's "Hi, It's Me - EP" is the library's "Hi, It's Me", as for a service album's library album.
-            var plain = FuzzyMatcher.WithoutAlbumFormat(albumTitle);
             int Rank(Album album) => order.IndexOf(AppleMusicClient.NormalizeProviderId(album.ExternalProvider ?? ""));
-            // Every service's first match goes before any service's second, so a service with several editions of the
+            // Every service's closest edition goes before any service's second, so a service with several editions of the
             // album doesn't crowd out another service.
-            var chosen = (result?.Albums ?? []).Where(album => IsAlbumCandidate(album, plain, artistKey, withoutFormat: true) && Rank(album) >= 0)
-                .GroupBy(Rank).SelectMany(group => group.Select((album, index) => (Album: album, Rank: group.Key, Index: index)))
+            var cleanOnly = context.Policy?.Preferences.ExplicitFilter == "CleanOnly";
+            var chosen = (result?.Albums ?? []).Where(album => IsAlbumCandidate(album, albumTitle, artistKey) && Rank(album) >= 0)
+                .GroupBy(Rank).SelectMany(group => group.OrderBy(album => MusicAlbumReleases.EditionDistance(album.Title, album.IsExplicit, albumTitle, cleanOnly))
+                    .Select((album, index) => (Album: album, Rank: group.Key, Index: index)))
                 .OrderBy(item => item.Index).ThenBy(item => item.Rank).Take(limit).OrderBy(item => item.Rank).ThenBy(item => item.Index)
                 .Select(item => item.Album).ToArray();
             await CollectAlbumsAsync(context, chosen.Select(album => (album.ExternalProvider!, album.ExternalId!)), found);
@@ -351,21 +353,15 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         return found.ToArray().OrderBy(item => item.Key).Select(item => item.Value).ToArray();
     }
 
-    private static bool IsAlbumCandidate(Album album, string albumTitle, string artistKey, bool withoutFormat = false) =>
+    private static bool IsAlbumCandidate(Album album, string albumTitle, string artistKey) =>
         !string.IsNullOrEmpty(album.ExternalId) && !string.IsNullOrEmpty(album.ExternalProvider) &&
-        IsSameAlbum(withoutFormat ? FuzzyMatcher.WithoutAlbumFormat(album.Title) : album.Title, albumTitle) &&
+        IsSameAlbum(album.Title, albumTitle) &&
         LeadArtistMatches(album.Artist, artistKey);
 
-    // "Visions" matches "Visions (Deluxe Edition)" but not "Starhand Visions" or "Visions of Gideon".
-    internal static bool IsSameAlbum(string? candidate, string libraryTitle)
-    {
-        if (string.IsNullOrWhiteSpace(candidate)) return false;
-        var candidateKey = FuzzyMatcher.AlbumTitleKey(candidate);
-        var titleKey = FuzzyMatcher.AlbumTitleKey(libraryTitle);
-        if (candidateKey == titleKey) return true;
-        return FuzzyMatcher.AlbumTitleKey(FuzzyMatcher.StripDecorators(candidate)) == titleKey ||
-               FuzzyMatcher.AlbumTitleKey(FuzzyMatcher.StripDecorators(libraryTitle)) == candidateKey;
-    }
+    // "Visions" matches "Visions (Deluxe Edition)" but not "Starhand Visions" or "Visions of Gideon". Whoever asks lets the
+    // songs decide in the end.
+    internal static bool IsSameAlbum(string? candidate, string libraryTitle) => !string.IsNullOrWhiteSpace(candidate) &&
+        FuzzyMatcher.AlbumTitleKey(FuzzyMatcher.AlbumNameForMatching(candidate)) == FuzzyMatcher.AlbumTitleKey(FuzzyMatcher.AlbumNameForMatching(libraryTitle));
 
     internal static bool LeadArtistMatches(string? credit, string artistKey)
     {

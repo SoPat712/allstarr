@@ -11458,7 +11458,7 @@
             "items": {
               "$ref": "#/components/schemas/V2AlbumTwinRef"
             },
-            "description": "Service albums with the same artist and title that nothing settles, or several of one service that each hold every song of the library album; \u0060reason\u0060 says which. A person decides with the link routes. A service that already has its album in \u0060links\u0060 offers none."
+            "description": "Service albums with the same artist and title that nothing settles; \u0060reason\u0060 says what differs. A person decides with the link routes. A service that already has its album in \u0060links\u0060 offers none."
           }
         }
       },
@@ -11588,7 +11588,7 @@
             ],
             "anyOf": [
               {
-                "description": "For a library album: the service album proven to hold every one of its songs, or that a person said it is, from the first available service in the listener\u0027s order that has exactly one, now or on an earlier read. Absent when there is none.",
+                "description": "For a library album: the service album proven to hold it (all of its songs, or two thirds of them and at least two), or that a person said it is, from the first available service in the listener\u0027s order that has one, now or on an earlier read. Absent when there is none.",
                 "$ref": "#/components/schemas/V2AlbumTwinRef"
               },
               {
@@ -11604,7 +11604,7 @@
             "items": {
               "$ref": "#/components/schemas/V2AlbumTwinRef"
             },
-            "description": "For a service album: up to five library albums with the same artist and title whose songs do not prove them the same, or several that do. For a library album: up to five service albums. A service with several albums that each hold every one of its songs (an explicit and a clean edition, say) has them here, also beside serviceAlbum and versions; without any version, those that only share the artist and title are here too. A person settles them with the album link routes."
+            "description": "For a service album: up to five library albums with the same artist and title whose songs do not prove them the same, or several that do. For a library album that no service album is proven to be: up to five that share its artist and title. A person settles them with the album link routes."
           },
           "missingSongs": {
             "type": [
@@ -11639,7 +11639,7 @@
             "items": {
               "$ref": "#/components/schemas/V2AlbumTwinRef"
             },
-            "description": "Every source\u0027s release of this album, to switch between, each shaped like serviceAlbum with \u0060current\u0060 and \u0060available\u0060: the library album first (with \u0060libraryId\u0060 and the media server as \u0060provider\u0060), then one release per service proven to be it (it holds every song of the library album, or a person said so), in the listener\u0027s search order. A service with several such releases has them in couldBe instead, except the one being read. A proof is remembered, so a service that misses the wait or is cooling down stays listed. Set for a library album and for a service album proven to be one."
+            "description": "Every source\u0027s release of this album, to switch between, each shaped like serviceAlbum with \u0060current\u0060 and \u0060available\u0060: the library album first (with \u0060libraryId\u0060 and the media server as \u0060provider\u0060), then one release per service proven to be it (it holds the library album, or a person said so), in the listener\u0027s search order. Of a service\u0027s several editions it is the one closest to the library album, or the one being read. A proof is remembered, so a service that misses the wait or is cooling down stays listed. Set for a library album and for a service album proven to be one."
           },
           "tracks": {
             "type": [
@@ -11864,7 +11864,7 @@
               "null",
               "string"
             ],
-            "description": "How the two albums were found to be the same. On libraryAlbum: \u0060songs\u0060 (songs of this album are the listener\u0027s own songs on it, by recording) or \u0060titles\u0060 (every song of the shorter of the two is on the other, by title, version and length). On serviceAlbum and on the service releases in versions: \u0060songs\u0060 when any of the library album\u0027s songs is on it by recording, otherwise \u0060titles\u0060; either way every song of the library album is on it. On all of them \u0060fix\u0060 when a person said they are the same, whatever their songs say. Absent on couldBe, on the library album in versions, and there on a service album being read that the library album has songs beyond."
+            "description": "How the two albums were found to be the same. On libraryAlbum: \u0060songs\u0060 (songs of this album are the listener\u0027s own songs on it, by recording) or \u0060titles\u0060 (most songs of that library album, or every song of the shorter of the two, are on the other, by title, version and length). On serviceAlbum and on the service releases in versions: \u0060songs\u0060 when any of the library album\u0027s songs is on it by recording, otherwise \u0060titles\u0060; either way it holds most songs of the library album. On all of them \u0060fix\u0060 when a person said they are the same, whatever their songs say. Absent on couldBe, on the library album in versions, and there on a service album being read that the library album has songs beyond."
           },
           "ownedSongs": {
             "type": [

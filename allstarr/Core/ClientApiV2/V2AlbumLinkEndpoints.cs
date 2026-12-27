@@ -10,7 +10,7 @@ namespace allstarr.Core.ClientApiV2;
 public sealed record V2AlbumLinksResponse(
     [property: JsonPropertyName("links"), Description("Service albums shown as this library album, each with `by` and, for a person's answer, `scope`.")] IReadOnlyList<V2AlbumTwinRef> Links,
     [property: JsonPropertyName("notSame"), Description("Service albums someone said are another album; album pages leave them out.")] IReadOnlyList<V2AlbumTwinRef> NotSame,
-    [property: JsonPropertyName("candidates"), Description("Service albums with the same artist and title that nothing settles, or several of one service that each hold every song of the library album; `reason` says which. " +
+    [property: JsonPropertyName("candidates"), Description("Service albums with the same artist and title that nothing settles; `reason` says what differs. " +
         "A person decides with the link routes. A service that already has its album in `links` offers none.")] IReadOnlyList<V2AlbumTwinRef> Candidates);
 
 public sealed record V2AlbumLinkRequest

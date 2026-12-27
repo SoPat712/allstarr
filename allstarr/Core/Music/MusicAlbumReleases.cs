@@ -246,6 +246,14 @@ internal static class MusicAlbumReleases
     /// </summary>
     internal static string PlainTitleKey(Album album) => FuzzyMatcher.AlbumTitleKey(FuzzyMatcher.WithoutAlbumFormat(BareTitle(album)));
 
+    /// <summary>
+    /// How far an edition is from the library's album, for choosing among several: one titled like it before its deluxe
+    /// edition, then the uncensored one, or the clean one for a listener who only wants clean songs.
+    /// </summary>
+    internal static int EditionDistance(string? title, bool? isExplicit, string libraryTitle, bool cleanOnly) =>
+        (FuzzyMatcher.AlbumTitleKey(FuzzyMatcher.PlainAlbumTitle(title)) == FuzzyMatcher.AlbumTitleKey(FuzzyMatcher.PlainAlbumTitle(libraryTitle)) ? 0 : 2) +
+        (isExplicit == cleanOnly ? 1 : 0);
+
     internal static bool HasReleaseEvidence(Album album) => NormalizeUpc(album.Upc) != null || HasTrackEvidence(album);
 
     internal static bool HasTrackEvidence(Album album) => Complete(album) && album.Songs.All(song => !string.IsNullOrWhiteSpace(song.Isrc));

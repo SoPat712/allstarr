@@ -86,14 +86,15 @@ public sealed partial class ProtocolRouteFixtureTests
     // Service songs are seeded as the listener's deezer songs, so only deezer's are passed here.
     private static async Task<TwinClient> TwinClientAsync(
         Mock<IProtocolProviderGateway> gateway, IReadOnlyList<Song> songs, ProviderUseMode deezerMode = ProviderUseMode.Automatic,
-        Action<IServiceCollection>? configure = null, string libraryAlbums = TwinLibraryAlbum)
+        Action<IServiceCollection>? configure = null, string libraryAlbums = TwinLibraryAlbum, string librarySongs = $"{FirstSong},{BonusSong}",
+        bool cleanOnly = false)
     {
         var factory = ClientDetailsFactory(request =>
         {
             if (request.RequestUri!.AbsolutePath == "/Users/Me") return Json(200, """{"Id":"listener"}""");
             if (request.RequestUri.AbsolutePath == "/UserViews") return Json(200, """{"Items":[]}""");
             var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
-            if (query.ContainsKey("parentId") && query.GetValueOrDefault("includeItemTypes") == "Audio") return Json(200, $$"""{"Items":[{{FirstSong}},{{BonusSong}}]}""");
+            if (query.ContainsKey("parentId") && query.GetValueOrDefault("includeItemTypes") == "Audio") return Json(200, $$"""{"Items":[{{librarySongs}}]}""");
             if (query.GetValueOrDefault("includeItemTypes") != "MusicAlbum") return Json(200, V2LibrarySong);
             return Json(200, $$"""{"Items":[{{libraryAlbums}}]}""");
         }, services =>
@@ -101,12 +102,16 @@ public sealed partial class ProtocolRouteFixtureTests
             services.RemoveAll<IProtocolProviderGateway>();
             services.AddSingleton(gateway.Object);
             configure?.Invoke(services);
-            if (deezerMode == ProviderUseMode.Automatic) return;
+            if (deezerMode == ProviderUseMode.Automatic && !cleanOnly) return;
             var policies = new Mock<IEffectiveProviderPolicyResolver>();
             policies.Setup(service => service.ResolveForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((Guid user, CancellationToken _) => new EffectiveProviderPolicySnapshot(
                     ImmutableDictionary<ProviderCapabilityKind, ImmutableArray<string>>.Empty, ImmutableHashSet<string>.Empty, AudioQualityPolicy.DefaultStep, 0.07)
-                { UserId = user, ProviderModes = ImmutableDictionary<string, ProviderUseMode>.Empty.Add("deezer", deezerMode) });
+                {
+                    UserId = user,
+                    ProviderModes = ImmutableDictionary<string, ProviderUseMode>.Empty.Add("deezer", deezerMode),
+                    Preferences = new(cleanOnly ? "CleanOnly" : "All")
+                });
             services.RemoveAll<IEffectiveProviderPolicyResolver>();
             services.AddSingleton(policies.Object);
         });
@@ -555,21 +560,34 @@ public sealed partial class ProtocolRouteFixtureTests
     private static string[] CouldBeIds(JsonObject body) =>
         body["couldBe"] is { } offered ? [.. offered.AsArray().Select(item => item!["aliases"]![0]!.GetValue<string>())] : [];
 
-    [Fact]
-    public async Task ClientApiV2_AServicesTwoEditionsAreOfferedBesideAnotherServicesAlbum()
+    [Theory]
+    // The library's "Stored album" has two songs. Listed as title, explicit (null when unsaid) and songs; the first is album 7.
+    [InlineData("Stored album (Deluxe Edition)", null, 4, "Stored album", null, 4, "8")]
+    [InlineData("Stored album", false, 4, "Stored album - EP", true, 4, "8")]
+    [InlineData("Stored album", null, 4, "Stored album", null, 3, "8")]
+    [InlineData("Stored album", false, 3, "Stored album", null, 4, "8")]
+    [InlineData("Stored album", true, 4, "Stored album", true, 4, "7")]
+    [InlineData("Stored album", true, 4, "Stored album", false, 4, "8", true)]
+    public async Task ClientApiV2_OfAServicesTwoEditionsTheOneClosestToTheLibrarysIsItsVersion(string firstTitle, bool? firstExplicit, int firstSongs,
+        string secondTitle, bool? secondExplicit, int secondSongs, string expected, bool cleanOnly = false)
     {
-        var songs = TwinSongs("deezer");
-        var gateway = TwinGateway(
-            [TwinAlbum("deezer", "7", songs), TwinAlbum("deezer", "8", SecondEdition()), TwinAlbum("qobuz", "3", TwinSongs("qobuz"))], "deezer", "qobuz");
-        using var twins = await TwinClientAsync(gateway, [.. songs, .. SecondEdition()], configure: UseMemoryCache);
+        // Every song both sides have is in the first three.
+        Album Edition(string id, Song[] songs, string title, bool? isExplicit)
+        {
+            var album = TwinAlbum("deezer", id, songs);
+            (album.Title, album.IsExplicit) = (title, isExplicit);
+            return album;
+        }
+        var first = Edition("7", TwinSongs("deezer")[..firstSongs], firstTitle, firstExplicit);
+        var second = Edition("8", SecondEdition()[..secondSongs], secondTitle, secondExplicit);
+        var gateway = TwinGateway([first, second, TwinAlbum("qobuz", "3", TwinSongs("qobuz"))], "deezer", "qobuz");
+        using var twins = await TwinClientAsync(gateway, [.. first.Songs, .. second.Songs], configure: UseMemoryCache, cleanOnly: cleanOnly);
         for (var read = 0; read < 2; read++)
         {
             var body = await ReadAlbumAsync(twins, "album1");
-            Assert.Equal(["album1", "ext-qobuz-album-3"], VersionIds(body));
-            Assert.Equal("ext-qobuz-album-3", body["serviceAlbum"]!["aliases"]![0]!.GetValue<string>());
-            Assert.Equal(["ext-deezer-album-7", "ext-deezer-album-8"], CouldBeIds(body));
-            Assert.All(body["couldBe"]!.AsArray(), item => Assert.Equal("Same album. Deezer has it more than once.", item!["reason"]!.GetValue<string>()));
-            // Read again with the service cooling down, they are still offered.
+            Assert.Equal(["album1", "ext-deezer-album-" + expected, "ext-qobuz-album-3"], VersionIds(body));
+            Assert.False(body.ContainsKey("couldBe"), body.ToJsonString());
+            // Read again with the service cooling down, it is still the one.
             SetSources(gateway, ["deezer", "qobuz"], cooling: "deezer");
             SetSearch(gateway);
             foreach (var id in new[] { "7", "8" })
@@ -591,21 +609,34 @@ public sealed partial class ProtocolRouteFixtureTests
         SetSearch(gateway, secondFirst ? second : first);
         Assert.Equal(["album1", secondFirst ? second.Id : first.Id], VersionIds(await ReadAlbumAsync(twins, "album1")));
 
-        // Both seen once, neither is chosen, also when a later search misses one of them.
+        // Both seen once, it is always the same one, also when a later search misses it.
         foreach (var found in new Album[][] { [first, second], [second], [first], [] })
         {
             SetSearch(gateway, found);
             await SearchAgainAsync(twins, cache);
             var body = await ReadAlbumAsync(twins, "album1");
-            Assert.Equal(["album1"], VersionIds(body));
-            Assert.Equal([first.Id, second.Id], CouldBeIds(body));
-            Assert.False(body.ContainsKey("serviceAlbum"), body.ToJsonString());
-            Assert.False(body.ContainsKey("missingSongs"), body.ToJsonString());
+            Assert.Equal(["album1", first.Id], VersionIds(body));
+            Assert.Equal(2, body["missingSongs"]!.AsArray().Count);
         }
-        // One of them turns out not to be the album: the other is.
-        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "8"))
-            .ReturnsAsync(TwinAlbum("deezer", "8", TwinSongs("deezer", sameSongs: false)));
-        Assert.Equal(["album1", first.Id], VersionIds(await ReadAlbumAsync(twins, "album1")));
+        // It turns out not to be the album: the other is.
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "7"))
+            .ReturnsAsync(TwinAlbum("deezer", "7", TwinSongs("deezer", sameSongs: false)));
+        Assert.Equal(["album1", second.Id], VersionIds(await ReadAlbumAsync(twins, "album1")));
+    }
+
+    [Fact]
+    public async Task ClientApiV2_ALibraryAlbumWithASongOfItsOwnIsStillTheServicesAlbum()
+    {
+        // Two of the library's three songs are on it. The third is there too, spelt another way, so it isn't missing here.
+        const string misspelt = """{"Id":"spelt","Name":"Secnd song","Type":"Audio","Artists":["Stored artist"],"ArtistItems":[{"Name":"Stored artist","Id":"artist1"}],"RunTimeTicks":1800000000}""";
+        var songs = TwinSongs("deezer");
+        using var twins = await TwinClientAsync(TwinGateway([TwinAlbum("deezer", "7", songs)], "deezer"), songs, librarySongs: $"{FirstSong},{BonusSong},{misspelt}");
+
+        var body = await ReadAlbumAsync(twins, "album1");
+        Assert.Equal("titles", body["serviceAlbum"]!["by"]!.GetValue<string>());
+        Assert.Contains("ext-deezer-song-t4", Assert.Single(body["missingSongs"]!.AsArray())!["aliases"]!.AsArray().Select(alias => alias!.GetValue<string>()));
+        var page = await ReadAlbumAsync(twins, V2Ids.Album("ext-deezer-album-7"));
+        Assert.Equal("album1", page["libraryAlbum"]!["libraryId"]!.GetValue<string>());
     }
 
     [Fact]
