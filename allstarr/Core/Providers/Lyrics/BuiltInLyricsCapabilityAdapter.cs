@@ -213,6 +213,16 @@ public static class BuiltInLyricsCapabilityRegistration
         services.AddSingleton<ProviderRegistration>(provider => PublicRegistration(
             "zarzlrc", "Zarz-LRC", "Apple Music word-synced lyrics from https://api.zarz.moe; the song is found through the public iTunes Search API.",
             provider.GetRequiredService<ZarzLrcLyricsCapabilityAdapter>()));
+        services.AddHttpClient(PaxsenixLyricsCapabilityAdapter.HttpClientName)
+            .RemoveAllLoggers()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
+        services.AddSingleton(provider => new PaxsenixLyricsCapabilityAdapter(
+            provider.GetRequiredService<IHttpClientFactory>().CreateClient(PaxsenixLyricsCapabilityAdapter.HttpClientName),
+            provider.GetRequiredService<IApplicationCache>(),
+            () => provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.CacheSettings>>().Value.LyricsTTL));
+        services.AddSingleton<ProviderRegistration>(provider => PublicRegistration(
+            "paxsenix", "Paxsenix", "Apple Music word-synced lyrics from https://lyrics.paxsenix.org; the song is found through the public iTunes Search API.",
+            provider.GetRequiredService<PaxsenixLyricsCapabilityAdapter>()));
         services.AddHttpClient(NetEaseWordLyricsCapabilityAdapter.HttpClientName)
             .RemoveAllLoggers()
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });

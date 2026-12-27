@@ -1846,6 +1846,15 @@ public class AdminUiController : ControllerBase
         },
         new()
         {
+            Id = "paxsenix",
+            Name = "Paxsenix",
+            Icon = "lyrics",
+            Status = "available",
+            Categories = ["lyrics"],
+            Notes = ["Apple Music word-synced lyrics; no account required"]
+        },
+        new()
+        {
             Id = "neteaselyrics",
             Name = "NetEase Lyrics",
             Icon = "lyrics",

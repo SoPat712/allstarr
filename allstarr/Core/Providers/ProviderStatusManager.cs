@@ -74,6 +74,7 @@ public class ProviderStatusManager
         ("tidal", ProviderCapabilities.Streaming, ProviderAccountRequirement.Required),
         ("amll", ProviderCapabilities.Lyrics, ProviderAccountRequirement.None),
         ("zarzlrc", ProviderCapabilities.Lyrics, ProviderAccountRequirement.None),
+        ("paxsenix", ProviderCapabilities.Lyrics, ProviderAccountRequirement.None),
         ("neteaselyrics", ProviderCapabilities.Lyrics, ProviderAccountRequirement.None),
         ("qqlyrics", ProviderCapabilities.Lyrics, ProviderAccountRequirement.None),
         ("kugoulyrics", ProviderCapabilities.Lyrics, ProviderAccountRequirement.None),
@@ -851,7 +852,7 @@ public class ProviderStatusManager
                     ? (ProviderConfigurationState.Configured, null)
                     : (ProviderConfigurationState.NeedsConfiguration, "missing_spotify_session"),
 
-            ("lrcred" or "amll" or "zarzlrc" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lrclib" or "lyricsplus" or "musixmatch", ProviderCapabilities.Lyrics) =>
+            ("lrcred" or "amll" or "zarzlrc" or "paxsenix" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lrclib" or "lyricsplus" or "musixmatch", ProviderCapabilities.Lyrics) =>
                 (ProviderConfigurationState.NotRequired, null),
 
             _ => (ProviderConfigurationState.NeedsConfiguration, "unsupported_capability")
@@ -1011,7 +1012,7 @@ public class ProviderStatusManager
             ("qobuz", ProviderCapabilities.Metadata or ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Playlist) => true,
             ("tidal", ProviderCapabilities.Metadata or ProviderCapabilities.Streaming) => true,
             ("spotify", ProviderCapabilities.Playlist or ProviderCapabilities.Lyrics) => true,
-            ("lrcred" or "amll" or "zarzlrc" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lrclib" or "lyricsplus" or "musixmatch", ProviderCapabilities.Lyrics) => true,
+            ("lrcred" or "amll" or "zarzlrc" or "paxsenix" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lrclib" or "lyricsplus" or "musixmatch", ProviderCapabilities.Lyrics) => true,
             ("spicylyrics", ProviderCapabilities.Lyrics) => true,
             ("lastfm", ProviderCapabilities.Scrobbling) => true,
             ("listenbrainz", ProviderCapabilities.Playlist) => true,
@@ -1046,7 +1047,7 @@ public class ProviderStatusManager
             ("qobuz", ProviderCapabilities.Metadata or ProviderCapabilities.Playlist or ProviderCapabilities.Streaming or ProviderCapabilities.Download) => true,
             ("tidal", ProviderCapabilities.Metadata or ProviderCapabilities.Streaming) => true,
             ("spotify", ProviderCapabilities.Playlist or ProviderCapabilities.Lyrics) => true,
-            ("lrcred" or "amll" or "zarzlrc" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lrclib" or "lyricsplus" or "musixmatch", ProviderCapabilities.Lyrics) => true,
+            ("lrcred" or "amll" or "zarzlrc" or "paxsenix" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lrclib" or "lyricsplus" or "musixmatch", ProviderCapabilities.Lyrics) => true,
             ("spicylyrics", ProviderCapabilities.Lyrics) => true,
             ("lastfm", ProviderCapabilities.Scrobbling) => true,
             ("listenbrainz" or "multi-scrobbler" or "koito", ProviderCapabilities.Scrobbling) => true,
@@ -1096,7 +1097,7 @@ public class ProviderStatusManager
             ("tidal", ProviderCapabilities.Metadata) => await ProbeDiagnosticAsync(provider, ProviderCapabilityKind.Metadata, providerAccountId, cancellationToken),
             ("tidal", ProviderCapabilities.Streaming) => await ProbeDiagnosticAsync(provider, ProviderCapabilityKind.Streaming, providerAccountId, cancellationToken),
             ("lrclib", ProviderCapabilities.Lyrics) => await TestLrclibAsync(cancellationToken),
-            ("lrcred" or "amll" or "zarzlrc" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lyricsplus" or "musixmatch", ProviderCapabilities.Lyrics) => await TestMetadataLyricsAsync(provider, accountSecrets, cancellationToken),
+            ("lrcred" or "amll" or "zarzlrc" or "paxsenix" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lyricsplus" or "musixmatch", ProviderCapabilities.Lyrics) => await TestMetadataLyricsAsync(provider, accountSecrets, cancellationToken),
             ("lastfm", ProviderCapabilities.Scrobbling) => await TestLastFmAsync(accountSecrets, cancellationToken),
             ("listenbrainz" or "multi-scrobbler" or "koito", ProviderCapabilities.Scrobbling) => await TestListenBrainzAsync(provider, accountSecrets, cancellationToken),
             _ => new ProbeOutcome(false, "probe_not_available")
@@ -1310,12 +1311,13 @@ public class ProviderStatusManager
             availabilityOnly: true, trackTitle: sample.Title, artistNames: [sample.Artist], durationSeconds: sample.DurationSeconds,
             isrc: sample.Isrc);
         ProviderOutcome<ProviderLyricsResult> result;
-        if (provider is "amll" or "zarzlrc" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux")
+        if (provider is "amll" or "zarzlrc" or "paxsenix" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux")
         {
             using var client = _httpClientFactory.CreateClient(provider switch
             {
                 "amll" => allstarr.Core.Providers.Lyrics.AmllLyricsCapabilityAdapter.HttpClientName,
                 "zarzlrc" => allstarr.Core.Providers.Lyrics.ZarzLrcLyricsCapabilityAdapter.HttpClientName,
+                "paxsenix" => allstarr.Core.Providers.Lyrics.PaxsenixLyricsCapabilityAdapter.HttpClientName,
                 "neteaselyrics" => allstarr.Core.Providers.Lyrics.NetEaseWordLyricsCapabilityAdapter.HttpClientName,
                 "qqlyrics" => allstarr.Core.Providers.Lyrics.QqWordLyricsCapabilityAdapter.HttpClientName,
                 "kugoulyrics" => allstarr.Core.Providers.Lyrics.KugouWordLyricsCapabilityAdapter.HttpClientName,
@@ -1325,6 +1327,7 @@ public class ProviderStatusManager
             {
                 "amll" => _services?.GetService<allstarr.Core.Providers.Lyrics.AmllLyricsCapabilityAdapter>() ?? new(client, null),
                 "zarzlrc" => _services?.GetService<allstarr.Core.Providers.Lyrics.ZarzLrcLyricsCapabilityAdapter>() ?? new(client, null),
+                "paxsenix" => _services?.GetService<allstarr.Core.Providers.Lyrics.PaxsenixLyricsCapabilityAdapter>() ?? new(client, null),
                 "neteaselyrics" => _services?.GetService<allstarr.Core.Providers.Lyrics.NetEaseWordLyricsCapabilityAdapter>() ?? new(client, null),
                 "qqlyrics" => _services?.GetService<allstarr.Core.Providers.Lyrics.QqWordLyricsCapabilityAdapter>() ?? new(client, null),
                 "kugoulyrics" => _services?.GetService<allstarr.Core.Providers.Lyrics.KugouWordLyricsCapabilityAdapter>() ?? new(client, null),

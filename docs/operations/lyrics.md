@@ -14,15 +14,16 @@ Allstarr looks for lyrics in one order for the whole household, which you set in
 | 6 | LyricsPlus | Nothing; optional self-hosted instance |
 | 7 | Musixmatch | Nothing; optional token |
 | 8 | AMLL TTML DB | Nothing |
-| 9 | Zarz-LRC | Nothing; Apple Music lyrics, see [Zarz-LRC](#zarz-lrc) |
-| 10 | NetEase Lyrics | Nothing |
-| 11 | QQ Music Lyrics | Nothing |
-| 12 | Kugou Lyrics | Nothing |
-| 13 | LRCMux | Nothing |
-| 14 | LRCLib | Nothing |
-| 15 | Unison | Nothing |
-| 16 | Genius | Nothing; plain lyrics only |
-| 17 | SpicyLyrics | A free server key, connected in Sources → Accounts, and a known Spotify track |
+| 9 | Zarz-LRC | Nothing; Apple Music lyrics, see [Zarz-LRC and Paxsenix](#zarz-lrc-and-paxsenix) |
+| 10 | Paxsenix | Nothing; Apple Music lyrics, see [Zarz-LRC and Paxsenix](#zarz-lrc-and-paxsenix) |
+| 11 | NetEase Lyrics | Nothing |
+| 12 | QQ Music Lyrics | Nothing |
+| 13 | Kugou Lyrics | Nothing |
+| 14 | LRCMux | Nothing |
+| 15 | LRCLib | Nothing |
+| 16 | Unison | Nothing |
+| 17 | Genius | Nothing; plain lyrics only |
+| 18 | SpicyLyrics | A free server key, connected in Sources → Accounts, and a known Spotify track |
 
 Lyrics extensions you install join the end of the list. Drag sources to reorder them; the order saves as you drop. A saved order that lacks media server lyrics or Kept LRC gets them back at the top. Retired sources are removed from saved orders at startup.
 
@@ -72,9 +73,9 @@ Musixmatch can get a token automatically, with no account. To use your own app c
 
 Musixmatch checks the matched title and artist, then prefers word-timed (richsync) lyrics, then line-timed, then plain. A rejected token shows as needing attention on the account. What you can get in your region is up to Musixmatch.
 
-### Zarz-LRC
+### Zarz-LRC and Paxsenix
 
-Zarz-LRC brings Apple Music lyrics, with word timing where Apple has it, to everyone; no Apple account is needed. It reads lyrics from the public `api.zarz.moe` service by Apple song id. Songs from Apple Music pass their id directly. For any other song, Allstarr finds the Apple song through the public iTunes Search API and uses it only when the title, artists and length (within five seconds) agree; songs without a known length are skipped. When the song has an ISRC, a different ISRC on the Apple song rejects it. Found ids and lyrics are cached.
+Both bring Apple Music lyrics, with word timing where Apple has it, to everyone; no Apple account is needed. They read lyrics by Apple song id from the public services `api.zarz.moe` and `lyrics.paxsenix.org`, so one fills in when the other is busy. Songs from Apple Music pass their id directly. For any other song, Allstarr finds the Apple song through the public iTunes Search API and uses it only when the title, artists and length (within five seconds) agree; songs without a known length are skipped. When the song has an ISRC and Zarz-LRC names a different one, its answer is rejected. Found ids and lyrics are cached.
 
 ## Spotify
 

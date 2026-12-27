@@ -51,6 +51,19 @@ public sealed class ZarzLrcLyricsCapabilityAdapterTests
     }
 
     [Fact]
+    public async Task AVersionWithAGuestComesAfterTheSongItself()
+    {
+        var search = """
+            {"resultCount":2,"results":[
+              {"wrapperType":"track","kind":"song","trackId":555,"trackName":"Fixture (feat. Guest)","artistName":"Artist","collectionName":"Album","trackTimeMillis":198000},
+              {"wrapperType":"track","kind":"song","trackId":333,"trackName":"Fixture","artistName":"Artist","collectionName":"Album","trackTimeMillis":199400}]}
+            """;
+        using var handler = new Handler(uri => uri.Host == "itunes.apple.com" ? (HttpStatusCode.OK, search) : (HttpStatusCode.OK, Answer("333")));
+        await new ZarzLrcLyricsCapabilityAdapter(new HttpClient(handler), null).FetchLyricsAsync(Context(), Request());
+        Assert.Equal("https://api.zarz.moe/apple-music/lyrics?id=333&v=2", handler.Uris[1].AbsoluteUri);
+    }
+
+    [Fact]
     public async Task SearchWithoutAMatchingSongNeverAsksForLyrics()
     {
         using var handler = new Handler(uri => uri.Host == "itunes.apple.com"

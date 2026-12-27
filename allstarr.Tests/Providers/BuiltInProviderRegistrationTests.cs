@@ -50,7 +50,7 @@ public sealed class BuiltInProviderRegistrationTests
         services.AddBuiltInLyricsCapabilities();
         using var provider = services.BuildServiceProvider();
         var registry = new ProviderRegistry(provider.GetServices<ProviderRegistration>());
-        foreach (var id in new[] { "lrcred", "unison", "genius", "amll", "zarzlrc", "neteaselyrics", "qqlyrics", "kugoulyrics", "lrcmux" })
+        foreach (var id in new[] { "lrcred", "unison", "genius", "amll", "zarzlrc", "paxsenix", "neteaselyrics", "qqlyrics", "kugoulyrics", "lrcmux" })
         {
             var descriptor = registry.GetRequired(id);
             Assert.Equal(ProviderOrigin.BuiltIn, descriptor.Origin);

@@ -44,6 +44,7 @@ const colorFiles: Record<string, string> = Object.fromEntries(
     "multiscrobbler",
     "musicbrainz",
     "musixmatch",
+    "paxsenix",
     "qobuz",
     "soundcloud",
     "spicylyrics",

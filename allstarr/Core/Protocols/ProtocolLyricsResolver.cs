@@ -703,7 +703,7 @@ public sealed partial class ProtocolLyricsResolver(
     /// stays the same for the same song. Any other source needs an id it knows, and gets none here.
     /// </summary>
     internal static string? SearchLookupId(string providerId, string resourceKey) =>
-        providerId.Trim().ToLowerInvariant() is "lrclib" or "lyricsplus" or "musixmatch" or "lrcred" or "amll" or "zarzlrc" or
+        providerId.Trim().ToLowerInvariant() is "lrclib" or "lyricsplus" or "musixmatch" or "lrcred" or "amll" or "zarzlrc" or "paxsenix" or
             "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius"
             ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(resourceKey))).ToLowerInvariant() : null;
 
@@ -737,8 +737,8 @@ public sealed partial class ProtocolLyricsResolver(
             if (prefix is "apple" or "netease" or "qq" && !string.IsNullOrWhiteSpace(sourceExternalId)) return prefix + ":" + sourceExternalId;
             if (SpotifyTrackReference.TryNormalize(spotifyTrackId, out var knownSpotify)) return "spotify:" + knownSpotify;
         }
-        // Zarz-LRC reads by Apple song id, so an Apple song passes its id and any other song is found by search.
-        if (providerId == "zarzlrc" && ProviderIds.IsAppleSongSource(sourceProvider) &&
+        // These read by Apple song id, so an Apple song passes its id and any other song is found by search.
+        if (providerId is "zarzlrc" or "paxsenix" && ProviderIds.IsAppleSongSource(sourceProvider) &&
             !string.IsNullOrWhiteSpace(sourceExternalId)) return "apple:" + sourceExternalId;
         if (providerId.Equals(sourceProvider, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(sourceExternalId))
             return sourceExternalId;
