@@ -165,7 +165,7 @@
         <div class="section-head">
           <span class="eyebrow">How it fits</span>
           <h2 id="fits-title">Between your music app and your media server</h2>
-          <p class="lead">Allstarr speaks the same language as your media server, so your app doesn't need to know it's there. Local items pass through unchanged.</p>
+          <p class="lead">Allstarr speaks the same language as your media server, so your app doesn't even need to know it's there. Your own songs still play from your library, and Allstarr fills in what's missing around them, like the rest of an album or an artist's other releases.</p>
         </div>
         <ol class="flow" aria-label="How requests flow">
           <li class="node">
@@ -240,8 +240,8 @@ docker compose up -d</code></pre>
       <div class="wrap">
         <div class="section-head">
           <span class="eyebrow">Screenshots</span>
-          <h2 id="screens-title">A dashboard for the whole household.</h2>
-          <p class="lead">Light and dark follow your system, and the dashboard works on a phone too. The pictures here use made-up listeners and playlists.</p>
+          <h2 id="screens-title">One dashboard for the whole household</h2>
+          <p class="lead">Light and dark follow your system, and it works on your phone too. The listeners and playlists in these pictures are fictional for my privacy and your convenience.</p>
         </div>
         <div class="gallery">
           <figure>
@@ -251,7 +251,7 @@ docker compose up -d</code></pre>
                 <img src="assets/screens/activity-light.webp" width="1360" height="850" loading="lazy" alt="Activity, Events: today's events, such as a playlist update, a song kept, a listen sent to Last.fm and a playlist import, all succeeded.">
               </picture>
             </div>
-            <figcaption>Activity shows what Allstarr did for each listener, with the imports, matching and downloads it is working on.</figcaption>
+            <figcaption>Activity shows what Allstarr did for each listener, and the imports, matching and downloads it's working on.</figcaption>
           </figure>
           <figure>
             <div class="frame">
@@ -260,7 +260,7 @@ docker compose up -d</code></pre>
                 <img src="assets/screens/settings-light.webp" width="1360" height="850" loading="lazy" alt="Settings, Sound quality: a quality scale from data saver to best available, set to CD lossless.">
               </picture>
             </div>
-            <figcaption>Settings saves as you go. Listeners choose for themselves; administrators set the household's defaults.</figcaption>
+            <figcaption>Settings saves as you go. Everyone picks for themselves, and administrators set the household's defaults.</figcaption>
           </figure>
           <figure>
             <div class="phones">
@@ -296,7 +296,7 @@ docker compose up -d</code></pre>
       <div class="wrap">
         <div class="section-head">
           <span class="eyebrow">FAQ</span>
-          <h2 id="faq-title">Questions people ask.</h2>
+          <h2 id="faq-title">Questions people ask</h2>
         </div>
         <div class="faq">
           <details>
@@ -308,19 +308,19 @@ docker compose up -d</code></pre>
           <details>
             <summary>Is Allstarr a streaming service?</summary>
             <div class="answer">
-              <p>No. Allstarr is software you run yourself, for your own household. There is no public Allstarr service and no account with the project. You bring your own media server, and your own accounts for any services you connect.</p>
+              <p>Not the kind you sign up for. Allstarr is software you run yourself, for your own household. There's no public Allstarr service and no account with the project: you bring your own media server, and your own accounts for any services you connect.</p>
             </div>
           </details>
           <details>
             <summary>Do I need accounts with streaming services?</summary>
             <div class="answer">
-              <p>No. Every service is optional, and each listener chooses which ones they use. With none connected, your apps behave as they do against your media server.</p>
+              <p>Nope! Every service is optional, and everyone picks the ones they want. With none connected, your apps work just like they do with your media server.</p>
             </div>
           </details>
           <details>
             <summary>What does Allstarr store, and where?</summary>
             <div class="answer">
-              <p>Everything stays on your server, in Allstarr's data folder: a SQLite database with settings, playlists, matches and listening history; service credentials, encrypted; caches; and the music it saves for you. The project collects nothing. The <a href="privacy/">privacy policy</a> explains what each connected service receives.</p>
+              <p>Everything stays on your server, in Allstarr's data folder: a SQLite database with your settings, playlists, matches and listening history, your service credentials (encrypted), caches, and the music it saves for you. I don't collect anything. The <a href="privacy/">privacy policy</a> explains what each connected service receives.</p>
             </div>
           </details>
           <details>
@@ -332,7 +332,7 @@ docker compose up -d</code></pre>
           <details>
             <summary>Which media server versions are supported?</summary>
             <div class="answer">
-              <p>Allstarr targets Jellyfin 12; Jellyfin 10.11 still works for now. Any Subsonic or OpenSubsonic server, such as Navidrome, works too. See <a href="docs/operations/jellyfin-music-surface-v12/#supported-jellyfin-versions">supported Jellyfin versions</a>.</p>
+              <p>Allstarr is built for Jellyfin 12. Jellyfin 10.11 still works for now. Any Subsonic or OpenSubsonic server, such as Navidrome, works too. See <a href="docs/operations/jellyfin-music-surface-v12/#supported-jellyfin-versions">supported Jellyfin versions</a>.</p>
             </div>
           </details>
           <details>
