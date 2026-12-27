@@ -33,6 +33,7 @@ internal sealed class PlatformLinkResolverChain
     private readonly ServiceRates _rates;
     private long _officialUnavailableUntil;
     private long _musicLinkUnavailableUntil;
+    private long _uniTuneUnavailableUntil;
     private long _songPortUnavailableUntil;
 
     public PlatformLinkResolverChain(HttpClient http, TimeProvider clock, MusicBrainzService? musicBrainz)
@@ -78,7 +79,7 @@ internal sealed class PlatformLinkResolverChain
                 failed = true;
             }
         }
-        for (var step = string.IsNullOrWhiteSpace(apiKey) ? 1 : 0; step < 5; step++)
+        for (var step = string.IsNullOrWhiteSpace(apiKey) ? 1 : 0; step < 4; step++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (token.IsCancellationRequested) break;
@@ -101,19 +102,16 @@ internal sealed class PlatformLinkResolverChain
                             _rates.Web, true, token, songLink: true), sourceUrl, token);
                         break;
                     case 2:
-                        found = ParsePlatformJson(await RequestAsync(new Uri("https://api.unitune.art/v1-alpha.1/links?url=" +
-                            Uri.EscapeDataString(sourceUrl)), _rates.UniTune, false, token), out var foundTitle, out var foundArtist);
+                        if (Interlocked.Read(ref _uniTuneUnavailableUntil) > _clock.GetUtcNow().UtcTicks) continue;
+                        found = ParsePlatformJson(await UniTuneAsync(sourceUrl, token), out var foundTitle, out var foundArtist);
                         if (string.IsNullOrWhiteSpace(title)) title = foundTitle;
                         if (string.IsNullOrWhiteSpace(artist)) artist = foundArtist;
                         break;
-                    case 3:
+                    default:
                         if (!allowMusicBrainz || _musicBrainz == null) continue;
                         found = new(StringComparer.Ordinal);
                         foreach (var url in await _musicBrainz.LookupPlatformLinksAsync(isrc, title, artist, token))
                             AddLink(found, url);
-                        break;
-                    default:
-                        found = await SquiglyAsync(sourceUrl, token);
                         break;
                 }
                 if (found.TryGetValue(source.Provider, out var sourceId) && sourceId != source.Id)
@@ -155,6 +153,22 @@ internal sealed class PlatformLinkResolverChain
         }
         if (failed || deadline.IsCancellationRequested) throw new OdesliLookupException(true);
         return links;
+    }
+
+    // When UniTune is down it doesn't answer at all, and waiting for it on every song took half of the time the others have.
+    private async Task<string> UniTuneAsync(string sourceUrl, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await RequestAsync(new Uri("https://api.unitune.art/v1-alpha.1/links?url=" + Uri.EscapeDataString(sourceUrl)),
+                _rates.UniTune, false, cancellationToken);
+        }
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested &&
+            error is OperationCanceledException or HttpRequestException or OdesliLookupException { Retryable: true })
+        {
+            Interlocked.Exchange(ref _uniTuneUnavailableUntil, _clock.GetUtcNow().AddMinutes(15).UtcTicks);
+            throw;
+        }
     }
 
     private async Task<Dictionary<string, string>> MusicLinkAsync((string Provider, string Id) source, string sourceUrl, string? isrc,
@@ -202,29 +216,6 @@ internal sealed class PlatformLinkResolverChain
         return links.TryGetValue(source.Provider, out var same) && same != source.Id ? new(StringComparer.Ordinal) : links;
     }
 
-    private async Task<Dictionary<string, string>> SquiglyAsync(string sourceUrl, CancellationToken cancellationToken)
-    {
-        var created = await RequestAsync(new Uri("https://squigly.link/api/create"), _rates.Squigly, false,
-            cancellationToken, body: JsonSerializer.Serialize(new { url = sourceUrl }));
-        using var json = JsonDocument.Parse(created);
-        var pageUrl = Text(json.RootElement, "full_url");
-        if (!Uri.TryCreate(pageUrl, UriKind.Absolute, out var page) || !IsPublicEndpoint(page) || page.Host != "squigly.link")
-            throw new OdesliLookupException(false);
-        var html = await RequestAsync(page, _rates.Squigly, true, cancellationToken);
-        const string marker = "window.__SQUIGLY_LINK__ =";
-        var offset = html.IndexOf(marker, StringComparison.Ordinal);
-        if (offset < 0) throw new OdesliLookupException(false);
-        var bytes = Encoding.UTF8.GetBytes(html[(offset + marker.Length)..]);
-        var reader = new Utf8JsonReader(bytes, new JsonReaderOptions { MaxDepth = 32 });
-        using var payload = JsonDocument.ParseValue(ref reader);
-        var links = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (payload.RootElement.ValueKind == JsonValueKind.Object && payload.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object &&
-            data.TryGetProperty("services", out var services) && services.ValueKind == JsonValueKind.Object)
-            foreach (var service in services.EnumerateObject().Take(64))
-                AddLink(links, Text(service.Value, "url"));
-        return links;
-    }
-
     private async Task<string> RequestAsync(Uri uri, PlatformLinkRateLimiter limiter, bool html,
         CancellationToken cancellationToken, bool songLink = false, string? body = null, TimeSpan? apiInterval = null,
         string? bearer = null, bool acquired = false)
@@ -235,7 +226,7 @@ internal sealed class PlatformLinkResolverChain
         for (var redirects = 0; redirects <= 5; redirects++)
         {
             if (!IsPublicEndpoint(uri) || !(songLink ? IsSongLinkHost(uri.Host) :
-                uri.Host is "api.song.link" or "api.unitune.art" or "squigly.link" or "api.musiclink.one" or "api.songport.link"))
+                uri.Host is "api.song.link" or "api.unitune.art" or "api.musiclink.one" or "api.songport.link"))
                 throw new OdesliLookupException(false);
             if (!acquired || redirects > 0) await limiter.WaitAsync(token, apiInterval);
             using var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post, uri);
@@ -248,7 +239,7 @@ internal sealed class PlatformLinkResolverChain
             {
                 if (!html || response.Headers.Location == null || redirects == 5) throw new OdesliLookupException(false);
                 var next = new Uri(uri, response.Headers.Location);
-                if (!IsPublicEndpoint(next) || !(songLink ? IsSongLinkHost(next.Host) : next.Host == "squigly.link"))
+                if (!IsPublicEndpoint(next) || !songLink || !IsSongLinkHost(next.Host))
                     throw new OdesliLookupException(false);
                 uri = next;
                 continue;
@@ -368,7 +359,6 @@ internal sealed class PlatformLinkResolverChain
         public PlatformLinkRateLimiter Official { get; } = new(1, TimeSpan.FromSeconds(6), clock);
         public PlatformLinkRateLimiter Web { get; } = new(20, TimeSpan.FromMinutes(1), clock);
         public PlatformLinkRateLimiter UniTune { get; } = new(30, TimeSpan.FromMinutes(1), clock);
-        public PlatformLinkRateLimiter Squigly { get; } = new(18, TimeSpan.FromMinutes(1), clock);
         // MusicLink's free plan: 10 a minute.
         public PlatformLinkRateLimiter MusicLink { get; } = new(10, TimeSpan.FromMinutes(1), clock);
         // SongPort counts every answer against a small monthly allowance, so it is paced well under its own limit.

@@ -39,8 +39,7 @@ public sealed class OdesliServiceTests
         Assert.Equal("91", links["deezer"]);
         Assert.Equal("abc123", await service.ConvertTidalToSpotifyIdAsync("42"));
         Assert.Equal("abc123", await service.TranslateCachedTrackUrlAsync(Source, "spotify"));
-        // YouTube is still unknown after the first two, so squigly is asked as well.
-        Assert.Equal(new[] { "song.link", "api.unitune.art", "squigly.link" }, handler.Hosts);
+        Assert.Equal(new[] { "song.link", "api.unitune.art" }, handler.Hosts);
         Assert.Contains("text/html", handler.Accepts[0]);
     }
 
@@ -149,7 +148,7 @@ public sealed class OdesliServiceTests
             return Task.FromResult(request.RequestUri.Host == "song.link" ? Text(WebLinks) : new(HttpStatusCode.NotFound));
         });
         Assert.Equal("abc123", (await Create(handler, apiKey: "fixture +/& key").GetTrackLinksAsync(Source, default))["spotify"]);
-        Assert.Equal(new[] { "api.song.link", "song.link", "api.unitune.art", "squigly.link" }, handler.Hosts);
+        Assert.Equal(new[] { "api.song.link", "song.link", "api.unitune.art" }, handler.Hosts);
     }
 
     [Fact]
@@ -178,7 +177,7 @@ public sealed class OdesliServiceTests
             return Task.FromResult(request.RequestUri!.Host == "song.link" ? response : new(HttpStatusCode.NotFound));
         });
         await Assert.ThrowsAsync<OdesliLookupException>(() => Create(handler).GetTrackLinksAsync(Source, default));
-        Assert.Equal(new[] { "song.link", "api.unitune.art", "squigly.link" }, handler.Hosts);
+        Assert.Equal(new[] { "song.link", "api.unitune.art" }, handler.Hosts);
     }
 
     [Fact]
@@ -220,7 +219,33 @@ public sealed class OdesliServiceTests
         await clock.WaitForTimersAsync(TimeSpan.FromSeconds(12), TimeSpan.FromSeconds(6));
         clock.Advance(TimeSpan.FromSeconds(6));
         Assert.Equal("abc123", (await pending)["spotify"]);
-        Assert.Equal(new[] { "song.link", "api.unitune.art", "squigly.link" }, handler.Hosts);
+        Assert.Equal(new[] { "song.link", "api.unitune.art" }, handler.Hosts);
+    }
+
+    [Fact]
+    public async Task AServiceThatDoesNotAnswer_IsLeftAloneForAWhile()
+    {
+        var clock = new ManualTimeProvider();
+        var handler = new Handler(async (request, token) =>
+        {
+            if (request.RequestUri!.Host == "api.unitune.art") await Task.Delay(Timeout.Infinite, token);
+            return Text("<a href='https://open.spotify.com/track/abc123'>Listen</a>");
+        });
+        var service = Create(handler, clock);
+        var pending = service.GetTrackLinksAsync(Source, default);
+        await clock.WaitForTimersAsync(TimeSpan.FromSeconds(12), TimeSpan.FromSeconds(6));
+        clock.Advance(TimeSpan.FromSeconds(6));
+        await pending;
+
+        await service.GetTrackLinksAsync("https://tidal.com/browse/track/43", default).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(new[] { "song.link", "api.unitune.art", "song.link" }, handler.Hosts);
+
+        clock.Advance(TimeSpan.FromMinutes(16));
+        pending = service.GetTrackLinksAsync("https://tidal.com/browse/track/44", default);
+        await clock.WaitForTimersAsync(TimeSpan.FromSeconds(12), TimeSpan.FromSeconds(6));
+        clock.Advance(TimeSpan.FromSeconds(6));
+        await pending;
+        Assert.Equal(new[] { "song.link", "api.unitune.art", "song.link", "song.link", "api.unitune.art" }, handler.Hosts);
     }
 
     [Fact]
@@ -300,26 +325,6 @@ public sealed class OdesliServiceTests
         Assert.Null(await service.TranslateCachedTrackUrlAsync(Source, "spotify"));
     }
 
-    [Fact]
-    public async Task Squigly_UsesCreateThenBoundedPagePayload()
-    {
-        var handler = new Handler((request, _) =>
-        {
-            if (request.RequestUri!.AbsolutePath == "/api/create")
-            {
-                Assert.Equal(HttpMethod.Post, request.Method);
-                return Task.FromResult(Text("""{"full_url":"https://squigly.link/result/example","title":"Fixture","artist":"Example"}"""));
-            }
-            return Task.FromResult(request.RequestUri.Host == "squigly.link"
-                ? Text("""<script>window.__SQUIGLY_LINK__ = {"data":{"services":{"qobuz":{"url":"https://open.qobuz.com/track/63"},"amazonMusic":{"url":"https://music.amazon.com/tracks/B012345678"},"youtubeMusic":{"url":"https://music.youtube.com/watch?v=Abc_def-123"}}}};</script>""")
-                : new(HttpStatusCode.NotFound));
-        });
-        var links = await Create(handler).GetTrackLinksAsync(Source, default);
-        Assert.Equal("63", links["qobuz"]);
-        Assert.Equal("B012345678", links["amazon"]);
-        Assert.Equal("Abc_def-123", links["youtube"]);
-    }
-
     [Theory]
     [InlineData("<a href='https://tidal.com/browse/track/42'>source only</a>")]
     [InlineData("<a href='https://tidal.com/browse/track/99'>wrong</a><a href='https://deezer.com/track/9'>target</a>")]
@@ -378,7 +383,7 @@ public sealed class OdesliServiceTests
         clock.Advance(TimeSpan.FromSeconds(1));
         Assert.Equal("93", (await pending)["qobuz"]);
         Assert.Contains("Sample Song", Uri.UnescapeDataString(handler.Uris[2].Query), StringComparison.Ordinal);
-        Assert.Equal(new[] { "song.link", "api.unitune.art", "musicbrainz.test", "musicbrainz.test", "squigly.link" }, handler.Hosts);
+        Assert.Equal(new[] { "song.link", "api.unitune.art", "musicbrainz.test", "musicbrainz.test" }, handler.Hosts);
     }
 
     [Fact]
@@ -417,7 +422,7 @@ public sealed class OdesliServiceTests
         await clock.WaitForTimersAsync(TimeSpan.FromSeconds(12), TimeSpan.FromSeconds(1));
         clock.Advance(TimeSpan.FromSeconds(1));
         Assert.Equal("92", (await pending)["deezer"]);
-        Assert.Equal(new[] { "song.link", "api.unitune.art", "musicbrainz.test", "musicbrainz.test", "squigly.link" }, handler.Hosts);
+        Assert.Equal(new[] { "song.link", "api.unitune.art", "musicbrainz.test", "musicbrainz.test" }, handler.Hosts);
         Assert.Contains("url-rels", handler.Uris[3].Query, StringComparison.Ordinal);
     }
 
@@ -448,8 +453,8 @@ public sealed class OdesliServiceTests
 
         Assert.Equal("abc123", restricted["spotify"]);
         Assert.False(restricted.ContainsKey("deezer"));
-        Assert.Equal(new[] { "song.link", "api.unitune.art", "musicbrainz.test", "musicbrainz.test", "squigly.link",
-            "song.link", "api.unitune.art", "squigly.link" }, handler.Hosts);
+        Assert.Equal(new[] { "song.link", "api.unitune.art", "musicbrainz.test", "musicbrainz.test",
+            "song.link", "api.unitune.art" }, handler.Hosts);
         var reads = handler.Hosts.Count;
         Assert.Equal("92", (await service.GetTrackLinksAsync(Source, default, "USABC1234567"))["deezer"]);
         Assert.False((await service.GetTrackLinksAsync(Source, default, "USABC1234567", allowMusicBrainz: false))
