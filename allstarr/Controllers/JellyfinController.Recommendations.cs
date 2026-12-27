@@ -1,5 +1,6 @@
 using allstarr.Core.Caching;
 using System.Text.Json;
+using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -14,6 +15,10 @@ public partial class JellyfinController
     // this much longer, so a short stall doesn't turn a song's radio into an empty mix.
     private static readonly TimeSpan RadioGrace = TimeSpan.FromSeconds(1);
 
+    // An app shows a radio without songs as an empty mix, though the same request finds them a moment later: the first
+    // read of an artist or album can take longer than the budget. Such a radio is read once more, for this long.
+    private static readonly TimeSpan EmptyRadioWait = TimeSpan.FromSeconds(4);
+
     // How close to its deadline an answer may come and still count as one the deadline didn't cut short: a timer can
     // fire just before the clock reaches the time it was set for.
     private static readonly TimeSpan DeadlineMargin = TimeSpan.FromMilliseconds(100);
@@ -21,15 +26,31 @@ public partial class JellyfinController
     // What the radio behind this request's answer said about itself; null when the answer isn't a radio.
     private bool? _radioKeepable;
 
+    // How much longer than the answer's limit its radio may take.
+    private TimeSpan _radioGrace = RadioGrace;
+
     // A radio that was cut short, whose service failed or that found nothing beside its seed is never kept here. The mix
     // service remembers the songs it found for a minute, which spares a service that is down.
     private async Task<List<Dictionary<string, object?>>> RadioSongsAsync(string provider, string resourceType, string externalId, string itemId, int limit)
     {
         _radioKeepable = false;
-        var radio = await _musicMix.RadioAsync(HttpContext.RequireProtocolExecutionContext(), provider, resourceType,
-            externalId, itemId, limit, MixNativeSearch(), HttpContext.RequestAborted);
+        var context = HttpContext.RequireProtocolExecutionContext();
+        var clock = HttpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+        var native = MixNativeSearch();
+        var radio = await ReadAsync(context);
+        if (radio is { Count: 0, Complete: false } && clock.GetUtcNow() >= context.Deadline - DeadlineMargin &&
+            !HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            _radioGrace = EmptyRadioWait + RadioGrace;
+            radio = await ReadAsync(new(context.Protocol, context.BackendInstanceId, context.VerifiedBackendPrincipalId,
+                context.Principal, context.CorrelationId, clock.GetUtcNow() + EmptyRadioWait, HttpContext.RequestAborted, context.Client)
+            { Policy = context.Policy, IsReadOnly = context.IsReadOnly });
+        }
         _radioKeepable = radio.Complete && radio.Count > 1;
         return radio.Select(RenderSearchEntry).ToList();
+
+        Task<MusicRadio<Dictionary<string, object?>>> ReadAsync(ProtocolExecutionContext within) => _musicMix.RadioAsync(within, provider,
+            resourceType, externalId, itemId, limit, native, HttpContext.RequestAborted);
     }
 
     private async Task<IActionResult> ReadRecommendationAsync(string itemId, int limit, string? fields, string? userId,
@@ -80,7 +101,7 @@ public partial class JellyfinController
             try { result = await pending.WaitAsync(linked.Token); }
             catch (OperationCanceledException) when (_radioKeepable != null && !pending.IsCompleted && !aborted.IsCancellationRequested)
             {
-                using var grace = new CancellationTokenSource(RadioGrace, clock);
+                using var grace = new CancellationTokenSource(_radioGrace, clock);
                 using var last = CancellationTokenSource.CreateLinkedTokenSource(aborted, grace.Token);
                 result = await pending.WaitAsync(last.Token);
             }

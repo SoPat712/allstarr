@@ -130,6 +130,43 @@ public sealed partial class ProtocolRouteFixtureTests
         finally { stalled.Set(); }
     }
 
+    // An artist whose songs a service needed longer than the budget for gave an app an empty mix, though the same request
+    // a moment later had them. A radio without any song is read once more before the answer, and only once.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExternalArtistRadio_WithNoSongInTimeIsReadOnceMoreBeforeAnswering(bool answers)
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var slow = new TaskCompletionSource<List<Song>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = 0;
+        var gateway = IncompleteRadioGateway(() => Task.FromResult<List<Song>>([]));
+        gateway.Setup(service => service.GetArtistAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "42")).ReturnsAsync(RadioArtist("42"));
+        gateway.Setup(service => service.GetSimilarArtistsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "42", 5)).ReturnsAsync([]);
+        gateway.Setup(service => service.GetArtistTracksAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "42"))
+            .Returns(() => { Interlocked.Increment(ref asked); return slow.Task; });
+        gateway.Setup(service => service.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "own", 50)).ReturnsAsync([]);
+        var timers = new EarlyTimers(clock);
+        using var factory = RadioFactory("Jellyfin", gateway, timers);
+        using var client = factory.CreateClient();
+
+        var pending = client.GetStringAsync("/Artists/ext-deezer-artist-42/InstantMix?Limit=50&api_key=fixture-key");
+        await WaitUntilAsync(() => Volatile.Read(ref asked) == 1);
+        clock.Advance(TimeSpan.FromMilliseconds(2699));
+        await WaitUntilAsync(() => Volatile.Read(ref asked) == 2);
+        // Past the limit for the whole answer, and past what a radio with songs may take after it.
+        clock.Advance(TimeSpan.FromMilliseconds(400));
+        await WaitUntilAsync(() => timers.Created(TimeSpan.FromSeconds(5)));
+        clock.Advance(TimeSpan.FromSeconds(1.5));
+        Assert.False(pending.IsCompleted);
+        if (answers) slow.SetResult([RadioSong("own", "Own track")]);
+        else clock.Advance(TimeSpan.FromSeconds(4));
+
+        var ids = ReadRadioIds(await pending.WaitAsync(TimeSpan.FromSeconds(10)), "Jellyfin", "json", "");
+        Assert.Equal(answers ? ["ext-deezer-song-own"] : [], ids);
+        Assert.Equal(2, asked);
+    }
+
     // A failed service's radio, for a service song and for a library song with a service copy, was kept as an empty list
     // for ten minutes. It is asked again after a minute, and a complete one is still kept.
     [Theory]
