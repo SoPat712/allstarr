@@ -1,7 +1,7 @@
 export function sidePanelLayout(
   viewportWidth: number,
   contentWidth: number,
-  options: { width?: number; minimumContentWidth?: number } = {},
+  options: { width?: number; share?: number; minimumContentWidth?: number } = {},
 ): { width: number; docked: boolean } {
   const preferredWidth = viewportWidth < 1440 ? Math.min(420, viewportWidth * 0.36) : 480;
   const width =
@@ -9,7 +9,7 @@ export function sidePanelLayout(
       ? viewportWidth
       : options.width === undefined
         ? preferredWidth
-        : Math.min(options.width, viewportWidth * 0.4);
+        : Math.min(options.width, viewportWidth * (options.share ?? 0.4));
   return { width, docked: viewportWidth >= 900 && contentWidth - width >= (options.minimumContentWidth ?? 520) };
 }
 

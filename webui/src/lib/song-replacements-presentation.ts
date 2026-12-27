@@ -1,13 +1,22 @@
-import type { MatchTarget } from "./api";
+import type { MatchTarget, ProviderHealth, ProviderQuality } from "./api";
 import { formatSampleRate } from "./downloads";
 import { formatSize } from "./format-size";
 import { formatDuration } from "./playlists";
-import type { LyricLine, ReplacementFile, ReplacementReason, SongRating, SongReplacement } from "./song-replacements";
+import { canonicalProviderId } from "./sources";
+import type {
+  LyricLine,
+  ReplacementFile,
+  ReplacementReason,
+  SongRating,
+  SongReplacement,
+  VersionSound,
+} from "./song-replacements";
 
-export const reasonOptions: { value: ReplacementReason; label: string; description: string }[] = [
-  { value: "clean", label: "It's the clean version", description: "Explicit versions come first below." },
-  { value: "version", label: "I want another version", description: "Another recording, mix or edition." },
-  { value: "damaged", label: "The file is damaged", description: "The same recording again, from a good file." },
+/** `first` says which versions the reason puts on top. */
+export const reasonOptions: { value: ReplacementReason; label: string; first: string }[] = [
+  { value: "clean", label: "It's clean", first: "Explicit versions come first." },
+  { value: "version", label: "I want another", first: "Other recordings come first." },
+  { value: "damaged", label: "It's damaged", first: "The same recording comes first." },
 ];
 
 /** Where the replace page opens with a song already picked. The words find it again when its row has changed. */
@@ -43,9 +52,9 @@ export function replacementChip(item: Pick<SongReplacement, "state" | "canRetry"
 export const ratingLabel = (rating: SongRating) =>
   rating === "explicit" ? "Explicit" : rating === "clean" ? "Clean" : "Not marked";
 
-export function soundLabel(file: ReplacementFile) {
+export function soundLabel(file: VersionSound & { format?: string }) {
   return [
-    (file.codec || file.format).toUpperCase(),
+    (file.codec || file.format || "").toUpperCase(),
     file.bitDepth ? `${file.bitDepth}-bit` : "",
     file.sampleRate ? `${formatSampleRate(file.sampleRate)} kHz` : "",
     !file.bitDepth && file.bitrate
@@ -101,6 +110,8 @@ const withoutNotes = (text?: string | null) =>
 
 /** Close enough to be the same edit of a song: services round, and add or cut a breath of silence. */
 const SAME_LENGTH_MS = 2_000;
+/** Too far apart to be the same song untouched: sped up, slowed down, cut for a mix or stretched for a club. */
+const OTHER_LENGTH_MS = 15_000;
 
 type Known = Pick<MatchTarget, "title" | "artist" | "album" | "isrc" | "durationMilliseconds">;
 const sameIsrc = (song: Known, found: Known) =>
@@ -113,47 +124,114 @@ function versionScore(song: Known, found: MatchTarget, reason: ReplacementReason
   const [by, wanted] = [plain(found.artist), plain(song.artist)];
   if (by && wanted && (by.includes(wanted) || wanted.includes(by))) score += 5;
   if (withoutNotes(found.album) && withoutNotes(found.album) === withoutNotes(song.album)) score += 2;
-  const near =
-    song.durationMilliseconds != null &&
-    found.durationMilliseconds != null &&
-    Math.abs(song.durationMilliseconds - found.durationMilliseconds) <= SAME_LENGTH_MS;
-  if (near && reason !== "version") score += 1;
+  if (song.durationMilliseconds && found.durationMilliseconds && reason !== "version") {
+    const apart = Math.abs(song.durationMilliseconds - found.durationMilliseconds);
+    score += apart <= SAME_LENGTH_MS ? 1 : apart > OTHER_LENGTH_MS ? -4 : 0;
+  }
   if (reason === "clean") score += found.isExplicit === true ? 3 : found.isExplicit === false ? -2 : 0;
-  // The same recording is what a damaged file needs, and the one thing somebody after another version has already.
-  if (sameIsrc(song, found)) score += reason === "damaged" ? 6 : -4;
+  // The same recording is what a damaged file needs, and the one thing somebody after another version has already. An
+  // explicit one with the code of a file that sounds clean stays up: then the file has the wrong code.
+  if (sameIsrc(song, found))
+    score += reason === "damaged" ? 6 : reason === "clean" && found.isExplicit === true ? 0 : -4;
   return score;
 }
 
-/** The versions found on the services, the likeliest for this reason first; equal ones keep the source order. */
-export function orderVersions(song: Known, found: readonly MatchTarget[], reason: ReplacementReason) {
+export const versionKey = (item: Pick<MatchTarget, "externalProvider" | "externalId">) =>
+  `${item.externalProvider} ${item.externalId}`;
+
+/** Sources that can't send a file right now, by every sign-in they have. One that was never tried isn't among them. */
+export function sourcesWithoutDownloads(health: readonly ProviderHealth[]) {
+  const rows = health.filter(row => row.capability === "download");
+  const works = (row: ProviderHealth) =>
+    row.supported && row.enabled && row.canAttempt && (row.ready || ["healthy", "unknown"].includes(row.health));
+  const working = new Set(rows.filter(works).map(row => canonicalProviderId(row.provider)));
+  return new Set(rows.map(row => canonicalProviderId(row.provider)).filter(id => !working.has(id)));
+}
+
+/**
+ * The versions found on the services, the likeliest for this reason first. Of equal ones, those from a source that
+ * usually sends lossless files lead, then the source order decides. Those of a source that can't send its file right
+ * now (`away`) come after all others.
+ */
+export function orderVersions(
+  song: Known,
+  found: readonly MatchTarget[],
+  reason: ReplacementReason,
+  { away, lossless }: { away?: ReadonlySet<string>; lossless?: ReadonlySet<string> } = {},
+) {
+  const among = (ids: ReadonlySet<string> | undefined, item: MatchTarget) =>
+    Number(ids?.has(canonicalProviderId(item.externalProvider ?? "")) ?? false);
   return found
     .filter(item => item.externalProvider && item.externalId)
     .map((item, index) => ({ item, index, score: versionScore(song, item, reason) }))
     .sort(
       (a, b) =>
+        among(away, a.item) - among(away, b.item) ||
         b.score - a.score ||
+        among(lossless, b.item) - among(lossless, a.item) ||
         (a.item.routingPriority ?? Infinity) - (b.item.routingPriority ?? Infinity) ||
         a.index - b.index,
     )
     .map(({ item }) => item);
 }
 
-/** How a version differs from the file somebody has, in a few words. */
-export function versionNotes(song: Known, found: MatchTarget) {
+/** The file somebody has, in one line to hold the versions against. */
+export const fileNotes = (file: ReplacementFile) =>
+  [
+    file.rating ? ratingLabel(file.rating) : "",
+    soundLabel(file),
+    file.durationSeconds ? formatDuration(file.durationSeconds * 1000) : "",
+    formatSize(file.size),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+/**
+ * Whether the file somebody calls the clean one carries the recording code of an explicit version. Then it either is
+ * that version already or has a wrong code in its tags, and only listening tells.
+ */
+export const mayBeExplicit = (song: Known, found: readonly MatchTarget[]) =>
+  found.some(item => item.isExplicit === true && sameIsrc(song, item));
+
+/**
+ * About how large a version will be, from what its source usually sends; null when that can't be said. A lossless file
+ * of the same song shrinks about as well as the one somebody has. The eight bits a 24-bit file adds are mostly noise,
+ * which doesn't shrink at all.
+ */
+export function expectedSize(
+  file: ReplacementFile | null,
+  quality: ProviderQuality | null | undefined,
+  durationMilliseconds: number | null | undefined,
+) {
+  const seconds = (durationMilliseconds ?? 0) / 1000;
+  if (!quality || !seconds) return null;
+  if (!quality.lossless) return quality.bitrate ? (quality.bitrate / 8) * seconds : null;
+  if (!file?.bitDepth || !file.sampleRate || !file.durationSeconds || !quality.bitDepth || !quality.sampleRate)
+    return null;
+  const perSample = file.size / file.durationSeconds / file.sampleRate,
+    stereoByte = 2;
+  const wanted = perSample + ((quality.bitDepth - file.bitDepth) / 8) * stereoByte;
+  return wanted > 0 ? wanted * quality.sampleRate * seconds : null;
+}
+
+/** How a version differs from the file somebody has, in a few words. `about` marks a size that is only expected. */
+export function versionNotes(song: Known, found: MatchTarget, size?: number | null, about = false) {
   const notes: string[] = [];
-  if (sameIsrc(song, found)) notes.push("Same recording as yours");
   if (found.durationMilliseconds != null) {
     const length = formatDuration(found.durationMilliseconds);
     const difference =
       song.durationMilliseconds == null
         ? 0
         : Math.round((found.durationMilliseconds - song.durationMilliseconds) / 1000);
+    const apart = Math.abs(difference);
     notes.push(
-      Math.abs(difference) * 1000 <= SAME_LENGTH_MS
+      apart * 1000 <= SAME_LENGTH_MS
         ? length
-        : `${length}, ${Math.abs(difference)} s ${difference > 0 ? "longer" : "shorter"}`,
+        : `${length}, ${apart < 60 ? `${apart} s` : formatDuration(apart * 1000)} ${difference > 0 ? "longer" : "shorter"}`,
     );
   }
+  if (size) notes.push(about ? `about ${formatSize(Math.round(size / 1_048_576) * 1_048_576)}` : formatSize(size));
+  if (sameIsrc(song, found)) notes.push("Same recording code");
   return notes.join(" · ");
 }
 

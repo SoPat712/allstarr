@@ -778,6 +778,17 @@ export type ProviderScoreParts = {
   timedOnRealPlays?: boolean;
 };
 
+/** What a source usually sends. The numbers behind `typical` are null or missing when they aren't known. */
+export type ProviderQuality = {
+  typical: string;
+  best: string | null;
+  lossless: boolean;
+  samples: number;
+  bitDepth?: number | null;
+  sampleRate?: number | null;
+  bitrate?: number | null;
+};
+
 export type ProviderScore = {
   providerId: string;
   score: number | null;
@@ -785,7 +796,7 @@ export type ProviderScore = {
   checks: number;
   capabilities: ProviderCapabilityScore[];
   days: { day: string; passed: number; failed: number }[];
-  quality?: { typical: string; best: string | null; lossless: boolean; samples: number } | null;
+  quality?: ProviderQuality | null;
   parts?: ProviderScoreParts | null;
 };
 

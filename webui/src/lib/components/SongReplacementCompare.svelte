@@ -3,7 +3,7 @@
   other file is picked, the lyrics of the one that plays, and what the two files are, side by side.
 -->
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { adminUrl } from "$lib/admin-url";
   import {
     songReplacements,
@@ -25,35 +25,60 @@
   import InlineLoading from "./patterns/InlineLoading.svelte";
   import Notice from "./patterns/Notice.svelte";
 
-  let { item, sourceName }: { item: SongReplacement; sourceName: string } = $props();
+  let {
+    item,
+    sourceName,
+    place = $bindable(0),
+  }: {
+    item: SongReplacement;
+    sourceName: string;
+    /** Seconds into the song, kept by the page so that another version goes on from there. */
+    place?: number;
+  } = $props();
 
   const uid = $props.id();
   const sides: ReplacementSide[] = ["old", "new"];
+  // Your own file can be heard while the new one is still on its way.
   const options = $derived([
     {
       value: "old",
       label: item.state === "replaced" ? "Your old file" : "Your file",
       description: ratingLabel(item.old?.rating ?? null),
     },
-    { value: "new", label: "New version", description: `${ratingLabel(item.new?.rating ?? null)} · ${sourceName}` },
+    {
+      value: "new",
+      label: "New version",
+      description: item.new
+        ? `${ratingLabel(item.new.rating)} · ${sourceName}`
+        : `${item.working ? "On its way" : "Not here"} · ${sourceName}`,
+      disabled: !item.new,
+    },
   ]);
   const warning = $derived(soundWarning(item.new?.check));
   const same = $derived(item.state === "ready" ? sameRecordingNote(item) : "");
 
-  let side = $state<ReplacementSide>("new");
+  let side = $state<ReplacementSide>(untrack(() => (item.new ? "new" : "old")));
   let players = $state<Partial<Record<ReplacementSide, HTMLAudioElement>>>({});
-  let now = $state(0),
+  let now = $state(untrack(() => place * 1000)),
     playing = $state(false),
     unplayable = $state<Partial<Record<ReplacementSide, boolean>>>({});
   let lyrics = $state<Partial<Record<ReplacementSide, ReplacementLyrics>>>({}),
     lyricsError = $state(false);
-  let list = $state<HTMLElement>();
+  let list = $state<HTMLElement>(),
+    listen = $state<HTMLElement>();
   // Somebody reading ahead isn't pulled back to the line being sung for a moment.
   let scrolledAt = 0;
 
-  // The files themselves change when they are swapped or put back, so each state has an address of its own.
+  // The files change places when they are swapped, so they have another address from then on.
   const source = (which: ReplacementSide) =>
-    adminUrl(`${songReplacements.audioUrl(item.id, which)}?at=${encodeURIComponent(item.replacedAt ?? item.state)}`);
+    adminUrl(`${songReplacements.audioUrl(item.id, which)}?at=${encodeURIComponent(item.replacedAt ?? "open")}`);
+
+  // The new file is what somebody waits for, unless they are listening to their own meanwhile.
+  $effect(() => {
+    if (!item.new || !players.new || untrack(() => side === "new" || playing)) return;
+    untrack(() => hear("new"));
+    side = "new";
+  });
 
   function hear(next: ReplacementSide) {
     const from = players[next === "old" ? "new" : "old"],
@@ -105,6 +130,14 @@
     });
   });
 
+  // In one column the player stands under the versions, so it comes into view when there is something to hear.
+  onMount(() =>
+    listen?.scrollIntoView({
+      block: "nearest",
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    }),
+  );
+
   function goTo(milliseconds: number) {
     const player = players[side];
     if (!player) return;
@@ -114,9 +147,10 @@
   }
 </script>
 
-<section class="compare" aria-labelledby={`${uid}-listen`}>
+<section class="compare" bind:this={listen} aria-labelledby={`${uid}-listen`}>
   <h3 class="sec-label" id={`${uid}-listen`}>Listen to both</h3>
   <ChoiceGroup
+    class="which"
     label="Which file plays"
     hideLabel
     layout="inline"
@@ -127,7 +161,7 @@
       side = next as ReplacementSide;
     }}
   />
-  {#each sides as which (which)}
+  {#each sides.filter(which => which === "old" || item.new) as which (which)}
     <audio
       bind:this={players[which]}
       class:waiting={side !== which}
@@ -141,13 +175,20 @@
       onpause={() => {
         if (side === which) playing = false;
       }}
+      onloadedmetadata={event => {
+        const player = event.currentTarget;
+        if (place > 0 && player.currentTime === 0) player.currentTime = Math.min(place, player.duration || place);
+      }}
       ontimeupdate={event => {
-        if (side === which) now = event.currentTarget.currentTime * 1000;
+        if (side !== which) return;
+        place = event.currentTarget.currentTime;
+        now = place * 1000;
       }}
       onerror={() => (unplayable = { ...unplayable, [which]: true })}
     ></audio>
   {/each}
-  <p class="hint">Switching keeps your place in the song.</p>
+  {#if item.new}<p class="hint">Switching keeps your place in the song.</p>
+  {:else if item.working}<InlineLoading label={(item.message ?? "Getting it ready").replace(/\.$/, "")} />{/if}
   {#if unplayable[side]}<Notice tone="warn">Your browser couldn't play this file.</Notice>{/if}
   {#if warning}<Notice tone="warn">{warning}</Notice>{/if}
   {#if same}<Notice tone="warn">{same}</Notice>{/if}
@@ -208,6 +249,9 @@
   }
   .compare :is(h3.sec-label, p) {
     margin: 0;
+  }
+  .compare :global(.which) {
+    --choice-min-width: 9rem;
   }
   /* The two players fill the same place, and only the one that is heard shows. */
   audio {

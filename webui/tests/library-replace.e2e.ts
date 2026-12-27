@@ -137,7 +137,32 @@ async function mockReplace(
     items: options.items ?? [replacement()],
     posts: [] as { path: string; csrf: string | null; body: unknown }[],
     lists: 0,
+    asked: [] as string[],
   };
+  await page.route("**/api/admin/providers/scores", route =>
+    route.fulfill({
+      json: {
+        providers: [
+          {
+            providerId: "deezer",
+            score: 90,
+            capabilities: [],
+            days: [],
+            checks: 9,
+            uptimePercent: 100,
+            quality: {
+              typical: "Lossless 16-bit/44.1 kHz",
+              best: null,
+              lossless: true,
+              samples: 9,
+              bitDepth: 16,
+              sampleRate: 44_100,
+            },
+          },
+        ],
+      },
+    }),
+  );
   await page.route("**/api/admin/ui/schema", route =>
     route.fulfill({ json: { providers: [{ id: "deezer", name: "Deezer", capabilities: [] }], configSections: [] } }),
   );
@@ -173,6 +198,14 @@ async function mockReplace(
       [, target, action, which] = new URL(request.url()).pathname
         .replace("/api/admin/library/replacements", "")
         .split("/");
+    if (target === "file") return route.fulfill({ json: side({ rating: null }) });
+    if (target === "sound") {
+      const asked = new URL(request.url()).searchParams.get("song");
+      state.asked.push(asked!);
+      return route.fulfill({
+        json: { sound: asked === "3" ? null : side({ bitDepth: asked === "2" ? 24 : 16, size: 31_000_000 }) },
+      });
+    }
     if (action === "audio") {
       const range = /bytes=(\d+)-(\d*)/.exec(request.headers().range ?? ""),
         from = Number(range?.[1] ?? 0),
@@ -209,6 +242,8 @@ async function mockReplace(
         ...busy,
         state: "preparing",
         message: "Getting the new version.",
+        // Named by another id of the same song, as a source may do.
+        externalId: `also-${(request.postDataJSON() as { externalId: string }).externalId}`,
         old: null,
         new: null,
       });
@@ -252,18 +287,24 @@ test("Picks a song and gets the explicit version of a clean one", async ({ page 
   await page.getByLabel("Search your library").fill("paper lanterns");
   await page.getByLabel("Search your library").press("Enter");
   await page.getByRole("radio", { name: "Paper lanterns" }).click();
-  await expect(page.getByRole("radio", { name: "It's the clean version" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "It's clean" })).toBeChecked();
 
-  // The explicit one by the same artist comes first, and says how it differs; the copy he has is named as such.
+  // The explicit one by the same artist comes first, and says how it differs; the copy that is there already is named as such.
   const versions = page.getByRole("radiogroup", { name: "The version you want" }).getByRole("radio");
   await expect(versions).toHaveCount(3);
   const list = page.getByRole("radiogroup", { name: "The version you want" });
-  await expect(list).toContainText("0:27, 7 s longer");
-  await expect(list).toContainText("Same recording as yours");
-  await expect(page.getByRole("button", { name: "Get this version" })).toBeDisabled();
+  await expect(list).toContainText("0:27, 7 s longer · 29.6 MB");
+  await expect(list).toContainText("Same recording code");
+  // What each version is stands there before one is picked: from its service, or else what that source usually sends.
+  await expect(panel(page).getByText("FLAC · 16-bit · 44.1 kHz · 0:20 · 19.1 MB")).toBeVisible();
+  await expect(list).toContainText("FLAC · 24-bit · 44.1 kHz");
+  await expect(list).toContainText("Usually Lossless 16-bit/44.1 kHz");
+  await expect(list).toContainText("0:20 · about 19 MB");
+  const replace = page.getByRole("button", { name: "Replace my file" });
+  await expect(replace).toBeDisabled();
   await versions.first().click();
-  await page.getByRole("button", { name: "Get this version" }).click();
 
+  await expect.poll(() => state.posts.length).toBe(1);
   expect(state.posts).toEqual([
     {
       path: "start",
@@ -274,17 +315,33 @@ test("Picks a song and gets the explicit version of a clean one", async ({ page 
   await expect(panel(page).getByText("Getting the new version…")).toBeVisible();
   // It is ready without anybody reloading the page.
   state.items = [replacement()];
-  await expect(page.getByRole("button", { name: "Replace my file" })).toBeVisible({ timeout: 10_000 });
+  await expect(replace).toBeEnabled({ timeout: 10_000 });
+  // The versions are still there, with the one that was picked.
+  await expect(versions.first()).toBeChecked();
+  await expect(versions).toHaveCount(3);
+});
+
+test("Goes on with the version a song is waiting for already", async ({ page }) => {
+  const state = await mockReplace(page);
+  await page.goto("/#/library/replace");
+  await expect(row(page, "Paper lanterns")).toBeVisible();
+  await page.getByRole("button", { name: "Replace a song" }).click();
+  await page.getByLabel("Search your library").fill("paper lanterns");
+  await page.getByLabel("Search your library").press("Enter");
+  await page.getByRole("radio", { name: "Paper lanterns" }).click();
+  await expect(panel(page).getByRole("heading", { name: "Listen to both" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Replace my file" })).toBeEnabled();
+  expect(state.posts).toEqual([]);
 });
 
 test("Opens with a damaged song picked, and its own recording first", async ({ page }) => {
   await mockReplace(page, { items: [] });
   await page.goto(`/#/library/replace?find=Paper+lanterns+Mara+Quill&track=${track}&reason=damaged`);
-  await expect(page.getByRole("radio", { name: "The file is damaged" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "It's damaged" })).toBeChecked();
   await expect(page.getByRole("button", { name: "Choose another song" })).toBeVisible();
   const first = page.getByRole("radiogroup", { name: "The version you want" }).getByRole("radio").first();
   await expect(first).toBeVisible();
-  await expect(first.locator("xpath=ancestor-or-self::*[contains(., 'Same recording as yours')][1]")).toHaveCount(1);
+  await expect(first.locator("xpath=ancestor-or-self::*[contains(., 'Same recording code')][1]")).toHaveCount(1);
 });
 
 test("Plays both at the same place, with lyrics that follow", async ({ page }) => {
@@ -333,14 +390,29 @@ test("Replaces the file, puts it back, and deletes the old one only after asking
   expect(state.posts.every(post => post.csrf === token)).toBe(true);
 });
 
-test("Drops a version and goes back to the others with the song still picked", async ({ page }) => {
+test("Tries another version on the same screen, at the same place in the song", async ({ page }) => {
   const state = await mockReplace(page);
   await page.goto("/#/library/replace");
   await row(page, "Paper lanterns").getByRole("button", { name: "Compare Paper lanterns" }).click();
-  await page.getByRole("button", { name: "Pick another version" }).click();
-  await expect(page.getByRole("button", { name: "Choose another song" })).toBeVisible();
-  await expect(page.getByRole("radiogroup", { name: "The version you want" }).getByRole("radio")).toHaveCount(3);
-  expect(state.posts.map(post => post.path)).toEqual([`discard ${id(1)}`]);
+  await lyric(page, "Carry every word I said").click();
+  const versions = page.getByRole("radiogroup", { name: "The version you want" }).getByRole("radio");
+  await expect(versions).toHaveCount(3);
+  await expect(versions.first()).toBeChecked();
+  // Somebody who walks down the list with the arrow keys gets the version they stop at, not each one on the way.
+  await versions.first().focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(versions.nth(2)).toBeChecked();
+  await expect.poll(() => state.posts.map(post => post.path)).toEqual([`discard ${id(1)}`, "start"]);
+  const wanted = (state.posts[1].body as { externalId: string }).externalId;
+  expect(wanted).not.toBe("2");
+  state.items = [replacement({ externalId: wanted })];
+  await expect(page.getByRole("button", { name: "Replace my file" })).toBeEnabled({ timeout: 10_000 });
+  await expect.poll(() => heard(page)).toEqual({ which: "New version", at: 5 });
+
+  await page.getByRole("button", { name: "Keep my file" }).click();
+  await expect(page.getByText("Nothing replaced yet")).toBeVisible();
+  expect(state.posts.at(-1)?.path).toBe(`discard ${id(1)}`);
 });
 
 test("Says why something stopped or was refused, and offers another try", async ({ page }) => {
@@ -423,10 +495,16 @@ for (const [width, scheme] of [
     await row(page, "Paper lanterns").getByRole("button", { name: "Compare Paper lanterns" }).click();
     await lyric(page, "Carry every word I said").click();
     await expectNoEscapedText(page);
-    if (width >= 1280) await expectReadableSongs(page);
+    // One screen: the versions and the player of the picked one are there together, without scrolling.
+    const versions = page.getByRole("radiogroup", { name: "The version you want" }).getByRole("radio");
+    await expect(versions).toHaveCount(3);
+    await expect(width >= 1024 ? versions.last() : versions.first()).toBeInViewport({ ratio: 1 });
+    await expect(panel(page).locator("audio:visible")).toBeInViewport({ ratio: 1 });
+    if (width >= 1920) await expectReadableSongs(page);
     await page.screenshot({ path: `test-results/shots-ui-replace/compare-${width}.png` });
-    await page.getByRole("button", { name: "Pick another version" }).click();
+    await page.getByRole("heading", { name: "What's wrong with it?" }).scrollIntoViewIfNeeded();
     await expect(page.getByRole("radiogroup", { name: "The version you want" }).getByRole("radio")).toHaveCount(3);
+    await expect(panel(page).getByText("Usually Lossless")).toBeVisible();
     await expectNoEscapedText(page);
     await page.screenshot({ path: `test-results/shots-ui-replace/pick-${width}.png` });
   });
@@ -444,5 +522,8 @@ for (const width of [390, 320])
     await row(page, "Paper lanterns").getByRole("button", { name: "Compare Paper lanterns" }).click();
     await lyric(page, "Carry every word I said").click();
     await expectContainedMobileGeometry(page);
+    await expect(panel(page).locator("audio:visible")).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: `test-results/shots-ui-replace/compare-${width}.png` });
+    await page.getByRole("heading", { name: "What's wrong with it?" }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `test-results/shots-ui-replace/pick-${width}.png` });
   });

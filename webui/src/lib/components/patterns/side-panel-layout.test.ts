@@ -15,6 +15,13 @@ describe("side sheet resizing", () => {
 });
 
 describe("side sheet layout", () => {
+  it("takes up to two fifths of the window, or the share a panel with two columns asks for", () => {
+    expect(sidePanelLayout(1440, 1440 - 248 - 48, { width: 960 }).width).toBe(576);
+    expect(sidePanelLayout(1440, 1440 - 248 - 48, { width: 960, share: 0.9 })).toEqual({ width: 960, docked: false });
+    expect(sidePanelLayout(1920, 1920 - 248 - 48, { width: 960, share: 0.9 })).toEqual({ width: 960, docked: true });
+    expect(sidePanelLayout(1000, 1000 - 248 - 48, { width: 960, share: 0.9 }).width).toBe(900);
+  });
+
   it("overlays desktops when the expanded drawer leaves too little list space", () => {
     for (const width of [1024, 1071, 1100, 1180]) {
       expect(sidePanelLayout(width, width - 248 - 48).docked).toBe(false);

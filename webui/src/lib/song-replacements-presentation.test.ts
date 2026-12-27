@@ -1,16 +1,20 @@
 import { describe, expect, it } from "vitest";
-import type { MatchTarget } from "./api";
+import type { MatchTarget, ProviderHealth } from "./api";
 import type { ReplacementFile } from "./song-replacements";
 import {
   comparisonRows,
   currentLine,
+  expectedSize,
+  fileNotes,
   lineParts,
+  mayBeExplicit,
   orderVersions,
   replaceHref,
   replacementChip,
   sameRecordingNote,
   soundLabel,
   soundWarning,
+  sourcesWithoutDownloads,
   versionNotes,
 } from "./song-replacements-presentation";
 
@@ -65,17 +69,90 @@ describe("the versions offered", () => {
     expect(ids("clean")[0]).toBe("explicit");
     expect(ids("clean").indexOf("cover")).toBeGreaterThan(ids("clean").indexOf("unknown"));
   });
+  it("keeps the explicit one up when the file has its code, and sped-up or mixed ones down", () => {
+    const sameCode = found({ externalId: "same-code", isrc: song.isrc, isExplicit: true, routingPriority: 5 }),
+      fast = found({
+        externalId: "fast",
+        title: "Paper Lanterns (Sped Up)",
+        album: "Paper Lanterns (Sped Up)",
+        isExplicit: true,
+        durationMilliseconds: 150_000,
+        routingPriority: 0,
+      });
+    expect(orderVersions(song, [fast, unknown, sameCode], "clean").map(item => item.externalId)).toEqual([
+      "same-code",
+      "unknown",
+      "fast",
+    ]);
+  });
   it("puts the same recording first for a damaged file, and last of the artist's for another version", () => {
     expect(ids("damaged")[0]).toBe("clean");
     expect(ids("version").indexOf("clean")).toBeGreaterThan(ids("version").indexOf("explicit"));
+  });
+  it("puts versions last whose source can't send a file right now", () => {
+    const row = (provider: string, values: Partial<ProviderHealth>) =>
+      ({
+        provider,
+        capability: "download",
+        supported: true,
+        enabled: true,
+        ready: false,
+        canAttempt: true,
+        health: "unknown",
+        ...values,
+      }) as ProviderHealth;
+    const away = sourcesWithoutDownloads([
+      row("apple-musickit", { health: "degraded" }),
+      row("deezer", {}),
+      row("tidal", { canAttempt: false }),
+      row("tidal", { ready: true, health: "healthy" }),
+      row("qobuz", { capability: "streaming", health: "degraded" }),
+    ]);
+    expect(away.size).toBe(1);
+    // The search names Apple Music by its other id.
+    const versions = [{ ...explicit, externalProvider: "apple-download" }, clean, unknown];
+    expect(orderVersions(song, versions, "clean", { away }).at(-1)?.externalId).toBe("explicit");
+  });
+  it("prefers a source with lossless files where two versions fit equally well", () => {
+    const small = found({ externalId: "small", externalProvider: "soundcloud", isExplicit: true, routingPriority: 0 }),
+      large = found({ externalId: "large", externalProvider: "deezer", isExplicit: true, routingPriority: 3 });
+    const first = (lossless?: ReadonlySet<string>) =>
+      orderVersions(song, [small, large, clean], "clean", { lossless })[0].externalId;
+    expect(first()).toBe("small");
+    expect(first(new Set(["deezer"]))).toBe("large");
   });
   it("leaves out songs of the library", () => {
     expect(orderVersions(song, [found({ externalProvider: null })], "version")).toEqual([]);
   });
   it("says how a version differs", () => {
-    expect(versionNotes(song, clean)).toBe("Same recording as yours · 3:07");
+    expect(versionNotes(song, clean)).toBe("3:07 · Same recording code");
+    expect(versionNotes(song, clean, 44_800_000)).toBe("3:07 · 42.7 MB · Same recording code");
     expect(versionNotes(song, live)).toBe("4:01, 54 s longer");
+    expect(versionNotes(song, found({ durationMilliseconds: 62_000 }))).toBe("1:02, 2:05 shorter");
     expect(versionNotes(song, found({ durationMilliseconds: null }))).toBe("");
+  });
+  it("notices when the file has the code of an explicit version", () => {
+    expect(mayBeExplicit(song, [clean, explicit])).toBe(false);
+    expect(mayBeExplicit(song, [clean, found({ isExplicit: true, isrc: song.isrc })])).toBe(true);
+    expect(mayBeExplicit({ ...song, isrc: null }, [found({ isExplicit: true })])).toBe(false);
+  });
+  it("guesses the size from what the source usually sends", () => {
+    const lossless = { typical: "Lossless", best: null, lossless: true, samples: 9, bitDepth: 16, sampleRate: 44_100 };
+    expect(expectedSize(file(), lossless, 187_000)).toBeCloseTo(20_000_000, -3);
+    // Eight more bits, twice per sample: 187 seconds of them at 48 kHz are 17.9 million bytes.
+    const high = expectedSize(file(), { ...lossless, bitDepth: 24, sampleRate: 48_000 }, 187_000)!;
+    expect(high / 1_000_000).toBeCloseTo(39.7, 0);
+    const lossy = { typical: "MP3 320 kbps", best: null, lossless: false, samples: 9, bitrate: 320_000 };
+    expect(expectedSize(null, lossy, 100_000)).toBe(4_000_000);
+    expect(expectedSize(null, lossless, 187_000)).toBeNull();
+    expect(expectedSize(file(), undefined, 187_000)).toBeNull();
+    expect(versionNotes(song, explicit, 41_700_000, true)).toBe("3:07 · about 40 MB");
+  });
+  it("holds them against the file in one line", () => {
+    expect(fileNotes(file())).toBe("FLAC · 16-bit · 44.1 kHz · 3:07 · 19.1 MB");
+    expect(fileNotes(file({ rating: "clean", durationSeconds: null }))).toBe(
+      "Clean · FLAC · 16-bit · 44.1 kHz · 19.1 MB",
+    );
   });
 });
 

@@ -526,11 +526,14 @@ I'd rather miss a damaged file than blame a good one. Some files don't say enoug
 
 Ever find out months later that you've got the clean version of a song? Or a bad rip, or just a recording you don't like as much? **Library → Replace songs** swaps your file for another version from your sources. Like adding songs, this works with Jellyfin only.
 
-1. Choose **Replace a song** and find it in your library.
-2. Say what's wrong with it: it's the clean version, you want another version, or the file is damaged. That decides which versions come first.
-3. Pick one and choose **Get this version**. Allstarr downloads it, checks that it plays to the end and gives it proper tags, your album's cover and lyrics.
-4. Listen to both. Switching between **Your file** and **New version** keeps your place in the song, the lyrics move along, and below them you see how the two files differ.
-5. **Replace my file** makes the swap. Until you choose that, nothing in your library changes. **Pick another version** goes back to the list, and **Keep my file** drops the whole thing.
+1. Choose **Replace a song** and find it in your library. You see what your file is: its sound, length and size.
+2. Say what's wrong with it: it's clean, it's damaged, or you want another one. That decides which versions come first.
+3. Look through the versions. Each shows its length, sound and size next to yours. Not every source says what it'll send; then you see what it usually sends and about how large that is.
+4. Pick one. Allstarr downloads it, checks that it plays to the end and gives it proper tags, your album's cover and lyrics. You can play your own file while you wait.
+5. Listen to both, next to the versions (below them on a phone). Switching between **Your file** and **New version** keeps your place in the song, and so does picking another version. The lyrics move along.
+6. **Replace my file** makes the swap. Until you choose that, nothing in your library changes. **Keep my file** drops the whole thing.
+
+Does it say that your file has the recording code of an explicit version? Then it may be explicit already, or somebody tagged it wrong. Listen before you swap.
 
 Your old file isn't gone after that. It waits in a hidden holding folder, so **Put my old file back** undoes the swap. **Delete the old file** is the one step you can't take back, and Allstarr asks first. Playlists, plays and hearts stay with the song.
 

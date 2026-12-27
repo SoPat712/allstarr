@@ -24,6 +24,7 @@
     onNext,
     onclose,
     width,
+    share,
     minimumContentWidth,
     wrapTitle = false,
     inlineFooter = false,
@@ -48,6 +49,8 @@
     onNext?: () => void;
     onclose?: () => void;
     width?: number;
+    // The most of the window it may take, 0.4 unless a panel shows two columns.
+    share?: number;
     minimumContentWidth?: number;
     wrapTitle?: boolean;
     inlineFooter?: boolean;
@@ -70,7 +73,7 @@
   let expanded = $state(false),
     savedWidth = $state<number | null>(null);
   let storageKey = "";
-  const layout = $derived(sidePanelLayout(viewportWidth, contentWidth, { width, minimumContentWidth }));
+  const layout = $derived(sidePanelLayout(viewportWidth, contentWidth, { width, share, minimumContentWidth }));
   const maximumWidth = $derived(Math.max(layout.width, contentWidth - 360));
   const panelWidth = $derived(
     expanded

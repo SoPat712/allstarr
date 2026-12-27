@@ -21,6 +21,12 @@ export type ReplacementFile = {
   check: string | null;
 };
 
+/** What a service would send for one version, read from its first bytes. Fields it doesn't say are null. */
+export type VersionSound = Pick<
+  ReplacementFile,
+  "codec" | "bitDepth" | "sampleRate" | "bitrate" | "durationSeconds"
+> & { size: number | null };
+
 export type SongReplacement = {
   id: string;
   state: ReplacementState;
@@ -80,6 +86,17 @@ export const songReplacements = {
   /** `supported` is false with a media server whose files Allstarr can't replace. */
   list: (signal?: AbortSignal) =>
     json<{ supported: boolean; replacements: SongReplacement[]; csrfToken: string }>(base, { signal }),
+  /** The file a library song has now. */
+  file: (libraryTrackId: string, signal?: AbortSignal) =>
+    json<ReplacementFile>(`${base}/file?track=${encodeURIComponent(libraryTrackId)}`, { signal }),
+  /** The sound and size of a version before it is fetched; null when its service doesn't say. */
+  sound: async (providerId: string, externalId: string, signal?: AbortSignal) =>
+    (
+      await json<{ sound: VersionSound | null }>(
+        `${base}/sound?${new URLSearchParams({ provider: providerId, song: externalId })}`,
+        { signal },
+      )
+    ).sound,
   /** Gets the chosen version and checks it. Nothing in the library changes until `replace`. */
   start: (
     request: { libraryTrackId: string; providerId: string; externalId: string; reason: ReplacementReason },
