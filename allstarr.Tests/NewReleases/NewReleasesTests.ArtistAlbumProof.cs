@@ -47,13 +47,30 @@ public sealed partial class NewReleasesTests
         service.Artist("tidal", "live-takes", ("Lanterns Over Kelp", [.. ProofTitles.Select(title => title + " (Live)")]));
         // The name is what is in question, so a song agreeing by its artist's name alone is no evidence.
         service.Artist("apple-musickit", "no-lengths", ("Lanterns Over Kelp", ProofTitles), seconds: null);
-        service.Artist("spotify", "part-of-them", ("Lanterns Over Kelp", ["Kelp", "Undertow", "Salt Lamp", "Harbor Wall", "Chrome"]));
+        service.Artist("spotify", "part-of-them", ("Lanterns Over Kelp", ["Kelp", "Undertow", "Salt Lamp", "Neon", "Chrome"]));
         var index = ArtistIndex(service.Gateway.Object);
 
         await index.ProveByAlbumsAsync(_first, "Artist", default);
 
         Assert.Empty(await index.ReadAsync(_first, "Artist"));
         Assert.Equal(5, (await index.ReadReviewAsync(_first, ["Artist"]))["Artist"].Candidates.Count);
+    }
+
+    [Theory]
+    // Two thirds of the library album's songs: a bonus track or two of its own don't make it another album.
+    [InlineData(6, true)]
+    [InlineData(5, false)]
+    public async Task ArtistAlbumProof_MostOfTheAlbumsSongsAreEnough(int shared, bool proven)
+    {
+        string[] titles = [.. ProofTitles, "Low Water", "Buoy", "Night Ferry"];
+        await LibraryAlbumAsync("Lanterns Over Kelp", titles);
+        var service = new ProofService();
+        service.Artist("deezer", "real", ("Lanterns Over Kelp", [.. titles.Take(shared), .. new[] { "Neon", "Glass", "Wire" }.Take(titles.Length - shared)]));
+        var index = ArtistIndex(service.Gateway.Object);
+
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+
+        Assert.Equal(proven, (await index.ReadAsync(_first, "Artist")).Count == 1);
     }
 
     [Fact]
