@@ -27,6 +27,9 @@ public sealed record ProtocolLyricsSources(
     /// pending, and a lyrics update follows when they settle.</summary>
     public bool UntilChosen { get; init; }
     internal bool CacheOnly { get; init; }
+    /// <summary>Waits a little longer than the response budget while nothing at all was found and sources still
+    /// answer, for apps that remember "no lyrics" and cannot be told about later ones.</summary>
+    internal bool WaitForFirstLyrics { get; init; }
 }
 
 public sealed record ProtocolLyricsCandidate(string SourceId, LyricsInfo? Lyrics)
@@ -134,7 +137,7 @@ public sealed partial class ProtocolLyricsResolver(
         string? sourceProvider = null,
         string? sourceExternalId = null,
         string? spotifyTrackId = null) => FindCoreAsync(protocol, song, resourceKey,
-        sourceProvider, sourceExternalId, spotifyTrackId, null);
+        sourceProvider, sourceExternalId, spotifyTrackId, new ProtocolLyricsSources { WaitForFirstLyrics = true });
 
     private async Task<LyricsInfo?> FindCoreAsync(
         ProtocolExecutionContext protocol,
@@ -149,14 +152,17 @@ public sealed partial class ProtocolLyricsResolver(
         ArgumentNullException.ThrowIfNull(song);
         ArgumentException.ThrowIfNullOrWhiteSpace(resourceKey);
         protocol.CancellationToken.ThrowIfCancellationRequested();
-        var responseDeadline = LyricsClock.GetUtcNow().Add(LookupOptions.ResponseBudget);
+        var started = LyricsClock.GetUtcNow();
+        var responseDeadline = started.Add(LookupOptions.ResponseBudget);
+        DateTimeOffset? firstLyricsDeadline = sources?.WaitForFirstLyrics == true ? started.Add(LookupOptions.FirstLyricsBudget) : null;
         var preference = await ResolveChoiceAsync(protocol, song, sources?.HouseholdOnly == true,
             sourceProvider, sourceExternalId);
         var lookupKey = preference.RecordingId?.ToString("N") ?? resourceKey;
 
         await foreach (var candidate in ReadCandidatesAsync(protocol, song, lookupKey,
             sourceProvider, sourceExternalId, spotifyTrackId, sources, preference.SourceId, preference.RecordingId,
-            automaticLookup: true, responseDeadline: responseDeadline, recordingDurationMs: preference.DurationMs))
+            automaticLookup: true, responseDeadline: responseDeadline, recordingDurationMs: preference.DurationMs,
+            firstLyricsDeadline: firstLyricsDeadline))
         {
             var lyrics = candidate.Lyrics;
             if (lyrics == null) continue;
@@ -259,7 +265,7 @@ public sealed partial class ProtocolLyricsResolver(
         string? preferredSourceId = null,
         Guid? canonicalRecordingId = null,
         bool automaticLookup = false,
-        DateTimeOffset? responseDeadline = null, long? recordingDurationMs = null)
+        DateTimeOffset? responseDeadline = null, long? recordingDurationMs = null, DateTimeOffset? firstLyricsDeadline = null)
     {
         ArgumentNullException.ThrowIfNull(protocol);
         ArgumentNullException.ThrowIfNull(song);
@@ -435,7 +441,7 @@ public sealed partial class ProtocolLyricsResolver(
             }, sources?.CacheOnly == true, missKey, automaticLookup && !remembered && sources?.CacheOnly != true && !protocol.RefreshLyrics, picks);
             if (lookup != null)
                 foreach (var candidate in await WaitAutomaticAsync(lookup, !automaticLookup, callerToken,
-                    responseDeadline ?? LyricsClock.GetUtcNow().Add(LookupOptions.ResponseBudget), sources?.UntilChosen == true))
+                    responseDeadline ?? LyricsClock.GetUtcNow().Add(LookupOptions.ResponseBudget), sources?.UntilChosen == true, firstLyricsDeadline))
                     yield return candidate with { AutomaticEligible = automaticOrder.Contains(LyricsVersions.ProviderId(candidate.SourceId), StringComparer.Ordinal) };
             yield break;
         }

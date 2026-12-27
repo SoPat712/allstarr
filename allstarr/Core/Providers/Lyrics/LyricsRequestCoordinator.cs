@@ -5,6 +5,7 @@ namespace allstarr.Core.Providers.Lyrics;
 internal sealed class LyricsRequestCoordinator(TimeProvider clock, TimeSpan interval, int concurrency = 1,
     TimeSpan? failureCooldown = null)
 {
+    private static readonly TimeSpan FailureWindow = TimeSpan.FromMinutes(2);
     private readonly SemaphoreSlim _gate = new(concurrency, concurrency);
     private readonly SemaphoreSlim _starts = new(1, 1);
     private readonly object _sync = new();
@@ -13,6 +14,8 @@ internal sealed class LyricsRequestCoordinator(TimeProvider clock, TimeSpan inte
     private DateTimeOffset _nextRequest;
     private DateTimeOffset _retryAt;
     private ProviderError? _failure;
+    private int _failuresInARow;
+    private DateTimeOffset _failedAt;
 
     internal async Task<ProviderOutcome<ProviderLyricsResult>> RunAsync(string key,
         Func<CancellationToken, Task<ProviderOutcome<ProviderLyricsResult>>> read, CancellationToken token, bool refresh = false)
@@ -78,6 +81,7 @@ internal sealed class LyricsRequestCoordinator(TimeProvider clock, TimeSpan inte
             {
                 if (result.IsSuccess)
                 {
+                    _failuresInARow = 0;
                     if (refresh) { _failure = null; _retryAt = default; }
                     if (_results.Count >= 256) _results.Clear();
                     var value = result.RequireValue();
@@ -85,6 +89,12 @@ internal sealed class LyricsRequestCoordinator(TimeProvider clock, TimeSpan inte
                 }
                 else if (result.Error is { Kind: ProviderErrorKind.RateLimited or ProviderErrorKind.AccountNeedsReauthentication or ProviderErrorKind.TransientFailure } error)
                 {
+                    var failedAt = clock.GetUtcNow();
+                    _failuresInARow = failedAt - _failedAt <= FailureWindow ? _failuresInARow + 1 : 1;
+                    _failedAt = failedAt;
+                    // One timeout must not take the source away from every other song; a rate limit, a sign-in it needs
+                    // and a wait it named do so at once.
+                    if (error is { Kind: ProviderErrorKind.TransientFailure, RetryAfter: null } && _failuresInARow < 2) return result;
                     _failure = error;
                     var minimum = error.Kind == ProviderErrorKind.TransientFailure ? TimeSpan.FromSeconds(30) : TimeSpan.FromMinutes(5);
                     var delay = error.RetryAfter > minimum ? error.RetryAfter.Value : minimum;

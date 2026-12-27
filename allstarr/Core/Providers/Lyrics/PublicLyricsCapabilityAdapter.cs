@@ -15,7 +15,8 @@ public abstract class PublicLyricsCapabilityAdapter(
     protected virtual TimeProvider Clock => TimeProvider.System;
     protected virtual bool RequiresArtist => false;
     protected virtual string CacheScope(ProviderLyricsRequest request) => string.Empty;
-    protected virtual TimeSpan LookupBudget => TimeSpan.FromSeconds(3);
+    // Longer than a source's turn in a lookup, so one that is just over it can still deliver.
+    protected virtual TimeSpan LookupBudget => TimeSpan.FromSeconds(6);
     protected virtual TimeSpan RequestTimeout => Timeout.InfiniteTimeSpan;
     protected virtual ProviderError LookupTimeoutError => new(ProviderErrorKind.TransientFailure);
     protected virtual Task<TimeSpan> ResolveLookupBudgetAsync(CancellationToken token) => Task.FromResult(LookupBudget);

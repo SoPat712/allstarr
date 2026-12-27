@@ -9,7 +9,6 @@ namespace allstarr.Core.Providers.Lyrics;
 public abstract class ChineseWordLyricsCapabilityAdapter : MetadataLyricsCapabilityAdapter
 {
     protected override bool RequiresArtist => true;
-    protected override TimeSpan LookupBudget => TimeSpan.FromSeconds(3);
     private protected override LyricsSpeculationMode Speculation => LyricsSpeculationMode.RecentHealthy;
     protected override string CacheScope(ProviderLyricsRequest request) => "native-words:v1:";
 

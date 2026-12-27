@@ -123,6 +123,34 @@ public sealed class ClientApiItemLyricsTests
         Assert.Equal("Native words", backend?.PlainLyrics);
     }
 
+    [Theory]
+    [InlineData("word", true, null, 0)]
+    [InlineData("word", true, "lrclib", 1)]
+    [InlineData("line", true, null, 1)]
+    [InlineData("line", false, null, 0)]
+    public async Task ALibrarySongsLyricsAreLookedUpAheadUnlessItsOwnHaveWordTimes(string own, bool visible, string? chosen, int lookups)
+    {
+        var fixture = new Fixture
+        {
+            OwnLyrics = own == "word"
+                ? """{"Metadata":{"IsSynced":true},"Lyrics":[{"Text":"Native words","Start":10000000,"Cues":[{"Position":0,"EndPosition":7,"Start":10000000,"End":15000000},{"Position":7,"EndPosition":12,"Start":15000000,"End":20000000}]}]}"""
+                : """{"Metadata":{"IsSynced":true},"Lyrics":[{"Text":"Native words","Start":10000000}]}"""
+        };
+        var recording = Guid.NewGuid();
+        if (visible)
+            fixture.Library.Setup(item => item.FindByBackendItemAsync(It.IsAny<ProtocolExecutionContext>(), "native-song", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new IndexedLibraryTrack(Guid.NewGuid(), "native-song", "/music/song.flac", "Native song", "Artist", null, null, null, null,
+                    null, null, null, recording, new Dictionary<string, string>(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1));
+        if (chosen != null)
+            fixture.Choices.Setup(item => item.GetAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Guid>()))
+                .ReturnsAsync(new RecordingLyricsChoiceLayers(new(Guid.NewGuid(), recording, fixture.Context.Principal!.UserId, chosen, 1), null));
+        var (reader, http) = fixture.Reader();
+
+        await reader.PrepareLibrarySongAsync(http, fixture.Context, "native-song");
+
+        Assert.Equal(lookups, fixture.Lookups.Count);
+    }
+
     [Fact]
     public async Task UnknownSongRemainsMissingFromBothEndpoints()
     {
@@ -301,11 +329,19 @@ public sealed class ClientApiItemLyricsTests
                 .ReturnsAsync(new Song { Id = itemId, Title = title, Artist = "Artist [E]", CanonicalRecordingId = recording });
         }
 
+        public string OwnLyrics { get; init; } = """{"Metadata":{"IsSynced":false},"Lyrics":[{"Text":"Native words"}]}""";
+
         public TrackLyrics Controller(ITrackIdentityService? identities = null)
+        {
+            var (reader, http) = Reader(identities);
+            return new(new V2TrackResources(reader, null!, null!), http, Context);
+        }
+
+        public (ItemLyricsReader Reader, HttpContext Http) Reader(ITrackIdentityService? identities = null)
         {
             identities ??= Identities.Object;
             var clients = new Mock<IHttpClientFactory>();
-            clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(new HttpClient(new BackendHandler()));
+            clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(new HttpClient(new BackendHandler(OwnLyrics)));
             var http = new DefaultHttpContext();
             http.Request.Headers["X-Emby-Token"] = "fixture-token";
             http.Items[ProtocolExecutionContextFactory.HttpContextItemKey] = Context;
@@ -314,8 +350,7 @@ public sealed class ClientApiItemLyricsTests
                 new HttpContextAccessor { HttpContext = http }, NullLogger<JellyfinProxyService>.Instance, cache,
                 new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance), new ConfigurationBuilder().Build());
             var review = new RecordingLyricsReview(identities, Providers.Object, Library.Object, _lyrics.Object, Choices.Object);
-            var reader = new ItemLyricsReader(Local.Object, backend, Providers.Object, _lyrics.Object, Library.Object, identities, review, Choices.Object);
-            return new(new V2TrackResources(reader, null!, null!), http, Context);
+            return (new ItemLyricsReader(Local.Object, backend, Providers.Object, _lyrics.Object, Library.Object, identities, review, Choices.Object), http);
         }
 
         public void AssertSameLookup(string itemId, string key, string title)
@@ -335,12 +370,12 @@ public sealed class ClientApiItemLyricsTests
         }
     }
 
-    private sealed class BackendHandler : HttpMessageHandler
+    private sealed class BackendHandler(string lyrics) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var body = request.RequestUri!.AbsolutePath.EndsWith("/Lyrics", StringComparison.Ordinal)
-                ? """{"Metadata":{"IsSynced":false},"Lyrics":[{"Text":"Native words"}]}"""
+                ? lyrics
                 : """{"Items":[{"Id":"native-song","Name":"Native song","Type":"Audio"}]}""";
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
         }

@@ -112,7 +112,8 @@ public sealed class LyricsPlusCapabilityAdapter(
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
                 var solveTimeout = CanSolve(baseUri) && !string.IsNullOrWhiteSpace(snapshot.Solver?.Options.Url)
                     ? TimeSpan.FromSeconds(snapshot.Solver!.Options.TimeoutSeconds) : (TimeSpan?)null;
-                attempt.CancelAfter((solveTimeout ?? TimeSpan.Zero) + TimeSpan.FromSeconds(3));
+                // A slow mirror gives way to the next one; the last has none to give way to and gets longer.
+                attempt.CancelAfter((solveTimeout ?? TimeSpan.Zero) + TimeSpan.FromSeconds(ReferenceEquals(baseUri, bases[^1]) ? 6 : 3));
                 ProviderOutcome<ProviderLyricsResult> result;
                 try
                 {

@@ -48,7 +48,10 @@ public sealed partial class ProtocolProviderGateway : IProtocolLyricsExecutionGa
                 ? ProviderRuntimeStatusKey.CreateManaged(candidate.Context.ProviderId, ProviderCapabilities.Lyrics, account.AccountId)
                 : ProviderRuntimeStatusKey.CreateAccountFree(candidate.Context.ProviderId, ProviderCapabilities.Lyrics);
             var failure = health.GetLyrics(statusKey, candidate.Context.Account?.Revision, prepared.Source.ConfigurationId);
-            if (failure is { ConsecutiveFailures: > 0 } && now - failure.ObservedAt < TimeSpan.FromMinutes(2)) return null;
+            // One slow or failed answer says little about the next song, so it takes two in a row to skip a source. A
+            // rate limit, a sign-in it needs and a wait it named hold from the first one; those carry a retry time.
+            if (failure is { ConsecutiveFailures: >= 2 } or { ConsecutiveFailures: > 0, RetryAfter: not null } &&
+                now - failure.ObservedAt < TimeSpan.FromMinutes(2)) return null;
         }
         var outcome = await (candidate.Implementation is IInternalLyricsCapability capability
             ? capability.FetchAsync(candidate.Context, request, new(completion, prepared.Source, prepared.Spec.Snapshot))

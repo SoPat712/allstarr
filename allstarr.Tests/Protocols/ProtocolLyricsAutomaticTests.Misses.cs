@@ -90,10 +90,11 @@ public sealed partial class ProtocolLyricsAutomaticTests
         var slow = new Source("lrclib");
         await using var fixture = new Fixture(cache, clock, answered, slow) { Recording = Guid.NewGuid() };
         fixture.LookupOptions.SourceTimeoutMilliseconds = 400;
+        fixture.LookupOptions.ResponseBudgetMilliseconds = 9000;
         var pending = fixture.FindAsync(deadline: Minute);
         await StartAsync(pending, slow);
-        await fixture.Clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
-        fixture.Clock.Advance(TimeSpan.FromMilliseconds(400));
+        await fixture.Clock.WaitForTimersAsync(TimeSpan.FromSeconds(8), TimeSpan.FromMilliseconds(400));
+        fixture.Clock.Advance(TimeSpan.FromSeconds(8));
         Assert.Null(await pending.WaitAsync(TimeSpan.FromSeconds(5)));
         slow.Completion.TrySetResult(None("lrclib"));
         clock.Advance(TimeSpan.FromMinutes(3));

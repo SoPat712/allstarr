@@ -175,7 +175,8 @@ public sealed class SubsonicLyricsProtocolAdapter
                     if ((int)response.StatusCode is < 200 or >= 300) return null;
                     return BackendLyrics.ParseSubsonic(response.Body,
                         response.ContentType?.Contains("json", StringComparison.OrdinalIgnoreCase) ?? format == "json");
-                }));
+                })
+                { WaitForFirstLyrics = true });
             if ((selected == null || selected.Source == "backend" && !LyricsCleanup.NeedsCleanup(selected)) && backendLyrics != null)
                 return new SubsonicRelayResult(backendLyrics.Body,
                     backendLyrics.ContentType ?? $"application/{format}", (int)backendLyrics.StatusCode);
@@ -205,7 +206,8 @@ public sealed class SubsonicLyricsProtocolAdapter
             ClassicLyricsText(backend.Body, backend.ContentType?.Contains("json", StringComparison.OrdinalIgnoreCase) ?? format == "json") is not "")
             return relayed;
         var song = new Song { Title = title, Artist = artist, Artists = artist.Length == 0 ? [] : [artist] };
-        var found = await _lyrics.FindAsync(protocol, MusicLyrics.ForLookup(song), $"subsonic-lyrics:{artist}\n{title}", new ProtocolLyricsSources());
+        var found = await _lyrics.FindAsync(protocol, MusicLyrics.ForLookup(song), $"subsonic-lyrics:{artist}\n{title}",
+            new ProtocolLyricsSources { WaitForFirstLyrics = true });
         cancellationToken.ThrowIfCancellationRequested();
         return SubsonicStructuredLyricsMapper.Map(song, found) is { Lines.Count: > 0 } lyrics
             ? _responseBuilder.CreateLyricsResponse(format, artist, title, string.Join("\n", lyrics.Lines.Select(line => line.Text)))

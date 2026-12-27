@@ -21,8 +21,6 @@ public sealed class ZarzLrcLyricsCapabilityAdapter : MetadataLyricsCapabilityAda
     public override string ProviderId => "zarzlrc";
     protected override bool RequiresArtist => false;
     protected override int MaximumResponseBytes => 4_000_000;
-    // Two hops: the Apple id lookup, then the lyrics.
-    protected override TimeSpan LookupBudget => TimeSpan.FromSeconds(4);
     private protected override LyricsSpeculationMode Speculation => LyricsSpeculationMode.RecentHealthy;
     protected override string CacheScope(ProviderLyricsRequest request) =>
         PlatformId(request) != null ? "platform:" + Hash(request.ProviderTrackId.Value) + ":" : "";

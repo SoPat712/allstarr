@@ -24,7 +24,6 @@ public sealed class AmllLyricsCapabilityAdapter(HttpClient http, IApplicationCac
         request.ProviderTrackId.Value.StartsWith("netease:", StringComparison.Ordinal) ||
         request.ProviderTrackId.Value.StartsWith("qq:", StringComparison.Ordinal)
             ? "platform:" + Hash(request.ProviderTrackId.Value) + ":" : "";
-    protected override TimeSpan LookupBudget => TimeSpan.FromSeconds(3);
     private protected override LyricsSpeculationMode Speculation => LyricsSpeculationMode.RecentHealthy;
 
     protected override async Task<ProviderOutcome<ProviderLyricsResult>> ReadLyricsAsync(ProviderLyricsRequest request, CancellationToken token)

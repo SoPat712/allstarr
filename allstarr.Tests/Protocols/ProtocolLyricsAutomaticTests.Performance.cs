@@ -14,13 +14,14 @@ public sealed partial class ProtocolLyricsAutomaticTests
             ProviderOutcome<ProviderLyricsResult>.Success(new(ProviderLyricsAvailabilityState.Unavailable, "lyricsplus"));
         var original = new Source("lyricsplus", outcome);
         await using (var before = new Fixture(original))
-            for (var index = 0; index < 2; index++)
+            for (var index = 0; index < 3; index++)
                 Assert.Null(await before.FindAsync(new ProtocolLyricsSources { ForPermanentSidecar = true }));
         var cached = new Source("lyricsplus", outcome);
         await using (var after = new Fixture(cached))
-            for (var index = 0; index < 2; index++) Assert.Null(await after.FindAsync());
-        Assert.Equal(2, original.Calls);
-        Assert.Equal(1, cached.Calls);
+            for (var index = 0; index < 3; index++) Assert.Null(await after.FindAsync());
+        Assert.Equal(3, original.Calls);
+        // A source that failed once gets a second chance; one that answered "none" is not asked again.
+        Assert.Equal(failure ? 2 : 1, cached.Calls);
     }
 
     [Fact]
@@ -81,16 +82,32 @@ public sealed partial class ProtocolLyricsAutomaticTests
     }
 
     [Fact]
-    public async Task LyricsFailureIsSkippedForTwoMinutesAcrossTracks()
+    public async Task TwoLyricsFailuresInARowSkipTheSourceForTwoMinutesAcrossTracks()
     {
         var source = new Source("lyricsplus", ProviderOutcome<ProviderLyricsResult>.Failure(new(ProviderErrorKind.TransientFailure)));
         await using var fixture = new Fixture(source);
         Assert.Null(await fixture.FindAsync(deadline: TimeSpan.FromDays(1)));
+        // One failure says nothing about the next song.
         Assert.Null(await fixture.FindAsync(deadline: TimeSpan.FromDays(1), resourceKey: "second"));
-        Assert.Equal(1, source.Calls);
-        fixture.Clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.Equal(2, source.Calls);
         Assert.Null(await fixture.FindAsync(deadline: TimeSpan.FromDays(1), resourceKey: "third"));
         Assert.Equal(2, source.Calls);
+        fixture.Clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.Null(await fixture.FindAsync(deadline: TimeSpan.FromDays(1), resourceKey: "fourth"));
+        Assert.Equal(3, source.Calls);
+    }
+
+    [Theory]
+    [InlineData(ProviderErrorKind.RateLimited)]
+    [InlineData(ProviderErrorKind.AccountNeedsReauthentication)]
+    public async Task ARateLimitOrASignInItNeedsSkipsALyricsSourceAtOnce(ProviderErrorKind kind)
+    {
+        var source = new Source("lyricsplus", ProviderOutcome<ProviderLyricsResult>.Failure(kind == ProviderErrorKind.RateLimited
+            ? new(kind, TimeSpan.FromSeconds(30)) : new(kind)));
+        await using var fixture = new Fixture(source);
+        Assert.Null(await fixture.FindAsync(deadline: TimeSpan.FromDays(1)));
+        Assert.Null(await fixture.FindAsync(deadline: TimeSpan.FromDays(1), resourceKey: "second"));
+        Assert.Equal(1, source.Calls);
     }
 
     [Fact]
@@ -158,15 +175,15 @@ public sealed partial class ProtocolLyricsAutomaticTests
     }
 
     [Fact]
-    public async Task LyricsSourceThatIgnoresCancellationReleasesTheLookupAtThreeSeconds()
+    public async Task LyricsSourceThatIgnoresCancellationReleasesTheLookupAtItsLongerLimit()
     {
         var source = new Source("lyricsplus");
         await using var fixture = new Fixture(source);
-        fixture.LookupOptions.ResponseBudgetMilliseconds = 4000;
+        fixture.LookupOptions.ResponseBudgetMilliseconds = 9000;
         var pending = fixture.FindAsync();
         await source.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await fixture.Clock.WaitForTimersAsync(TimeSpan.FromSeconds(3));
-        fixture.Clock.Advance(TimeSpan.FromSeconds(3));
+        await fixture.Clock.WaitForTimersAsync(TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(3));
+        fixture.Clock.Advance(TimeSpan.FromSeconds(8));
         Assert.Null(await pending.WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.False(source.Completion.Task.IsCompleted);
         Assert.Equal(1, source.Calls);

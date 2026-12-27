@@ -31,5 +31,11 @@ public sealed class LyricsLookupOptions
     internal TimeSpan ResponseBudget => TimeSpan.FromMilliseconds(Math.Clamp(ResponseBudgetMilliseconds, 1, 15000));
     internal TimeSpan SourceTimeout => TimeSpan.FromMilliseconds(Math.Clamp(SourceTimeoutMilliseconds, 1, 3000));
     internal TimeSpan BackgroundTimeout => TimeSpan.FromMilliseconds(Math.Clamp(BackgroundTimeoutMilliseconds, 1, 30000));
+    // A source still working after its turn runs on to here, past the longest budget a source gives itself (6 seconds).
+    internal TimeSpan RunOnTimeout => SourceTimeout > RunOnLimit ? SourceTimeout : RunOnLimit;
+    // An app that is told "no lyrics" remembers it, so with nothing in hand yet it is worth waiting this long in all.
+    internal TimeSpan FirstLyricsBudget => ResponseBudget > FirstLyricsLimit ? ResponseBudget : FirstLyricsLimit;
+    private static readonly TimeSpan RunOnLimit = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan FirstLyricsLimit = TimeSpan.FromSeconds(3);
     internal int Parallelism => Math.Clamp(Concurrency, 1, 4);
 }

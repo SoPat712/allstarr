@@ -120,12 +120,18 @@ public sealed partial class ProtocolLyricsAutomaticTests
         var fast = new Source("lrclib", Result("lrclib", true));
         await using var fixture = new Fixture(slow.Append(fast).ToArray());
         fixture.LookupOptions.SourceTimeoutMilliseconds = 400;
-        var pending = fixture.FindAsync();
+        var pending = fixture.FindAsync(new ProtocolLyricsSources { WaitForFirstLyrics = true });
         foreach (var source in slow) await StartAsync(pending, source);
         await fixture.Clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
         fixture.Clock.Advance(TimeSpan.FromMilliseconds(400));
+        await fast.WaitForCallsAsync(1);
+        // The slow ones may still bring something better, so the answer comes at the response budget.
+        fixture.Clock.Advance(TimeSpan.FromMilliseconds(1100));
         Assert.Equal("lrclib", (await pending.WaitAsync(TimeSpan.FromSeconds(5)))?.Source);
         Assert.Equal(1, fast.Calls);
+        // Their turn is over, but they are still being waited for; their own limit ends them.
+        Assert.All(slow, source => Assert.False(Assert.Single(source.Tokens).IsCancellationRequested));
+        fixture.Clock.Advance(TimeSpan.FromSeconds(8));
         Assert.All(slow, source => Assert.True(Assert.Single(source.Tokens).IsCancellationRequested));
     }
 

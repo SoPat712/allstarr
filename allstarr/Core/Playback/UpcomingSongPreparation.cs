@@ -2,6 +2,8 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApi;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
+using allstarr.Models.Settings;
+using Microsoft.Extensions.Options;
 
 namespace allstarr.Core.Playback;
 
@@ -218,20 +220,31 @@ public sealed class UpcomingTrackPreparation(
             viewer.VerifiedBackendPrincipalId, viewer.Principal, context.CorrelationId, context.Deadline,
             context.CancellationToken, context.Client)
         { RequestedItemId = itemId, IsPreparation = true, PreparationQuality = context.PreparationQuality };
-        // A service song's lyrics are looked up beside its audio, so they show as soon as it starts.
-        if (scopes != null && itemId.StartsWith("ext-", StringComparison.Ordinal))
+        // The next song's lyrics are looked up beside its audio, so they show as soon as it starts. A Subsonic server
+        // answers for its library only with the listener's own sign-in, which no request is here to bring.
+        var service = itemId.StartsWith("ext-", StringComparison.Ordinal);
+        if (scopes != null && (service || execution.Protocol == ProtocolKind.Jellyfin))
             using (ExecutionContext.SuppressFlow())
-                _ = Task.Run(() => PrepareLyricsAsync(execution, itemId));
+                _ = Task.Run(() => PrepareLyricsAsync(execution, itemId, service));
         await opener.PrepareAsync(execution, itemId);
     }
 
-    private async Task PrepareLyricsAsync(ProtocolExecutionContext execution, string itemId)
+    private async Task PrepareLyricsAsync(ProtocolExecutionContext execution, string itemId, bool service)
     {
         try
         {
             await using var scope = scopes!.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<ItemLyricsReader>()
-                .ReadAsync(new DefaultHttpContext { RequestServices = scope.ServiceProvider }, execution, itemId);
+            var reader = scope.ServiceProvider.GetRequiredService<ItemLyricsReader>();
+            var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+            if (service)
+            {
+                await reader.ReadAsync(http, execution, itemId);
+                return;
+            }
+            var key = scope.ServiceProvider.GetRequiredService<IOptions<JellyfinSettings>>().Value.ApiKey;
+            if (string.IsNullOrWhiteSpace(key)) return;
+            http.Request.Headers["X-Emby-Token"] = key;
+            await reader.PrepareLibrarySongAsync(http, execution, itemId);
         }
         catch { /* Optional preparation never changes playback. */ }
     }

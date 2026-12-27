@@ -174,16 +174,30 @@ public sealed class LyricsRequestCoordinatorTests
             return Task.FromResult(Words());
         }
         await coordinator.RunAsync("first", Failed, default);
+        await coordinator.RunAsync("another", Failed, default);
         Assert.Equal(ProviderError.LocalCapacity(), (await coordinator.RunAsync("second", Read, default)).Error);
-        Assert.Equal(1, calls);
-        Assert.True((await coordinator.RunAsync("second", Read, default, refresh: true)).IsSuccess);
-        Assert.Equal(2, calls);
-        Assert.True((await coordinator.RunAsync("second", Read, default)).IsSuccess);
         Assert.Equal(2, calls);
         Assert.True((await coordinator.RunAsync("second", Read, default, refresh: true)).IsSuccess);
         Assert.Equal(3, calls);
-        Assert.True((await coordinator.RunAsync("third", Read, default)).IsSuccess);
+        Assert.True((await coordinator.RunAsync("second", Read, default)).IsSuccess);
+        Assert.Equal(3, calls);
+        Assert.True((await coordinator.RunAsync("second", Read, default, refresh: true)).IsSuccess);
         Assert.Equal(4, calls);
+        Assert.True((await coordinator.RunAsync("third", Read, default)).IsSuccess);
+        Assert.Equal(5, calls);
+    }
+
+    [Fact]
+    public async Task OneTimeoutDoesNotKeepOtherSongsFromTheSource()
+    {
+        var coordinator = new LyricsRequestCoordinator(new ManualTimeProvider(), TimeSpan.Zero);
+        static Task<ProviderOutcome<ProviderLyricsResult>> Failed(CancellationToken token) =>
+            Task.FromResult(ProviderOutcome<ProviderLyricsResult>.Failure(new(ProviderErrorKind.TransientFailure)));
+        await coordinator.RunAsync("first", Failed, default);
+        Assert.True((await coordinator.RunAsync("second", _ => Task.FromResult(Words()), default)).IsSuccess);
+        // The answer in between ended the run of failures.
+        await coordinator.RunAsync("third", Failed, default);
+        Assert.True((await coordinator.RunAsync("fourth", _ => Task.FromResult(Words()), default)).IsSuccess);
     }
 
     [Fact]

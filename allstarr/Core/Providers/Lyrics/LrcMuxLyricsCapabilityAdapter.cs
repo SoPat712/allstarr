@@ -9,7 +9,6 @@ public sealed class LrcMuxLyricsCapabilityAdapter(HttpClient http, IApplicationC
 {
     public const string HttpClientName = "LrcMuxLyrics";
     public override string ProviderId => "lrcmux";
-    protected override TimeSpan LookupBudget => TimeSpan.FromSeconds(3);
     private protected override LyricsSpeculationMode Speculation => LyricsSpeculationMode.RecentHealthy;
     protected override async Task<ProviderOutcome<ProviderLyricsResult>> ReadLyricsAsync(ProviderLyricsRequest request, CancellationToken token)
     {

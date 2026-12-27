@@ -41,6 +41,22 @@ public sealed class ItemLyricsReader(
         return await ReadVersionAsync(execution, item, itemId, sourceId);
     }
 
+    /// <summary>
+    /// Looks up a library song's lyrics before it plays. Nothing is asked of the lyrics sources when the library's own
+    /// lyrics already have word times, unless the listener chose another source for the song. The request reads the media
+    /// server with the server's own key, so the listener's access to the song is checked first.
+    /// </summary>
+    public async Task PrepareLibrarySongAsync(HttpContext http, ProtocolExecutionContext execution, string itemId)
+    {
+        if (await library.FindByBackendItemAsync(execution, itemId, execution.CancellationToken) == null) return;
+        var item = await ResolveAsync(http, execution, itemId);
+        if (item is not { Song.IsLocal: true, Sources.Backend: { } own }) return;
+        var stored = await own(execution.CancellationToken);
+        if (LyricsQuality.Evaluate(stored, item.Song)?.Reasons.Contains("synced_words") == true &&
+            (await ChoicesAsync(execution, item)).Effective is null or { SourceId: "backend" }) return;
+        await ReadRichAsync(execution with { RequestedItemId = itemId }, item);
+    }
+
     // One version comes from the same lookup the version list uses, so every listed version can be read and pinned.
     private async Task<RichLyrics?> ReadVersionAsync(ProtocolExecutionContext execution, LyricsItem item, string itemId, string sourceId) =>
         await FindVersionAsync(execution, item, itemId, sourceId) is { } candidate ? Usable(Rich(candidate)) : null;

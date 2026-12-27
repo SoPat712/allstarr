@@ -92,7 +92,8 @@ public partial class JellyfinController
                         backendLyrics = body.RootElement.GetRawText();
                         return BackendLyrics.ParseJellyfin(body.RootElement);
                     }
-                }));
+                })
+                { WaitForFirstLyrics = true });
             if (lyrics?.Source == "backend" && backendLyrics != null && !LyricsCleanup.NeedsCleanup(lyrics))
                 return Content(backendLyrics, "application/json", System.Text.Encoding.UTF8);
         }
