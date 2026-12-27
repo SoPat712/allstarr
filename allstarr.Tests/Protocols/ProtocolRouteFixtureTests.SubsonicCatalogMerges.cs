@@ -88,7 +88,7 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.Setup(service => service.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Grimes Visions", 0, 10, 0, null))
             .ReturnsAsync(new SearchResult { Albums = [CatalogAlbum("r1", "Visions")] });
         gateway.Setup(service => service.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "r1"))
-            .ReturnsAsync(new Album { Title = "Visions", Artist = "Grimes", Songs = [last, first] });
+            .ReturnsAsync(new Album { Title = "Visions", Artist = "Grimes", Songs = [last, ProviderSong("ext-deezer-song-owned", "Third"), first] });
         gateway.Setup(service => service.ListPlayableSongsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyList<Song>>()))
             .ReturnsAsync((ProtocolExecutionContext _, IReadOnlyList<Song> songs) => songs);
         using var factory = CatalogFactory([], gateway.Object, _ => CatalogNative(format,
