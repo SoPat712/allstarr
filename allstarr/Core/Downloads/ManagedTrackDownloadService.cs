@@ -73,6 +73,7 @@ public sealed class ManagedTrackDownloadService(
 {
     public const string ProviderPausedCode = "managed_download_provider_paused";
     public const string TemporaryFailureCode = "managed_download_temporary_failure";
+    internal const string TemporaryFailureMessage = "The service didn't send the song this time. Allstarr tries again soon.";
     public const string WaitingTurnCode = "managed_download_waiting_turn";
     public const string AccountStoppedCode = "managed_download_account_stopped";
     // A stopped account is looked at again this often, so a download resumes on its own once the account is back.
@@ -334,7 +335,7 @@ public sealed class ManagedTrackDownloadService(
                         continue;
                     // A service that could not be asked has not said the song is missing.
                     if (Outage(error))
-                        return ManagedTrackDownloadResult.Waiting(TemporaryFailureCode, "The managed download temporarily failed.",
+                        return ManagedTrackDownloadResult.Waiting(TemporaryFailureCode, TemporaryFailureMessage,
                             ReopensAt(candidate.Provider.Id, candidateAccountId, error.RetryAfter), planned: false);
                     return ManagedTrackDownloadResult.Failure(
                         "managed_download_unavailable",
@@ -389,7 +390,7 @@ public sealed class ManagedTrackDownloadService(
                 if (fallback.NextCandidate != null)
                     continue;
                 return Outage(outcome.Error!)
-                    ? ManagedTrackDownloadResult.Waiting(TemporaryFailureCode, "The managed download temporarily failed.",
+                    ? ManagedTrackDownloadResult.Waiting(TemporaryFailureCode, TemporaryFailureMessage,
                         ReopensAt(candidate.Provider.Id, candidateAccountId, outcome.Error!.RetryAfter), planned: false)
                     : ManagedTrackDownloadResult.Failure(
                         "managed_download_failed",

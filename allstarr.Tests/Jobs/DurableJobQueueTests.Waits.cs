@@ -42,7 +42,7 @@ public sealed partial class DurableJobQueueTests
             var claim = (await _queue.ClaimNextAsync("worker-a"))!;
             var asked = _clock.UtcNow;
             await _queue.CompleteAsync(claim, DurableJobCompletion.WaitUntil("managed_download_temporary_failure",
-                "The managed download temporarily failed.", asked.AddMinutes(1), countsDeferral: true));
+                "The service didn't send the song this time.", asked.AddMinutes(1), countsDeferral: true));
             await using var context = await _factory.CreateDbContextAsync();
             var next = (await context.Jobs.SingleAsync(item => item.Id == enqueued.JobId)).AvailableAt;
             waits.Add((next - asked).TotalSeconds);

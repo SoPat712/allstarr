@@ -231,7 +231,7 @@ public sealed class ProviderDownloadArtifactResolverTests : IDisposable
         Assert.False(result.Succeeded);
         Assert.True(result.Retryable);
         Assert.Equal("managed_download_temporary_failure", result.ErrorCode);
-        Assert.Equal("The managed download temporarily failed.", result.SafeMessage);
+        Assert.Equal(ManagedTrackDownloadService.TemporaryFailureMessage, result.SafeMessage);
         Assert.DoesNotContain("signed-token", JsonSerializer.Serialize(result), StringComparison.Ordinal);
         Assert.Empty(store.Artifacts);
         download.VerifyAll();
