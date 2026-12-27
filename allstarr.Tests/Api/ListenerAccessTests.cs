@@ -18,7 +18,7 @@ public sealed class ListenerAccessTests
     // Areas that are an administrator's as a whole, apart from the addresses marked for listeners.
     private static readonly HashSet<string> AdministratorAreas =
     [
-        "access", "apple-download", "applemusic", "artist-links", "auth", "cache", "challenge-solver", "config", "diagnostics",
+        "access", "apple-download", "applemusic", "artist-links", "artistgrid", "auth", "cache", "challenge-solver", "config", "diagnostics",
         "downloads", "extensions", "health", "library", "media-probe", "migrations", "new-version", "onboarding",
         "playlist-readiness", "problem-reports", "provider-diagnostics", "provider-favorite-links", "providers",
         "similar-sources", "storage", "support-bundle"
