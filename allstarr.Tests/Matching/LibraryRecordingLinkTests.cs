@@ -191,6 +191,50 @@ public sealed partial class TrackIdentityServiceTests
         Assert.Null((await db.LibraryTracks.SingleAsync(item => item.Id == local.Id)).CanonicalRecordingId);
     }
 
+    [Theory]
+    [InlineData("Bekhayali", "Sachet Tandon", "Kabir Singh", "Bekhayali", "Sachet-Parampara, Sachet Tandon, Irshad Kamil", "Kabir Singh (Original Motion Picture Soundtrack)", null, true)]
+    [InlineData("Levitating (feat. DaBaby)", "Dua Lipa", "Future Nostalgia", "Levitating", "Dua Lipa, DaBaby", "Future Nostalgia (The Moonlight Edition)", null, true)]
+    // The album holds this song with and without the guest.
+    [InlineData("Levitating", "Dua Lipa", "Future Nostalgia", "Levitating (feat. DaBaby)", "Dua Lipa, DaBaby", "Future Nostalgia (The Moonlight Edition)", null, false)]
+    [InlineData("Bekhayali", "Sachet Tandon", "Kabir Singh", "Bekhayali", "Arijit Singh, Irshad Kamil", "Kabir Singh", null, false)]
+    [InlineData("Bekhayali", "Sachet Tandon", "Love Songs", "Bekhayali", "Sachet Tandon, Irshad Kamil", "Kabir Singh", null, false)]
+    [InlineData("Bekhayali", "Sachet Tandon", null, "Bekhayali", "Sachet Tandon, Irshad Kamil", "Kabir Singh", null, false)]
+    [InlineData("Bekhayali", "Sachet Tandon", "Kabir Singh", "Bekhayali (Live)", "Sachet Tandon, Irshad Kamil", "Kabir Singh", null, false)]
+    [InlineData("Bekhayali", "Sachet Tandon", "Kabir Singh (Clean)", "Bekhayali", "Sachet Tandon, Irshad Kamil", "Kabir Singh", 1, false)]
+    public async Task LibraryRecordingLink_TheSameAlbumSettlesArtistsCreditedDifferently(string title, string artist, string? album,
+        string otherTitle, string otherArtists, string otherAlbum, int? rating, bool linked)
+    {
+        var local = await SeedLinkLibraryTrackAsync(artist, null, 211000, title: title);
+        await using (var db = await _factory.CreateDbContextAsync())
+            await db.LibraryTracks.ExecuteUpdateAsync(set => set.SetProperty(item => item.Album, album));
+        var context = Context(Actor(_userA), "apple-download");
+        var source = await _service.RememberSongAsync(context, Track("apple-download", "catalog-track"), "ext-apple-download-song-catalog-track",
+            ProviderIdentityScope.Catalog, null, new Song
+            {
+                Title = otherTitle,
+                Artist = otherArtists,
+                Artists = [.. otherArtists.Split(", ")],
+                Album = otherAlbum,
+                Duration = 210,
+                ExplicitContentLyrics = rating
+            });
+        await using var verify = await _factory.CreateDbContextAsync();
+        Assert.Equal(linked ? source : null, (await verify.LibraryTracks.SingleAsync(item => item.Id == local.Id)).CanonicalRecordingId);
+    }
+
+    [Fact]
+    public async Task LibraryRecordingLink_TheSameAlbumDoesNotOverruleARecordingCode()
+    {
+        var local = await SeedLinkLibraryTrackAsync("Sachet Tandon", null, 211000, isrc: "INAAA1900001", title: "Bekhayali");
+        await using (var db = await _factory.CreateDbContextAsync())
+            await db.LibraryTracks.ExecuteUpdateAsync(set => set.SetProperty(item => item.Album, "Kabir Singh"));
+        await _service.RememberSongAsync(Context(Actor(_userA), "apple-download"), Track("apple-download", "catalog-track"),
+            "ext-apple-download-song-catalog-track", ProviderIdentityScope.Catalog, "INAAA1900002",
+            new Song { Title = "Bekhayali", Artist = "Sachet Tandon, Irshad Kamil", Album = "Kabir Singh", Duration = 211, Isrc = "INAAA1900002" });
+        await using var verify = await _factory.CreateDbContextAsync();
+        Assert.Null((await verify.LibraryTracks.SingleAsync(item => item.Id == local.Id)).CanonicalRecordingId);
+    }
+
     [Fact]
     public async Task LibraryRecordingLink_UsesExplicitProviderArtistAliases()
     {

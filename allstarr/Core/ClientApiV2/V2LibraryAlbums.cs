@@ -284,6 +284,7 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
                 var item = release.Album;
                 var left = item.Songs.Select((song, index) => (Song: song, Position: index + 1)).ToList();
                 var unfound = new List<AlbumSongs.LibrarySong>();
+                var untied = new List<Song>();
                 int matched = 0, recorded = 0;
                 foreach (var song in own)
                 {
@@ -297,13 +298,14 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
                         unfound.Add(song);
                         continue;
                     }
+                    if (rows.GetValueOrDefault(left[at].Song.Id)?.LibraryItemId == null) untied.Add(left[at].Song);
                     left.RemoveAt(at);
                     matched++;
                 }
                 // A song spelt another way there proves nothing, but the album doesn't lack it either.
                 foreach (var song in unfound)
                     if (left.FindIndex(other => AlbumSongs.SpeltAlike(song, album.Title, other.Song, item.Title)) is >= 0 and var alike) left.RemoveAt(alike);
-                return new Twin(release.Id, item, own.Count, matched, recorded, left, Answer(answers, release.Id)?.Same == true, unfound,
+                return new Twin(release.Id, item, own.Count, matched, recorded, left, Answer(answers, release.Id)?.Same == true, unfound, untied,
                     Math.Max(item.SongCount ?? 0, V2AlbumEndpoints.Listed(execution, item)));
             }).ToArray();
 
@@ -319,11 +321,16 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
                     .Select(twin => new Holding(twin, null)))
                 .OrderBy(item => ServiceOf(item.Known.AlbumId), StringComparer.Ordinal).ThenBy(item => item.Known.AlbumId, StringComparer.Ordinal).ToArray();
             await RememberAsync([.. holding.Select(item => item.Known)]);
-            // The releases' songs are one another's copies, and so far only a song somebody played says so. A check of the
-            // whole library leaves them: nobody has opened those albums.
+            // The releases' songs are one another's copies and the library songs', and so far only a song somebody played says
+            // so. A check of the whole library leaves them: nobody has opened those albums.
             if (report == null)
-                catalog.RememberAlbumCopies(execution, [.. AlbumSongs.Copies(holding.Where(item => item.Read != null).OrderBy(item => Rank(item.Known.AlbumId))
-                    .Select(item => item.Read!.Album)).Where(copies => copies.Select(song => rows.GetValueOrDefault(song.Id)?.CanonicalRecordingId).Distinct().ToArray() is not [not null])]);
+            {
+                var copies = AlbumSongs.Copies(holding.Where(item => item.Read != null).OrderBy(item => Rank(item.Known.AlbumId)).Select(item => item.Read!.Album))
+                    .Where(copies => copies.Select(song => rows.GetValueOrDefault(song.Id)?.CanonicalRecordingId).Distinct().ToArray() is not [not null]).ToArray();
+                var joined = copies.SelectMany(group => group).Select(song => song.Id).ToHashSet(StringComparer.Ordinal);
+                catalog.RememberAlbumCopies(execution, [.. copies, .. holding.SelectMany(item => item.Read?.Untied ?? [])
+                    .Where(song => joined.Add(song.Id)).Select(song => new[] { song })]);
+            }
             var proven = holding.GroupBy(item => ServiceOf(item.Known.AlbumId), StringComparer.Ordinal).ToDictionary(group => group.Key,
                 group => Closest(group, album.Title, own.Count, execution.Policy?.Preferences.ExplicitFilter == "CleanOnly"), StringComparer.Ordinal);
             // A release always counts the songs its page lists now, also when its service cut the list short this time.
@@ -549,7 +556,7 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
     // Own counts the library album's songs, Matched those found on the service album, and Unread the service album's
     // songs that couldn't be compared: those the service left out of its list, and those this listener's choice hides.
     private sealed record Twin(string Id, Album Album, int Own, int Matched, int Recorded, IReadOnlyList<(Song Song, int Position)> Left, bool Fixed,
-        IReadOnlyList<AlbumSongs.LibrarySong> Unfound, int Listed)
+        IReadOnlyList<AlbumSongs.LibrarySong> Unfound, IReadOnlyList<Song> Untied, int Listed)
     {
         private int Unread => ServiceAlbumReads.Unlisted(Album) + Album.HiddenSongs;
         /// <summary>It is the library album by the songs found on it, so those a cut-short list leaves out make no difference.</summary>

@@ -374,6 +374,23 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(["t1+q1", "t2+q2", "t3+q3"], joined);
     }
 
+    [Fact]
+    public async Task ClientApiV2_OpeningAnAlbumTiesItsSongsToTheOnlyServiceThatHasIt()
+    {
+        var deezer = TwinSongs("deezer");
+        var gateway = TwinGateway([TwinAlbum("deezer", "7", deezer)], "deezer");
+        var joined = new List<string>();
+        gateway.Setup(item => item.RememberAlbumCopies(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyList<IReadOnlyList<Song>>>()))
+            .Callback((ProtocolExecutionContext _, IReadOnlyList<IReadOnlyList<Song>> songs) =>
+                joined.AddRange(songs.Select(copies => string.Join("+", copies.Select(song => song.ExternalId)))));
+        using var twins = await TwinClientAsync(gateway, []);
+
+        await ReadAlbumAsync(twins, V2Ids.Album("album1"));
+
+        // The two songs the library has, and not the two it lacks.
+        Assert.Equal(["t1", "t3"], joined);
+    }
+
     // What is stored of a song is often a search row, or the single it came out as first.
     [Fact]
     public async Task ClientApiV2_AnAlbumsSongsHaveTheirPlaceAndLengthOnThatAlbum()

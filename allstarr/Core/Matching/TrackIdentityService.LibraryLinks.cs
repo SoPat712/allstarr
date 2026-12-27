@@ -258,6 +258,11 @@ public sealed partial class TrackIdentityService
                 if (HasLibraryCreditEvidence(item, track) &&
                     (codes.Count == 0 || NormalizeLibraryIsrc(track.Isrc) is not { } localCode || codes.Contains(localCode)))
                     candidates.TryAdd(track.Id, (track, 1));
+        if (candidates.Count == 0)
+            foreach (var item in evidence)
+                foreach (var track in data.ByTitle[item.Title])
+                    if (HasLibraryAlbumEvidence(item, track) && (codes.Count == 0 || LibraryIsrc(track) is not { } localCode || codes.Contains(localCode)))
+                        candidates.TryAdd(track.Id, (track, 0));
         if (candidates.Count == 0) return null;
         var strongest = candidates.Values.Max(item => item.Strength);
         var best = candidates.Values.Where(item => item.Strength == strongest)
@@ -340,7 +345,7 @@ public sealed partial class TrackIdentityService
                 sourceRecordingId = previousRecordingId,
                 localRecordingId = previousLocalRecordingId,
                 libraryTrackIds = selected.Select(item => item.Id),
-                evidence = strongest switch { 3 => "isrc", 2 => "musicbrainz", _ => "title-artist-duration" }
+                evidence = strongest switch { 3 => "isrc", 2 => "musicbrainz", 1 => "title-artist-duration", _ => "title-album-duration" }
             });
         return new(0, changedTracks.Count, 0);
     }
@@ -399,7 +404,8 @@ public sealed partial class TrackIdentityService
     private static string LibraryLinkTitle(string title, string? artists) => FuzzyMatcher.NormalizeTitleForMatching(
         ProductionCreditRegex().Replace(title, match => FuzzyMatcher.RecordingVersionTags(match.Value).Count == 0 ? " " : match.Value), artists);
 
-    private sealed record LibraryLinkEvidence(string Title, HashSet<string>[] Credits, long? Duration, string? Isrc, string? Mbid);
+    private sealed record LibraryLinkEvidence(string Title, HashSet<string>[] Credits, long? Duration, string? Isrc, string? Mbid,
+        string FullTitle, string? Album, bool? Explicit);
 
     private static bool HasLibraryCreditEvidence(LibraryLinkEvidence evidence, LibraryTrackRecord track)
     {
@@ -413,6 +419,29 @@ public sealed partial class TrackIdentityService
                 .Where(item => item.aliases.Contains(name)).Select(item => item.index).ToArray()).ToArray();
             return matches.All(item => item.Length == 1) && matches.Select(item => item[0]).Distinct().Count() == names.Length;
         });
+    }
+
+    // Services credit a song's guests, composers and singers each in their own way. The same title, version and length on the
+    // same album and by one of the library song's artists is that song all the same, unless a title names a guest that the
+    // other side doesn't know: an album can hold a song with and without one.
+    private static bool HasLibraryAlbumEvidence(LibraryLinkEvidence evidence, LibraryTrackRecord track)
+    {
+        if (evidence.Duration is not > 0 || track.DurationMilliseconds is not > 0 ||
+            Math.Abs(evidence.Duration.Value - track.DurationMilliseconds.Value) > 2000) return false;
+        var album = FuzzyMatcher.AlbumTitleKey(FuzzyMatcher.AlbumNameForMatching(evidence.Album));
+        if (album.Length == 0 || album != FuzzyMatcher.AlbumTitleKey(FuzzyMatcher.AlbumNameForMatching(track.Album))) return false;
+        if (FuzzyMatcher.AlbumExplicitness(track.Album) is { } own && (evidence.Explicit ?? FuzzyMatcher.AlbumExplicitness(evidence.Album)) is { } other &&
+            own != other) return false;
+        if (!FuzzyMatcher.RecordingVersionsMatch(track.Title, track.Album, evidence.FullTitle, evidence.Album) ||
+            !FuzzyMatcher.TitleAnnotationsMatch(track.Title, track.Artist, evidence.FullTitle,
+                string.Join(", ", evidence.Credits.Select(names => names.First())))) return false;
+        var artists = FuzzyMatcher.SplitCredits(track.Artist).Concat(FuzzyMatcher.SplitCredits(track.AlbumArtist))
+            .Select(FuzzyMatcher.NormalizeForMatching).Where(name => name is not ("" or "various" or "various artists")).ToHashSet(StringComparer.Ordinal);
+        var credited = evidence.Credits.SelectMany(names => names).Select(FuzzyMatcher.NormalizeForMatching).ToHashSet(StringComparer.Ordinal);
+        if (!artists.Overlaps(credited)) return false;
+        var (guests, creditedGuests) = (FuzzyMatcher.TitleFeatureCredits(track.Title), FuzzyMatcher.TitleFeatureCredits(evidence.FullTitle));
+        return guests.All(name => credited.Contains(name) || creditedGuests.Contains(name)) &&
+            creditedGuests.All(name => artists.Contains(name) || guests.Contains(name));
     }
 
     private static LibraryLinkEvidence? ReadLibraryLinkEvidence(string payload)
@@ -458,7 +487,10 @@ public sealed partial class TrackIdentityService
                 duration = (long)precise.TotalMilliseconds;
             if (duration is <= 0 or > 86400000) duration = null;
             return new(LibraryLinkTitle(title, string.Join(", ", credits.SelectMany(item => item))), credits.ToArray(), duration, NormalizeLibraryIsrc(Text(Field(root, "Isrc"))),
-                LibraryMbid(Text(Field(root, "MusicBrainzRecordingId"))));
+                LibraryMbid(Text(Field(root, "MusicBrainzRecordingId"))), title,
+                Field(root, "Album") is var album && Text(album) is { } name ? name : Text(Field(album, "Title", "Name")),
+                Field(root, "ExplicitContentLyrics") is { ValueKind: JsonValueKind.Number } rating && rating.TryGetInt32(out var rated)
+                    ? rated switch { 1 => true, 0 or 3 => false, _ => null } : null);
         }
         catch (JsonException) { return null; }
     }

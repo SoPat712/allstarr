@@ -127,7 +127,8 @@ public sealed partial class ProtocolProviderGateway
                         recordings.Add(link.CanonicalRecordingId);
                 }
                 // Copies already known as two recordings leave open which of them the others are.
-                if (unlinked.Count == 0 || recordings.Count > 1 || recordings.Count + unlinked.Count < 2) continue;
+                // A song listed alone is a library song's copy, which its album and title tie to it once it is known.
+                if (unlinked.Count == 0 || recordings.Count > 1 || copies.Count > 1 && recordings.Count + unlinked.Count < 2) continue;
                 Guid? recording = recordings.Count == 1 ? recordings.Single() : null;
                 // One service marks a song explicit or clean where another says nothing. It is one song, so all of them say it.
                 var rating = copies.Select(copy => copy.ExplicitContentLyrics).FirstOrDefault(value => value != null);

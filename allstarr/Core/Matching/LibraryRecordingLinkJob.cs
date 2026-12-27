@@ -26,7 +26,9 @@ public sealed class LibraryRecordingLinkQueue(IDbContextFactory<AllstarrDbContex
     IBackendLibraryAccessResolver? libraryAccess = null)
 {
     public const string JobType = "recording.library-link";
-    internal const string CompletionAction = "library-recording-link.complete";
+    // Songs known before their album counted as evidence are compared once more, so this pass has a name of its own.
+    internal const string CompletionAction = "library-recording-link.albums.complete";
+    internal const string LegacyCompletionAction = "library-recording-link.complete";
 
     public async Task<int> EnqueuePendingAsync(CancellationToken cancellationToken)
     {
@@ -41,7 +43,7 @@ public sealed class LibraryRecordingLinkQueue(IDbContextFactory<AllstarrDbContex
             if (libraryAccess != null && !await LibraryTrackAccess.Query(db,
                     await libraryAccess.ResolveUserAsync(user, cancellationToken)).AnyAsync(cancellationToken)) continue;
             var receipt = await jobs.EnqueueAsync(new DurableJobEnqueueRequest<LibraryRecordingLinkPayload>(
-                JobType, "existing-library", new(user), user, Priority: -100,
+                JobType, "existing-library-albums", new(user), user, Priority: -100,
                 CorrelationId: "library-recording-link"), cancellationToken);
             if (receipt.Created) queued++;
         }

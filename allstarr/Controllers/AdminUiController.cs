@@ -1463,7 +1463,7 @@ public class AdminUiController : ControllerBase
                 ("Duplicate recordings checked", "Recordings that are the same song were joined."),
             allstarr.Core.Matching.IsrcRecordingMergeQueue.CompletionAction => ("Recordings with the same ISRC joined",
                 Count("recordingsMerged") is { } merged ? $"{merged} recordings joined." : "Recordings that share an ISRC were joined."),
-            allstarr.Core.Matching.LibraryRecordingLinkQueue.CompletionAction => ("Library songs linked to their recordings",
+            allstarr.Core.Matching.LibraryRecordingLinkQueue.CompletionAction or allstarr.Core.Matching.LibraryRecordingLinkQueue.LegacyCompletionAction => ("Library songs linked to their recordings",
                 Count("linked") is { } linked && Count("scanned") is { } scanned ? $"{linked} of {scanned} songs linked." :
                     "Library songs were linked to their recordings."),
             _ => ("Matching updated", HumanizeAuditCategory(action))

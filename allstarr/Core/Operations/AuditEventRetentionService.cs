@@ -233,7 +233,7 @@ public sealed class AuditEventRetentionService(
             (audit.Action != "library-addition.accepted" || audit.CreatedAt <= retryCutoff) &&
             (audit.Category != CatalogIdentityMaintenance.Category ||
              audit.Action != CatalogIdentityMaintenance.CompletionAction && audit.Action != CatalogIdentityMaintenance.LegacyCompletionAction) &&
-            audit.Action != LibraryRecordingLinkQueue.CompletionAction &&
+            audit.Action != LibraryRecordingLinkQueue.CompletionAction && audit.Action != LibraryRecordingLinkQueue.LegacyCompletionAction &&
             audit.Action != IsrcRecordingMergeQueue.CompletionAction &&
             !database.LegacyEnvImports.Any(importRecord => importRecord.AuditEventId == audit.Id));
     }

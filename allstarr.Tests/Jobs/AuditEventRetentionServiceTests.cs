@@ -99,6 +99,7 @@ public sealed class AuditEventRetentionServiceTests : IAsyncLifetime
     [InlineData("catalog-identity-maintenance", "duplicates.complete")]
     [InlineData("catalog-identity-maintenance", "recording-equivalence.complete")]
     [InlineData("library-recording-link", "library-recording-link.complete")]
+    [InlineData("library-recording-link", "library-recording-link.albums.complete")]
     public async Task PruneNowAsync_PreservesMaintenanceCompletionThroughExpiryAndOverflow(string category, string completionAction)
     {
         var now = DateTimeOffset.UtcNow;
