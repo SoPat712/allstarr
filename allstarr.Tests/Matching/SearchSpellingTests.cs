@@ -22,8 +22,25 @@ public sealed class SearchSpellingTests
     // Numbers are never misspelt words, and neither is one that is two letters long.
     [InlineData("1998", "Song 1999", "Song 1999")]
     [InlineData("u2", "U3 Somebody", "U3 Somebody")]
+    // "P!nk" is typed "pink".
+    [InlineData("pink so what", "So What P!nk", "So What Bimbo Jones Mix P!nk")]
     public void AWordThatWasTypedRightStays(string typed, string first, string second) =>
         Assert.Null(SearchSpelling.Agreed(typed, [Answer("deezer", first, second), Answer("qobuz", first, second)]));
+
+    [Fact]
+    public void AWordSomebodyElseMisspeltTooIsCorrectedToTheOneTheServicesPutFirst()
+    {
+        string[] meant = ["Blinding Lights The Weeknd", "Blinding Lights Remix The Weekend", "Save Your Tears The Weeknd"];
+        string[] uploads = ["Blinding Lights Remix The Weekend", "Blinding Lights The Weeknd"];
+        Assert.Equal("weeknd blinding lights", SearchSpelling.Agreed("weekend blinding lights",
+            [Answer("deezer", meant), Answer("qobuz", meant), Answer("soundcloud", uploads)]));
+        // As many services put the typed word first, so it stays.
+        Assert.Null(SearchSpelling.Agreed("weekend blinding lights",
+            [Answer("deezer", meant), Answer("qobuz", meant), Answer("soundcloud", uploads), Answer("tidal", uploads)]));
+        // Another ending is another word when there is music with the one that was typed.
+        Assert.Null(SearchSpelling.Agreed("midnights", [Answer("deezer", "Midnight Sun Zara Larsson", "Midnights Taylor Swift"),
+            Answer("qobuz", "Midnight City M83", "Midnights Taylor Swift")]));
+    }
 
     [Fact]
     public void OneServiceAloneIsBelievedOnlyWhenItsWholeAnswerSaysSo()

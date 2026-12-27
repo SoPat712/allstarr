@@ -4,8 +4,9 @@ namespace allstarr.Services.Common;
 
 /// <summary>
 /// What the services took a misspelt search for. Each of them corrects "olivia rodrgio" in its own way, and the songs they
-/// answer with say how: a typed word is corrected to one that is a letter or two away when more services have that one at the
-/// top of their answer. A word that was typed right is there itself, so it is never corrected.
+/// answer with say how: a typed word is corrected to one that is a letter or two away when more services put that one first.
+/// A word that was typed right leads their answers itself, so it isn't corrected; one that only turns up further down is what
+/// somebody else misspelt too ("weekend blinding lights" also finds uploads by "The Weekend").
 /// </summary>
 internal static class SearchSpelling
 {
@@ -26,30 +27,36 @@ internal static class SearchSpelling
     {
         var services = answers.GroupBy(answer => answer.Catalogue, StringComparer.Ordinal)
             .Select(service => service.SelectMany(answer => answer.TopNames).Select(name =>
-                FuzzyMatcher.NormalizeForMatching(name).Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal)).ToArray())
+                FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.SignsAsLetters(name)).Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal)).ToArray())
             .Where(rows => rows.Length > 0).ToArray();
         if (services.Length == 0) return null;
-        // How many rows of each service have the word.
-        var rowsWith = services.Select(rows => rows.SelectMany(words => words).GroupBy(word => word, StringComparer.Ordinal)
-            .ToDictionary(word => word.Key, word => word.Count(), StringComparer.Ordinal)).ToArray();
-        var typed = FuzzyMatcher.NormalizeForMatching(query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        // How many rows of each service have the word, and which is the first.
+        var rowsWith = services.Select(rows => rows.SelectMany((words, row) => words.Select(word => (Word: word, Row: row)))
+            .GroupBy(item => item.Word, StringComparer.Ordinal)
+            .ToDictionary(word => word.Key, word => (Rows: word.Count(), First: word.Min(item => item.Row)), StringComparer.Ordinal)).ToArray();
+        var typed = FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.SignsAsLetters(query)).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var corrected = typed.Select(word => Correct(word, rowsWith) ?? word).ToArray();
         return corrected.SequenceEqual(typed, StringComparer.Ordinal) ? null : string.Join(' ', corrected);
     }
 
-    private static string? Correct(string word, IReadOnlyList<Dictionary<string, int>> services)
+    private static string? Correct(string word, IReadOnlyList<Dictionary<string, (int Rows, int First)>> services)
     {
         if (word.Length < ShortestWord || word.All(char.IsDigit)) return null;
         var asTyped = services.Count(words => words.ContainsKey(word));
         var allowed = word.Length < 8 ? 1 : 2;
+        // Each service speaks for the word that comes first in its answer; the typed one also when they come together.
+        bool Leads(Dictionary<string, (int Rows, int First)> words, string other) => words.TryGetValue(other, out var found) &&
+            (!words.TryGetValue(word, out var own) || found.First < own.First);
+        // "midnights" is no misspelt "midnight" when there is music of that name: another ending is another word.
+        bool Misspelt(string other) => asTyped == 0 || !other.StartsWith(word, StringComparison.Ordinal) && !word.StartsWith(other, StringComparison.Ordinal);
         // Somebody still typing means a longer word, not a shorter one with another ending.
-        var best = services.SelectMany(words => words.Keys).Where(other => other != word && Math.Abs(other.Length - word.Length) <= allowed &&
-                Edits(word, other, allowed) <= allowed)
+        var best = services.SelectMany(words => words.Keys.Where(other => Leads(words, other)))
+            .Where(other => other != word && Math.Abs(other.Length - word.Length) <= allowed && Edits(word, other, allowed) <= allowed && Misspelt(other))
             .GroupBy(other => other, StringComparer.Ordinal).Select(other => (Word: other.Key, Votes: other.Count()))
             .OrderByDescending(other => other.Votes).ThenBy(other => Edits(word, other.Word, allowed)).ThenBy(other => other.Word, StringComparer.Ordinal)
             .FirstOrDefault();
-        if (best.Votes <= asTyped) return null;
-        var agreed = services.Count == 1 ? services[0][best.Word] >= RowsOfOneService : best.Votes >= 2;
+        if (best.Word == null || best.Votes <= services.Count(words => words.ContainsKey(word) && !Leads(words, best.Word))) return null;
+        var agreed = services.Count == 1 ? services[0][best.Word].Rows >= RowsOfOneService : best.Votes >= 2;
         // Three letters are a letter away from a great many words.
         return agreed && (word.Length > ShortestWord || asTyped == 0 && best.Votes * 2 > services.Count) ? best.Word : null;
     }
