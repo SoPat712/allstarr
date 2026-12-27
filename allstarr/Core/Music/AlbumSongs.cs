@@ -4,9 +4,8 @@ using allstarr.Services.Common;
 namespace allstarr.Core.Music;
 
 /// <summary>
-/// Whether a library album and a service album of one name and artist are the same album, told by their songs. The
-/// client API's album pages and the artist index both go by it, so an album never counts as the same in one and not
-/// in the other.
+/// Whether a library album and a service album of one name and artist are the same album, told by their songs. A page
+/// opened from either side goes by <see cref="AreOne"/>, so an album never counts as the same on one and not on the other.
 /// </summary>
 internal static class AlbumSongs
 {
@@ -70,9 +69,27 @@ internal static class AlbumSongs
     }
 
     /// <summary>
-    /// Whether that many shared songs make the two one album: most of the library album is on the other, or every song of
-    /// the shorter one is. A list the service cut short says nothing about the songs it leaves out, so it proves only what
-    /// the library songs found on it prove.
+    /// Whether the two are one album: the service's has most of the library album's songs (<see cref="HoldsMost"/>), or at
+    /// least half of the shorter one's with one of them known to be the very same recording. A library often has only a
+    /// song or two of an album, and one of those can be a bonus track that this edition lacks.
+    /// </summary>
+    /// <param name="shared">The library album's songs found on the service album.</param>
+    /// <param name="recorded">How many of those are the same recording, not only the same title, version and length.</param>
+    /// <param name="own">How many songs the library album has.</param>
+    /// <param name="listed">How many songs the service album has.</param>
+    internal static bool AreOne(int shared, int recorded, int own, int listed) =>
+        HoldsMost(shared, own) || recorded > 0 && !IsSingleOf(listed, own) && shared * 2 >= Math.Min(own, listed);
+
+    /// <summary>
+    /// Whether a service album that short is a single named after the library's longer album, which can't be the whole of
+    /// it: one song beside two or more, or up to three beside at least three times as many.
+    /// </summary>
+    internal static bool IsSingleOf(int listed, int own) => listed == 1 && own > 1 || listed <= 3 && own >= listed * 3;
+
+    /// <summary>
+    /// Whether that many shared songs show that two albums of one name are by the same artist: most of the library album is
+    /// on the other, or every song of the shorter one is. A list the service cut short says nothing about the songs it
+    /// leaves out, so it proves only what the library songs found on it prove.
     /// </summary>
     internal static bool Prove(int shared, int own, Album album) =>
         HoldsMost(shared, own) || shared > 0 && !ServiceAlbumReads.IsPartial(album) && shared == Math.Min(own, album.Songs.Count);

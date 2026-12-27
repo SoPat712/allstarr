@@ -68,6 +68,24 @@ public sealed partial class ProtocolRouteFixtureTests
         }));
 
     [Theory]
+    // Half of the shorter one, with a song that is the very same recording.
+    [InlineData(1, 1, 2, 12, true)]
+    [InlineData(2, 1, 12, 4, true)]
+    [InlineData(6, 1, 12, 14, true)]
+    [InlineData(1, 0, 2, 12, false)]
+    [InlineData(1, 1, 12, 12, false)]
+    // A single named after the album isn't the album, however sure the song is.
+    [InlineData(1, 1, 12, 1, false)]
+    [InlineData(1, 1, 2, 1, false)]
+    [InlineData(3, 3, 12, 3, false)]
+    // Without a known recording, most of the library's songs have to be there.
+    [InlineData(1, 0, 1, 12, true)]
+    [InlineData(8, 0, 12, 12, true)]
+    [InlineData(4, 0, 12, 4, false)]
+    public void LibraryAlbum_AndAServicesAreOneFromEitherSide(int shared, int recorded, int own, int listed, bool one) =>
+        Assert.Equal(one, allstarr.Core.Music.AlbumSongs.AreOne(shared, recorded, own, listed));
+
+    [Theory]
     [InlineData("Tujh Mein Rab Dikhta Hain", 282, "Tujh Mein Rab Dikhta Hai", 281, true)]
     [InlineData("Tujh Mein Rab Dikhta Hain", 282, "Tujh Mein Rab Dikhta Hai", 290, false)]
     [InlineData("Interlude 1", 60, "Interlude 2", 60, false)]

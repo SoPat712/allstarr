@@ -14,11 +14,10 @@ using static allstarr.Core.ClientApiV2.V2TrackReader;
 namespace allstarr.Core.ClientApiV2;
 
 /// <summary>
-/// Says which library album a service album is. Albums join on their songs only: songs of the service album that are
-/// the listener's own songs on a library album of that title, by recording, or most songs of the library album, or every
-/// song of the shorter of the two, found on the other by title, version and length. Album titles and song counts alone prove nothing (an artist can
-/// have two albums of one name), so a library album that only shares the artist and title is offered as one it could be.
-/// The other way round, a library album names the service album that holds its songs (<see cref="TwinAsync"/>).
+/// Says which library album a service album is. Albums join on their songs only (<see cref="AlbumSongs.AreOne"/>), compared
+/// by recording and by title, version and length. Album titles and song counts alone prove nothing (an artist can have two
+/// albums of one name), so a library album that only shares the artist and title is offered as one it could be. The other
+/// way round, a library album names the service album that holds its songs (<see cref="TwinAsync"/>), by the same rule.
 /// A person's answer (<see cref="LibraryAlbumLinks"/>) goes before what the songs say, both ways.
 /// </summary>
 public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicCatalogMerge? catalog = null,
@@ -110,6 +109,7 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
             // ISRC, name their library album outright.
             var (full, tracks) = await songs();
             var cut = ServiceAlbumReads.IsPartial(full);
+            var listed = Math.Max(full.SongCount ?? 0, V2AlbumEndpoints.Listed(execution, full));
             foreach (var group in tracks.Where(track => track.LibraryItemId != null && track.Album?.LibraryId != null)
                          .GroupBy(track => Key(track.Album!.LibraryId!), StringComparer.Ordinal))
                 if (owned.FirstOrDefault(item => Key(item.Album.Id) == group.Key) is { } mine)
@@ -132,8 +132,10 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
                     item.Matched++;
                 }
                 // A list the service cut short can still leave a proof made before standing.
-                item.Proven = item.Fixed || item.Owned > 0 || AlbumSongs.Prove(item.Matched, own.Count, full) ||
-                    cut && own.Count > 0 && AlbumSongs.HoldsMost(item.Matched + ServiceAlbumReads.Unlisted(full), own.Count) &&
+                var shared = Math.Max(item.Matched, item.Pairs.Values.Distinct(StringComparer.Ordinal).Count());
+                var unlisted = ServiceAlbumReads.Unlisted(full);
+                item.Proven = item.Fixed || AlbumSongs.AreOne(shared, item.Owned, own.Count, listed) ||
+                    cut && own.Count > 0 && AlbumSongs.AreOne(shared + unlisted, item.Owned + unlisted, own.Count, listed) &&
                     (await RememberedAsync(RememberedKey(execution, item.Album.Id))).Any(twin => twin.By != Fix && SameRelease(twin.AlbumId, album.Id));
             }
             // The songs an album shares are said whether or not they settle it, so their rows can be shown as the listener's.
@@ -159,8 +161,7 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
 
     /// <summary>
     /// For a library album: the service album proven to be it, with the songs the library lacks, or the service albums
-    /// it could be. The same proof as for a service album, from the library's side: the library album's songs, or most of
-    /// them, are on the service album, by recording or by title, version and length. Services are asked in the
+    /// it could be. The same proof as for a service album, from the library's side. Services are asked in the
     /// listener's order and only for as long as the protocols wait for an album's missing songs; nothing in time, or
     /// a service failing, leaves the album as the library has it. A song list a service cut short never proves an album
     /// by the songs it leaves out, nor disproves one those songs could still make whole.
@@ -302,7 +303,8 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
                 // A song spelt another way there proves nothing, but the album doesn't lack it either.
                 foreach (var song in unfound)
                     if (left.FindIndex(other => AlbumSongs.SpeltAlike(song, album.Title, other.Song, item.Title)) is >= 0 and var alike) left.RemoveAt(alike);
-                return new Twin(release.Id, item, own.Count, matched, recorded, left, Answer(answers, release.Id)?.Same == true, unfound);
+                return new Twin(release.Id, item, own.Count, matched, recorded, left, Answer(answers, release.Id)?.Same == true, unfound,
+                    Math.Max(item.SongCount ?? 0, V2AlbumEndpoints.Listed(execution, item)));
             }).ToArray();
 
             V2AlbumTwinRef Shape(string id, Album item) => ShapeRelease(execution, id, item);
@@ -344,9 +346,9 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
 
             if (viewed != null) return new() { Versions = versions };
             // What a person could still answer for: a service that already has its version isn't asked about.
-            // Neither is a single named after the album, which can't be the whole of it.
-            bool SingleOfIt(Twin item) => V2AlbumEndpoints.Listed(execution, item.Album) is <= 3 and var there && own.Count >= there * 3;
-            V2AlbumTwinRef[] unsettled = [.. candidates.Where(item => !item.Proven && !services.Contains(ServiceOf(item.Id)) && !SingleOfIt(item))
+            // Neither is a single named after the album.
+            V2AlbumTwinRef[] unsettled = [.. candidates.Where(item => !item.Proven && !services.Contains(ServiceOf(item.Id)) &&
+                    !AlbumSongs.IsSingleOf(item.Listed, own.Count))
                 .OrderByDescending(item => item.Matched).Take(Offered).Select(item => Shape(item.Id, item.Album) with
                 {
                     Reason = TwinReason(item, own.Count),
@@ -541,12 +543,12 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
     // Own counts the library album's songs, Matched those found on the service album, and Unread the service album's
     // songs that couldn't be compared: those the service left out of its list, and those this listener's choice hides.
     private sealed record Twin(string Id, Album Album, int Own, int Matched, int Recorded, IReadOnlyList<(Song Song, int Position)> Left, bool Fixed,
-        IReadOnlyList<AlbumSongs.LibrarySong> Unfound)
+        IReadOnlyList<AlbumSongs.LibrarySong> Unfound, int Listed)
     {
         private int Unread => ServiceAlbumReads.Unlisted(Album) + Album.HiddenSongs;
-        /// <summary>It holds the library album by the songs found on it, so those a cut-short list leaves out make no difference.</summary>
-        public bool Proven => Fixed || AlbumSongs.HoldsMost(Matched, Own);
-        public bool Disproven => !Fixed && !AlbumSongs.HoldsMost(Matched + Unread, Own);
+        /// <summary>It is the library album by the songs found on it, so those a cut-short list leaves out make no difference.</summary>
+        public bool Proven => Fixed || AlbumSongs.AreOne(Matched, Recorded, Own, Listed);
+        public bool Disproven => !Fixed && !AlbumSongs.AreOne(Matched + Unread, Recorded + Unread, Own, Listed);
         public string By => Fixed ? Fix : Recorded > 0 ? "songs" : "titles";
     }
 
