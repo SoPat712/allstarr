@@ -1,5 +1,6 @@
 using System.Text.Json;
 using allstarr.Core.Capabilities;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.Providers.AppleMusicKit;
 
@@ -184,26 +185,28 @@ public sealed class AppleMusicKitMetadataCapabilityAdapter : IProviderMetadataCa
             return ProviderOutcome<ProviderExternalResourceId>.Success(new(ProviderId, ProviderResourceKind.Artist, known.Id));
         return await ExecuteAsync(context, async (credential, storefront, ct) =>
         {
-            var result = await SendAsync(credential,
-                $"v1/catalog/{storefront}/search?term={Uri.EscapeDataString(name)}&types=artists&limit=10", ct);
-            if (!result.Outcome.IsSuccess) return ProviderOutcome<ProviderExternalResourceId>.Failure(result.Outcome.Error!);
-            try
+            foreach (var wanted in FuzzyMatcher.ArtistLookupNames(name))
             {
-                using var document = JsonDocument.Parse(result.Body!);
-                if (SearchContainer(document.RootElement, "artists") is not { } artists)
-                    return ProviderOutcome<ProviderExternalResourceId>.Failure(new(ProviderErrorKind.NotFound));
-                var match = Data(artists).FirstOrDefault(item =>
-                    item.TryGetProperty("attributes", out var attributes) &&
-                    string.Equals(String(attributes, "name")?.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase));
-                if (match.ValueKind != JsonValueKind.Object || String(match, "id") is not { } id)
-                    return ProviderOutcome<ProviderExternalResourceId>.Failure(new(ProviderErrorKind.NotFound));
-                _creditArtists[name] = (id, DateTimeOffset.UtcNow);
-                return ProviderOutcome<ProviderExternalResourceId>.Success(new(ProviderId, ProviderResourceKind.Artist, id));
+                var result = await SendAsync(credential,
+                    $"v1/catalog/{storefront}/search?term={Uri.EscapeDataString(wanted)}&types=artists&limit=10", ct);
+                if (!result.Outcome.IsSuccess) return ProviderOutcome<ProviderExternalResourceId>.Failure(result.Outcome.Error!);
+                try
+                {
+                    using var document = JsonDocument.Parse(result.Body!);
+                    if (SearchContainer(document.RootElement, "artists") is not { } artists) continue;
+                    var match = Data(artists).FirstOrDefault(item =>
+                        item.TryGetProperty("attributes", out var attributes) &&
+                        string.Equals(String(attributes, "name")?.Trim(), wanted, StringComparison.OrdinalIgnoreCase));
+                    if (match.ValueKind != JsonValueKind.Object || String(match, "id") is not { } id) continue;
+                    _creditArtists[name] = (id, DateTimeOffset.UtcNow);
+                    return ProviderOutcome<ProviderExternalResourceId>.Success(new(ProviderId, ProviderResourceKind.Artist, id));
+                }
+                catch (JsonException)
+                {
+                    return ProviderOutcome<ProviderExternalResourceId>.Failure(new(ProviderErrorKind.PermanentFailure));
+                }
             }
-            catch (JsonException)
-            {
-                return ProviderOutcome<ProviderExternalResourceId>.Failure(new(ProviderErrorKind.PermanentFailure));
-            }
+            return ProviderOutcome<ProviderExternalResourceId>.Failure(new(ProviderErrorKind.NotFound));
         });
     }
 

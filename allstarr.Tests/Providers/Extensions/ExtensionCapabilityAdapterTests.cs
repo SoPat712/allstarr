@@ -2481,15 +2481,19 @@ public sealed partial class ExtensionCapabilityAdapterTests
     }
 
     [Theory]
-    [InlineData("Sable Coast", "artist-2", "Second album")]
-    [InlineData("Nobody Here", null, null)]
-    public async Task Metadata_AnArtistNamedWithoutAnIdOpensAsTheOneOfThatName(string name, string? opens, string? expectedAlbum)
+    [InlineData("Sable Coast", "Sable Coast", "artist-2", "Second album")]
+    [InlineData("Nobody Here", "Nobody Here", null, null)]
+    // A song by two artists opens the first of them, but a band whose own name looks like two is that band.
+    [InlineData("Sable Coast & Nobody Here", "Sable Coast", "artist-2", "Second album")]
+    [InlineData("Sable & Coast", "Sable & Coast", "artist-3", "Second album")]
+    [InlineData("Nobody Here & Sable Coast", "Nobody Here & Sable Coast", null, null)]
+    public async Task Metadata_AnArtistNamedWithoutAnIdOpensAsTheOneOfThatName(string name, string shown, string? opens, string? expectedAlbum)
     {
         var manifest = Manifest(ProviderCapabilityKind.Metadata, "searchAlbums", "searchArtists", "getArtist", "getArtistAlbums");
         var sandbox = Sandbox(manifest, """
             registerExtension({
               searchAlbums: function(request) { return { items: [{ id: 'album-1', title: 'First album', artists: [{ name: request.query }] }] }; },
-              searchArtists: function() { return { items: [{ id: 'artist-1', name: 'Sable Coast Trio' }, { id: 'artist-2', name: 'sable coast' }] }; },
+              searchArtists: function() { return { items: [{ id: 'artist-1', name: 'Sable Coast Trio' }, { id: 'artist-2', name: 'sable coast' }, { id: 'artist-4', name: 'Sable' }, { id: 'artist-3', name: 'Sable & Coast' }] }; },
               getArtist: function() { throw new Error('a stand-in id is not one of the service'); },
               getArtistAlbums: function(request) { return { items: [{ id: 'album-of-' + request.id, title: 'Second album', artists: [{ id: request.id, name: 'Sable Coast' }] }] }; }
             });
@@ -2502,7 +2506,7 @@ public sealed partial class ExtensionCapabilityAdapterTests
         var albums = (await adapter.GetArtistAlbumsAsync(Context(), new(credit, new ProviderPageRequest(10)))).RequireValue().Items;
 
         Assert.Equal(credit, artist.Id);
-        Assert.Equal(name, artist.Name, ignoreCase: true);
+        Assert.Equal(shown, artist.Name, ignoreCase: true);
         Assert.Equal(opens == null ? [] : ["album-of-" + opens], albums.Select(item => item.Id.Value));
         Assert.Equal(expectedAlbum, albums.FirstOrDefault()?.Title);
     }

@@ -364,6 +364,13 @@ public static partial class FuzzyMatcher
             .ToList();
     }
 
+    /// <summary>
+    /// The names to look a credited artist up by, best first. A song by two artists often carries both in one name ("Khruangbin
+    /// &amp; Leon Bridges") that no artist has, so its first artist follows. A band with such a name is found by the whole of it.
+    /// </summary>
+    public static IEnumerable<string> ArtistLookupNames(string credited) =>
+        SplitCredits(credited).Take(1).Prepend(credited.Trim()).Distinct(StringComparer.OrdinalIgnoreCase);
+
     public static string StripDecorators(string title)
     {
         if (string.IsNullOrWhiteSpace(title))

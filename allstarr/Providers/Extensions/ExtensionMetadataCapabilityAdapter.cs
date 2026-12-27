@@ -107,12 +107,17 @@ public sealed class ExtensionMetadataCapabilityAdapter : ExtensionCapabilityAdap
     // Holds the service's artist of exactly this name, or nothing when it has none or can't search for artists.
     private async Task<ProviderOutcome<ProviderPage<ProviderArtistMetadata>>> ArtistOfNameAsync(ProviderExecutionContext context, string name)
     {
-        var found = await SearchArtistsAsync(context, new ProviderMetadataSearchRequest(name, new ProviderPageRequest(10)));
-        if (!found.IsSuccess && found.Error!.Kind is not (ProviderErrorKind.NotFound or ProviderErrorKind.NotSupported or
-            ProviderErrorKind.CapabilityUnavailable)) return found;
-        return ProviderOutcome<ProviderPage<ProviderArtistMetadata>>.Success(new(ProviderId, !found.IsSuccess ? [] :
-            found.RequireValue().Items.Where(artist => artist.Name.Trim().Equals(name.Trim(), StringComparison.OrdinalIgnoreCase) &&
-                ProviderArtistCreditId.Name(artist.Id.Value) == null).Take(1).ToArray()));
+        foreach (var wanted in FuzzyMatcher.ArtistLookupNames(name))
+        {
+            var found = await SearchArtistsAsync(context, new ProviderMetadataSearchRequest(wanted, new ProviderPageRequest(10)));
+            if (!found.IsSuccess && found.Error!.Kind is not (ProviderErrorKind.NotFound or ProviderErrorKind.NotSupported or
+                ProviderErrorKind.CapabilityUnavailable)) return found;
+            if (found.IsSuccess && found.RequireValue().Items.FirstOrDefault(artist =>
+                    artist.Name.Trim().Equals(wanted, StringComparison.OrdinalIgnoreCase) &&
+                    ProviderArtistCreditId.Name(artist.Id.Value) == null) is { } match)
+                return ProviderOutcome<ProviderPage<ProviderArtistMetadata>>.Success(new(ProviderId, [match]));
+        }
+        return ProviderOutcome<ProviderPage<ProviderArtistMetadata>>.Success(new(ProviderId, []));
     }
 
     private static object SearchRequest(ProviderMetadataSearchRequest request) =>

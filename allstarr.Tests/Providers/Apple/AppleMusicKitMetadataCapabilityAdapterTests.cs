@@ -280,6 +280,22 @@ public sealed class AppleMusicKitMetadataCapabilityAdapterTests
         Assert.Contains(handler.Paths, path => path == "/v1/catalog/us/artists/1");
     }
 
+    [Theory]
+    [InlineData("Library Artist & Second Artist", true)]
+    [InlineData("Second Artist & Library Artist", false)]
+    public async Task A_song_by_two_artists_opens_the_first_of_them(string credited, bool opens)
+    {
+        var handler = new AppleMetadataHandler();
+        var adapter = AppleProviderTestFactory.Metadata(new HttpClient(handler), new SecretAccessor(new("music-user-token", "us")));
+        var credit = Id(ProviderResourceKind.Artist, ProviderArtistCreditId.For(credited)!);
+
+        var artist = await adapter.GetArtistAsync(Context(), new(credit));
+
+        Assert.Equal(opens, artist.IsSuccess);
+        if (opens) Assert.Equal((credit, "Library Artist"), (artist.RequireValue().Id, artist.RequireValue().Name));
+        Assert.Equal(2, handler.Paths.Count(path => path.Contains("types=artists", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public async Task Combined_registration_advertises_one_account_scoped_provider_with_both_capabilities()
     {

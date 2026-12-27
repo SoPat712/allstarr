@@ -348,6 +348,14 @@ public class FuzzyMatcherTests
     }
 
     [Theory]
+    [InlineData("Khruangbin & Leon Bridges", new[] { "Khruangbin & Leon Bridges", "Khruangbin" })]
+    [InlineData("Earth, Wind & Fire", new[] { "Earth, Wind & Fire", "Earth" })]
+    [InlineData(" Drake ", new[] { "Drake" })]
+    [InlineData("", new[] { "" })]
+    public void ACreditIsLookedUpWholeBeforeItsFirstArtist(string credited, string[] names) =>
+        Assert.Equal(names, FuzzyMatcher.ArtistLookupNames(credited));
+
+    [Theory]
     [InlineData("Let Me Hit It - Audiostalkers Mix", "Sporty-O", "Let Me Hit It (Audiostalkers Mix)", "Sporty-O")]
     [InlineData("Enemy (with JID) - from the series Arcane League of Legends", "Imagine Dragons", "Enemy (From the animated series \"Arcane League of Legends\")", "Imagine Dragons, Arcane & League of Legends Music")]
     public void EquivalentTitleAnnotationsMatch(string source, string artist, string candidate, string candidateArtist)

@@ -147,15 +147,22 @@ public sealed class SimilarSongSources(
         artist = MusicLyrics.StripPresentationLabels(artist);
         title = MusicLyrics.StripPresentationLabels(title);
         if (string.IsNullOrWhiteSpace(artist)) return ([], "invalid-seed");
-        if (await deezer!.FindArtistIdAsync(artist, token) is not { } id) return ([], "no-artist");
-        var seedArtist = FuzzyMatcher.NormalizeForMatching(artist);
-        var seedTitle = FuzzyMatcher.NormalizeForMatching(title);
-        var radio = (await deezer.ArtistRadioAsync(id, token))
-            .Where(track => !(FuzzyMatcher.NormalizeForMatching(track.Artist) == seedArtist && FuzzyMatcher.NormalizeForMatching(track.Title) == seedTitle))
-            .Select((track, index) => (track, index))
-            .OrderBy(item => FuzzyMatcher.NormalizeForMatching(item.track.Artist) == seedArtist ? 1 : 0).ThenBy(item => item.index)
-            .Select(item => item.track.Suggestion).Take(Math.Clamp(limit, 1, 50)).ToArray();
-        return (radio, radio.Length > 0 ? "ok" : "empty");
+        var state = "no-artist";
+        foreach (var name in FuzzyMatcher.ArtistLookupNames(artist))
+        {
+            if (await deezer!.FindArtistIdAsync(name, token) is not { } id) continue;
+            // Deezer keeps an empty page for some pairs of artists; the first of them still has a radio.
+            state = "empty";
+            var seedArtist = FuzzyMatcher.NormalizeForMatching(name);
+            var seedTitle = FuzzyMatcher.NormalizeForMatching(title);
+            var radio = (await deezer.ArtistRadioAsync(id, token))
+                .Where(track => !(FuzzyMatcher.NormalizeForMatching(track.Artist) == seedArtist && FuzzyMatcher.NormalizeForMatching(track.Title) == seedTitle))
+                .Select((track, index) => (track, index))
+                .OrderBy(item => FuzzyMatcher.NormalizeForMatching(item.track.Artist) == seedArtist ? 1 : 0).ThenBy(item => item.index)
+                .Select(item => item.track.Suggestion).Take(Math.Clamp(limit, 1, 50)).ToArray();
+            if (radio.Length > 0) return (radio, "ok");
+        }
+        return ([], state);
     }
 
     /// <summary>

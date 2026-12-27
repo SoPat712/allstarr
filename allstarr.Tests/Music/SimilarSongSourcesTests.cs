@@ -172,6 +172,26 @@ public sealed class SimilarSongSourcesTests
         Assert.False(await sources.CanReadTagChartsAsync(MusicObservationsTests.Context(), default));
     }
 
+    // Services print two artists as one name, and no artist is called that: such a song's mix held the song alone.
+    [Theory]
+    [InlineData("""{"data":[{"id":7,"name":"Other band"},{"id":42,"name":"Seed Band"}]}""")]
+    // Deezer has a page without any songs for some pairs.
+    [InlineData("""{"data":[{"id":7,"name":"Seed Band & Guest Singer"},{"id":42,"name":"Seed Band"}]}""")]
+    public async Task A_song_by_two_artists_gets_the_first_ones_deezer_radio(string artists)
+    {
+        var handler = new RouteHandler()
+            .On("/search/artist", HttpStatusCode.OK, artists)
+            .On("/artist/7/radio", HttpStatusCode.OK, """{"data":[]}""")
+            .On("/artist/42/radio", HttpStatusCode.OK, DeezerRadio);
+        var sources = Create(handler, new SimilarSourceStatus());
+
+        var answer = await sources.FindAsync(MusicObservationsTests.Context(), "Seed Band & Guest Singer [A]", "Seed Song", "seed", 10, default);
+
+        Assert.Equal(["Neighbour song", "Second neighbour song", "Own deep cut"], answer.Suggestions.Select(item => item.Title));
+        Assert.Equal(["?q=Seed%20Band%20%26%20Guest%20Singer&limit=5", "?q=Seed%20Band&limit=5"],
+            handler.Requests.Where(item => item.Path.EndsWith("/search/artist", StringComparison.Ordinal)).Select(item => item.Query));
+    }
+
     [Fact]
     public async Task Deezer_answers_are_cached_between_seeds()
     {
