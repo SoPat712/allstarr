@@ -37,7 +37,9 @@
   } = $props();
 
   const uid = $props.id();
-  const sides: ReplacementSide[] = ["old", "new"];
+  // Once the old file is deleted there is only the new one to hear.
+  const both = $derived(!item.oldDeletedAt);
+  const sides = $derived<ReplacementSide[]>(both ? ["old", "new"] : ["new"]);
   // Your own file can be heard while the new one is still on its way.
   const options = $derived([
     {
@@ -148,19 +150,19 @@
 </script>
 
 <section class="compare" bind:this={listen} aria-labelledby={`${uid}-listen`}>
-  <h3 class="sec-label" id={`${uid}-listen`}>Listen to both</h3>
-  <ChoiceGroup
-    class="which"
-    label="Which file plays"
-    hideLabel
-    layout="inline"
-    {options}
-    value={side}
-    onchange={next => {
-      hear(next as ReplacementSide);
-      side = next as ReplacementSide;
-    }}
-  />
+  <h3 class="sec-label" id={`${uid}-listen`}>{both ? "Listen to both" : "Listen"}</h3>
+  {#if both}<ChoiceGroup
+      class="which"
+      label="Which file plays"
+      hideLabel
+      layout="inline"
+      {options}
+      value={side}
+      onchange={next => {
+        hear(next as ReplacementSide);
+        side = next as ReplacementSide;
+      }}
+    />{/if}
   {#each sides.filter(which => which === "old" || item.new) as which (which)}
     <audio
       bind:this={players[which]}
@@ -187,8 +189,10 @@
       onerror={() => (unplayable = { ...unplayable, [which]: true })}
     ></audio>
   {/each}
-  {#if item.new}<p class="hint">Switching keeps your place in the song.</p>
-  {:else if item.working}<InlineLoading label={(item.message ?? "Getting it ready").replace(/\.$/, "")} />{/if}
+  {#if item.new && both}<p class="hint">Switching keeps your place in the song.</p>
+  {:else if !item.new && item.working}<InlineLoading
+      label={(item.message ?? "Getting it ready").replace(/\.$/, "")}
+    />{/if}
   {#if unplayable[side]}<Notice tone="warn">Your browser couldn't play this file.</Notice>{/if}
   {#if warning}<Notice tone="warn">{warning}</Notice>{/if}
   {#if same}<Notice tone="warn">{same}</Notice>{/if}

@@ -384,7 +384,11 @@ test("Replaces the file, puts it back, and deletes the old one only after asking
 
   await page.getByRole("button", { name: "Delete the old file" }).click();
   await question.getByRole("button", { name: "Delete the old file" }).click();
+  await expect(question).toBeHidden();
   await expect(panel(page).getByText("Your old file is deleted.")).toBeVisible();
+  // Only the new file is left to hear.
+  await expect(panel(page).getByRole("radio", { name: /Your old file/ })).toHaveCount(0);
+  await expect(panel(page).locator("audio")).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Put my old file back" })).toHaveCount(0);
   expect(state.posts.map(post => post.path)).toEqual([`replace ${id(1)}`, `delete-old ${id(1)}`]);
   expect(state.posts.every(post => post.csrf === token)).toBe(true);

@@ -54,7 +54,11 @@
           <AlertDialog.Action
             class={buttonVariants({ variant: confirmVariant })}
             disabled={disabled || confirmDisabled}
-            onclick={() => void onConfirm()}
+            onclick={() => {
+              void onConfirm();
+              // The dialog leaves closing to whoever uses it.
+              open = false;
+            }}
           >
             {confirmLabel}
           </AlertDialog.Action>

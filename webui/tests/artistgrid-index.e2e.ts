@@ -116,6 +116,7 @@ test("The copy can be refreshed, and removed only after a confirmation", async (
 
   await card(page).getByRole("button", { name: "Remove…" }).click();
   await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(dialog).toBeHidden();
   await expect(card(page).getByRole("button", { name: "Build the title index" })).toBeVisible();
   expect(state.calls).toEqual(["DELETE token"]);
 
