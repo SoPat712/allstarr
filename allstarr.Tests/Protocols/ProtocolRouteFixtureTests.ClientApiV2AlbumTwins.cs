@@ -669,6 +669,9 @@ public sealed partial class ProtocolRouteFixtureTests
             });
         using var twins = await TwinClientAsync(gateway, songs, configure: UseMemoryCache);
         Assert.False((await ReadAlbumAsync(twins, "album1", "?include=tracks")).ContainsKey("serviceAlbum"));
+        // The search that ran out of time goes on behind that page, not behind the next one.
+        for (var wait = 0; wait < 100 && Volatile.Read(ref searches) < 2; wait++) await Task.Delay(20);
+        Assert.Equal(2, searches);
 
         async Task<JsonObject> SoonAsync()
         {

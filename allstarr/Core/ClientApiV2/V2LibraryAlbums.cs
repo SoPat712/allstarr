@@ -178,8 +178,8 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
     /// is its service's version.
     /// </param>
     /// <remarks>
-    /// An album's page waits on a search of the services only the first time; after that they are searched in the
-    /// background, for the next read.
+    /// An album's page waits on a search of the services only the first time; one that runs out of time goes on in the
+    /// background, and later searches are made there too, for the next read.
     /// </remarks>
     internal async Task<TwinAnswer> TwinAsync(
         HttpContext http, ProtocolExecutionContext execution, V2AlbumEndpoints albums, V2TrackReader tracks, string albumId, V2AlbumSummary album,
@@ -209,6 +209,7 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
             // Remembered albums are read beside the search, so one the search misses is still compared and streamed from. A
             // service album's page only lists them, so it never waits on their services: it takes them as stored, else as
             // remembered. One the last search found and nothing has compared yet is read, as that search just did.
+            var asked = System.Diagnostics.Stopwatch.GetTimestamp();
             var searching = waits ? catalog.AlbumTwinCandidatesAsync(execution, album.Title, artist, Compared) : Task.FromResult<IReadOnlyList<Album>>([]);
             Task<IReadOnlyList<Album>> Recall(IEnumerable<string> ids, bool storedOnly) => catalog.ReadAlbumsAsync(execution,
                 ids.Where(id => ServiceRank(ServiceOf(id)) != int.MaxValue && !(viewed is { } shown && SameRelease(shown.Id, id)))
@@ -218,9 +219,14 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
             var comparing = Recall((searched?.AlbumIds ?? []).Where(id => !remembered.Any(twin => SameRelease(twin.AlbumId, id))), storedOnly: false);
             var answered = await searching;
             if (waits && searchKey != null && cache is { IsEnabled: true } searches)
-                // A search nothing answered in time is made again by the next read, which doesn't wait for it.
+            {
+                var ranOut = answered.Count == 0 && System.Diagnostics.Stopwatch.GetElapsedTime(asked) >= MusicCatalogMerge.AdditionsWait * 0.9;
+                // A search that found nothing is made again behind the next read.
                 await searches.SetAsync(searchKey, new SearchedAlbums(answered.Count > 0 ? DateTimeOffset.UtcNow : default,
                     [.. answered.Select(item => item.Id)]), RememberedFor);
+                // One that only ran out of time goes on now, so the next read has its answer.
+                if (ranOut) SearchInBackground(execution, searchKey, album.Title, artist, null);
+            }
             var found = answered.Concat(await recalling).Concat(await comparing).Concat(viewed is { Album.Songs.Count: > 0 } open ? [open.Album] : [])
                 .Where(item => V2Ids.IsValidSource(item.Id, V2IdKind.Album) && LocalLibraryService.ParseExternalResource(item.Id).isExternal).ToArray();
             if (found.Length == 0 && remembered.Count == 0 && viewed == null) return new();
