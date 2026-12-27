@@ -811,7 +811,7 @@ public sealed class TrackMatchesController(
             artist = item.Artist,
             album = item.Album,
             durationMilliseconds = item.DurationMilliseconds,
-            isrc = item.Isrc,
+            isrc = item.Isrc ?? item.FileIsrc,
             isExplicit = (bool?)null,
             routingPriority = 0,
             matchesSourceAlbum = MatchesSourceAlbum(source?.Album, item.Album),
@@ -976,7 +976,7 @@ public sealed class TrackMatchesController(
                         : string.IsNullOrWhiteSpace(song?.CoverArtUrl) || string.IsNullOrWhiteSpace(song.ExternalId)
                             ? null : ExternalArtworkUrl(song.ExternalProvider!, song.ExternalId!),
                     durationMilliseconds = item.Candidate.DurationMilliseconds,
-                    isrc = item.Candidate.Isrc,
+                    isrc = item.Candidate.Isrc ?? item.Candidate.FileIsrc,
                     isExplicit = item.Candidate.IsExplicit,
                     routingPriority = item.RoutingPriority,
                     automaticOrder = source == null ? (int?)null : item.AutomaticOrder,

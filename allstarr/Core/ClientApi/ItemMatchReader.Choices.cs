@@ -136,7 +136,7 @@ public sealed partial class ItemMatchReader
             if (saved[score.LibraryTrackId].FirstOrDefault() is { } kept) ranked.Add(kept);
             else if (ranked.Count >= ChoicesListed || score.Confidence <= 0 || !TrackMatchReviewCandidates.Credible(score)) continue;
             else if (byTrack.TryGetValue(score.LibraryTrackId, out var track))
-                ranked.Add(new(Value($"local:{track.Id}", track.Title, track.Artist, track.Album, track.DurationMilliseconds, track.Isrc,
+                ranked.Add(new(Value($"local:{track.Id}", track.Title, track.Artist, track.Album, track.DurationMilliseconds, track.Isrc ?? track.FileIsrc,
                     await libraryProvider.ResolveAsync(http, execution), false, score), track.Id, null, null));
             else if (bySong.TryGetValue(score.LibraryTrackId, out var song) && !Repeats(song))
             {

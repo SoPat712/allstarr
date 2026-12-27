@@ -75,6 +75,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 Artist = "The Stranglers",
                 Album = "La Folie",
                 DurationMilliseconds = 210_000,
+                FileIsrc = "GBAYE8100012",
                 IndexedAt = DateTimeOffset.UtcNow,
                 UpdatedAt = DateTimeOffset.UtcNow,
                 Revision = 1
@@ -86,6 +87,7 @@ public sealed partial class ProtocolRouteFixtureTests
 
         var candidates = match["candidates"]!.AsArray();
         Assert.False(candidates[0]!["isExternal"]!.GetValue<bool>());
+        Assert.Equal("GBAYE8100012", candidates[0]!["isrc"]!.GetValue<string>());
         Assert.Equal(["deezer", "qobuz"], candidates.Skip(1).Select(item => item!["provider"]!["id"]!.GetValue<string>()).Order());
         Assert.Empty(services.NamesAsked);
         using var response = await client.PutAsJsonAsync(ListedMatch, Choice(candidates[0]!, match));

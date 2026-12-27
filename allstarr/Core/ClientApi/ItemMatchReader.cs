@@ -284,7 +284,7 @@ public sealed partial class ItemMatchReader(
             var icon = summary ? null : (await ProviderArtworkResolver.ResolveIconsAsync(http.RequestServices, [providerId], token)).GetValueOrDefault(providerId);
             var isrc = Text(json, "candidateIsrc");
             if (string.IsNullOrWhiteSpace(isrc) && !summary)
-                isrc = local ? review.LibraryTracks.FirstOrDefault(item => item.Id == libraryId)?.Isrc
+                isrc = local ? review.LibraryTracks.FirstOrDefault(item => item.Id == libraryId) is { } track ? track.Isrc ?? track.FileIsrc : null
                     : await ReadStoredIsrcAsync(db, execution, snapshot, review.ProviderIdentities, providerId, targetId!, token);
             var candidate = new ClientMatchCandidate(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key))),
                 Text(json, "title"), Text(json, "artist"), Text(json, "album"), Milliseconds(json), isrc,

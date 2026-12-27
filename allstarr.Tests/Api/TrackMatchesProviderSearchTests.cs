@@ -665,7 +665,8 @@ public sealed class TrackMatchesProviderSearchTests : IAsyncLifetime
             Title = "Power Trip",
             Artist = "J. Cole",
             Album = "Born Sinner",
-            DurationMilliseconds = 241000
+            DurationMilliseconds = 241000,
+            FileIsrc = "USQX91300901"
         };
         var deluxe = new LibraryTrackRecord
         {
@@ -699,8 +700,10 @@ public sealed class TrackMatchesProviderSearchTests : IAsyncLifetime
         repository.Setup(item => item.SearchLocalTracksAsync(new TrackMatchActor(_user, false), "Power Trip", null, 20, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync([deluxe, standard]);
         result = Assert.IsType<OkObjectResult>(await controller.SearchLocalTargets("Power Trip"));
-        Assert.Equal(new[] { "z-deluxe", "a-standard" }, JsonSerializer.SerializeToElement(result.Value).GetProperty("tracks").EnumerateArray()
-            .Select(item => item.GetProperty("backendItemId").GetString()));
+        tracks = JsonSerializer.SerializeToElement(result.Value).GetProperty("tracks").EnumerateArray().ToArray();
+        Assert.Equal(new[] { "z-deluxe", "a-standard" }, tracks.Select(item => item.GetProperty("backendItemId").GetString()));
+        // Media servers seldom name a recording code, so the one in the file is told.
+        Assert.Equal(new[] { null, "USQX91300901" }, tracks.Select(item => item.GetProperty("isrc").GetString()));
     }
 
     private async Task<Guid> PowerTripSourceAsync(string explicitField, object? value)
