@@ -270,11 +270,17 @@ public sealed partial class ProtocolProviderGateway
             {
                 lock (failures)
                 {
-                    lane.Count++;
-                    if (retryAfter is { } delay) lane.RetryAfter = clock.GetUtcNow() + delay;
+                    // Failures hours apart are not a source that is down, so only ones close together add up.
+                    var now = clock.GetUtcNow();
+                    // One right after a pause is still the same outage.
+                    var last = lane.RetryAfter > lane.FailedAt ? lane.RetryAfter : lane.FailedAt;
+                    lane.Count = now - last <= SearchFailureWindow ? lane.Count + 1 : 1;
+                    lane.FailedAt = now;
+                    // Whichever wait ends last holds: the source's own is never cut short by ours.
+                    if (retryAfter is { } delay) lane.PauseUntil(now + delay);
                     if (lane.Count < 3) return;
-                    lane.RetryAfter = clock.GetUtcNow() + settings.SearchFailureCooldown;
-                    failures.PushedBackAt = clock.GetUtcNow();
+                    lane.PauseUntil(now + settings.SearchFailureCooldown);
+                    failures.PushedBackAt = now;
                     if (backgroundWork)
                         logger?.LogInformation("Background search for {ProviderId} cooling down until {RetryAfter} after repeated {Reason}",
                             candidate.Provider.Id, lane.RetryAfter, reason);
@@ -324,6 +330,8 @@ public sealed partial class ProtocolProviderGateway
         }
     }
 
+    // Failures further apart than this do not add up to a pause.
+    private static readonly TimeSpan SearchFailureWindow = TimeSpan.FromMinutes(5);
     // Without a usable Retry-After, a short pause is enough for most services' limits to refill.
     private static readonly TimeSpan SearchRateLimitFallback = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan SearchRateLimitMaximum = TimeSpan.FromHours(1);
@@ -552,8 +560,10 @@ public sealed partial class ProtocolProviderGateway
     private sealed class SearchLaneState
     {
         public int Count { get; set; }
+        public DateTimeOffset FailedAt { get; set; }
         public DateTimeOffset RetryAfter { get; set; }
         public DateTimeOffset RateLimitedUntil { get; set; }
         public DateTimeOffset PausedUntil => RetryAfter > RateLimitedUntil ? RetryAfter : RateLimitedUntil;
+        public void PauseUntil(DateTimeOffset until) => RetryAfter = until > RetryAfter ? until : RetryAfter;
     }
 }

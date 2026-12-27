@@ -1105,8 +1105,18 @@ public sealed partial class ProtocolProviderGateway(
         string externalId)
     {
         var routedProviderId = NormalizeProvider(providerId);
-        var routed = await PlanExactAsync<IProviderMetadataCapability>(
-            protocol, routedProviderId, ProviderCapabilityKind.Metadata, "protocol-metadata-get-artist");
+        (ProviderRouteCandidate<IProviderMetadataCapability>? Candidate, ProviderRoutePlan<IProviderMetadataCapability> Plan) routed;
+        try
+        {
+            routed = await PlanExactAsync<IProviderMetadataCapability>(
+                protocol, routedProviderId, ProviderCapabilityKind.Metadata, "protocol-metadata-get-artist");
+        }
+        catch (ProtocolProviderUnavailableException paused) when (!paused.Lasting)
+        {
+            if (await ReadWhilePausedAsync<Artist>(protocol, routedProviderId, ProviderResourceKind.Artist, externalId) is not { } stored) throw;
+            await ArtistArtworkCache.PrepareSearchAsync(applicationCache, protocol, [], [stored]);
+            return stored;
+        }
         if (routed.Candidate != null)
         {
             var id = new ProviderExternalResourceId(routedProviderId, ProviderResourceKind.Artist, externalId);
@@ -1143,14 +1153,24 @@ public sealed partial class ProtocolProviderGateway(
             if (limit == null) return known;
             return CleanAlbums(known, await ResolveEffectivePolicyAsync(protocol)).Take(limit.Value).ToList();
         }
-        var routed = await PlanExactAsync<IProviderMetadataCapability>(
-            protocol, routedProviderId, ProviderCapabilityKind.Metadata, "protocol-metadata-get-artist-albums");
+        var policy = await ResolveEffectivePolicyAsync(protocol);
+        var listing = $"{externalId}:albums:{limit}:{policy?.Preferences.ExplicitFilter}";
+        (ProviderRouteCandidate<IProviderMetadataCapability>? Candidate, ProviderRoutePlan<IProviderMetadataCapability> Plan) routed;
+        try
+        {
+            routed = await PlanExactAsync<IProviderMetadataCapability>(
+                protocol, routedProviderId, ProviderCapabilityKind.Metadata, "protocol-metadata-get-artist-albums");
+        }
+        catch (ProtocolProviderUnavailableException paused) when (!paused.Lasting)
+        {
+            if (await ReadWhilePausedAsync<List<Album>>(protocol, routedProviderId, ProviderResourceKind.Artist, listing) is not { } stored) throw;
+            await NameAlbumSongsAsync(stored, songs => UseStoredPublicIdsAsync(protocol, routedProviderId, songs, policy));
+            return CleanAlbums(MusicAlbumReleases.Collapse(stored), policy).ToList();
+        }
         if (routed.Candidate != null)
         {
             var id = new ProviderExternalResourceId(routedProviderId, ProviderResourceKind.Artist, externalId);
-            var policy = await ResolveEffectivePolicyAsync(protocol);
-            var albums = await FullMetadataAsync<List<Album>>(routed.Candidate.Context, ProviderResourceKind.Artist,
-                $"{externalId}:albums:{limit}:{policy?.Preferences.ExplicitFilter}", FetchAsync) ?? [];
+            var albums = await FullMetadataAsync<List<Album>>(routed.Candidate.Context, ProviderResourceKind.Artist, listing, FetchAsync) ?? [];
             await NameAlbumSongsAsync(albums, songs => ApplyKnownPublicIdsAsync(routed.Candidate.Context, songs, protocol));
             await CacheResourcesAsync(routed.Candidate.Context, albums, []);
             if (limit == null) await CacheKnownRelationshipsAsync(protocol, routed.Candidate.Context, externalId, "albums", albums);
@@ -1258,8 +1278,20 @@ public sealed partial class ProtocolProviderGateway(
             var currentPolicy = await ResolveEffectivePolicyAsync(protocol);
             return known.Where(song => currentPolicy?.Includes(song) != false).Take(limit ?? int.MaxValue).ToList();
         }
-        var routed = await PlanExactAsync<IProviderMetadataCapability>(
-            protocol, routedProviderId, ProviderCapabilityKind.Metadata, "protocol-metadata-get-artist-tracks");
+        (ProviderRouteCandidate<IProviderMetadataCapability>? Candidate, ProviderRoutePlan<IProviderMetadataCapability> Plan) routed;
+        try
+        {
+            routed = await PlanExactAsync<IProviderMetadataCapability>(
+                protocol, routedProviderId, ProviderCapabilityKind.Metadata, "protocol-metadata-get-artist-tracks");
+        }
+        catch (ProtocolProviderUnavailableException paused) when (!paused.Lasting)
+        {
+            if (await ReadWhilePausedAsync<List<Song>>(protocol, routedProviderId, ProviderResourceKind.Artist,
+                    $"{externalId}:tracks:{limit}") is not { } stored) throw;
+            var currentPolicy = await ResolveEffectivePolicyAsync(protocol);
+            await UseStoredPublicIdsAsync(protocol, routedProviderId, stored, currentPolicy);
+            return stored.Where(song => currentPolicy?.Includes(song) != false).ToList();
+        }
         if (routed.Candidate != null)
         {
             var id = new ProviderExternalResourceId(routedProviderId, ProviderResourceKind.Artist, externalId);

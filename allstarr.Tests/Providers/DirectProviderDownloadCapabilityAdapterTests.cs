@@ -109,6 +109,29 @@ public sealed class DirectProviderDownloadCapabilityAdapterTests : IDisposable
         Assert.Single(store.Artifacts);
     }
 
+    [Fact]
+    public async Task Qobuz_ARateLimitedFileIsAskedForOnceAndPassesTheWaitUp()
+    {
+        var handler = new QobuzHandler([]) { MediaWait = TimeSpan.FromMinutes(7) };
+        var client = new HttpClient(handler);
+        var factory = Factory(client);
+        var bundle = new Mock<QobuzBundleService>(factory, NullLogger<QobuzBundleService>.Instance) { CallBase = false };
+        bundle.Setup(item => item.GetAppIdAsync(It.IsAny<CancellationToken>())).ReturnsAsync("123456789");
+        bundle.Setup(item => item.GetSigningCredentialsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new QobuzSigningCredentials("123456789", ["fixture-signing-secret"]));
+        var resolver = Resolver(new MemoryStore());
+        var adapter = new QobuzDownloadCapabilityAdapter(client,
+            new RawSecretAccessor("""{"userAuthToken":"selected-token","userId":"selected-user"}"""),
+            QobuzService(factory, bundle.Object), resolver, configuredQuality: "FLAC", maximumArtifactBytes: 1024 * 1024);
+        var (context, workspace, job) = await SetupAsync(resolver, QobuzDownloadCapabilityAdapter.StableProviderId);
+
+        var refused = await adapter.DownloadAsync(context, new(new(QobuzDownloadCapabilityAdapter.StableProviderId,
+            ProviderResourceKind.Track, "77"), job, workspace.Reference, ProviderAudioQuality.Lossless));
+
+        Assert.Equal(new ProviderError(ProviderErrorKind.RateLimited, TimeSpan.FromMinutes(7)), refused.Error);
+        Assert.Single(handler.Requests, request => request.Host == "cdn.qobuz.test");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -416,6 +439,7 @@ public sealed class DirectProviderDownloadCapabilityAdapterTests : IDisposable
     {
         public List<RequestSnapshot> Requests { get; } = [];
         public string? MediaRange { get; private set; }
+        public TimeSpan? MediaWait { get; init; }
         private int mediaRequests;
 
         protected override Task<HttpResponseMessage> SendAsync(
@@ -443,6 +467,12 @@ public sealed class DirectProviderDownloadCapabilityAdapterTests : IDisposable
 
         private HttpResponseMessage QobuzAudio(HttpRequestMessage request)
         {
+            if (MediaWait is { } wait)
+            {
+                var refused = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+                refused.Headers.RetryAfter = new(wait);
+                return refused;
+            }
             if (invalidFirstMediaResponse && ++mediaRequests == 1)
                 return Audio(audio, "text/html");
             MediaRange = request.Headers.Range?.ToString();

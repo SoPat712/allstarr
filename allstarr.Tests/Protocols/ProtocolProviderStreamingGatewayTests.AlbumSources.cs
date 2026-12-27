@@ -175,6 +175,69 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     }
 
     [Fact]
+    public async Task AnArtistPageKeepsWhatItsPausedSourceGaveForTheSameAccountOnly()
+    {
+        ProviderExternalResourceId Id(ProviderResourceKind kind, string value) => new("deezer", kind, value);
+        var capability = new Mock<IProviderMetadataCapability>();
+        capability.SetupGet(item => item.ProviderId).Returns("deezer");
+        capability.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Metadata);
+        capability.Setup(item => item.GetArtistAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderArtistLookupRequest>()))
+            .ReturnsAsync(ProviderOutcome<ProviderArtistMetadata>.Success(new(Id(ProviderResourceKind.Artist, "9"), "Artist")));
+        capability.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderArtistItemsRequest>()))
+            .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Success(new("deezer",
+                [new(Id(ProviderResourceKind.Album, "7"), "Album", [new("Artist")], trackCount: 2)])));
+        capability.Setup(item => item.GetArtistTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderArtistItemsRequest>()))
+            .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("deezer",
+                [new(Id(ProviderResourceKind.Track, "1"), "Clean song", [new("Artist")], isExplicit: false),
+                 new(Id(ProviderResourceKind.Track, "2"), "Explicit song", [new("Artist")], isExplicit: true)])));
+        var registry = new ProviderRegistry([new ProviderRegistration(
+            new ProviderDescriptor("deezer", "Deezer", "Test provider", ProviderOrigin.BuiltIn, "1", "1.0",
+                [new ProviderCapabilityDescriptor(ProviderCapabilityKind.Metadata, ProviderCapabilitySupportState.Supported,
+                    ProviderAccountRequirement.Required, "1.0", ["searchTracks", "getTrack"], allowedAccountScopes: [ProviderAccountScope.Personal])],
+                new ProviderPermissionDescriptor()), [capability.Object])]);
+        var context = Context();
+        var listener = context.RequireActor().EffectiveUserId;
+        var (revision, connected, paused) = (1L, true, false);
+        var accounts = new Mock<IProviderRouteAccountResolver>();
+        accounts.Setup(item => item.ResolveAsync(It.IsAny<ProviderRouteAccountRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProviderRouteAccountRequest request, CancellationToken _) => connected && request.Actor.EffectiveUserId == listener
+                ? new ProviderRouteAccountResolution(new(Guid.Parse("0199a468-3ac7-799c-8f10-914282c0e604"), "deezer",
+                    ProviderAccountScope.Personal, revision, true, listener), revision) : null);
+        var health = new Mock<IProviderRouteHealthSource>();
+        health.Setup(item => item.Get("deezer", It.IsAny<Guid?>(), ProviderCapabilityKind.Metadata))
+            .Returns(() => new ProviderRouteHealthSnapshot(ProviderRouteHealthState.Healthy, paused));
+        var router = new ProviderRouter(registry, accounts.Object, health.Object, Mock.Of<IProviderRouteSidecarSource>(), Mock.Of<ITrackIdentityService>());
+        var gateway = new ProtocolProviderGateway(router, registry, new HttpClientFactory(), applicationCache: new TestMemoryApplicationCache(),
+            audioVerifier: FixtureAudioVerifier.Instance, accounts: accounts.Object);
+        ProtocolExecutionContext With(string filter, params string[] off) => context with
+        {
+            Policy = new EffectiveProviderPolicySnapshot(ImmutableDictionary<ProviderCapabilityKind, ImmutableArray<string>>.Empty,
+                ImmutableHashSet.Create(off), AudioQualityPolicy.DefaultStep, 0.07)
+            { UserId = listener, Preferences = new(filter) }
+        };
+        await gateway.GetArtistAsync(context, "deezer", "9");
+        await gateway.GetArtistAlbumsAsync(context, "deezer", "9");
+        Assert.Equal(2, (await gateway.GetArtistTracksAsync(context, "deezer", "9")).Count);
+
+        paused = true;
+        Assert.Equal("Artist", (await gateway.GetArtistAsync(context, "deezer", "9"))?.Name);
+        Assert.Equal("Album", Assert.Single(await gateway.GetArtistAlbumsAsync(context, "deezer", "9")).Title);
+        Assert.Equal(["Clean song", "Explicit song"], (await gateway.GetArtistTracksAsync(context, "deezer", "9")).Select(song => song.Title));
+        Assert.Equal("Clean song", Assert.Single(await gateway.GetArtistTracksAsync(With("CleanOnly"), "deezer", "9")).Title);
+        capability.Verify(item => item.GetArtistTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderArtistItemsRequest>()), Times.Once);
+
+        // Nothing is kept for a page that was never read, a source that was switched off, another listener, or an account
+        // that changed or was removed.
+        await Assert.ThrowsAnyAsync<Exception>(() => gateway.GetArtistAsync(context, "deezer", "10"));
+        await Assert.ThrowsAnyAsync<Exception>(() => gateway.GetArtistTracksAsync(With("All", "deezer"), "deezer", "9"));
+        await Assert.ThrowsAnyAsync<Exception>(() => gateway.GetArtistTracksAsync(Context(), "deezer", "9"));
+        revision = 2;
+        await Assert.ThrowsAnyAsync<Exception>(() => gateway.GetArtistTracksAsync(context, "deezer", "9"));
+        (revision, connected) = (1, false);
+        await Assert.ThrowsAnyAsync<Exception>(() => gateway.GetArtistTracksAsync(context, "deezer", "9"));
+    }
+
+    [Fact]
     public async Task ACutShortRefreshNeverReplacesAWholeList()
     {
         var listed = 2;

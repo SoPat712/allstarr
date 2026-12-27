@@ -54,6 +54,9 @@ public sealed record DurableJobCompletion(
     bool IsContinuation = false,
     bool UseDeferralBackoff = false)
 {
+    /// <summary>A source inside the job took too long to answer; its retries are spaced in minutes, not seconds.</summary>
+    internal const string TimedOutCode = "handler_timeout";
+
     public static DurableJobCompletion Success() => new(DurableJobCompletionKind.Succeeded);
     public static DurableJobCompletion Retry(string code, string? message, TimeSpan? delay = null) =>
         new(DurableJobCompletionKind.Retry, code, message, delay);
@@ -522,7 +525,8 @@ public sealed partial class DurableJobQueue
                 if (job.FailureCount < job.MaxAttempts)
                 {
                     job.State = DurableJobState.RetryScheduled;
-                    job.AvailableAt = now.Add(completion.RetryDelay ?? RetryDelay(job.FailureCount));
+                    job.AvailableAt = now.Add(completion.RetryDelay ?? (completion.ErrorCode == DurableJobCompletion.TimedOutCode
+                        ? TimeoutRetryDelay(job.FailureCount) : RetryDelay(job.FailureCount)));
                     job.LastAttemptOutcome = "retry_scheduled";
                 }
                 else
@@ -694,6 +698,10 @@ public sealed partial class DurableJobQueue
 
     private static TimeSpan RetryDelay(int attempt) =>
         TimeSpan.FromSeconds(Math.Min(300, Math.Pow(2, Math.Min(attempt, 8))));
+
+    // A source too slow to answer is rarely quick again seconds later: 30 s, then 1, 2, 4 and 8 minutes, and at most 10.
+    private static TimeSpan TimeoutRetryDelay(int attempt) =>
+        TimeSpan.FromSeconds(Math.Min(600, 30 * Math.Pow(2, Math.Clamp(attempt - 1, 0, 8))));
 
     private static void EnsureIdempotentRequestMatches(
         DurableJobRecord existing,

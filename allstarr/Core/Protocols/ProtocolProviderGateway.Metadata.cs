@@ -360,6 +360,18 @@ public sealed partial class ProtocolProviderGateway
         }
     }
 
+    // What a source gave for a page before it was paused, for as long as that is kept. A source that only fails still has
+    // a route and answers from the same store; a paused one has none, so its page went empty until the pause was over.
+    // Whether the listener may still see it is decided as for every stored read: by the source, the account and its revision.
+    private async Task<T?> ReadWhilePausedAsync<T>(ProtocolExecutionContext protocol, string provider, ProviderResourceKind kind,
+        string externalId) where T : class
+    {
+        if (applicationCache?.IsEnabled != true) return null;
+        var actor = protocol.Actor ?? new ProviderActorContext(ProviderActorKind.PublicRead, null);
+        return await StoredReadContextAsync(protocol, actor, provider) is { } context
+            ? await ReadCachedMetadataAsync<T>(actor, provider, kind, externalId, true, context.Account) : null;
+    }
+
     // Who a stored read is for. Nothing is asked of the source, so this is no route to it and it reads while the source
     // cools down; the source must be on and the account must still be the listener's to use, at its current revision.
     private async Task<ProviderExecutionContext?> StoredReadContextAsync(ProtocolExecutionContext protocol, ProviderActorContext actor, string provider)

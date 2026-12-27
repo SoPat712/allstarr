@@ -2,19 +2,32 @@ namespace allstarr.Core.Operations;
 
 public static class RetryHelper
 {
+    private const string StatedWaitKey = "allstarr.stated-wait";
+    private static readonly TimeSpan LongestStatedWait = TimeSpan.FromHours(1);
+
+    /// <summary>How long the service asked to be left alone, when the refusal said so.</summary>
+    internal static TimeSpan? StatedWait(HttpRequestException exception) => exception.Data[StatedWaitKey] as TimeSpan?;
+
     internal static HttpResponseMessage EnsureSuccessOrDispose(HttpResponseMessage response)
     {
         try
         {
             return response.EnsureSuccessStatusCode();
         }
-        catch
+        catch (HttpRequestException exception)
         {
+            // The answer is gone once the exception is out, so the wait it named travels with the exception.
+            var wait = response.Headers.RetryAfter?.Delta ?? response.Headers.RetryAfter?.Date - DateTimeOffset.UtcNow;
+            if (wait > TimeSpan.Zero) exception.Data[StatedWaitKey] = wait > LongestStatedWait ? LongestStatedWait : wait.Value;
             response.Dispose();
             throw;
         }
     }
 
+    /// <summary>
+    /// Asks again after a short outage. A rate limit is passed up at once: asking again seconds later only prolongs it,
+    /// and whoever scheduled the work waits the time the service named.
+    /// </summary>
     public static async Task<T> RetryWithBackoffAsync<T>(
         Func<Task<T>> action,
         ILogger logger,
@@ -34,9 +47,7 @@ public static class RetryHelper
             {
                 return await action();
             }
-            catch (HttpRequestException ex) when (
-                ex.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable ||
-                ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable)
             {
                 lastException = ex;
                 if (attempt < maxRetries - 1)

@@ -488,6 +488,45 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         VerifySearchCount(provider, "songs", 4);
     }
 
+    [Fact]
+    public async Task MetadataSearch_AWaitTheSourceNamedIsNotCutShortByTheFailureCooldown()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var provider = DelayedSearchProvider("deezer", clock, TimeSpan.Zero);
+        var failure = new ProviderError(ProviderErrorKind.TransientFailure);
+        provider.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
+            .ReturnsAsync(() => ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Failure(failure));
+        var gateway = BudgetGateway(clock, new TestMemoryApplicationCache(), provider.Object);
+        var context = Context();
+        for (var index = 0; index < 2; index++) await gateway.SearchAsync(context, "Track", 10, 0, 0);
+        failure = new(ProviderErrorKind.TransientFailure, TimeSpan.FromMinutes(20));
+        await gateway.SearchAsync(context, "Track", 10, 0, 0);
+        VerifySearchCount(provider, "songs", 3);
+
+        clock.Advance(TimeSpan.FromMinutes(19));
+        await gateway.SearchAsync(context, "Track", 10, 0, 0);
+        VerifySearchCount(provider, "songs", 3);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        await gateway.SearchAsync(context, "Track", 10, 0, 0);
+        VerifySearchCount(provider, "songs", 4);
+    }
+
+    [Fact]
+    public async Task MetadataSearch_FailuresFarApartDoNotAddUpToACooldown()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var provider = DelayedSearchProvider("deezer", clock, TimeSpan.Zero);
+        provider.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
+            .ThrowsAsync(new HttpRequestException("unavailable"));
+        var gateway = BudgetGateway(clock, new TestMemoryApplicationCache(), provider.Object);
+        for (var index = 0; index < 5; index++)
+        {
+            await gateway.SearchAsync(Context(), "Track", 10, 0, 0);
+            clock.Advance(TimeSpan.FromMinutes(6));
+        }
+        VerifySearchCount(provider, "songs", 5);
+    }
+
     [Theory]
     [InlineData(ProviderUseMode.Automatic, LogLevel.Warning)]
     // A source asked only when someone picks it (ArtistGrid) was never relied on: its cooldown is no warning.

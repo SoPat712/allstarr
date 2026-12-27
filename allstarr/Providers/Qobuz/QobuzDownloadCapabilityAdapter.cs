@@ -357,7 +357,7 @@ public sealed class QobuzDownloadCapabilityAdapter : IProviderDownloadCapability
     {
         HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => new(ProviderErrorKind.Unauthorized),
         HttpStatusCode.NotFound => new(ProviderErrorKind.NotFound),
-        HttpStatusCode.TooManyRequests => new(ProviderErrorKind.RateLimited, TimeSpan.FromSeconds(30)),
+        HttpStatusCode.TooManyRequests => new(ProviderErrorKind.RateLimited, RetryHelper.StatedWait(exception) ?? TimeSpan.FromSeconds(30)),
         >= HttpStatusCode.InternalServerError => new(ProviderErrorKind.TransientFailure),
         _ => new(ProviderErrorKind.PermanentFailure)
     };

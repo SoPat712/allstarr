@@ -1636,6 +1636,8 @@ public partial class ExtensionHostBridge
     private static readonly TimeSpan HttpFailureWindow = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan HttpInitialCooldown = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan HttpMaximumCooldown = TimeSpan.FromHours(1);
+    // A route that fails again this soon after a pause ended has not recovered, so its next pause is longer.
+    private static readonly TimeSpan HttpPauseMemory = TimeSpan.FromMinutes(5);
     // Used when a 429 names no wait of its own.
     private static readonly TimeSpan HttpRateLimitFallback = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan RuntimeLogDeduplicationWindow = TimeSpan.FromMinutes(5);
@@ -1645,6 +1647,7 @@ public partial class ExtensionHostBridge
     private readonly string _folderPath;
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly TimeSpan? _networkRequestTimeout;
+    private readonly TimeProvider _clock;
     private readonly ILogger _logger;
     private readonly Dictionary<string, string> _storage = new();
     private readonly string _storageFile;
@@ -1685,6 +1688,7 @@ public partial class ExtensionHostBridge
         Directory.CreateDirectory(_folderPath);
         _httpClientFactory = httpClientFactory;
         _networkRequestTimeout = networkRequestTimeout;
+        _clock = timeProvider ?? TimeProvider.System;
         _logger = logger;
         _permissions = permissions;
         _extensionId = string.IsNullOrWhiteSpace(extensionId) ? "unknown" : extensionId;
@@ -2481,9 +2485,10 @@ public partial class ExtensionHostBridge
             {
                 ExtensionInvocationBudget.Current?.RecordFetchFailure();
                 if (response.StatusCode == HttpStatusCode.TooManyRequests)
-                    RecordHttpRateLimit(rateLimitKey, normalizedMethod, safeUri, HttpRetryAfter(response));
+                    RecordHttpRateLimit(rateLimitKey, normalizedMethod, safeUri, HttpRetryAfter(response) ?? HttpRateLimitFallback);
                 else if (ShouldCoolDown(response.StatusCode))
-                    RecordHttpFailure(routeKey, normalizedMethod, safeUri, (int)response.StatusCode);
+                    RecordHttpFailure(routeKey, normalizedMethod, safeUri, (int)response.StatusCode,
+                        response.StatusCode == HttpStatusCode.ServiceUnavailable ? HttpRetryAfter(response) : null);
             }
             if (response.Content.Headers.ContentLength > 4 * 1024 * 1024)
                 throw new InvalidOperationException("Extension response exceeds 4 MiB.");
@@ -2610,11 +2615,11 @@ public partial class ExtensionHostBridge
         lock (_httpFailureLock)
         {
             if (_httpFailureStates.TryGetValue(routeKey, out var state) &&
-                state.BlockedUntil > DateTimeOffset.UtcNow)
+                state.BlockedUntil > _clock.GetUtcNow())
             {
                 retryAfterSeconds = Math.Max(
                     1,
-                    (int)Math.Ceiling((state.BlockedUntil - DateTimeOffset.UtcNow).TotalSeconds));
+                    (int)Math.Ceiling((state.BlockedUntil - _clock.GetUtcNow()).TotalSeconds));
                 lastStatusCode = state.LastStatusCode;
                 return true;
             }
@@ -2649,27 +2654,31 @@ public partial class ExtensionHostBridge
         string routeKey,
         string method,
         Uri uri,
-        int statusCode)
+        int statusCode,
+        TimeSpan? statedWait)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = _clock.GetUtcNow();
         TimeSpan? openedCooldown = null;
         lock (_httpFailureLock)
         {
             _httpFailureStates.TryGetValue(routeKey, out var previous);
-            var failures = previous == null || now - previous.LastFailureAt > HttpFailureWindow
-                ? 1
-                : previous.ConsecutiveFailures + 1;
-            var blockedUntil = previous?.BlockedUntil ?? DateTimeOffset.MinValue;
+            // Requests that were already on their way when the pause began say nothing new about the service.
+            if (previous?.BlockedUntil > now) return;
+            var sameOutage = previous != null && (now - previous.LastFailureAt <= HttpFailureWindow ||
+                now - previous.BlockedUntil <= HttpPauseMemory);
+            var failures = sameOutage ? previous!.ConsecutiveFailures + 1 : 1;
+            var blockedUntil = DateTimeOffset.MinValue;
             if (failures >= HttpFailureThreshold)
             {
                 var multiplier = 1 << Math.Min(failures - HttpFailureThreshold, 4);
                 var cooldown = TimeSpan.FromTicks(Math.Min(
                     HttpMaximumCooldown.Ticks,
                     HttpInitialCooldown.Ticks * multiplier));
-                blockedUntil = now + cooldown;
-                if (previous == null || previous.BlockedUntil <= now)
-                    openedCooldown = cooldown;
+                openedCooldown = cooldown;
             }
+            // A service that says when it will be back is not asked before then, from its first refusal on.
+            if (statedWait is { } wait && (openedCooldown is not { } own || wait > own)) openedCooldown = wait;
+            if (openedCooldown is { } pause) blockedUntil = now + pause;
 
             _httpFailureStates[routeKey] = new ExtensionHttpFailureState(
                 failures,
@@ -2696,7 +2705,7 @@ public partial class ExtensionHostBridge
     // retries from reaching the service again, and it never grows into the long failure cooldown.
     private void RecordHttpRateLimit(string rateLimitKey, string method, Uri uri, TimeSpan wait)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = _clock.GetUtcNow();
         bool opened;
         lock (_httpFailureLock)
         {
@@ -2722,16 +2731,16 @@ public partial class ExtensionHostBridge
         }
     }
 
-    private static TimeSpan HttpRetryAfter(HttpResponseMessage response)
+    private TimeSpan? HttpRetryAfter(HttpResponseMessage response)
     {
-        var wait = response.Headers.RetryAfter?.Delta ?? response.Headers.RetryAfter?.Date - DateTimeOffset.UtcNow;
-        return wait is not { } value || value <= TimeSpan.Zero ? HttpRateLimitFallback
+        var wait = response.Headers.RetryAfter?.Delta ?? response.Headers.RetryAfter?.Date - _clock.GetUtcNow();
+        return wait is not { } value || value <= TimeSpan.Zero ? null
             : value > HttpMaximumCooldown ? HttpMaximumCooldown : value;
     }
 
+    // A 400 is about the one request that was sent, so it must not take the route away from the next song.
     private static bool ShouldCoolDown(HttpStatusCode statusCode) =>
-        statusCode is HttpStatusCode.BadRequest
-            or HttpStatusCode.Unauthorized
+        statusCode is HttpStatusCode.Unauthorized
             or HttpStatusCode.Forbidden ||
         (int)statusCode >= 500;
 

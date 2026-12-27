@@ -35,6 +35,33 @@ public sealed partial class DurableJobQueueTests
         Assert.Equal("retry_scheduled", job.LastAttemptOutcome);
     }
 
+    [Fact]
+    public async Task Timeouts_WaitLongerEachTimeWhileOtherFailuresKeepTheirShortWait()
+    {
+        async Task<TimeSpan> Wait(string key, string code, int failures)
+        {
+            var queued = await Enqueue("waits", key);
+            var claim = (await _queue.ClaimNextAsync("process", ["waits"]))!;
+            await using (var before = await _factory.CreateDbContextAsync())
+            {
+                var job = await before.Jobs.SingleAsync(item => item.Id == queued.JobId);
+                job.FailureCount = failures - 1;
+                job.MaxAttempts = 20;
+                await before.SaveChangesAsync();
+            }
+            var now = _clock.UtcNow;
+            await _queue.CompleteAsync(claim, DurableJobCompletion.Retry(code, "Too slow."));
+            await using var context = await _factory.CreateDbContextAsync();
+            return (await context.Jobs.SingleAsync(item => item.Id == queued.JobId)).AvailableAt - now;
+        }
+
+        Assert.Equal(TimeSpan.FromSeconds(30), await Wait("first", DurableJobCompletion.TimedOutCode, 1));
+        Assert.Equal(TimeSpan.FromMinutes(1), await Wait("second", DurableJobCompletion.TimedOutCode, 2));
+        Assert.Equal(TimeSpan.FromMinutes(4), await Wait("fourth", DurableJobCompletion.TimedOutCode, 4));
+        Assert.Equal(TimeSpan.FromMinutes(10), await Wait("tenth", DurableJobCompletion.TimedOutCode, 10));
+        Assert.Equal(TimeSpan.FromSeconds(2), await Wait("other", "source_busy", 1));
+    }
+
     private sealed class TimingOutHandler : IDurableJobHandler
     {
         public string JobType => "timing-out";

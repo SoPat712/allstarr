@@ -101,6 +101,10 @@ public sealed record ProviderHealthObservation(
     internal ProviderHealthState? HealthBeforeProbe { get; init; }
     internal ProviderHealthState? TryHealth { get; init; }
     internal bool IsRecordedCheck { get; init; }
+    // Failures of catalog reads somebody waited for. Matching and other background work asks for far more songs than
+    // listeners do, so its failures pause the source for that work only.
+    internal int ListenerFailures { get; init; }
+    internal bool PausedForBackgroundOnly { get; init; }
     // How many times in a row a download source paused again right after its pause ended.
     internal int OpenCount { get; init; }
 }
@@ -502,13 +506,24 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
                 // after the longer pause a failing source gets. A shorter ask is honoured as given.
                 if (busy && retryAfter is { } told && told > TimeSpan.Zero)
                     cooldown = TimeSpan.FromSeconds(Math.Min(told.TotalSeconds, 86400));
+                var background = passive && key.Capability == ProviderCapabilities.Metadata &&
+                    allstarr.Core.Capabilities.ProviderRequestPriority.IsBackground;
+                var listenerFailures = success ? 0 : Math.Min((withinWindow ? previous!.ListenerFailures : 0) + (background ? 0 : 1),
+                    _options.FailureThreshold);
+                var pausedForListeners = comparable && IsCircuitOpen(previous!) && !previous!.PausedForBackgroundOnly;
+                DateTimeOffset? pausedUntil = !opens ? null : background && pausedForListeners ? previous!.RetryAfter : now.Add(cooldown);
+                // A sign-in that no longer works fails for listeners just the same.
+                var backgroundOnly = opens && !pausedForListeners && key.Capability == ProviderCapabilities.Metadata && !authenticationFailure &&
+                    listenerFailures < _options.FailureThreshold && (background || !retryAfter.HasValue);
                 var priorHealth = comparable ? previous!.HealthBeforeProbe ?? previous.Health : ProviderHealthState.Unknown;
                 if (media && !withinWindow && priorHealth == ProviderHealthState.Degraded) priorHealth = ProviderHealthState.Unknown;
                 var health = success ? ProviderHealthState.Healthy : !busy && (!passive && !media || opens) ? ProviderHealthState.Degraded : priorHealth;
                 MakeRoom(key);
                 _observations[key] = new(revision, health,
-                    now, latency, SafeReason(reason), failures, opens ? now.Add(cooldown) : null)
+                    now, latency, SafeReason(reason), failures, pausedUntil)
                 {
+                    ListenerFailures = listenerFailures,
+                    PausedForBackgroundOnly = backgroundOnly,
                     IsRecordedCheck = observedAt.HasValue,
                     TryHealth = recordAttempt ? success ? ProviderHealthState.Healthy : ProviderHealthState.Degraded : null,
                     ReauthenticationRequired = signInCheckedAt.HasValue ? signInExpired :
@@ -561,6 +576,8 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
             _observations[key] = current with
             {
                 ConsecutiveFailures = 0,
+                ListenerFailures = 0,
+                PausedForBackgroundOnly = false,
                 RetryAfter = null,
                 PausedAt = null,
                 FailureWindowStartedAt = null
@@ -611,7 +628,8 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
                     ReasonCode: ProviderError.AppleDownloadGatewayUpdateRequired().Code);
         }
         var current = Get(Key(providerId, accountId, capability.ToString()));
-        var open = current?.RetryAfter > _clock.UtcNow;
+        var open = current?.RetryAfter > _clock.UtcNow &&
+            !(current.PausedForBackgroundOnly && !allstarr.Core.Capabilities.ProviderRequestPriority.IsBackground);
         return new(current?.Health == ProviderHealthState.Healthy ? ProviderRouteHealthState.Healthy :
             ProviderRouteHealthState.Unknown, open, current?.AccountRevision);
     }
@@ -632,6 +650,8 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
                 previous != null && previous.AccountRevision == revision ? previous.RetryAfter : null)
             {
                 PausedAt = previous != null && previous.AccountRevision == revision ? previous.PausedAt : null,
+                ListenerFailures = previous != null && previous.AccountRevision == revision ? previous.ListenerFailures : 0,
+                PausedForBackgroundOnly = previous != null && previous.AccountRevision == revision && previous.PausedForBackgroundOnly,
                 ReauthenticationRequired = previous != null && previous.AccountRevision == revision && previous.ReauthenticationRequired,
                 SignInCheckedAt = previous != null && previous.AccountRevision == revision ? previous.SignInCheckedAt : null,
                 FailureWindowStartedAt = previous != null && previous.AccountRevision == revision ? previous.FailureWindowStartedAt : null,

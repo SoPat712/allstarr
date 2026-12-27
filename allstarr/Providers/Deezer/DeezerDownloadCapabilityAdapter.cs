@@ -290,7 +290,7 @@ public sealed class DeezerDownloadCapabilityAdapter : IProviderDownloadCapabilit
         {
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => new(ProviderErrorKind.Unauthorized),
             HttpStatusCode.NotFound or HttpStatusCode.Gone => ProviderError.TrackUnavailable(),
-            HttpStatusCode.TooManyRequests => new(ProviderErrorKind.RateLimited, TimeSpan.FromSeconds(30)),
+            HttpStatusCode.TooManyRequests => new(ProviderErrorKind.RateLimited, RetryHelper.StatedWait(exception) ?? TimeSpan.FromSeconds(30)),
             >= HttpStatusCode.InternalServerError => new(ProviderErrorKind.TransientFailure),
             _ => new(ProviderErrorKind.PermanentFailure)
         };

@@ -39,7 +39,7 @@ public class RetryHelperTests
     }
 
     [Fact]
-    public async Task RetryWithBackoffAsync_ShouldRetryOn429ThenThrowAfterMaxRetries()
+    public async Task RetryWithBackoffAsync_PassesARateLimitUpAtOnceWithTheWaitTheServiceNamed()
     {
         var attempts = 0;
 
@@ -48,11 +48,14 @@ public class RetryHelperTests
             {
                 attempts++;
                 await Task.Yield();
-                throw new HttpRequestException("rate limited", null, HttpStatusCode.TooManyRequests);
+                var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+                response.Headers.RetryAfter = new(TimeSpan.FromSeconds(90));
+                RetryHelper.EnsureSuccessOrDispose(response);
             }, NullLogger.Instance, maxRetries: 3, initialDelayMs: 1));
 
         Assert.Equal(HttpStatusCode.TooManyRequests, ex.StatusCode);
-        Assert.Equal(3, attempts);
+        Assert.Equal(1, attempts);
+        Assert.Equal(TimeSpan.FromSeconds(90), RetryHelper.StatedWait(ex));
     }
 
     [Fact]
