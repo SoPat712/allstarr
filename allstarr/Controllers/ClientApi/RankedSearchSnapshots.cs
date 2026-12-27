@@ -16,6 +16,8 @@ internal sealed record RankedSearchRow(JsonObject Item, string Section, Song? So
     internal Dictionary<string, double> Scores { get; } = new(StringComparer.Ordinal);
     /// <summary>The library song Allstarr matched this service song to, which proves the two are one recording.</summary>
     internal string? LibraryCopy { get; init; }
+    /// <summary>What people answered about service albums and this library album, or null when that isn't known.</summary>
+    internal IReadOnlyList<LibraryAlbumFix>? AlbumFixes { get; set; }
     /// <summary>"Explicit" or "Clean" once both editions of this album are listed.</summary>
     internal string? Edition { get; set; }
     /// <summary>
@@ -338,8 +340,8 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         if (sections.TryGetValue("artists", out var artistRows)) artistRows.RemoveAll(IsLinked);
     }
 
-    // One row per recording: a copy proven to be a listed song (the same service song from another source, say), or another service's copy of a listed album, joins that row.
-    // Same-named library albums stay separate rows, and so does any copy without proof.
+    // One row per recording: a copy proven to be a listed song (the same service song from another source, say), or a service's
+    // copy of a listed album, joins that row. Two library albums of one name stay separate rows, and so does any copy without proof.
     private RankedSearchRow? Twin(RankedSearchRow row, CancellationToken token) => row.Section is not ("songs" or "albums") ? null
         : Handles(row).SelectMany(handle => handles.GetValueOrDefault(handle) ?? []).FirstOrDefault(listed =>
         {
@@ -350,6 +352,9 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
     private static IEnumerable<string> Handles(RankedSearchRow row) => row.Copies.Prepend(row).SelectMany(copy =>
     {
         var found = new List<string> { copy.Section + ":" + copy.Key };
+        if (copy.Album is { ExternalProvider: { Length: > 0 } service, ExternalId: { Length: > 0 } release }) found.Add("release:" + ServiceCatalog.Key(service, release));
+        // An album someone said is this one may be called something else.
+        found.AddRange((copy.AlbumFixes ?? []).Where(fix => fix.Same).Select(fix => "release:" + ServiceCatalog.Key(fix.ProviderId, fix.AlbumId)));
         if (copy.Section != "songs") return found;
         if ((copy.Native?.Id ?? copy.LibraryCopy) is { } library) found.Add("library:" + library);
         if (copy.Song is not { } song) return found;
@@ -378,12 +383,28 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
     {
         if (ReferenceEquals(listed, row) || listed.Native != null && row.Native != null) return false;
         var pairs = listed.Copies.Prepend(listed).SelectMany(left => row.Copies.Prepend(row).Select(right => (left, right)));
-        if (listed.Section == "albums")
-            return pairs.All(pair => pair.left.Album != null && pair.right.Album != null && MusicSearchService.SameSearchRelease(pair.left.Album, pair.right.Album));
+        if (listed.Section == "albums") return SameAlbum(pairs.ToArray());
         // One proof is enough, as long as the two rows shown don't contradict it.
         return Proven(listed, row) || pairs.Any(pair => Proven(pair.left, pair.right)) &&
             (listed.Song ?? AsSong(listed.Native)) is { } left && (row.Song ?? AsSong(row.Native)) is { } right &&
             MusicSearchService.CanBeOneRecording(left, right);
+    }
+
+    // What someone answered about a library album settles it. Otherwise the copies have to agree, a library album with a
+    // service's by the rule that leaves an owned album out of the services' lists.
+    private static bool SameAlbum((RankedSearchRow left, RankedSearchRow right)[] pairs)
+    {
+        static bool? Answered(RankedSearchRow library, RankedSearchRow service) => service.Album is { ExternalProvider: { } provider, ExternalId: { } id }
+            ? library.AlbumFixes?.FirstOrDefault(fix => fix.Covers(provider, id))?.Same : null;
+        var answers = pairs.Select(pair => Answered(pair.left, pair.right) ?? Answered(pair.right, pair.left)).ToArray();
+        if (answers.Contains(false)) return false;
+        return answers.Contains(true) || pairs.All(pair => pair switch
+        {
+            ({ Album: { } left }, { Album: { } right }) => MusicSearchService.SameSearchRelease(left, right),
+            ({ Native.AlbumMetadata: { } owned, AlbumFixes: not null }, { Album: { } service }) => MusicAlbumReleases.Compatible(owned, service),
+            ({ Album: { } service }, { Native.AlbumMetadata: { } owned, AlbumFixes: not null }) => MusicAlbumReleases.Compatible(owned, service),
+            _ => false
+        });
     }
 
     private static bool Proven(RankedSearchRow listed, RankedSearchRow row)

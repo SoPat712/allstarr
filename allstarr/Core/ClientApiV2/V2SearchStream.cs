@@ -25,7 +25,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
     JellyfinProxyService proxy, JellyfinResponseBuilder builder, JellyfinItemResponseFilter itemFilter,
     IApplicationCache cache, TimeProvider clock, LibraryProviderResolver libraryProvider, IProviderRegistry registry,
     ILibrarySpellings? spellings = null, ListeningLibraries? libraries = null, ILogger<V2SearchStream>? logger = null,
-    SearchLinkResolver? searchLinks = null)
+    SearchLinkResolver? searchLinks = null, LibraryAlbumLinks? albumLinks = null)
 {
     // Reading what a pasted link names comes before the search, so it gets a bound of its own.
     private static readonly TimeSpan LinkWait = TimeSpan.FromSeconds(4);
@@ -128,6 +128,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                 {
                     var links = await savedLinks;
                     var libraryRows = BuildLibraryRows(execution, query, owned, requested, limit, library, links, native.Spelled, token);
+                    await ReadAlbumAnswersAsync(libraryRows);
                     if (libraryRows.Count > 0)
                         await snapshots.AddLibraryAsync(libraryRows, token, MusicSearchService.LinkedKeys(links), native.Spelled);
                 }
@@ -135,6 +136,21 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception) { }
         }, token);
+        // Without the answers an album stays a row of its own: someone may have said that it is another one.
+        async Task ReadAlbumAnswersAsync(IReadOnlyList<RankedSearchRow> rows)
+        {
+            var albums = rows.Where(row => row.Native?.Kind == MusicItemKind.Album).ToArray();
+            if (albumLinks == null || albums.Length == 0) return;
+            try
+            {
+                var answers = await albumLinks.ReadAsync(execution, [.. albums.Select(row => row.Native!.Id)], token);
+                foreach (var row in albums) row.AlbumFixes = answers.GetValueOrDefault(row.Native!.Id) ?? [];
+            }
+            catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested)
+            {
+                logger?.LogDebug("Album answers could not be read for a search ({ErrorType})", error.GetType().Name);
+            }
+        }
         var publishing = snapshots.RunAsync(publishingStop.Token, publishingDeadline.Token);
         // The library knows no typos. Once the services agree on what a misspelt search means, it is asked for that too.
         var topNames = new List<(string Catalogue, IReadOnlyList<string> TopNames)>();
@@ -159,6 +175,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                 var links = await music.SavedArtistLinksAsync(execution,
                     more.Where(item => item.Kind == MusicItemKind.Artist).Select(item => item.Name).ToArray(), token);
                 var rows = BuildLibraryRows(execution, query, more, requested, limit, library, links, null, token);
+                await ReadAlbumAnswersAsync(rows);
                 if (rows.Count > 0) await snapshots.AddLibraryAsync(rows, token, MusicSearchService.LinkedKeys(links));
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }

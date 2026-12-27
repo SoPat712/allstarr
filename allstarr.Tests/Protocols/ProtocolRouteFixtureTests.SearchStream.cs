@@ -48,15 +48,18 @@ public sealed partial class ProtocolRouteFixtureTests
             song["score"]!.GetValue<double>());
         Assert.Equal([("deezer", V2Ids.TrackSource("ext-deezer-song-one")), ("qobuz", V2Ids.TrackSource("ext-qobuz-song-two"))],
             song["alsoOn"]!.AsArray().Select(part => (part!["source"]!.GetValue<string>(), part["id"]!.GetValue<string>())));
-        // The library's same-named album and artist don't hide Deezer's; every hit names its source.
+        // The library's album names Deezer's copy of it, and its same-named artist doesn't hide Deezer's; every hit names its source.
         var albums = final["sections"]!["albums"]!.AsArray();
         var artists = final["sections"]!["artists"]!.AsArray();
-        Assert.Contains(albums, hit => hit!["id"]!.GetValue<string>() == V2Ids.Album("native-album"));
+        var album = Assert.Single(albums)!;
+        Assert.Equal(V2Ids.Album("native-album"), album["id"]!.GetValue<string>());
+        Assert.Equal([V2Ids.Album("native-album"), V2Ids.Album("ext-deezer-album-owned")],
+            album["alsoOn"]!.AsArray().Select(part => part!["id"]!.GetValue<string>()));
         Assert.Contains(artists, hit => hit!["id"]!.GetValue<string>() == V2Ids.Artist("native-artist"));
         var deezer = new[]
         {
             song,
-            Assert.Single(albums, hit => hit!["id"]!.GetValue<string>() == V2Ids.Album("ext-deezer-album-owned"))!,
+            album["alsoOn"]![1]!,
             Assert.Single(artists, hit => hit!["id"]!.GetValue<string>() == V2Ids.Artist("ext-deezer-artist-owned"))!
         };
         Assert.All(deezer, hit => Assert.Equal("deezer", hit["source"]!.GetValue<string>()));
