@@ -43,6 +43,8 @@ public sealed record ProtocolExecutionContext
     /// it by hand, so one set to Manual only is asked too, but one that is off or closed to the listener still isn't.
     /// </summary>
     internal IReadOnlySet<string>? SearchSources { get; init; }
+    /// <summary>Told how many services a streamed search asks for songs, albums and artists, before any of them has answered.</summary>
+    internal Action<int>? SearchAsks { get; init; }
     public ProtocolExecutionContext(
         ProtocolKind protocol,
         string backendInstanceId,

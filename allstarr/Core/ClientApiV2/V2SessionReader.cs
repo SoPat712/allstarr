@@ -69,6 +69,9 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 ["albumIdentity"] = true,
                 // A library album read names its service album (serviceAlbum or couldBe) and the songs the library lacks.
                 ["albumTwins"] = true,
+                // Search comes ranked by what every service lists: the order and "top" are to be shown as they are, and "top" is
+                // null until it is likely to stay.
+                ["rankedSearch"] = true,
                 // An album read lists every source's release of it (versions), to switch between them.
                 ["albumVersions"] = true,
                 // Album summaries (search, artist pages, album reads) carry songCount when it is known.

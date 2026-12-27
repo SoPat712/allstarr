@@ -58,6 +58,7 @@ public sealed partial class ProtocolProviderGateway
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(protocol.CancellationToken, cancellationToken, deadline.Token);
         var token = stop.Token;
         var named = protocol.SearchSources?.Select(NormalizeProvider).ToHashSet(StringComparer.Ordinal);
+        var asks = protocol.SearchAsks;
         IReadOnlyList<string> Asked(IReadOnlyList<string> order) => named == null ? order : order.Where(named.Contains).ToArray();
         protocol = new(protocol.Protocol, protocol.BackendInstanceId, protocol.VerifiedBackendPrincipalId,
             protocol.Principal, protocol.CorrelationId, clock.GetUtcNow().AddSeconds(10), token, protocol.Client)
@@ -79,6 +80,7 @@ public sealed partial class ProtocolProviderGateway
                 var plan = await router.PlanAsync<IProviderMetadataCapability>(Request(protocol, actor,
                     ProviderCapabilityKind.Metadata, "protocol-stream-search", asked,
                     null, purpose: ProviderRoutePurpose.ManualSelection)).WaitAsync(token);
+                asks?.Invoke(plan.Candidates.Count);
                 foreach (var candidate in plan.Candidates)
                     pending.Add((candidate.Provider.Id, MetadataAsync(candidate)));
             }
@@ -107,7 +109,8 @@ public sealed partial class ProtocolProviderGateway
             async Task<(SearchResult, IReadOnlyList<ExternalPlaylist>)> MetadataAsync(ProviderRouteCandidate<IProviderMetadataCapability> candidate)
             {
                 var snapshot = await SearchProviderWithinWindowAsync(candidate, query, limit, songs, albums, artists, settings, token);
-                if (snapshot == null) return (new(), []);
+                // A service that found nothing has answered too.
+                if (snapshot == null) return (new() { Listing = SearchListing.Of(new SearchResult()) }, []);
                 var result = snapshot.Result;
                 var tracks = playable.Contains(NormalizeProvider(candidate.Provider.Id), StringComparer.Ordinal)
                     ? result.Songs.Where(song => IsListable(song, policy)).ToArray() : [];

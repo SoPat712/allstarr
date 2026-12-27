@@ -194,7 +194,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                 return Task.CompletedTask;
             }
             if (link == null && asksServices)
-                late = await providers.StreamSearchAsync(searching, query, limit, requested.Contains("Audio"),
+                late = await providers.StreamSearchAsync(searching with { SearchAsks = snapshots.Expect }, query, limit, requested.Contains("Audio"),
                     requested.Contains("MusicAlbum"), requested.Contains("MusicArtist"), requested.Contains("Playlist"),
                     (provider, results, playlists, _) => Answer(provider, results, playlists), token);
             else if (target != null && asksServices)

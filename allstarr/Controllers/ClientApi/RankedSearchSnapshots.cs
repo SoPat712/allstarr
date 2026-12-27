@@ -155,12 +155,21 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
     // The rows a newcomer could be a copy of, by everything that can prove it.
     private readonly Dictionary<string, List<RankedSearchRow>> handles = new(StringComparer.Ordinal);
     private int revision;
+    // How many services were asked for songs, albums and artists, or none when nobody said, and how many have answered.
+    private volatile int asked;
+    private int answered;
     // Service artists that matched songs tie to a library artist; they live in that artist's alsoOn instead.
     private IReadOnlySet<string> linked = new HashSet<string>();
     // Library artists by normalized name, so a same-named service artist can name the one it might be.
     private ILookup<string, RankedSearchRow> libraryArtists = Array.Empty<RankedSearchRow>().ToLookup(row => "");
     // The library's own spelling of the query ("Cyber Sex" for "cybersex"); every row scores against both.
     private string? spelled;
+
+    /// <summary>
+    /// Says how many services were asked. The top result is then held back until it is likely to stay: the first answers
+    /// often name another song than the rest do, and apps show it large.
+    /// </summary>
+    internal void Expect(int services) => asked = services;
 
     /// <param name="alsoOn">Service artists proven to be an artist already listed; each joins that row's alsoOn.</param>
     /// <param name="listing">Everything the service listed in its own order; without it the rows given count as that.</param>
@@ -214,6 +223,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
                     // The library is asked again for a misspelt search, so its rows can come twice.
                     if (update.Linked is { Count: > 0 } artists) linked = linked.Union(artists).ToHashSet();
                     if (update.Spelled is { Length: > 0 } spelling) spelled = spelling;
+                    if (update.Listing != null) answered++;
                     if (update.Provider is { } service)
                         reader.Add(service, update.Listing ?? SearchListing.Of(update.Rows.Select(row => row.Song).OfType<Song>().ToArray(),
                             update.Rows.Select(row => row.Album).OfType<Album>().ToArray(), update.Rows.Select(row => row.Artist).OfType<Artist>().ToArray()));
@@ -567,7 +577,9 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
             .OrderByDescending(row => row.Score).ThenBy(row => row.Native == null).FirstOrDefault();
         var visible = sections.ToDictionary(pair => pair.Key, pair => pair.Value.Take(limit).ToArray());
         // The best fit by its names is only proposed. Whether it leads is for the rest of the answer to say.
-        var (lead, _) = Lead(exact ?? best, visible, reading, Agreed, token);
+        var (lead, leadAgreed) = Lead(exact ?? best, visible, reading, Agreed, token);
+        // Until half of the services have answered, and they or the listener's library stand behind it, it may still be another.
+        if (late == null && asked > 0 && (answered * 2 < asked || !leadAgreed && lead?.Native == null)) lead = null;
         if (lead != null && !visible[lead.Section].Contains(lead))
             visible[lead.Section] = visible[lead.Section].Take(limit - 1).Append(lead).ToArray();
         ++revision;

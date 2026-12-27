@@ -140,12 +140,14 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             .Returns(release.Task);
         var emitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var batches = new List<string>();
+        var asks = new List<int>();
         var stream = BudgetGateway(clock, new TestMemoryApplicationCache(), fast.Object, slow.Object)
-            .StreamSearchAsync(Context(), "a", 10, true, false, false, false, (provider, _, _, _) =>
-            { batches.Add(provider); emitted.TrySetResult(); return Task.CompletedTask; });
+            .StreamSearchAsync(Context() with { SearchAsks = asks.Add }, "a", 10, true, false, false, false, (provider, results, _, _) =>
+            { Assert.NotNull(results.Listing); batches.Add(provider); emitted.TrySetResult(); return Task.CompletedTask; });
         await emitted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(["deezer"], batches);
         Assert.False(stream.IsCompleted);
+        Assert.Equal([2], asks);
         release.SetResult(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("qobuz", [])));
         Assert.Empty(await stream);
         Assert.Equal(["deezer", "qobuz"], batches);
