@@ -25,6 +25,8 @@ internal sealed record RankedSearchRow(JsonObject Item, string Section, Song? So
     internal (int Service, int Index) Place { get; set; }
     /// <summary>How well an album fits what was typed, before another artist's album steps back for the one named.</summary>
     internal double? AlbumFit { get; set; }
+    /// <summary>The row's names as the top result's rule compares them.</summary>
+    internal SearchTopName? TopName { get; set; }
     /// <summary>
     /// Services whose copy joined this row, id to name. It keeps the ones alsoOn leaves out because their copy has an id
     /// already listed.
@@ -537,11 +539,43 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
             .OrderByDescending(row => row.Score).ThenBy(row => row.Native == null).FirstOrDefault();
         top = pinned ?? (top != null && candidates.Contains(top) && (best == null || !ShouldMoveUp(best, top)) ? top : best);
         var visible = sections.ToDictionary(pair => pair.Key, pair => pair.Value.Take(limit).ToArray());
-        if (top != null && !visible[top.Section].Contains(top))
-            visible[top.Section] = visible[top.Section].Take(limit - 1).Append(top).ToArray();
+        // The best fit by its names is only proposed. Whether it leads is for the rest of the answer to say.
+        var lead = Lead(top, visible, token);
+        if (lead != null && !visible[lead.Section].Contains(lead))
+            visible[lead.Section] = visible[lead.Section].Take(limit - 1).Append(lead).ToArray();
         ++revision;
-        await publish(new(revision, providers.ToArray(), top, mixed.Take(limit).ToArray(), visible, late,
+        await publish(new(revision, providers.ToArray(), lead, mixed.Take(limit).ToArray(), visible, late,
             sections.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray())), waiting);
+    }
+
+    private RankedSearchRow? Lead(RankedSearchRow? proposed, Dictionary<string, RankedSearchRow[]> visible, CancellationToken token)
+    {
+        SearchTopCandidate[] Listed(string section) => visible.TryGetValue(section, out var rows)
+            ? rows.Select(Candidate).OfType<SearchTopCandidate>().ToArray() : [];
+        token.ThrowIfCancellationRequested();
+        var candidate = proposed == null ? null : Candidate(proposed);
+        // A row without names of its own can't be weighed and stands as proposed.
+        if (proposed != null && candidate == null) return proposed;
+        return SearchTopResult.Pick(query, candidate, Listed("songs"), Listed("albums"), Listed("artists"))?.Row as RankedSearchRow;
+    }
+
+    private static SearchTopCandidate? Candidate(RankedSearchRow row)
+    {
+        var kind = IsSong(row) ? SearchTopKind.Song : IsAlbum(row) ? SearchTopKind.Album
+            : row.Artist != null || row.Native?.Kind == MusicItemKind.Artist ? SearchTopKind.Artist
+            : row.Playlist != null ? SearchTopKind.Playlist : (SearchTopKind?)null;
+        if (kind == null) return null;
+        row.TopName ??= kind switch
+        {
+            SearchTopKind.Song => new(row.Song?.Title ?? row.Native!.Name,
+                row.Song is { Artists.Count: > 0 } song ? string.Join(", ", song.Artists) : row.Song?.Artist ?? row.Native?.ArtistText,
+                row.Song?.Album ?? row.Native?.AlbumText),
+            SearchTopKind.Album => new(row.Album?.Title ?? row.Native!.Name, row.Album?.Artist ?? row.Native?.ArtistText),
+            SearchTopKind.Artist => new(row.Artist?.Name ?? row.Native!.Name),
+            _ => new(row.Playlist!.Name),
+        };
+        return new(kind.Value, row.TopName, row.Native != null, Math.Max(1, row.Sources().Count),
+            row.Album?.SongCount ?? row.Native?.AlbumMetadata?.SongCount, row);
     }
 
     private static bool IsSong(RankedSearchRow row) => row.Song != null || row.Native?.Kind == MusicItemKind.Song;

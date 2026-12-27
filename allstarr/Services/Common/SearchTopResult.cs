@@ -1,0 +1,455 @@
+using System.Globalization;
+using System.Text;
+
+namespace allstarr.Services.Common;
+
+public enum SearchTopKind { Song, Album, Artist, Playlist }
+
+/// <summary>A result's names taken apart as the top result's rule compares them.</summary>
+public sealed class SearchTopName
+{
+    private static readonly HashSet<string> OtherVersions = new(StringComparer.Ordinal)
+    {
+        "remix", "mix", "edit", "live", "karaoke", "cover", "acoustic", "instrumental", "sped", "slowed", "tribute", "demo",
+    };
+    private static readonly HashSet<string> GuestWords = new(StringComparer.Ordinal) { "feat", "ft", "featuring", "with" };
+    private static readonly HashSet<string> UsualVersions = new(StringComparer.Ordinal)
+    {
+        "remaster", "remastered", "explicit", "clean", "deluxe", "expanded", "edition", "anniversary", "bonus", "track",
+        "album", "single", "version", "original", "mono", "stereo", "from", "the", "motion", "picture", "soundtrack",
+    };
+    private static readonly HashSet<string> Imitations = new(StringComparer.Ordinal)
+    {
+        "karaoke", "style", "originally", "performed", "popular", "tribute", "rendition", "emulation",
+    };
+    private static readonly string[] CreditSeparators = [",", " & ", " feat. ", "×"];
+    private static readonly string[] NoteSeparators = [" - ", " (", " ["];
+
+    /// <summary>The title or name as it is compared, and the same without its version note.</summary>
+    public string Title { get; }
+    public string BaseTitle { get; }
+    /// <summary>Whether the version note, if there is one, leaves it the same recording: "2013 Remaster", not "Live".</summary>
+    public bool IsPlainVersion { get; }
+    /// <summary>Each artist credited, and all of them as written, for "Hall &amp; Oates".</summary>
+    public IReadOnlyList<string> Artists { get; }
+    /// <summary>The words of the guests a version note names: "(feat. SZA)".</summary>
+    public IReadOnlyList<string> Guests { get; }
+    /// <summary>The whole version note's words.</summary>
+    public IReadOnlyList<string> Note { get; }
+    /// <summary>The version note's other words, but for those the usual release can have too, such as "2013 Remaster".</summary>
+    public IReadOnlySet<string> VersionWords { get; }
+    /// <summary>Somebody else's take on the song, as its version note says: "(In the Style of …)".</summary>
+    public bool IsImitation { get; }
+    public IReadOnlyList<string> ArtistWords { get; }
+    public IReadOnlyList<string> AlbumWords { get; }
+    /// <summary>The words of every name the result has, in order: title, artists, album.</summary>
+    public IReadOnlyList<string> AllWords { get; }
+
+    public SearchTopName(string title, string? artist = null, string? album = null)
+    {
+        var whole = SearchTopResult.Words(title);
+        var cut = BaseLength(title);
+        Title = Name(whole);
+        BaseTitle = cut == title.Length ? Title : Name(SearchTopResult.Words(title[..cut]));
+        Note = cut == title.Length ? [] : SearchTopResult.Words(title[cut..]);
+        var guestStart = Note.ToList().FindIndex(GuestWords.Contains);
+        Guests = guestStart < 0 ? [] : Note.Skip(guestStart + 1).ToArray();
+        var version = Note.Take(guestStart < 0 ? Note.Count : guestStart).ToHashSet(StringComparer.Ordinal);
+        IsPlainVersion = !version.Overlaps(OtherVersions);
+        VersionWords = version.Where(word => !UsualVersions.Contains(word) &&
+            !int.TryParse(word, NumberStyles.None, CultureInfo.InvariantCulture, out _)).ToHashSet(StringComparer.Ordinal);
+        IsImitation = version.Overlaps(Imitations);
+        Artists = Credited(artist ?? "");
+        ArtistWords = SearchTopResult.Words(artist ?? "");
+        AlbumWords = SearchTopResult.Words(album ?? "");
+        AllWords = [.. whole, .. ArtistWords, .. AlbumWords];
+    }
+
+    /// <summary>A name as it is compared: its words, without "and", which is also written "&amp;".</summary>
+    public static string Name(string text) => Name(SearchTopResult.Words(text));
+
+    private static string Name(IReadOnlyList<string> words)
+    {
+        var telling = words.Where(word => word != "and").ToArray();
+        return string.Join(' ', telling.Length == 0 ? words : telling);
+    }
+
+    // A title without its trailing version note: "Song - 2012 Remaster", "Song (Live)" and "Song [Mono]" give "Song".
+    private static int BaseLength(string title)
+    {
+        var length = title.Length;
+        foreach (var separator in NoteSeparators)
+            if (title.IndexOf(separator, 0, length, StringComparison.Ordinal) is > 0 and var at) length = at;
+        return length;
+    }
+
+    private static string[] Credited(string text)
+    {
+        if (text.Length == 0) return [];
+        var parts = text.Split(CreditSeparators, StringSplitOptions.None);
+        if (parts.Length == 1) return [Name(text)];
+        var names = parts.Select(Name).Where(name => name.Length > 0).ToArray();
+        var whole = Name(text);
+        return names.Contains(whole, StringComparer.Ordinal) ? names : [.. names, whole];
+    }
+}
+
+/// <param name="Services">On how many of the listener's services it is, the library counted as one.</param>
+/// <param name="SongCount">An album's number of songs, when the service tells.</param>
+/// <param name="Row">Whatever the caller wants back with the pick.</param>
+public sealed record SearchTopCandidate(SearchTopKind Kind, SearchTopName Name, bool IsOwn, int Services, int? SongCount = null,
+    object? Row = null)
+{
+    internal string Title => Name.Title;
+    internal string BaseTitle => Name.BaseTitle;
+    /// <summary>The artist an album or song is by, first of those credited.</summary>
+    internal string Artist => Name.Artists.Count > 0 ? Name.Artists[0] : "";
+}
+
+/// <summary>
+/// The top result's rule. Whatever it picks is a sure match for what was typed, a name spelled nearly so, or nothing: a
+/// line of lyrics or a jumble of letters has no top result.
+///
+/// Most well-known titles are also the name of an artist hardly anybody knows, so the best-fitting name alone led
+/// "hotel california" with a stranger. The rest of the answer tells them apart. Services order their answers by what
+/// people listen to: of the songs found for an artist people know, most are theirs, and a stranger who shares a song's
+/// title has none of them. A song or album that many services list is the one people mean; an upload or a leak is on one.
+/// </summary>
+public static class SearchTopResult
+{
+    private static readonly HashSet<string> Joining = new(StringComparer.Ordinal)
+    {
+        "a", "an", "and", "by", "feat", "featuring", "ft", "the", "vs", "with", "x",
+    };
+
+    /// <param name="proposed">The result that fits the typed words best by its names alone.</param>
+    /// <param name="songs">The songs found, in the order they are listed; likewise the albums and artists.</param>
+    public static SearchTopCandidate? Pick(string query, SearchTopCandidate? proposed, IReadOnlyList<SearchTopCandidate> songs,
+        IReadOnlyList<SearchTopCandidate> albums, IReadOnlyList<SearchTopCandidate> artists)
+    {
+        // A pasted link names one song, album or artist; its words are in no name.
+        if (IsLink(query)) return proposed;
+        return new Choice(query, proposed, songs, albums, artists).Pick();
+    }
+
+    private static bool IsLink(string query) => !query.Trim().Any(char.IsWhiteSpace) &&
+        Uri.TryCreate(query.Trim(), UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" && uri.Host.Length > 0;
+
+    /// <summary>
+    /// The words of a name or of what was typed, without case, accents, apostrophes or punctuation. A sign that stands for a
+    /// letter inside a word reads as the letter: "P!nk" is "pink" and "A$AP" is "asap".
+    /// </summary>
+    public static IReadOnlyList<string> Words(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return [];
+        var spelled = new StringBuilder(text.Length);
+        for (var index = 0; index < text.Length; index++)
+        {
+            var (before, after) = (index > 0 && char.IsLetter(text[index - 1]), index + 1 < text.Length && char.IsLetter(text[index + 1]));
+            spelled.Append(text[index] switch
+            {
+                '$' when before || after => 's',
+                '!' when before && after => 'i',
+                '@' when before && after => 'a',
+                var character => character,
+            });
+        }
+        var words = new List<string>();
+        var word = new StringBuilder();
+        foreach (var rune in spelled.ToString().Normalize(NormalizationForm.FormD).EnumerateRunes())
+        {
+            if (rune.Value is '\'' or '\u2019' or '\u2018' || Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark) continue;
+            if (Rune.IsLetterOrDigit(rune)) word.Append(Rune.ToLowerInvariant(rune).ToString());
+            else if (word.Length > 0)
+            {
+                words.Add(word.ToString().Normalize(NormalizationForm.FormC));
+                word.Clear();
+            }
+        }
+        if (word.Length > 0) words.Add(word.ToString().Normalize(NormalizationForm.FormC));
+        return words;
+    }
+
+    private sealed class Choice
+    {
+        private readonly string typed;
+        private readonly IReadOnlyList<string> typedWords;
+        private readonly string[] telling;
+        private readonly SearchTopCandidate? proposed;
+        private readonly IReadOnlyList<SearchTopCandidate> songs;
+        private readonly IReadOnlyList<SearchTopCandidate> albums;
+        private readonly IReadOnlyList<SearchTopCandidate> artists;
+        private readonly SearchTopCandidate[] everything;
+        private readonly bool titleIsKnown;
+
+        internal Choice(string query, SearchTopCandidate? proposed, IReadOnlyList<SearchTopCandidate> songs,
+            IReadOnlyList<SearchTopCandidate> albums, IReadOnlyList<SearchTopCandidate> artists)
+        {
+            typedWords = Words(query);
+            typed = SearchTopName.Name(query);
+            telling = typedWords.Where(word => !Joining.Contains(word)).ToArray();
+            this.proposed = proposed;
+            // The proposed result can stand outside the lists, which each have a limit.
+            IReadOnlyList<SearchTopCandidate> With(IReadOnlyList<SearchTopCandidate> listed, SearchTopKind kind) =>
+                proposed?.Kind == kind && !listed.Contains(proposed) ? [proposed, .. listed] : listed;
+            this.songs = With(songs, SearchTopKind.Song);
+            this.albums = With(albums, SearchTopKind.Album);
+            this.artists = With(artists, SearchTopKind.Artist);
+            everything = [.. this.songs, .. this.albums];
+            // Many artists have recorded a song called that. Nearly every song people know has dozens of covers, while a
+            // line out of a song's lyrics is the title of a handful of uploads at most.
+            titleIsKnown = typed.Length > 0 &&
+                this.songs.Where(IsTitled).Select(song => song.Artist).Distinct(StringComparer.Ordinal).Count() >= 10;
+        }
+
+        internal SearchTopCandidate? Pick()
+        {
+            if (typed.Length == 0) return proposed;
+            var found = Own() ?? TitleAndMore() ?? Named() ?? NearlyNamed() ?? Fitting();
+            return found == null ? null : OwnCopy(found) ?? found;
+        }
+
+        // The library's own copy of a song or album found on a service.
+        private SearchTopCandidate? OwnCopy(SearchTopCandidate entry)
+        {
+            if (entry.IsOwn || entry.Artist.Length == 0 || entry.Kind is not (SearchTopKind.Song or SearchTopKind.Album)) return null;
+            return (entry.Kind == SearchTopKind.Song ? songs : albums).FirstOrDefault(other =>
+                other.IsOwn && other.Artist == entry.Artist && other.Name.IsPlainVersion && entry.Name.IsPlainVersion &&
+                (other.Title == entry.Title || other.BaseTitle == entry.BaseTitle));
+        }
+
+        // The listener's own, and artists people know.
+        private SearchTopCandidate? Own()
+        {
+            var named = artists.Where(IsNamed).ToArray();
+            if (named.FirstOrDefault(artist => artist.IsOwn) is { } own) return own;
+            var titled = songs.FirstOrDefault(song => song.IsOwn && song.Title == typed)
+                ?? albums.FirstOrDefault(album => album.IsOwn && album.Title == typed)
+                ?? songs.FirstOrDefault(song => song.IsOwn && IsTitled(song) && song.Name.IsPlainVersion)
+                ?? albums.FirstOrDefault(album => album.IsOwn && IsTitled(album))
+                ?? songs.FirstOrDefault(song => song.IsOwn && IsTitled(song));
+            if (titled != null) return titled;
+            if (named.FirstOrDefault(IsKnown) is { } known) return known;
+            // The listener's artist while the name is still being typed, or one of two names: "hall and oates".
+            return proposed is { Kind: SearchTopKind.Artist } && IsSureMatch(proposed) && (proposed.IsOwn || IsKnown(proposed))
+                ? proposed : null;
+        }
+
+        // Whether at least half of the songs found are this artist's. A name that is also a common title finds songs of
+        // that title instead, so half of a long list of albums will do.
+        private bool IsKnown(SearchTopCandidate artist)
+        {
+            double Share(IReadOnlyList<SearchTopCandidate> entries) => entries.Count == 0 ? 0
+                : (double)entries.Count(entry => entry.Name.Artists.Contains(artist.Title, StringComparer.Ordinal)) / entries.Count;
+            return Share(songs) >= 0.5 || albums.Count >= 20 && Share(albums) >= 0.5;
+        }
+
+        private enum Match { Artist, Version }
+
+        // The song or album found by a title typed with its artist, a guest or a version. What fits the words best is
+        // often what answered first, such as a leak or somebody's upload, so the most widespread one is taken.
+        private SearchTopCandidate? TitleAndMore()
+        {
+            // "good luck babe" is a title, not a song called Good Luck by Babe, and "black pink" a name.
+            if (titleIsKnown || artists.Any(artist => IsNamed(artist) && artist.Services > 1)) return null;
+            if (Best(Match.Artist) is { } found) return found;
+            // Only a version typed: what is titled exactly so is meant unless another is on more services.
+            if (Best(Match.Version) is not { } version) return null;
+            var titled = everything.Where(IsTitled).Select(entry => entry.Services).DefaultIfEmpty(0).Max();
+            return version.Services > titled ? version : null;
+        }
+
+        private SearchTopCandidate? Best(Match wanted)
+        {
+            SearchTopCandidate? Of(IReadOnlyList<SearchTopCandidate> entries)
+            {
+                SearchTopCandidate? best = null;
+                // The earlier one stays where they are even.
+                foreach (var entry in entries.Where(entry => MatchOf(entry) == wanted))
+                    if (best == null || Rank(best).CompareTo(Rank(entry)) < 0) best = entry;
+                return best;
+            }
+            var (song, album) = (Of(songs), Of(albums));
+            if (album == null) return song;
+            if (song == null) return album;
+            // A title song is as good a guess as its album, and a single is named after its song. The album was meant when
+            // the song is somebody's leak on one service, or when it is a whole album known far more widely.
+            var isMeant = album.Services > 1 && song.Services == 1 || album.SongCount >= 7 && album.Services > 2 * song.Services;
+            return isMeant && Rank(album).AsTyped >= Rank(song).AsTyped ? album : song;
+        }
+
+        // The version typed or the usual one, then the listener's own, then the most widespread.
+        private (int AsTyped, int Own, int Services) Rank(SearchTopCandidate entry) =>
+            (entry.Name.VersionWords.IsSubsetOf(typedWords) ? 1 : 0, entry.IsOwn ? 1 : 0, entry.Services);
+
+        // What was typed beside the whole title: null when a typed word is in none of the names.
+        private Match? MatchOf(SearchTopCandidate entry)
+        {
+            if (entry.Kind is not (SearchTopKind.Song or SearchTopKind.Album) || IsTitled(entry) || entry.Name.IsImitation) return null;
+            var title = entry.BaseTitle.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (title.Length == 0 || !title.All(typedWords.Contains)) return null;
+            var rest = typedWords.Where(word => !title.Contains(word, StringComparer.Ordinal) && !Joining.Contains(word)).ToArray();
+            if (rest.Length == 0) return null;
+            IReadOnlyList<string> people = [.. entry.Name.Guests, .. entry.Name.ArtistWords];
+            IReadOnlyList<string> album = entry.Kind == SearchTopKind.Song ? entry.Name.AlbumWords : [];
+            static bool Holds(IReadOnlyList<string> names, string word) =>
+                names.Any(name => name.StartsWith(word, StringComparison.Ordinal)) || string.Concat(names).Contains(word, StringComparison.Ordinal);
+            if (rest.Any(word => Holds(people, word)))
+                return rest.All(word => Holds(people, word) || Holds(album, word) || entry.Name.Note.Contains(word, StringComparer.Ordinal))
+                    ? Match.Artist : null;
+            return rest.All(word => entry.Name.Note.Contains(word, StringComparer.Ordinal)) ? Match.Version : null;
+        }
+
+        private SearchTopCandidate? Named()
+        {
+            var song = TitledSong();
+            if (NearArtist() is { } meant && OutweighsSameSpelling(meant)) return meant;
+            if (KnownAlbum(song) is { } album) return album;
+            if (song is not { Services: 1 }) return song;
+            // On a single service a song called what was typed can be anybody's upload, unless the answer has more by the
+            // same artist.
+            if (everything.Count(entry => entry.Artist == song.Artist) > 1) return song;
+            return NearArtist() == null && !artists.Any(artist => IsNamed(artist) && artist.Services > 2) ? song : null;
+        }
+
+        // Whether the artist was meant, though somebody unknown is called or titled a song exactly what was typed:
+        // "lana del ray" is on fewer than half the services Lana Del Rey is on. "Led Zeppelin IV" is their album.
+        private bool OutweighsSameSpelling(SearchTopCandidate artist) => !titleIsKnown &&
+            !artists.Any(other => IsNamed(other) && other.Services * 2 > artist.Services) && !HasNamesake(artist);
+
+        // Whether a song or an album of the artist's own is titled what was typed.
+        private bool HasNamesake(SearchTopCandidate artist) =>
+            everything.Any(entry => IsTitled(entry) && entry.Name.Artists.Contains(artist.Title, StringComparer.Ordinal));
+
+        private SearchTopCandidate? TitledSong()
+        {
+            if (proposed is { Kind: SearchTopKind.Song, Services: > 1 } && proposed.Title == typed) return proposed;
+            var first = songs.Take(3).ToArray();
+            return first.FirstOrDefault(song => song.Title == typed || IsTitled(song) && song.Name.IsPlainVersion)
+                ?? first.FirstOrDefault(IsTitled);
+        }
+
+        // A whole album of that title, at least as widespread as the song, whose artist the answer knows better than from
+        // this one title.
+        private SearchTopCandidate? KnownAlbum(SearchTopCandidate? song)
+        {
+            // Not singles and EPs, which are named after their song. A service that doesn't tell the length may stand.
+            var whole = albums.Take(20).Where(album => IsTitled(album) && (album.SongCount ?? 7) >= 7).ToArray();
+            if (whole.Length == 0 || song != null && whole.Any(album => album.Artist == song.Artist)) return null;
+            // An album with a title song is what was typed only as much as the song is.
+            var known = whole.Where(album => everything.Count(entry => entry.Artist == album.Artist) >= 2 &&
+                !songs.Any(entry => IsTitled(entry) && entry.Artist == album.Artist)).ToArray();
+            if (known.Length == 0) return null;
+            var album = known.MaxBy(entry => entry.Services)!;
+            if (album.Services < 0.7 * everything.Max(entry => entry.Services)) return null;
+            if (song == null) return album;
+            var singles = albums.Where(entry => IsTitled(entry) && entry.Artist == song.Artist && (entry.SongCount ?? 1) < 5);
+            return album.Services >= singles.Append(song).Max(entry => entry.Services) ? album : null;
+        }
+
+        // Names spelled nearly as typed.
+        private SearchTopCandidate? NearlyNamed()
+        {
+            if (NearArtist() is { } near && !HasNamesake(near)) return near;
+            var artist = artists.FirstOrDefault(IsNamed);
+            if (artist is { Services: > 2 }) return artist;
+            return TitledSong() ?? albums.Take(3).FirstOrDefault(album => album.Title == typed)
+                ?? albums.Take(3).FirstOrDefault(IsTitled) ?? artist;
+        }
+
+        // "olivia rodrgio" is Olivia Rodrigo: the name is a letter or two away, and either many of the songs found are
+        // theirs or they are on about as many services as any artist found.
+        private SearchTopCandidate? NearArtist()
+        {
+            var most = artists.Select(artist => artist.Services).DefaultIfEmpty(1).Max();
+            return artists.Take(5).FirstOrDefault(artist =>
+                !IsNamed(artist) && IsNear(artist.Title, typed) &&
+                (songs.Count(song => song.Name.Artists.Contains(artist.Title, StringComparer.Ordinal)) >= 0.25 * Math.Max(songs.Count, 1) ||
+                 artist.Services > 2 && artist.Services >= 0.7 * most));
+        }
+
+        // The proposed result when it has every typed word, else the first that has them, else one with a word misspelled.
+        private SearchTopCandidate? Fitting()
+        {
+            if (proposed != null && IsSureMatch(proposed)) return proposed;
+            // One word is in many names.
+            if (telling.Length <= 1) return null;
+            SearchTopCandidate[] first = [.. songs.Take(3), .. albums.Take(3)];
+            return first.FirstOrDefault(IsSureMatch)
+                ?? (proposed == null ? first : first.Prepend(proposed)).FirstOrDefault(IsNearlyTyped);
+        }
+
+        private bool IsNearlyTyped(SearchTopCandidate entry)
+        {
+            var names = entry.Title.Split(' ').Concat(entry.Name.Artists.SelectMany(artist => artist.Split(' '))).ToArray();
+            return telling.All(word => names.Any(name => name.StartsWith(word, StringComparison.Ordinal) ||
+                word.Length >= 4 && name.Length >= 4 && IsWithinTypo(word, name)));
+        }
+
+        // Whether every word typed is in the result's own names. A word still being typed counts by its start ("charl" for
+        // "Charli"). Small words between names ("walk by griff", "hall and oates") are in no name and decide nothing.
+        private bool IsSureMatch(SearchTopCandidate entry)
+        {
+            var words = telling.Length == 0 ? typedWords : telling;
+            if (words.Count == 0) return true;
+            var named = entry.Kind is SearchTopKind.Artist or SearchTopKind.Playlist ? Words(entry.Title) : entry.Name.AllWords;
+            // A name written with signs, "AC/DC" typed as "acdc", matches as one run of letters. The run starts where a word
+            // does: "halo" is in the middle of "Alphalove" and says nothing about it.
+            var joined = string.Concat(named);
+            return words.All(word =>
+            {
+                if (named.Any(name => name.StartsWith(word, StringComparison.Ordinal))) return true;
+                if (word.Length < 3) return false;
+                if (HasNoWordSpaces(word)) return joined.Contains(word, StringComparison.Ordinal);
+                var at = 0;
+                foreach (var name in named)
+                {
+                    if (joined.AsSpan(at).StartsWith(word, StringComparison.Ordinal)) return true;
+                    at += name.Length;
+                }
+                return false;
+            });
+        }
+
+        // "black pink" is BLACKPINK, and "beatles" The Beatles.
+        private bool IsNamed(SearchTopCandidate artist) => artist.Title == typed ||
+            WithoutArticle(artist.Title) == WithoutArticle(typed) || artist.Title.Replace(" ", "") == typed.Replace(" ", "");
+
+        private bool IsTitled(SearchTopCandidate entry) =>
+            WithoutArticle(entry.BaseTitle) == WithoutArticle(typed) || entry.Title == typed;
+    }
+
+    // Scripts that write their words without spaces between them, such as Japanese, Chinese or Thai.
+    private static bool HasNoWordSpaces(string text) => text.Any(character => character >= '\u2E80' || character is >= '\u0E00' and <= '\u0EFF');
+
+    private static string WithoutArticle(string name) => name.StartsWith("the ", StringComparison.Ordinal) ? name[4..] : name;
+
+    // Whether two names are a slip of the finger apart: one letter, or two in a longer name.
+    private static bool IsNear(string first, string second)
+    {
+        (first, second) = (first.Replace(" ", ""), second.Replace(" ", ""));
+        return Math.Min(first.Length, second.Length) >= 5 && first != second && IsWithinTypo(first, second);
+    }
+
+    private static bool IsWithinTypo(string first, string second)
+    {
+        var limit = Math.Min(first.Length, second.Length) < 10 ? 1 : 2;
+        if (Math.Abs(first.Length - second.Length) > limit) return false;
+        // Letters changed, left out, added or swapped with their neighbour, row by row.
+        int[] before = [], last = Enumerable.Range(0, second.Length + 1).ToArray();
+        for (var row = 0; row < first.Length; row++)
+        {
+            var next = new int[second.Length + 1];
+            next[0] = row + 1;
+            for (var column = 0; column < second.Length; column++)
+            {
+                var steps = Math.Min(Math.Min(next[column] + 1, last[column + 1] + 1), last[column] + (first[row] == second[column] ? 0 : 1));
+                if (row > 0 && column > 0 && first[row] == second[column - 1] && first[row - 1] == second[column])
+                    steps = Math.Min(steps, before[column - 1] + 1);
+                next[column + 1] = steps;
+            }
+            (before, last) = (last, next);
+        }
+        return last[second.Length] <= limit;
+    }
+}

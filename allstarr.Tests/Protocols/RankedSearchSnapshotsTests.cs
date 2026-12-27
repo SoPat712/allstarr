@@ -424,7 +424,7 @@ public sealed class RankedSearchSnapshotsTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task RankedSnapshotsOfferAPoorMatchAsTheTopResultOnlyWhenNothingBetterCame(bool betterComes)
+    public async Task RankedSnapshotsOfferNoTopResultUntilSomethingCalledWhatWasTypedCame(bool betterComes)
     {
         var clock = new ManualTimeProvider();
         var emitted = Channel.CreateUnbounded<JsonNode>();
@@ -446,7 +446,8 @@ public sealed class RankedSearchSnapshotsTests
         await running.WaitAsync(TimeSpan.FromSeconds(5));
         var last = await emitted.Reader.ReadAsync();
         while (emitted.Reader.TryRead(out var later)) last = later;
-        Assert.Equal(betterComes ? "halo" : "1999 (Alphalove remix)", last["top"]!["Id"]!.GetValue<string>());
+        // Letters found inside another word are no answer: the song stays listed and nothing leads.
+        Assert.Equal(betterComes ? "halo" : null, last["top"]?["Id"]!.GetValue<string>());
     }
 
     private static string[] Ids(JsonNode snapshot, string section) =>
