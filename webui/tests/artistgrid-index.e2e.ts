@@ -140,3 +140,19 @@ test("A build that stopped early says why, and a source that is off offers no co
   await expect(page.getByRole("heading", { name: "ArtistGrid" }).first()).toBeVisible();
   await expect(card(page)).toHaveCount(0);
 });
+
+test("A copy that is already there can be removed while the source is off", async ({ page }) => {
+  const state = await mockArtistGrid(page, { ...built, index: { ...built.index!, unreadLists: 2 } }, "off");
+  await page.goto("/#/sources/services/artistgrid");
+
+  await expect(card(page)).toContainText("ArtistGrid didn't send 2 lists. An earlier copy stays in use");
+  await expect(card(page).getByRole("button", { name: "Refresh" })).toHaveCount(0);
+  await card(page).getByRole("button", { name: "Remove…" }).click();
+  await page
+    .getByRole("alertdialog")
+    .or(page.getByRole("dialog"))
+    .getByRole("button", { name: "Remove", exact: true })
+    .click();
+  await expect(card(page)).toHaveCount(0);
+  expect(state.calls).toEqual(["DELETE token"]);
+});

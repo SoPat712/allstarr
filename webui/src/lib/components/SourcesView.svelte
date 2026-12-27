@@ -1993,9 +1993,11 @@
                     {#snippet afterStrip()}{@render sourceUseAndFacts(pageSource!)}{/snippet}
                   </SourceHealthHistory>{/await}{/key}
             {:else}{@render sourceUseAndFacts(pageSource)}{/if}
-            <!-- Keeping a copy of ArtistGrid's lists is the administrator's choice, and pointless while the source is off. -->
-            {#if administrator && pageSource.id === "artistgrid" && pageSource.useMode !== "off"}
+            <!-- Keeping a copy of ArtistGrid's lists is the administrator's choice. While the source is off, only a copy that is
+                 already there can be removed. -->
+            {#if administrator && pageSource.id === "artistgrid"}
               {#await import("$lib/components/ArtistGridSongIndex.svelte") then { default: ArtistGridSongIndex }}<ArtistGridSongIndex
+                  sourceOff={pageSource.useMode === "off"}
                 />{/await}
             {/if}
 
