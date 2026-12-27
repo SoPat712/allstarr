@@ -172,11 +172,13 @@ public sealed class MusicSearchServiceTests
     {
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
         var services = new TaskCompletionSource<SearchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var gateway = new Mock<IProtocolProviderGateway>();
         gateway.Setup(item => item.SearchAsync(_context, "Track", 20, 0, 0, null)).Returns(() =>
         {
             // The services answered at once with what was typed, but their rows take long to put together.
             ProtocolProviderGateway.CurrentAppAnswer!.ServiceAnswered(true);
+            answered.SetResult();
             return services.Task;
         });
         var settings = new allstarr.Models.Settings.CacheSettings { SearchAppWaitMilliseconds = 300 };
@@ -194,6 +196,7 @@ public sealed class MusicSearchServiceTests
             var pending = service.SearchAsync(_context, request,
                 new FakeNative([new(MusicItemKind.Song, "native", "Track", "Artist", "library row")]));
             await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(300));
+            await answered.Task.WaitAsync(TimeSpan.FromSeconds(30));
             clock.Advance(TimeSpan.FromMilliseconds(300));
             await clock.WaitForTimersAsync(MusicSearchService.AppMergeGrace);
             clock.Advance(MusicSearchService.AppMergeGrace);
