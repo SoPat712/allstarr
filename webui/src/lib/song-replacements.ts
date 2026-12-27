@@ -77,7 +77,9 @@ const post = <T>(url: string, csrf: string, body: unknown = {}) =>
   });
 
 export const songReplacements = {
-  list: (signal?: AbortSignal) => json<{ replacements: SongReplacement[]; csrfToken: string }>(base, { signal }),
+  /** `supported` is false with a media server whose files Allstarr can't replace. */
+  list: (signal?: AbortSignal) =>
+    json<{ supported: boolean; replacements: SongReplacement[]; csrfToken: string }>(base, { signal }),
   /** Gets the chosen version and checks it. Nothing in the library changes until `replace`. */
   start: (
     request: { libraryTrackId: string; providerId: string; externalId: string; reason: ReplacementReason },

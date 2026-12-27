@@ -124,7 +124,13 @@ const found = (externalId: string, values: object = {}) => ({
 
 async function mockReplace(
   page: Page,
-  options: { admin?: boolean; items?: SongReplacement[]; fail?: string; refuse?: Record<string, object> } = {},
+  options: {
+    admin?: boolean;
+    supported?: boolean;
+    items?: SongReplacement[];
+    fail?: string;
+    refuse?: Record<string, object>;
+  } = {},
 ) {
   await mockForYou(page, { admin: options.admin ?? true });
   const state = {
@@ -187,7 +193,9 @@ async function mockReplace(
       state.lists++;
       return options.fail
         ? route.fulfill({ status: 500, json: { error: options.fail } })
-        : route.fulfill({ json: { replacements: state.items, csrfToken: token } });
+        : route.fulfill({
+            json: { supported: options.supported ?? true, replacements: state.items, csrfToken: token },
+          });
     }
     state.posts.push({
       path: [action ?? "start", target].filter(Boolean).join(" "),
@@ -364,6 +372,14 @@ test("Offers a retry when the list can't load", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
+test("Says so when the media server isn't Jellyfin", async ({ page }) => {
+  await mockReplace(page, { items: [], supported: false });
+  await page.goto("/#/library/replace?find=Paper%20lanterns");
+  await expect(page.getByText("Works with Jellyfin only")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Replace a song" })).toHaveCount(0);
+  await expect(panel(page)).toHaveCount(0);
+});
+
 test("Listeners don't get the page", async ({ page }) => {
   const state = await mockReplace(page, { admin: false });
   await page.goto("/#/library/playlists");
@@ -373,6 +389,10 @@ test("Listeners don't get the page", async ({ page }) => {
   await expect(page.getByRole("table", { name: "Replaced songs" })).toHaveCount(0);
   expect(state.lists).toBe(0);
 });
+
+/** The song's name has room for whole words, also beside an open panel. */
+const expectReadableSongs = async (page: Page) =>
+  expect((await row(page, "Paper lanterns").locator("td").first().boundingBox())!.width).toBeGreaterThan(150);
 
 const many = () => [
   replacement(),
@@ -403,6 +423,7 @@ for (const [width, scheme] of [
     await row(page, "Paper lanterns").getByRole("button", { name: "Compare Paper lanterns" }).click();
     await lyric(page, "Carry every word I said").click();
     await expectNoEscapedText(page);
+    if (width >= 1280) await expectReadableSongs(page);
     await page.screenshot({ path: `test-results/shots-ui-replace/compare-${width}.png` });
     await page.getByRole("button", { name: "Pick another version" }).click();
     await expect(page.getByRole("radiogroup", { name: "The version you want" }).getByRole("radio")).toHaveCount(3);
@@ -417,6 +438,8 @@ for (const width of [390, 320])
     await page.goto("/#/library/replace");
     await expect(row(page, "Paper lanterns")).toBeVisible();
     await expectContainedMobileGeometry(page);
+    await expectReadableSongs(page);
+    await expect(row(page, "Paper lanterns").getByText("Ready to compare").filter({ visible: true })).toHaveCount(1);
     await page.screenshot({ path: `test-results/shots-ui-replace/list-${width}.png`, fullPage: true });
     await row(page, "Paper lanterns").getByRole("button", { name: "Compare Paper lanterns" }).click();
     await lyric(page, "Carry every word I said").click();

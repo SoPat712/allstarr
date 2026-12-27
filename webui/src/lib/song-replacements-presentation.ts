@@ -66,6 +66,13 @@ export function soundWarning(check: string | null | undefined) {
   return "";
 }
 
+/** Said when somebody replaces a clean version and both files turn out to be one recording. */
+export function sameRecordingNote(item: Pick<SongReplacement, "old" | "new" | "reason">) {
+  return item.reason === "clean" && item.old?.isrc && item.old.isrc === item.new?.isrc
+    ? "Both files have the same recording code, so yours may be this version already. Listen to both to be sure."
+    : "";
+}
+
 export function comparisonRows(item: Pick<SongReplacement, "old" | "new">) {
   const { old, new: fresh } = item;
   const both = (label: string, of: (file: ReplacementFile) => string) => ({

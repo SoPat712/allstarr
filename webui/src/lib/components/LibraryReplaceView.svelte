@@ -26,14 +26,15 @@
   type Column = "song" | "new" | "state" | "open";
   const columns: DataColumn<Column>[] = [
     { key: "song", label: "Song" },
-    { key: "new", label: "New version", wide: true, width: "14rem" },
-    { key: "state", label: "Status", width: "12.5rem" },
-    { key: "open", label: "", srLabel: "Open", align: "end", width: "7rem" },
+    { key: "new", label: "New version", wide: true, width: "9rem" },
+    { key: "state", label: "Status", wide: true, width: "11.5rem" },
+    { key: "open", label: "", srLabel: "Open", align: "end", width: "7.5rem" },
   ];
   // While a file is fetched or moved, the list is read again until it says that this is done.
   const EVERY = 1_500;
 
   let items = $state<SongReplacement[] | null>(null),
+    supported = $state(true),
     providers = $state<ProviderDefinition[]>([]),
     error = $state("");
   let selectedId = $state<string | null>(null),
@@ -60,7 +61,8 @@
     try {
       const result = await songReplacements.list();
       if (current !== revision) return;
-      [items, csrf, error] = [result.replacements, result.csrfToken, ""];
+      [items, supported, csrf, error] = [result.replacements, result.supported, result.csrfToken, ""];
+      if (!supported) open = false;
     } catch (cause) {
       if (current === revision) error = messageOf(cause, "Your replacements could not be loaded.");
     }
@@ -184,20 +186,23 @@
     title="Replace songs"
     description="Swap a library song for another version from your sources: the explicit one instead of the clean one, a recording you like better, or a good file for a damaged one. You hear both before anything changes, and your old file is kept until you delete it."
   >
-    {#snippet actions()}<RefreshButton label="Refresh" onrefresh={load} /><Button onclick={() => openStart()}>
-        Replace a song
-      </Button>{/snippet}
+    {#snippet actions()}<RefreshButton label="Refresh" onrefresh={load} />{#if supported}<Button
+          onclick={() => openStart()}
+        >
+          Replace a song
+        </Button>{/if}{/snippet}
   </PageHeader>
   {#if error}<ErrorState administrator title="Your replacements are unavailable" detail={error} onretry={load} />{/if}
   {#if !items && !error}<RowsSkeleton count={3} artwork={false} label="Loading your replacements" />
   {:else if items?.length}
     <div class="replace-list">
-      <DataTable label="Replaced songs" {columns} minWidth="40rem" fixed>
+      <DataTable label="Replaced songs" {columns} minWidth="36rem" fixed>
         <tbody>
           {#each items as item (item.id)}{@const chip = replacementChip(item)}
             <tr aria-label={item.title} aria-current={item.id === selectedId && open ? "true" : undefined}>
               <td>
                 <strong>{item.title}</strong><small>{[item.artist, item.album].filter(Boolean).join(" · ")}</small>
+                <span class="on-phone"><StatePill compact tone={chip.tone} text={chip.label} /></span>
               </td>
               <td class="wide">
                 <span class="service">
@@ -209,7 +214,7 @@
                 </span>
                 {#if item.song.rating}<small>{ratingLabel(item.song.rating)}</small>{/if}
               </td>
-              <td><StatePill compact tone={chip.tone} text={chip.label} /></td>
+              <td class="wide"><StatePill compact tone={chip.tone} text={chip.label} /></td>
               <td class="end">
                 <Button
                   size="sm"
@@ -225,6 +230,11 @@
         </tbody>
       </DataTable>
     </div>
+  {:else if items && !error && !supported}
+    <EmptyState
+      title="Works with Jellyfin only"
+      description="Allstarr can't replace files behind a Subsonic server such as Navidrome."
+    />
   {:else if items && !error}
     <EmptyState
       title="Nothing replaced yet"
@@ -346,6 +356,16 @@
   }
   .replace-list :is(strong, small) {
     overflow-wrap: anywhere;
+  }
+  /* The status has no column of its own there. */
+  .on-phone {
+    display: none;
+    margin-top: var(--space-1);
+  }
+  @media (max-width: 650px) {
+    .on-phone {
+      display: block;
+    }
   }
   .service {
     display: inline-flex;

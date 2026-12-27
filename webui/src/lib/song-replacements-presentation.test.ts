@@ -8,6 +8,7 @@ import {
   orderVersions,
   replaceHref,
   replacementChip,
+  sameRecordingNote,
   soundLabel,
   soundWarning,
   versionNotes,
@@ -103,6 +104,14 @@ describe("the two files", () => {
     expect(soundWarning("lossy-transcode-suspected")).toContain("isn't truly lossless");
     expect(soundWarning("genuine")).toBe("");
     expect(soundWarning(null)).toBe("");
+  });
+  it("say when a clean version and the new one are the same recording", () => {
+    const files = (reason: "clean" | "version" | "damaged", old: string | null, fresh: string | null) =>
+      sameRecordingNote({ reason, old: file({ isrc: old }), new: file({ isrc: fresh }) });
+    expect(files("clean", "QZAAA2600001", "QZAAA2600001")).toContain("may be this version already");
+    expect(files("clean", "QZAAA2600001", "QZAAA2600002")).toBe("");
+    expect(files("clean", null, null)).toBe("");
+    expect(files("damaged", "QZAAA2600001", "QZAAA2600001")).toBe("");
   });
 });
 

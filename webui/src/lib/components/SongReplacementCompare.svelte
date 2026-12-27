@@ -16,6 +16,7 @@
     currentLine,
     lineParts,
     ratingLabel,
+    sameRecordingNote,
     soundWarning,
   } from "$lib/song-replacements-presentation";
   import ChoiceGroup from "./patterns/ChoiceGroup.svelte";
@@ -37,6 +38,7 @@
     { value: "new", label: "New version", description: `${ratingLabel(item.new?.rating ?? null)} · ${sourceName}` },
   ]);
   const warning = $derived(soundWarning(item.new?.check));
+  const same = $derived(item.state === "ready" ? sameRecordingNote(item) : "");
 
   let side = $state<ReplacementSide>("new");
   let players = $state<Partial<Record<ReplacementSide, HTMLAudioElement>>>({});
@@ -148,6 +150,7 @@
   <p class="hint">Switching keeps your place in the song.</p>
   {#if unplayable[side]}<Notice tone="warn">Your browser couldn't play this file.</Notice>{/if}
   {#if warning}<Notice tone="warn">{warning}</Notice>{/if}
+  {#if same}<Notice tone="warn">{same}</Notice>{/if}
 </section>
 
 <section class="compare" aria-labelledby={`${uid}-lyrics`}>
