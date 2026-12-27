@@ -2543,6 +2543,8 @@ export type ExtensionSession = {
   lastRenewalFailure?: string | null;
   // The sign-in helper: can sign in ("ready"), is signing in ("working"), could not ("failed"); absent when it is off.
   helper?: "ready" | "working" | "failed" | null;
+  // When the helper tries again, after a try that didn't go through; absent while it is at it.
+  helperRetryAt?: string | null;
 };
 
 export type ExtensionStoreItem = {

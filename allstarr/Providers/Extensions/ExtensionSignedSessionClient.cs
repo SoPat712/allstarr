@@ -35,6 +35,8 @@ public sealed record ExtensionSessionView(
     // Whether the sign-in helper can sign this connection in ("ready"), is doing so ("working") or could not ("failed");
     // null when it is off or this service cannot use it, and the administrator verifies by hand.
     public string? Helper { get; init; }
+    // When the helper tries again, after a try that didn't go through; null while it is at it.
+    public DateTimeOffset? HelperRetryAt { get; init; }
 }
 
 public static class ExtensionSessionStates

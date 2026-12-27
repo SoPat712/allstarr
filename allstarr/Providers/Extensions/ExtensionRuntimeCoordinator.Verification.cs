@@ -23,13 +23,17 @@ public sealed partial class ExtensionRuntimeCoordinator
         var jobs = await db.Jobs.AsNoTracking().Where(item => item.Type == ExtensionSessionVerificationJobHandler.Type &&
                 item.ProviderAccountId == accountId && item.IdempotencyKey.StartsWith(prefix))
             .OrderByDescending(item => item.CreatedAt).Take(20)
-            .Select(item => new { item.State, item.CreatedAt, item.CompletedAt }).ToListAsync(cancellationToken);
+            .Select(item => new { item.State, item.CreatedAt, item.CompletedAt, item.AvailableAt }).ToListAsync(cancellationToken);
         // Work still queued wins; otherwise the attempt that finished last says whether the helper gave up.
         var helper = jobs.Any(job => job.State is DurableJobState.Pending or DurableJobState.Running or DurableJobState.RetryScheduled)
             ? "working"
             : jobs.OrderByDescending(job => job.CompletedAt ?? job.CreatedAt).FirstOrDefault()?.State == DurableJobState.Failed
                 ? "failed" : "ready";
-        return view with { Helper = helper };
+        // A try that is only waiting for its time isn't one under way.
+        var now = _timeProvider.GetUtcNow();
+        DateTimeOffset? retryAt = jobs.Any(job => job.State is DurableJobState.Pending or DurableJobState.Running) ? null
+            : jobs.Where(job => job.State == DurableJobState.RetryScheduled && job.AvailableAt > now).Min(job => (DateTimeOffset?)job.AvailableAt);
+        return view with { Helper = helper, HelperRetryAt = retryAt };
     }
 
     // A refused sign-in asks the helper once in this time per connection, however many songs fail at once; the queued

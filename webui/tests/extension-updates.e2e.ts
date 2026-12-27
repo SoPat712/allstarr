@@ -685,6 +685,21 @@ test("extension sign-in goes to the sign-in helper without opening the verificat
   expect(mock.writes.at(-1)).toEqual({ action: "start", body: { expectedRevision: 1, accountId: "signed-account" } });
 });
 
+test("extension sign-in says when the sign-in helper tries again after a try that was turned down", async ({
+  page,
+}) => {
+  await mockApi(page);
+  const next = new Date(Date.now() + 4 * 60_000);
+  await mockSignedSessionExtension(page, { state: "signed_out", helper: "working", helperRetryAt: next.toISOString() });
+  await page.goto("#/integrations/services/signed-audio");
+  const panel = page.getByRole("region", { name: "Sign-in" });
+  await expect(panel).toContainText(
+    `tries again at ${next.toLocaleString("en-US", { hour: "numeric", minute: "2-digit" })}.`,
+  );
+  await expect(panel).not.toContainText("under a minute");
+  await expect(panel.getByRole("button", { name: "Verify by hand" })).toBeVisible();
+});
+
 test("extension sign-in offers the verification page only after the sign-in helper could not sign in", async ({
   page,
 }) => {

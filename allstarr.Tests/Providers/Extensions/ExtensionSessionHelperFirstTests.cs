@@ -53,6 +53,20 @@ public sealed partial class ExtensionControlPlaneServiceTests
     }
 
     [Fact]
+    public async Task ATryTheServiceTurnedDownSaysWhenTheNextOneIs()
+    {
+        var fixture = await AutomaticVerificationFixtureAsync();
+        await fixture.Runtime.RefreshSignedSessionsAsync();
+        Assert.Null((await fixture.Runtime.SignedSessionStatusAsync(fixture.Package.Id)).HelperRetryAt);
+        var claim = (await fixture.Queue.ClaimNextAsync("fixture", [ExtensionSessionVerificationJobHandler.Type]))!;
+        await fixture.Queue.CompleteAsync(claim, DurableJobCompletion.Retry("session_bootstrap_unavailable", "The service is busy.", TimeSpan.FromMinutes(5)));
+
+        var waiting = await fixture.Runtime.SignedSessionStatusAsync(fixture.Package.Id);
+        Assert.Equal("working", waiting.Helper);
+        Assert.NotNull(waiting.HelperRetryAt);
+    }
+
+    [Fact]
     public async Task AServiceTheHelperCannotHandleReportsNoHelper()
     {
         var fixture = await AutomaticVerificationFixtureAsync(serviceHost: "api.example.test");

@@ -8,6 +8,7 @@
   import Field from "$lib/components/patterns/Field.svelte";
   import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
   import Notice from "$lib/components/patterns/Notice.svelte";
+  import { formatLocalTime } from "$lib/dates";
   import { renewalFailureText, sessionReasonText, sessionSummary, verificationHost } from "$lib/extensions";
 
   // The sign-in of one extension connection, shown inside that connection's account card: its state in a sentence and
@@ -37,17 +38,20 @@
   // While the sign-in helper can do it, it signs in; the verification page is for when it could not, or is off.
   const helper = $derived(session?.helper ?? null);
   const helperWorking = $derived(helper === "working" && session?.state !== "signed_in");
+  const retryAt = $derived(helperWorking ? (session?.helperRetryAt ?? null) : null);
 
   $effect(() => {
     void packageKey;
     untrack(() => void load(item));
   });
 
-  // Look again every few seconds while the helper works, for up to three minutes.
+  // Look again every few seconds while the helper works, for up to three minutes. A try that waits is left alone till then.
   $effect(() => {
     if (!helperWorking) return;
+    const from = retryAt ? Date.parse(retryAt) : 0;
     let checks = 0;
     const timer = setInterval(() => {
+      if (Date.now() < from) return;
       if (++checks > 36 || busy) {
         if (checks > 36) clearInterval(timer);
         return;
@@ -131,7 +135,8 @@
           ? "Sign-in restored."
           : next.state === "verification_pending"
             ? "Verification started. Open the verification page to continue."
-            : "The sign-in helper is signing in.",
+            : // The step below says what the helper is doing.
+              "",
     );
   }
 
@@ -264,7 +269,9 @@
       </Button>
     </div>
   {:else if session && helperWorking}
-    <Notice>Allstarr's sign-in helper is signing in. This usually takes under a minute.</Notice>
+    {#if retryAt}<Notice tone="warn">
+        The service turned the last try down. Allstarr's sign-in helper tries again at {formatLocalTime(retryAt)}.
+      </Notice>{:else}<Notice>Allstarr's sign-in helper is signing in. This usually takes under a minute.</Notice>{/if}
     <div class="extension-session-actions">
       <Button
         bind:ref={startButton}
@@ -275,6 +282,9 @@
       >
         Refresh
       </Button>
+      {#if retryAt}<Button size="sm" variant="outline" disabled={Boolean(busy)} onclick={() => void start(true)}>
+          Verify by hand
+        </Button>{/if}
     </div>
   {:else if session && helper === "failed"}
     <Notice tone="error">The sign-in helper couldn't complete the sign-in. Try it again, or verify by hand.</Notice>
