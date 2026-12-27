@@ -51,7 +51,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var adding = session["libraryAdditions"]!;
         Assert.Equal(adding["canAddDirectly"]!.GetValue<bool>(), !adding["requiresApproval"]!.GetValue<bool>());
         Assert.Contains(adding["defaultUnit"]!.GetValue<string>(), new[] { "song", "album" });
-        foreach (var name in new[] { "tracks", "albums", "batch", "playback", "events", "artistLinks", "lyricsTranslation", "autoplay", "autoplaySeeds",
+        foreach (var name in new[] { "tracks", "albums", "batch", "playback", "events", "artistLinks", "albumLinks", "lyricsTranslation", "autoplay", "autoplaySeeds",
                      "trackFacts", "lyricsSources", "trackMatch", "appearances", "albumAppearances", "similarAlbums", "playbackStatus", "playbackAttempts", "mixes", "releases",
                      "libraryAdditions", "artistFollow", "reports", "karaokeModel", "providerIcons", "history", "historyImports",
                      "historyRecheck", "stats", "sound", "taste", "preferences", "search", "lyricsSearch", "followRules", "upcomingReleases", "releaseCalendar",

@@ -114,7 +114,7 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
         try
         {
             await using var db = await factory.CreateDbContextAsync(token);
-            var previous = shared ? await LatestHouseholdAsync(db, key, token) : await LatestAsync(db, owner, FixKind, key, token);
+            var previous = shared ? await AllstarrSnapshots.LatestHouseholdAsync(db, FixKind, key, token) : await LatestAsync(db, owner, FixKind, key, token);
             var fixes = ParseFixes(previous?.PayloadJson, shared)
                 .Where(fix => !(fix.ProviderId == provider && fix.ArtistId == artistId)).ToList();
             if (same is { } value) fixes.Add(new(provider, artistId, value, shared));
@@ -147,19 +147,12 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
     {
         var personal = names.ToDictionary(name => name, name => Key(context, name), StringComparer.Ordinal);
         var shared = names.ToDictionary(name => name, name => HouseholdKey(context, name), StringComparer.Ordinal);
-        var hashes = personal.Values.Concat(shared.Values).Distinct(StringComparer.Ordinal).ToArray();
-        var rows = await db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.ProviderId == "allstarr" &&
-                item.ResourceKind == FixKind && hashes.Contains(item.ExternalIdHash))
-            .Select(item => new { item.OwnerUserId, item.ExternalIdHash, item.RetrievedAt, item.SnapshotVersion, item.PayloadJson })
-            .ToArrayAsync(token);
-        var byHash = rows.ToLookup(row => row.ExternalIdHash, StringComparer.Ordinal);
-        string? Latest(string hash, bool household) => byHash[hash].Where(row => household || row.OwnerUserId == owner)
-            .OrderByDescending(row => row.RetrievedAt).ThenByDescending(row => row.SnapshotVersion).FirstOrDefault()?.PayloadJson;
+        var saved = await AllstarrSnapshots.LatestPayloadsAsync(db, owner, FixKind, personal.Values, shared.Values, token);
         var result = new Dictionary<string, IReadOnlyList<LibraryArtistFix>>(StringComparer.Ordinal);
         foreach (var name in names)
         {
-            var mine = ParseFixes(Latest(personal[name], false), false);
-            var house = ParseFixes(Latest(shared[name], true), true)
+            var mine = ParseFixes(saved.GetValueOrDefault(personal[name]), false);
+            var house = ParseFixes(saved.GetValueOrDefault(shared[name]), true)
                 .Where(fix => !mine.Any(own => own.ProviderId == fix.ProviderId && own.ArtistId == fix.ArtistId));
             var fixes = mine.Concat(house).ToArray();
             if (fixes.Length > 0) result[name] = fixes;
@@ -173,11 +166,6 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
         try { return (JsonSerializer.Deserialize<LibraryArtistFix[]>(payload) ?? []).Select(fix => fix with { Household = household }).ToArray(); }
         catch (JsonException) { return []; }
     }
-
-    private static Task<ExternalMetadataSnapshotRecord?> LatestHouseholdAsync(AllstarrDbContext db, string key, CancellationToken token) =>
-        db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.ProviderId == "allstarr" && item.ResourceKind == FixKind &&
-            item.ExternalIdHash == key).OrderByDescending(item => item.RetrievedAt).ThenByDescending(item => item.SnapshotVersion)
-            .FirstOrDefaultAsync(token);
 
     private static string HouseholdKey(ProtocolExecutionContext context, string name) => CanonicalCatalogKeys.Hash(JsonSerializer.Serialize(new
     {
@@ -498,30 +486,9 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
     }));
 
     private static Task<ExternalMetadataSnapshotRecord?> LatestAsync(AllstarrDbContext db, Guid owner, string kind, string key, CancellationToken token) =>
-        db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.OwnerUserId == owner && item.ProviderId == "allstarr" &&
-            item.ResourceKind == kind && item.ExternalIdHash == key).OrderByDescending(item => item.SnapshotVersion).FirstOrDefaultAsync(token);
+        AllstarrSnapshots.LatestAsync(db, owner, kind, key, token);
 
-    private async Task SaveAsync<T>(AllstarrDbContext db, ProtocolExecutionContext context, string kind, string key, T payload,
-        string revision, ExternalMetadataSnapshotRecord? previous, CancellationToken token)
-    {
-        var json = JsonSerializer.Serialize(payload);
-        db.ExternalMetadataSnapshots.Add(new()
-        {
-            Id = Guid.CreateVersion7(),
-            OwnerUserId = context.RequireActor().EffectiveUserId!.Value,
-            Protocol = context.Protocol.ToString().ToLowerInvariant(),
-            BackendInstanceId = context.BackendInstanceId,
-            BackendPrincipalId = context.VerifiedBackendPrincipalId,
-            ProviderId = "allstarr",
-            ResourceKind = kind,
-            ExternalIdHash = key,
-            SnapshotVersion = (previous?.SnapshotVersion ?? 0) + 1,
-            ProviderRevision = revision,
-            PayloadJson = json,
-            PayloadSha256 = CanonicalCatalogKeys.Hash(json),
-            CorrelationId = context.CorrelationId,
-            RetrievedAt = clock.UtcNow
-        });
-        await db.SaveChangesAsync(token);
-    }
+    private Task SaveAsync<T>(AllstarrDbContext db, ProtocolExecutionContext context, string kind, string key, T payload,
+        string revision, ExternalMetadataSnapshotRecord? previous, CancellationToken token) =>
+        AllstarrSnapshots.SaveAsync(db, context, kind, key, payload, revision, previous, clock.UtcNow, token);
 }

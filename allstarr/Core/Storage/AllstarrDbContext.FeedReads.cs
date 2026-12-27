@@ -144,6 +144,8 @@ public sealed partial class AllstarrDbContext
                         case "library-artist-index":
                         case "library-artist-backfill":
                         case "library-artist-candidate":
+                        // Only album pages follow it, and they read it each time.
+                        case "library-album-fix":
                             break;
                         case "library-artist-fix":
                             changed.Add((null, "library"));

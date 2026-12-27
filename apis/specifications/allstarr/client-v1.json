@@ -5,6 +5,283 @@
     "version": "1"
   },
   "paths": {
+    "/allstarr/v1/albums/{libraryAlbumId}/links": {
+      "get": {
+        "tags": [
+          "AlbumLinks"
+        ],
+        "description": "The service albums shown as this library album, tied by their songs or by a person\u0027s answer, the ones someone said are another album, and the ones it could be. Ids may be \u0060alb_\u0060 album ids or the older media server and \u0060ext-\u0060 album ids.",
+        "operationId": "getAlbumLinks",
+        "parameters": [
+          {
+            "name": "libraryAlbumId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2AlbumLinksResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/allstarr/v1/albums/{libraryAlbumId}/links/{serviceAlbumId}": {
+      "put": {
+        "tags": [
+          "AlbumLinks"
+        ],
+        "description": "Says whether a service album is the same album as this library album. An administrator\u0027s answer covers the household; a listener\u0027s covers only them and wins over the household\u0027s for them. Album pages follow at once. Ids may be \u0060alb_\u0060 album ids or the older media server and \u0060ext-\u0060 album ids.",
+        "operationId": "setAlbumLink",
+        "parameters": [
+          {
+            "name": "libraryAlbumId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "serviceAlbumId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2AlbumLinkRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/V2AlbumLinkRequest"
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/V2AlbumLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2AlbumLinksResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "AlbumLinks"
+        ],
+        "description": "Takes back this person\u0027s answer, so the songs decide again. An administrator can take back a household answer. A listener cannot take back the household\u0027s answer (403); they can give their own answer for themselves instead. Ids may be \u0060alb_\u0060 album ids or the older media server and \u0060ext-\u0060 album ids.",
+        "operationId": "clearAlbumLink",
+        "parameters": [
+          {
+            "name": "libraryAlbumId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "serviceAlbumId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientApiError"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V2AlbumLinksResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/allstarr/v1/albums/{id}/appearances": {
       "get": {
         "tags": [
@@ -11142,6 +11419,49 @@
           }
         }
       },
+      "V2AlbumLinkRequest": {
+        "required": [
+          "same"
+        ],
+        "type": "object",
+        "properties": {
+          "same": {
+            "type": "boolean",
+            "description": "\u0060true\u0060: the same album. \u0060false\u0060: another album."
+          }
+        }
+      },
+      "V2AlbumLinksResponse": {
+        "required": [
+          "links",
+          "notSame",
+          "candidates"
+        ],
+        "type": "object",
+        "properties": {
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2AlbumTwinRef"
+            },
+            "description": "Service albums shown as this library album, each with \u0060by\u0060 and, for a person\u0027s answer, \u0060scope\u0060."
+          },
+          "notSame": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2AlbumTwinRef"
+            },
+            "description": "Service albums someone said are another album; album pages leave them out."
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/V2AlbumTwinRef"
+            },
+            "description": "Service albums with the same artist and title that nothing settles, or several of one service that each hold every song of the library album; \u0060reason\u0060 says which. A person decides with the link routes. A service that already has its album in \u0060links\u0060 offers none."
+          }
+        }
+      },
       "V2AlbumPreview": {
         "required": [
           "title"
@@ -11253,7 +11573,7 @@
             ],
             "anyOf": [
               {
-                "description": "For a service album proven to be an album in this listener\u0027s library: that library album.",
+                "description": "For a service album proven to be an album in this listener\u0027s library, by its songs or by a person\u0027s answer: that library album.",
                 "$ref": "#/components/schemas/V2AlbumTwinRef"
               },
               {
@@ -11268,7 +11588,7 @@
             ],
             "anyOf": [
               {
-                "description": "For a library album: the service album proven to hold every one of its songs, from the first available service in the listener\u0027s order that has exactly one, now or on an earlier read. Absent when there is none.",
+                "description": "For a library album: the service album proven to hold every one of its songs, or that a person said it is, from the first available service in the listener\u0027s order that has exactly one, now or on an earlier read. Absent when there is none.",
                 "$ref": "#/components/schemas/V2AlbumTwinRef"
               },
               {
@@ -11284,7 +11604,7 @@
             "items": {
               "$ref": "#/components/schemas/V2AlbumTwinRef"
             },
-            "description": "For a service album: up to five library albums with the same artist and title whose songs do not prove them the same, or several that do. For a library album: up to five service albums. A service with several albums that each hold every one of its songs (an explicit and a clean edition, say) has them here, also beside serviceAlbum and versions; without any version, those that only share the artist and title are here too."
+            "description": "For a service album: up to five library albums with the same artist and title whose songs do not prove them the same, or several that do. For a library album: up to five service albums. A service with several albums that each hold every one of its songs (an explicit and a clean edition, say) has them here, also beside serviceAlbum and versions; without any version, those that only share the artist and title are here too. A person settles them with the album link routes."
           },
           "missingSongs": {
             "type": [
@@ -11319,7 +11639,7 @@
             "items": {
               "$ref": "#/components/schemas/V2AlbumTwinRef"
             },
-            "description": "Every source\u0027s release of this album, to switch between, each shaped like serviceAlbum with \u0060current\u0060 and \u0060available\u0060: the library album first (with \u0060libraryId\u0060 and the media server as \u0060provider\u0060), then one release per service proven to be it (it holds every song of the library album), in the listener\u0027s search order. A service with several such releases has them in couldBe instead, except the one being read. A proof is remembered, so a service that misses the wait or is cooling down stays listed. Set for a library album and for a service album proven to be one."
+            "description": "Every source\u0027s release of this album, to switch between, each shaped like serviceAlbum with \u0060current\u0060 and \u0060available\u0060: the library album first (with \u0060libraryId\u0060 and the media server as \u0060provider\u0060), then one release per service proven to be it (it holds every song of the library album, or a person said so), in the listener\u0027s search order. A service with several such releases has them in couldBe instead, except the one being read. A proof is remembered, so a service that misses the wait or is cooling down stays listed. Set for a library album and for a service album proven to be one."
           },
           "tracks": {
             "type": [
@@ -11518,6 +11838,13 @@
               }
             ]
           },
+          "artist": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name the album is credited to. Absent when it isn\u0027t known."
+          },
           "year": {
             "type": [
               "null",
@@ -11537,7 +11864,7 @@
               "null",
               "string"
             ],
-            "description": "How the two albums were found to be the same. On libraryAlbum: \u0060songs\u0060 (songs of this album are the listener\u0027s own songs on it, by recording) or \u0060titles\u0060 (every song of the shorter of the two is on the other, by title, version and length). On serviceAlbum and on the service releases in versions: \u0060songs\u0060 when any of the library album\u0027s songs is on it by recording, otherwise \u0060titles\u0060; either way every song of the library album is on it. Absent on couldBe, on the library album in versions, and there on a service album being read that the library album has songs beyond."
+            "description": "How the two albums were found to be the same. On libraryAlbum: \u0060songs\u0060 (songs of this album are the listener\u0027s own songs on it, by recording) or \u0060titles\u0060 (every song of the shorter of the two is on the other, by title, version and length). On serviceAlbum and on the service releases in versions: \u0060songs\u0060 when any of the library album\u0027s songs is on it by recording, otherwise \u0060titles\u0060; either way every song of the library album is on it. On all of them \u0060fix\u0060 when a person said they are the same, whatever their songs say. Absent on couldBe, on the library album in versions, and there on a service album being read that the library album has songs beyond."
           },
           "ownedSongs": {
             "type": [
@@ -11563,6 +11890,13 @@
               "string"
             ],
             "description": "On couldBe, what agrees and what differs, as a short sentence to show."
+          },
+          "scope": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "In the album links response, for a fix: \u0060household\u0060 when an administrator set it for everyone, \u0060you\u0060 when it is this listener\u0027s own. Absent elsewhere."
           },
           "current": {
             "type": [
@@ -17546,6 +17880,9 @@
     }
   },
   "tags": [
+    {
+      "name": "AlbumLinks"
+    },
     {
       "name": "Albums"
     },

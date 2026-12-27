@@ -529,6 +529,7 @@ builder.Services.AddSingleton<V2ServingStreams>();
 builder.Services.AddScoped<V2PlaybackStatusReader>();
 builder.Services.AddScoped<LyricsTranslation>();
 builder.Services.AddScoped<V2ArtistLinkEndpoints>();
+builder.Services.AddScoped<V2AlbumLinkEndpoints>();
 builder.Services.AddScoped<V2BatchDispatcher>();
 builder.Services.AddScoped<V2MeEndpoints>();
 builder.Services.AddScoped<V2NotificationEndpoints>();

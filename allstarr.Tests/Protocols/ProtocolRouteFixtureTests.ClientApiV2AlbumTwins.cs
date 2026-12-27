@@ -86,7 +86,7 @@ public sealed partial class ProtocolRouteFixtureTests
     // Service songs are seeded as the listener's deezer songs, so only deezer's are passed here.
     private static async Task<TwinClient> TwinClientAsync(
         Mock<IProtocolProviderGateway> gateway, IReadOnlyList<Song> songs, ProviderUseMode deezerMode = ProviderUseMode.Automatic,
-        Action<IServiceCollection>? configure = null)
+        Action<IServiceCollection>? configure = null, string libraryAlbums = TwinLibraryAlbum)
     {
         var factory = ClientDetailsFactory(request =>
         {
@@ -95,7 +95,7 @@ public sealed partial class ProtocolRouteFixtureTests
             var query = QueryHelpers.ParseQuery(request.RequestUri.Query);
             if (query.ContainsKey("parentId") && query.GetValueOrDefault("includeItemTypes") == "Audio") return Json(200, $$"""{"Items":[{{FirstSong}},{{BonusSong}}]}""");
             if (query.GetValueOrDefault("includeItemTypes") != "MusicAlbum") return Json(200, V2LibrarySong);
-            return Json(200, $$"""{"Items":[{{TwinLibraryAlbum}}]}""");
+            return Json(200, $$"""{"Items":[{{libraryAlbums}}]}""");
         }, services =>
         {
             services.RemoveAll<IProtocolProviderGateway>();

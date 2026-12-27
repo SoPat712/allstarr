@@ -63,31 +63,9 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
         }
         else
         {
-            // The media server answers an id it cannot read with its first albums, so only the album asked for counts.
-            album = (await LibraryAlbumsAsync(http, execution, new() { ["ids"] = source }))
-                .FirstOrDefault(item => SameItem(V2Ids.LibrarySource(item.Id, V2IdKind.Album), source));
-            if (album == null) return new(404, null);
-            // The media server reads an album of any library by id, so the album counts only when the listener may read
-            // its songs: an album of a library closed to them answers as missing.
-            var ids = new List<string>();
-            for (var offset = 0; ; offset += 1000)
-            {
-                using var document = await LibraryAsync(http, execution, new()
-                {
-                    ["parentId"] = source,
-                    ["includeItemTypes"] = "Audio",
-                    ["recursive"] = "true",
-                    ["sortBy"] = "ParentIndexNumber,IndexNumber",
-                    ["sortOrder"] = "Ascending",
-                    ["limit"] = "1000",
-                    ["startIndex"] = offset.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                });
-                var page = Items(document).Select(item => String(item, "Id")).OfType<string>().ToArray();
-                ids.AddRange(page);
-                if (page.Length < 1000 || !included.Contains("tracks")) break;
-            }
-            if ((await libraryAccess.ReadableSongsAsync(execution, ids)).Count == 0) return new(404, null);
-            if (included.Contains("tracks")) songIds = ids;
+            if (await LibraryAlbumAsync(http, execution, source, included.Contains("tracks")) is not { } own) return new(404, null);
+            album = own.Album;
+            if (included.Contains("tracks")) songIds = own.SongIds;
         }
         var response = new V2AlbumResponse(album);
         V2TracksResponse? read = null;
@@ -111,6 +89,38 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
             response = response with { Views = new(more.Where(item => item.Id != album.Id).DistinctBy(item => item.Id).Take(20).ToArray()) };
         }
         return new(200, response);
+    }
+
+    /// <summary>
+    /// A library album this listener may open, with its song ids (the first of them, unless every song is asked for);
+    /// null when there is none.
+    /// </summary>
+    internal async Task<(V2AlbumSummary Album, IReadOnlyList<string> SongIds)?> LibraryAlbumAsync(HttpContext http, ProtocolExecutionContext execution,
+        string source, bool everySong = false)
+    {
+        // The media server answers an id it cannot read with its first albums, so only the album asked for counts.
+        if ((await LibraryAlbumsAsync(http, execution, new() { ["ids"] = source }))
+            .FirstOrDefault(item => SameItem(V2Ids.LibrarySource(item.Id, V2IdKind.Album), source)) is not { } album) return null;
+        // The media server reads an album of any library by id, so the album counts only when the listener may read
+        // its songs: an album of a library closed to them answers as missing.
+        var ids = new List<string>();
+        for (var offset = 0; ; offset += 1000)
+        {
+            using var document = await LibraryAsync(http, execution, new()
+            {
+                ["parentId"] = source,
+                ["includeItemTypes"] = "Audio",
+                ["recursive"] = "true",
+                ["sortBy"] = "ParentIndexNumber,IndexNumber",
+                ["sortOrder"] = "Ascending",
+                ["limit"] = "1000",
+                ["startIndex"] = offset.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            });
+            var page = Items(document).Select(item => String(item, "Id")).OfType<string>().ToArray();
+            ids.AddRange(page);
+            if (page.Length < 1000 || !everySong) break;
+        }
+        return (await libraryAccess.ReadableSongsAsync(execution, ids)).Count == 0 ? null : (album, ids);
     }
 
     // The listener's own album this one is, or could be, and the album's other releases. Its songs are read only when
@@ -175,6 +185,7 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
         V2AlbumTwinRef first = new(library.Id, library.Title, library.Artwork)
         {
             Provider = brand == null ? new("jellyfin", "Jellyfin", null, null) : new(brand.Id, brand.Name, brand.IconUrl, brand.GlyphUrl),
+            Artist = library.Artists.Count > 0 ? string.Join(", ", library.Artists.Select(artist => artist.Name)) : null,
             Year = library.Year,
             SongCount = library.SongCount,
             Available = true

@@ -22,6 +22,7 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 ["playback"] = true,
                 ["events"] = true,
                 ["artistLinks"] = true,
+                ["albumLinks"] = true,
                 ["lyricsTranslation"] = (bool)(await settings.GetAsync("Lyrics:Translation:Enabled", execution.CancellationToken)).Value,
                 ["autoplay"] = true,
                 // Autoplay takes `seed` (the listener's other recent songs) and `exclude` (songs never to return).
