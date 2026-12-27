@@ -71,6 +71,8 @@ test("someone who came in by single sign-on goes back through it and returns to 
   await page.route(afterStart, refuse);
   await openSources(page);
 
+  // The page they were on is still there until the trip begins.
+  await expect.poll(() => trips).toBe(1);
   await expect(page.getByRole("link", { name: "Activity" }).first()).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toHaveCount(0);
   expect(new URL(page.url()).hash).toMatch(place);
