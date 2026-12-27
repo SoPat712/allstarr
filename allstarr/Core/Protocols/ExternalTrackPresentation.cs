@@ -28,6 +28,9 @@ public static class ExternalTrackPresentation
         string.IsNullOrEmpty(name) || preferences?.ShowExternalLabel == false || name.EndsWith(" [A]", StringComparison.Ordinal)
             ? name : $"{name} [A]";
 
+    /// <summary>A service item's name without the mark for apps that can't tell it from the library's own.</summary>
+    public static string Unmarked(string name) => name.EndsWith(" [A]", StringComparison.Ordinal) ? name[..^4] : name;
+
     public static string Title(Song song, ListeningPreferences? preferences = null) => song.IsLocal
         ? song.Title
         : Title(BestVersionTitle(song.Title, song.ExternalProvider, song.IsBestVersion),

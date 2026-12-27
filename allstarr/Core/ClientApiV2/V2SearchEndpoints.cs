@@ -417,10 +417,10 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
     private static IReadOnlyList<V2Ref> AlbumArtists(JsonElement item, Album? album)
     {
         var credits = V2TrackReader.Refs(item, "AlbumArtists");
-        if (credits.Count > 0 || album == null) return credits;
-        // The item's AlbumArtist is the album's artist as this listener sees service names.
-        if (!string.IsNullOrWhiteSpace(album.Artist) && Text(item, "AlbumArtist") is { Length: > 0 } shown)
-            return [new V2Ref(V2Ids.ArtistRef(album.ArtistId), shown)];
+        if (album == null) return credits;
+        // The media-server item marks service names for other apps; here the album says itself that it is external.
+        if (credits.Count > 0) return credits.Select(credit => credit with { Name = ExternalTrackPresentation.Unmarked(credit.Name) }).ToArray();
+        if (!string.IsNullOrWhiteSpace(album.Artist)) return [new V2Ref(V2Ids.ArtistRef(album.ArtistId), album.Artist.Trim())];
         return album.Artists.Where(artist => !string.IsNullOrWhiteSpace(artist.Name))
             .Select(artist => new V2Ref(V2Ids.ArtistRef(artist.Id), artist.Name.Trim())).ToArray();
     }

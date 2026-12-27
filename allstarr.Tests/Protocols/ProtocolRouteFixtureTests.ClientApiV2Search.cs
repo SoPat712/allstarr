@@ -185,10 +185,10 @@ public sealed partial class ProtocolRouteFixtureTests
         // Every album names its artist, whether or not the service gave the artist an id.
         Assert.All(sections["albums"]!.AsArray(), hit => Assert.NotEmpty(hit!["album"]!["artists"]!.AsArray()));
         var unlinked = sections["albums"]!.AsArray().Single(hit => hit!["album"]!["id"]!.GetValue<string>() == V2Ids.Album("ext-deezer-album-6"))!["album"]!;
-        // Named as the item names service artists for this listener, like the linked album's artist.
-        Assert.StartsWith("Willie J Healey", unlinked["artists"]![0]!["name"]!.GetValue<string>());
+        // Named plainly: the mark on service names is for apps that can't tell that the album is external.
+        Assert.Equal("Willie J Healey", unlinked["artists"]![0]!["name"]!.GetValue<string>());
         Assert.Null(unlinked["artists"]![0]!["id"]);
-        Assert.StartsWith("Stored artist", sections["albums"]!.AsArray().Single(hit =>
+        Assert.Equal("Stored artist", sections["albums"]!.AsArray().Single(hit =>
             hit!["album"]!["id"]!.GetValue<string>() == V2Ids.Album("ext-deezer-album-7"))!["album"]!["artists"]![0]!["name"]!.GetValue<string>());
         Assert.Contains(sections["artists"]!.AsArray(), hit => hit!["artist"]!["id"]!.GetValue<string>() == V2Ids.Artist("ext-deezer-artist-9"));
         // Albums, artists and playlists carry the id their pages open by: the media server's, or the service's older one.
