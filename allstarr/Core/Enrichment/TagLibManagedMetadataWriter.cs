@@ -91,6 +91,8 @@ public sealed class TagLibManagedTagFileMutator : IManagedTagFileMutator
             if (tags.ContainsKey("track") && tag.Track > 0) xiph.SetField("TRACKNUMBER", tag.Track.ToString(System.Globalization.CultureInfo.InvariantCulture));
             if (tags.ContainsKey("totaltracks") && tag.TrackCount > 0) xiph.SetField("TOTALTRACKS", tag.TrackCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
             if (tags.ContainsKey("totaldiscs") && tag.DiscCount > 0) xiph.SetField("TOTALDISCS", tag.DiscCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            // What the container a song came in was called says nothing about the song.
+            foreach (var leftover in ContainerFields) xiph.RemoveField(leftover);
             foreach (var (key, field) in XiphFields)
                 if (tags.TryGetValue(key, out var value))
                     // Several artists or release types are several fields.
@@ -290,6 +292,7 @@ public sealed class TagLibManagedTagFileMutator : IManagedTagFileMutator
     // Taggers and media servers read the explicit or clean mark from this field, and in MP4 files from the store's own
     // rating atom, a one-byte number.
     private const string AdvisoryTag = "ITUNESADVISORY";
+    private static readonly string[] ContainerFields = ["MAJOR_BRAND", "MINOR_VERSION", "COMPATIBLE_BRANDS"];
     private static readonly ByteVector Mp4Rating = new("rtng"u8.ToArray());
 
     private static void WriteAdvisory(Tag tag, string advisory)

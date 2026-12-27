@@ -43,6 +43,8 @@ public sealed class PromotionCoverTests
     public void ReleaseTagsAreWrittenUnderTheNamesTaggersUse()
     {
         var tag = new TagLib.Ogg.XiphComment();
+        // Unpacking an MP4 leaves its brand behind as a tag.
+        tag.SetField("MAJOR_BRAND", "M4A ");
         TagLibManagedTagFileMutator.ApplyTags(tag, new Dictionary<string, string>
         {
             ["musicbrainz_albumartistid"] = "6dee6b6f-aa72-424c-9c8c-0d31ba5ff673",
@@ -64,6 +66,7 @@ public sealed class PromotionCoverTests
             ["disc"] = "1",
             ["totaldiscs"] = "2"
         });
+        Assert.Empty(tag.GetField("MAJOR_BRAND"));
         Assert.Equal(["Doja Cat", "Tyga"], tag.GetField("ARTISTS"));
         Assert.Equal("6dee6b6f-aa72-424c-9c8c-0d31ba5ff673", tag.GetFirstField("MUSICBRAINZ_ALBUMARTISTID"));
         Assert.Equal("23c40af4-035d-47ee-9f79-9452c8228a99", tag.GetFirstField("MUSICBRAINZ_RELEASETRACKID"));
