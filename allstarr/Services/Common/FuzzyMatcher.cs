@@ -481,7 +481,7 @@ public static partial class FuzzyMatcher
     public static bool HasCleanRecordingLabel(string? title) =>
         CleanRecordingRegex().IsMatch(title ?? string.Empty);
 
-    private static HashSet<string> TitleFeatureCredits(string title) =>
+    internal static HashSet<string> TitleFeatureCredits(string title) =>
         FeatDecoratorRegex().Matches(title)
             .Where(match => RecordingVersionTags(match.Value).Count == 0 &&
                 !match.Value.TrimStart().StartsWith("with ", StringComparison.OrdinalIgnoreCase))

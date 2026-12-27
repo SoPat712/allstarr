@@ -11,6 +11,7 @@
 - ArtistGrid songs can be found by their title. An administrator has to ask for it: **Build the title index** in ArtistGrid's panel under **Sources** fetches every list once, which takes about twenty minutes and 10 MB. It never starts by itself.
 - Songs you add to your library carry the usual explicit or clean mark in their file, if the service says which one it is.
 - A linked playlist opens fast however long it is, its songs keep their names next to a narrow panel, and **Set the playlist's cover** gives a Jellyfin playlist the cover from its source. The playlist's menu is sorted into groups, too.
+- lrc.red's lyrics belong to the song you play. Allstarr took the first one it listed, which could be the version with a guest. Now title, artist, version and length have to agree.
 - Finding a song's links on other services doesn't wait for one that is down. Squigly isn't asked any more, since it wants a partner key now.
 - Lyrics sources that take long still get to answer: Allstarr keeps asking in the background, and the next time you open the song its lyrics are there.
 - Scrobbles name the right MusicBrainz recording for songs in your library. If Jellyfin knew both of a song's MusicBrainz ids, Allstarr sent the one for its place on an album.

@@ -71,7 +71,7 @@ public abstract class MetadataLyricsCapabilityAdapter : PublicLyricsCapabilityAd
 
     protected abstract Task<ProviderOutcome<ProviderLyricsResult>> ReadLyricsAsync(ProviderLyricsRequest request, CancellationToken token);
 
-    protected static bool MatchesIdentity(ProviderLyricsRequest request, string? title, string? artist, double? duration = null, string? album = null)
+    protected internal static bool MatchesIdentity(ProviderLyricsRequest request, string? title, string? artist, double? duration = null, string? album = null)
     {
         if (!FuzzyMatcher.SemanticVersionTags(request.TrackTitle).SetEquals(FuzzyMatcher.SemanticVersionTags(title)) ||
             !LyricsCandidateMatcher.Matches(request, title, artist, album)) return false;

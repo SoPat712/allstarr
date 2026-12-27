@@ -41,6 +41,16 @@ internal static partial class LyricsCandidateMatcher
         return false;
     }
 
+    /// <summary>How many guests only one of the two songs names: a version with a guest has words the one without lacks.</summary>
+    internal static int OtherGuests(ProviderLyricsRequest request, string? title, string? artist)
+    {
+        static HashSet<string> Credits(string title, IEnumerable<string> artists) =>
+            [.. artists.SelectMany(FuzzyMatcher.SplitCredits).Select(FuzzyMatcher.NormalizeForMatching), .. FuzzyMatcher.TitleFeatureCredits(title)];
+        var credits = Credits(title ?? "", [artist ?? ""]);
+        credits.SymmetricExceptWith(Credits(request.TrackTitle ?? "", request.ArtistNames));
+        return credits.Count;
+    }
+
     private static string CoreTitle(string title, string artists, string others) => FuzzyMatcher.NormalizeTitleForMatching(
         Version().Replace(title, match => FuzzyMatcher.SemanticVersionTags(match.Groups[1].Value).Count > 0 ? " " : match.Value), artists, others);
 

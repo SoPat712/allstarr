@@ -90,7 +90,7 @@ public sealed class LrcRedCapabilityAdapterTests
         var handler = new Handler((_, index) => index switch
         {
             1 => new(HttpStatusCode.NotFound),
-            2 => Response("{\"hits\":[{\"isrc\":\"GBABC7654321\"}]}"),
+            2 => Response("""{"hits":[{"isrc":"GBABC7654321","title":"Fixture","artist":"Artist","album":"Album","duration":180.2}]}"""),
             _ => Response(Line)
         });
         var result = await Adapter(handler).FetchLyricsAsync(Context(), Request("USABC1234567"));
@@ -103,12 +103,39 @@ public sealed class LrcRedCapabilityAdapterTests
     }
 
     [Fact]
+    public async Task TheAskedVersionIsReadWhateverTheServiceListsFirst()
+    {
+        var handler = new Handler((request, _) => request.RequestUri!.AbsolutePath == "/match.json" ? Response("""
+            {"hits":[
+              {"isrc":"GBABC0000001","title":"Fixture (feat. Guest)","artist":"Artist","album":"Album","duration":180.0},
+              {"isrc":"GBABC0000002","title":"Fixture (Live)","artist":"Artist","album":"Album","duration":180.0},
+              {"isrc":"GBABC0000003","title":"Fixture","artist":"Somebody Else","album":"Album","duration":180.0},
+              {"isrc":"GBABC0000004","title":"Fixture","artist":"Artist","album":"Album","duration":181.4}]}
+            """) : Response(Line));
+        var result = await Adapter(handler).FetchLyricsAsync(Context(), Request());
+        Assert.Equal(ProviderLyricsAvailabilityState.Available, result.RequireValue().Availability);
+        Assert.Equal("/s/GBABC0000004.ttml", handler.Requests[^1].AbsolutePath);
+    }
+
+    [Fact]
+    public async Task AnotherSongOfTheNameIsNoAnswer()
+    {
+        var handler = new Handler((_, _) => Response("""
+            {"hits":[{"isrc":"GBABC0000003","title":"Fixture","artist":"Somebody Else","album":"Album","duration":180.0},
+              {"isrc":"GBABC0000005","title":"Fixture","artist":"Artist","album":"Album","duration":240.0}]}
+            """));
+        var value = (await Adapter(handler).FetchLyricsAsync(Context(), Request())).RequireValue();
+        Assert.Equal(ProviderLyricsAvailabilityState.Unavailable, value.Availability);
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
     public async Task IsrcFailureStillTriesMetadataAndEmptyIdentityDoesNotSend()
     {
         var handler = new Handler((_, index) => index switch
         {
             1 => new(HttpStatusCode.ServiceUnavailable),
-            2 => Response("{\"hits\":[{\"isrc\":\"GBABC7654321\"}]}"),
+            2 => Response("""{"hits":[{"isrc":"GBABC7654321","title":"Fixture","artist":"Artist","album":"Album","duration":180.2}]}"""),
             _ => Response(Line)
         });
         var result = await Adapter(handler).FetchLyricsAsync(Context(), Request("USABC1234567"));
@@ -142,7 +169,7 @@ public sealed class LrcRedCapabilityAdapterTests
         var handler = new Handler((_, index) => index switch
         {
             1 => throw new HttpRequestException("Fixture transport failure"),
-            2 => Response("{\"hits\":[{\"isrc\":\"GBABC7654321\"}]}"),
+            2 => Response("""{"hits":[{"isrc":"GBABC7654321","title":"Fixture","artist":"Artist","album":"Album","duration":180.2}]}"""),
             _ => Response(Line)
         });
         var result = await Adapter(handler).FetchLyricsAsync(Context(), Request("USABC1234567"));
