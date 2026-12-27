@@ -104,3 +104,28 @@ test("single sign-on that doesn't hold is tried once, then the sign-in screen is
   await expect(page.getByRole("alert")).toHaveText("Your sign-in ended. Sign in again to continue.");
   expect(trips).toBe(1);
 });
+
+test("words somebody typed stay when their sign-in ends, and signing in elsewhere is offered", async ({ page }) => {
+  await openActivity(page, { ...sso, signedInWithSso: true });
+  let trips = 0;
+  await page.context().route("**/api/admin/auth/oidc/login", route => {
+    trips++;
+    return route.fulfill({ contentType: "text/html", body: "Signing in" });
+  });
+  await page.goto("/#/report");
+  const note = page.getByRole("textbox").first();
+  await note.fill("The second song of every mix is silent.");
+
+  await page.route("**/api/admin/auth/me", route => route.fulfill({ json: signedOut }));
+  await page.evaluate(() => window.dispatchEvent(new Event("allstarr:sign-in-refused")));
+
+  const told = page.getByText("Your sign-in ended. Sign in in a new tab, then carry on here");
+  await expect(told).toBeVisible();
+  await expect(note).toHaveValue("The second song of every mix is silent.");
+  expect(trips).toBe(0);
+  const other = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await (await other).waitForLoadState();
+  expect(trips).toBe(1);
+  await expect(note).toHaveValue("The second song of every mix is silent.");
+});

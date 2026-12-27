@@ -527,32 +527,24 @@
 
   // A sign-in can run out while the page stays open. Allstarr then refuses every request, so the page goes back to signing
   // in: straight to single sign-on when that is how this person came in (it returns by itself while they are still signed
-  // in there), and to the sign-in screen otherwise. A refusal for another reason leaves the page as it is.
-  const placeKey = "allstarr.sign-in.place",
-    ssoAgainKey = "allstarr.sign-in.sso-again";
-  let checkingSignIn = false;
+  // in there), and to the sign-in screen otherwise. Words somebody typed keep it open, and a refusal for another reason
+  // leaves it as it is.
+  const placeKey = "allstarr.sign-in.place";
+  let checkingSignIn = false,
+    typedIn: EventTarget | null = null;
   async function signInEnded() {
     if (checkingSignIn || !session?.authenticated) return;
     checkingSignIn = true;
     try {
       const current = await auth.session();
       if (current.authenticated) return;
-      const cameBySso = oidc.signedInWithSso === true;
+      const ended = await import("$lib/sign-in-ended").catch(() => null);
+      if (ended?.hasTyped(typedIn)) return ended.staySignedOut(oidc);
       liveUpdates.close();
       onboardingState = null;
-      oidc = await adminOidc.status().catch(() => ({ enabled: false }));
-      const ssoAgain = oidc.enabled && oidc.loginUrl && (cameBySso || oidc.passwordSignIn === false);
-      try {
-        if (window.location.hash.length > 2) sessionStorage.setItem(placeKey, window.location.hash);
-        // Not twice in a row: when coming back signed in doesn't hold, the sign-in screen is shown instead of going round.
-        if (ssoAgain && Date.now() - Number(sessionStorage.getItem(ssoAgainKey)) > 60_000) {
-          sessionStorage.setItem(ssoAgainKey, String(Date.now()));
-          window.location.assign(adminUrl(oidc.loginUrl!));
-          return;
-        }
-      } catch {
-        /* without storage the sign-in screen is the way back */
-      }
+      const next = await ended?.leaveSignedOut(oidc, placeKey);
+      if (next) oidc = next.oidc;
+      if (next?.leaving) return;
       error = "Your sign-in ended. Sign in again to continue.";
       session = current;
     } catch {
@@ -602,6 +594,8 @@
   onMount(() => {
     window.addEventListener("vite:preloadError", reloadForUpdate);
     window.addEventListener(signInRefused, signInEnded);
+    const typing = (event: Event) => (typedIn = event.target);
+    window.addEventListener("input", typing);
     const compactSidebar = matchMedia("(min-width: 761px) and (max-width: 900px)");
     const mobileNavigation = matchMedia("(max-width: 760px)");
     const colorScheme = matchMedia("(prefers-color-scheme: dark)");
@@ -652,6 +646,7 @@
     return () => {
       window.removeEventListener("vite:preloadError", reloadForUpdate);
       window.removeEventListener(signInRefused, signInEnded);
+      window.removeEventListener("input", typing);
       mounted = false;
       removeRipple?.();
       compactSidebar.removeEventListener("change", applySidebarBreakpoint);
@@ -674,6 +669,12 @@
       avatarFailed = false;
       password = "";
       managePlaylists = false;
+      try {
+        // The address still names the page that was open; the kept one is for coming back from single sign-on.
+        sessionStorage.removeItem(placeKey);
+      } catch {
+        /* nothing was kept without storage */
+      }
       await loadOnboarding(session);
       liveUpdates.connect(session.user?.isAdministrator ?? false);
     } catch (cause) {
