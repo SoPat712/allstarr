@@ -154,6 +154,8 @@ describe("plain language evidence", () => {
   it.each([
     ["title_exact", "Title matches exactly"],
     ["duration_close", "Length within 1 second"],
+    ["isrc_differs_on_same_release", "Same album, but a different ISRC"],
+    ["artist_script_differs", "Artist is written in another alphabet"],
     ["title", "Title"],
     ["artist", "Artist"],
     ["primaryArtist", "Main artist"],
