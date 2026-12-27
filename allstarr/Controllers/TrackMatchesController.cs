@@ -821,12 +821,14 @@ public sealed class TrackMatchesController(
             reasons = scores.GetValueOrDefault(item.Id)?.Reasons,
             warnings = scores.GetValueOrDefault(item.Id)?.Warnings,
             artworkUrl = item.CoverArtReference == null ? null : LocalArtworkUrl(item.BackendItemId)
-        }).OrderByDescending(item => item.confidence)
-            .ThenByDescending(item => item.matchesSourceAlbum == true)
-            .ThenBy(item => OrderKey(item.backendItemId), StringComparer.Ordinal)
-            .ThenBy(item => OrderKey(item.title), StringComparer.Ordinal)
-            .ToArray();
-        return Ok(new { tracks = values });
+        });
+        // Without a song to compare with, the search's own order is the only one there is.
+        if (source != null)
+            values = values.OrderByDescending(item => item.confidence)
+                .ThenByDescending(item => item.matchesSourceAlbum == true)
+                .ThenBy(item => OrderKey(item.backendItemId), StringComparer.Ordinal)
+                .ThenBy(item => OrderKey(item.title), StringComparer.Ordinal);
+        return Ok(new { tracks = values.ToArray() });
     }
 
     [HttpGet("targets/provider")]

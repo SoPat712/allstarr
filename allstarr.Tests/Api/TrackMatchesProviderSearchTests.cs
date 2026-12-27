@@ -694,6 +694,13 @@ public sealed class TrackMatchesProviderSearchTests : IAsyncLifetime
         });
         repository.VerifyAll();
         _gateway.VerifyNoOtherCalls();
+
+        // Words somebody typed have no song to compare with, so the search's own order stays.
+        repository.Setup(item => item.SearchLocalTracksAsync(new TrackMatchActor(_user, false), "Power Trip", null, 20, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([deluxe, standard]);
+        result = Assert.IsType<OkObjectResult>(await controller.SearchLocalTargets("Power Trip"));
+        Assert.Equal(new[] { "z-deluxe", "a-standard" }, JsonSerializer.SerializeToElement(result.Value).GetProperty("tracks").EnumerateArray()
+            .Select(item => item.GetProperty("backendItemId").GetString()));
     }
 
     private async Task<Guid> PowerTripSourceAsync(string explicitField, object? value)

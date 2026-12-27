@@ -236,6 +236,30 @@ public sealed class TrackMatchRefreshTests(ITestOutputHelper output)
     }
 
     [Theory]
+    [InlineData("girls like u")]
+    [InlineData("Girls Like U Kylie Cantrall")]
+    [InlineData("kylie girls")]
+    [Trait("Category", "Sqlite")]
+    public async Task TypedWordsFindTheSongThatHasThemAllFirst(string words)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await using (var db = fixture.Factory.CreateDbContext())
+        {
+            foreach (var (item, title, artist) in new[] { ("a", "Girls", "The Dare"), ("b", "Girls Like You", "Sofia Camara"), ("c", "GIRLS", "The Kid LAROI"), ("d", "Girls Like U", "Kylie Cantrall") })
+            {
+                var song = Local(fixture.Owner, item, title);
+                song.Artist = artist;
+                db.LibraryTracks.Add(song);
+            }
+            await db.SaveChangesAsync();
+        }
+
+        var results = await fixture.Service.SearchLocalTracksAsync(new(fixture.Owner, false), words);
+
+        Assert.Equal("d", results[0].BackendItemId);
+    }
+
+    [Theory]
     [InlineData("local", null)]
     [InlineData("local", true)]
     [InlineData("local", false)]

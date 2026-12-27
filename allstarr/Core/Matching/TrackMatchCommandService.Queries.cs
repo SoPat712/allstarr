@@ -455,8 +455,7 @@ public sealed partial class TrackMatchCommandService : IQuietMemoryHolder
             : source with { Title = title };
         var variants = MatchLibrarySearch.QueryVariants(query, source);
         var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var found = indexed.Where(item =>
-                terms.All(term => $"{item.Title} {item.Artist} {item.Album}".Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+        var found = indexed.Where(item => HasEveryTerm(item) ||
                 variants.Any(term => MatchLibrarySearch.SimilarTitle(term, item.Title)) ||
                 source?.Isrc != null && FuzzyMatcher.IdentifiersEqual(source.Isrc, item.Isrc) &&
                 MatchLibrarySearch.SimilarTitle(source.Title, title))
@@ -487,12 +486,20 @@ public sealed partial class TrackMatchCommandService : IQuietMemoryHolder
             }
         }
         var selected = found.DistinctBy(item => item.BackendItemId, StringComparer.Ordinal).ToDictionary(item => item.Id);
-        return engine.ScoreCandidates(searchSource, selected.Values.Select(item => ToLocalCandidate(item) with
+        var ordered = engine.ScoreCandidates(searchSource, selected.Values.Select(item => ToLocalCandidate(item) with
         {
             IsExplicit = item.CanonicalRecordingId is { } recordingId
                     ? explicitness.GetValueOrDefault(recordingId) : null
-        }))
-            .Take(limit).Select(item => selected[item.LibraryTrackId]).ToArray();
+        })).Select(item => selected[item.LibraryTrackId]);
+        // Words typed without a song to compare with may name the artist or album too, which the title's score counts against
+        // the very song they mean.
+        if (source == null)
+            ordered = ordered.OrderByDescending(item => string.Equals(item.Title, query.Trim(), StringComparison.OrdinalIgnoreCase))
+                .ThenByDescending(HasEveryTerm);
+        return ordered.Take(limit).ToArray();
+
+        bool HasEveryTerm(LibraryTrackRecord item) =>
+            terms.All(term => $"{item.Title} {item.Artist} {item.Album}".Contains(term, StringComparison.OrdinalIgnoreCase));
     }
 
     public async Task<TrackMatchActivityData> GetActivityDataAsync(
