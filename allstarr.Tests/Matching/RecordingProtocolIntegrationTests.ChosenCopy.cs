@@ -44,6 +44,20 @@ public sealed partial class TrackIdentityServiceTests
         opened.Response.Dispose();
     }
 
+    // Its source takes the request and never answers. The song's own source still gets its turn, well inside the request.
+    [Fact]
+    public async Task ChosenCopy_AtASourceThatHangsLeavesTheSongPlayable()
+    {
+        var (gateway, context) = await ServiceAwayAsync(new() { AudioSource = true, OwnAudioPlays = true, ChosenHangs = true }, ListedSong, "tidal");
+        await ChooseCopyAsync("qobuz", "chosen", _userA);
+
+        var opened = await gateway.OpenStreamAsync(context(), "tidal", "shown", ProviderAudioQuality.Any, null).WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.Equal("shown", opened!.ServingExternalId);
+        Assert.Equal(4, (await opened.Response.Content.ReadAsByteArrayAsync()).Length);
+        opened.Response.Dispose();
+    }
+
     [Fact]
     public async Task ChosenCopy_OfAnotherListenerChangesNothing()
     {

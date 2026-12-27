@@ -43,7 +43,8 @@ public sealed partial class ProtocolProviderGateway
     }
 
     // The copy the listener chose for this song under "Wrong song?" plays in its place. When it can't, the song's own
-    // source plays; no further source is looked for, because a person has said which copy it is.
+    // source plays; no further source is looked for, because a person has said which copy it is. It has a source's share of
+    // the time to start, so one that hangs leaves the song's own source enough of the request to play.
     private async Task<ProtocolProviderStream?> OpenChosenCopyAsync(ProtocolExecutionContext protocol, string providerId, string externalId,
         ProviderAudioQuality quality, string? rangeHeader, bool headOnly)
     {
@@ -56,10 +57,21 @@ public sealed partial class ProtocolProviderGateway
             if (asked.ProviderId != "allstarr" && policy?.IsEnabled(asked.ProviderId) == false) return null;
             if (await choices.FindChosenCopyAsync(protocol.Actor, asked, protocol.CancellationToken) is not { } copy ||
                 !registry.TryGet(NormalizeProvider(copy.ProviderId), out _) || policy?.IsEnabled(copy.ProviderId) == false) return null;
-            return await OpenSourceAsync(protocol with { RequestedItemId = PickedItemId(protocol, providerId, externalId) },
+            // The stream goes on reading under this token, so it is neither ended nor disposed once the copy plays.
+            var start = CancellationTokenSource.CreateLinkedTokenSource(protocol.CancellationToken);
+            using var limit = new CancellationTokenSource(GetSourceStartTimeout(), timeProvider ?? TimeProvider.System);
+            using var overdue = limit.Token.Register(start.Cancel);
+            var opened = await OpenSourceAsync(protocol.Within(start.Token) with { RequestedItemId = PickedItemId(protocol, providerId, externalId) },
                 copy.ProviderId, copy.Value, quality, rangeHeader, headOnly, standsIn: true);
+            overdue.Dispose();
+            // The time ran out in the moment it opened: this stream would break off at once.
+            if (opened == null || !start.IsCancellationRequested) return opened;
+            opened.Response.Dispose();
+            protocol.CancellationToken.ThrowIfCancellationRequested();
+            return null;
         }
-        catch (Exception error) when (CouldNotPlay(error) || error is UnauthorizedAccessException)
+        catch (Exception error) when (CouldNotPlay(error) || error is UnauthorizedAccessException ||
+            error is OperationCanceledException && !protocol.CancellationToken.IsCancellationRequested)
         {
             logger?.LogInformation("The copy chosen for a {Provider} song could not play ({ErrorType})", providerId, error.GetType().Name);
             return null;

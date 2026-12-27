@@ -123,7 +123,7 @@ public sealed record ProtocolExecutionContext
     public DateTimeOffset Deadline { get; }
 
     [JsonIgnore]
-    public CancellationToken CancellationToken { get; }
+    public CancellationToken CancellationToken { get; private init; }
 
     public bool CanRunUserScopedWork => Actor != null;
 
@@ -131,6 +131,9 @@ public sealed record ProtocolExecutionContext
     public ProtocolExecutionContext Detached(DateTimeOffset deadline, CancellationToken cancellationToken) =>
         new(Protocol, BackendInstanceId, VerifiedBackendPrincipalId, Principal, CorrelationId, deadline, cancellationToken, Client)
         { Policy = Policy, RequestedItemId = RequestedItemId };
+
+    /// <summary>The same request with a token of its own, for a part of it that may be given up before the rest.</summary>
+    internal ProtocolExecutionContext Within(CancellationToken cancellationToken) => this with { CancellationToken = cancellationToken };
 
     public EffectiveProviderPolicySnapshot? Policy { get; init; }
 
