@@ -18,7 +18,7 @@
   import { Dialog } from "$lib/components/ui/dialog";
   import type NoticePiece from "$lib/components/patterns/Notice.svelte";
   import type EmptyStatePiece from "$lib/components/patterns/EmptyState.svelte";
-  import type PageHeaderPiece from "$lib/components/patterns/PageHeader.svelte";
+  import type SetupNoticesPiece from "$lib/components/SetupNotices.svelte";
   import type RowsSkeletonPiece from "$lib/components/patterns/RowsSkeleton.svelte";
   import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
   import { applyThemeMode, onThemeModeChange, readThemeMode, saveThemeMode, type ThemeMode } from "$lib/theme";
@@ -54,20 +54,25 @@
     icon: "headphones",
     mobile: false,
   };
-  const allLibrarySections = [
-    { id: "playlists", label: "Playlists", href: "#/library/playlists" },
-    { id: "smart", label: "Smart playlists", href: "#/library/smart" },
-    { id: "mappings", label: "Matches", href: "#/library/matches" },
-    { id: "cached", label: "Cached", href: "#/library/cached" },
-    { id: "kept", label: "Kept", href: "#/library/kept" },
-    { id: "to-library", label: "To library", href: "#/library/to-library" },
-    { id: "duplicates", label: "Duplicates", href: "#/library/duplicates" },
-    { id: "damaged", label: "Damaged", href: "#/library/damaged" },
-    { id: "lyrics-and-covers", label: "Lyrics and covers", href: "#/library/lyrics-and-covers" },
-    { id: "better-copies", label: "Better copies", href: "#/library/better-copies" },
-    { id: "wanted", label: "Wanted", href: "#/library/wanted" },
-    { id: "import", label: "Move your music", href: "#/library/import" },
-  ].filter(item => BETTER_COPIES_OFFERED || item.id !== "better-copies");
+  // Library's pages, and whether listeners have them too; the others are for administrators.
+  const allLibrarySections = (
+    [
+      ["playlists", "Playlists", true],
+      ["smart", "Smart playlists", true],
+      ["mappings", "Matches", true, "matches"],
+      ["cached", "Cached", false],
+      ["kept", "Kept", false],
+      ["to-library", "To library", true],
+      ["duplicates", "Duplicates", false],
+      ["damaged", "Damaged", false],
+      ["lyrics-and-covers", "Lyrics and covers", false],
+      ["better-copies", "Better copies", true],
+      ["wanted", "Wanted", true],
+      ["import", "Move your music", true],
+    ] as [id: string, label: string, everyone: boolean, address?: string][]
+  )
+    .filter(([id]) => BETTER_COPIES_OFFERED || id !== "better-copies")
+    .map(([id, label, everyone, address = id]) => ({ id, label, everyone, href: `#/library/${address}` }));
   const bootMessages = ["Checking your session", "Loading account access", "Preparing your music control center"];
 
   let session = $state<Session | null>(null);
@@ -118,7 +123,7 @@
   let Notice = $state<typeof NoticePiece>();
   let RowsSkeleton = $state<typeof RowsSkeletonPiece>();
   let EmptyState = $state<typeof EmptyStatePiece>();
-  let PageHeader = $state<typeof PageHeaderPiece>();
+  let SetupNotices = $state<typeof SetupNoticesPiece>();
   let LibraryNavigation = $state<Component<any>>();
   $effect(() => {
     if (route.startsWith("/library/") && !LibraryNavigation)
@@ -148,62 +153,41 @@
       .map(href => navigationDestinations.find(item => item.href === href)!)
       .filter(Boolean),
   ]);
-  const librarySections = $derived(
-    administrator
-      ? allLibrarySections
-      : allLibrarySections.filter(
-          item =>
-            item.id === "playlists" ||
-            item.id === "smart" ||
-            item.id === "mappings" ||
-            item.id === "to-library" ||
-            item.id === "better-copies" ||
-            item.id === "wanted" ||
-            item.id === "import",
-        ),
-  );
+  const librarySections = $derived(allLibrarySections.filter(item => administrator || item.everyone));
 
   // Addresses read like the labels people see; the older ones still open the same pages.
+  const movedPages: Record<string, string> = {
+    "/home": "/",
+    "/intelligence": "/for-you",
+    "/library": "/library/playlists",
+    "/library/link": "/library/playlists",
+    "/library/injected": "/library/playlists",
+    "/library/external": "/library/playlists",
+    "/library/matches": "/library/mappings",
+    "/library/missing": "/library/mappings",
+    "/library/migration": "/library/mappings",
+    "/sources": "/integrations/services",
+    "/integrations/extensions": "/integrations/services",
+    "/integrations/routing": "/settings/sources",
+    "/preferences": "/settings/listening",
+    "/settings/accounts": "/integrations/accounts",
+    "/settings/extensions": "/integrations/services",
+    "/settings/routing": "/settings/sources",
+  };
   function currentRoute(path: string): string {
-    if (path === "/library/matches") return "/library/mappings";
     // What a music app needs to sign in sits with the rest of a person's settings.
     if (path === "/connect" || path === "/getting-started")
       return administrator ? "/settings/apps" : "/settings/listening";
-    if (path.startsWith("/sources/")) return currentRoute("/integrations/" + path.slice("/sources/".length));
-    if (path === "/intelligence") return "/for-you";
-    if (path === "/home") return "/";
-    if (["/library", "/library/link", "/library/injected", "/library/external"].includes(path)) {
-      return "/library/playlists";
-    }
-    if (["/library/missing", "/library/migration"].includes(path)) return "/library/mappings";
-    if (path === "/sources") return "/integrations/services";
-    if (path === "/preferences") return "/settings/listening";
-    if (path === "/settings/accounts") return "/integrations/accounts";
-    if (path === "/settings/extensions") return "/integrations/services";
-    if (["/settings/routing", "/integrations/routing"].includes(path)) return "/settings/sources";
-    if (path === "/integrations/extensions") return "/integrations/services";
-    return path;
+    path = path.replace(/^\/sources\//, "/integrations/");
+    return movedPages[path] ?? path;
   }
 
   const route = $derived(currentRoute(`/${page.params.path ?? ""}`));
   const forbiddenRoute = $derived(
     !administrator &&
-      ((route.startsWith("/settings") &&
-        ![
-          "/settings",
-          "/settings/listening",
-          "/settings/appearance",
-          "/settings/adding",
-          "/settings/playback",
-          "/settings/preferences",
-          "/settings/alerts",
-          "/settings/adding-to-library",
-        ].includes(route)) ||
-        route === "/library/cached" ||
-        route === "/library/kept" ||
-        route === "/library/duplicates" ||
-        route === "/library/damaged" ||
-        route === "/library/lyrics-and-covers"),
+      ((route.startsWith("/settings/") &&
+        !/^\/settings\/(listening|appearance|adding|playback|preferences|alerts|adding-to-library)$/.test(route)) ||
+        allLibrarySections.some(item => !item.everyone && route === `/library/${item.id}`)),
   );
   $effect(() => {
     if (session?.authenticated && page.params.path === "intelligence") {
@@ -631,8 +615,8 @@
       module => (EmptyState = module.default),
       () => {},
     );
-    void import("$lib/components/patterns/PageHeader.svelte").then(
-      module => (PageHeader = module.default),
+    void import("$lib/components/SetupNotices.svelte").then(
+      module => (SetupNotices = module.default),
       () => {},
     );
     let mounted = true;
@@ -713,26 +697,6 @@
       authBusy = false;
     }
   }
-  // Home's setup banner: after an automatic upgrade, the import's result until it is looked at; otherwise how far setup got.
-  const setupImportPending = $derived(
-    Boolean(
-      onboardingState?.migration?.needsReview ||
-      (onboardingState?.migration?.completed &&
-        (onboardingState.steps ?? []).some(step => step.id === "legacy-environment" && step.state === "pending")),
-    ),
-  );
-  // The shell stays out of the activity helpers so they don't join the first download.
-  const importedOn = $derived(
-    onboardingState?.migration?.lastAppliedAt
-      ? new Date(onboardingState.migration.lastAppliedAt).toLocaleDateString(undefined, {
-          day: "numeric",
-          month: "long",
-        })
-      : "",
-  );
-  const setupStarted = $derived(
-    (onboardingState?.steps ?? []).some(step => step.state !== "pending" && step.id !== "backend-identity"),
-  );
 </script>
 
 <svelte:head>
@@ -964,51 +928,8 @@
         </Notice>
       {/if}
 
-      {#if PageHeader && route === "/" && administrator && onboardingState?.libraryIndex?.state === "waiting_for_subsonic_access"}
-        <!-- Background reads of a Subsonic library need one listener's stored sign-in; until then nothing is indexed. -->
-        <section class="panel m-4 p-5" aria-label="Library index">
-          <PageHeader
-            title="Your Subsonic library isn't indexed yet"
-            description={onboardingState.libraryIndex.message ??
-              "Allstarr needs one listener to allow Subsonic access before it can read the library in the background."}
-          >
-            {#snippet actions()}<Button href={onboardingState?.libraryIndex?.action?.href ?? "#/sources/accounts"}>
-                Allow Subsonic access
-              </Button>{/snippet}
-          </PageHeader>
-        </section>
-      {/if}
-      {#if PageHeader && route === "/" && administrator && onboardingState && !onboardingState.completed}
-        <section class="panel m-4 p-5" aria-label="Setup progress">
-          {#if setupImportPending}
-            <!-- An automatic upgrade imports version 2's settings before anyone signs in; this stays until the result is looked at. -->
-            <PageHeader
-              title="Your Allstarr 2 settings were brought over"
-              description={(importedOn ? `Imported ${importedOn}. ` : "") +
-                "Some accounts or playlists may be off until you sign in to them again. See what came over and what still needs you."}
-            >
-              {#snippet actions()}<Button href="#/settings/setup?step=legacy-environment">
-                  See what was imported
-                </Button>{/snippet}
-            </PageHeader>
-          {:else}
-            <PageHeader
-              title={setupStarted ? "Continue setting up Allstarr" : "Set up Allstarr"}
-              description={setupStarted ? "Your progress is saved. Next up:" : "Next up:"}
-            >
-              {#snippet status()}<ul class="m-0 list-none p-0 text-sm text-ink-muted">
-                  {#each (onboardingState?.steps ?? [])
-                    .filter(step => step.state === "pending")
-                    .slice(0, 3) as step}<li>
-                      {step.title} · {step.required ? "Required" : "Optional"}
-                    </li>{/each}
-                </ul>{/snippet}
-              {#snippet actions()}<Button href="#/settings/setup">
-                  {setupStarted ? "Continue setup" : "Start setup"}
-                </Button>{/snippet}
-            </PageHeader>
-          {/if}
-        </section>
+      {#if SetupNotices && route === "/" && administrator && onboardingState}
+        <SetupNotices setup={onboardingState} />
       {/if}
       {#if forbiddenRoute}
         {#if EmptyState}<EmptyState
