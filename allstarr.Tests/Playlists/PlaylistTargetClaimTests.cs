@@ -61,6 +61,27 @@ public sealed class PlaylistTargetClaimTests
         Assert.Equal(["kept"], claims.Streamed);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AListenersCopyOfASongThatStreamsIsThatSongsEntryAndIsNotTakenOut(bool syncOwned)
+    {
+        var kept = Track("kept", "Song", recording: Recording);
+        var streamed = Entry(PlaylistPreviewEntryStatus.Streamed, null, null,
+            new PlaylistResolvedRoute(TrackRouteKind.External, ProviderId: "fixture", ExternalId: "song", CanonicalRecordingId: Recording));
+        PlaylistOwnedEntry[] owned = syncOwned ? [new("kept", kept.Id)] : [];
+        var plan = new PlaylistMaterializationPlan(PlaylistPlanMode.Reconcile, Guid.NewGuid(), Guid.NewGuid(), "1", false,
+            new("jellyfin", "backend", "playlist"), new("v1", 1, true, true), new(null, null, null), "key", [], [streamed]);
+        var tracks = new Dictionary<string, LibraryTrackRecord> { ["kept"] = kept };
+
+        var (taken, superseded) = PlaylistListenerCopies.Take(plan, [], ["kept"], tracks, owned);
+
+        Assert.Empty(superseded);
+        Assert.Equal(syncOwned ? [] : ["kept"], taken.OrderedBackendItemIds);
+        Assert.Equal(!syncOwned, taken.Entries[0].AddedByListener);
+        Assert.Equal(syncOwned ? ["kept"] : [], Find(taken.Entries, ["kept"], [kept], owned).Streamed);
+    }
+
     private static PlaylistTargetClaims Find(IReadOnlyList<PlaylistPreviewEntry> entries, IReadOnlyList<string> target,
         IEnumerable<LibraryTrackRecord> tracks, IReadOnlyCollection<PlaylistOwnedEntry>? owned = null) =>
         PlaylistTargetClaim.Find(entries, target, tracks.ToDictionary(item => item.BackendItemId), owned ?? []);

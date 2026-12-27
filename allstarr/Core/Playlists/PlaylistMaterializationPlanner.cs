@@ -37,6 +37,8 @@ public static class PlaylistMaterializationOutcomeCodes
     public const string SkippedWrongBackendOrLibrary = "skipped_wrong_backend_or_library";
     public const string SkippedStaleRevision = "skipped_stale_revision";
     public const string StreamedThroughAllstarr = "streamed_through_allstarr";
+    /// <summary>The reason on a source entry that uses the copy the listener put in the playlist themselves.</summary>
+    public const string ListenerCopy = "listener_copy_in_playlist";
 }
 
 public sealed record PlaylistSourceIdentity(
@@ -147,7 +149,11 @@ public sealed record PersistedPlaylistMatchDecision(
     int DecisionVersion,
     IReadOnlyList<string> Reasons,
     IReadOnlyList<string> Warnings,
-    PlaylistResolvedRoute? Route = null);
+    PlaylistResolvedRoute? Route = null)
+{
+    /// <summary>The media-server item of the library song this decision proposes but does not accept, if there is one.</summary>
+    public string? ProposedBackendItemId { get; init; }
+}
 
 public sealed record PlaylistPlanningTarget(
     string Protocol,
@@ -207,6 +213,9 @@ public sealed record PlaylistPreviewEntry(
 {
     public PlaylistSourceIdentity? SourceIdentity { get; init; }
     public PlaylistSourceMetadata? SourceMetadata { get; init; }
+
+    /// <summary>The playlist entry is the listener's own, so the sync orders it but never owns or removes it.</summary>
+    public bool AddedByListener { get; init; }
 }
 
 public sealed record PlannedPlaylistMetadata(

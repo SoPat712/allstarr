@@ -83,7 +83,7 @@ internal static class PlaylistTargetClaim
 
     // One recording, or two library files the duplicate finder would call one song. Two files the identity owner keeps as
     // separate recordings are never one song here.
-    private static bool SameSong(LibraryTrackRecord existing, LibraryTrackRecord? copy, Guid? recording)
+    internal static bool SameSong(LibraryTrackRecord existing, LibraryTrackRecord? copy, Guid? recording)
     {
         if (existing.CanonicalRecordingId is { } existingRecording)
         {

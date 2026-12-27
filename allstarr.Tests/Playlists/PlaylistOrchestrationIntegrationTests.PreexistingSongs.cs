@@ -59,9 +59,8 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AnotherFileOfASourceSongIsReplacedByThePlansCopy(bool planCopyAlreadyThere)
+    public async Task AnotherFileOfASourceSongTheListenerAddedIsTheSourceSongsEntry(bool planCopyAlreadyThere)
     {
-        // Links that keep songs the source dropped still swap a second file of the same song for the plan's copy.
         await LinkExistingPlaylistAsync(mirrorStale: false);
         await using (var setup = await _factory.CreateDbContextAsync())
         {
@@ -78,13 +77,116 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
 
         var result = await _service.RunAsync(Context(), new(_link, 3021));
 
-        Assert.Equal(["local-1", "local-2"], result.Plan.OrderedBackendItemIds);
-        // When the plan's own copy is there it is the source song's entry, and the other file is the listener's.
-        Assert.Equal(planCopyAlreadyThere ? ["local-1", "local-2", "manual", "local-1-copy"] : new[] { "local-1", "local-2", "manual" },
+        // When both files are there by hand the source song's entry is the matched one, and both stay the listener's.
+        Assert.Equal(planCopyAlreadyThere ? ["local-1", "local-2", "manual", "local-1-copy"] : new[] { "local-1-copy", "local-2", "manual" },
             await ExistingMembersAsync());
-        Assert.Equal(planCopyAlreadyThere ? [] : new[] { "local-1-copy" }, _target.LastWrite!.SyncOwnedBackendItemIds);
-        Assert.Equal(["local-1", "local-2"], await ActiveEntriesAsync());
+        Assert.Empty(_target.LastWrite!.SyncOwnedBackendItemIds);
+        Assert.Equal(["local-2"], await ActiveEntriesAsync());
         Assert.Equal("verified", await VerificationAsync(result.RunId));
+    }
+
+    [Fact]
+    public async Task ACopyTheListenerAddsStandsInForTheSyncedOneUntilTheyRemoveIt()
+    {
+        await LinkExistingPlaylistAsync(mirrorStale: true);
+        await AddLibrarySongAsync("local-1-copy", "One");
+        var source = Snapshot("one-two", Entry(0, "one", "source-1", "One"), Entry(1, "two", "source-2", "Two"));
+        _source.Snapshot = source;
+        _target.Seed("existing", ["manual"]);
+        await _service.RunAsync(Context(), new(_link, 3051));
+        Assert.Equal(["local-1", "local-2", "manual"], await ExistingMembersAsync());
+
+        _target.Seed("existing", ["local-1", "local-2", "manual", "local-1-copy"]);
+        foreach (var generation in new[] { 3052, 3053 })
+        {
+            var run = await _service.RunAsync(Context(), new(_link, generation));
+            Assert.Equal("verified", await VerificationAsync(run.RunId));
+            Assert.Equal(["local-1-copy", "local-2", "manual"], await ExistingMembersAsync());
+            Assert.Equal(["local-2"], await ActiveEntriesAsync());
+        }
+        var shown = await ShownAsync();
+        Assert.Equal(["local-1-copy", "local-2", "manual"], shown.Select(item => item.BackendItemId));
+        Assert.NotNull(shown[0].SourceMetadata);
+
+        // Taken out by the listener, the song is the sync's own copy again.
+        _target.Seed("existing", ["local-2", "manual"]);
+        await _service.RunAsync(Context(), new(_link, 3054));
+        Assert.Equal(["local-1", "local-2", "manual"], await ExistingMembersAsync());
+        Assert.Equal(["local-1", "local-2"], await ActiveEntriesAsync());
+    }
+
+    [Fact]
+    public async Task ACopyTheListenerAddedStaysWhenTheSourceDropsTheSong()
+    {
+        await LinkExistingPlaylistAsync(mirrorStale: true);
+        await AddLibrarySongAsync("local-1-copy", "One");
+        _target.Seed("existing", ["local-1-copy"]);
+        _source.Snapshot = Snapshot("one-two", Entry(0, "one", "source-1", "One"), Entry(1, "two", "source-2", "Two"));
+        await _service.RunAsync(Context(), new(_link, 3061));
+        Assert.Equal(["local-1-copy", "local-2"], await ExistingMembersAsync());
+
+        _source.Snapshot = Snapshot("two", Entry(0, "two", "source-2", "Two"));
+        await _service.RunAsync(Context(), new(_link, 3062));
+        Assert.Equal(["local-2", "local-1-copy"], await ExistingMembersAsync());
+    }
+
+    [Fact]
+    public async Task TwoCopiesTheListenerAddedBothStayOnEverySync()
+    {
+        await LinkExistingPlaylistAsync(mirrorStale: true);
+        await AddLibrarySongAsync("local-1-copy", "One");
+        _target.Seed("existing", ["local-1", "local-1-copy"]);
+        _source.Snapshot = Snapshot("one", Entry(0, "one", "source-1", "One"));
+        foreach (var generation in new[] { 3071, 3072 })
+        {
+            await _service.RunAsync(Context(), new(_link, generation));
+            Assert.Equal(["local-1", "local-1-copy"], await ExistingMembersAsync());
+        }
+    }
+
+    [Theory]
+    [InlineData("Paper Boats (Artist's Version)", "Artist", "Artist", "suggested")]
+    [InlineData("Paper Boats", "Artist, First Guest", "Artist, Someone Unrelated", "unresolved")]
+    public async Task ASongTheMatcherOnlyProposedIsPlacedOnceTheListenerAddedIt(
+        string title, string artists, string libraryArtist, string outcome)
+    {
+        await LinkExistingPlaylistAsync(mirrorStale: true);
+        await AddLibrarySongAsync("boats", "Paper Boats", artist: libraryArtist);
+        _source.Snapshot = Snapshot("boats-two",
+            Entry(0, "boats", "source-boats", title) with { Artists = artists.Split(", ") }, Entry(1, "two", "source-2", "Two"));
+        _target.Seed("existing", ["manual"]);
+        var without = await _service.RunAsync(Context(), new(_link, 3081));
+        Assert.Equal(["local-2", "manual"], await ExistingMembersAsync());
+        Assert.Equal((PlaylistEntryOutcome.Skipped, outcome), await FirstResultAsync(without.RunId));
+
+        _target.Seed("existing", ["local-2", "manual", "boats"]);
+        var placed = await _service.RunAsync(Context(), new(_link, 3082));
+        Assert.Equal(["boats", "local-2", "manual"], await ExistingMembersAsync());
+        Assert.Equal((PlaylistEntryOutcome.Added, "included"), await FirstResultAsync(placed.RunId));
+        Assert.Equal("verified", await VerificationAsync(placed.RunId));
+        Assert.Equal(["local-2"], await ActiveEntriesAsync());
+        var shown = await ShownAsync();
+        Assert.Equal(["boats", "local-2", "manual"], shown.Select(item => item.BackendItemId));
+        Assert.Equal((TrackRouteKind.Local, title), (shown[0].RouteKind, shown[0].SourceMetadata!.Title));
+
+        _target.Seed("existing", ["local-2", "manual"]);
+        var after = await _service.RunAsync(Context(), new(_link, 3083));
+        Assert.Equal(["local-2", "manual"], await ExistingMembersAsync());
+        Assert.Equal((PlaylistEntryOutcome.Skipped, outcome), await FirstResultAsync(after.RunId));
+    }
+
+    [Fact]
+    public async Task ALongerVersionTheListenerAddedStaysASongOfItsOwn()
+    {
+        await LinkExistingPlaylistAsync(mirrorStale: true);
+        await AddLibrarySongAsync("local-1-long", "One", durationMilliseconds: 189_500);
+        _target.Seed("existing", ["local-1-long"]);
+        _source.Snapshot = Snapshot("one", Entry(0, "one", "source-1", "One"));
+
+        await _service.RunAsync(Context(), new(_link, 3091));
+
+        Assert.Equal(["local-1", "local-1-long"], await ExistingMembersAsync());
+        Assert.Equal(["local-1", "local-1-long"], (await ShownAsync()).Select(item => item.BackendItemId));
     }
 
     [Fact]
@@ -133,6 +235,27 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         Assert.Equal(TrackRouteKind.Local, shown[1].RouteKind);
         Assert.Null(shown[1].SourceMetadata);
         Assert.Equal(("unlisted", "Unknown Artist"), (shown[2].Title, shown[2].Artist));
+    }
+
+    private async Task AddLibrarySongAsync(string item, string title, string artist = "Artist", long durationMilliseconds = 180_000)
+    {
+        await using var setup = await _factory.CreateDbContextAsync();
+        var song = Local(Guid.CreateVersion7(), item, "unused", title);
+        song.Artist = artist;
+        song.DurationMilliseconds = durationMilliseconds;
+        song.ProviderIdsJson = "{}";
+        setup.LibraryTracks.Add(song);
+        await setup.SaveChangesAsync();
+    }
+
+    private async Task<IReadOnlyList<VirtualPlaylistTrack>> ShownAsync() =>
+        (await GoneReaders().Virtualization.ReadAsync(Context(), PlaylistVirtualizationService.CreateProtocolId(_link)))!.Tracks;
+
+    private async Task<(PlaylistEntryOutcome, string?)> FirstResultAsync(Guid? runId)
+    {
+        await using var db = await _factory.CreateDbContextAsync();
+        var result = await db.PlaylistSyncEntryResults.SingleAsync(item => item.PlaylistSyncRunId == runId && item.SourcePosition == 0);
+        return (result.Outcome, result.OutcomeCode);
     }
 
     private async Task LinkExistingPlaylistAsync(bool mirrorStale)

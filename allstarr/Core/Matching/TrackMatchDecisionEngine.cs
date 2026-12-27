@@ -643,7 +643,7 @@ public sealed class TrackMatchDecisionEngine
                 TrackMatchReviewState.Suggested when !HasSameTitleAnnotations(best) => ["title_annotation_mismatch_review"],
                 TrackMatchReviewState.Suggested => ["below_accept_threshold_review"],
                 TrackMatchReviewState.Unresolved when
-                    decisionScore >= _policy.SuggestThreshold && !strongArtistEvidence => ["weak_artist_evidence_review"],
+                    decisionScore >= _policy.SuggestThreshold && !strongArtistEvidence => [WeakArtistEvidence],
                 TrackMatchReviewState.Unresolved => ["below_suggestion_threshold"],
                 _ => []
             },
@@ -730,6 +730,9 @@ public sealed class TrackMatchDecisionEngine
     {
         public static CandidatePriority Fallback { get; } = new(int.MaxValue, 0);
     }
+
+    /// <summary>Everything about the best candidate agrees except its artists.</summary>
+    internal const string WeakArtistEvidence = "weak_artist_evidence_review";
 
     private bool HasStrongArtistEvidence(TrackMatchCandidateScore score) =>
         HasStrongArtistEvidence(score, _policy.AcceptThreshold);

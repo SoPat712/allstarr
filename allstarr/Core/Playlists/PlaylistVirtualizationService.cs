@@ -403,12 +403,15 @@ public sealed class PlaylistVirtualizationService(
             .SingleAsync(item => item.Id == projection.SnapshotId, cancellationToken);
         var targetSnapshot = selectedMode == PlaylistProjectionMode.Target ? authorizedTarget : null;
         if (selectedMode == PlaylistProjectionMode.Target && targetSnapshot == null) return null;
-        var backendIds = projection.Entries
+        var access = await (accessRead ?? libraryAccess.ResolveAsync(context, cancellationToken));
+        var entries = own && authorizedTarget != null
+            ? await WithListenerCopiesAsync(db, context, access, link, projection.Entries, authorizedTarget, cancellationToken)
+            : projection.Entries;
+        var backendIds = entries
             .Where(item => item.RouteKind == "local" && item.BackendItemId != null)
             .Select(item => item.BackendItemId!)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
-        var access = await (accessRead ?? libraryAccess.ResolveAsync(context, cancellationToken));
         var localCopies = await LibraryTrackAccess.Query(db, context, access)
             .Where(item => item.BackendInstanceId == link.TargetBackendInstanceId && backendIds.Contains(item.BackendItemId))
             .OrderBy(item => item.BackendLibraryId).ThenBy(item => item.Id)
@@ -440,7 +443,7 @@ public sealed class PlaylistVirtualizationService(
             nativeItems = hydrated;
         }
         var sourceByPosition = projection.SourceEntries.ToDictionary(item => item.Position);
-        var resolvedTracks = projection.Entries
+        var resolvedTracks = entries
             .Select(item => ToResolvedVirtualTrack(item, libraryTracks, link.SourceProviderId, nativeItems,
                 sourceByPosition.GetValueOrDefault(item.Position)?.Metadata,
                 sourceByPosition.GetValueOrDefault(item.Position)?.Identity.ExternalId))
@@ -462,7 +465,6 @@ public sealed class PlaylistVirtualizationService(
         if (tracks == null) return null;
         if (own && authorizedTarget != null)
         {
-            static string Key(string id) => id.Replace("-", "", StringComparison.Ordinal).ToLowerInvariant();
             // Each source song shown stands for its one entry in the playlist; any other copy is the listener's and shows
             // after the source's songs, as it sits in the playlist itself.
             var shown = tracks.Where(item => item.RouteKind == TrackRouteKind.Local)
@@ -557,6 +559,41 @@ public sealed class PlaylistVirtualizationService(
             MixCover = cover,
             CoverOwner = cover?.ServiceArtwork != null && link.OwnerUserId == actor.EffectiveUserId ? link.OwnerUserId : null
         };
+    }
+
+    private static string Key(string id) => id.Replace("-", "", StringComparison.Ordinal).ToLowerInvariant();
+
+    // The last sync gave some rows the copy the listener put in the playlist themselves. While that copy is still there
+    // and the row's own library song is not, the row shows it, so the song isn't listed twice.
+    private static async Task<IReadOnlyList<DurablePlaylistEntryProjection>> WithListenerCopiesAsync(
+        AllstarrDbContext db, ProtocolExecutionContext context, BackendLibraryAccess access, PlaylistLinkRecord link,
+        IReadOnlyList<DurablePlaylistEntryProjection> entries, BackendPlaylistSnapshot target, CancellationToken cancellationToken)
+    {
+        var members = target.Members.Select(item => Key(item.BackendItemId)).ToHashSet(StringComparer.Ordinal);
+        var shown = entries.Where(item => item.RouteKind == "local" && item.BackendItemId != null)
+            .Select(item => Key(item.BackendItemId!)).ToHashSet(StringComparer.Ordinal);
+        if (members.IsSubsetOf(shown)) return entries;
+        var runId = await db.PlaylistSyncRuns.AsNoTracking()
+            .Where(item => item.PlaylistLinkId == link.Id &&
+                (item.State == PlaylistSyncState.Succeeded || item.State == PlaylistSyncState.PartiallySucceeded))
+            .OrderByDescending(item => item.Generation).Select(item => (Guid?)item.Id).FirstOrDefaultAsync(cancellationToken);
+        if (runId == null) return entries;
+        var copies = (await (
+                from result in db.PlaylistSyncEntryResults.AsNoTracking()
+                join source in db.PlaylistSourceEntries.AsNoTracking() on result.PlaylistSourceEntryId equals source.Id
+                join track in LibraryTrackAccess.Query(db, context, access) on result.LibraryTrackId equals track.Id
+                where result.PlaylistSyncRunId == runId && result.Outcome == PlaylistEntryOutcome.Added &&
+                      result.DetailsJson.Contains(PlaylistMaterializationOutcomeCodes.ListenerCopy)
+                select new { source.ExternalMetadataSnapshotId, track.BackendItemId })
+            .ToListAsync(cancellationToken))
+            .Where(item => members.Contains(Key(item.BackendItemId)) && !shown.Contains(Key(item.BackendItemId)))
+            .GroupBy(item => item.ExternalMetadataSnapshotId)
+            .ToDictionary(group => group.Key, group => group.First().BackendItemId);
+        return copies.Count == 0 ? entries : entries.Select(item =>
+            copies.TryGetValue(item.ExternalSnapshotId, out var copy) &&
+            !(item.RouteKind == "local" && item.BackendItemId != null && members.Contains(Key(item.BackendItemId)))
+                ? item with { BackendItemId = copy, RouteKind = "local", RouteProviderId = link.TargetProtocol }
+                : item).ToArray();
     }
 
     public async Task<VirtualPlaylistReadModel?> ReadBySourceAsync(
