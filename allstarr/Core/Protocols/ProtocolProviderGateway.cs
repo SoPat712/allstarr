@@ -1868,8 +1868,19 @@ public sealed partial class ProtocolProviderGateway(
                 // The plan in hand carries the request's own deadline, which has passed.
                 if (extended && plan.Request.Deadline < searching.Deadline)
                     plan = await router.PlanAsync<IProviderStreamingCapability>(streamRequest);
+                // The search of the listener's other services names such a song too, but only when one of them can be
+                // asked; with none, this is the only place it gets its name. Either way it is named once per play.
+                Func<Task<bool>>? name = afterFailure && providerId != "allstarr"
+                    ? () => alternatives.NameAsync(async () =>
+                    {
+                        // The source's own page may be asked for the song's code, and gets no longer than a search would.
+                        using var limit = CancellationTokenSource.CreateLinkedTokenSource(searching.CancellationToken);
+                        limit.CancelAfter(SearchSettings.SearchBudget);
+                        return await RememberFailedSourceAsync(searching, trackId, limit.Token);
+                    })
+                    : null;
                 var resolving = TryResolvePlaybackAvailabilityAsync(plan, availabilityOrder, trackId,
-                    exactRouteMissKey, effectivePolicy, quality);
+                    exactRouteMissKey, effectivePolicy, quality, name: name);
                 // With nothing playing, both ways of looking for the song start at once.
                 var linked = afterFailure
                     ? await PlaybackStartRace.FirstFoundAsync([() => resolving, () => MatchAlternativeAsync(afterFailure: true)], 2,

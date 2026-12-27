@@ -96,6 +96,22 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         fixture.VerifyLookups(askedAgain ? 2 : 1);
     }
 
+    // A song opened from an album's page at a service that lists songs but cannot play them here was never remembered.
+    // With no other service to ask, nothing named it, and the source that finds songs by what they are was never asked.
+    [Fact]
+    public async Task RecordingAvailability_ASongOnlyEverListedIsNamedForTheSourceThatFindsSongsByWhatTheyAre()
+    {
+        var fixture = new AvailabilityFixture("qobuz,pandora", listedOnly: true);
+
+        var stream = await fixture.OpenListed();
+
+        Assert.NotNull(stream);
+        Assert.Equal("pandora", stream.ServingProviderId);
+        stream.Response.Dispose();
+        Assert.Equal(1, fixture.Named);
+        fixture.VerifyLookups(1);
+    }
+
     [Fact]
     public async Task RecordingAvailability_EarlierFailureReachesWorkingMonochrome()
     {
@@ -524,6 +540,8 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         public ProviderErrorKind? ProbeError { get; set; }
         public long AccountRevision { get; set; } = 3;
         public int MonochromeLookups { get; private set; }
+        /// <summary>How often the song only ever listed at its source was remembered from what is known about it.</summary>
+        public int Named { get; private set; }
         public Func<ProviderExecutionContext, Task<ProviderOutcome<ProviderRecordingAvailability>>> MonochromeResolve { get; set; } =
             _ => Task.FromResult(ProviderOutcome<ProviderRecordingAvailability>.Success(new(new("monochrome", ProviderResourceKind.Track, "target-track"))));
         public Func<ProviderExecutionContext, Task<ProviderOutcome<ProviderRecordingAvailability>>> Resolve { get; set; } =
@@ -532,7 +550,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         public AvailabilityFixture(string order, bool verifiedFirst = false, bool accountBound = false,
             string? restriction = null, bool conflict = false, ProviderErrorKind? firstError = null, bool explicitDenied = false, string? effectiveOrder = null, TimeProvider? clock = null,
             IProviderDownloadStreamingCapability? implementation = null, string providerId = "pandora", bool includeMonochrome = false,
-            Func<ProviderExecutionContext, Task<ProviderOutcome<ProviderStreamLease>>>? firstStart = null)
+            Func<ProviderExecutionContext, Task<ProviderOutcome<ProviderStreamLease>>>? firstStart = null, bool listedOnly = false)
         {
             var provider = implementation?.ProviderId ?? providerId;
             download.SetupGet(item => item.ProviderId).Returns(provider);
@@ -579,6 +597,14 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                     .ReturnsAsync(ProviderOutcome<ProviderStreamLease>.Success(lease));
                 streaming.Add(monochrome.Object);
             }
+            // The first source's own pages: it lists the song and says what it is, and plays nothing here.
+            var pages = new Mock<IProviderMetadataCapability>();
+            pages.SetupGet(item => item.ProviderId).Returns("qobuz");
+            pages.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Metadata);
+            pages.Setup(item => item.GetTrackAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderTrackLookupRequest>()))
+                .ReturnsAsync(ProviderOutcome<ProviderTrackMetadata>.Success(new(new("qobuz", ProviderResourceKind.Track, "source-track"),
+                    "Retained title", [new ProviderArtistCredit("Artist")], duration: TimeSpan.FromSeconds(180), isrc: "USRC17607839", isExplicit: false)));
+            bool Lists(IProviderStreamingCapability capability) => listedOnly && capability.ProviderId == "qobuz";
             var registry = new ProviderRegistry(streaming.Select(capability =>
                 new ProviderRegistration(new ProviderDescriptor(capability.ProviderId, capability.ProviderId, "Test provider",
                     ProviderOrigin.BuiltIn, "1", "1",
@@ -586,7 +612,10 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                         capability.ProviderId == provider && (accountBound || restriction == "account")
                             ? ProviderAccountRequirement.Required : ProviderAccountRequirement.None,
                         "1", ["getStreamLease"], capability.ProviderId == provider && (accountBound || restriction == "account")
-                            ? [ProviderAccountScope.Personal] : [])], new ProviderPermissionDescriptor()), [capability])));
+                            ? [ProviderAccountScope.Personal] : []),
+                        .. Lists(capability) ? new[] { new ProviderCapabilityDescriptor(ProviderCapabilityKind.Metadata,
+                            ProviderCapabilitySupportState.Supported, ProviderAccountRequirement.None, "1", ["searchTracks", "getTrack"]) } : []],
+                    new ProviderPermissionDescriptor()), Lists(capability) ? [capability, pages.Object] : [capability])));
             var identities = new Mock<ITrackIdentityService>();
             identities.Setup(item => item.ResolveTargetAsync(It.IsAny<ProviderExecutionContext>(), RecordingId,
                     It.IsAny<ProviderTrackIdentityTarget>(), It.IsAny<CancellationToken>()))
@@ -601,6 +630,28 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                 .ReturnsAsync(restriction == "manual" ? null : new ProviderRecordingAvailabilityRequest(RecordingId.ToString("D"), "Retained title", ["Artist"],
                     "USRC17607839", 180000, new Dictionary<string, string> { ["qobuz"] = "source-track" })
                 { ExplicitContentLyrics = explicitDenied ? 1 : 0 });
+            if (listedOnly)
+            {
+                var evidence = new ProviderRecordingAvailabilityRequest(RecordingId.ToString("D"), "Retained title", ["Artist"],
+                    "USRC17607839", 180000, new Dictionary<string, string> { ["qobuz"] = "source-track" })
+                { ExplicitContentLyrics = 0 };
+                identities.Setup(item => item.GetRecordingAvailabilityAsync(It.IsAny<ProviderExecutionContext>(),
+                        It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(() => Named == 0 ? null : evidence);
+                identities.Setup(item => item.RememberSourceAsync(It.IsAny<ProviderExecutionContext>(),
+                        It.Is<ProviderExternalResourceId>(track => track.ProviderId == "qobuz" && track.Value == "source-track"),
+                        It.IsAny<string>(), It.IsAny<ProviderIdentityScope>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                    .Callback(() => Named++).ReturnsAsync(RecordingId);
+                identities.Setup(item => item.TranslateAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderExternalResourceId>(),
+                        It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderTrackIdentityTarget>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync((ProviderExecutionContext _, ProviderExternalResourceId _, ProviderExecutionContext _,
+                        ProviderTrackIdentityTarget target, CancellationToken _) =>
+                        Links.FirstOrDefault(link => link.ExternalId.ProviderId == target.ProviderId) is { } link
+                            ? new(TrackIdentityTranslationStatus.Translated, RecordingId, null, new(RecordingId, Guid.CreateVersion7(),
+                                link.ExternalId, ProviderIdentityScope.Catalog, null, ProviderIdentityVerification.Verified, "availability", 1))
+                            : new(Named == 0 ? TrackIdentityTranslationStatus.SourceNotLinked : TrackIdentityTranslationStatus.TargetNotLinked,
+                                Named == 0 ? null : RecordingId, null, null));
+            }
             identities.Setup(item => item.LinkAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<TrackIdentityLinkRequest>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((ProviderExecutionContext _, TrackIdentityLinkRequest request, CancellationToken _) =>
                 {
@@ -628,6 +679,9 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             }
             if (restriction == "health")
                 health.Setup(item => item.Get(provider, It.IsAny<Guid?>(), ProviderCapabilityKind.Streaming))
+                    .Returns(new ProviderRouteHealthSnapshot(ProviderRouteHealthState.Unavailable, false));
+            if (listedOnly)
+                health.Setup(item => item.Get("qobuz", It.IsAny<Guid?>(), ProviderCapabilityKind.Streaming))
                     .Returns(new ProviderRouteHealthSnapshot(ProviderRouteHealthState.Unavailable, false));
             var router = new ProviderRouter(registry, accounts.Object, health.Object, Mock.Of<IProviderRouteSidecarSource>(), identities.Object);
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -664,6 +718,10 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                 cancellation, protocol.Client)
             { Policy = protocol.Policy, IsReadOnly = headOnly },
                 "allstarr", RecordingId.ToString("D"), requestedQuality, range, headOnly);
+
+        /// <summary>Plays the song by the id its own source listed it under, as an app does from an album's page.</summary>
+        public Task<ProtocolProviderStream?> OpenListed() => gateway.OpenStreamAsync(protocol, "qobuz", "source-track",
+            ProviderAudioQuality.Lossless, null, false);
 
         public void VerifyInspection()
         {

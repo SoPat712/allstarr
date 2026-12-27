@@ -113,7 +113,7 @@ public sealed partial class ProtocolProviderGateway
     private async Task<bool> TryResolvePlaybackAvailabilityAsync(ProviderRoutePlan<IProviderStreamingCapability> plan,
         IReadOnlyList<string> storedOrder, ProviderExternalResourceId source, string exactMissKey,
         EffectiveProviderPolicySnapshot? effectivePolicy, ProviderAudioQuality quality, TimeSpan? lookupBudget = null,
-        int atOnce = SourceLookupsAtOnce)
+        int atOnce = SourceLookupsAtOnce, Func<Task<bool>>? name = null)
     {
         if (identities is not { } known || !plan.Request.Policy.AllowFallback || !plan.Request.Policy.AllowManagedDownloads) return false;
         var resolvingProviders = storedOrder.Concat(plan.Request.ProviderPriority.Where(id => id == "monochrome")).Distinct(StringComparer.Ordinal).Where(id => plan.Request.ProviderPriority.Contains(id, StringComparer.Ordinal) &&
@@ -134,7 +134,8 @@ public sealed partial class ProtocolProviderGateway
         if (found && applicationCache?.IsEnabled == true) await applicationCache.DeleteAsync(exactMissKey);
         return found;
 
-        // Whether this listener may use the source, and what is known about the song: read without asking the source anything.
+        // Whether this listener may use the source, and what is known about the song: read without asking the source anything,
+        // unless the play can name a song nothing is known about yet.
         async Task<PreparedLookup?> PrepareAsync(string provider)
         {
             request.CancellationToken.ThrowIfCancellationRequested();
@@ -147,6 +148,10 @@ public sealed partial class ProtocolProviderGateway
             var candidate = authorization.Candidates.SingleOrDefault();
             if (candidate?.Implementation is not IProviderRecordingStreamingCapability { SupportsRecordingAvailability: true }) return null;
             var evidence = await known.GetRecordingAvailabilityAsync(candidate.Context, ProtocolItemId(source), request.CancellationToken);
+            // A song only ever listed, on an album's page say, at a source that cannot play it was never remembered, and
+            // a source that finds songs by what they are has nothing to look for until it is.
+            if (evidence == null && name != null && await name())
+                evidence = await known.GetRecordingAvailabilityAsync(candidate.Context, ProtocolItemId(source), request.CancellationToken);
             if (evidence == null || effectivePolicy?.Includes(evidence.ExplicitContentLyrics) == false ||
                 !Guid.TryParse(evidence.SampleId, out var recordingId)) return null;
             var keyMaterial = JsonSerializer.Serialize(new
