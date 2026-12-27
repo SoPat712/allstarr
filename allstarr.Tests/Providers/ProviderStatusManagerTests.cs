@@ -256,6 +256,34 @@ public sealed partial class ProviderStatusManagerTests
         Assert.Equal("timeout", status.ReasonCode);
     }
 
+    // Matching ran into a failing catalog often enough to wait. Searches still go there, so its status is not "paused".
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APauseForBackgroundWorkIsNotShownAsAPauseOfTheService(bool listenersToo)
+    {
+        var clock = new FakeClock(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
+        var health = new ProviderRuntimeHealth(clock: clock);
+        var manager = CreateManager(new Dictionary<string, string?>(), clock: clock, health: health);
+        var key = ProviderRuntimeStatusKey.CreateAccountFree("deezer", ProviderCapabilities.Metadata);
+        var context = new ProviderExecutionContext(
+            new ProviderActorContext(ProviderActorKind.Administrator, Guid.NewGuid(), new("jellyfin", "fixture", "admin")),
+            "deezer", null,
+            new(new(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true),
+                ProviderExplicitContentPolicy.Allow, true, true, true, ["deezer"]),
+            "test", "status-test", clock.UtcNow.AddMinutes(1), default);
+        using (listenersToo ? ProviderRequestPriority.SomebodyWaits() : null)
+            for (var song = 0; song < 3; song++)
+                health.Observe(context, ProviderCapabilityKind.Metadata, new(ProviderErrorKind.TransientFailure), TimeSpan.Zero);
+        Assert.True(health.IsCircuitOpen(health.Get(key)!));
+
+        var status = manager.GetAccountFreeStatus("deezer", "metadata");
+
+        Assert.Equal(listenersToo, status.CircuitOpen);
+        Assert.Equal(!listenersToo, status.CanAttempt);
+        Assert.Equal(listenersToo, manager.GetCurrentRuntimeEvidence(key, null, status).CircuitOpen);
+    }
+
     [Fact]
     public void RecordedPublicCheckCannotHideCurrentOpenCircuit()
     {

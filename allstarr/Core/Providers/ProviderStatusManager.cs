@@ -326,7 +326,8 @@ public class ProviderStatusManager
             return ProviderRuntimeEvidenceSnapshot.Empty;
 
         var observation = _health.Get(key, accountRevision);
-        if (observation == null || !_health.IsCircuitOpen(observation))
+        // A pause that holds back only background work leaves the service in use for everybody who asks it something.
+        if (observation == null || observation.PausedForBackgroundOnly || !_health.IsCircuitOpen(observation))
             return ProviderRuntimeEvidenceSnapshot.Empty;
 
         return new(
