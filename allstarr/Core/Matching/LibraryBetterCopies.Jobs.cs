@@ -28,7 +28,13 @@ public interface ILibraryBetterCopyAudio
 }
 
 public sealed record LibraryBetterCopyDownloadRequest(Guid ProposalId, Guid OwnerUserId, Guid JobId, string CorrelationId, int Attempt,
-    string ProviderId, string ExternalId);
+    string ProviderId, string ExternalId)
+{
+    /// <summary>Whether a lossy file will do. A better copy is lossless; a version somebody picked may not exist lossless.</summary>
+    public bool AnyQuality { get; init; }
+    /// <summary>What the download is for, as its route and saved request name it.</summary>
+    public string Purpose { get; init; } = "better-copy";
+}
 
 /// <summary>A finished download (<see cref="Path"/>), a wait to come back after, or why it did not happen.</summary>
 public sealed record LibraryBetterCopyDownload(string? Path, DurableJobCompletion? Wait = null, bool Retryable = false, string? Error = null);
@@ -78,16 +84,16 @@ public sealed class LibraryBetterCopyDownloads(ManagedTrackDownloadService downl
     public async Task<LibraryBetterCopyDownload> DownloadAsync(LibraryBetterCopyDownloadRequest request, CancellationToken token)
     {
         var result = await downloads.ExecuteAsync(new ManagedTrackDownloadCommand(request.OwnerUserId, request.JobId, request.ProviderId,
-            request.ExternalId, request.CorrelationId, $"better-copy:{request.ProposalId:N}", request.Attempt, "library-better-copy")
+            request.ExternalId, request.CorrelationId, $"{request.Purpose}:{request.ProposalId:N}", request.Attempt, $"library-{request.Purpose}")
         {
             RequestedQuality = ProviderAudioQuality.HighResolution,
             ProviderPriority = [request.ProviderId],
-            AcceptArtifact = artifact => PromotionQuality.IsLossless(artifact.Codec)
+            AcceptArtifact = request.AnyQuality ? null : artifact => PromotionQuality.IsLossless(artifact.Codec)
         }, token);
         if (result.WaitCompletion(result.ErrorCode ?? ManagedTrackDownloadService.WaitingTurnCode) is { } wait)
             return new(null, wait, true, result.SafeMessage);
         if (result.Succeeded && result.Artifact is { } artifact) return new(artifact.SourcePath);
-        return new(null, null, result.Retryable, result.SafeMessage ?? "The service did not supply the better copy.");
+        return new(null, null, result.Retryable, result.SafeMessage ?? "The service did not supply the song.");
     }
 }
 

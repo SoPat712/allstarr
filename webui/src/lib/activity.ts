@@ -420,6 +420,7 @@ export const jobNames: Record<string, string> = {
   "releases.poll": "New releases check",
   "library.refresh": "Library refresh",
   "library.promote": "Promote song to library",
+  "library.replace-song": "Replace a song",
   "playback.signal.process": "Record a listen",
   "spotify-likes.import": "Import Spotify likes",
   "mixes.refresh": "Mix refresh",

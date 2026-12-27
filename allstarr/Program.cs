@@ -143,6 +143,8 @@ builder.Services.AddSingleton<IPromotionAcquisition, PromotionAcquisition>();
 builder.Services.AddSingleton<PromotionReplayGain>();
 builder.Services.AddSingleton<IDurableJobHandler, PromotionDownloadJobHandler>();
 builder.Services.AddSingleton<IDurableJobHandler>(provider => provider.GetRequiredService<LibraryPromotionService>());
+builder.Services.AddSingleton<SongReplacements>();
+builder.Services.AddSingleton<IDurableJobHandler>(provider => provider.GetRequiredService<SongReplacements>());
 builder.Services.AddSingleton<allstarr.Core.Wanted.IWantedPlaylistSource, allstarr.Core.Wanted.ProjectedWantedPlaylists>();
 builder.Services.AddSingleton<allstarr.Core.Wanted.WantedSongs>();
 builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Wanted.WantedSongsJobHandler>();

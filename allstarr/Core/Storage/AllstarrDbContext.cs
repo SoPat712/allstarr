@@ -113,6 +113,7 @@ public sealed partial class AllstarrDbContext(DbContextOptions<AllstarrDbContext
         ConfigureBetterCopies(modelBuilder);
         ConfigureFileChecks(modelBuilder);
         ConfigureFileCodes(modelBuilder);
+        ConfigureSongReplacements(modelBuilder);
         ConfigureSharedTags(modelBuilder);
         ConfigureTaste(modelBuilder);
         IntelligenceModelConfiguration.Configure(modelBuilder);

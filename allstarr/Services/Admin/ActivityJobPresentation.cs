@@ -380,6 +380,7 @@ internal static class ActivityJobPresentation
         "library.refresh" => "Library refresh",
         Core.Music.LibraryFileCheckJobHandler.Type => "Check a library file",
         "library.promote" => "Promote song to library",
+        Core.Enrichment.SongReplacements.JobType => "Replace a song",
         "health.smoke" => "Health check",
         "health.cleanup" => "Health cleanup",
         "health.alert" => "Health alert",
