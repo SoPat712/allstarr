@@ -6,6 +6,22 @@ namespace allstarr.Tests;
 public sealed class SearchRelevanceRankerTests
 {
     [Theory]
+    [InlineData("blinding lights remix", "Blind")]
+    [InlineData("kesha tik tok", "Kesh")]
+    [InlineData("arctic monkees", "Monk")]
+    [InlineData("adele helo", "Adele H")]
+    [InlineData("starboy the weeknd", "Starboy T")]
+    public void AnArtistWhoseNameStopsInsideATypedWordIsNotWhatWasTyped(string query, string name) =>
+        Assert.True(SearchRelevanceRanker.ScoreArtist(query, name) < 60, $"{name}: {SearchRelevanceRanker.ScoreArtist(query, name)}");
+
+    [Theory]
+    [InlineData("blind", "Blind Melon")]
+    [InlineData("kesh", "Kesha")]
+    [InlineData("the week", "The Weeknd")]
+    public void AnArtistWhoseNameIsStillBeingTypedStaysAFit(string query, string name) =>
+        Assert.True(SearchRelevanceRanker.ScoreArtist(query, name) >= 90, $"{name}: {SearchRelevanceRanker.ScoreArtist(query, name)}");
+
+    [Theory]
     [InlineData("Get Lucky", "Get Lucky", "Daft Punk", 100)]
     [InlineData("Get Lucky Daft Punk", "Get Lucky", "Daft Punk", 130)]
     [InlineData("Daft Punk Get Lucky", "Get Lucky", "Daft Punk", 130)]

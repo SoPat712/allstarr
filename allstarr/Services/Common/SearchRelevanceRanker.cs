@@ -68,12 +68,13 @@ public static partial class SearchRelevanceRanker
         // A title substring alone must not satisfy the artist portion of a combined query.
         var titleCoverage = (double)queryTokens.Count(nameTokens.Contains) / queryTokens.Count;
         var titleScore = Similarity(query, name, cancellationToken);
-        if (nameTokens.IsProperSubsetOf(queryTokens)) titleScore *= titleCoverage;
+        if (nameTokens.IsProperSubsetOf(queryTokens) || EndsInsideATypedWord(query, name, nameTokens, queryTokens)) titleScore *= titleCoverage;
         var combined = Tokens($"{name} {artist}");
         var matched = queryTokens.Count(combined.Contains);
         var coverageScore = 100 * (0.9 * matched / queryTokens.Count + 0.1 * matched / combined.Count);
         var combinedScore = Similarity(query, $"{name} {artist}", cancellationToken);
-        if (combined.IsProperSubsetOf(queryTokens)) combinedScore *= (double)matched / queryTokens.Count;
+        if (combined.IsProperSubsetOf(queryTokens) || EndsInsideATypedWord(query, $"{name} {artist}", combined, queryTokens))
+            combinedScore *= (double)matched / queryTokens.Count;
         var score = Math.Max(titleScore, Math.Max(coverageScore, combinedScore));
 
         if (typedBesideArtist.Count == 0) return (score, false);
@@ -84,6 +85,17 @@ public static partial class SearchRelevanceRanker
         score = Math.Max(score, 100 * artistTitleCoverage) + (saysMore ? TitleSaysMore : 30) * artistTitleCoverage;
 
         return (score, artistTitleCoverage > 0);
+    }
+
+    // "Blind" is found in "blinding lights remix" and "Kesh" in "kesha tik tok", but neither was typed: a shorter name that
+    // stops in the middle of a typed word counts only for the words it has whole. The other way round is somebody still
+    // typing, and stays a fit.
+    private static bool EndsInsideATypedWord(string query, string name, HashSet<string> nameTokens, IReadOnlySet<string> queryTokens)
+    {
+        if (nameTokens.IsSubsetOf(queryTokens)) return false;
+        var (typed, text) = (FuzzyMatcher.NormalizeForMatching(query), FuzzyMatcher.NormalizeForMatching(name));
+        return text.Length < typed.Length && typed.Contains(text, StringComparison.Ordinal) &&
+            text.All(character => character == ' ' || IsWordLetter(character));
     }
 
     // One five-point step below a title that is exactly what was typed beside the artist.
