@@ -47,6 +47,46 @@ public partial class JellyfinController
         return HandleProxyResponse(body, status);
     }
 
+    // Linked playlists take their count and length from their source; the listeners' own take the media server's, plus the
+    // streamed songs it doesn't hold.
+    private async Task<HashSet<string>> OverlayPlaylistSummariesAsync(IReadOnlyCollection<JsonObject> items,
+        IReadOnlyList<VirtualPlaylistReadModel> virtualPlaylists, ProtocolExecutionContext context)
+    {
+        var (aliasedProtocolIds, linkedRows) = OverlayLinkedPlaylistSummaries(items, virtualPlaylists, context);
+        await AddStreamedSongsToSummariesAsync(items.Where(item => !linkedRows.Contains(item)), context);
+        return aliasedProtocolIds;
+    }
+
+    private async Task<bool> AddStreamedSongsToSummariesAsync(IEnumerable<JsonObject> items, ProtocolExecutionContext context)
+    {
+        if (context.Actor == null) return false;
+        var rows = items.Where(item => item["Type"]?.ToString() == "Playlist")
+            .Select(item => (Item: item, Id: item["Id"]?.ToString() ?? ""))
+            .Where(row => row.Id.Length > 0 && !JellyfinMusicEndpointPolicy.IsSynthesizedPlaylistId(row.Id)).ToArray();
+        if (rows.Length == 0) return false;
+        var totals = await WritablePlaylists.ReadStreamedTotalsAsync(context, rows.Select(row => row.Id).ToArray(), HttpContext.RequestAborted);
+        if (totals.Count == 0) return false;
+        var asksCumulative = JellyfinItemFields.ForRequest(HttpContext).Includes("CumulativeRunTimeTicks");
+        foreach (var (item, id) in rows)
+        {
+            if (!totals.TryGetValue(id, out var streamed)) continue;
+            var nativeCount = Number(item, "ChildCount");
+            foreach (var key in new[] { "ChildCount", "RecursiveItemCount" })
+                if (Number(item, key) is { } count) item[key] = count + streamed.Songs;
+            foreach (var key in new[] { "RunTimeTicks", "CumulativeRunTimeTicks" })
+            {
+                var carried = Number(item, key);
+                if (carried == null && key == "CumulativeRunTimeTicks" && !asksCumulative) continue;
+                // The media server gives an empty playlist no length; for any other, a missing one stays unknown.
+                if ((nativeCount == 0 ? 0 : carried) is { } ticks) item[key] = ticks + streamed.Seconds * TimeSpan.TicksPerSecond;
+            }
+        }
+        return true;
+
+        static long? Number(JsonObject item, string key) =>
+            item[key] is JsonValue value && value.TryGetValue<long>(out var number) ? number : null;
+    }
+
     private async Task<IActionResult?> TryDeleteWritablePlaylistAsync(string path)
     {
         var segments = path.Trim('/').Split('/');

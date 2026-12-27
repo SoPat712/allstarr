@@ -310,7 +310,20 @@ public partial class JellyfinController : ControllerBase
             : $"Items/{Uri.EscapeDataString(itemId)}{Request.QueryString.Value}";
 
         var (result, statusCode) = await _proxyService.GetJsonAsync(endpoint, null, Request.Headers);
-        if (statusCode == 200 && result != null) await RememberNativeCatalogTypesAsync(result.RootElement);
+        if (statusCode == 200 && result != null)
+        {
+            await RememberNativeCatalogTypesAsync(result.RootElement);
+            if (result.RootElement.ValueKind == JsonValueKind.Object &&
+                result.RootElement.TryGetProperty("Type", out var kind) && kind.ValueEquals("Playlist"))
+            {
+                var item = JsonNode.Parse(result.RootElement.GetRawText())!.AsObject();
+                if (await AddStreamedSongsToSummariesAsync([item], HttpContext.RequireProtocolExecutionContext()))
+                {
+                    result.Dispose();
+                    return HandleProxyResponse(JsonDocument.Parse(item.ToJsonString()), statusCode);
+                }
+            }
+        }
 
         return HandleProxyResponse(result, statusCode);
     }

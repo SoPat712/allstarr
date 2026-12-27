@@ -1047,12 +1047,13 @@ public partial class JellyfinController
             ? string.Join(',', values.Where(value => !string.IsNullOrWhiteSpace(value)))
             : bound;
 
-    private HashSet<string> OverlayLinkedPlaylistSummaries(
+    private (HashSet<string> ProtocolIds, HashSet<JsonObject> Rows) OverlayLinkedPlaylistSummaries(
         IEnumerable<JsonObject> items,
         IReadOnlyList<VirtualPlaylistReadModel> virtualPlaylists,
         ProtocolExecutionContext context)
     {
         var aliasedProtocolIds = new HashSet<string>(StringComparer.Ordinal);
+        var linkedRows = new HashSet<JsonObject>();
         var byTargetId = virtualPlaylists
             .Where(item => !string.IsNullOrWhiteSpace(item.TargetPlaylistId))
             .GroupBy(item => item.TargetPlaylistId!, StringComparer.Ordinal)
@@ -1080,6 +1081,7 @@ public partial class JellyfinController
             var sourceAlias = aliases.TryGetValue(id, out var playlist);
             if (!sourceAlias && !byTargetId.TryGetValue(id, out playlist)) continue;
             aliasedProtocolIds.Add(playlist!.ProtocolId);
+            linkedRows.Add(item);
             item["Name"] = playlist.Name;
             item["Overview"] = playlist.Description;
             item["ChildCount"] = playlist.TrackCount;
@@ -1100,7 +1102,7 @@ public partial class JellyfinController
                 providerIds["AllstarrSource"] = playlist.SourceProviderId;
             }
         }
-        return aliasedProtocolIds;
+        return (aliasedProtocolIds, linkedRows);
     }
 
     private async Task<IActionResult> MergeVirtualPlaylistBrowseAsync(
@@ -1124,7 +1126,7 @@ public partial class JellyfinController
             .Select(item => item["Id"]?.ToString() ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
         var nativeCount = items.Count;
         var virtualPlaylists = searchPlaylists ?? await _virtualPlaylistProtocolAdapter.ListAsync(context, cancellationToken, visibleTargetIds);
-        var aliasedProtocolIds = OverlayLinkedPlaylistSummaries(items.OfType<JsonObject>(), virtualPlaylists, context);
+        var aliasedProtocolIds = await OverlayPlaylistSummariesAsync(items.OfType<JsonObject>().ToArray(), virtualPlaylists, context);
 
         var folderId = items.OfType<JsonObject>().FirstOrDefault(item => item["Type"]?.ToString() == "Playlist")?["ParentId"]?.ToString();
         if (virtualPlaylists.Count > 0 && folderId == null)

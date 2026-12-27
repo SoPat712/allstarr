@@ -26,6 +26,12 @@ public sealed record WritablePlaylistState(IReadOnlyList<WritablePlaylistMember>
     public DateTimeOffset? StoredAt { get; init; }
 }
 
+/// <summary>
+/// The streamed songs a playlist holds beside the media server's own rows. <see cref="Seconds"/> leaves out songs whose
+/// length isn't known; <see cref="LengthsKnown"/> says whether there are any.
+/// </summary>
+public sealed record StreamedPlaylistTotals(int Songs, long Seconds, bool LengthsKnown);
+
 public sealed partial class WritablePlaylistMembership(
     IDbContextFactory<AllstarrDbContext> factory,
     IProtocolProviderGateway providers,
@@ -51,6 +57,42 @@ public sealed partial class WritablePlaylistMembership(
                 item.Protocol == context.Protocol.ToString().ToLowerInvariant() && item.BackendInstanceId == context.BackendInstanceId)
             .OrderByDescending(item => item.SnapshotVersion).FirstOrDefaultAsync(cancellationToken);
         return row == null ? null : JsonSerializer.Deserialize<WritablePlaylistState>(row.PayloadJson)! with { StoredAt = row.RetrievedAt };
+    }
+
+    /// <summary>
+    /// What to add to the media server's own count and length for each listed playlist that holds streamed songs, in one
+    /// read for the whole list. <see cref="Reconcile"/> keeps every native row and every streamed one, so native plus
+    /// streamed is the size the opened playlist has, without reading its rows. A streamed song the library has since gained
+    /// still counts once: opening the playlist adds the copy to the media server and drops the streamed row. Only when that
+    /// step was interrupted can the count run short, by the copies the media server did not take, until the playlist is opened.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, StreamedPlaylistTotals>> ReadStreamedTotalsAsync(
+        ProtocolExecutionContext context, IReadOnlyCollection<string> playlistIds, CancellationToken cancellationToken)
+    {
+        var totals = new Dictionary<string, StreamedPlaylistTotals>(StringComparer.Ordinal);
+        if (context.Actor == null || playlistIds.Count == 0) return totals;
+        var idsByHash = playlistIds.Distinct(StringComparer.Ordinal).ToLookup(id => Key(context, id), StringComparer.Ordinal);
+        var hashes = idsByHash.Select(group => group.Key).ToArray();
+        var protocol = context.Protocol.ToString().ToLowerInvariant();
+        await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        // Every edit adds a version, so the newest are picked before any member list is read.
+        var saved = db.ExternalMetadataSnapshots.AsNoTracking().Where(item =>
+            item.ResourceKind == ResourceKind && item.ProviderId == "allstarr" && item.Protocol == protocol &&
+            item.BackendInstanceId == context.BackendInstanceId && EF.Parameter(hashes).Contains(item.ExternalIdHash));
+        var newest = saved.GroupBy(item => item.ExternalIdHash)
+            .Select(group => new { Hash = group.Key, Version = group.Max(item => item.SnapshotVersion) });
+        var rows = await saved.Join(newest, item => new { Hash = item.ExternalIdHash, Version = item.SnapshotVersion },
+            latest => latest, (item, _) => new { item.ExternalIdHash, item.PayloadJson }).ToArrayAsync(cancellationToken);
+        foreach (var row in rows)
+        {
+            var streamed = JsonSerializer.Deserialize<StoredMembers>(row.PayloadJson)!.Members
+                .Select(member => member.Song).OfType<StoredSong>().ToArray();
+            if (streamed.Length == 0) continue;
+            var total = new StreamedPlaylistTotals(streamed.Length, streamed.Sum(song => (long)Math.Max(0, song.Duration ?? 0)),
+                streamed.All(song => song.Duration is > 0));
+            foreach (var id in idsByHash[row.ExternalIdHash]) totals[id] = total;
+        }
+        return totals;
     }
 
     public async Task<WritablePlaylistState> PreferLibraryCopiesAsync(ProtocolExecutionContext context,
@@ -211,6 +253,10 @@ public sealed partial class WritablePlaylistMembership(
         return Hash($"{context.Protocol}\n{context.BackendInstanceId}\n{id}");
     }
     private static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    // The parts of a saved member a list needs; the rest of its song details are skipped.
+    private sealed record StoredMembers(IReadOnlyList<StoredMember> Members);
+    private sealed record StoredMember(StoredSong? Song);
+    private sealed record StoredSong(int? Duration);
     private sealed class WriterLease(SemaphoreSlim writer) : IDisposable
     {
         public void Dispose() => writer.Release();

@@ -164,6 +164,68 @@ public partial class SubsonicController
         }).ToArray();
     }
 
+    // The list's counterpart of MergeWritablePlaylist: the same count and length, without reading each playlist.
+    private async Task<SubsonicProxyResponse> AddStreamedSongsToPlaylistsAsync(SubsonicProxyResponse response)
+    {
+        if (CurrentProtocolContext.Actor == null) return response;
+        try
+        {
+            if (!SubsonicPlaylistSucceeded(response)) return response;
+            var original = Encoding.UTF8.GetString(response.Body);
+            string updated;
+            if (SubsonicPlaylistJson(response))
+            {
+                var root = JsonNode.Parse(original)!;
+                var rows = root["subsonic-response"]?["playlists"]?["playlist"] switch
+                {
+                    JsonArray array => array.OfType<JsonObject>().ToArray(),
+                    JsonObject single => [single],
+                    _ => []
+                };
+                var totals = await ReadTotalsAsync(rows.Select(row => row["id"]?.ToString()));
+                if (totals.Count == 0) return response;
+                foreach (var row in rows)
+                {
+                    if (!totals.TryGetValue(row["id"]?.ToString() ?? "", out var streamed)) continue;
+                    var (count, duration) = Sum(Whole(row["songCount"]?.ToString()), Whole(row["duration"]?.ToString()), streamed);
+                    if (count != null) row["songCount"] = count;
+                    if (duration != null) row["duration"] = duration;
+                    else row.Remove("duration");
+                }
+                updated = NativeItemText.PreserveJson(original, root.ToJsonString(), "id");
+            }
+            else
+            {
+                var document = XDocument.Parse(original, LoadOptions.PreserveWhitespace);
+                var rows = document.Root!.Elements().Where(item => item.Name.LocalName == "playlists")
+                    .Elements().Where(item => item.Name.LocalName == "playlist").ToArray();
+                var totals = await ReadTotalsAsync(rows.Select(row => row.Attribute("id")?.Value));
+                if (totals.Count == 0) return response;
+                foreach (var row in rows)
+                {
+                    if (!totals.TryGetValue(row.Attribute("id")?.Value ?? "", out var streamed)) continue;
+                    var (count, duration) = Sum(Whole(row.Attribute("songCount")?.Value), Whole(row.Attribute("duration")?.Value), streamed);
+                    if (count != null) row.SetAttributeValue("songCount", count);
+                    row.SetAttributeValue("duration", duration);
+                }
+                updated = document.ToString(SaveOptions.DisableFormatting);
+            }
+            return response with { Body = Encoding.UTF8.GetBytes(updated) };
+        }
+        // An answer that can't be read is the media server's own, relayed as it came.
+        catch (Exception error) when (error is JsonException or System.Xml.XmlException or InvalidOperationException) { return response; }
+
+        Task<IReadOnlyDictionary<string, StreamedPlaylistTotals>> ReadTotalsAsync(IEnumerable<string?> ids) =>
+            WritablePlaylists.ReadStreamedTotalsAsync(CurrentProtocolContext, ids.OfType<string>().ToArray(), HttpContext.RequestAborted);
+
+        static long? Whole(string? value) => long.TryParse(value, System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var number) ? number : null;
+
+        // As in an opened playlist, one song of unknown length leaves the whole length out.
+        static (long? Count, long? Duration) Sum(long? count, long? duration, StreamedPlaylistTotals streamed) =>
+            (count + streamed.Songs, streamed.LengthsKnown ? (count == 0 ? 0 : duration) + streamed.Seconds : null);
+    }
+
     private SubsonicProxyResponse MergeWritablePlaylist(SubsonicProxyResponse response, WritablePlaylistState saved)
     {
         if (!SubsonicPlaylistSucceeded(response)) return response;

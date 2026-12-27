@@ -977,6 +977,7 @@ public partial class SubsonicController : ControllerBase
         var endpoint = Request.Path.Value?.TrimStart('/') ?? "rest/getPlaylists";
         var result = await _proxyService.RelayRawAsync(
             endpoint, parameters, HttpContext.RequestAborted, Request.Headers);
+        result = await AddStreamedSongsToPlaylistsAsync(result);
         var merged = await _virtualPlaylistProtocolAdapter.ListAsync(
             CurrentProtocolContext,
             format,

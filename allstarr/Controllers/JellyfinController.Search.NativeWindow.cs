@@ -118,16 +118,16 @@ public partial class JellyfinController
             {
                 if (detailStatus != 200 || details == null || !details.RootElement.TryGetProperty("Items", out var items))
                     return HandleProxyResponse(details, detailStatus);
-                var byId = items.EnumerateArray().ToDictionary(item => item.GetProperty("Id").GetString()!, JellyfinItemIdComparer.Instance);
+                var detailRows = items.EnumerateArray().Select(item => JsonNode.Parse(item.GetRawText())!.AsObject()).ToArray();
+                // Counts the first read left out come from these rows, so they need the same summaries.
+                await OverlayPlaylistSummariesAsync(detailRows, summaries, context);
+                var byId = detailRows.ToDictionary(item => item["Id"]!.GetValue<string>(), JellyfinItemIdComparer.Instance);
                 for (var index = 0; index < rows.Count; index++)
                 {
                     if (rows[index] is not JsonObject row || !byId.TryGetValue(row["Id"]!.ToString(), out var detail)) continue;
                     var hydrated = new JsonObject();
-                    foreach (var property in detail.EnumerateObject())
-                    {
-                        if (row.TryGetPropertyValue(property.Name, out var existing)) hydrated[property.Name] = existing?.DeepClone();
-                        else hydrated[property.Name] = JsonNode.Parse(property.Value.GetRawText());
-                    }
+                    foreach (var property in detail)
+                        hydrated[property.Key] = (row.TryGetPropertyValue(property.Key, out var existing) ? existing : property.Value)?.DeepClone();
                     foreach (var property in row)
                         if (!hydrated.ContainsKey(property.Key)) hydrated[property.Key] = property.Value?.DeepClone();
                     if (hydrated["Type"]?.ToString() == "Playlist") new JellyfinItemFields(Request.Query).Apply(hydrated);

@@ -137,7 +137,7 @@ public partial class JellyfinController
             var visibleTargetIds = playlistRows.Select(item => item["Id"]?.ToString() ?? "")
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             var summaries = await _virtualPlaylistProtocolAdapter.ListAsync(context, HttpContext.RequestAborted, visibleTargetIds);
-            OverlayLinkedPlaylistSummaries(playlistRows, summaries, context);
+            await OverlayPlaylistSummariesAsync(playlistRows, summaries, context);
         }
 
         var filter = new JellyfinProviderQuery(Request.Query);
