@@ -77,6 +77,30 @@ public sealed class JellyfinLibraryRefresherTests
         Assert.Equal(1, jellyfin.LibraryScans);
     }
 
+    [Fact]
+    public async Task ASongWhoseFileWasReplaced_IsReadAgainFromTheStart()
+    {
+        const string path = "/music/" + Song;
+        var asked = new List<string>();
+        var jellyfin = new Jellyfin("/music/Amber Choir/Harbor (2020)")
+        { Replaced = path, Fails = request => { asked.Add(request.RequestUri!.Query); return null; } };
+
+        Assert.True((await jellyfin.RefreshAsync(Song)).Accepted);
+
+        Assert.Equal([path], jellyfin.Refreshed);
+        Assert.Equal(0, jellyfin.LibraryScans);
+        var query = Assert.Single(asked);
+        Assert.Contains("MetadataRefreshMode=FullRefresh", query);
+        Assert.Contains("ReplaceAllMetadata=true", query);
+        Assert.Contains("ReplaceAllImages=false", query);
+
+        // A server that no longer has the song by that id looks in its folder.
+        var renamed = new Jellyfin("/music/Amber Choir/Harbor (2020)")
+        { Replaced = path, Fails = request => request.RequestUri!.Query.Contains("FullRefresh", StringComparison.Ordinal) ? HttpStatusCode.NotFound : null };
+        await renamed.RefreshAsync(Song);
+        Assert.Equal(["/music/Amber Choir/Harbor (2020)"], renamed.Refreshed);
+    }
+
     [Theory]
     [InlineData("GET", HttpStatusCode.InternalServerError)]
     [InlineData("GET", HttpStatusCode.OK)]
@@ -185,6 +209,7 @@ public sealed class JellyfinLibraryRefresherTests
         public int LibraryScans { get; private set; }
         public TimeSpan Waited => time.Now - DateTimeOffset.UnixEpoch;
         public Func<string, bool> Lists { get; init; } = _ => true;
+        public string? Replaced { get; init; }
         public TimeSpan ReadsAfter { get; init; } = TimeSpan.FromMilliseconds(100);
         public Func<HttpRequestMessage, HttpStatusCode?> Fails { get; init; } = _ => null;
 
@@ -203,7 +228,7 @@ public sealed class JellyfinLibraryRefresherTests
             placed = songs;
             return new JellyfinLibraryRefresher(new HttpClient(this), new JellyfinSettings { Url = "https://jellyfin.test", ApiKey = "secret" }, time)
                 .RefreshAsync(new(ProtocolKind.Jellyfin, "backend", "principal", new AllstarrPrincipal(Guid.CreateVersion7(), "jellyfin", "backend",
-                    "principal", "Owner", false), "refresh-test", DateTimeOffset.UtcNow.AddMinutes(5), default), new("music") { Placed = songs }, default);
+                    "principal", "Owner", false), "refresh-test", DateTimeOffset.UtcNow.AddMinutes(5), default), new("music") { Placed = songs, ReplacedItemId = Replaced == null ? null : Id(Replaced) }, default);
         }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

@@ -221,6 +221,8 @@ public sealed class SongReplacementsTests : IAsyncLifetime
         await using var db = _factory.CreateDbContext();
         var scan = await db.Jobs.SingleAsync(item => item.Type == "library.refresh");
         Assert.Contains("Mara Quill/Harbour Lights/03 Paper Lanterns.flac", scan.PayloadJson);
+        // Under another name it is another item to the media server.
+        Assert.Contains("\"ReplacedItemId\":null", scan.PayloadJson);
     }
 
     [Fact]
@@ -232,6 +234,9 @@ public sealed class SongReplacementsTests : IAsyncLifetime
         await _replacements.ApproveAsync(Context(), id, default);
         await SucceedAsync();
         await AssertRecordsAsync(_oldRecording, scans: 1);
+        await using var db = _factory.CreateDbContext();
+        var item = await db.LibraryTracks.Select(track => track.BackendItemId).SingleAsync();
+        Assert.Contains($"\"ReplacedItemId\":\"{item}\"", (await db.Jobs.SingleAsync(job => job.Type == "library.refresh")).PayloadJson);
     }
 
     [Fact]

@@ -18,6 +18,8 @@ public sealed record BackendLibraryRefreshRequest(string BackendLibraryId, Guid?
 {
     /// <summary>Every new file, as a path inside the library's folder. Empty when not all of them are known.</summary>
     public IReadOnlyCollection<string> Placed { get; init; } = [];
+    /// <summary>The library item whose file is another one now, under the same name.</summary>
+    public string? ReplacedItemId { get; init; }
 }
 public sealed record BackendLibraryRefreshResult(bool Accepted, string? NativeScanId = null);
 
@@ -65,6 +67,15 @@ public sealed partial class JellyfinLibraryRefresher : IBackendLibraryRefresher
         BackendRefreshValidation.Validate(context, request, Protocol);
         if (string.IsNullOrWhiteSpace(_settings.Url) || string.IsNullOrWhiteSpace(_settings.ApiKey))
             throw new InvalidOperationException("Jellyfin library refresh is not configured.");
+        // For a file it knows, Jellyfin keeps the lyrics it once read, however new the file is, until it reads all of it again.
+        if (request.ReplacedItemId is { Length: > 0 } replaced)
+        {
+            using var whole = Post("Items/" + Uri.EscapeDataString(replaced) +
+                "/Refresh?Recursive=false&MetadataRefreshMode=FullRefresh&ImageRefreshMode=Default&ReplaceAllMetadata=true&ReplaceAllImages=false");
+            using var read = await _http.SendAsync(whole, cancellationToken);
+            if (read.IsSuccessStatusCode) return new(true);
+            if (read.StatusCode is not (HttpStatusCode.NotFound or HttpStatusCode.BadRequest)) read.EnsureSuccessStatusCode();
+        }
         // A scan reads every folder of the library before it reads the new songs' tags, so it takes longer the more music
         // there is. A folder Jellyfin already knows is refreshed on its own in well under a second. Telling Jellyfin that
         // a folder changed is slower than either: by default it waits a minute before it looks.
@@ -143,6 +154,8 @@ public sealed record BackendLibraryRefreshJobPayload(string BackendLibraryId, st
     public bool RemoveKeptCopy { get; init; }
     /// <summary>Where each recording's new file was put, as a path inside the library's folder.</summary>
     public Dictionary<Guid, string>? Placed { get; init; }
+    /// <summary>The library item whose file was replaced by another under the same name, by the media server's id.</summary>
+    public string? ReplacedItemId { get; init; }
     /// <summary>The library item each recording was found to be already, by the media server's id.</summary>
     public Dictionary<Guid, string>? Known { get; init; }
 }
@@ -184,7 +197,7 @@ public sealed class BackendLibraryRefreshJobHandler(IDbContextFactory<AllstarrDb
         try
         {
             var result = await refreshers.Resolve(protocol).RefreshAsync(execution,
-                new(payload.BackendLibraryId, payload.CredentialReferenceId) { Placed = NewFiles(payload) }, cancellationToken);
+                new(payload.BackendLibraryId, payload.CredentialReferenceId) { Placed = NewFiles(payload), ReplacedItemId = payload.ReplacedItemId }, cancellationToken);
             db.AuditEvents.Add(new AuditEventRecord
             {
                 Id = Guid.CreateVersion7(),

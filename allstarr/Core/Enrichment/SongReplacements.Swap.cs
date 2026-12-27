@@ -108,7 +108,7 @@ public sealed partial class SongReplacements
         row.Message = "Replaced. Your old file is kept until you delete it.";
         Touch(row);
         db.AuditEvents.Add(Audit(row, "song.replaced", user.Id));
-        await jobs.EnqueueInExistingTransactionAsync(db, Scan(row, user, row.NewRecordingId, place), token);
+        await jobs.EnqueueInExistingTransactionAsync(db, Scan(row, user, row.NewRecordingId, place, place == row.LibraryPath), token);
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
     }
@@ -152,7 +152,7 @@ public sealed partial class SongReplacements
             row.Message = kept ? "Your old file is back." : "Your old file is back. The new one was gone already.";
             Touch(row);
             db.AuditEvents.Add(Audit(row, "song.restored", user.Id));
-            await jobs.EnqueueInExistingTransactionAsync(db, Scan(row, user, row.OldRecordingId, row.LibraryPath), token);
+            await jobs.EnqueueInExistingTransactionAsync(db, Scan(row, user, row.OldRecordingId, row.LibraryPath, place == row.LibraryPath), token);
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
             return DurableJobCompletion.Success();
@@ -232,11 +232,13 @@ public sealed partial class SongReplacements
                 .SetProperty(item => item.HiddenAt, (DateTimeOffset?)null).SetProperty(item => item.Revision, item => item.Revision + 1), token);
     }
 
-    private static DurableJobEnqueueRequest<BackendLibraryRefreshJobPayload> Scan(SongReplacementRecord row, UserRecord user, Guid? recording, string path) =>
+    private static DurableJobEnqueueRequest<BackendLibraryRefreshJobPayload> Scan(SongReplacementRecord row, UserRecord user, Guid? recording, string path, bool sameName) =>
         new("library.refresh", $"replacement:{row.Id:N}:{row.Revision}", new(row.BackendLibraryId, user.BackendInstanceId, user.BackendPrincipalId)
         {
             RecordingIds = recording is { } id ? [id] : null,
-            Placed = recording is { } placed ? new() { [placed] = Path.GetRelativePath(row.RootPath, path).Replace('\\', '/') } : null
+            Placed = recording is { } placed ? new() { [placed] = Path.GetRelativePath(row.RootPath, path).Replace('\\', '/') } : null,
+            // A file of another kind has another name, and is another item to the media server.
+            ReplacedItemId = sameName ? row.BackendItemId : null
         }, user.Id, CorrelationId: Category);
 
     private static async Task<bool> IsAsync(string path, string? sha256, CancellationToken token) =>
