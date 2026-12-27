@@ -26,8 +26,15 @@ internal sealed class SearchVotes
     }
 
     /// <summary>Whether at least half of the services that answered, and more than one, have it at the very top.</summary>
-    internal bool Agreed(string? key) => key != null && listed.TryGetValue(key, out var places) &&
-        places.Values.Count(place => place < Top) is > 1 and var votes && votes * 2 >= answered.Count;
+    internal bool Agreed(string? key) => Within(key, Top) is > 1 and var votes && votes * 2 >= answered.Count;
+
+    /// <summary>
+    /// How many services start their answer with it. Several can be near the top everywhere: each service has two albums
+    /// called "Discovery" there, and nearly all of them start with the one by Daft Punk.
+    /// </summary>
+    internal int Starts(string? key) => Within(key, 1);
+
+    private int Within(string? key, int places) => key != null && listed.TryGetValue(key, out var found) ? found.Values.Count(place => place < places) : 0;
 
     /// <summary>On how many of the services that answered it is.</summary>
     internal int Services(string? key) => key != null && listed.TryGetValue(key, out var places) ? places.Count : 0;

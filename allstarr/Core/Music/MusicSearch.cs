@@ -767,7 +767,8 @@ public sealed partial class MusicSearchService(
         SearchTopCandidate Made(MusicSearchEntry<TPayload> entry)
         {
             SearchTopCandidate Of(SearchTopKind kind, SearchTopName name, SearchVotes? votes, string? key, bool agreed, int? songCount = null) =>
-                new(kind, name, entry.Native != null, Math.Max(1, (votes?.Services(key) ?? 0) + (entry.Native != null ? 1 : 0)), songCount, entry, agreed);
+                new(kind, name, entry.Native != null, Math.Max(1, (votes?.Services(key) ?? 0) + (entry.Native != null ? 1 : 0)), songCount, entry, agreed,
+                    votes?.Starts(key) ?? 0, Seconds: entry.Song is { } song ? RecordingDuration(song) : entry.Native?.DurationSeconds);
             if (entry.Playlist is { } playlist) return Of(SearchTopKind.Playlist, new(playlist.Name), null, null, false);
             if (ArtistName(entry) is { } artist)
             {

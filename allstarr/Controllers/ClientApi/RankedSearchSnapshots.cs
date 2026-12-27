@@ -615,7 +615,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         }, new[] { query, spelled, corrected }.OfType<string>(), late != null ? 0 : FittingScore);
         var visible = sections.ToDictionary(pair => pair.Key, pair => pair.Value.Take(limit).ToArray());
         // The best fit by its names is only proposed. Whether it leads is for the rest of the answer to say.
-        var (lead, leadAgreed) = Lead(best, visible, reading, Agreed, token);
+        var (lead, leadAgreed) = Lead(best, visible, reading, Agreed, row => Votes(row)?.Starts(row.Key) ?? 0, token);
         // Until half of the services have answered, and they or the listener's library stand behind it, it may still be another.
         // One that was named stays until a surer one is.
         if (late == null && asked > 0 && (answered * 2 < asked || !leadAgreed && lead?.Native == null))
@@ -629,11 +629,12 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
     }
 
     private static (RankedSearchRow?, bool) Lead(RankedSearchRow? proposed, Dictionary<string, RankedSearchRow[]> visible, SearchReading reading,
-        Func<RankedSearchRow, bool> agreed, CancellationToken token)
+        Func<RankedSearchRow, bool> agreed, Func<RankedSearchRow, int> starts, CancellationToken token)
     {
         SearchTopCandidate? Candidate(RankedSearchRow row) => AsCandidate(row, reading.Query) is { } made ? made with
         {
-            Agreed = made.Kind == SearchTopKind.Artist ? !reading.AlbumMeant && reading.Artist != null && row.Key == reading.Artist : agreed(row)
+            Agreed = made.Kind == SearchTopKind.Artist ? !reading.AlbumMeant && reading.Artist != null && row.Key == reading.Artist : agreed(row),
+            Starts = starts(row)
         } : null;
         SearchTopCandidate[] Listed(string section) => visible.TryGetValue(section, out var rows)
             ? rows.Select(Candidate).OfType<SearchTopCandidate>().ToArray() : [];
@@ -653,16 +654,20 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         if (kind == null) return null;
         row.TopName ??= kind switch
         {
-            SearchTopKind.Song => new(row.Song?.Title ?? row.Native!.Name,
-                row.Song is { Artists.Count: > 0 } song ? string.Join(", ", song.Artists) : row.Song?.Artist ?? row.Native?.ArtistText,
-                row.Song?.Album ?? row.Native?.AlbumText, query),
+            SearchTopKind.Song => SongName(row, query),
             SearchTopKind.Album => new(row.Album?.Title ?? row.Native!.Name, row.Album?.Artist ?? row.Native?.ArtistText, typed: query),
             SearchTopKind.Artist => new(row.Artist?.Name ?? row.Native!.Name),
             _ => new(row.Playlist!.Name),
         };
         return new(kind.Value, row.TopName, row.Native != null, Math.Max(1, row.Sources().Count),
-            row.Album?.SongCount ?? row.Native?.AlbumMetadata?.SongCount, row);
+            row.Album?.SongCount ?? row.Native?.AlbumMetadata?.SongCount, row,
+            OtherNames: kind == SearchTopKind.Song ? row.Copies.Select(copy => copy.TopName ??= SongName(copy, query)).ToArray() : null,
+            Seconds: row.Song?.PreciseDuration?.TotalSeconds ?? row.Song?.Duration ?? row.Native?.DurationSeconds);
     }
+
+    private static SearchTopName SongName(RankedSearchRow row, string query) => new(row.Song?.Title ?? row.Native!.Name,
+        row.Song is { Artists.Count: > 0 } song ? string.Join(", ", song.Artists) : row.Song?.Artist ?? row.Native?.ArtistText,
+        row.Song?.Album ?? row.Native?.AlbumText, query);
 
     private static bool IsSong(RankedSearchRow row) => row.Song != null || row.Native?.Kind == MusicItemKind.Song;
 

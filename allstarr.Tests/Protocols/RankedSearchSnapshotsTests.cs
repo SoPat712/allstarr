@@ -528,6 +528,30 @@ public sealed class RankedSearchSnapshotsTests
         Assert.Equal("halo", last["top"]!["Id"]!.GetValue<string>());
     }
 
+    [Fact]
+    public async Task TheTopResultReadsTheNamesOfEveryCopyJoinedInARow()
+    {
+        var emitted = Channel.CreateUnbounded<JsonNode>();
+        var snapshots = new RankedSearchSnapshots("monster nicki minaj", 10, ["songs"], null, new ManualTimeProvider(),
+            (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; }, sourceOrder: ["deezer", "qobuz", "soundcloud"]);
+        var running = snapshots.RunAsync(CancellationToken.None);
+        async Task AnswerAsync(string service, string title, string artist, string? isrc)
+        {
+            var song = new Song { Id = service, Title = title, Artist = artist, Duration = 378, Isrc = isrc };
+            await snapshots.AddAsync(service, [ServiceRow(service, service, song)], CancellationToken.None, listing: SearchListing.Of([song], [], []));
+        }
+        // The copy that is shown leaves out a guest the other one names.
+        await AnswerAsync("deezer", "Monster", "Kanye West", "USAA12345678");
+        await AnswerAsync("qobuz", "Monster (feat. JAŸ-Z, Rick Ross, Nicki Minaj & Bon Iver)", "Kanye West", "USAA12345678");
+        await AnswerAsync("soundcloud", "Monster (ft. Nicki Minaj, Jay-Z, Rick Ross, Bon Iver)", "MIXTAPES", null);
+        snapshots.Complete([]);
+        await running.WaitAsync(TimeSpan.FromSeconds(5));
+        var last = await emitted.Reader.ReadAsync();
+        while (emitted.Reader.TryRead(out var later)) last = later;
+        Assert.Equal(2, Ids(last, "songs").Length);
+        Assert.Equal("deezer", last["top"]!["Id"]!.GetValue<string>());
+    }
+
     private static string[] Ids(JsonNode snapshot, string section) =>
         snapshot["sections"]![section]!.AsArray().Select(row => row!["Id"]!.GetValue<string>()).ToArray();
 

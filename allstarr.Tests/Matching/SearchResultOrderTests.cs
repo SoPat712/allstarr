@@ -67,6 +67,9 @@ public sealed class SearchResultOrderTests
         Assert.False(votes.Agreed("low"));
         Assert.False(votes.Agreed("x"));
         Assert.False(votes.Agreed(null));
+        // The two sources of one service start with it once.
+        votes.Add("deezer", ["wanted"]);
+        Assert.Equal((1, 1, 0, 0), (votes.Starts("wanted"), votes.Starts("b"), votes.Starts("low"), votes.Starts(null)));
 
         var rows = new[]
         {

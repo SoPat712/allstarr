@@ -13,6 +13,9 @@ public sealed class SearchTopResultTests
     private static SearchTopCandidate Artist(string name, int services = 1, bool own = false) =>
         new(SearchTopKind.Artist, new(name), own, services, Row: name);
 
+    // Most services have it at the top of their answer, and so many of them start with it.
+    private static SearchTopCandidate Agreed(SearchTopCandidate entry, int starts = 0) => entry with { Agreed = true, Starts = starts };
+
     private static string? Pick(string query, SearchTopCandidate? proposed, SearchTopCandidate[]? songs = null,
         SearchTopCandidate[]? albums = null, SearchTopCandidate[]? artists = null) =>
         SearchTopResult.Pick(query, proposed, songs ?? [], albums ?? [], artists ?? [])?.Row as string;
@@ -151,6 +154,110 @@ public sealed class SearchTopResultTests
         var (known, upload) = (Of(SearchTopKind.Song, "Girl, so confusing featuring lorde", "Charli xcx & Lorde", 4, agreed: true),
             Of(SearchTopKind.Song, "girl, so confusing [featuring lorde]", "Night Uploads", 5));
         Assert.Same(known, SearchTopResult.Pick("girl so confusing lorde", upload, [upload, known], [], []));
+    }
+
+    [Fact]
+    public void WhatTheServicesStartWithLeadsOverWhatIsOnlyNearTheTop()
+    {
+        Assert.Equal("Discovery - Daft Punk", Pick("discovery", null,
+            [Agreed(Song("DISCOVERY", "Tony Ann", 3)), Song("Discovery", "AK", 4)],
+            [Agreed(Album("Discovery", "Electric Light Orchestra", 4, 9)), Agreed(Album("Discovery", "Daft Punk", 4, 14), 4)], [Artist("Discovery", 5)]));
+        Assert.Equal("The Dark Side of the Moon - Pink Floyd", Pick("the dark side of the moon", null,
+            [Agreed(Song("Dark Side of the Moon", "suisside", 4))], [Agreed(Album("The Dark Side of the Moon", "Pink Floyd", 5, 10), 5)]));
+        Assert.Equal("Parachutes - Coldplay", Pick("parachutes", null, [Song("Parachutes", "Pearl Jam", 5), Song("Parachutes", "Balance and Composure", 5)],
+            [Agreed(Album("parachutes", "Frank Iero", 7, 12)), Album("Parachutes", "Field Guide", 7, 10), Agreed(Album("Parachutes", "Coldplay", 6, 10), 4)]));
+        // Its title song is there too, as sure as the album, and 46 seconds long.
+        var album = Agreed(Album("Parachutes", "Coldplay", 4, 10), 4);
+        Assert.Equal("Parachutes - Coldplay", Pick("parachutes", null, [Agreed(Song("Parachutes", "Coldplay", 5), 4) with { Seconds = 46, Row = "the interlude" }], [album]));
+        Assert.Equal("the song", Pick("parachutes", null, [Agreed(Song("Parachutes", "Coldplay", 5), 4) with { Seconds = 246, Row = "the song" }], [album]));
+        Assert.Equal("A Night At The Opera - Queen", Pick("a night at the opera", null, [Agreed(Song("A Night at the Opera", "Royal Philharmonic Orchestra", 6))],
+            [Agreed(Album("A Night At The Opera", "Queen", 4, 12), 4), Agreed(Album("A Night at the Opera (Remastered 2017)", "Blind Guardian", 4, 10))]));
+        Assert.Equal("Trilogy - The Weeknd", Pick("trilogy", null, [Agreed(Song("Trilogy", "Emerson, Lake & Palmer", 5), 1)],
+            [Agreed(Album("Trilogy", "Emerson, Lake & Palmer", 5, 9), 1), Agreed(Album("Trilogy", "The Weeknd", 5, 30), 4)]));
+        Assert.Equal("Rumours - Fleetwood Mac", Pick("rumours", null, [Agreed(Song("Rumours", "Chinna, Manni Sandhu", 5), 2)],
+            [Agreed(Album("Rumours", "Fleetwood Mac", 4, 11), 4)], [Artist("Rumours", 5)]));
+        // Of two songs too, though it is the one that fewer services have.
+        Assert.Equal("Hurt - Johnny Cash", Pick("hurt", null, [Song("Hurt", "NewJeans", 7) with { Starts = 2 }, Song("Hurt", "Johnny Cash", 6) with { Starts = 4 }]));
+    }
+
+    [Fact]
+    public void ASongTheServicesAgreeOnStaysBeforeAnAlbumOfItsNameThatIsNoSurer()
+    {
+        // The film's soundtrack is by the same band as its title song.
+        Assert.Equal("Bohemian Rhapsody - Queen", Pick("bohemian rhapsody", null, [Agreed(Song("Bohemian Rhapsody", "Queen", 6), 2)],
+            [Agreed(Album("Bohemian Rhapsody (The Original Soundtrack)", "Queen", 5, 22), 4)]));
+        // As many services start with one as with the other.
+        Assert.Equal("Issues - Julia Michaels", Pick("issues", null, [Agreed(Song("Issues", "Julia Michaels", 6), 4), Song("Trash", "Korn", 2)],
+            [Agreed(Album("Issues", "Korn", 4, 16), 4)]));
+    }
+
+    [Fact]
+    public void ATitleThatNeedsItsVersionNoteToReadAsTypedIsATitleAndMore()
+    {
+        // The composer, though many have recorded a "Clair de lune (Debussy)" and an album is called that.
+        var recorded = Enumerable.Range(1, 12).Select(number => Song("Clair de lune (Debussy)", "Pianist " + number)).ToArray();
+        Assert.Equal("Clair De Lune - Debussy", Pick("clair de lune debussy", null, [Song("Clair De Lune", "Debussy", 2), .. recorded],
+            [Album("Clair de lune (Debussy)", "Alexandre Tharaud", 4, 1)], [Artist("Clair de lune (moonlight) Debussy", 5)]));
+        // The film's own song says "From", and covers have only the film in their note.
+        Assert.Equal("Let It Go (From \"Frozen\"/Soundtrack Version) - Idina Menzel", Pick("let it go frozen", null,
+            [Agreed(Song("Let It Go (From \"Frozen\"/Soundtrack Version)", "Idina Menzel", 5), 3), Song("Let It Go (Frozen)", "Music Falcon", 2), Song("let it go frozen", "Aiden Yoo", 2)],
+            [Album("Let It Go (Frozen)", "Fly By Nightcore", 6, 1)]));
+        // A remix has every typed word too, and one nobody typed.
+        var remix = Agreed(Song("Love Story (Taylor's Version) (Elvira Remix)", "Taylor Swift", 5));
+        Assert.Equal("Love Story (Taylor’s Version) - Taylor Swift", Pick("love story taylors version", remix,
+            [remix, Agreed(Song("Love Story (Taylor’s Version)", "Taylor Swift", 5), 5), Song("Love Story (Taylor's Version)", "Tanner Patrick", 2)]));
+    }
+
+    [Fact]
+    public void AVersionIsByTheArtistWhoseSongItIs()
+    {
+        // Covers of it start the answer of several services.
+        SearchTopCandidate[] songs =
+        [
+            Agreed(Song("Bad Habits (Acoustic)", "Nerv", 4), 3), Agreed(Song("Bad Habits (Acoustic Version)", "Ed Sheeran", 5)),
+            Song("Bad Habits (Acoustic)", "Matt Johnson & Tiffany Alvord", 4), Song("Bad Habits", "Acoustic Guitar Revival"), Song("Bad Habits", "Ed Sheeran", 5),
+        ];
+        Assert.Equal("Bad Habits (Acoustic Version) - Ed Sheeran", Pick("bad habits acoustic", songs[0], songs));
+
+        // Nor is the typed version the name of who plays it.
+        Assert.Equal("Thriller (Instrumental) - Michael Jackson", Pick("thriller instrumental", null,
+            [Song("Thriller (Instrumental)", "Estro Kara", 5) with { Starts = 2 }, Song("Thriller (Instrumental)", "Michael Jackson"), Song("Thriller", "Michael Jackson", 4)],
+            [Album("Thriller (Instrumental)", "Dance Instrumental Beat", 5, 15)]));
+    }
+
+    [Fact]
+    public void AGuestNamedOnAnotherCopyOfTheSongCounts()
+    {
+        var upload = Song("Monster (ft. Nicki Minaj, Jay-Z, Rick Ross, Bon Iver)", "MIXTAPES");
+        var song = Agreed(Song("Monster (Album Version (Edited))", "Kanye West, Jay-Z, Rick Ross", 6), 6);
+        Assert.Equal("Monster (Album Version (Edited)) - Kanye West, Jay-Z, Rick Ross",
+            Pick("monster nicki minaj", upload, [upload, song, Song("Monster (feat. JAŸ-Z, Rick Ross, Nicki Minaj & Bon Iver)", "Kanye West")]));
+        // The same when the copy is joined in the one result.
+        Assert.Equal("Monster (Album Version (Edited)) - Kanye West, Jay-Z, Rick Ross", Pick("monster nicki minaj", upload,
+            [upload, song with { OtherNames = [new("Monster (feat. JAŸ-Z, Rick Ross, Nicki Minaj & Bon Iver)", "Kanye West")] }]));
+    }
+
+    [Fact]
+    public void AnAlbumTheListenerHasOneSongOfIsStillAWholeAlbum() =>
+        Assert.Equal("25 - Adele", Pick("adele 25", null, [Song("25.", "nino. adele."), Song("Hello", "Adele", 5, "25")],
+            [Agreed(Album("25", "Adele", 1, 1, own: true), 4), Agreed(Album("25", "Adele", 5, 11), 4)], [Artist("Adele", 5)]));
+
+    [Fact]
+    public void ABandIsKnownByTheNameMostServicesHaveAndByAnAlbumCalledAfterIt()
+    {
+        // Both names read the same, and the services' answers are full of the band's songs.
+        Assert.Equal("Genesis", Pick("genesis", null, [Song("Land of Confusion", "Genesis", 4)], [Album("Genesis", "Genesis", 6, 10)],
+            [Agreed(Artist("Genes!s", 3)), Agreed(Artist("Genesis", 8))]));
+        Assert.Equal("Daryl Hall & John Oates", Pick("hall and oates", null, [Song("Out of Touch", "Hall & Oates", 2)],
+            [Agreed(Album("Hall and Oates", "Daryl Hall & John Oates", 5, 15))], [Artist("Hall And Oates", 4), Artist("Daryl Hall & John Oates", 7)]));
+    }
+
+    [Fact]
+    public void APlaylistIsNotMeantByOneWordInItsName()
+    {
+        var playlist = new SearchTopCandidate(SearchTopKind.Playlist, new("Deezer Top Asian Music"), false, 1, Row: "Deezer Top Asian Music");
+        Assert.Null(Pick("asia", playlist));
+        Assert.Equal("Deezer Top Asian Music", Pick("top asian music", playlist));
     }
 
     [Fact]
