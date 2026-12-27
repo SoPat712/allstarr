@@ -136,9 +136,9 @@ public sealed partial class JobPayloadPolicy
     // Waltz.flac"), so only a token-shaped value after it counts. A value that is nothing but "Bearer <token>" is an
     // Authorization header, where a word of 8 or more characters with digits or token punctuation counts. Inside
     // longer text the token must look generated: a run of 20 or more characters including a digit between dots and
-    // slashes, as in an opaque token or each part of a JWT. Words joined by dots or folder separators are not one
-    // ("Bearer Vol.2.Live", "/music/Ring Bearer Band/Greatest_Hits_2004/01.flac"). A sentence's closing period and a
-    // file extension are not part of a token.
+    // slashes, as in an opaque token or each part of a JWT. Words joined by dots, folder separators, hyphens or
+    // underscores are not one ("Bearer Vol.2.Live", "/music/Ring Bearer Greatest-Hits_Collection_2004/01.flac"). A
+    // sentence's closing period and a file extension are not part of a token.
     private static bool HasBearerToken(string value)
     {
         var header = BearerHeaderPattern().IsMatch(value);
@@ -147,7 +147,7 @@ public sealed partial class JobPayloadPolicy
             var token = FileExtensionPattern().Replace(match.Groups["token"].Value.TrimEnd('.'), "");
             return header
                 ? token.Length >= 20 || token.Length >= 8 && token.Any(c => !char.IsLetter(c))
-                : token.Split('.', '/').Any(part => part.Length >= 20 && part.Any(char.IsAsciiDigit));
+                : token.Split('.', '/').Any(part => part.Length >= 20 && part.Any(char.IsAsciiDigit) && !JoinedWordsPattern().IsMatch(part));
         });
     }
 
@@ -212,6 +212,10 @@ public sealed partial class JobPayloadPolicy
 
     [GeneratedRegex(@"(?i)^\s*(?:authorization\s*:\s*)?bearer\s+\S+\s*$", RegexOptions.CultureInvariant)]
     private static partial Regex BearerHeaderPattern();
+
+    // Written as people write words and years. Generated text mixes cases and digits inside its pieces.
+    [GeneratedRegex(@"^(?:[A-Z]?[a-z]+|[A-Z]+|[0-9]{1,8})(?:[-_]+(?:[A-Z]?[a-z]+|[A-Z]+|[0-9]{1,8}))+$", RegexOptions.CultureInvariant)]
+    private static partial Regex JoinedWordsPattern();
 
     [GeneratedRegex(@"(?i)\.(?:flac|mp3|m4a|mp4|aac|alac|ogg|opus|wav|aiff?|wma|lrc|txt|jpe?g|png|webp)$", RegexOptions.CultureInvariant)]
     private static partial Regex FileExtensionPattern();

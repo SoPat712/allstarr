@@ -106,6 +106,7 @@ public sealed class JobPayloadPolicyProperties
     [InlineData("Ring Bearer Brightside.")]
     [InlineData("/music/LPT9, Early api key Bearer Bohemian.47.Authorization/Secret, CON.flac 1246-II/70 - Song.opus")]
     [InlineData("/music/Now trailing (trailing  Bearer Cookie/Authorization/29 - Vol. with Session.flac")]
+    [InlineData("/music/session key/Ring Bearer Credential-Passphrase_1502/27 - of Paranoid.mp3")]
     public void ShrunkFalsePositivesAreAccepted(string value)
     {
         Policy.SerializeAndValidate(new Dictionary<string, object?> { ["title"] = value, ["earliestRetryAt"] = 1 });
@@ -119,6 +120,8 @@ public sealed class JobPayloadPolicyProperties
     [InlineData("Cookie: arl=0123456789abcdef; sp_dc=AQB123")]
     [InlineData("mirror at https://listener:pa55@example.com/stream today")]
     [InlineData("53 Bearer Bearer Xk7Zou8iLw1Zpi8u648T5tfhINUbnJM3")]
+    [InlineData("see Bearer 550e8400-e29b-41d4-a716-446655440000 here")]
+    [InlineData("see Bearer Xk-Zou_iLw-Zpi_u-T_tfh-INUbn_7 here")]
     public void ShrunkSecretsAreStillRejected(string value)
     {
         Assert.Throws<InvalidOperationException>(() =>
