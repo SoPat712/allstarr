@@ -69,6 +69,46 @@ internal static class AlbumSongs
     }
 
     /// <summary>
+    /// The songs several releases of one album have, each with its copies: one from every release that has it, in the
+    /// releases' order. A song that could be two of another release's is not paired with it, nor is a song of an explicit
+    /// release with a clean one's, unless both carry the same ISRC.
+    /// </summary>
+    internal static IReadOnlyList<IReadOnlyList<Song>> Copies(IEnumerable<Album> releases)
+    {
+        var groups = new List<List<(Song Song, bool? Explicit)>>();
+        var byKey = new Dictionary<string, List<List<(Song Song, bool? Explicit)>>>(StringComparer.Ordinal);
+        foreach (var release in releases)
+        {
+            var rated = release.IsExplicit ?? (release.Songs.Any(song => MusicSearchService.RecordingExplicitness(song) == true) ? true : null);
+            var copies = release.Songs.Where(song => !song.IsLocal && !string.IsNullOrWhiteSpace(song.ExternalId))
+                .Select(song => (Copy: (Song: song, Explicit: rated), Key: MusicSearchService.RecordingKey(song))).ToArray();
+            // Compared with the songs of the releases before it, never with its own.
+            var found = copies.Select(item => (byKey.GetValueOrDefault(item.Key) ?? [])
+                .Where(group => group.TrueForAll(copy => SameCopy(copy, item.Copy))).ToArray()).ToArray();
+            for (var index = 0; index < copies.Length; index++)
+            {
+                var (copy, key) = copies[index];
+                if (found[index] is [var only])
+                {
+                    if (found.Count(groupsOf => groupsOf.Contains(only)) == 1) only.Add(copy);
+                }
+                else if (found[index].Length == 0)
+                {
+                    List<(Song, bool?)> started = [copy];
+                    groups.Add(started);
+                    if (!byKey.TryGetValue(key, out var known)) byKey[key] = known = [];
+                    known.Add(started);
+                }
+            }
+        }
+        return [.. groups.Where(group => group.Count > 1).Select(group => group.Select(copy => copy.Song).ToArray())];
+
+        static bool SameCopy((Song Song, bool? Explicit) left, (Song Song, bool? Explicit) right) =>
+            MusicSearchService.SameAlbumRecording(left.Song, right.Song) && (left.Explicit is not { } first || right.Explicit is not { } second ||
+                first == second || !string.IsNullOrWhiteSpace(left.Song.Isrc) && !string.IsNullOrWhiteSpace(right.Song.Isrc));
+    }
+
+    /// <summary>
     /// Whether the two are one album: the service's has most of the library album's songs (<see cref="HoldsMost"/>), or at
     /// least half of the shorter one's with one of them known to be the very same recording. A library often has only a
     /// song or two of an album, and one of those can be a bonus track that this edition lacks.

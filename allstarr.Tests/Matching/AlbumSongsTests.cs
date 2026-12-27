@@ -30,4 +30,50 @@ public class AlbumSongsTests
     [Fact]
     public void VariousArtistsProvesNothingWhereALengthIsMissing() =>
         Assert.False(Same("Edge of Great", "Various Artists", "Edge of Great", "Julie and the Phantoms Cast", otherSeconds: null));
+
+    private static Song Listed(string provider, string id, string title, int seconds = 191, string? isrc = null, int? rating = null, string album = "Say what you see") => new()
+    {
+        Title = title,
+        Artist = "Say Now",
+        Album = album,
+        Duration = seconds,
+        Isrc = isrc,
+        ExplicitContentLyrics = rating,
+        ExternalProvider = provider,
+        ExternalId = id
+    };
+
+    private static Album Release(bool? isExplicit, params Song[] songs) => new() { Title = songs[0].Album, Artist = "Say Now", IsExplicit = isExplicit, Songs = [.. songs] };
+
+    private static string[] Copies(params Album[] releases) =>
+        [.. AlbumSongs.Copies(releases).Select(copies => string.Join("+", copies.Select(song => song.ExternalProvider + song.ExternalId)))];
+
+    [Fact]
+    public void EachSongOfAnAlbumIsPairedWithItsCopyOnEveryRelease() =>
+        Assert.Equal(["a1+b1+c1", "a2+b2", "b3+c3"], Copies(
+            Release(null, Listed("a", "1", "Hot & talking", isrc: "GBAHS2600820", album: "Say what you see - EP"), Listed("a", "2", "Pillow", 182, album: "Say what you see - EP")),
+            Release(null, Listed("b", "1", "Hot & talking", 192, "GBAHS2600820"), Listed("b", "2", "Pillow", 183), Listed("b", "3", "Money man", 209)),
+            // Its "Pillow" is four seconds longer than the first one's.
+            Release(null, Listed("c", "3", "Money man", 210), Listed("c", "1", "Hot & talking"), Listed("c", "2", "Pillow", 186))));
+
+    [Theory]
+    [InlineData("Pillow (Live)", 182, null, null)]
+    [InlineData("Pillow", 190, null, null)]
+    [InlineData("Pillow", 182, "GBAHS2600999", null)]
+    [InlineData("Pillow", 182, null, 1)]
+    [InlineData("Pillow (Remix)", 182, null, null)]
+    public void ASongThatDiffersBetweenTheReleasesStaysApart(string title, int seconds, string? isrc, int? rating) =>
+        Assert.Empty(Copies(Release(null, Listed("a", "1", "Pillow", 182, "GBAHS2600907", 0)), Release(null, Listed("b", "1", title, seconds, isrc, rating))));
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("GBAHS2600907", true)]
+    public void ACleanReleasesSongIsTheExplicitOnesOnlyByItsCode(string? isrc, bool same) =>
+        Assert.Equal(same ? ["a1+b1"] : [], Copies(Release(true, Listed("a", "1", "Pillow", 182, isrc)), Release(false, Listed("b", "1", "Pillow", 182, isrc))));
+
+    [Fact]
+    public void ASongThatCouldBeTwoOfAnotherReleasesIsPairedWithNeither() =>
+        Assert.Equal(["a1+b1"], Copies(
+            Release(null, Listed("a", "1", "Pillow", 182), Listed("a", "2", "Interlude", 40)),
+            Release(null, Listed("b", "1", "Pillow", 182), Listed("b", "2", "Interlude", 40), Listed("b", "3", "Interlude", 41))));
 }

@@ -72,6 +72,7 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
         if (included.Contains("tracks"))
         {
             read = await tracks.ReadAsync(http, execution, songIds, false);
+            if (service != null) read = read with { Tracks = Placed(read.Tracks, service) };
             response = response with { Tracks = read.Tracks, Missing = read.Missing };
         }
         response = await TwinsAsync(http, execution, response, service, read, album, source, parsed);
@@ -89,6 +90,21 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
             response = response with { Views = new(more.Where(item => item.Id != album.Id).DistinctBy(item => item.Id).Take(20).ToArray()) };
         }
         return new(200, response);
+    }
+
+    // A song is stored as it was last read, often from a search or a single, without its place on this album and
+    // sometimes without its length. The album says both.
+    private static IReadOnlyList<V2Track> Placed(IReadOnlyList<V2Track> tracks, Album album)
+    {
+        var listed = new Dictionary<string, Song>(StringComparer.Ordinal);
+        foreach (var song in album.Songs) listed.TryAdd(song.Id, song);
+        return [.. tracks.Select(track => track.Aliases.Prepend(track.Id).Select(id => listed.GetValueOrDefault(id)).FirstOrDefault(song => song != null) is not { } song
+            ? track : track with
+            {
+                Disc = song.DiscNumber is > 0 && (track.IsExternal || track.Disc == null) ? song.DiscNumber : track.Disc,
+                Track = song.Track is > 0 && (track.IsExternal || track.Track == null) ? song.Track : track.Track,
+                DurationMs = track.DurationMs ?? LengthMs(song)
+            })];
     }
 
     /// <summary>

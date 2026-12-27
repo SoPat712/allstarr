@@ -95,4 +95,63 @@ public sealed partial class ProtocolProviderGateway
             searchCopies.TryRemove(new(key, kept));
         }
     }
+
+    public void RememberAlbumCopies(ProtocolExecutionContext protocol, IReadOnlyList<IReadOnlyList<Song>> songs)
+    {
+        if (protocol.IsReadOnly || protocol.Actor?.EffectiveUserId == null || songs.Count == 0) return;
+        // The same songs aren't tried again soon after: copies that can't be joined would be on every opening of the album.
+        var listed = string.Join('|', songs.SelectMany(copies => copies).Select(song => $"{song.ExternalProvider}:{song.ExternalId}").Order(StringComparer.Ordinal));
+        RememberBehindTheAnswer(protocol, listed, TimeSpan.FromMinutes(2), detached => JoinAlbumCopiesAsync(detached, songs));
+    }
+
+    private async Task JoinAlbumCopiesAsync(ProtocolExecutionContext protocol, IReadOnlyList<IReadOnlyList<Song>> songs)
+    {
+        var policy = await ResolveEffectivePolicyAsync(protocol);
+        foreach (var copies in songs)
+        {
+            try
+            {
+                var recordings = new HashSet<Guid>();
+                var unlinked = new List<(ProviderExecutionContext Context, ProviderExternalResourceId Track, Song Song)>();
+                foreach (var copy in copies)
+                {
+                    if (CopyTrack(copy) is not { } track || !IsAutomaticProvider(track.ProviderId, policy)) continue;
+                    var (candidate, _) = await PlanExactAsync<IProviderMetadataCapability>(protocol, track.ProviderId,
+                        ProviderCapabilityKind.Metadata, "album-copy", track);
+                    if (candidate?.Context is not { } context) continue;
+                    if ((await identities!.ResolveManyAsync([new(context, track)], protocol.CancellationToken)).FirstOrDefault() is not { } link)
+                        unlinked.Add((context, track, copy));
+                    // A suggestion, or a link somebody took back, says nothing about the other copies and stays as it is.
+                    else if (link.Verification == ProviderIdentityVerification.Verified && link.VerificationMethod is not ("automatic-suggestion" or
+                             ManualTrackAuthorityPolicy.ReleasedProviderVerificationMethod or ManualTrackAuthorityPolicy.ReplacedProviderVerificationMethod))
+                        recordings.Add(link.CanonicalRecordingId);
+                }
+                // Copies already known as two recordings leave open which of them the others are.
+                if (unlinked.Count == 0 || recordings.Count > 1 || recordings.Count + unlinked.Count < 2) continue;
+                Guid? recording = recordings.Count == 1 ? recordings.Single() : null;
+                // One service marks a song explicit or clean where another says nothing. It is one song, so all of them say it.
+                var rating = copies.Select(copy => copy.ExplicitContentLyrics).FirstOrDefault(value => value != null);
+                foreach (var (context, track, copy) in unlinked)
+                {
+                    var described = copy.Copy();
+                    described.ExplicitContentLyrics ??= rating;
+                    try
+                    {
+                        recording = await identities!.RememberSongAsync(context, track, recording is { } known
+                                ? CanonicalRecordingRecord.DefaultPublicId(known) : ProtocolItemId(track), context.Account != null && !IsPublicMetadataProvider(context.ProviderId)
+                            ? ProviderIdentityScope.Account : ProviderIdentityScope.Catalog, NormalizeIsrc(copy.Isrc), described, protocol.CancellationToken);
+                    }
+                    // A copy that disagrees with what is already known about the song is left out.
+                    catch (Exception error) when (!protocol.CancellationToken.IsCancellationRequested)
+                    {
+                        logger?.LogDebug("An album copy at {Provider} was left out ({ErrorType})", track.ProviderId, error.GetType().Name);
+                    }
+                }
+            }
+            catch (Exception error) when (!protocol.CancellationToken.IsCancellationRequested)
+            {
+                logger?.LogDebug("An album song's copies were left apart ({ErrorType})", error.GetType().Name);
+            }
+        }
+    }
 }

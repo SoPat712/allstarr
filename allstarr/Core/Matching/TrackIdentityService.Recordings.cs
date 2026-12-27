@@ -1,6 +1,7 @@
 using System.Data;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Storage;
+using allstarr.Models.Domain;
 using allstarr.Services.Local;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,19 +11,32 @@ public sealed class RecordingMergeConflictException(string message) : InvalidOpe
 
 public sealed partial class TrackIdentityService
 {
-    public async Task<Guid> RememberSourceAsync(ProviderExecutionContext execution,
+    public Task<Guid> RememberSourceAsync(ProviderExecutionContext execution,
         ProviderExternalResourceId externalId, string publicId, ProviderIdentityScope scope, string? isrc = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        RememberSourceAsync(execution, externalId, publicId, scope, isrc, null, cancellationToken);
+
+    public Task<Guid> RememberSongAsync(ProviderExecutionContext execution, ProviderExternalResourceId externalId, string publicId,
+        ProviderIdentityScope scope, string? isrc, Song song, CancellationToken cancellationToken = default) =>
+        RememberSourceAsync(execution, externalId, publicId, scope, isrc, song, cancellationToken);
+
+    private async Task<Guid> RememberSourceAsync(ProviderExecutionContext execution, ProviderExternalResourceId externalId, string publicId,
+        ProviderIdentityScope scope, string? isrc, Song? described, CancellationToken cancellationToken)
     {
         var recordingId = await RememberSourceCoreAsync(execution, externalId, publicId, scope, isrc, cancellationToken);
         await LinkLibraryRecordingsAsync(execution.Actor, execution.CorrelationId, recordingId, cancellationToken: cancellationToken);
         recordingId = (await ResolveRecordingAsync(execution.Actor, recordingId.ToString("D"), cancellationToken))?.Id ?? recordingId;
+        if (described != null)
+        {
+            await RememberPlaybackMetadataAsync(execution, externalId, described, cancellationToken);
+            return recordingId;
+        }
         var songs = await GetStoredSongsAsync(execution.Actor, recordingId.ToString("D"), cancellationToken);
         var retained = songs.FirstOrDefault(song => song.CanonicalRecordingId == recordingId &&
             song.ExternalProvider == externalId.ProviderId && song.ExternalId == externalId.Value);
         if (retained == null && songs.Count > 0 && songs.All(song => song.CanonicalRecordingId == recordingId) &&
             songs.Select(song => (song.Title.Trim().ToUpperInvariant(), song.Artist.Trim().ToUpperInvariant())).Distinct().Count() == 1)
-            retained = new allstarr.Models.Domain.Song
+            retained = new Song
             {
                 ExternalProvider = externalId.ProviderId,
                 ExternalId = externalId.Value,

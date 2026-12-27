@@ -215,12 +215,15 @@ public sealed partial class ProtocolProviderGateway
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _listedTracks = new(StringComparer.Ordinal);
     private static readonly TimeSpan ListedAgainAfter = TimeSpan.FromHours(1);
 
-    public void RememberListedTrack(ProtocolExecutionContext protocol, string itemId)
+    public void RememberListedTrack(ProtocolExecutionContext protocol, string itemId) =>
+        RememberBehindTheAnswer(protocol, itemId, TimeSpan.FromSeconds(30), detached => RememberTrackAsync(detached, itemId));
+
+    private void RememberBehindTheAnswer(ProtocolExecutionContext protocol, string listed, TimeSpan time, Func<ProtocolExecutionContext, Task> remember)
     {
-        var key = CacheKeyBuilder.BuildListedTrackKey(protocol.Actor?.EffectiveUserId, itemId);
+        var key = CacheKeyBuilder.BuildListedTrackKey(protocol.Actor?.EffectiveUserId, listed);
         if (identities == null || !_listedTracks.TryAdd(key, 0)) return;
         Task running;
-        // Nothing of the request travels with it: the mix has been answered long before the last song is remembered.
+        // Nothing of the request travels with it: the list has been answered long before the last song is remembered.
         using (ExecutionContext.SuppressFlow())
             running = Task.Run(async () =>
             {
@@ -228,9 +231,8 @@ public sealed partial class ProtocolProviderGateway
                 try
                 {
                     if (applicationCache?.IsEnabled == true && await applicationCache.ExistsAsync(key)) return;
-                    var time = TimeSpan.FromSeconds(30);
                     using var timeout = new CancellationTokenSource(time, timeProvider ?? TimeProvider.System);
-                    await RememberTrackAsync(Detached(protocol, time, timeout.Token), itemId);
+                    await remember(Detached(protocol, time, timeout.Token));
                     if (applicationCache?.IsEnabled == true) await applicationCache.SetStringAsync(key, "1", ListedAgainAfter);
                 }
                 finally

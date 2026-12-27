@@ -256,6 +256,68 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.Verify(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "allstarr", It.IsAny<string>()), Times.Never);
     }
 
+    // A song liked at Last.fm is the newest thing said about it, and Last.fm never says how long a song is.
+    [Fact]
+    public async Task ClientApiV2_ARecordingNamedByACopyWithoutALengthTakesAnotherCopys()
+    {
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
+            ? Json(200, """{"Id":"listener"}""") : Json(200, """{"Items":[]}"""));
+        using var client = CreateClientApiClient(factory);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+        var owner = (await factory.Services.GetRequiredService<BackendIdentityResolver>().ResolveAsync(new("Jellyfin", "listener")))!.UserId;
+        var recording = Guid.NewGuid();
+        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync())
+        {
+            db.CanonicalRecordings.Add(new() { Id = recording, CreatedByUserId = owner, PublicId = CanonicalRecordingRecord.DefaultPublicId(recording), Revision = 1 });
+            foreach (var (provider, payload, minutesAgo) in new[]
+                     {
+                         ("deezer", """{"Title":"Hot & talking","Artist":"Say Now","DurationMilliseconds":191440}""", 60),
+                         ("lastfm", """{"Title":"Hot & talking","Artist":"Say Now"}""", 1)
+                     })
+            {
+                var link = Guid.NewGuid();
+                db.ProviderTrackIdentities.Add(new()
+                {
+                    Id = link,
+                    CanonicalRecordingId = recording,
+                    ProviderId = provider,
+                    ExternalId = "liked",
+                    ExternalIdHash = CanonicalCatalogKeys.Hash("liked"),
+                    ResourceKind = ProviderResourceKind.Track,
+                    Scope = ProviderIdentityScope.Catalog,
+                    Verification = ProviderIdentityVerification.Verified,
+                    VerificationMethod = "isrc",
+                    DecisionVersion = 1,
+                    Revision = 1
+                });
+                db.ExternalMetadataSnapshots.Add(new()
+                {
+                    Id = Guid.NewGuid(),
+                    OwnerUserId = owner,
+                    ProviderTrackIdentityId = link,
+                    Protocol = "jellyfin",
+                    BackendInstanceId = "primary",
+                    BackendPrincipalId = "listener",
+                    ProviderId = provider,
+                    ResourceKind = "track",
+                    ExternalIdHash = CanonicalCatalogKeys.Hash("liked"),
+                    SnapshotVersion = 1,
+                    ProviderRevision = "1",
+                    PayloadJson = payload,
+                    PayloadSha256 = CanonicalCatalogKeys.Hash(payload),
+                    CorrelationId = "liked",
+                    RetrievedAt = DateTimeOffset.UtcNow.AddMinutes(-minutesAgo)
+                });
+            }
+            await db.SaveChangesAsync();
+        }
+
+        var track = (await ReadClientLyricsJsonAsync(client, $"/allstarr/v1/tracks/{V2Ids.Track(recording)}"))["track"]!;
+
+        Assert.Equal("Hot & talking", track["title"]!.GetValue<string>());
+        Assert.Equal(191_000, track["durationMs"]?.GetValue<long>());
+    }
+
     private static Task<Guid> SeedV2DetailsAsync(ProtocolFactory factory, string backendUser, string externalId, bool personal, Song? song = null) =>
         SeedClientDetailsAsync(factory, backendUser, externalId, personal, song ?? V2BatchSong(externalId));
 }

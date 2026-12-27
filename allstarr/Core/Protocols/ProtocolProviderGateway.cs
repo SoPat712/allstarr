@@ -128,6 +128,12 @@ public interface IProtocolProviderGateway
     /// <summary>Remembers a song a mix lists, as <see cref="RememberTrackAsync"/> does, without the mix waiting for it.</summary>
     void RememberListedTrack(ProtocolExecutionContext protocol, string itemId) { }
 
+    /// <summary>
+    /// Joins the services' copies of an album's songs, each list being one song's, so every copy names the same recording
+    /// before anyone plays it. The album's page doesn't wait for it.
+    /// </summary>
+    void RememberAlbumCopies(ProtocolExecutionContext protocol, IReadOnlyList<IReadOnlyList<Song>> songs) { }
+
     Task<CanonicalRecordingIdentity?> ResolveRecordingOnlySongAsync(ProtocolExecutionContext protocol, string providerId, string externalId) =>
         Task.FromResult<CanonicalRecordingIdentity?>(null);
 

@@ -207,6 +207,18 @@ public sealed partial class MusicSearchService(
             album.Length > 0 && album == FuzzyMatcher.NormalizeAlbumForMatching(right.Album);
     }
 
+    /// <summary>
+    /// The same proof for the songs of two releases known to be one album, which services often title apart ("Hummer" and
+    /// "Hummer - EP"). ISRCs that disagree keep two songs apart: what this joins stays joined.
+    /// </summary>
+    internal static bool SameAlbumRecording(Song left, Song right)
+    {
+        if (left.CanonicalRecordingId is { } recording && recording != Guid.Empty && right.CanonicalRecordingId == recording) return true;
+        if (NormalizeIdentifier(left.Isrc) is { } isrc && NormalizeIdentifier(right.Isrc) is { } other && isrc != other) return false;
+        return SameSearchRecording(left, right) || SameRecordingFacts(left, right, allowSparse: false) &&
+            FuzzyMatcher.RemasterTag(left.Title + " " + left.Album) == FuzzyMatcher.RemasterTag(right.Title + " " + right.Album);
+    }
+
     /// <summary>Two services' albums are one release when artist and title agree (ignoring "- Single"), and so do year and track count when both give them.</summary>
     internal static bool SameSearchRelease(Album left, Album right)
     {
@@ -298,7 +310,7 @@ public sealed partial class MusicSearchService(
 
     private static double? RecordingDuration(Song song) => song.PreciseDuration?.TotalSeconds ?? song.Duration;
 
-    private static bool? RecordingExplicitness(Song song) => song.ExplicitContentLyrics switch
+    internal static bool? RecordingExplicitness(Song song) => song.ExplicitContentLyrics switch
     {
         1 => true,
         0 or 3 => false,

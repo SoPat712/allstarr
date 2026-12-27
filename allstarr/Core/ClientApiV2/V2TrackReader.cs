@@ -340,19 +340,21 @@ public sealed class V2TrackReader(
         var album = song.AlbumId is { } albumId && V2Ids.IsValidSource(albumId, V2IdKind.Album) && !string.IsNullOrWhiteSpace(song.Album)
             ? new V2AlbumRef(V2Ids.Album(albumId), song.Album) : null;
         var artwork = V2ArtworkUrls.ForServiceSong(target, song.ExternalProvider, song.ExternalId);
-        var duration = song.PreciseDuration is { TotalMilliseconds: > 0 } precise ? (long)precise.TotalMilliseconds
-            : song.Duration is > 0 ? song.Duration.Value * 1000L : (long?)null;
         var format = item.Audio is { } audio
             ? FormatOf(song.Container, audio.Codec, audio.Bitrate, audio.SampleRate, audio.BitDepth, song.Channels) : null;
         var title = !string.IsNullOrWhiteSpace(song.Title) ? song.Title : song.AlternateTitles?.FirstOrDefault(other => !string.IsNullOrWhiteSpace(other));
         var built = Compose(TrackId(target, item.CanonicalRecordingId), item, null, externalIds, title, artists, albumArtists, album,
-            song.DiscNumber is > 0 ? song.DiscNumber : null, song.Track is > 0 ? song.Track : null, duration, song.Year, artwork, format,
+            song.DiscNumber is > 0 ? song.DiscNumber : null, song.Track is > 0 ? song.Track : null, LengthMs(song), song.Year, artwork, format,
             song.ReplayGain?.TrackGain, song.ReplayGain?.AlbumGain);
         if (built == null) return null;
         if (album != null && albums != null)
             albums.TryAdd(album.Id!, new(album.Id!, album.Name, albumArtists, song.Year, true, V2ArtworkUrls.ForServiceAlbum(song.AlbumId)));
         return built with { Transitions = V2TrackTransitions.From(song.Transitions) };
     }
+
+    /// <summary>How long a service says its song is.</summary>
+    internal static long? LengthMs(Song song) => song.PreciseDuration is { TotalMilliseconds: > 0 } precise ? (long)precise.TotalMilliseconds
+        : song.Duration is > 0 and var seconds ? seconds * 1000L : null;
 
     /// <summary>The first artist leads the track, so a compilation's lead artist is never listed as featured.</summary>
     private static IReadOnlyList<V2Ref> Featuring(IReadOnlyList<V2Ref> artists, IReadOnlyList<V2Ref> albumArtists) =>

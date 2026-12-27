@@ -319,6 +319,11 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
                     .Select(twin => new Holding(twin, null)))
                 .OrderBy(item => ServiceOf(item.Known.AlbumId), StringComparer.Ordinal).ThenBy(item => item.Known.AlbumId, StringComparer.Ordinal).ToArray();
             await RememberAsync([.. holding.Select(item => item.Known)]);
+            // The releases' songs are one another's copies, and so far only a song somebody played says so. A check of the
+            // whole library leaves them: nobody has opened those albums.
+            if (report == null)
+                catalog.RememberAlbumCopies(execution, [.. AlbumSongs.Copies(holding.Where(item => item.Read != null).OrderBy(item => Rank(item.Known.AlbumId))
+                    .Select(item => item.Read!.Album)).Where(copies => copies.Select(song => rows.GetValueOrDefault(song.Id)?.CanonicalRecordingId).Distinct().ToArray() is not [not null])]);
             var proven = holding.GroupBy(item => ServiceOf(item.Known.AlbumId), StringComparer.Ordinal).ToDictionary(group => group.Key,
                 group => Closest(group, album.Title, own.Count, execution.Policy?.Preferences.ExplicitFilter == "CleanOnly"), StringComparer.Ordinal);
             // A release always counts the songs its page lists now, also when its service cut the list short this time.
@@ -373,7 +378,8 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
                 MissingSongs = source?.Read!.Left.Select(item => rows.GetValueOrDefault(item.Song.Id) is { } track ? track with
                 {
                     Disc = item.Song.DiscNumber is > 0 ? item.Song.DiscNumber : track.Disc ?? 1,
-                    Track = item.Song.Track is > 0 ? item.Song.Track : item.Position
+                    Track = item.Song.Track is > 0 ? item.Song.Track : item.Position,
+                    DurationMs = track.DurationMs ?? V2TrackReader.LengthMs(item.Song)
                 } : null).OfType<V2Track>().ToArray(),
                 MissingSongsFrom = source == null ? null : Release(source).Provider,
                 Versions = versions

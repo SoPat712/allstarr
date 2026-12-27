@@ -344,6 +344,58 @@ public sealed partial class ProtocolRouteFixtureTests
         }
     }
 
+    [Theory]
+    [InlineData("album1")]
+    [InlineData("ext-qobuz-album-3")]
+    public async Task ClientApiV2_OpeningAnAlbumJoinsItsSongsCopiesOnEveryRelease(string opened)
+    {
+        // The same four songs, one of them another recording at the second service.
+        var deezer = TwinSongs("deezer");
+        Song[] qobuz =
+        [
+            TwinSong("qobuz", "q1", "Stored song", 201, 1, 1, 1),
+            TwinSong("qobuz", "q2", "Second song", 180, 1, 2, 2),
+            TwinSong("qobuz", "q3", "Bonus song", 150, 2, 1, 3),
+            TwinSong("qobuz", "q4", "Another song", 200, 2, 2, 14)
+        ];
+        var gateway = TwinGateway([TwinAlbum("qobuz", "3", qobuz), TwinAlbum("deezer", "7", deezer)], "deezer", "qobuz");
+        var joined = new List<string>();
+        gateway.Setup(item => item.RememberAlbumCopies(It.IsAny<ProtocolExecutionContext>(), It.IsAny<IReadOnlyList<IReadOnlyList<Song>>>()))
+            .Callback((ProtocolExecutionContext _, IReadOnlyList<IReadOnlyList<Song>> songs) =>
+                joined.AddRange(songs.Select(copies => string.Join("+", copies.Select(song => song.ExternalId)))));
+        using var twins = await TwinClientAsync(gateway, deezer, configure: UseMemoryCache);
+
+        // The service album's page takes the other release as stored, so the library album's page reads it first.
+        await ReadAlbumAsync(twins, V2Ids.Album("album1"));
+        gateway.Setup(item => item.GetStoredAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "7")).ReturnsAsync(TwinAlbum("deezer", "7", deezer));
+        joined.Clear();
+        await ReadAlbumAsync(twins, V2Ids.Album(opened), "?include=tracks");
+
+        Assert.Equal(["t1+q1", "t2+q2", "t3+q3"], joined);
+    }
+
+    // What is stored of a song is often a search row, or the single it came out as first.
+    [Fact]
+    public async Task ClientApiV2_AnAlbumsSongsHaveTheirPlaceAndLengthOnThatAlbum()
+    {
+        var deezer = TwinSongs("deezer");
+        var stored = TwinSongs("deezer").Select((song, index) =>
+        {
+            song.DiscNumber = null;
+            song.Track = index == 0 ? 1 : index == 3 ? 7 : null;
+            if (index == 1) song.Duration = null;
+            return song;
+        }).ToArray();
+        using var twins = await TwinClientAsync(TwinGateway([TwinAlbum("deezer", "7", deezer)], "deezer"), stored);
+        // So have the songs the library's album lacks.
+        Assert.Equal([180_000, 200_000], (await ReadAlbumAsync(twins, V2Ids.Album("album1")))["missingSongs"]!.AsArray().Select(track => track!["durationMs"]?.GetValue<long>() ?? 0));
+
+        var body = await ReadAlbumAsync(twins, V2Ids.Album("ext-deezer-album-7"), "?include=tracks");
+
+        Assert.Equal([(1, 1, 200_000), (1, 2, 180_000), (2, 1, 150_000), (2, 2, 200_000)], body["tracks"]!.AsArray().Select(track =>
+            (track!["disc"]?.GetValue<int>(), track["track"]?.GetValue<int>(), track["durationMs"]?.GetValue<long>())).Select(place => (place.Item1 ?? 0, place.Item2 ?? 0, place.Item3 ?? 0)));
+    }
+
     [Fact]
     public async Task ClientApiV2_AnAlbumKeepsItsVersionsWhenAServiceMissesTheWaitOrCoolsDown()
     {

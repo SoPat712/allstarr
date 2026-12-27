@@ -29,7 +29,11 @@ public sealed partial class TrackIdentityService
                 item.ProviderId == track.ProviderId && item.ProviderAccountId == accountId &&
                 item.ResourceKind == kind && item.ExternalIdHash == hash);
             var previous = await stored.OrderByDescending(item => item.SnapshotVersion).FirstOrDefaultAsync(cancellationToken);
-            if (kind == "track" && previous != null && TrackSnapshotMetadata.HasDisplayLabels(previous.PayloadJson)) continue;
+            if (kind == "track" && previous != null && TrackSnapshotMetadata.HasDisplayLabels(previous.PayloadJson))
+            {
+                learned |= await CompleteDescriptionAsync(db, previous, description, cancellationToken);
+                continue;
+            }
             // Two callers often know a song a little differently, one with its ISRC and one without. What is known
             // stays, and a description the song already had isn't stored again. Otherwise the two take turns, and one
             // song fills the database with thousands of versions that say the same.
@@ -67,6 +71,19 @@ public sealed partial class TrackIdentityService
         await db.SaveChangesAsync(cancellationToken);
         await LinkLibraryRecordingsAsync(execution.Actor, execution.CorrelationId, link.CanonicalRecordingId,
             cancellationToken: cancellationToken);
+    }
+
+    // A copy joined to a known song is first described by that song's title, artist and length alone, and lists show that
+    // first description. What its own source says later fills it in where it is, so decisions made about it still stand.
+    private static async Task<bool> CompleteDescriptionAsync(AllstarrDbContext db, ExternalMetadataSnapshotRecord first,
+        SongDescription description, CancellationToken cancellationToken)
+    {
+        if (!first.ProviderRevision.StartsWith("playback:", StringComparison.Ordinal) || SongDescription.Read(first.PayloadJson) is not { } known) return false;
+        var complete = JsonSerializer.Serialize(known.With(description));
+        if (complete == JsonSerializer.Serialize(known)) return false;
+        return await db.ExternalMetadataSnapshots.Where(item => item.Id == first.Id).ExecuteUpdateAsync(set => set
+            .SetProperty(item => item.PayloadJson, complete)
+            .SetProperty(item => item.PayloadSha256, CanonicalCatalogKeys.Hash(complete)), cancellationToken) > 0;
     }
 
     // What a source said about a song. The names and their order are what is stored.

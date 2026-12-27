@@ -58,6 +58,12 @@ public sealed class ItemDetailsReader(
         IReadOnlyDictionary<string, Song>? observedSongs = null) =>
         (await ReadWithSongsAsync(http, execution, ids, resolveServingProvider: true, observedSongs)).Response;
 
+    private static int? LengthOf(string? payload, string provider)
+    {
+        try { return payload == null ? null : TrackIdentityService.ReadDisplaySong(payload, provider, "")?.Duration; }
+        catch (JsonException) { return null; }
+    }
+
     internal async Task<(ItemDetailsResponse Response, IReadOnlyDictionary<string, Song> Songs)> ReadWithSongsAsync(
         HttpContext http, ProtocolExecutionContext execution, string[] ids, bool resolveServingProvider = false,
         IReadOnlyDictionary<string, Song>? observedSongs = null, IReadOnlyDictionary<string, JsonElement>? libraryItems = null,
@@ -287,6 +293,20 @@ public sealed class ItemDetailsReader(
             for (var index = 0; index < readSongs.Count && kept.Count > 0; index++)
                 if (readSongs[index].Song == null && kept.GetValueOrDefault(readSongs[index].Source.Id) is { } mixSong)
                     readSongs[index] = readSongs[index] with { Song = mixSong };
+        }
+        // The copy that names a recording may not say how long it is: Last.fm never does. Another stored copy of it does.
+        var unmeasured = readSongs.Where(item => item is { Song: { Duration: not > 0, PreciseDuration: null }, Recording: not null }).ToArray();
+        if (unmeasured.Length > 0)
+        {
+            var copies = unmeasured.Select(item => item.Recording!.Id).Distinct().ToDictionary(id => id, id => snapshotsByRecording[id]
+                .GroupBy(copy => (copy.ProviderId, copy.ExternalIdHash)).Select(versions => versions.MaxBy(copy => copy.RetrievedAt)!)
+                .OrderByDescending(copy => copy.RetrievedAt).ToArray());
+            var copyIds = copies.Values.SelectMany(items => items).Select(copy => copy.Id).Distinct().ToArray();
+            var said = await db.ExternalMetadataSnapshots.AsNoTracking().Where(item => EF.Parameter(copyIds).Contains(item.Id))
+                .ToDictionaryAsync(item => item.Id, item => item.PayloadJson, token);
+            foreach (var item in unmeasured)
+                item.Song!.Duration = copies[item.Recording!.Id].Select(copy => LengthOf(said.GetValueOrDefault(copy.Id), copy.ProviderId))
+                    .FirstOrDefault(length => length is > 0) ?? item.Song.Duration;
         }
         Step("stored songs");
         // A song nothing is stored or cached for here, such as a song played long ago, is still the song the media-server

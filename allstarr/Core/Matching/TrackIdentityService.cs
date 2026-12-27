@@ -193,6 +193,15 @@ public interface ITrackIdentityService
     Task RememberPlaybackMetadataAsync(ProviderExecutionContext context, ProviderExternalResourceId track,
         allstarr.Models.Domain.Song song, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
+    /// <summary>Remembers a source together with what it says about the song, for a caller that has it at hand.</summary>
+    async Task<Guid> RememberSongAsync(ProviderExecutionContext context, ProviderExternalResourceId externalId, string publicId,
+        ProviderIdentityScope scope, string? isrc, allstarr.Models.Domain.Song song, CancellationToken cancellationToken = default)
+    {
+        var recording = await RememberSourceAsync(context, externalId, publicId, scope, isrc, cancellationToken);
+        await RememberPlaybackMetadataAsync(context, externalId, song, cancellationToken);
+        return recording;
+    }
+
     Task<CanonicalRecordingIdentity> EnrichRecordingAsync(ProviderActorContext actor, Guid recordingId,
         string expectedIsrc, string musicBrainzId, IReadOnlyCollection<string> isrcs, string correlationId,
         CancellationToken cancellationToken = default);

@@ -362,6 +362,9 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
             catch (Exception) when (!context.CancellationToken.IsCancellationRequested) { }
         }));
 
+    /// <summary>Joins the copies these releases of one album have of each song, behind the page that proved them one album.</summary>
+    public void RememberAlbumCopies(ProtocolExecutionContext context, IReadOnlyList<IReadOnlyList<Song>> songs) => providers.RememberAlbumCopies(context, songs);
+
     /// <summary>
     /// These service albums with their songs, for as long as a page waits for service additions: one its service can't
     /// give in time is left out. With <paramref name="storedOnly"/> no service is asked, only what is stored of them.
