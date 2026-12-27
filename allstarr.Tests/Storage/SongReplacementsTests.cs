@@ -30,6 +30,7 @@ public sealed class SongReplacementsTests : IAsyncLifetime
     private readonly FakeDownloads _downloads = new();
     private readonly CutFiles _files = new();
     private readonly Log _log = new();
+    private readonly Mock<ISongPlaylists> _playlists = new();
     private readonly Song _offer = new()
     {
         Title = "Paper Lanterns",
@@ -79,7 +80,7 @@ public sealed class SongReplacementsTests : IAsyncLifetime
         _jobs = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), clock);
         _replacements = new SongReplacements(_factory, _jobs, roots, new LibraryFileLyrics(roots), new PromotionProfiles(_factory, roots, access.Object),
             access.Object, providers.Object, identities.Object, new FakeAudio(), _downloads,
-            new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_directory, "workspaces") }, _files, clock, logger: _log);
+            new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_directory, "workspaces") }, _files, clock, logger: _log, playlists: _playlists.Object);
     }
 
     public async Task DisposeAsync()
@@ -120,7 +121,8 @@ public sealed class SongReplacementsTests : IAsyncLifetime
         Assert.StartsWith(Path.Combine(_music, LibraryDuplicates.HoldingFolder), held, StringComparison.Ordinal);
         Assert.Equal(before, await File.ReadAllBytesAsync(held));
         Assert.True(File.Exists(Path.ChangeExtension(held, ".lrc")));
-        await AssertRecordsAsync(_newRecording, scans: 1);
+        // Playlists that matched the clean version go on playing this song.
+        await AssertRecordsAsync(_oldRecording, scans: 1);
 
         await _replacements.UndoAsync(Context(), ready.Id, default);
         await SucceedAsync();
@@ -162,7 +164,11 @@ public sealed class SongReplacementsTests : IAsyncLifetime
         Assert.Equal(before, await File.ReadAllBytesAsync(held));
         using (var file = TagLib.File.Create(path)) Assert.Equal(NewIsrc, file.Tag.ISRC);
         Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(path)!, "*.partial*"));
+        // Another version is another recording, and nothing read from the old file says otherwise.
         await AssertRecordsAsync(_newRecording, scans: 1);
+        await using var db = _factory.CreateDbContext();
+        Assert.Equal((null, null, null), await db.LibraryTracks.Select(item => new ValueTuple<string?, string?, string?>(item.Isrc, item.FileIsrc,
+            item.MusicBrainzRecordingId)).SingleAsync());
     }
 
     // The disk refuses one of the moves: the old song is back in its place and the choice stays open.
@@ -226,6 +232,63 @@ public sealed class SongReplacementsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AnotherFormatGoesBackIntoTheSongsPlaylists()
+    {
+        var (path, id, _) = await ReadyAsync("mp3");
+        var place = Path.ChangeExtension(path, ".flac");
+        _playlists.Setup(item => item.FindAsync("item-1", It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException("away"));
+        await _replacements.ApproveAsync(Context(), id, default);
+        Assert.Equal(DurableJobCompletionKind.Failed, (await RunAsync()).Kind);
+        Assert.True(File.Exists(path) && !File.Exists(place));
+        Assert.Contains("which playlists", (await _replacements.GetAsync(Context(), id, default)).Message);
+
+        _playlists.Setup(item => item.FindAsync("item-1", It.IsAny<CancellationToken>())).ReturnsAsync([new("mix", ["listener"], [4])]);
+        await _replacements.ApproveAsync(Context(), id, default);
+        await SucceedAsync();
+        Assert.Equal([place + " mix 4"], await PlacesAsync());
+
+        // The new file is an item of its own by now, which somebody put in a second playlist. The first one is still waiting.
+        await using (var db = _factory.CreateDbContext())
+            await db.LibraryTracks.ExecuteUpdateAsync(update => update.SetProperty(item => item.BackendItemId, "item-2")
+                .SetProperty(item => item.FilePath, "/media/music/Mara Quill/Harbour Lights/03 Paper Lanterns.flac"));
+        _playlists.Setup(item => item.FindAsync("item-2", It.IsAny<CancellationToken>())).ReturnsAsync([new("later", ["listener"], [0])]);
+        await _replacements.UndoAsync(Context(), id, default);
+        await SucceedAsync();
+
+        Assert.Equal([place + " mix 4", path + " later 0,mix 4"], await PlacesAsync());
+        await AssertRecordsAsync(_oldRecording, scans: 2);
+
+        async Task<string[]> PlacesAsync()
+        {
+            await using var db = _factory.CreateDbContext();
+            var scans = await db.Jobs.Where(item => item.Type == "library.refresh").OrderBy(item => item.Id).Select(item => item.PayloadJson).ToArrayAsync();
+            return [.. scans.Select(json => JsonSerializer.Deserialize<BackendLibraryRefreshJobPayload>(json)!.Replaced!)
+                .Select(file => $"{file.Path} {string.Join(',', file.Playlists!.Select(item => $"{item.PlaylistId} {item.Positions.Single()}"))}")];
+        }
+    }
+
+    [Fact]
+    public async Task AnUndoFollowsARecordingThatWasMergedMeanwhile()
+    {
+        var (_, id, _) = await ReadyAsync("flac");
+        await _replacements.ApproveAsync(Context(), id, default);
+        await SucceedAsync();
+        var kept = Guid.CreateVersion7();
+        await using (var db = _factory.CreateDbContext())
+        {
+            db.CanonicalRecordings.Add(Recording(kept));
+            await db.SaveChangesAsync();
+            (await db.CanonicalRecordings.SingleAsync(item => item.Id == _oldRecording)).MergedIntoId = kept;
+            await db.SaveChangesAsync();
+        }
+
+        await _replacements.UndoAsync(Context(), id, default);
+        await SucceedAsync();
+
+        await AssertRecordsAsync(kept, scans: 2);
+    }
+
+    [Fact]
     public async Task ADamagedSongKeepsItsRecording()
     {
         await SongAsync("flac");
@@ -235,8 +298,10 @@ public sealed class SongReplacementsTests : IAsyncLifetime
         await SucceedAsync();
         await AssertRecordsAsync(_oldRecording, scans: 1);
         await using var db = _factory.CreateDbContext();
-        var item = await db.LibraryTracks.Select(track => track.BackendItemId).SingleAsync();
-        Assert.Contains($"\"ReplacedItemId\":\"{item}\"", (await db.Jobs.SingleAsync(job => job.Type == "library.refresh")).PayloadJson);
+        // The same item under the same name: the media server reads it again, and nothing is handed over to another one.
+        var scan = (await db.Jobs.SingleAsync(job => job.Type == "library.refresh")).PayloadJson;
+        Assert.Contains("\"ReplacedItemId\":\"item-1\"", scan);
+        Assert.Contains("\"RecordingIds\":null", scan);
     }
 
     [Fact]
@@ -267,6 +332,9 @@ public sealed class SongReplacementsTests : IAsyncLifetime
     {
         await SongAsync("flac");
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _replacements.StartAsync(Context(admin: false), Request(SongReplacements.Clean), default));
+        var elsewhere = await Assert.ThrowsAsync<SongReplacementException>(() =>
+            _replacements.StartAsync(Context(protocol: ProtocolKind.Subsonic), Request(SongReplacements.Clean), default));
+        Assert.Contains("Jellyfin only", elsewhere.Message);
         var id = (await _replacements.StartAsync(Context(), Request(SongReplacements.Clean), default)).Id;
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _replacements.GetAsync(Context(admin: false), id, default));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _replacements.ListAsync(Context(admin: false), default));
@@ -281,7 +349,7 @@ public sealed class SongReplacementsTests : IAsyncLifetime
         var path = await SongAsync(type);
         if (withLyricsFile) await File.WriteAllTextAsync(Path.ChangeExtension(path, ".lrc"), "[00:01.00]Old words");
         var before = await File.ReadAllBytesAsync(path);
-        var id = (await _replacements.StartAsync(Context(), Request(SongReplacements.Clean), default)).Id;
+        var id = (await _replacements.StartAsync(Context(), Request(SongReplacements.Version), default)).Id;
         await SucceedAsync();
         return (path, id, before);
     }
@@ -322,11 +390,11 @@ public sealed class SongReplacementsTests : IAsyncLifetime
 
     private StartSongReplacement Request(string reason) => new(_track, "service", "explicit-1", reason);
 
-    private ProtocolExecutionContext Context(bool admin = true)
+    private ProtocolExecutionContext Context(bool admin = true, ProtocolKind protocol = ProtocolKind.Jellyfin)
     {
         var user = admin ? _admin : _listener;
-        return new(ProtocolKind.Jellyfin, "backend", user.ToString("N"),
-            new AllstarrPrincipal(user, "jellyfin", "backend", user.ToString("N"), "User", admin), "replacement", DateTimeOffset.UtcNow.AddMinutes(5), default);
+        return new(protocol, "backend", user.ToString("N"),
+            new AllstarrPrincipal(user, protocol.ToString().ToLowerInvariant(), "backend", user.ToString("N"), "User", admin), "replacement", DateTimeOffset.UtcNow.AddMinutes(5), default);
     }
 
     private async Task<string> SongAsync(string type)
@@ -357,6 +425,8 @@ public sealed class SongReplacementsTests : IAsyncLifetime
             Artist = "Mara Quill",
             Album = "Harbour Lights",
             Isrc = OldIsrc,
+            FileIsrc = OldIsrc,
+            MusicBrainzRecordingId = "6f9619ff-8b86-4d01-b42d-00cf4fc964ff",
             DurationMilliseconds = 200_000,
             IndexedAt = _now,
             SourceModifiedAt = _now,

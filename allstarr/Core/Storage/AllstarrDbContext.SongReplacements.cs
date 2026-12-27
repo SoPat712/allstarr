@@ -18,7 +18,7 @@ public sealed class SongReplacementRecord
     public string Title { get; set; } = "";
     public string Artist { get; set; } = "";
     public string? Album { get; set; }
-    // clean, version or damaged: only a damaged file is the same recording as the one that takes its place.
+    // clean, version or damaged: only another version counts as another song.
     public string Reason { get; set; } = "";
     // The service song chosen to take its place, with what the service said of it.
     public string ProviderId { get; set; } = "";
@@ -36,6 +36,8 @@ public sealed class SongReplacementRecord
     // Where the new file goes in the library, and where the old one is held from then on.
     public string? PlacedPath { get; set; }
     public string? HeldPath { get; set; }
+    // The media server's playlists that lost the song with the file that left, until the one in its place is in them.
+    public string? PlaylistsJson { get; set; }
     public Guid? OldRecordingId { get; set; }
     public Guid? NewRecordingId { get; set; }
     // preparing, ready, replacing, replaced, restoring or failed.

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using allstarr.Core.Capabilities;
+using allstarr.Core.Enrichment;
 using allstarr.Core.Favorites;
 using allstarr.Core.Jobs;
 using allstarr.Core.Playlists.Targets;
@@ -46,8 +47,23 @@ public sealed partial class LibraryRecordingLinkJobHandler
             await library.ReplaceGoneAsync(replacement, gone.Select(item => item.Id).ToArray(), correlationId, token);
     }
 
+    // The new file goes into the playlists the old one was in. False while the media server doesn't answer.
+    private async Task<bool> TakeOverAsync(AllstarrDbContext db, ReplacedSongFile replaced, Guid trackId, CancellationToken token)
+    {
+        if (replaced.Playlists is { Length: > 0 } places && playlists != null)
+        {
+            var item = await db.LibraryTracks.AsNoTracking().Where(track => track.Id == trackId).Select(track => track.BackendItemId).SingleAsync(token);
+            try { await playlists.PutAsync(item, places, token); }
+            catch (HttpRequestException) { return false; }
+        }
+        // From here on the playlists themselves say where the song stands.
+        await db.SongReplacements.Where(row => row.Id == replaced.ReplacementId)
+            .ExecuteUpdateAsync(update => update.SetProperty(row => row.PlaylistsJson, (string?)null).SetProperty(row => row.LibraryTrackId, trackId), token);
+        return true;
+    }
+
     // The media server may mount the music folder elsewhere, so the path is compared from the library's folder down.
-    private static (string Forward, string Backward) PlacedSuffixes(string placed)
+    internal static (string Forward, string Backward) PlacedSuffixes(string placed)
     {
         var forward = "/" + placed.Replace('\\', '/').TrimStart('/');
         return (forward, forward.Replace('/', '\\'));

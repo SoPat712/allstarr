@@ -318,7 +318,7 @@ public sealed partial class TrackIdentityService
         return recordings[publicId];
     }
 
-    private static async Task<CanonicalRecordingRecord?> FindSurvivorAsync(
+    internal static async Task<CanonicalRecordingRecord?> FindSurvivorAsync(
         AllstarrDbContext context, Guid recordingId, CancellationToken cancellationToken,
         IReadOnlyDictionary<Guid, CanonicalRecordingRecord>? preloaded = null)
     {

@@ -67,15 +67,7 @@ public sealed partial class JellyfinLibraryRefresher : IBackendLibraryRefresher
         BackendRefreshValidation.Validate(context, request, Protocol);
         if (string.IsNullOrWhiteSpace(_settings.Url) || string.IsNullOrWhiteSpace(_settings.ApiKey))
             throw new InvalidOperationException("Jellyfin library refresh is not configured.");
-        // For a file it knows, Jellyfin keeps the lyrics it once read, however new the file is, until it reads all of it again.
-        if (request.ReplacedItemId is { Length: > 0 } replaced)
-        {
-            using var whole = Post("Items/" + Uri.EscapeDataString(replaced) +
-                "/Refresh?Recursive=false&MetadataRefreshMode=FullRefresh&ImageRefreshMode=Default&ReplaceAllMetadata=true&ReplaceAllImages=false");
-            using var read = await _http.SendAsync(whole, cancellationToken);
-            if (read.IsSuccessStatusCode) return new(true);
-            if (read.StatusCode is not (HttpStatusCode.NotFound or HttpStatusCode.BadRequest)) read.EnsureSuccessStatusCode();
-        }
+        if (request.ReplacedItemId is { Length: > 0 } replaced && await ReadAgainAsync(context, replaced, cancellationToken)) return new(true);
         // A scan reads every folder of the library before it reads the new songs' tags, so it takes longer the more music
         // there is. A folder Jellyfin already knows is refreshed on its own in well under a second. Telling Jellyfin that
         // a folder changed is slower than either: by default it waits a minute before it looks.
@@ -158,7 +150,13 @@ public sealed record BackendLibraryRefreshJobPayload(string BackendLibraryId, st
     public string? ReplacedItemId { get; init; }
     /// <summary>The library item each recording was found to be already, by the media server's id.</summary>
     public Dictionary<Guid, string>? Known { get; init; }
+    public ReplacedSongFile? Replaced { get; init; }
 }
+
+/// <summary>
+/// The file that took a library song's place under another name, by its path here, and the playlists the song has to go back in.
+/// </summary>
+public sealed record ReplacedSongFile(Guid ReplacementId, string Path, SongPlaylistPlaces[]? Playlists);
 
 public sealed class BackendLibraryRefreshOrchestrator(DurableJobQueue queue)
 {
@@ -218,6 +216,7 @@ public sealed class BackendLibraryRefreshJobHandler(IDbContextFactory<AllstarrDb
                         RemoveKeptCopy = payload.RemoveKeptCopy,
                         Placed = payload.Placed,
                         Known = payload.Known,
+                        Replaced = payload.Replaced,
                         BackendLibraryId = payload.BackendLibraryId,
                         ConfirmBy = clock.UtcNow.AddMinutes(10)
                     }, user.Id, Priority: 100, MaxAttempts: 3, MaxDeferrals: 24), cancellationToken);
@@ -245,6 +244,7 @@ public static class MetadataEnrichmentRegistration
         services.AddHttpClient(JellyfinLibraryRefresher.HttpClientName);
         services.AddHttpClient(SubsonicLibraryRefresher.HttpClientName);
         services.AddSingleton<IBackendLibraryRefresher, JellyfinLibraryRefresher>();
+        services.AddSingleton<ISongPlaylists, JellyfinSongPlaylists>();
         services.AddSingleton<IBackendLibraryRefresher, SubsonicLibraryRefresher>();
         services.AddSingleton<BackendLibraryRefresherResolver>();
         services.AddSingleton<BackendLibraryRefreshOrchestrator>();

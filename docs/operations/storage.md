@@ -208,13 +208,13 @@ Other formats are never marked. Neither are tags after the audio, encoder delay,
 
 ### Replaced songs
 
-Administrators use this from **Library → Replace songs**; see the [user guide](../user-guide.md#replacing-a-song). It works on songs whose file Allstarr can reach and write to, in a music folder set up under **Settings → Library**.
+Administrators use this from **Library → Replace songs**; see the [user guide](../user-guide.md#replacing-a-song). It works with Jellyfin only, on songs whose file Allstarr can reach and write to, in a music folder set up under **Settings → Library**.
 
 Picking a version only downloads it, into the data folder. It has to decode from start to end, then gets its tags, cover and lyrics there. Your file isn't touched until **Replace my file**, and nothing is swapped when it changed since you compared the two. Then:
 
 1. The new file is copied next to yours under a hidden name that media servers skip, and checked.
 2. Your old file and its lyrics file move to `.allstarr-quarantine/<id>/` in the same music folder, where media servers don't look.
-3. The new one takes the old one's name, with its own ending when the format differs (`.flac` for `.mp3`). A media server sees a new ending as a new song, so Allstarr moves playlists, plays and hearts over once the library lists it.
+3. The new one takes the old one's name, with its own ending when the format differs (`.flac` for `.mp3`). A media server sees a new ending as a new song, so Allstarr moves playlists, plays and hearts over once the library lists it. The song goes back to the same place in every listener's playlists. When Jellyfin can't say which playlists it is in, nothing is swapped.
 
 If Allstarr stops in the middle, it finishes or takes back the swap when it starts again. **Put my old file back** undoes it. **Delete the old file** removes it from the holding folder for good, and only that can't be undone. Held files take up space and aren't in the database backup.
 

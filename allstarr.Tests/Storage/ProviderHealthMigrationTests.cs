@@ -317,7 +317,8 @@ public sealed class ProviderHealthMigrationTests
             "IX_library_quarantine_QuarantinedAt", "library_better_copies", "IX_library_better_copies_LibraryTrackId",
             "IX_library_better_copies_OwnerUserId", "IX_library_better_copies_Protocol_BackendInstanceId_State",
             "library_file_checks", "IX_library_file_checks_Protocol_BackendInstanceId_BackendItemId",
-            "library_file_codes", "IX_library_file_codes_Protocol_BackendInstanceId_BackendItemId", "IX_library_track_scoped_file_isrc"];
+            "library_file_codes", "IX_library_file_codes_Protocol_BackendInstanceId_BackendItemId", "IX_library_track_scoped_file_isrc",
+            "song_replacements", "IX_song_replacements_Protocol_BackendInstanceId_BackendItemId"];
         Assert.DoesNotContain(before, row => libraryCareObjects.Contains(row.Name));
         Assert.Equal(libraryCareObjects.Order(StringComparer.Ordinal), after.Where(row => libraryCareObjects.Contains(row.Name))
             .Select(row => row.Name).Order(StringComparer.Ordinal));

@@ -1,4 +1,8 @@
+using System.Net;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using allstarr.Core.Protocols;
 
 namespace allstarr.Core.Enrichment;
 
@@ -58,6 +62,31 @@ public sealed partial class JellyfinLibraryRefresher
             _logger?.LogInformation("Jellyfin scans the whole library: it did not refresh the new songs' folders ({ErrorType})", error.GetType().Name);
             return false;
         }
+    }
+
+    // For a file under a name it knows, Jellyfin keeps the lyrics it once read until it reads all of the file again, and it
+    // never lets go of an id the new file doesn't have. False when it no longer has the item.
+    private async Task<bool> ReadAgainAsync(ProtocolExecutionContext context, string itemId, CancellationToken cancellationToken)
+    {
+        var item = "Items/" + Uri.EscapeDataString(itemId);
+        using var ask = Request(HttpMethod.Get, $"{item}?userId={Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}");
+        using var answer = await _http.SendAsync(ask, cancellationToken);
+        if (answer.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest) return false;
+        answer.EnsureSuccessStatusCode();
+        if (JsonNode.Parse(await answer.Content.ReadAsByteArrayAsync(cancellationToken)) is JsonObject song &&
+            song["ProviderIds"] is JsonObject ids && ids.Remove("MusicBrainzRecording") | ids.Remove("MusicBrainzTrack"))
+        {
+            // The item goes back as it came, without the two, which is how Jellyfin's own editor saves one.
+            using var edit = Post(item);
+            edit.Content = new StringContent(song.ToJsonString(), Encoding.UTF8, "application/json");
+            using var saved = await _http.SendAsync(edit, cancellationToken);
+            if (!saved.IsSuccessStatusCode) _logger?.LogInformation("Jellyfin keeps the old MusicBrainz ids of a replaced song ({Status})", (int)saved.StatusCode);
+        }
+        using var whole = Post(item + "/Refresh?Recursive=false&MetadataRefreshMode=FullRefresh&ImageRefreshMode=Default&ReplaceAllMetadata=true&ReplaceAllImages=false");
+        using var read = await _http.SendAsync(whole, cancellationToken);
+        if (read.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest) return false;
+        read.EnsureSuccessStatusCode();
+        return true;
     }
 
     // For each song the album's folder, or the artist's when the album is new. None at all when the folder of any song

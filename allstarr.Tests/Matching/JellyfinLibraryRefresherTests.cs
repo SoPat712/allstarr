@@ -78,25 +78,32 @@ public sealed class JellyfinLibraryRefresherTests
     }
 
     [Fact]
-    public async Task ASongWhoseFileWasReplaced_IsReadAgainFromTheStart()
+    public async Task ASongWhoseFileWasReplaced_IsReadAgainWithoutTheOldFilesIds()
     {
         const string path = "/music/" + Song;
         var asked = new List<string>();
         var jellyfin = new Jellyfin("/music/Amber Choir/Harbor (2020)")
-        { Replaced = path, Fails = request => { asked.Add(request.RequestUri!.Query); return null; } };
+        { Replaced = path, Fails = request => { asked.Add(request.Method + request.RequestUri!.Query); return null; } };
 
         Assert.True((await jellyfin.RefreshAsync(Song)).Accepted);
 
         Assert.Equal([path], jellyfin.Refreshed);
         Assert.Equal(0, jellyfin.LibraryScans);
-        var query = Assert.Single(asked);
-        Assert.Contains("MetadataRefreshMode=FullRefresh", query);
-        Assert.Contains("ReplaceAllMetadata=true", query);
-        Assert.Contains("ReplaceAllImages=false", query);
+        Assert.Equal("""{"Name":"Low Tide","Genres":["Folk"],"ProviderIds":{"MusicBrainzAlbum":"album"}}""", jellyfin.Edited);
+        Assert.Equal("GET?userId=principal", asked[0]);
+        Assert.Contains("MetadataRefreshMode=FullRefresh", asked[^1]);
+        Assert.Contains("ReplaceAllMetadata=true", asked[^1]);
+        Assert.Contains("ReplaceAllImages=false", asked[^1]);
+
+        // It is read again even when the server keeps the ids.
+        var strict = new Jellyfin("/music/Amber Choir/Harbor (2020)")
+        { Replaced = path, Fails = request => request is { Method.Method: "POST", RequestUri.Query: "" } ? HttpStatusCode.Forbidden : null };
+        Assert.True((await strict.RefreshAsync(Song)).Accepted);
+        Assert.Equal([path], strict.Refreshed);
 
         // A server that no longer has the song by that id looks in its folder.
         var renamed = new Jellyfin("/music/Amber Choir/Harbor (2020)")
-        { Replaced = path, Fails = request => request.RequestUri!.Query.Contains("FullRefresh", StringComparison.Ordinal) ? HttpStatusCode.NotFound : null };
+        { Replaced = path, Fails = request => request.RequestUri!.Query.Contains("userId", StringComparison.Ordinal) ? HttpStatusCode.NotFound : null };
         await renamed.RefreshAsync(Song);
         Assert.Equal(["/music/Amber Choir/Harbor (2020)"], renamed.Refreshed);
     }
@@ -210,6 +217,7 @@ public sealed class JellyfinLibraryRefresherTests
         public TimeSpan Waited => time.Now - DateTimeOffset.UnixEpoch;
         public Func<string, bool> Lists { get; init; } = _ => true;
         public string? Replaced { get; init; }
+        public string? Edited { get; private set; }
         public TimeSpan ReadsAfter { get; init; } = TimeSpan.FromMilliseconds(100);
         public Func<HttpRequestMessage, HttpStatusCode?> Fails { get; init; } = _ => null;
 
@@ -231,24 +239,34 @@ public sealed class JellyfinLibraryRefresherTests
                     "principal", "Owner", false), "refresh-test", DateTimeOffset.UtcNow.AddMinutes(5), default), new("music") { Placed = songs, ReplacedItemId = Replaced == null ? null : Id(Replaced) }, default);
         }
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (Fails(request) is { } status) return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent("<html>") });
+            if (Fails(request) is { } status) return new HttpResponseMessage(status) { Content = new StringContent("<html>") };
+            var address = request.RequestUri!.AbsolutePath.Split('/');
             if (request.Method == HttpMethod.Post)
             {
-                var item = Uri.UnescapeDataString(request.RequestUri!.AbsolutePath.Split('/')[2]);
-                if (item == "music") LibraryScans++;
+                var item = Uri.UnescapeDataString(address[2]);
+                if (address.Length == 3) Edited = await request.Content!.ReadAsStringAsync(cancellationToken);
+                else if (item == "music") LibraryScans++;
                 else { Refreshed.Add(Path(item).Replace('\\', '/')); asked = time.Now; }
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
             }
+            if (address.Length == 3)
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""
+                    {"Name":"Low Tide","Genres":["Folk"],
+                     "ProviderIds":{"MusicBrainzAlbum":"album","MusicBrainzRecording":"old-recording","MusicBrainzTrack":"old-track"}}
+                    """, Encoding.UTF8, "application/json")
+                };
             var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query);
             var parent = query["ParentId"].ToString();
             var items = query.ContainsKey("Recursive")
                 ? asked == null ? [] : placed.Where(Lists).Select(song => Entry("song", "/music/" + song, time.Now - asked >= ReadsAfter))
                 : known.Where(folder => parent == "music" ? !known.Contains(folder[..folder.LastIndexOfAny(['/', '\\'])])
                     : folder[..folder.LastIndexOfAny(['/', '\\'])] == Path(parent)).Select(folder => Entry(Id(folder), folder, false));
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            { Content = new StringContent(JsonSerializer.Serialize(new { Items = items }), Encoding.UTF8, "application/json") });
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent(JsonSerializer.Serialize(new { Items = items }), Encoding.UTF8, "application/json") };
         }
 
         private static object Entry(string id, string path, bool read) => new { Id = id, Path = path, RunTimeTicks = read ? 1000 : (long?)null };

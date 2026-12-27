@@ -524,7 +524,7 @@ I'd rather miss a damaged file than blame a good one. Some files don't say enoug
 
 ### Replacing a song
 
-Ever find out months later that you've got the clean version of a song? Or a bad rip, or just a recording you don't like as much? **Library → Replace songs** swaps your file for another version from your sources.
+Ever find out months later that you've got the clean version of a song? Or a bad rip, or just a recording you don't like as much? **Library → Replace songs** swaps your file for another version from your sources. Like adding songs, this works with Jellyfin only.
 
 1. Choose **Replace a song** and find it in your library.
 2. Say what's wrong with it: it's the clean version, you want another version, or the file is damaged. That decides which versions come first.

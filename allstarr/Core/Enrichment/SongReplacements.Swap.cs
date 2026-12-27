@@ -1,6 +1,8 @@
 using System.Data.Common;
+using System.Text.Json;
 using allstarr.Core.Jobs;
 using allstarr.Core.ManagedFiles;
+using allstarr.Core.Matching;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
@@ -30,6 +32,7 @@ public sealed partial class SongReplacements
                     return await BackToReadyAsync(db, row, held, place, "Your file changed since you compared the two, so nothing was replaced. Discard this and start again.");
                 if (place != row.LibraryPath && File.Exists(place))
                     return await BackToReadyAsync(db, row, held, place, "Another file already has the new one's name in that folder, so nothing was replaced.");
+                if (place != row.LibraryPath && File.Exists(row.LibraryPath)) row.PlaylistsJson = await PlaylistsAsync(row, row.BackendItemId, token);
                 row.PlacedPath = place;
                 row.HeldPath = held;
                 await SayAsync(db, row, "Swapping the files.", token);
@@ -43,15 +46,19 @@ public sealed partial class SongReplacements
             logger?.LogInformation("A library song was replaced; the old file is in the holding folder");
             return DurableJobCompletion.Success();
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or DbUpdateException and not DbUpdateConcurrencyException or DbException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or HttpRequestException or
+            DbUpdateException and not DbUpdateConcurrencyException or DbException)
         {
             logger?.LogWarning("A library song could not be replaced ({ErrorType})", error.GetType().Name);
             db.ChangeTracker.Clear();
             var current = await db.SongReplacements.SingleAsync(item => item.Id == row.Id, CancellationToken.None);
             if (current.State != Replacing) return DurableJobCompletion.Success();
-            return await BackToReadyAsync(db, current, current.HeldPath, current.PlacedPath, error is UnauthorizedAccessException
-                ? "Allstarr isn't allowed to write in that folder, so nothing was replaced."
-                : "The files couldn't be swapped, so your old one is back in its place.");
+            return await BackToReadyAsync(db, current, current.HeldPath, current.PlacedPath, error switch
+            {
+                UnauthorizedAccessException => "Allstarr isn't allowed to write in that folder, so nothing was replaced.",
+                HttpRequestException => "Your media server didn't say which playlists the song is in, so nothing was replaced. Try again.",
+                _ => "The files couldn't be swapped, so your old one is back in its place."
+            });
         }
         finally { moving.Release(); }
     }
@@ -126,6 +133,11 @@ public sealed partial class SongReplacements
             // With the old file still held, whatever is in its place is the new one, even if its tags were changed since.
             if (File.Exists(held))
             {
+                if (place != row.LibraryPath && File.Exists(place) && await ItemAtAsync(db, row, place, token) is { } leaving)
+                {
+                    row.PlaylistsJson = await PlaylistsAsync(row, leaving, token);
+                    await db.SaveChangesAsync(token);
+                }
                 if (File.Exists(place) && !File.Exists(aside))
                 {
                     var created = LibraryFileOwner.Missing(row.RootPath, SetAside(row));
@@ -157,12 +169,13 @@ public sealed partial class SongReplacements
             await transaction.CommitAsync(token);
             return DurableJobCompletion.Success();
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or HttpRequestException)
         {
             logger?.LogWarning("A replaced song's old file could not be put back ({ErrorType})", error.GetType().Name);
             var back = !File.Exists(row.HeldPath) && File.Exists(row.LibraryPath);
             if (!back) row.State = Replaced;
             await SayAsync(db, row, back ? "Your old file is back, but the records aren't updated yet. Try again."
+                : error is HttpRequestException ? "Your media server didn't say which playlists the song is in, so nothing was put back. Try again."
                 : "The old file couldn't be put back. It is still safe in the holding folder.", CancellationToken.None);
             return DurableJobCompletion.Failure("song_replacement_restore_failed", row.Message);
         }
@@ -188,6 +201,7 @@ public sealed partial class SongReplacements
             DeleteWhenEmpty(Holding(row));
             row.HeldPath = null;
             row.PlacedPath = null;
+            row.PlaylistsJson = null;
         }
         row.State = Ready;
         db.AuditEvents.Add(Audit(row, "song.replaced", row.RequestedByUserId, "failed"));
@@ -211,13 +225,22 @@ public sealed partial class SongReplacements
             placed.Revision++;
             await db.SaveChangesAsync(token);
         }
+        // A file under another name was another item, which may have taken the first one's place in the records by now.
+        var (forward, backward) = Suffixes(row, from);
         var songs = db.LibraryTracks.Where(item => item.Protocol == row.Protocol && item.BackendInstanceId == row.BackendInstanceId &&
-            item.BackendItemId == row.BackendItemId);
+            (item.BackendItemId == row.BackendItemId || item.BackendLibraryId == row.BackendLibraryId &&
+                (item.FilePath.EndsWith(forward) || item.FilePath.EndsWith(backward))));
+        // Either recording may have been merged into another one since the replacement was started.
+        if (was is { } before) was = (await TrackIdentityService.FindSurvivorAsync(db, before, token))?.Id;
+        if (now is { } after) now = (await TrackIdentityService.FindSurvivorAsync(db, after, token))?.Id;
         if (now is { } recording && now != was)
         {
             var ids = await songs.Select(item => (Guid?)item.Id).ToArrayAsync(token);
-            // The song is this recording now, and so are the times it was played: a clean and an explicit version are two.
+            // The song is another recording now, and so are the times it was played. The codes the media server read from the
+            // old file would otherwise say that the two are one, until it has read the new one.
             await songs.ExecuteUpdateAsync(update => update.SetProperty(item => item.CanonicalRecordingId, recording)
+                .SetProperty(item => item.MusicBrainzRecordingId, (string?)null)
+                .SetProperty(item => item.Isrc, (string?)null).SetProperty(item => item.FileIsrc, (string?)null)
                 .SetProperty(item => item.UpdatedAt, at).SetProperty(item => item.Revision, item => item.Revision + 1), token);
             await db.ListeningEvents.Where(item => ids.Contains(item.LibraryTrackId) && item.CanonicalRecordingId == was)
                 .ExecuteUpdateAsync(update => update.SetProperty(item => item.CanonicalRecordingId, recording)
@@ -235,11 +258,37 @@ public sealed partial class SongReplacements
     private static DurableJobEnqueueRequest<BackendLibraryRefreshJobPayload> Scan(SongReplacementRecord row, UserRecord user, Guid? recording, string path, bool sameName) =>
         new("library.refresh", $"replacement:{row.Id:N}:{row.Revision}", new(row.BackendLibraryId, user.BackendInstanceId, user.BackendPrincipalId)
         {
-            RecordingIds = recording is { } id ? [id] : null,
+            // The same item under the same name has nothing to hand over: its hearts and playlists point at it already.
+            RecordingIds = recording is { } id && !sameName ? [id] : null,
             Placed = recording is { } placed ? new() { [placed] = Path.GetRelativePath(row.RootPath, path).Replace('\\', '/') } : null,
             // A file of another kind has another name, and is another item to the media server.
-            ReplacedItemId = sameName ? row.BackendItemId : null
+            ReplacedItemId = sameName ? row.BackendItemId : null,
+            Replaced = sameName ? null : new(row.Id, path, Playlists(row.PlaylistsJson))
         }, user.Id, CorrelationId: Category);
+
+    // Where the item stands in the media server's playlists, which forget it once its file is gone. Places kept from a swap that
+    // isn't finished in the playlists yet count too.
+    private async Task<string?> PlaylistsAsync(SongReplacementRecord row, string itemId, CancellationToken token)
+    {
+        if (playlists == null) return null;
+        var found = await playlists.FindAsync(itemId, token);
+        var all = found.Concat(Playlists(row.PlaylistsJson) ?? []).DistinctBy(item => item.PlaylistId).ToArray();
+        return all.Length == 0 ? null : JsonSerializer.Serialize(all);
+    }
+
+    private static SongPlaylistPlaces[]? Playlists(string? json) => json == null ? null : JsonSerializer.Deserialize<SongPlaylistPlaces[]>(json);
+
+    // The media server's item for a file placed here, once the library has listed it.
+    private static async Task<string?> ItemAtAsync(AllstarrDbContext db, SongReplacementRecord row, string path, CancellationToken token)
+    {
+        var (forward, backward) = Suffixes(row, path);
+        return await db.LibraryTracks.AsNoTracking().Where(item => item.Protocol == row.Protocol && item.BackendInstanceId == row.BackendInstanceId &&
+                item.BackendLibraryId == row.BackendLibraryId && item.IndexedAt != LibraryTrackRecord.Gone && (item.FilePath.EndsWith(forward) || item.FilePath.EndsWith(backward)))
+            .Select(item => item.BackendItemId).FirstOrDefaultAsync(token);
+    }
+
+    private static (string Forward, string Backward) Suffixes(SongReplacementRecord row, string path) =>
+        LibraryRecordingLinkJobHandler.PlacedSuffixes(Path.GetRelativePath(row.RootPath, path));
 
     private static async Task<bool> IsAsync(string path, string? sha256, CancellationToken token) =>
         sha256 != null && File.Exists(path) && await HashAsync(path, token) == sha256;

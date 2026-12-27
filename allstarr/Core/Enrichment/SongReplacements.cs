@@ -56,7 +56,7 @@ public sealed partial class SongReplacements(IDbContextFactory<AllstarrDbContext
     ITrackIdentityService identities, ILibraryBetterCopyAudio audio, ILibraryBetterCopyDownloads downloads,
     ProviderDownloadWorkspaceOptions workspaces, IManagedFileOperations files, IPlatformClock clock, PromotionReplayGain? replayGain = null,
     IProtocolLyricsResolver? lyrics = null, IMusicBrainzCatalogClient? musicBrainz = null, IPlaybackMetadataResolver? artwork = null,
-    MediaConversionGate? conversions = null, ILogger<SongReplacements>? logger = null) : IDurableJobHandler
+    MediaConversionGate? conversions = null, ILogger<SongReplacements>? logger = null, ISongPlaylists? playlists = null) : IDurableJobHandler
 {
     public const string JobType = "library.replace-song";
     private const string Category = "song-replacement";
@@ -67,9 +67,13 @@ public sealed partial class SongReplacements(IDbContextFactory<AllstarrDbContext
     private readonly SemaphoreSlim moving = new(1, 1);
     string IDurableJobHandler.JobType => JobType;
 
+    /// <summary>The swap uses the music folders and the handover that adding songs to the library does, which are Jellyfin's.</summary>
+    public static bool Supports(ProtocolExecutionContext context) => context.Protocol == ProtocolKind.Jellyfin;
+
     public async Task<SongReplacementView> StartAsync(ProtocolExecutionContext context, StartSongReplacement request, CancellationToken token)
     {
         var administrator = Administrator(context);
+        if (!Supports(context)) throw new SongReplacementException("Replacing songs works with Jellyfin only.", 400);
         if (!Reasons.Contains(request.Reason, StringComparer.Ordinal))
             throw new SongReplacementException("Choose what's wrong with the song you have.", 400);
         if (string.IsNullOrWhiteSpace(request.ProviderId) || string.IsNullOrWhiteSpace(request.ExternalId))

@@ -122,7 +122,8 @@ public sealed partial class SongReplacements
     // The recording the new file is. A damaged file is replaced by the same recording, so the song keeps the one it has.
     private async Task<Guid?> RecordingAsync(ProtocolExecutionContext context, SongReplacementRecord row, CancellationToken token)
     {
-        if (row.Reason == Damaged && row.OldRecordingId is { } same) return same;
+        // Playlists that asked for the clean version of a song get the explicit one from here on, so it stays the same song.
+        if (row.Reason is Damaged or Clean && row.OldRecordingId is { } same) return same;
         var item = $"ext-{row.ProviderId}-song-{row.ExternalId}";
         try
         {
@@ -196,7 +197,9 @@ public sealed partial class SongReplacements
         if (lyrics == null || seconds is not > 0) return null;
         try
         {
-            return await LibraryPromotionService.FindLyricsAsync(lyrics, context, song, (row.NewRecordingId ?? row.Id).ToString("N"),
+            // What was found for the clean version doesn't answer for the explicit one, though both are one song.
+            var asked = row.Reason == Clean ? row.Id : row.NewRecordingId ?? row.Id;
+            return await LibraryPromotionService.FindLyricsAsync(lyrics, context, song, asked.ToString("N"),
                 (long)(seconds.Value * 1000), token);
         }
         catch (Exception error) when (error is HttpRequestException or TimeoutException or InvalidOperationException) { return null; }

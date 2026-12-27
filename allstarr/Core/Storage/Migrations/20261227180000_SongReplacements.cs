@@ -36,6 +36,7 @@ public class SongReplacements : ExtensionAutomaticUpdates
             NewFactsJson = table.Column<string>(type: "TEXT", maxLength: 2000, nullable: true),
             PlacedPath = table.Column<string>(type: "TEXT", maxLength: 4096, nullable: true),
             HeldPath = table.Column<string>(type: "TEXT", maxLength: 4096, nullable: true),
+            PlaylistsJson = table.Column<string>(type: "TEXT", nullable: true),
             OldRecordingId = table.Column<Guid>(type: "TEXT", nullable: true),
             NewRecordingId = table.Column<Guid>(type: "TEXT", nullable: true),
             State = table.Column<string>(type: "TEXT", maxLength: 32, nullable: false),
@@ -82,6 +83,7 @@ public class SongReplacements : ExtensionAutomaticUpdates
             b.Property<string>("NewFactsJson").HasMaxLength(2000).HasColumnType("TEXT");
             b.Property<string>("PlacedPath").HasMaxLength(4096).HasColumnType("TEXT");
             b.Property<string>("HeldPath").HasMaxLength(4096).HasColumnType("TEXT");
+            b.Property<string>("PlaylistsJson").HasColumnType("TEXT");
             b.Property<Guid?>("OldRecordingId").HasColumnType("TEXT");
             b.Property<Guid?>("NewRecordingId").HasColumnType("TEXT");
             b.Property<string>("State").IsRequired().HasMaxLength(32).HasColumnType("TEXT");

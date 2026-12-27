@@ -19,6 +19,7 @@ public sealed record LibraryRecordingLinkPayload(Guid UserId)
     public Dictionary<Guid, string>? Placed { get; init; }
     /// <summary>The library item each recording was found to be already, by the media server's id.</summary>
     public Dictionary<Guid, string>? Known { get; init; }
+    public allstarr.Core.Enrichment.ReplacedSongFile? Replaced { get; init; }
 }
 
 public sealed class LibraryRecordingLinkQueue(IDbContextFactory<AllstarrDbContext> factory, DurableJobQueue jobs,
@@ -53,7 +54,8 @@ public sealed partial class LibraryRecordingLinkJobHandler(ITrackIdentityService
     IBackendLibraryAccessResolver? libraryAccess = null, BackendLibraryCatalogScannerResolver? scanners = null,
     allstarr.Core.Playlists.IBackendPlaylistTargetResolver? targets = null,
     allstarr.Core.Enrichment.LibraryPromotionService? promotions = null, ILibraryIndexService? index = null,
-    allstarr.Core.Music.AddedSongLyrics? lyrics = null, ILogger<LibraryRecordingLinkJobHandler>? logger = null) : IDurableJobHandler
+    allstarr.Core.Music.AddedSongLyrics? lyrics = null, ILogger<LibraryRecordingLinkJobHandler>? logger = null,
+    allstarr.Core.Enrichment.ISongPlaylists? playlists = null) : IDurableJobHandler
 {
     public string JobType => LibraryRecordingLinkQueue.JobType;
 
@@ -69,6 +71,8 @@ public sealed partial class LibraryRecordingLinkJobHandler(ITrackIdentityService
         {
             if (recordings.Length > 256 || string.IsNullOrWhiteSpace(payload.BackendLibraryId))
                 return DurableJobCompletion.Failure("library_recording_link_invalid", "The release linking request is invalid.");
+            // The replaced song's old file is back, or yet another one took its place: that swap brought its own request.
+            if (payload.Replaced is { } gone && !File.Exists(gone.Path)) return DurableJobCompletion.Success();
             var promotionActor = new ProviderActorContext(ProviderActorKind.SystemJob, null,
                 durableJobId: execution.Claim.JobId, actingForUserId: user);
             var listener = await db.Users.AsNoTracking().SingleAsync(item => item.Id == user && item.Enabled, cancellationToken);
@@ -179,6 +183,11 @@ public sealed partial class LibraryRecordingLinkJobHandler(ITrackIdentityService
                             .Select(item => new { item.BackendItemId, item.FilePath }).SingleOrDefaultAsync(cancellationToken) is { } song)
                         await lyrics.HandOverAsync(song.BackendItemId, song.FilePath, cancellationToken);
                     if (promotions != null) await promotions.PublishLinkedAdditionsAsync(user, recordingId, cancellationToken);
+                }
+                if (payload.Replaced is { } replaced && !await TakeOverAsync(db, replaced, claim?.Row ?? linked, cancellationToken))
+                {
+                    Wait(recordingId, "the playlists it was in are not updated yet");
+                    continue;
                 }
                 var hearts = await HandoverAsync(recording.Id, listener, payload.BackendLibraryId, execution, payload.RemoveKeptCopy, favorites, cancellationToken);
                 if (hearts > 0) { Wait(recordingId, $"hearts pending for {hearts} {(hearts == 1 ? "listener" : "listeners")}"); continue; }

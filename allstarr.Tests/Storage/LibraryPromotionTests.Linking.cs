@@ -537,15 +537,30 @@ public sealed partial class LibraryPromotionTests
             RecordingIds = [recordingId],
             BackendLibraryId = "music",
             ConfirmBy = clock.UtcNow.AddMinutes(10),
-            Placed = new() { [recordingId] = Path.Combine("Artist", "Album", "01 - Song.flac") }
+            Placed = new() { [recordingId] = Path.Combine("Artist", "Album", "01 - Song.flac") },
+            Replaced = new(Guid.CreateVersion7(), typeof(LibraryPromotionTests).Assembly.Location, [new("mix", ["listener"], [4])])
         }, owner));
         var claim = (await queue.ClaimNextAsync("promotion-test", [LibraryRecordingLinkQueue.JobType]))!;
         var state = new DurableStorageState(database.StorageOptions);
         state.Set(DurableStorageReadiness.Ready);
         var index = new LibraryIndexService(factory, state, clock, identities.Object, new TestBackendLibraryAccess(factory, "music"));
-        var handler = new LibraryRecordingLinkJobHandler(identities.Object, factory, clock, scanners: new([scanner.Object]), index: index);
+        var playlists = new Mock<ISongPlaylists>();
+        playlists.SetupSequence(item => item.PutAsync("added", It.Is<IReadOnlyCollection<SongPlaylistPlaces>>(places =>
+                places.Single().PlaylistId == "mix" && places.Single().Positions.Single() == 4), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("down")).Returns(Task.CompletedTask);
+        var handler = new LibraryRecordingLinkJobHandler(identities.Object, factory, clock, scanners: new([scanner.Object]), index: index, playlists: playlists.Object);
 
         var result = await handler.ExecuteAsync(new DurableJobExecutionContext(claim, services), default);
+        if (arrived)
+        {
+            // The media server was away when the song had to go back into its playlist, so that is tried again.
+            Assert.Equal(DurableJobCompletionKind.Deferred, result.Kind);
+            arrived = false;
+            result = await handler.ExecuteAsync(new DurableJobExecutionContext(claim, services), default);
+            arrived = true;
+        }
+        playlists.Verify(item => item.PutAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<SongPlaylistPlaces>>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(arrived ? 2 : 0));
 
         await using var verify = factory.CreateDbContext();
         var copy = await verify.LibraryTracks.SingleAsync();

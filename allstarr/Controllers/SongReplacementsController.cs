@@ -33,6 +33,7 @@ public sealed class SongReplacementsController(SongReplacements replacements, Ad
     [HttpGet]
     public Task<IActionResult> List(CancellationToken token) => ReadAsync(token, async context => Ok(new
     {
+        supported = SongReplacements.Supports(context),
         replacements = await replacements.ListAsync(context, token),
         csrfToken = AdminFormToken.Issue(antiforgery, HttpContext)
     }));
