@@ -4,8 +4,8 @@
 
 <h1 align="center">Allstarr</h1>
 
-<p align="center"><strong>Every song you love, in the music app you already use.</strong><br>
-A self-hosted music gateway for your Jellyfin or Subsonic/OpenSubsonic server.</p>
+<p align="center"><strong>Your streaming service, on your terms</strong><br>
+A self-hosted streaming service on top of your Jellyfin or Subsonic/OpenSubsonic server.</p>
 
 <p align="center">
   <a href="https://github.com/SoPat712/allstarr/actions/workflows/ci.yml"><img src="https://github.com/SoPat712/allstarr/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
