@@ -274,6 +274,20 @@ public sealed class StreamingArtistCatalogTests
         Assert.Equal(both ? 2 : 1, MusicAlbumReleases.WithoutServiceRepeats([library, single]).Count);
     }
 
+    [Theory]
+    // Tags call a nine-song release an EP that services list as an album: as many songs and the same year join them.
+    [InlineData(9, 2012, 1)]
+    [InlineData(13, 2012, 2)]
+    [InlineData(9, 2019, 2)]
+    public void ALibraryEpStandsForTheAlbumAServiceCallsIt(int songs, int year, int shown)
+    {
+        var library = new Album { Id = "library", Title = "Oblivion EP", Artist = "Grimes", Year = 2012, SongCount = 9, IsLocal = true };
+        var service = Album("applemusic", "a1", "Oblivion");
+        (service.Year, service.SongCount, service.ReleaseType) = (year, songs, "album");
+
+        Assert.Equal(shown, MusicAlbumReleases.WithoutServiceRepeats([library, service]).Count);
+    }
+
     [Fact]
     public void TheCopyTheListenerSavedStandsForTheOthersWhereTheFirstOneWas()
     {

@@ -105,7 +105,8 @@ public static partial class FuzzyMatcher
     [System.Text.RegularExpressions.GeneratedRegex(@"\s+")]
     private static partial System.Text.RegularExpressions.Regex WhitespaceRegex();
 
-    [System.Text.RegularExpressions.GeneratedRegex(@"(?:\s+[-–—]\s*(?:single|e\.?p\.?)|\s*\(\s*(?:single|e\.?p\.?)\s*\)|\s*\[\s*(?:single|e\.?p\.?)\s*\])\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    // "Hi, It's Me - EP", "Hi, It's Me (EP)" and, as tags often have it, "Hi, It's Me EP". Not "The EP", which is a title.
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?:\s+[-–—]\s*(?:single|e\.?p\.?)|\s*\(\s*(?:single|e\.?p\.?)\s*\)|\s*\[\s*(?:single|e\.?p\.?)\s*\]|(?<=\S)(?<!^\s*the)\s+(?-i:EP|E\.P\.))\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex AlbumFormatSuffixRegex();
 
     public static string NormalizeAlbumForMatching(string? album) =>

@@ -90,8 +90,9 @@ internal static class MusicAlbumReleases
     {
         if (!Agree(kept.IsExplicit, other.IsExplicit)) return false;
         // One service writes "Hummer - Single" and another "Hummer". Titles that differ like that need more to go on, so
-        // an album never hides the single it is named after.
-        if (TitleKey(kept) != TitleKey(other) && !(Agree(kept.Year, other.Year) && Agree(IsShort(kept), IsShort(other)))) return false;
+        // an album never hides the single it is named after. As many songs will do: a nine-song EP is an album to some.
+        if (TitleKey(kept) != TitleKey(other) && !(Agree(kept.Year, other.Year) &&
+                (Agree(IsShort(kept), IsShort(other)) || kept.SongCount is > 0 && kept.SongCount == other.SongCount))) return false;
         if ((kept.SongCount == null || other.SongCount == null) && !Agree(IsShort(kept), IsShort(other))) return false;
         return kept.IsLocal || Service(kept.ExternalProvider) != Service(other.ExternalProvider) &&
             (Agree(kept.Year, other.Year) || listedOnce && IsShort(kept) != true && IsShort(other) != true) &&
