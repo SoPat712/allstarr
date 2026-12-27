@@ -77,7 +77,7 @@ public sealed class V2BatchDispatcher(IServiceScopeFactory scopes, ILogger<V2Bat
                 bool.TryParse(Value(query, "includeLyrics") ?? "false", out var includeLyrics) =>
                 await resources.LyricsSourcesAsync(http, execution, id, includeLyrics),
             ["tracks", _, "lyrics", "sources"] => new(400, null),
-            ["tracks", var id, "match"] when Allowed(query, []) => await resources.MatchAsync(http, execution, id),
+            ["tracks", var id, "match"] when Allowed(query, []) => await resources.MatchAsync(http, execution, id, search: false),
             ["tracks", var id, "appearances"] when Allowed(query, []) => await resources.AppearancesAsync(http, execution, id),
             ["tracks", _, "match"] or ["tracks", _, "appearances"] => new(400, null),
             ["albums", var id, "similar"] when Allowed(query, ["limit"]) && int.TryParse(Value(query, "limit") ?? "12",

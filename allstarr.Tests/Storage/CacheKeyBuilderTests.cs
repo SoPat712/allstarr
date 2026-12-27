@@ -139,7 +139,8 @@ public class CacheKeyBuilderTests
             CacheKeyBuilder.BuildOdesliTidalToSpotifyKey("1"), CacheKeyBuilder.BuildOdesliUrlToSpotifyKey("https://music.example.test/1"),
             CacheKeyBuilder.BuildOdesliTranslationKey("https://music.example.test/1", "spotify"),
             CacheKeyBuilder.BuildLyricsKey("Artist", "Title", "Album", 200), CacheKeyBuilder.BuildLyricsByIdKey(1),
-            CacheKeyBuilder.BuildJellyfinItemTypeKey("1"), CacheKeyBuilder.BuildPublicUserPlaylistDiscoveryKey("spotify", "someone")
+            CacheKeyBuilder.BuildJellyfinItemTypeKey("1"), CacheKeyBuilder.BuildPublicUserPlaylistDiscoveryKey("spotify", "someone"),
+            CacheKeyBuilder.BuildMatchChoicesKey(Guid.Parse(id), "spotify", "hash", "song", "All", "deezer,qobuz")
         ];
         Assert.All(keys, key => Assert.True(ApplicationCachePolicyRegistry.TryClassify(key, out _), key));
     }

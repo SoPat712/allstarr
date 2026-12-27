@@ -17,7 +17,7 @@ public sealed partial class TrackIdentityServiceTests
 {
     private sealed class ServiceAwayState
     {
-        public bool PagesPaused, PagesFail, AudioSource, ServiceOff, OnlyByIsrc, SearchFails, FirstFoundFails;
+        public bool PagesPaused, PagesFail, AudioSource, ServiceOff, OnlyByIsrc, SearchFails, FirstFoundFails, OwnAudioPlays;
         public bool? PageExplicit, OtherExplicit;
         public int PageReads;
     }
@@ -67,15 +67,12 @@ public sealed partial class TrackIdentityServiceTests
         audio.SetupGet(item => item.ProviderId).Returns(service);
         audio.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Streaming);
         audio.Setup(item => item.GetStreamLeaseAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderStreamLeaseRequest>()))
-            .ReturnsAsync(ProviderOutcome<ProviderStreamLease>.Failure(ProviderError.ServiceUnavailable()));
+            .ReturnsAsync(() => state.OwnAudioPlays ? Playing() : ProviderOutcome<ProviderStreamLease>.Failure(ProviderError.ServiceUnavailable()));
         var streaming = new Mock<IProviderStreamingCapability>();
         streaming.SetupGet(item => item.ProviderId).Returns("qobuz");
         streaming.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Streaming);
         streaming.Setup(item => item.GetStreamLeaseAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderStreamLeaseRequest>()))
-            .ReturnsAsync(ProviderOutcome<ProviderStreamLease>.Success(new("lease", new Uri("https://media.example.test/track"),
-                DateTimeOffset.UtcNow.AddMinutes(1), true, true, new("audio/flac", "flac", "flac"),
-                ProviderStreamRetryBehavior.DoNotRetry, (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                { Content = new ByteArrayContent([0x66, 0x4c, 0x61, 0x43]) }))));
+            .ReturnsAsync(Playing);
         var found = new ProviderTrackMetadata(new("qobuz", ProviderResourceKind.Track, "found"), "The Black Dog", [new("Taylor Swift")],
             duration: TimeSpan.FromSeconds(238), isrc: "USUG12401028", isExplicit: state.OtherExplicit,
             explicitContentLyrics: state.OtherExplicit is { } marked ? marked ? 1 : 0 : null);
@@ -107,6 +104,10 @@ public sealed partial class TrackIdentityServiceTests
             .ReturnsAsync(ProviderOutcome<ProviderTrackMetadata>.Success(alsoFound));
         failingCatalog.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
             .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("deezer", [alsoFound])));
+        static ProviderOutcome<ProviderStreamLease> Playing() => ProviderOutcome<ProviderStreamLease>.Success(new("lease",
+            new Uri("https://media.example.test/track"), DateTimeOffset.UtcNow.AddMinutes(1), true, true, new("audio/flac", "flac", "flac"),
+            ProviderStreamRetryBehavior.DoNotRetry, (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new ByteArrayContent([0x66, 0x4c, 0x61, 0x43]) })));
         static ProviderCapabilityDescriptor Descriptor(ProviderCapabilityKind kind, ProviderAccountRequirement requirement) =>
             new(kind, ProviderCapabilitySupportState.Supported, requirement, "1",
                 kind == ProviderCapabilityKind.Metadata ? ["searchTracks", "getTrack", "lookupByIsrc"] : ["getStreamLease"],
@@ -127,10 +128,10 @@ public sealed partial class TrackIdentityServiceTests
                 provider == service && kind == ProviderCapabilityKind.Metadata && state.PagesPaused));
         var accounts = new Mock<IProviderRouteAccountResolver>();
         accounts.Setup(item => item.ResolveAsync(It.IsAny<ProviderRouteAccountRequest>(), It.IsAny<CancellationToken>()))
-            .Returns((ProviderRouteAccountRequest request, CancellationToken _) => request.Actor.EffectiveUserId == _userA
-                ? Task.FromResult<ProviderRouteAccountResolution?>(new(new(account.Id, account.ProviderId, account.Scope, account.Revision,
-                    account.Enabled, account.OwnerUserId), account.Revision))
-                : throw new UnauthorizedAccessException());
+            .Returns((ProviderRouteAccountRequest request, CancellationToken _) => request.Actor.EffectiveUserId != _userA
+                ? throw new UnauthorizedAccessException()
+                : Task.FromResult<ProviderRouteAccountResolution?>(request.ProviderId != service ? null : new(new(account.Id,
+                    account.ProviderId, account.Scope, account.Revision, account.Enabled, account.OwnerUserId), account.Revision)));
         var router = new ProviderRouter(registry, accounts.Object, health.Object, Mock.Of<IProviderRouteSidecarSource>(), _service);
         var gateway = new ProtocolProviderGateway(router, registry, Mock.Of<IHttpClientFactory>(), identities: _service,
             audioVerifier: FixtureAudioVerifier.Instance);

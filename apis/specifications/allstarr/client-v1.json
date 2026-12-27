@@ -8501,7 +8501,7 @@
         "tags": [
           "TrackResources"
         ],
-        "description": "Reads the effective match, available candidates and revision. Candidate ids are opaque choice handles. Can also be read inside a batch.",
+        "description": "Reads the effective match, the candidates to choose from and the revision. The candidates are the copies in the library and on the listener\u0027s own services, best first; a song that was only listed is looked up at its source first, so the first read can take a few seconds. Candidate ids are opaque choice handles. Inside a batch only what is already known is read.",
         "operationId": "getTrackMatch",
         "parameters": [
           {

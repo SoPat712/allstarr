@@ -30,6 +30,9 @@ public static class CacheKeyBuilder
 
     public static string BuildListedTrackKey(Guid? userId, string itemId) => $"playback:listed:v1:{DigestIdentity(userId, itemId)}";
 
+    public static string BuildMatchChoicesKey(Guid userId, string provider, string songHash, string description, string explicitFilter, string services) =>
+        $"match:choices:v1:{DigestIdentity(userId, provider, songHash, description, explicitFilter, services)}";
+
     public static string BuildPlaybackRouteNegativeKey(
         Guid? userId,
         string provider,

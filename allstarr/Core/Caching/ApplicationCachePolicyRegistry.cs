@@ -105,6 +105,7 @@ public static class ApplicationCachePolicyRegistry
                 "odesli:translate:v2:",
                 "cross-links:v2:",
                 "search-link:v1:",
+                "match:choices:v1:",
                 "lyrics:services:",
                 "lyrics:order:v1:",
                 "music:listenbrainz:",

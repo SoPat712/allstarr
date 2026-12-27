@@ -200,7 +200,7 @@ public sealed class TrackMatchPlayableSearch(
         return answered ? false : null;
     }
 
-    private static string[] SearchQueries(ExternalTrackMatchSnapshot source)
+    internal static string[] SearchQueries(ExternalTrackMatchSnapshot source)
     {
         var title = FuzzyMatcher.SearchQuery(source.Title);
         // A title beginning with "With" can be mistaken for a feature credit.

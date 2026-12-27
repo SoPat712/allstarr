@@ -119,6 +119,12 @@ public interface IProtocolProviderGateway
 
     Task RememberTrackAsync(ProtocolExecutionContext protocol, string itemId);
 
+    /// <summary>
+    /// Remembers what a song is, from what its listing showed or from its source's own page, so a song that never played can
+    /// be named and matched. False when neither says.
+    /// </summary>
+    Task<bool> NameSongAsync(ProtocolExecutionContext protocol, string itemId) => Task.FromResult(false);
+
     /// <summary>Remembers a song a mix lists, as <see cref="RememberTrackAsync"/> does, without the mix waiting for it.</summary>
     void RememberListedTrack(ProtocolExecutionContext protocol, string itemId) { }
 

@@ -223,7 +223,7 @@ public interface ITrackIdentityService
         CancellationToken cancellationToken = default);
 }
 
-public sealed partial class TrackIdentityService : ITrackIdentityService, ITrackMediaFactsStore
+public sealed partial class TrackIdentityService : ITrackIdentityService, ITrackMediaFactsStore, IChosenCopies
 {
     private const string DefaultCatalog = "default";
     private static readonly Regex IsrcPattern = new(

@@ -197,6 +197,15 @@ public sealed partial class ProtocolProviderGateway
         }
     }
 
+    public async Task<bool> NameSongAsync(ProtocolExecutionContext protocol, string itemId)
+    {
+        var (external, provider, kind, externalId) = LocalLibraryService.ParseExternalResource(itemId);
+        if (!external || kind != "song" || protocol.Actor == null) return false;
+        var source = registry.ResolveProviderId(NormalizeProvider(provider!));
+        if (source == "allstarr" || (await ResolveEffectivePolicyAsync(protocol))?.IsEnabled(source) == false) return false;
+        return await RememberFailedSourceAsync(protocol, new(source, ProviderResourceKind.Track, externalId!), protocol.CancellationToken);
+    }
+
     // A mix lists up to fifty songs at once, and remembering one can read its page at its service. A few at a time leave
     // the services to the songs being played.
     private readonly SemaphoreSlim _listedSlots = new(4);

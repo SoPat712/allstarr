@@ -28,8 +28,9 @@ public sealed class V2TrackResources(ItemLyricsReader lyrics, ItemMatchReader ma
         rowIds == null || !V2RowIds.IsExternal(source) ? source
             : (await rowIds.ResolveAsync(execution, [source])).GetValueOrDefault(source)?.LibraryItemId ?? source;
 
-    public Task<V2Result> MatchAsync(HttpContext http, ProtocolExecutionContext execution, string id) =>
-        WithSourceAsync(execution, id, source => matches.ReadAsync(http, execution, source));
+    /// <param name="search">Asks the listener's services for other copies. A batch can hold dozens of songs, so there only what is known is read.</param>
+    public Task<V2Result> MatchAsync(HttpContext http, ProtocolExecutionContext execution, string id, bool search = true) =>
+        WithSourceAsync(execution, id, source => search ? matches.ReadChoicesAsync(http, execution, source) : matches.ReadAsync(http, execution, source));
 
     public Task<V2Result> ChooseMatchAsync(HttpContext http, ProtocolExecutionContext execution, string id, SetClientMatchRequest request) =>
         WithSourceAsync(execution, id, source => matches.SetAsync(http, execution, source, request));

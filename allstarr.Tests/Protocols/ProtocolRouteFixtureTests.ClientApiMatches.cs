@@ -448,12 +448,14 @@ public sealed partial class ProtocolRouteFixtureTests
 
     private static string ClientMatchPayloadHash(string payload) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));
 
-    private static ProtocolFactory ClientMatchFactory(bool administrator, Guid? recording = null, string candidateProvider = "deezer")
+    private static ProtocolFactory ClientMatchFactory(bool administrator, Guid? recording = null, string candidateProvider = "deezer",
+        string[]? order = null, string filter = "All", Action<Mock<IProtocolProviderGateway>>? gatewaySetup = null)
     {
         var gateway = new Mock<IProtocolProviderGateway>();
-        gateway.Setup(service => service.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>())).ReturnsAsync([candidateProvider, "qobuz"]);
+        gateway.Setup(service => service.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>())).ReturnsAsync(order ?? [candidateProvider, "qobuz"]);
         gateway.Setup(service => service.GetSongAsync(It.IsAny<allstarr.Core.Protocols.ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()))
             .ReturnsAsync((allstarr.Core.Protocols.ProtocolExecutionContext _, string provider, string id) => new Song { Id = $"ext-{provider}-song-{id}", ExternalProvider = provider, ExternalId = id, Title = "Fixture", Artist = "Artist" });
+        gatewaySetup?.Invoke(gateway);
         return ClientApiFactory(request => request.RequestUri!.AbsolutePath == "/Users/Me"
             ? Json(200, request.Headers.ToString().Contains("other-token", StringComparison.Ordinal) ? """{"Id":"other"}""" : JsonSerializer.Serialize(new { Id = "listener", Policy = new { IsAdministrator = administrator } }))
             : request.RequestUri.AbsolutePath == "/Items" ? Json(200, """{"Items":[{"Id":"native","Type":"Audio","Name":"Fixture"}]}""") : Json(404, "{}"), services =>
@@ -462,7 +464,8 @@ public sealed partial class ProtocolRouteFixtureTests
                 services.AddSingleton(gateway.Object);
                 var policies = new Mock<IEffectiveProviderPolicyResolver>();
                 var policy = new EffectiveProviderPolicySnapshot(ImmutableDictionary<ProviderCapabilityKind, ImmutableArray<string>>.Empty,
-                    ImmutableHashSet<string>.Empty, "Lossless", .07);
+                    ImmutableHashSet<string>.Empty, "Lossless", .07)
+                { Preferences = new(ExplicitFilter: filter) };
                 policies.Setup(service => service.ResolveForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                     .ReturnsAsync((Guid user, CancellationToken _) => policy with { UserId = user });
                 policies.Setup(service => service.ResolveAsync(It.IsAny<CancellationToken>())).ReturnsAsync(policy);

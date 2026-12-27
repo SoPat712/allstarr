@@ -138,8 +138,15 @@ public static class TrackMatchReviewCandidates
         if (components is not { ValueKind: JsonValueKind.Object }) return true;
         var title = Number(components.Value, "title") ?? Number(components.Value, "Title");
         var artist = Number(components.Value, "artist") ?? Number(components.Value, "Artist");
-        return (title == null || title >= 0.75) && (artist == null || artist >= 0.7);
+        return Credible(title, artist);
     }
+
+    /// <summary>Whether a copy is close enough to the song to be worth showing as a choice.</summary>
+    internal static bool Credible(TrackMatchCandidateScore score) => Credible(
+        score.Components?.TryGetValue("title", out var title) == true ? title : null,
+        score.Components?.TryGetValue("artist", out var artist) == true ? artist : null);
+
+    private static bool Credible(double? title, double? artist) => (title == null || title >= 0.75) && (artist == null || artist >= 0.7);
 
     private static JsonElement? Element(JsonElement root, string camelName, string pascalName) =>
         root.TryGetProperty(camelName, out var value) || root.TryGetProperty(pascalName, out value)

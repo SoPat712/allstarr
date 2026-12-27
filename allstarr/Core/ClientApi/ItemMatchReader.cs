@@ -1,4 +1,5 @@
 using allstarr.Core.Artwork;
+using allstarr.Core.Caching;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
@@ -22,10 +23,11 @@ public sealed partial class ItemMatchReader(
     IProtocolProviderGateway providers,
     IProviderRegistry registry,
     ITrackIdentityService identities,
-    IEffectiveProviderPolicyResolver policies, LibraryProviderResolver libraryProvider)
+    IEffectiveProviderPolicyResolver policies, LibraryProviderResolver libraryProvider, IApplicationCache? cache = null)
 {
+    /// <summary>What is known of the song's match, with the copies its last <see cref="ReadChoicesAsync"/> found; no service is asked.</summary>
     public async Task<ClientItemMatch?> ReadAsync(HttpContext http, ProtocolExecutionContext execution, string itemId) =>
-        (await LoadAsync(http, execution, itemId))?.Value;
+        await LoadAsync(http, execution, itemId) is { } match ? (await WithChoicesAsync(http, execution, match, search: false)).Value : null;
 
     // Item details need only the state, confidence and who decided, so the candidates' ISRCs, icons and revision are skipped.
     public async Task<ClientItemMatch?> ReadSummaryAsync(HttpContext http, ProtocolExecutionContext execution, string itemId,
@@ -75,6 +77,7 @@ public sealed partial class ItemMatchReader(
             rows.AddRange(await Visible(db.ExternalMetadataSnapshots.AsNoTracking().Where(item => hashes.Contains(item.ExternalIdHash))).Select(ItemDetailsReader.WithoutPayload).ToArrayAsync(token));
         var snapshots = rows.DistinctBy(item => item.Id).OrderByDescending(item => item.RetrievedAt).ThenByDescending(item => item.SnapshotVersion)
             .ThenByDescending(item => item.Id).ToArray();
+        var answered = await AnsweredSourcesAsync(db, owner, snapshots, token);
         var selected = new Dictionary<string, ExternalMetadataSnapshotRecord>(StringComparer.Ordinal);
         foreach (var (itemId, recording) in recordings)
         {
@@ -90,7 +93,8 @@ public sealed partial class ItemMatchReader(
                 var linked = links.Where(item => item.CanonicalRecordingId == recording).ToArray();
                 var recorded = snapshots.Where(item => decided.Contains(item.Id) || linked.Any(link => link.Id == item.ProviderTrackIdentityId ||
                     link.ProviderId == item.ProviderId && link.ExternalIdHash == item.ExternalIdHash))
-                    .OrderByDescending(item => decided.Contains(item.Id)).FirstOrDefault();
+                    .OrderByDescending(item => decided.Contains(item.Id))
+                    .ThenByDescending(item => answered.Contains((item.ProviderId, item.ExternalIdHash))).FirstOrDefault();
                 if (recorded != null && (snapshot == null || decided.Contains(recorded.Id))) snapshot = recorded;
             }
             if (snapshot != null) selected[itemId] = snapshot;
@@ -123,8 +127,16 @@ public sealed partial class ItemMatchReader(
         var match = await LoadAsync(http, execution, itemId);
         if (match == null) return null;
         RequireRevision(match, request.ExpectedRevision);
-        var candidate = match.Candidates.SingleOrDefault(item => item.Value.CandidateId == request.CandidateId)
-            ?? throw new ArgumentException("The candidate is unavailable.");
+        var candidate = match.Candidates.SingleOrDefault(item => item.Value.CandidateId == request.CandidateId);
+        if (candidate == null)
+        {
+            candidate = (await WithChoicesAsync(http, execution, match, search: true)).Candidates
+                .SingleOrDefault(item => item.Value.CandidateId == request.CandidateId) ?? throw new ArgumentException("The candidate is unavailable.");
+            // A copy known only from a search is remembered before it is chosen: the choice checks what is stored of it
+            // against the clean-only setting, and the song is shown by its title from then on.
+            if (candidate is { ProviderId: { } service, ExternalId: { } copy })
+                await NameAsync(execution, [$"ext-{service}-song-{copy}"]);
+        }
         var result = await commands.ResolveSnapshotAsync(Actor(execution), match.Snapshot.Id,
             new(candidate.LibraryTrackId.HasValue ? "local" : "provider", candidate.LibraryTrackId,
                 ExternalProvider: candidate.ProviderId, ExternalId: candidate.ExternalId, AuthorityScope: "personal",
@@ -208,11 +220,15 @@ public sealed partial class ItemMatchReader(
                 var decidedIds = decided.ToArray();
                 var identityIds = linked.Select(identity => (Guid?)identity.Id).ToArray();
                 var hashes = linked.Select(identity => identity.ExternalIdHash).Distinct(StringComparer.Ordinal).ToArray();
-                var recorded = (await query.Where(item => decidedIds.Contains(item.Id) || identityIds.Contains(item.ProviderTrackIdentityId) ||
+                var stored = (await query.Where(item => decidedIds.Contains(item.Id) || identityIds.Contains(item.ProviderTrackIdentityId) ||
                         hashes.Contains(item.ExternalIdHash)).ToArrayAsync(token))
                     .Where(item => decided.Contains(item.Id) || linked.Any(identity => identity.Id == item.ProviderTrackIdentityId ||
-                        identity.ProviderId == item.ProviderId && identity.ExternalIdHash == item.ExternalIdHash))
-                    .OrderByDescending(item => decided.Contains(item.Id)).ThenByDescending(item => item.RetrievedAt)
+                        identity.ProviderId == item.ProviderId && identity.ExternalIdHash == item.ExternalIdHash)).ToArray();
+                // A copy chosen for the song can be the same recording, and it was stored after the song it was chosen for.
+                var answered = await AnsweredSourcesAsync(db, actor.UserId, stored, token);
+                var recorded = stored
+                    .OrderByDescending(item => decided.Contains(item.Id))
+                    .ThenByDescending(item => answered.Contains((item.ProviderId, item.ExternalIdHash))).ThenByDescending(item => item.RetrievedAt)
                     .ThenByDescending(item => item.SnapshotVersion).ThenByDescending(item => item.Id).FirstOrDefault();
                 if (recorded != null && (snapshot == null || decided.Contains(recorded.Id))) snapshot = recorded;
             }
@@ -229,11 +245,8 @@ public sealed partial class ItemMatchReader(
         var layers = ManualTrackOverrides.Select(review.ActiveOverrides.DistinctBy(item => item.Id), actor.UserId);
         var sourceIdentity = review.ProviderIdentities.FirstOrDefault(identity => identity.Id == snapshot.ProviderTrackIdentityId) ??
             review.ProviderIdentities.FirstOrDefault(identity => identity.ProviderId == snapshot.ProviderId && identity.ExternalIdHash == snapshot.ExternalIdHash);
-        // The order and policy are the same for every song a request reads, so they are read once per request.
-        var order = await PerRequest(http, ProviderOrderKey, () => providers.GetPlayableProviderOrderAsync(execution.RequireActor(), token));
-        // The request already resolved this listener's policy; only another listener's is read again.
-        var policy = await PerRequest(http, "match-policy", () => execution.Policy is { } known && known.UserId == actor.UserId
-            ? Task.FromResult(known) : policies.ResolveForUserAsync(actor.UserId, token));
+        var order = await OrderAsync(http, execution);
+        var policy = await PolicyAsync(http, execution);
         timing?.Add(ref timing.Policy, ref mark);
         var sourceSong = TrackIdentityService.ReadDisplaySong(snapshot.PayloadJson, snapshot.ProviderId, externalId ?? "stored");
         if (policy.Preferences.ExplicitFilter == "CleanOnly" && (sourceSong == null || !policy.Includes(sourceSong))) return null;
@@ -278,6 +291,12 @@ public sealed partial class ItemMatchReader(
                 library ?? icon?.Provider(providerId, descriptor?.DisplayName ?? execution.Protocol.ToString()) ??
                     new(providerId, descriptor?.DisplayName ?? execution.Protocol.ToString(), null), !local,
                 Number(json, "confidence"), Strings(json, "reasons"));
+            // A chosen copy that no saved decision lists would otherwise be shown under the title of the song it stands for.
+            if (!summary && !local && json.GetProperty("isCurrent").GetBoolean() && json.GetProperty("components").ValueKind != JsonValueKind.Object &&
+                (ExternalTrackPlaybackPolicy.Normalize(providerId) != ExternalTrackPlaybackPolicy.Normalize(snapshot.ProviderId) ||
+                 CanonicalCatalogKeys.Hash(targetId!) != snapshot.ExternalIdHash) &&
+                await ReadStoredCopyAsync(db, execution, snapshot, providerId, targetId!, token) is { } copy)
+                candidate = AsCopy(candidate, copy, snapshot, sourceIdentity);
             candidates.Add(new(candidate, libraryId, local ? null : providerId, targetId));
             if (json.GetProperty("isCurrent").GetBoolean() && projection.ReviewState != TrackMatchState.Rejected) current = candidate;
         }
@@ -318,7 +337,12 @@ public sealed partial class ItemMatchReader(
             throw new DbUpdateConcurrencyException("The match changed.");
         return new(new(state.ToString().ToLowerInvariant(), confidence, layers.EffectiveScope,
             current, candidates.Select(item => item.Value).DistinctBy(item => item.CandidateId).ToArray(), revision),
-            snapshot, layers.Personal, candidates.DistinctBy(item => item.Value.CandidateId).ToArray());
+            snapshot, layers.Personal, candidates.DistinctBy(item => item.Value.CandidateId).ToArray())
+        {
+            SourceIdentity = sourceIdentity,
+            SourceId = nativeSource ? externalId : sourceIdentity?.ExternalId,
+            LibraryTracks = review.LibraryTracks
+        };
     }
 
     private async Task<string?> ReadStoredIsrcAsync(AllstarrDbContext db, ProtocolExecutionContext execution,
@@ -328,14 +352,7 @@ public sealed partial class ItemMatchReader(
         providerId = registry.ResolveProviderId(providerId);
         var storedProviders = links.Select(item => item.ProviderId).Append(source.ProviderId).Append(providerId)
             .Where(item => registry.ResolveProviderId(item) == providerId).Distinct(StringComparer.Ordinal).ToArray();
-        var hash = CanonicalCatalogKeys.Hash(externalId);
-        var snapshots = await db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.OwnerUserId == source.OwnerUserId &&
-            item.Protocol == source.Protocol && item.BackendInstanceId == source.BackendInstanceId &&
-            item.BackendPrincipalId == execution.VerifiedBackendPrincipalId && storedProviders.Contains(item.ProviderId) && item.ExternalIdHash == hash &&
-            (item.ResourceKind == "track" || item.ResourceKind == "playback-metadata") &&
-            (item.ProviderAccountId == null || db.ProviderAccounts.Any(account => account.Id == item.ProviderAccountId && account.Enabled &&
-                (account.OwnerUserId == null || account.OwnerUserId == source.OwnerUserId))))
-            .OrderByDescending(item => item.RetrievedAt).ThenByDescending(item => item.SnapshotVersion).ToArrayAsync(token);
+        var snapshots = await StoredCopies(db, execution, source, storedProviders, externalId).ToArrayAsync(token);
         foreach (var snapshot in snapshots)
         {
             try
@@ -350,6 +367,20 @@ public sealed partial class ItemMatchReader(
             CatalogIdentityPolicy.IsPlaybackEligible(item)).Select(item => item.CanonicalRecordingId).Distinct().ToArray();
         return await db.RecordingIdentifiers.AsNoTracking().Where(item => recordingIds.Contains(item.RecordingId) &&
             item.Kind == RecordingIdentifierKinds.Isrc).OrderBy(item => item.CreatedAt).Select(item => item.Value).FirstOrDefaultAsync(token);
+    }
+
+    // Everything stored of one service's song that this listener may see, the latest first.
+    private static IOrderedQueryable<ExternalMetadataSnapshotRecord> StoredCopies(AllstarrDbContext db, ProtocolExecutionContext execution,
+        ExternalMetadataSnapshotRecord source, string[] storedProviders, string externalId)
+    {
+        var hash = CanonicalCatalogKeys.Hash(externalId);
+        return db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.OwnerUserId == source.OwnerUserId &&
+            item.Protocol == source.Protocol && item.BackendInstanceId == source.BackendInstanceId &&
+            item.BackendPrincipalId == execution.VerifiedBackendPrincipalId && storedProviders.Contains(item.ProviderId) && item.ExternalIdHash == hash &&
+            (item.ResourceKind == "track" || item.ResourceKind == "playback-metadata") &&
+            (item.ProviderAccountId == null || db.ProviderAccounts.Any(account => account.Id == item.ProviderAccountId && account.Enabled &&
+                (account.OwnerUserId == null || account.OwnerUserId == source.OwnerUserId))))
+            .OrderByDescending(item => item.RetrievedAt).ThenByDescending(item => item.SnapshotVersion);
     }
 
     private static TrackMatchActor Actor(ProtocolExecutionContext execution) => new(execution.RequireActor().EffectiveUserId!.Value, false);
@@ -371,7 +402,14 @@ public sealed partial class ItemMatchReader(
     private static long? Milliseconds(JsonElement item) => item.GetProperty("durationMilliseconds") is { ValueKind: JsonValueKind.Number } value && value.TryGetDouble(out var number) && double.IsFinite(number) && number >= 0 && number < long.MaxValue ? (long)Math.Round(number) : null;
     private static string[] Strings(JsonElement item, string name) => item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array ? value.EnumerateArray().Where(part => part.ValueKind == JsonValueKind.String).Select(part => part.GetString()!).ToArray() : [];
     private sealed record Candidate(ClientMatchCandidate Value, Guid? LibraryTrackId, string? ProviderId, string? ExternalId);
-    private sealed record Match(ClientItemMatch Value, ExternalMetadataSnapshotRecord Snapshot, ManualTrackOverrideRecord? Personal, IReadOnlyList<Candidate> Candidates);
+    private sealed record Match(ClientItemMatch Value, ExternalMetadataSnapshotRecord Snapshot, ManualTrackOverrideRecord? Personal, IReadOnlyList<Candidate> Candidates)
+    {
+        public ProviderTrackIdentityRecord? SourceIdentity { get; init; }
+        /// <summary>The song's own id at its source, when it is known; a snapshot keeps only its hash.</summary>
+        public string? SourceId { get; init; }
+        /// <summary>The library's songs that could be this one, as the review found them.</summary>
+        public IReadOnlyList<LibraryTrackRecord> LibraryTracks { get; init; } = [];
+    }
 }
 
 public sealed partial class ItemMatchReader

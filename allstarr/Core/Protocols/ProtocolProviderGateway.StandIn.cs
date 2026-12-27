@@ -20,6 +20,7 @@ public sealed partial class ProtocolProviderGateway
         string? rangeHeader,
         bool headOnly = false)
     {
+        if (await OpenChosenCopyAsync(protocol, providerId, externalId, quality, rangeHeader, headOnly) is { } chosen) return chosen;
         ExceptionDispatchInfo? refusal = null;
         try
         {
@@ -39,6 +40,30 @@ public sealed partial class ProtocolProviderGateway
         }
         refusal?.Throw();
         return null;
+    }
+
+    // The copy the listener chose for this song under "Wrong song?" plays in its place. When it can't, the song's own
+    // source plays; no further source is looked for, because a person has said which copy it is.
+    private async Task<ProtocolProviderStream?> OpenChosenCopyAsync(ProtocolExecutionContext protocol, string providerId, string externalId,
+        ProviderAudioQuality quality, string? rangeHeader, bool headOnly)
+    {
+        if (identities is not IChosenCopies choices || protocol.Actor?.EffectiveUserId == null) return null;
+        try
+        {
+            var asked = new ProviderExternalResourceId(NormalizeProvider(providerId), ProviderResourceKind.Track, externalId);
+            var policy = await ResolveEffectivePolicyAsync(protocol);
+            // A song of a source that is off for this listener stays refused.
+            if (asked.ProviderId != "allstarr" && policy?.IsEnabled(asked.ProviderId) == false) return null;
+            if (await choices.FindChosenCopyAsync(protocol.Actor, asked, protocol.CancellationToken) is not { } copy ||
+                !registry.TryGet(NormalizeProvider(copy.ProviderId), out _) || policy?.IsEnabled(copy.ProviderId) == false) return null;
+            return await OpenSourceAsync(protocol with { RequestedItemId = PickedItemId(protocol, providerId, externalId) },
+                copy.ProviderId, copy.Value, quality, rangeHeader, headOnly, standsIn: true);
+        }
+        catch (Exception error) when (CouldNotPlay(error) || error is UnauthorizedAccessException)
+        {
+            logger?.LogInformation("The copy chosen for a {Provider} song could not play ({ErrorType})", providerId, error.GetType().Name);
+            return null;
+        }
     }
 
     private static bool CouldNotPlay(Exception error) => error is ProtocolProviderUnavailableException or FileNotFoundException or

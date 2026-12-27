@@ -46,7 +46,7 @@ public sealed class TrackResourcesController(V2TrackResources tracks) : ClientAp
 
     [HttpGet("match")]
     [EndpointName("getTrackMatch")]
-    [EndpointDescription("Reads the effective match, available candidates and revision. Candidate ids are opaque choice handles. Can also be read inside a batch.")]
+    [EndpointDescription("Reads the effective match, the candidates to choose from and the revision. The candidates are the copies in the library and on the listener's own services, best first; a song that was only listed is looked up at its source first, so the first read can take a few seconds. Candidate ids are opaque choice handles. Inside a batch only what is already known is read.")]
     [ProducesResponseType<ClientItemMatch>(200)]
     [ProducesResponseType(304)]
     public async Task<IActionResult> Match(string id) => Respond(await tracks.MatchAsync(HttpContext, Execution, id));
