@@ -318,6 +318,33 @@ public sealed class MusicCatalogMergeTests
     }
 
     [Fact]
+    public async Task AlbumSongs_ComeFromTheAlbumThatSharesASongNotAnotherOfTheSameName()
+    {
+        var gateway = AlbumGateway(
+            [
+                new Album { Title = "Weezer", Artist = "Weezer", ExternalProvider = "deezer", ExternalId = "green" },
+                new Album { Title = "Weezer", Artist = "Weezer", ExternalProvider = "deezer", ExternalId = "9" }
+            ],
+            [ProviderSong("1", "Buddy Holly"), ProviderSong("2", "Say It Ain't So")]);
+        gateway.Setup(item => item.GetAlbumAsync(_context, "deezer", "green"))
+            .ReturnsAsync(new Album { Title = "Weezer", Artist = "Weezer", Songs = [ProviderSong("7", "Island in the Sun"), ProviderSong("8", "Hash Pipe")] });
+
+        var songs = await new MusicCatalogMerge(gateway.Object).MissingAlbumSongsAsync(_context, "Weezer", "Weezer", ["Buddy Holly"]);
+
+        Assert.Equal(["ext-deezer-song-2"], songs.Select(song => song.Id));
+    }
+
+    [Fact]
+    public async Task AlbumSongs_AddNothingWhenNoAlbumOfThatNameSharesASong()
+    {
+        var gateway = AlbumGateway(
+            [new Album { Title = "Weezer", Artist = "Weezer", ExternalProvider = "deezer", ExternalId = "9" }],
+            [ProviderSong("7", "Island in the Sun"), ProviderSong("8", "Hash Pipe")]);
+
+        Assert.Empty(await new MusicCatalogMerge(gateway.Object).MissingAlbumSongsAsync(_context, "Weezer", "Weezer", ["Buddy Holly"]));
+    }
+
+    [Fact]
     public async Task AlbumSongs_ExcludeOwnedTitlesAndRepeatedProviderTitles()
     {
         var gateway = AlbumGateway(

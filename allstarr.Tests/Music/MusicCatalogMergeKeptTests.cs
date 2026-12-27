@@ -217,7 +217,7 @@ public sealed class MusicCatalogMergeKeptTests
         _gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Grimes Visions", 0, 10, 0, null))
             .ReturnsAsync(new SearchResult { Albums = [Release("deezer", "1", "Visions")] });
         var album = Release("deezer", "1", "Visions");
-        album.Songs = [Track("deezer", "2", "Genesis")];
+        album.Songs = [Track("deezer", "1", "Oblivion"), Track("deezer", "2", "Genesis")];
         _gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "1")).ReturnsAsync(album);
         Assert.Equal(["ext-deezer-song-2"], await AlbumPageAsync());
 

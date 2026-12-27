@@ -207,6 +207,9 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
 
     private static string Service(string provider) => ServiceCatalog.Of(provider);
 
+    // How many albums of the same name and artist are read to find the library's.
+    private const int SameNamedAlbums = 3;
+
     private async Task<Additions<Song>> FindMissingAlbumSongsAsync(
         ProtocolExecutionContext context,
         string albumTitle,
@@ -216,16 +219,28 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         var artistKey = FuzzyMatcher.NormalizeForMatching(artistName);
         if (string.IsNullOrWhiteSpace(albumTitle) || artistKey.Length == 0) return new([], AskAgainAfter);
         var result = await providers.SearchAsync(context, $"{artistName} {albumTitle}", 0, 10, 0);
-        var match = result.Albums.FirstOrDefault(album => IsAlbumCandidate(album, albumTitle, artistKey));
-        if (match == null)
+        var matches = result.Albums.Where(album => IsAlbumCandidate(album, albumTitle, artistKey)).Take(SameNamedAlbums).ToArray();
+        if (matches.Length == 0)
             return new([], result.Albums.Count == 0 ? AskAgainAfterNothing : result.Incomplete ? AskAgainAfterPart : AskAgainAfter, result.Incomplete);
-        var full = await providers.GetAlbumAsync(context, match.ExternalProvider!, match.ExternalId!);
-        if (full is not { Songs.Count: > 0 }) return new([], AskAgainAfterNothing);
-        // An album cut short by its service is read whole a little later.
-        var stands = ServiceAlbumReads.IsPartial(full) ? AskAgainAfterPart : AlbumAgainAfter;
         // The library's "Back to You" is the service's "Back to You (feat. Bebe Rexha)".
         static string TitleKey(string title) => FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.WithoutCreditNotes(title));
         var owned = librarySongTitles.Select(TitleKey).ToHashSet(StringComparer.Ordinal);
+        Album? full = null;
+        var answered = false;
+        foreach (var match in matches)
+        {
+            var album = await providers.GetAlbumAsync(context, match.ExternalProvider!, match.ExternalId!);
+            if (album is not { Songs.Count: > 0 }) continue;
+            answered = true;
+            // An artist can have two albums of one name, self-titled ones above all. The one the library has shares a song
+            // with it; another one's songs don't belong on its page.
+            if (owned.Count > 0 && !album.Songs.Any(song => owned.Contains(TitleKey(song.Title)))) continue;
+            full = album;
+            break;
+        }
+        if (full == null) return new([], answered ? AskAgainAfter : AskAgainAfterNothing);
+        // An album cut short by its service is read whole a little later.
+        var stands = ServiceAlbumReads.IsPartial(full) ? AskAgainAfterPart : AlbumAgainAfter;
         var missing = full.Songs.Where(song => owned.Add(TitleKey(song.Title))).ToList();
         // A library album only gains songs this listener can play, as search lists them; the rest would fail in the app.
         if (missing.Count == 0) return new(missing, stands);
