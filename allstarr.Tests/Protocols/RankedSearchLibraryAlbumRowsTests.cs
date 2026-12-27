@@ -37,6 +37,23 @@ public sealed class RankedSearchLibraryAlbumRowsTests
     }
 
     [Fact]
+    public async Task ACopyThatDoesNotSayHowManySongsItHasJoinsTheAlbumOfTheOthers()
+    {
+        RankedSearchRow[] services = [Service("deezer", "one", "25", "Adele", null, 2015), Service("qobuz", "two", "25", "Adele", 11, 2015)];
+        foreach (var libraryFirst in new[] { true, false })
+        {
+            // One song of the album at home isn't the whole album.
+            var apart = await AlbumsAsync(libraryFirst, [Library("home", "25", "Adele", 1, 2015)], Copy(services));
+            Assert.Equal([1, 2], apart.Select(row => row["alsoOn"]?.AsArray().Count ?? 1).Order());
+            Assert.Null(apart.Single(row => row["Id"]!.GetValue<string>() == "home")["alsoOn"]);
+            var whole = await AlbumsAsync(libraryFirst, [Library("home", "25", "Adele", 11, 2015)], Copy(services));
+            Assert.Equal(3, Assert.Single(whole)["alsoOn"]!.AsArray().Count);
+        }
+
+        static RankedSearchRow[] Copy(RankedSearchRow[] rows) => [.. rows.Select(row => new RankedSearchRow(row.Item.DeepClone().AsObject(), row.Section, Album: row.Album))];
+    }
+
+    [Fact]
     public async Task WhatSomeoneAnsweredAboutAnAlbumDecides()
     {
         // Said to be another album: it stays apart though everything agrees, and so does another service's copy of it only on its own account.
@@ -82,7 +99,7 @@ public sealed class RankedSearchLibraryAlbumRowsTests
         { AlbumMetadata = new Album { Id = id, Title = title, Artist = artist, SongCount = songs, Year = year, IsLocal = true } })
     { AlbumFixes = answers };
 
-    private static RankedSearchRow Service(string source, string id, string title, string artist, int songs, int year) => new(
+    private static RankedSearchRow Service(string source, string id, string title, string artist, int? songs, int year) => new(
         new JsonObject { ["Id"] = source + "-" + id, ["Name"] = title, ["source"] = source, ["sourceName"] = source, ["score"] = 130d }, "albums",
         Album: new Album { Id = source + "-" + id, Title = title, Artist = artist, SongCount = songs, Year = year, ExternalProvider = source, ExternalId = id });
 }

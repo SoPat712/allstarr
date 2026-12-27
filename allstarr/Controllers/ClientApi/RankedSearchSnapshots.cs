@@ -413,7 +413,13 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
             ? library.AlbumFixes?.FirstOrDefault(fix => fix.Covers(provider, id))?.Same : null;
         var answers = pairs.Select(pair => Answered(pair.left, pair.right) ?? Answered(pair.right, pair.left)).ToArray();
         if (answers.Contains(false)) return false;
-        return answers.Contains(true) || pairs.All(pair => pair switch
+        if (answers.Contains(true)) return true;
+        // Many libraries hold a song or two of an album. A service that doesn't say how many songs its copy has can't tell
+        // such an album from the whole one, so another copy has to have as many as the library's.
+        var copies = pairs.SelectMany(pair => new[] { pair.left, pair.right }).ToArray();
+        if (copies.Select(copy => copy.Native?.AlbumMetadata?.SongCount).FirstOrDefault(count => count > 0) is { } songs &&
+            !copies.Any(copy => copy.Album?.SongCount == songs)) return false;
+        return pairs.All(pair => pair switch
         {
             ({ Album: { } left }, { Album: { } right }) => MusicSearchService.SameSearchRelease(left, right),
             ({ Native.AlbumMetadata: { } owned, AlbumFixes: not null }, { Album: { } service }) => MusicAlbumReleases.Compatible(owned, service),
