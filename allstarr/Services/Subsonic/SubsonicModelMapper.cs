@@ -136,6 +136,7 @@ public class SubsonicModelMapper
         AlbumText = GetSearchField(item, "album"),
         AlbumArtistText = GetSearchField(item, "albumArtist"),
         DurationSeconds = int.TryParse(GetSearchField(item, "duration"), out var seconds) ? seconds : null,
+        PlayCount = int.TryParse(GetSearchField(item, "playCount"), out var plays) ? plays : 0,
         AlbumMetadata = kind == MusicItemKind.Album ? new()
         {
             Id = GetSearchField(item, "id"),

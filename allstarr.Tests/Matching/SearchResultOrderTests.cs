@@ -55,6 +55,21 @@ public sealed class SearchResultOrderTests
     }
 
     [Fact]
+    public void OfTheLibrarysSongsThatFitEquallyWellTheOneTheListenerPlaysComesFirst()
+    {
+        var rows = new[]
+        {
+            (Name: "service", At: new SearchStanding(100, false, Votes: 0.2, Plays: 90)),
+            (Name: "played once", At: new SearchStanding(100, true, Votes: 0.05, Plays: 1)),
+            (Name: "services agree on", At: new SearchStanding(100, true, Votes: 0.1)),
+            (Name: "played a lot", At: new SearchStanding(100, true, Plays: 40)),
+            (Name: "played a lot, hardly fits", At: new SearchStanding(80, true, Plays: 400))
+        };
+        Assert.Equal(["played a lot", "services agree on", "played once", "service", "played a lot, hardly fits"],
+            SearchResultOrder.Arrange(rows, row => row.At).Select(row => row.Name));
+    }
+
+    [Fact]
     public void WhatMostServicesPutAtTheTopCountsForOneStepOfFit()
     {
         var votes = new SearchVotes();

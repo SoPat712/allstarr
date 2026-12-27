@@ -37,6 +37,9 @@ public sealed record NativeMusicItem<TPayload>(
     public double? DurationSeconds { get; init; }
     public Album? AlbumMetadata { get; init; }
     public int? ExplicitContentLyrics { get; init; }
+    /// <summary>How often the listener played it, as the media server says.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int PlayCount { get; init; }
     /// <summary>
     /// The library's own wording of the search, for a song found by the search's words in another spelling or order
     /// ("SHH…DON’T SAY IT" for "shh don't say it"); the song ranks by the better of the two.
@@ -830,7 +833,7 @@ public sealed partial class MusicSearchService(
         return new(LibraryScore(item.LibrarySpelling is { } spelling ? [.. reading.Texts, spelling] : reading.Texts, reading.Artist, item,
                 text => SearchRelevanceRanker.ScoreSong(text, item.Name, item.ArtistText, item.AlbumText, item.AlbumArtistText, item.DurationSeconds,
                     provenRecording: true, hasKnownDurationVersion: knownDuration)),
-            true, reading.Songs.For(key), Song: key, Seconds: item.DurationSeconds, Agreed: reading.Songs.Agreed(key));
+            true, reading.Songs.For(key), Song: key, Seconds: item.DurationSeconds, Agreed: reading.Songs.Agreed(key), Plays: item.PlayCount);
     }
 
     private static SearchStanding Standing<TPayload>(SearchReading reading, MusicSearchEntry<TPayload> entry)

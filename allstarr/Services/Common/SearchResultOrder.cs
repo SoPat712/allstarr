@@ -54,12 +54,18 @@ internal sealed class SearchVotes
 /// Most services have it at the top (<see cref="SearchVotes.Agreed"/>). That makes up for one step of fit: "All Too Well (10
 /// Minute Version) (Taylor's Version)" is the one, though a cover is called exactly what was typed.
 /// </param>
+/// <param name="Plays">How often the listener played this one of their library.</param>
 internal readonly record struct SearchStanding(double Score, bool Library, double Votes = 0, int Copies = 1,
-    (int Service, int Index) Place = default, string? Song = null, double? Seconds = null, bool Agreed = false);
+    (int Service, int Index) Place = default, string? Song = null, double? Seconds = null, bool Agreed = false, int Plays = 0)
+{
+    // A song played once or twice says little, and neither does the difference between forty plays and fifty.
+    internal int Played => Library && Plays >= 3 ? System.Numerics.BitOperations.Log2((uint)Plays) : 0;
+}
 
 /// <summary>
-/// The order of search rows that fit what was typed about equally well: the listener's library, then what the services agree
-/// on, then the listener's order of services. It depends only on the rows, so the same answers always make the same list.
+/// The order of search rows that fit what was typed about equally well: the listener's library, with what they play often
+/// first, then what the services agree on, then the listener's order of services. It depends only on the rows, so the same
+/// answers always make the same list.
 /// </summary>
 internal static class SearchResultOrder
 {
@@ -84,7 +90,7 @@ internal static class SearchResultOrder
         var standings = rows.Select(row => (Row: row, At: standing(row))).ToArray();
         var bandOf = Bands(standings.Select(item => (item.At.Score, item.At.Agreed)).ToArray());
         var ranked = standings.Select(item => (item.Row, item.At, Band: bandOf(item.At.Score, item.At.Agreed, item.At.Library)))
-            .OrderByDescending(item => item.Band).ThenByDescending(item => item.At.Library)
+            .OrderByDescending(item => item.Band).ThenByDescending(item => item.At.Library).ThenByDescending(item => item.At.Played)
             .ThenByDescending(item => item.At.Votes).ThenByDescending(item => item.At.Copies)
             .ThenByDescending(item => item.At.Score).ThenBy(item => item.At.Place).ToArray();
         // Another album's copy of a song that is already listed comes after the other songs that fit as well.

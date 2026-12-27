@@ -576,6 +576,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         {
             AlbumMetadata = item.AlbumMetadata,
             DurationSeconds = item.DurationSeconds,
+            PlayCount = item.PlayCount,
             ExplicitContentLyrics = item.ExplicitContentLyrics,
             AlbumText = item.AlbumText,
             AlbumArtistText = item.AlbumArtistText,

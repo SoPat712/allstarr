@@ -407,6 +407,8 @@ public partial class JellyfinController
                 AlbumText = GetItemStringValue(item, "Album"),
                 AlbumArtistText = GetItemStringValue(item, "AlbumArtist"),
                 AlbumMetadata = kind == MusicItemKind.Album ? NativeAlbumMetadata(item) : null,
+                PlayCount = item.GetValueOrDefault("UserData") is JsonElement { ValueKind: JsonValueKind.Object } data &&
+                    data.TryGetProperty("PlayCount", out var plays) && plays.TryGetInt32(out var played) ? played : 0,
                 DurationSeconds = long.TryParse(GetItemStringValue(item, "RunTimeTicks"), out var ticks)
                     ? (double)ticks / TimeSpan.TicksPerSecond : null
             };

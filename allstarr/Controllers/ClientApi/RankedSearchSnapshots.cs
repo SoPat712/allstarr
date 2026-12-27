@@ -589,7 +589,8 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
             var arranged = SearchResultOrder.Arrange(rows, row => new(row.Score, row.Native != null, Votes(row)?.For(row.Key) ?? 0,
                 // Which edition of an album a copy joins can depend on who answered first, so for albums only the votes count.
                 IsAlbum(row) ? 1 : row.Copies.Count + 1, row.Place, IsSong(row) ? row.Key : null,
-                row.Song?.PreciseDuration?.TotalSeconds ?? row.Song?.Duration ?? row.Native?.DurationSeconds, Agreed(row)));
+                row.Song?.PreciseDuration?.TotalSeconds ?? row.Song?.Duration ?? row.Native?.DurationSeconds, Agreed(row),
+                IsSong(row) ? row.Native?.PlayCount ?? 0 : 0));
             rows.Clear();
             rows.AddRange(arranged);
         }
