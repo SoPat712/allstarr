@@ -134,6 +134,22 @@ public static class SearchTopResult
         return new Choice(query, proposed, songs, albums, artists).Pick();
     }
 
+    /// <summary>
+    /// What fits the typed words best by its names alone, to propose to <see cref="Pick"/>: an artist called exactly that, else
+    /// one called nearly that, else whatever scores highest, the library's own first.
+    /// </summary>
+    /// <param name="of">An artist's name, or null for another kind; how well the row fits; whether it is the library's.</param>
+    /// <param name="least">A row that scores less is not proposed.</param>
+    internal static T? BestFit<T>(IEnumerable<T> rows, Func<T, (string? Artist, double Score, bool IsOwn)> of, IEnumerable<string> typed,
+        double least = 0) where T : class
+    {
+        var names = typed.Select(FuzzyMatcher.NormalizeForMatching).ToHashSet(StringComparer.Ordinal);
+        var ranked = rows.Select(row => (Row: row, At: of(row))).OrderByDescending(item => item.At.Score).ThenByDescending(item => item.At.IsOwn).ToArray();
+        return ranked.FirstOrDefault(item => item.At.Artist is { } name && names.Contains(FuzzyMatcher.NormalizeForMatching(name))).Row
+            ?? ranked.FirstOrDefault(item => item.At.Artist != null && item.At.Score >= 95).Row
+            ?? ranked.FirstOrDefault(item => item.At.Score >= least).Row;
+    }
+
     private static bool IsLink(string query) => !query.Trim().Any(char.IsWhiteSpace) &&
         Uri.TryCreate(query.Trim(), UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" && uri.Host.Length > 0;
 

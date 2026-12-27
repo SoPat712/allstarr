@@ -605,23 +605,17 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         // An artist's name is what it is; only songs and albums come with more in their titles than anybody types.
         bool Agreed(RankedSearchRow row) => (IsSong(row) || IsAlbum(row)) && Votes(row)?.Agreed(row.Key) == true;
         string? ArtistName(RankedSearchRow row) => row.Artist?.Name ?? (row.Native?.Kind == MusicItemKind.Artist ? row.Native.Name : null);
-        bool Exact(RankedSearchRow row)
-        {
-            token.ThrowIfCancellationRequested();
-            return ArtistName(row) is { } name &&
-                new[] { query, spelled, corrected }.Any(text => text != null && FuzzyMatcher.NormalizeForMatching(name) == FuzzyMatcher.NormalizeForMatching(text));
-        }
         // In the order just made, so the pick depends on what was answered and not on who answered first.
         all = sections.Values.SelectMany(rows => rows).ToArray();
-        var exact = all.Where(Exact).OrderByDescending(row => row.Score).ThenBy(row => row.Native == null).FirstOrDefault();
-        var nearArtists = all.Where(row => ArtistName(row) != null && row.Score >= 95).ToArray();
-        var candidates = nearArtists.Length > 0 ? nearArtists : all;
         // While services are still answering, a row that hardly fits isn't shown as the answer: what was meant may be on its way.
-        var best = candidates.Where(row => late != null || row.Score >= FittingScore)
-            .OrderByDescending(row => row.Score).ThenBy(row => row.Native == null).FirstOrDefault();
+        var best = SearchTopResult.BestFit(all, row =>
+        {
+            token.ThrowIfCancellationRequested();
+            return (ArtistName(row), row.Score, row.Native != null);
+        }, new[] { query, spelled, corrected }.OfType<string>(), late != null ? 0 : FittingScore);
         var visible = sections.ToDictionary(pair => pair.Key, pair => pair.Value.Take(limit).ToArray());
         // The best fit by its names is only proposed. Whether it leads is for the rest of the answer to say.
-        var (lead, leadAgreed) = Lead(exact ?? best, visible, reading, Agreed, token);
+        var (lead, leadAgreed) = Lead(best, visible, reading, Agreed, token);
         // Until half of the services have answered, and they or the listener's library stand behind it, it may still be another.
         // One that was named stays until a surer one is.
         if (late == null && asked > 0 && (answered * 2 < asked || !leadAgreed && lead?.Native == null))

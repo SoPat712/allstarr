@@ -737,8 +737,7 @@ public sealed partial class MusicSearchService(
     public static IEnumerable<MusicSearchEntry<TPayload>> RankTogether<TPayload>(
         string query, MusicSearchResult<TPayload> result)
     {
-        var reading = result.Reading ?? SearchReading.Of(query, result.Songs.Select(Found).ToArray(),
-            result.Albums.Where(entry => entry.Playlist == null).Select(Found).ToArray());
+        var reading = ReadingOf(query, result);
         var knownDurationTitles = KnownDurationTitles(result.Songs);
         return SearchResultOrder.Together([result.Artists, result.Albums, result.Songs], entry =>
         {
@@ -746,6 +745,58 @@ public sealed partial class MusicSearchService(
             return (at.Score, at.Agreed, at.Library, IsSong(entry));
         });
     }
+
+    /// <summary>All kinds together as <see cref="RankTogether"/> ranks them, but with what was most likely meant at the top.</summary>
+    internal static List<MusicSearchEntry<TPayload>> TopResultFirst<TPayload>(string query, MusicSearchResult<TPayload> result)
+    {
+        var ranked = RankTogether(query, result).ToList();
+        if (TopResult(query, result) is { } top && ranked.FindIndex(entry => ReferenceEquals(entry, top)) is > 0 and var at)
+        {
+            ranked.RemoveAt(at);
+            ranked.Insert(0, top);
+        }
+        return ranked;
+    }
+
+    private static MusicSearchEntry<TPayload>? TopResult<TPayload>(string query, MusicSearchResult<TPayload> result)
+    {
+        var reading = ReadingOf(query, result);
+        var knownDurationTitles = KnownDurationTitles(result.Songs);
+        var made = new Dictionary<MusicSearchEntry<TPayload>, SearchTopCandidate>(ReferenceEqualityComparer.Instance);
+        SearchTopCandidate Candidate(MusicSearchEntry<TPayload> entry) => made.TryGetValue(entry, out var known) ? known : made[entry] = Made(entry);
+        SearchTopCandidate Made(MusicSearchEntry<TPayload> entry)
+        {
+            SearchTopCandidate Of(SearchTopKind kind, SearchTopName name, SearchVotes? votes, string? key, bool agreed, int? songCount = null) =>
+                new(kind, name, entry.Native != null, Math.Max(1, (votes?.Services(key) ?? 0) + (entry.Native != null ? 1 : 0)), songCount, entry, agreed);
+            if (entry.Playlist is { } playlist) return Of(SearchTopKind.Playlist, new(playlist.Name), null, null, false);
+            if (ArtistName(entry) is { } artist)
+            {
+                var named = SearchListing.ArtistKey(artist);
+                return Of(SearchTopKind.Artist, new(artist), reading.Artists, named, !reading.AlbumMeant && reading.Artist != null && named == reading.Artist);
+            }
+            if (IsSong(entry))
+            {
+                var key = entry.Song is { } song ? RecordingKey(song) : RecordingKey(entry.Native!.Name, entry.Native.ArtistText);
+                return Of(SearchTopKind.Song, new(entry.Song?.Title ?? entry.Native!.Name,
+                    entry.Song is { Artists.Count: > 0 } credited ? string.Join(", ", credited.Artists) : entry.Song?.Artist ?? entry.Native?.ArtistText,
+                    entry.Song?.Album ?? entry.Native?.AlbumText), reading.Songs, key, reading.Songs.Agreed(key));
+            }
+            var release = entry.Album is { } album ? SearchListing.AlbumKey(album) : SearchListing.AlbumKey(entry.Native!.Name, entry.Native.ArtistText);
+            return Of(SearchTopKind.Album, new(entry.Album?.Title ?? entry.Native!.Name, entry.Album?.Artist ?? entry.Native?.ArtistText),
+                reading.Albums, release, reading.Albums.Agreed(release), entry.Album?.SongCount ?? entry.Native?.AlbumMetadata?.SongCount);
+        }
+        SearchTopCandidate[] Listed(IEnumerable<MusicSearchEntry<TPayload>> rows) => rows.Take(TopResultWeighs).Select(Candidate).ToArray();
+        var best = SearchTopResult.BestFit([.. result.Artists, .. result.Albums, .. result.Songs], entry =>
+            (ArtistName(entry), (IsSong(entry) ? SongStanding(reading, entry, knownDurationTitles) : Standing(reading, entry)).Score, entry.Native != null), reading.Texts);
+        return SearchTopResult.Pick(reading.Spelling ?? reading.Query, best == null ? null : Candidate(best), Listed(result.Songs),
+            Listed(result.Albums.Where(entry => entry.Playlist == null)), Listed(result.Artists))?.Row as MusicSearchEntry<TPayload>;
+    }
+
+    // As many rows of each kind as a search page shows. Further down a long list are other people's songs of that name.
+    private const int TopResultWeighs = 20;
+
+    private static SearchReading ReadingOf<TPayload>(string query, MusicSearchResult<TPayload> result) => result.Reading ??
+        SearchReading.Of(query, result.Songs.Select(Found).ToArray(), result.Albums.Where(entry => entry.Playlist == null).Select(Found).ToArray());
 
     private static List<MusicSearchEntry<TPayload>> RankSongs<TPayload>(SearchReading reading, List<MusicSearchEntry<TPayload>> rows)
     {
@@ -759,6 +810,9 @@ public sealed partial class MusicSearchService(
     private static List<MusicSearchEntry<TPayload>> Arrange<TPayload>(IEnumerable<MusicSearchEntry<TPayload>> rows,
         Func<MusicSearchEntry<TPayload>, SearchStanding> standing) => SearchResultOrder.Arrange(rows.Select((entry, index) => (Entry: entry, Index: index)),
             row => standing(row.Entry) with { Place = (0, row.Index) }).Select(row => row.Entry).ToList();
+
+    private static string? ArtistName<TPayload>(MusicSearchEntry<TPayload> entry) =>
+        entry.Artist?.Name ?? (entry.Native?.Kind == MusicItemKind.Artist ? entry.Native.Name : null);
 
     private static bool IsSong<TPayload>(MusicSearchEntry<TPayload> entry) => entry.Song != null || entry.Native?.Kind == MusicItemKind.Song;
 

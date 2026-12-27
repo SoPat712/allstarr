@@ -304,43 +304,26 @@ public partial class JellyfinController
             merged.Songs.Select(item => item.Song).OfType<Song>().ToArray());
 
         // Native rows stay Jellyfin-shaped; only provider rows are synthesized.
-        var allSongs = merged.Songs.Select(RenderSearchEntry).ToList();
-        var allArtists = artistSearch ? RenderQuerySearchEntries(cleanQuery, merged) : merged.Artists.Select(RenderSearchEntry).ToList();
-        var mergedAlbumsAndPlaylists = merged.Albums.Select(RenderSearchEntry).ToList();
-
+        bool Asked(params string[] kinds) => itemTypes == null || itemTypes.Length == 0 || kinds.Any(itemTypes.Contains);
+        var found = merged with
+        {
+            Artists = Asked("MusicArtist") ? merged.Artists : [],
+            Albums = Asked("MusicAlbum", "Playlist") ? merged.Albums : [],
+            Songs = Asked("Audio") ? merged.Songs : []
+        };
         _logger.LogDebug(
             "Merged results: Songs={Songs}, Albums+Playlists={AlbumsPlaylists}, Artists={Artists}",
-            allSongs.Count, mergedAlbumsAndPlaylists.Count, allArtists.Count);
-
-        var items = new List<Dictionary<string, object?>>();
-
-        _logger.LogDebug("Filtering by item types: {ItemTypes}",
-            itemTypes == null ? "null" : string.Join(",", itemTypes));
-
-        if (itemTypes == null || itemTypes.Length == 0 || itemTypes.Contains("MusicArtist"))
-        {
-            _logger.LogDebug("Adding {Count} artists to results", allArtists.Count);
-            items.AddRange(allArtists);
-        }
-
-        if (itemTypes == null || itemTypes.Length == 0 || itemTypes.Contains("MusicAlbum") ||
-            itemTypes.Contains("Playlist"))
-        {
-            _logger.LogDebug("Adding {Count} albums+playlists to results", mergedAlbumsAndPlaylists.Count);
-            items.AddRange(mergedAlbumsAndPlaylists);
-        }
-
-        if (itemTypes == null || itemTypes.Length == 0 || itemTypes.Contains("Audio"))
-        {
-            _logger.LogDebug("Adding {Count} songs to results", allSongs.Count);
-            items.AddRange(allSongs);
-        }
+            found.Songs.Count, found.Albums.Count, found.Artists.Count);
+        // Whatever order an app asks for, the media server lists what fits a search best first; one kind already comes so.
+        var oneKind = new[] { found.Artists, found.Albums, found.Songs }.Count(rows => rows.Count > 0) < 2;
+        var items = artistSearch ? RenderQuerySearchEntries(cleanQuery, found)
+            : (oneKind ? [.. found.Artists, .. found.Albums, .. found.Songs] : MusicSearchService.TopResultFirst(cleanQuery, found)).Select(RenderSearchEntry).ToList();
         if (foundPlaylists != null) items.AddRange(await foundPlaylists);
 
         if (artistSearch) return await ShapeProviderQueryAsync(items, nativeAlreadyFiltered: true, defaultLimit: limit,
             searchPaginationScope: SearchPaginationScope(includeItemTypes));
         items = _musicSearch.PreserveSearchOrder(context, cleanQuery,
-            SearchPaginationScope(includeItemTypes), startIndex, limit, items,
+            SearchPaginationScope(includeItemTypes), startIndex, limit, SearchResultOrder.Shared(items, GetItemType, limit),
             item => GetItemType(item) + ":" + GetItemStringValue(item, "Id")).ToList();
         if (_providerGateway is ProtocolProviderGateway gateway)
             gateway.QueueAlbumPrefetch(context, items.Skip(startIndex).Take(limit)
@@ -635,7 +618,7 @@ public partial class JellyfinController
             merged.Artists.Select(item => item.Artist).OfType<Artist>().ToArray(),
             merged.Albums.Select(item => item.Album).OfType<Album>().ToArray(),
             merged.Songs.Select(item => item.Song).OfType<Song>().ToArray());
-        var hints = MusicSearchService.RankTogether(cleanQuery, merged).Select(RenderSearchHint)
+        var hints = MusicSearchService.TopResultFirst(cleanQuery, merged).Select(RenderSearchHint)
             .Concat(native.Unranked)
             .Take(Math.Max(0, limit))
             .ToList();

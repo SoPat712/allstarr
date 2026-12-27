@@ -29,6 +29,9 @@ internal sealed class SearchVotes
     internal bool Agreed(string? key) => key != null && listed.TryGetValue(key, out var places) &&
         places.Values.Count(place => place < Top) is > 1 and var votes && votes * 2 >= answered.Count;
 
+    /// <summary>On how many of the services that answered it is.</summary>
+    internal int Services(string? key) => key != null && listed.TryGetValue(key, out var places) ? places.Count : 0;
+
     /// <summary>The weight of the services' votes. One service alone agrees with nobody, so its order counts only as a place.</summary>
     internal double For(string? key) => key != null && listed.TryGetValue(key, out var places) && places.Count > 1
         ? places.Values.Sum(place => 1 / (Dampening + place)) : 0;
@@ -111,5 +114,26 @@ internal static class SearchResultOrder
         return rows.OrderByDescending(item => item.Band).ThenByDescending(item => item.At.Library)
             .ThenBy(item => item.At.IsSong && known.Contains((item.Band, item.At.Library)) ? -1 : item.Kind)
             .Select(item => item.Row).ToList();
+    }
+
+    /// <summary>
+    /// One list of several kinds for an app that asks for them with one limit. The kinds take turns in filling each page, so
+    /// none is crowded out of it, and a page keeps the order of the list.
+    /// </summary>
+    internal static List<T> Shared<T, TKind>(IReadOnlyList<T> rows, Func<T, TKind> kindOf, int page)
+    {
+        if (page <= 0 || rows.Count <= page) return [.. rows];
+        var kinds = rows.Select((row, index) => (Row: row, Index: index)).GroupBy(item => kindOf(item.Row))
+            .Select(kind => new Queue<(T Row, int Index)>(kind)).ToArray();
+        var shared = new List<T>(rows.Count);
+        while (shared.Count < rows.Count)
+        {
+            var picked = new List<(T Row, int Index)>(page);
+            while (picked.Count < page && kinds.Any(kind => kind.Count > 0))
+                foreach (var kind in kinds)
+                    if (picked.Count < page && kind.TryDequeue(out var next)) picked.Add(next);
+            shared.AddRange(picked.OrderBy(item => item.Index).Select(item => item.Row));
+        }
+        return shared;
     }
 }

@@ -49,10 +49,11 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var rows = body.RootElement.GetProperty("Items").EnumerateArray().ToArray();
-        // The same-named service artist has no matched songs behind it, so it stays beside the library artist.
-        Assert.Equal(new[] { "native-artist", "ext-deezer-artist-charli", "native-charli", "ext-deezer-album-deluxe" },
+        // The library's album called just that leads. The same-named service artist has no matched songs behind it, so it
+        // stays beside the library artist.
+        Assert.Equal(new[] { "native-charli", "ext-deezer-album-deluxe", "native-artist", "ext-deezer-artist-charli" },
             rows.Select(row => row.GetProperty("Id").GetString()));
-        Assert.Equal(NativeCharliAlbum, rows[2].GetRawText());
+        Assert.Equal(NativeCharliAlbum, rows[0].GetRawText());
         using var artistsResponse = await client.GetAsync("/Artists?api_key=fixture&SearchTerm=charli&Limit=20");
         Assert.Equal(HttpStatusCode.OK, artistsResponse.StatusCode);
         using var artistsBody = JsonDocument.Parse(await artistsResponse.Content.ReadAsStringAsync());

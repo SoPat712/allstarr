@@ -236,8 +236,10 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("MediaSources,ChildCount", query["Fields"]);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var candidates = rows.Take(fetch).ToArray();
-        // All fixture names have equal relevance; merged kinds keep their existing artist/album/song order.
-        var ordered = candidates.OrderBy(row => row["Type"]!.GetValue<string>() switch { "MusicArtist" => 0, "MusicAlbum" => 1, _ => 2 });
+        // All fixture names fit equally well: the top result, then songs whose recording is known, artists and albums, each in
+        // the order they were found.
+        var top = kinds.Length == 1 ? null : candidates.First(row => row["Type"]!.GetValue<string>() == "MusicArtist");
+        var ordered = candidates.OrderBy(row => row == top ? 0 : row["Type"]!.GetValue<string>() switch { "Audio" => 1, "MusicArtist" => 2, _ => 3 });
         var expected = ordered.Skip(start).Take(limit).ToArray();
         Assert.Equal(expected.Select(row => row.ToJsonString()),
             body.RootElement.GetProperty("Items").EnumerateArray().Select(row => JsonNode.Parse(row.GetRawText())!.ToJsonString()));
