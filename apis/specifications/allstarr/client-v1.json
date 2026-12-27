@@ -11419,6 +11419,25 @@
           }
         }
       },
+      "V2AlbumDifference": {
+        "required": [
+          "title",
+          "durationMs"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "durationMs": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "V2AlbumLinkRequest": {
         "required": [
           "same"
@@ -11890,6 +11909,26 @@
               "string"
             ],
             "description": "On couldBe, what agrees and what differs, as a short sentence to show."
+          },
+          "onlyHere": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/V2AlbumDifference"
+            },
+            "description": "On a service album a library album could be: up to three of the library album\u0027s songs that aren\u0027t on it, for a person to compare. A song there under the same title with another length or version counts as another song."
+          },
+          "onlyThere": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/V2AlbumDifference"
+            },
+            "description": "On a service album a library album could be: up to three of its songs that the library album doesn\u0027t have, for a person to compare."
           },
           "scope": {
             "type": [

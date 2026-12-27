@@ -61,6 +61,7 @@ public sealed partial class ProtocolRouteFixtureTests
     private sealed class TwinClient(ProtocolFactory factory, HttpClient client, ProviderIconFiles icons) : IDisposable
     {
         public HttpClient Client { get; } = client;
+        public IServiceProvider Services => factory.Services;
 
         public void Dispose()
         {

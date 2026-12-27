@@ -16,6 +16,10 @@ public sealed partial class ProtocolRouteFixtureTests
     private static Task<TwinClient> AlbumLinksClientAsync(Mock<IProtocolProviderGateway> gateway, IReadOnlyList<Song> songs, Func<bool>? administrator = null,
         string libraryAlbums = TwinLibraryAlbum)
     {
+        // Work without a listener's request reads the media server with the saved credentials.
+        var permissions = new Mock<IBackendLibraryPermissionSource>();
+        permissions.Setup(item => item.CreateRequestAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new HttpRequestMessage { Headers = { { "Authorization", "Bearer listener-token" } } });
         var access = new Mock<IBackendLibraryAccessResolver>();
         access.Setup(item => item.ResolveUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid owner, CancellationToken _) => new BackendLibraryAccessContext(
@@ -27,6 +31,8 @@ public sealed partial class ProtocolRouteFixtureTests
             UseMemoryCache(services);
             services.RemoveAll<IBackendLibraryAccessResolver>();
             services.AddSingleton(access.Object);
+            services.RemoveAll<IBackendLibraryPermissionSource>();
+            services.AddSingleton(permissions.Object);
         }, libraryAlbums: libraryAlbums);
     }
 
@@ -62,6 +68,8 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.NotNull(candidate["artwork"]);
         Assert.Equal("deezer", candidate["provider"]!["id"]!.GetValue<string>());
         Assert.Equal("Same title and artist. Has 1 of the 2 songs here.", candidate["reason"]!.GetValue<string>());
+        Assert.Equal("""[{"title":"Bonus song","durationMs":150000}]""", candidate["onlyHere"]!.ToJsonString());
+        Assert.Equal(3, candidate["onlyThere"]!.AsArray().Count);
 
         // Native and older ids both name the two albums.
         var answered = await AnswerAlbumAsync(twins, V2Ids.Album("ext-deezer-album-7"), true, V2Ids.Album("album1"));

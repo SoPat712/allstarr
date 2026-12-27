@@ -144,6 +144,8 @@ public sealed partial class AllstarrDbContext
                         case "library-artist-index":
                         case "library-artist-backfill":
                         case "library-artist-candidate":
+                        case "library-artist-review-checkpoint":
+                        case "library-album-review":
                         // Only album pages follow it, and they read it each time.
                         case "library-album-fix":
                             break;

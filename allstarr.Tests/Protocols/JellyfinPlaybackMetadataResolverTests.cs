@@ -126,6 +126,25 @@ public sealed class JellyfinPlaybackMetadataResolverTests
     }
 
     [Fact]
+    public async Task ArtworkIsAlsoReadForALibraryAlbum()
+    {
+        var resolver = CreateResolver(request =>
+        {
+            if (request.RequestUri!.AbsolutePath != "/Items")
+            {
+                Assert.Equal("/Items/album-42/Images/Primary", request.RequestUri.AbsolutePath);
+                var image = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
+                image.Content.Headers.ContentType = new("image/jpeg");
+                return image;
+            }
+            Assert.Equal("Audio,MusicAlbum", ParseQuery(request.RequestUri)["IncludeItemTypes"]);
+            return Json("""{ "Items": [{ "Id": "album-42", "Type": "MusicAlbum", "Name": "Album", "ImageTags": { "Primary": "etag" } }] }""");
+        });
+
+        Assert.Equal([1, 2, 3], (await resolver.ResolveArtworkAsync("album-42", Context(), default))!.Content);
+    }
+
+    [Fact]
     public async Task ArtworkUsesFreshViewerItemAuthorizationAndAuthorizedAlbumArtworkId()
     {
         var requests = new List<string>();

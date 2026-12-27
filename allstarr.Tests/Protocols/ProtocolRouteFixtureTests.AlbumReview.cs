@@ -1,0 +1,218 @@
+using allstarr.Controllers;
+using allstarr.Core.ClientApiV2;
+using allstarr.Core.Jobs;
+using allstarr.Core.Protocols;
+using allstarr.Core.Storage;
+using allstarr.Models.Domain;
+using allstarr.Services.Admin;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
+
+namespace allstarr.Tests;
+
+public sealed partial class ProtocolRouteFixtureTests
+{
+    private static async Task<Guid> AdministratorAsync(TwinClient twins)
+    {
+        await using var db = await twins.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
+        var user = await db.Users.SingleAsync(item => item.BackendPrincipalId == "listener");
+        user.IsAdmin = true;
+        await db.SaveChangesAsync();
+        return user.Id;
+    }
+
+    private static AlbumLinksController AlbumLinksPage(IServiceProvider services, Guid user, bool administrator = true, string backend = "Jellyfin")
+    {
+        var page = ActivatorUtilities.CreateInstance<AlbumLinksController>(services);
+        page.ControllerContext = new() { HttpContext = new DefaultHttpContext { RequestServices = services } };
+        page.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
+        {
+            SessionId = "fixture",
+            UserId = "listener",
+            UserName = "Listener",
+            AllstarrUserId = user,
+            BackendType = backend,
+            BackendInstanceId = "primary",
+            IsAdministrator = administrator,
+            JellyfinAccessToken = "fixture",
+            ExpiresAtUtc = DateTime.UtcNow.AddHours(1),
+            LastSeenUtc = DateTime.UtcNow
+        };
+        return page;
+    }
+
+    // What an app shows of the album. The app's request signs the listener in as no administrator, so that is put back.
+    private static async Task<string[]> AppVersionsAsync(TwinClient twins)
+    {
+        var versions = VersionIds(await ReadAlbumAsync(twins, "album1"));
+        await AdministratorAsync(twins);
+        return versions;
+    }
+
+    private static T Answer<T>(IActionResult result) => Assert.IsType<T>(Assert.IsType<OkObjectResult>(result).Value);
+
+    private static async Task<int> RunAlbumReviewAsync(TwinClient twins)
+    {
+        var queue = twins.Services.GetRequiredService<DurableJobQueue>();
+        var job = twins.Services.GetRequiredService<LibraryAlbumReviewJob>();
+        var claim = (await queue.ClaimNextAsync("album-review", [LibraryAlbumReviewJob.Type]))!;
+        for (var steps = 1; ; steps++)
+        {
+            var result = await job.ExecuteAsync(new(claim, twins.Services), default);
+            if (result.IsContinuation) continue;
+            await queue.CompleteAsync(claim, result);
+            Assert.Null(result.ErrorCode);
+            return steps;
+        }
+    }
+
+    [Fact]
+    public async Task AlbumReview_AsksAboutAnAlbumItsSongsDoNotSettleAndAppsFollowTheAnswer()
+    {
+        var songs = TwinSongs("deezer", sameSongs: false);
+        songs[0].Title = "Stored song";
+        using var twins = await AlbumLinksClientAsync(TwinGateway([TwinAlbum("deezer", "7", songs)], "deezer"), songs, () => true);
+        var owner = await AdministratorAsync(twins);
+        await using var scope = twins.Services.CreateAsyncScope();
+        var page = AlbumLinksPage(scope.ServiceProvider, owner);
+
+        var empty = Answer<AlbumReviewPage>(await page.Get());
+        Assert.Equal((0, 1, 1, false), (empty.Counts.NeedsLook, empty.Counts.Unchecked, empty.Counts.All, empty.Checking));
+        Assert.Empty(empty.Albums);
+
+        await page.Review();
+        Assert.True(Answer<AlbumReviewPage>(await page.Get()).Checking);
+        Assert.Equal(1, await RunAlbumReviewAsync(twins));
+
+        var asked = Answer<AlbumReviewPage>(await page.Get());
+        Assert.Equal((1, 0, false), (asked.Counts.NeedsLook, asked.Counts.Unchecked, asked.Checking));
+        var row = Assert.Single(asked.Albums);
+        Assert.Equal(("album1", "Stored album", "Stored artist", 2020, 2, "needs-look"), (row.Id, row.Title, row.Artist, row.Year, row.SongCount, row.Status));
+        var candidate = Assert.Single(row.Services);
+        Assert.Equal(("deezer", "7", "candidate", 4), (candidate.ProviderId, candidate.AlbumId, candidate.State, candidate.SongCount));
+        Assert.Equal("Same title and artist. Has 1 of the 2 songs here.", candidate.Reason);
+        Assert.Equal("/api/admin/releases/artwork/deezer/7", candidate.ImageUrl);
+        // The library's "Bonus song" isn't the live one there.
+        Assert.Equal([new("Bonus song", 150_000)], candidate.OnlyHere!);
+        Assert.Equal([new("Second song", 180_000), new("Bonus song (Live)", 150_000), new("Another song", 200_000)], candidate.OnlyThere!);
+
+        var same = Answer<AlbumReviewRow>(await page.Put("album1", "deezer", "7", new() { Same = true, Scope = "household" }, default));
+        Assert.Equal(("decided", "same", "household"), (same.Status, same.Services[0].State, same.Services[0].Scope));
+        Assert.Equal(["album1", "ext-deezer-album-7"], await AppVersionsAsync(twins));
+        // A check after the answer leaves it an answer, not something the songs say.
+        await page.Review();
+        await RunAlbumReviewAsync(twins);
+
+        var undone = Answer<AlbumReviewRow>(await page.Delete("album1", "deezer", "7", "household", default));
+        Assert.Equal(("needs-look", "candidate"), (undone.Status, undone.Services[0].State));
+        Assert.Equal(["album1"], await AppVersionsAsync(twins));
+
+        var apart = Answer<AlbumReviewRow>(await page.Put("album1", "deezer", "7", new() { Same = false, Scope = "you" }, default));
+        Assert.Equal(("apart", "not-same", "you"), (apart.Status, apart.Services[0].State, apart.Services[0].Scope));
+        Assert.Equal((1, 0), (Answer<AlbumReviewPage>(await page.Get("apart", "stored")).Counts.Apart, Answer<AlbumReviewPage>(await page.Get("all", "nothing like it")).Counts.All));
+    }
+
+    [Fact]
+    public async Task AlbumReview_ALinkedAlbumIsntAskedAboutAndCanBeKeptApart()
+    {
+        var songs = TwinSongs("deezer");
+        using var twins = await AlbumLinksClientAsync(TwinGateway([TwinAlbum("deezer", "7", songs)], "deezer"), songs, () => true);
+        var owner = await AdministratorAsync(twins);
+        await using var scope = twins.Services.CreateAsyncScope();
+        var page = AlbumLinksPage(scope.ServiceProvider, owner);
+
+        // Opening an album no check has reached yet looks at it there and then.
+        var row = Answer<AlbumReviewRow>(await page.Detail("album1", default));
+        Assert.Equal(("linked", "songs", null), (row.Status, row.Services[0].State, row.Services[0].Scope));
+        Assert.Equal("apart", Answer<AlbumReviewRow>(await page.Put("album1", "deezer", "7", new() { Same = false, Scope = "household" }, default)).Status);
+        Assert.Equal(["album1"], await AppVersionsAsync(twins));
+        Assert.Equal("linked", Answer<AlbumReviewRow>(await page.Delete("album1", "deezer", "7", "household", default)).Status);
+    }
+
+    [Fact]
+    public async Task AlbumReview_ChecksOneAlbumAtATimeAndOnlyWhatIsDue()
+    {
+        var songs = TwinSongs("deezer");
+        var gateway = TwinGateway([TwinAlbum("deezer", "7", songs)], "deezer");
+        using var twins = await AlbumLinksClientAsync(gateway, songs, () => true, TwinLibraryAlbum + "," + TwinLibraryAlbum.Replace("album1", "album2"));
+        var owner = await AdministratorAsync(twins);
+        await using var scope = twins.Services.CreateAsyncScope();
+        var page = AlbumLinksPage(scope.ServiceProvider, owner);
+        var jobs = twins.Services.GetRequiredService<LibraryAlbumReviewJob>();
+
+        Assert.Equal((true, false), await jobs.RequestAsync(owner, true, default));
+        Assert.Equal((false, true), await jobs.RequestAsync(owner, false, default));
+        Assert.Equal(2, await RunAlbumReviewAsync(twins));
+        Assert.Equal((2, 0), (Answer<AlbumReviewPage>(await page.Get()).Counts.Linked, Answer<AlbumReviewPage>(await page.Get()).Counts.Unchecked));
+
+        // Both are linked and were just checked, so neither run asks a service again.
+        gateway.Invocations.Clear();
+        foreach (var newOnly in new[] { true, false })
+        {
+            Assert.True((await jobs.RequestAsync(owner, newOnly, default)).Queued);
+            Assert.Equal(1, await RunAlbumReviewAsync(twins));
+        }
+        gateway.Verify(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task AlbumReview_SaysWhyACheckStopped()
+    {
+        var songs = TwinSongs("deezer");
+        using var twins = await AlbumLinksClientAsync(TwinGateway([TwinAlbum("deezer", "7", songs)], "deezer"), songs, () => true);
+        var owner = await AdministratorAsync(twins);
+        await using var scope = twins.Services.CreateAsyncScope();
+        var page = AlbumLinksPage(scope.ServiceProvider, owner);
+        await page.Review();
+        var queue = twins.Services.GetRequiredService<DurableJobQueue>();
+        var claim = (await queue.ClaimNextAsync("album-review", [LibraryAlbumReviewJob.Type]))!;
+        await queue.CompleteAsync(claim, DurableJobCompletion.Failure("library_index_access_denied", "The backend library is not available to this user."));
+
+        var stopped = Answer<AlbumReviewPage>(await page.Get());
+        Assert.Equal((false, "The backend library is not available to this user."), (stopped.Checking, stopped.Problem));
+        // Asking again starts a new check, and the old problem is gone with it.
+        await page.Review();
+        Assert.Equal((true, null), (Answer<AlbumReviewPage>(await page.Get()).Checking, Answer<AlbumReviewPage>(await page.Get()).Problem));
+    }
+
+    [Theory]
+    [InlineData(false, "Jellyfin", 403)]
+    [InlineData(true, "Subsonic", 403)]
+    public async Task AlbumReview_IsAnAdministratorsOnAJellyfinServer(bool administrator, string backend, int expected)
+    {
+        var songs = TwinSongs("deezer");
+        using var twins = await AlbumLinksClientAsync(TwinGateway([TwinAlbum("deezer", "7", songs)], "deezer"), songs, () => administrator);
+        var owner = await AdministratorAsync(twins);
+        await using var scope = twins.Services.CreateAsyncScope();
+        Assert.Equal(expected, Assert.IsType<StatusCodeResult>(await AlbumLinksPage(scope.ServiceProvider, owner, administrator, backend).Get()).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("nowhere", "7", "household")]
+    [InlineData("deezer", "7", "everyone")]
+    [InlineData("deezer", " ", "you")]
+    public async Task AlbumReview_RefusesAnAnswerItCannotRead(string provider, string album, string scopeName)
+    {
+        var songs = TwinSongs("deezer");
+        using var twins = await AlbumLinksClientAsync(TwinGateway([TwinAlbum("deezer", "7", songs)], "deezer"), songs, () => true);
+        var owner = await AdministratorAsync(twins);
+        await using var scope = twins.Services.CreateAsyncScope();
+        Assert.IsType<BadRequestResult>(await AlbumLinksPage(scope.ServiceProvider, owner).Put("album1", provider, album, new() { Same = true, Scope = scopeName }, default));
+    }
+
+    [Theory]
+    // Three songs named after a twelve-song album are its single; after a four-song one they could be the album.
+    [InlineData(12, 0)]
+    [InlineData(4, 1)]
+    public async Task AlbumReview_DoesntAskAboutASingleNamedAfterTheAlbum(int librarySongs, int asked)
+    {
+        Song[] single = [TwinSong("deezer", "t1", "Stored album", 200, 1, 1, 1), TwinSong("deezer", "t2", "Stored album (Remix)", 180, 1, 2, 2), TwinSong("deezer", "t3", "Stored album (Live)", 180, 1, 3, 3)];
+        var own = string.Join(",", Enumerable.Range(1, librarySongs).Select(number =>
+            $$"""{"Id":"own{{number}}","Type":"Audio","Name":"Own song number {{number}}","ArtistItems":[{"Name":"Stored artist","Id":"artist1"}],"RunTimeTicks":2010000000}"""));
+        using var twins = await TwinClientAsync(TwinGateway([TwinAlbum("deezer", "7", single)], "deezer"), single, librarySongs: own);
+        Assert.Equal(asked, CouldBeIds(await ReadAlbumAsync(twins, "album1")).Length);
+    }
+}

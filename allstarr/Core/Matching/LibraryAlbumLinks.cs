@@ -50,14 +50,18 @@ public sealed class LibraryAlbumLinks(IDbContextFactory<AllstarrDbContext> facto
         return result;
     }
 
-    /// <summary>Saves a person's "same album" (true) or "not the same" (false) answer; null takes it back.</summary>
-    public async Task<bool> SetAsync(Guid owner, string libraryAlbumId, string providerId, string albumId, bool? same, CancellationToken token = default)
+    /// <summary>
+    /// Saves a person's "same album" (true) or "not the same" (false) answer; null takes it back. An administrator's
+    /// counts for the household unless <paramref name="household"/> says it is only for them; nobody else's ever does.
+    /// </summary>
+    public async Task<bool> SetAsync(Guid owner, string libraryAlbumId, string providerId, string albumId, bool? same, CancellationToken token = default,
+        bool household = true)
     {
         if (string.IsNullOrWhiteSpace(libraryAlbumId) || string.IsNullOrWhiteSpace(providerId) || string.IsNullOrWhiteSpace(albumId) || albumId.Length > 300)
             return false;
         var access = await libraryAccess.ResolveUserAsync(owner, token);
         if (access.Context == null || !access.Access.Succeeded) return false;
-        var shared = access.Context.Principal?.IsAdministrator == true;
+        var shared = household && access.Context.Principal?.IsAdministrator == true;
         var provider = AppleMusicClient.NormalizeProviderId(providerId);
         provider = registry?.ResolveProviderId(provider) ?? provider;
         var key = Key(access.Context, libraryAlbumId, shared);

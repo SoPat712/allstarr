@@ -13,6 +13,7 @@ public static class DurableJobRegistration
         options.TypeConcurrencyLimits[allstarr.Core.Matching.LibraryRecordingLinkQueue.JobType] = 1;
         options.TypeConcurrencyLimits[allstarr.Core.Matching.IsrcRecordingMergeQueue.JobType] = 1;
         options.TypeConcurrencyLimits[allstarr.Core.Matching.LibraryArtistReviewJob.Type] = 1;
+        options.TypeConcurrencyLimits[allstarr.Core.ClientApiV2.LibraryAlbumReviewJob.Type] = 1;
         options.TypeConcurrencyLimits[allstarr.Core.Music.LyricsRefreshService.Type] = 1;
         options.TypeConcurrencyLimits[allstarr.Core.Playlists.PlaylistLibraryAdditions.Type] = 1;
         // Wanted-song retries are background housekeeping; one listener at a time leaves room for playback work.

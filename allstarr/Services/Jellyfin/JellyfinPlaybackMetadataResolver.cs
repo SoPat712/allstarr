@@ -46,7 +46,7 @@ public sealed class JellyfinPlaybackMetadataResolver : IPlaybackMetadataResolver
     public async Task<PlaybackArtwork?> ResolveArtworkAsync(
         string itemId, ProtocolExecutionContext context, CancellationToken cancellationToken)
     {
-        var item = await ResolveNativeItemAsync(itemId, context, cancellationToken);
+        var item = await ResolveNativeItemAsync(itemId, context, cancellationToken, "Audio,MusicAlbum");
         if (!item.HasValue) return null;
         var artworkItemId = JellyfinItemArtwork.PrimaryImageItemId(item.Value, itemId);
         if (artworkItemId == null) return null;
@@ -79,7 +79,7 @@ public sealed class JellyfinPlaybackMetadataResolver : IPlaybackMetadataResolver
     }
 
     private async Task<JsonElement?> ResolveNativeItemAsync(
-        string itemId, ProtocolExecutionContext context, CancellationToken cancellationToken)
+        string itemId, ProtocolExecutionContext context, CancellationToken cancellationToken, string types = "Audio")
     {
         if (string.IsNullOrWhiteSpace(itemId) || itemId.StartsWith("ext-", StringComparison.OrdinalIgnoreCase) ||
             context.Protocol != ProtocolKind.Jellyfin || context.Principal == null ||
@@ -93,7 +93,7 @@ public sealed class JellyfinPlaybackMetadataResolver : IPlaybackMetadataResolver
             if (request == null) return null;
             request.RequestUri = BuildBackendUri(
                 $"Items?UserId={Uri.EscapeDataString(context.VerifiedBackendPrincipalId)}&Ids={Uri.EscapeDataString(itemId)}" +
-                "&Recursive=true&IncludeItemTypes=Audio&Fields=Artists,AlbumArtist,Album,AlbumId,AlbumPrimaryImageTag,ImageTags,RunTimeTicks,IndexNumber,ProviderIds");
+                $"&Recursive=true&IncludeItemTypes={types}&Fields=Artists,AlbumArtist,Album,AlbumId,AlbumPrimaryImageTag,ImageTags,RunTimeTicks,IndexNumber,ProviderIds");
             request.Method = HttpMethod.Get;
             request.Headers.Accept.Clear();
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));

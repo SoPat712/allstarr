@@ -214,6 +214,11 @@ public sealed record V2OwnedTrack(
     [property: JsonPropertyName("id"), Description("The song's id in this album's `tracks`.")] string Id,
     [property: JsonPropertyName("libraryItemId"), Description("The listener's own song on the library album.")] string LibraryItemId);
 
+/// <summary>A song one of two compared albums has and the other doesn't.</summary>
+public sealed record V2AlbumDifference(
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("durationMs")] long? DurationMs);
+
 /// <summary>
 /// The album on the other side that an album is, or could be: a library album for a service album, a service album
 /// (with its <c>provider</c>) for a library album.
@@ -262,6 +267,14 @@ public sealed record V2AlbumTwinRef(
     [JsonPropertyName("reason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
      Description("On couldBe, what agrees and what differs, as a short sentence to show.")]
     public string? Reason { get; init; }
+
+    [JsonPropertyName("onlyHere"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("On a service album a library album could be: up to three of the library album's songs that aren't on it, for a person to compare. A song there under the same title with another length or version counts as another song.")]
+    public IReadOnlyList<V2AlbumDifference>? OnlyHere { get; init; }
+
+    [JsonPropertyName("onlyThere"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("On a service album a library album could be: up to three of its songs that the library album doesn't have, for a person to compare.")]
+    public IReadOnlyList<V2AlbumDifference>? OnlyThere { get; init; }
 
     [JsonPropertyName("scope"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
      Description("In the album links response, for a fix: `household` when an administrator set it for everyone, `you` when it is this listener's own. Absent elsewhere.")]

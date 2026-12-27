@@ -94,7 +94,7 @@ public static class ApplicationCachePolicyRegistry
             category = ApplicationCacheCategory.SearchResults;
         if (key.StartsWith("playlist:discovery:v3:", StringComparison.Ordinal))
             category = ApplicationCacheCategory.PlaylistDiscovery;
-        if (StartsWithAny(key, "track-matches:summary:v1:", "feed:read:v1:", "artist-review:library:", "promotion:naming-detection:"))
+        if (StartsWithAny(key, "track-matches:summary:v1:", "feed:read:v1:", "artist-review:library:", "album-review:library:", "promotion:naming-detection:"))
             category = ApplicationCacheCategory.DerivedProjection;
         if (key.StartsWith("spotify:source-user:", StringComparison.Ordinal))
             category = ApplicationCacheCategory.ProviderResponse;
