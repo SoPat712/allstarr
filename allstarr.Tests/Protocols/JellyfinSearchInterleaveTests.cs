@@ -163,7 +163,8 @@ public class JellyfinSearchInterleaveTests
 
     private static List<Dictionary<string, object?>> Rank(
         List<Dictionary<string, object?>> local, List<Dictionary<string, object?>> external, string query) =>
-        SearchRelevanceRanker.Merge(local, external, item => JellyfinController.CalculateItemRelevanceScore(query, item));
+        SearchResultOrder.Arrange(local.Concat(external),
+            item => new(JellyfinController.CalculateItemRelevanceScore(query, item), local.Contains(item)));
 
     private static Dictionary<string, object?> CreateItem(string name, string? id = null)
     {

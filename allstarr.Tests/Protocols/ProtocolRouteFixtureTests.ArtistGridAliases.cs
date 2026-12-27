@@ -146,8 +146,10 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Single(tracks, row => row.Title.Contains('⭐'));
             if (query.Contains("Ariana Grande", StringComparison.Ordinal)) Assert.Equal(laterVersions[0], tracks[0]);
             Assert.All(tracks, row => Assert.NotEmpty(row.Artwork));
-            Assert.True(rows.FindIndex(row => row.Title.Contains("Diva Shit [V1]", StringComparison.Ordinal)) <
-                rows.FindIndex(row => row.Id.Contains("competitor-", StringComparison.Ordinal)));
+            // A numbered leak and a live recording are both another version of the song. One live recording may come first in
+            // the listener's order of services; its 45 copies come after the leaks.
+            Assert.InRange(rows.Take(rows.FindIndex(row => row.Title.Contains("Diva Shit [V1]", StringComparison.Ordinal)))
+                .Count(row => row.Id.Contains("competitor-", StringComparison.Ordinal)), 0, 1);
         }
     }
 

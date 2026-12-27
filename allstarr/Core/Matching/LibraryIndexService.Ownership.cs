@@ -29,19 +29,28 @@ public sealed partial class LibraryIndexService
     /// revision, it finds nothing.
     /// </summary>
     public async Task<LibraryWordMatch[]> FindByWordsAsync(ProtocolExecutionContext context, string query, int limit,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        await ReadyWordsAsync(context, query, limit, cancellationToken) is { } words ? words.Find(query, limit) : [];
+
+    /// <inheritdoc cref="ILibraryIndexService.FindNamesAsync"/>
+    /// <remarks>Like <see cref="FindByWordsAsync"/>, it finds nothing until the library's current revision is read.</remarks>
+    public async Task<LibraryNameMatch> FindNamesAsync(ProtocolExecutionContext context, string query, int limit,
+        CancellationToken cancellationToken = default) =>
+        await ReadyWordsAsync(context, query, limit, cancellationToken) is { } words ? words.FindNames(query, limit) : LibraryNameMatch.None;
+
+    private async Task<LibraryTrackWords?> ReadyWordsAsync(ProtocolExecutionContext context, string query, int limit, CancellationToken cancellationToken)
     {
-        if (context.Principal == null || limit <= 0 || string.IsNullOrWhiteSpace(query)) return [];
+        if (context.Principal == null || limit <= 0 || string.IsNullOrWhiteSpace(query)) return null;
         EnsureStorageReady();
         var access = await _libraryAccess.ResolveAsync(context, cancellationToken);
-        if (!access.Succeeded || access.LibraryIds.Length == 0) return [];
+        if (!access.Succeeded || access.LibraryIds.Length == 0) return null;
         await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken);
         OwnershipEntry? entry;
         lock (_ownershipCandidates) _ownershipCandidates.TryGetValue(OwnershipKey(context, access), out entry);
         if (entry == null || entry.Revision != db.LibraryReadRevision || !entry.Work.IsValueCreated ||
-            !entry.Work.Value.IsCompletedSuccessfully) return [];
+            !entry.Work.Value.IsCompletedSuccessfully) return null;
         await RequireUserAsync(db, context.Principal, cancellationToken);
-        return entry.Work.Value.Result.Words.Find(query, limit);
+        return entry.Work.Value.Result.Words;
     }
 
     private static string OwnershipKey(ProtocolExecutionContext context, BackendLibraryAccess access) => JsonSerializer.Serialize(new

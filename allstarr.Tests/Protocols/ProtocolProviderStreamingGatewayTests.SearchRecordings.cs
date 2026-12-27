@@ -201,7 +201,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Contains(result.Songs, song => song.ExternalId == "unknown");
         Assert.DoesNotContain(result.Songs[0].SearchRoutes, route => route.Value == "unknown");
 
-        var merged = MusicSearchService.Merge<object>(query, [], result.Songs, [], [], [], null);
+        var merged = MusicSearchService.Merge<object>(query, [], result.Songs, [], [], [], null, result.Reading);
         Assert.Equal(result.Songs.Select(song => song.ExternalId), merged.Songs.Select(row => row.Song!.ExternalId));
         Assert.Equal("album", MusicSearchService.RankTogether(query, merged).First().Song!.ExternalId);
         foreach (var capability in capabilities)

@@ -105,6 +105,42 @@ public sealed class SearchTopResultTests
     }
 
     [Fact]
+    public void WhatTheServicesAgreeOnLeadsOverWhatIsOnlyCalledSo()
+    {
+        static SearchTopCandidate Of(SearchTopKind kind, string title, string? artist, int services, bool agreed = false, int? songs = null) =>
+            new(kind, new(title, artist), false, services, songs, Agreed: agreed);
+        var (stranger, album) = (Of(SearchTopKind.Song, "Midnights", "Sparta", 5), Of(SearchTopKind.Album, "Midnights", "Taylor Swift", 3, agreed: true, songs: 13));
+        Assert.Same(album, SearchTopResult.Pick("midnights", stranger, [stranger], [Of(SearchTopKind.Album, "Midnights", "Somebody", 6, songs: 10), album], []));
+
+        var (song, record) = (Of(SearchTopKind.Song, "Africa", "Toto", 4, agreed: true), Of(SearchTopKind.Album, "Africa", "Amanaz", 6, songs: 12));
+        Assert.Same(song, SearchTopResult.Pick("africa", record, [song], [record, Of(SearchTopKind.Album, "Sunrise", "Amanaz", 2)], []));
+
+        // An artist with a page of songs is still not what "windowlicker" means, and the one whose songs the services answer with is.
+        var (namesake, wanted) = (Of(SearchTopKind.Artist, "Windowlicker", null, 9), Of(SearchTopKind.Song, "Windowlicker", "Aphex Twin", 3, agreed: true));
+        Assert.Same(wanted, SearchTopResult.Pick("windowlicker", namesake,
+            [wanted, .. Enumerable.Range(1, 5).Select(number => Of(SearchTopKind.Song, "Song " + number, "Windowlicker", 3))], [], [namesake]));
+        var band = Of(SearchTopKind.Artist, "Harry Styles", null, 5, agreed: true);
+        Assert.Same(band, SearchTopResult.Pick("harry sty", null, [], [], [Of(SearchTopKind.Artist, "Harry Sty", null, 1), band]));
+
+        // The edition typed in full, though a cover that says more is on more services; and a title written with signs.
+        var (edition, cover) = (Of(SearchTopKind.Album, "Midnights (3am Edition)", "Taylor Swift", 3, agreed: true, songs: 20),
+            Of(SearchTopKind.Album, "midnights (3am edition), but synthwave", "Somebody", 5, agreed: true, songs: 20));
+        Assert.Same(edition, SearchTopResult.Pick("midnights 3am edition", cover, [], [edition, cover], []));
+        var (city, whole) = (Of(SearchTopKind.Song, "m.A.A.d city (feat. MC Eiht)", "Kendrick Lamar", 3),
+            Of(SearchTopKind.Album, "good kid, m.A.A.d city", "Kendrick Lamar", 5, agreed: true, songs: 12));
+        Assert.Same(whole, SearchTopResult.Pick("good kid maad city", city, [city], [whole], []));
+
+        // "album" says which of the two is meant.
+        var (magic, record24) = (Of(SearchTopKind.Song, "24K Magic", "Bruno Mars", 3, agreed: true), Of(SearchTopKind.Album, "24K Magic", "Bruno Mars", 5, agreed: true, songs: 9));
+        Assert.Same(record24, SearchTopResult.Pick("24k magic album", magic, [magic], [record24], []));
+
+        // The guest's version every service has, though somebody's upload is called exactly what was typed.
+        var (known, upload) = (Of(SearchTopKind.Song, "Girl, so confusing featuring lorde", "Charli xcx & Lorde", 4, agreed: true),
+            Of(SearchTopKind.Song, "girl, so confusing [featuring lorde]", "Night Uploads", 5));
+        Assert.Same(known, SearchTopResult.Pick("girl so confusing lorde", upload, [upload, known], [], []));
+    }
+
+    [Fact]
     public void AMisspelledArtistIsTheOneWhoseSongsWereFound()
     {
         var meant = Artist("Olivia Rodrigo", 5);

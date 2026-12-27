@@ -581,6 +581,7 @@ public sealed partial class ProtocolProviderGateway(
             string.Join(", ", plan.Candidates.Where((_, index) => !answered[index]).Select(candidate => candidate.Provider.Id)));
 
         var searchSongs = new List<Song>();
+        var reader = new SearchReader(query);
         for (var index = 0; index < searchTasks.Length; index++)
         {
             if (!answered[index]) continue;
@@ -590,6 +591,7 @@ public sealed partial class ProtocolProviderGateway(
             if (snapshot == null) continue;
             var result = snapshot.Result;
             var candidate = plan.Candidates[index];
+            reader.Add(candidate.Provider.Id, SearchListing.Of(result));
             if (playableProviders.Contains(NormalizeProvider(candidate.Provider.Id)))
             {
                 for (var songIndex = 0; songIndex < result.Songs.Count; songIndex++)
@@ -619,24 +621,22 @@ public sealed partial class ProtocolProviderGateway(
         _ = RememberShownCoversAsync(songs, routed.Albums);
         logger?.LogInformation("Search results merged at {Milliseconds} ms from {Rows} rows (albums checked at {AlbumsChecked} ms)",
             (long)clock.GetElapsedTime(searchStarted).TotalMilliseconds, routed.Songs.Count + routed.Albums.Count + routed.Artists.Count, albumsChecked);
-        var knownDurationTitles = songs.Where(song => song.Duration is > 0)
-            .Select(song => SearchRelevanceRanker.RecordingTitle(song.Title, song.Artist, song.AlbumArtist))
-            .ToHashSet(StringComparer.Ordinal);
-        var named = SearchRelevanceRanker.NamedArtist(query, songs, routed.Albums);
         // Of rows that match equally well, one that plays by itself comes before one that has to be picked.
         var rowOrder = providerOrder.OrderBy(provider => !IsAutomaticProvider(NormalizeProvider(provider), effectivePolicy)).ToArray();
+        (int Service, int Index) Place(string? provider, int index) => (ProviderPriority(rowOrder, provider), index);
+        var reading = reader.Read();
+        var order = new SearchAnswerOrder(reading);
         return new SearchResult
         {
             Incomplete = awaited.Any(index => !answered[index] || searchTasks[index].Result.Snapshot is not { Error: null }),
-            Songs = MergeSearch(songs, songLimit, item => Key(item.ExternalProvider, item.ExternalId, item.Id),
-                item => FirstServiceOf(item, rowOrder), item => SearchRelevanceRanker.ForNamedArtist(SearchRelevanceRanker.ScoreSong(query, item,
-                    knownDurationTitles.Contains(SearchRelevanceRanker.RecordingTitle(item.Title, item.Artist, item.AlbumArtist))),
-                    named, item.Artist, item.AlbumArtist), rowOrder),
-            Albums = MusicAlbumReleases.Within(MergeSearch(CleanAlbums(MusicAlbumReleases.Collapse(routed.Albums), effectivePolicy), int.MaxValue,
-                item => Key(item.ExternalProvider, item.ExternalId, item.Id), item => item.ExternalProvider,
-                item => SearchRelevanceRanker.ForNamedArtist(SearchRelevanceRanker.ScoreAlbum(query, item), named, item.Artist, null), rowOrder), albumLimit),
-            Artists = MergeSearch(routed.Artists, artistLimit, item => Key(item.ExternalProvider, item.ExternalId, item.Id),
-                item => item.ExternalProvider, item => SearchRelevanceRanker.Score(query, item.Name), rowOrder)
+            Reading = reader.Empty ? null : reading,
+            Songs = order.Songs(songs.DistinctBy(song => Key(song.ExternalProvider, song.ExternalId, song.Id), StringComparer.Ordinal),
+                (song, index) => Place(FirstServiceOf(song, rowOrder), index)).Take(songLimit).ToList(),
+            Albums = MusicAlbumReleases.Within(order.Albums(CleanAlbums(MusicAlbumReleases.Collapse(routed.Albums), effectivePolicy)
+                .DistinctBy(album => Key(album.ExternalProvider, album.ExternalId, album.Id), StringComparer.Ordinal),
+                (album, index) => Place(album.ExternalProvider, index)), albumLimit),
+            Artists = order.Artists(routed.Artists.DistinctBy(artist => Key(artist.ExternalProvider, artist.ExternalId, artist.Id), StringComparer.Ordinal),
+                (artist, index) => Place(artist.ExternalProvider, index)).Take(artistLimit).ToList()
         };
     }
 
@@ -3330,19 +3330,6 @@ public sealed partial class ProtocolProviderGateway(
         CoverUrl = item.Artwork?.PublicUri?.ToString(),
         CreatedDate = item.CreatedDate
     };
-
-    private static List<T> MergeSearch<T>(
-        IEnumerable<T> routed,
-        int limit,
-        Func<T, string> key,
-        Func<T, string?> provider,
-        Func<T, double> score,
-        IReadOnlyList<string> providerOrder) =>
-        routed.DistinctBy(key, StringComparer.Ordinal)
-            .OrderByDescending(score)
-            .ThenBy(item => ProviderPriority(providerOrder, provider(item)))
-            .Take(Math.Max(0, limit))
-            .ToList();
 
     private List<T> Merge<T>(
         IEnumerable<T> routed,

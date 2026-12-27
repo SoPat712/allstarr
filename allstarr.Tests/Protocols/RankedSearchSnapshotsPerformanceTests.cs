@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using allstarr.Controllers.ClientApi;
-using allstarr.Core.Music;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
 using Xunit.Abstractions;
@@ -13,52 +12,57 @@ namespace allstarr.Tests;
 public sealed class RankedSearchSnapshotsPerformanceTests(ITestOutputHelper output)
 {
     private const string Query = "silver river";
-    private sealed record Picture((string Id, double Score)[] Songs, (string Id, double Score)[] Items);
 
     [Fact]
-    public async Task ThirteenSnapshotsMatchPreviousRankingAndScoreEachOfTwoThousandRowsOnce()
+    public async Task ThirteenAnswersMakeOneListWhicheverComesFirstAndEachOfTwoThousandRowsIsScoredOnce()
+    {
+        var forward = await FinalSongsAsync(Enumerable.Range(0, 13).ToArray());
+        var backward = await FinalSongsAsync(Enumerable.Range(0, 13).Reverse().ToArray());
+
+        Assert.Equal(2000, forward.Length);
+        Assert.Equal(forward, backward);
+        var bands = forward.Select(row => SearchResultOrder.Band(row.Score)).ToArray();
+        // Only what most sources have at the top stands before rows that fit one step better, and only its first copy.
+        var early = Enumerable.Range(0, bands.Length).Where(at => bands[at..].Max() > bands[at]).ToArray();
+        Assert.All(early, at => Assert.Equal(bands[at] + 5, bands[at..].Max()));
+        Assert.Equal(early.Length, early.Select(at => int.Parse(forward[at].Id["song-".Length..], System.Globalization.CultureInfo.InvariantCulture) % 5).Distinct().Count());
+    }
+
+    private async Task<(string Id, double Score)[]> FinalSongsAsync(int[] answering)
     {
         using var process = Process.GetCurrentProcess();
-        var previousRows = MakeRows();
-        var cpu = process.TotalProcessorTime;
-        var watch = Stopwatch.StartNew();
-        var expected = PreviousSnapshots(previousRows);
-        var beforeWall = watch.Elapsed.TotalMilliseconds;
-        process.Refresh();
-        var beforeCpu = (process.TotalProcessorTime - cpu).TotalMilliseconds;
         var rows = MakeRows();
         var clock = new ManualTimeProvider();
         var emitted = Channel.CreateUnbounded<JsonNode>();
         var snapshots = new RankedSearchSnapshots(Query, rows.Length, ["songs"], "missing", clock,
-            (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; });
-        process.Refresh();
-        cpu = process.TotalProcessorTime;
-        watch.Restart();
+            (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; },
+            sourceOrder: Enumerable.Range(0, 13).Select(batch => "source-" + batch).ToArray());
+        var cpu = process.TotalProcessorTime;
+        var watch = Stopwatch.StartNew();
         var running = snapshots.RunAsync(CancellationToken.None);
         await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
-        for (var batch = 0; batch < 13; batch++)
+        (string Id, double Score)[] last = [];
+        for (var answer = 0; answer < answering.Length; answer++)
         {
-            await snapshots.AddAsync("source-" + batch, Batch(rows, batch), CancellationToken.None);
-            if (batch == 12) snapshots.Complete([]);
-            var delay = TimeSpan.FromMilliseconds(batch == 0 ? 400 : 250);
-            if (batch != 12)
+            await snapshots.AddAsync("source-" + answering[answer], Batch(rows, answering[answer]), CancellationToken.None);
+            if (answer == 12) snapshots.Complete([]);
+            var delay = TimeSpan.FromMilliseconds(answer == 0 ? 400 : 250);
+            if (answer != 12)
             {
                 await clock.WaitForTimersAsync(delay);
                 clock.Advance(delay);
             }
             var value = await emitted.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
-            Assert.Equal(batch + 1, value["revision"]!.GetValue<int>());
-            Assert.Equal(batch == 12, value["done"]!.GetValue<bool>());
-            Assert.Equal(expected[batch].Songs, ReadRows(value["sections"]!["songs"]!));
-            Assert.Equal(expected[batch].Items, ReadRows(value["items"]!));
+            Assert.Equal(answer + 1, value["revision"]!.GetValue<int>());
+            Assert.Equal(answer == 12, value["done"]!.GetValue<bool>());
+            last = ReadRows(value["sections"]!["songs"]!);
         }
         await running.WaitAsync(TimeSpan.FromSeconds(30));
-        var afterWall = watch.Elapsed.TotalMilliseconds;
         process.Refresh();
-        var afterCpu = (process.TotalProcessorTime - cpu).TotalMilliseconds;
         Assert.All(rows, row => Assert.Single(row.Scores));
         Assert.False(emitted.Reader.TryRead(out _));
-        output.WriteLine($"Synthetic 2000 ordinary songs / 13 snapshots: previous CPU {beforeCpu:F1} ms, wall {beforeWall:F1} ms; current CPU {afterCpu:F1} ms, wall {afterWall:F1} ms");
+        output.WriteLine($"2000 songs in 13 snapshots: CPU {(process.TotalProcessorTime - cpu).TotalMilliseconds:F1} ms, wall {watch.Elapsed.TotalMilliseconds:F1} ms");
+        return last;
     }
 
     [Fact]
@@ -85,41 +89,6 @@ public sealed class RankedSearchSnapshotsPerformanceTests(ITestOutputHelper outp
         Assert.NotNull(pending);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending!.WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.Equal(1, writes);
-    }
-
-    private static List<Picture> PreviousSnapshots(RankedSearchRow[] rows)
-    {
-        var sections = new List<RankedSearchRow>();
-        var mixed = new List<RankedSearchRow>();
-        var pictures = new List<Picture>();
-        for (var batch = 0; batch < 13; batch++)
-        {
-            sections.AddRange(Batch(rows, batch));
-            var all = sections.ToArray();
-            foreach (var row in all) row.Item["score"] = SearchRelevanceRanker.ScoreSong(Query, row.Song!, hasKnownDurationVersion: true);
-            PreviousRank(sections, batch == 0);
-            var byId = all.ToDictionary(row => row.Song!.Id);
-            var result = new MusicSearchResult<object>(all.Select(row => new MusicSearchEntry<object> { Song = row.Song }).ToArray(), [], []);
-            mixed.AddRange(MusicSearchService.RankTogether(Query, result).Select(entry => byId[entry.Song!.Id]).Where(row => !mixed.Contains(row)));
-            PreviousRank(mixed, batch == 0);
-            pictures.Add(new(sections.Select(row => (row.Song!.Id, row.Score)).ToArray(), mixed.Select(row => (row.Song!.Id, row.Score)).ToArray()));
-        }
-        return pictures;
-    }
-
-    private static void PreviousRank(List<RankedSearchRow> rows, bool first)
-    {
-        if (first)
-        {
-            var ordered = rows.OrderByDescending(row => row.Score).ThenBy(row => row.Native == null).ToArray();
-            rows.Clear();
-            rows.AddRange(ordered);
-            return;
-        }
-        for (var index = 1; index < rows.Count; index++)
-            for (var position = index; position > 0 && (rows[position].Native != null && rows[position - 1].Native == null
-                     ? rows[position].Score >= rows[position - 1].Score : rows[position].Score >= rows[position - 1].Score + 5); position--)
-                (rows[position - 1], rows[position]) = (rows[position], rows[position - 1]);
     }
 
     private static RankedSearchRow[] MakeRows() => Enumerable.Range(0, 2000).Select(MakeRow).ToArray();

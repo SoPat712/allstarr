@@ -5,32 +5,41 @@ public static partial class SearchRelevanceRanker
     [System.Text.RegularExpressions.GeneratedRegex(@"(?:[#(\[]|\s[-–—:]\s)([^)\]]+)")]
     private static partial System.Text.RegularExpressions.Regex VersionSegmentRegex();
 
-    [System.Text.RegularExpressions.GeneratedRegex(@"\b(edit|demo|outtake)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    // Leaks are numbered and labelled by what kind of file they are: "Umbrella [V2] [OG File]".
+    [System.Text.RegularExpressions.GeneratedRegex(@"\b(edit|demo|outtake|og file|snippet|flip|bootleg|mash-?up|v\d+(?:\.\d+)?)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex OtherVersionRegex();
 
+    [System.Text.RegularExpressions.GeneratedRegex(@"[\(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s+(?<who>[^\)\]]+)[\)\]]|\s(?:feat\.?|ft\.?|featuring)\s+(?<who>[^\(\)\[\]]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex GuestsInTitleRegex();
+
     public static double Score(string query, string name, string? artist = null, string? album = null,
-        string? albumArtist = null, CancellationToken cancellationToken = default) => Score(query, name, artist, album, albumArtist, null, cancellationToken);
+        string? albumArtist = null, CancellationToken cancellationToken = default) =>
+        Score(query, name, artist, album, albumArtist, null, null, cancellationToken);
 
     private static double Score(string query, string name, string? artist, string? album,
-        string? albumArtist, IEnumerable<string>? alternateTitles, CancellationToken cancellationToken)
+        string? albumArtist, IEnumerable<string>? alternateTitles, IEnumerable<string>? otherCredits, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(query) || string.IsNullOrWhiteSpace(name)) return 0;
         var queryTokens = Tokens(query);
         if (queryTokens.Count == 0 || Tokens(name).Count == 0) return 0;
-        var typedBesideArtist = TypedBesideArtist(queryTokens, artist, albumArtist);
-        var fit = TitleFit(query, name, artist, typedBesideArtist, queryTokens, cancellationToken);
+        var guests = Guests(name, artist, otherCredits);
+        var typedBesideCredits = TypedBesideCredits(queryTokens, artist, albumArtist, guests);
+        var fit = TitleFit(query, name, artist, guests, typedBesideCredits, queryTokens, cancellationToken);
         foreach (var alias in (alternateTitles ?? []).Take(8).Where(value =>
                      !string.IsNullOrWhiteSpace(value) && value.Length <= 500 && value == value.Trim() && !value.Any(char.IsControl)))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var candidate = TitleFit(query, alias, artist, typedBesideArtist, queryTokens, cancellationToken);
+            var candidate = TitleFit(query, alias, artist, guests, typedBesideCredits, queryTokens, cancellationToken);
             if (candidate.Score > fit.Score || candidate.Score == fit.Score && candidate.MatchesMainArtist)
                 fit = candidate;
         }
         var (score, matchesMainArtist) = fit;
-        if (typedBesideArtist.Count > 0 && !string.IsNullOrWhiteSpace(album) && NamedAlbumFit(typedBesideArtist, album) is > 0 and var albumFit)
+        if (typedBesideCredits.Any(typed => typed.ByMainArtist) && !string.IsNullOrWhiteSpace(album) &&
+            NamedAlbumFit(typedBesideCredits, album) is > 0 and var albumFit)
             (score, matchesMainArtist) = (Math.Max(score, albumFit), true);
+        else if (typedBesideCredits.Count == 0 && !string.IsNullOrWhiteSpace(album) && IsTypedWithAlbum(queryTokens, name, album))
+            score = Math.Max(score, 100);
         cancellationToken.ThrowIfCancellationRequested();
 
         var requestedVariants = VariantTags(query, requireDecoration: false);
@@ -42,7 +51,7 @@ public static partial class SearchRelevanceRanker
             !tag.StartsWith("remix:", StringComparison.Ordinal) &&
             (tag != "remix" || FuzzyMatcher.HasOtherRemixer(name, artist, albumArtist)));
         if (special.Select(Compact).Where(variants.Contains).Except(requestedVariants).Any()) score = Math.Max(0, score - 15);
-        score += Math.Min(15, variants.Intersect(requestedVariants).Count() * 10);
+        score += Math.Min(15, variants.Intersect(requestedVariants).Count() * VersionTyped);
         var recordingText = string.Join(" ", name, artist, albumArtist, album);
         if (FuzzyMatcher.BackingRecordingTags(recordingText).Except(FuzzyMatcher.BackingRecordingTags(query)).Any() ||
             FuzzyMatcher.HasCoverRecordingLabel(recordingText) &&
@@ -58,8 +67,8 @@ public static partial class SearchRelevanceRanker
         return Math.Round(score / 5, MidpointRounding.AwayFromZero) * 5;
     }
 
-    private static (double Score, bool MatchesMainArtist) TitleFit(
-        string query, string name, string? artist, IReadOnlyList<HashSet<string>> typedBesideArtist, IReadOnlySet<string> queryTokens,
+    private static (double Score, bool MatchesMainArtist) TitleFit(string query, string name, string? artist,
+        IReadOnlyCollection<HashSet<string>> guests, IReadOnlyList<TypedTitle> typedBesideCredits, IReadOnlySet<string> queryTokens,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -69,22 +78,41 @@ public static partial class SearchRelevanceRanker
         var titleCoverage = (double)queryTokens.Count(nameTokens.Contains) / queryTokens.Count;
         var titleScore = Similarity(query, name, cancellationToken);
         if (nameTokens.IsProperSubsetOf(queryTokens) || EndsInsideATypedWord(query, name, nameTokens, queryTokens)) titleScore *= titleCoverage;
+        double Coverage(HashSet<string> words)
+        {
+            var matched = queryTokens.Count(words.Contains);
+            return 100 * (0.9 * matched / queryTokens.Count + 0.1 * matched / words.Count);
+        }
         var combined = Tokens($"{name} {artist}");
-        var matched = queryTokens.Count(combined.Contains);
-        var coverageScore = 100 * (0.9 * matched / queryTokens.Count + 0.1 * matched / combined.Count);
+        var coverageScore = Coverage(combined);
+        if (guests.Count > 0) coverageScore = Math.Max(coverageScore, Coverage(guests.Aggregate(combined.ToHashSet(StringComparer.Ordinal),
+            (words, guest) => { words.UnionWith(guest); return words; })) - GuestStep);
         var combinedScore = Similarity(query, $"{name} {artist}", cancellationToken);
         if (combined.IsProperSubsetOf(queryTokens) || EndsInsideATypedWord(query, $"{name} {artist}", combined, queryTokens))
-            combinedScore *= (double)matched / queryTokens.Count;
+            combinedScore *= (double)queryTokens.Count(combined.Contains) / queryTokens.Count;
         var score = Math.Max(titleScore, Math.Max(coverageScore, combinedScore));
 
-        if (typedBesideArtist.Count == 0) return (score, false);
-        var artistTitleCoverage = typedBesideArtist.Max(typed => (double)typed.Count(nameTokens.Contains) / typed.Count);
+        // "Dancing Queen" is all title, so a cover of it by Queen isn't what was typed with its artist.
+        if (typedBesideCredits.Count == 0 || nameTokens.SetEquals(queryTokens)) return (score, false);
         // "Views" is what "drake views" asks for; "Views From the 6" only has the word in it. A version named after the title
         // has its own rules.
         var saysMore = !Tokens(VersionSegmentRegex().Replace(name, " ")).IsSubsetOf(queryTokens);
-        score = Math.Max(score, 100 * artistTitleCoverage) + (saysMore ? TitleSaysMore : 30) * artistTitleCoverage;
-
-        return (score, artistTitleCoverage > 0);
+        var (best, byMainArtist) = (score, false);
+        foreach (var typed in typedBesideCredits)
+        {
+            var typedCoverage = (double)typed.Words.Count(nameTokens.Contains) / typed.Words.Count;
+            if (typedCoverage == 0) continue;
+            if (typed.IsVersion && !nameTokens.SetEquals(typed.Words))
+            {
+                // The version counts on its own.
+                best = Math.Min(best, score - VersionTyped);
+                continue;
+            }
+            byMainArtist |= typed.ByMainArtist;
+            best = Math.Max(best, Math.Max(score, 100 * typedCoverage) + ((saysMore ? TitleSaysMore : TitleAsTyped) -
+                (typed.ByMainArtist ? 0 : GuestStep)) * typedCoverage);
+        }
+        return (best, byMainArtist);
     }
 
     // "Blind" is found in "blinding lights remix" and "Kesh" in "kesha tik tok", but neither was typed: a shorter name that
@@ -98,44 +126,83 @@ public static partial class SearchRelevanceRanker
             text.All(character => character == ' ' || IsWordLetter(character));
     }
 
+    private const double TitleAsTyped = 30;
+    private const double VersionTyped = 10;
     // One five-point step below a title that is exactly what was typed beside the artist.
     private const double TitleSaysMore = 25;
+    // A guest counts for less than the song's own artist, so "sza" lists her own songs before those she sings a verse on.
+    private const double GuestStep = 5;
+    private const int GuestsRead = 8;
+
+    // Services name a guest in the song's credits, in its title ("Levitating (feat. DaBaby)") or in both.
+    private static HashSet<string>[] Guests(string name, string? artist, IEnumerable<string>? otherCredits) =>
+        FuzzyMatcher.SplitCredits(artist).Skip(1).Concat(otherCredits ?? [])
+            .Concat(GuestsInTitleRegex().Matches(name).SelectMany(match => FuzzyMatcher.SplitCredits(match.Groups["who"].Value)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Take(GuestsRead).Select(Tokens).Where(words => words.Count > 0).ToArray();
+
+    /// <param name="Words">What was typed beside the names of the song's artists.</param>
+    /// <param name="ByMainArtist">Whether the main artist is among the names typed, or only a guest.</param>
+    private readonly record struct TypedTitle(HashSet<string> Words, bool ByMainArtist)
+    {
+        /// <summary>"Acoustic" beside a name asks for a version; it isn't the title of every acoustic song by a band of that name.</summary>
+        internal bool IsVersion { get; } = Words.All(word => FuzzyMatcher.SemanticVersionTags(word).Count > 0 || OtherVersionRegex().IsMatch(word));
+    }
 
     /// <summary>
-    /// What was typed beside the song's main artist, once for every credit that was typed in full. Only complete main-artist
-    /// credits supply artist context; title annotations cannot supply it. "The" may be left out of an artist's name.
+    /// What was typed beside the song's artists, once for every credit of the main artist that was typed in full, or else
+    /// beside its guests ("umbrella jay z"). Only complete credits supply artist context; title annotations cannot supply it.
+    /// "The" may be left out of an artist's name.
     /// </summary>
-    private static List<HashSet<string>> TypedBesideArtist(IReadOnlySet<string> queryTokens, string? artist, string? albumArtist)
+    private static List<TypedTitle> TypedBesideCredits(IReadOnlySet<string> queryTokens, string? artist, string? albumArtist,
+        IReadOnlyCollection<HashSet<string>> guests)
     {
-        var typed = new List<HashSet<string>>(2);
-        foreach (var credit in new[] { artist, albumArtist })
+        var typed = new List<TypedTitle>(2);
+        if (queryTokens.Count < 2) return typed;
+        var guestWords = guests.Where(words => words.IsSubsetOf(queryTokens)).SelectMany(words => words).ToHashSet(StringComparer.Ordinal);
+        // A band may have a comma or an "and" in its name ("Earth, Wind & Fire"), so the whole credit is tried as well.
+        foreach (var name in new[] { artist, albumArtist }.SelectMany(credit => new[] { FuzzyMatcher.SplitCredits(credit).FirstOrDefault(), credit })
+                     .Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            if (FuzzyMatcher.SplitCredits(credit).FirstOrDefault() is not { } name || string.IsNullOrWhiteSpace(name)) continue;
-            var tokens = Tokens(name);
+            var tokens = Tokens(name!);
             if (tokens.Count > 1 && !queryTokens.Contains("the")) tokens.Remove("the");
-            if (tokens.Count > 0 && tokens.IsProperSubsetOf(queryTokens)) typed.Add(queryTokens.Except(tokens).ToHashSet(StringComparer.Ordinal));
+            if (tokens.Count == 0 || !tokens.IsProperSubsetOf(queryTokens)) continue;
+            var left = queryTokens.Except(tokens).ToHashSet(StringComparer.Ordinal);
+            var title = left.Except(guestWords).ToHashSet(StringComparer.Ordinal);
+            typed.Add(new(title.Count > 0 ? title : left, true));
         }
+        if (typed.Count == 0 && guestWords.Count > 0 && queryTokens.Except(guestWords).ToHashSet(StringComparer.Ordinal) is { Count: > 0 } beside)
+            typed.Add(new(beside, false));
         return typed;
     }
 
     // "tame impala currents" asks for the songs of that album. They come right after the artist's songs of that title and
     // before others that only carry both names. An album that has more words in its name than were typed counts for less.
-    private static double NamedAlbumFit(IReadOnlyList<HashSet<string>> typedBesideArtist, string album)
+    private static double NamedAlbumFit(IReadOnlyList<TypedTitle> typedBesideCredits, string album)
     {
         var tokens = Tokens(album);
-        return typedBesideArtist.Max(typed => !typed.IsSubsetOf(tokens) ? 0 : typed.Count == tokens.Count ? 100 + TitleSaysMore : 105);
+        return typedBesideCredits.Where(typed => typed.ByMainArtist)
+            .Max(typed => !typed.Words.IsSubsetOf(tokens) ? 0 : typed.Words.Count == tokens.Count ? 100 + TitleSaysMore : 105);
+    }
+
+    // "let it go frozen" and "city of stars la la land": songs of films are asked for by the film, which is only in the album.
+    private static bool IsTypedWithAlbum(HashSet<string> queryTokens, string name, string album)
+    {
+        if (queryTokens.Count < 2) return false;
+        var title = Tokens(name);
+        return title.Count > 0 && title.IsProperSubsetOf(queryTokens) && queryTokens.Except(title).ToHashSet(StringComparer.Ordinal).IsSubsetOf(Tokens(album));
     }
 
     public static double ScoreSong(string query, string title, string? artist, string? album = null,
         string? albumArtist = null, double? durationSeconds = null, bool provenRecording = false,
         bool hasKnownDurationVersion = false, CancellationToken cancellationToken = default) =>
-        ScoreSong(query, title, artist, album, albumArtist, durationSeconds, provenRecording, hasKnownDurationVersion, null, cancellationToken);
+        ScoreSong(query, title, artist, album, albumArtist, durationSeconds, provenRecording, hasKnownDurationVersion, null, null, cancellationToken);
 
     private static double ScoreSong(string query, string title, string? artist, string? album,
         string? albumArtist, double? durationSeconds, bool provenRecording,
-        bool hasKnownDurationVersion, IEnumerable<string>? alternateTitles, CancellationToken cancellationToken)
+        bool hasKnownDurationVersion, IEnumerable<string>? alternateTitles, IEnumerable<string>? otherCredits,
+        CancellationToken cancellationToken)
     {
-        var score = Score(query, title, artist, album, albumArtist, alternateTitles, cancellationToken);
+        var score = Score(query, title, artist, album, albumArtist, alternateTitles, otherCredits, cancellationToken);
         if (durationSeconds is > 0 and < 60) score = Math.Max(0, score - 30);
         else if (durationSeconds is not > 0 && hasKnownDurationVersion) score = Math.Max(0, score - 25);
         // Recording evidence breaks relevance ties without overtaking the next relevance band.
@@ -214,13 +281,11 @@ public static partial class SearchRelevanceRanker
             // A plain "(Edit)" or "(Demo)" is another version too, though matching has no name for it.
             if (named.Count == 0 && OtherVersionRegex().Match(segment) is { Success: true } version) tags.Add(version.Value.ToLowerInvariant());
         }
+        // "[V3] [OG File]" is one leak, and its whole file, so it stands level with "[V2]".
+        if (tags.Contains("og file") && tags.Any(tag => tag.Length > 1 && tag[0] == 'v' && char.IsAsciiDigit(tag[1]))) tags.Remove("og file");
         return tags;
     }
 
     private static string Compact(string text) =>
         string.Concat(text.Where(character => !char.IsWhiteSpace(character))).ToLowerInvariant();
-
-    // Stable sorting keeps local results first only on ties, then preserves each source's order.
-    public static List<T> Merge<T>(IEnumerable<T> local, IEnumerable<T> external, Func<T, double> score) =>
-        local.Concat(external).OrderByDescending(score).ToList();
 }

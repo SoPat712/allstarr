@@ -27,8 +27,9 @@ public sealed class RankedSearchSnapshotsTests
         };
         var merged = new MusicSearchResult<object>([new() { Song = song }],
             [new() { Album = album }, new() { Playlist = playlist }], [new() { Artist = artist }]);
-        var expected = MusicSearchService.RankTogether(query, merged)
-            .Select(entry => entry.Artist?.Id ?? entry.Album?.Id ?? entry.Playlist?.Id ?? entry.Song!.Id).ToArray();
+        static string[] Together(MusicSearchResult<object> lists) => MusicSearchService.RankTogether(query, lists)
+            .Select(entry => entry.Artist?.Id ?? entry.Album?.Id ?? entry.Playlist?.Id ?? entry.Song!.Id).Take(4).ToArray();
+        var late = new Song { Id = "near-tie", Title = "Supermarket", Artist = "Say Now", Duration = 200, Isrc = "USAA12345678" };
         var clock = new ManualTimeProvider();
         var emitted = Channel.CreateUnbounded<JsonNode>();
         var snapshots = new RankedSearchSnapshots(query, 4, ["songs", "albums", "artists", "playlists"], "preferred", clock,
@@ -39,15 +40,14 @@ public sealed class RankedSearchSnapshotsTests
         await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(400));
         clock.Advance(TimeSpan.FromMilliseconds(400));
         var first = await emitted.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Equal(expected, first["items"]!.AsArray().Select(item => item!["Id"]!.GetValue<string>()));
+        Assert.Equal(Together(merged), first["items"]!.AsArray().Select(item => item!["Id"]!.GetValue<string>()));
         Assert.Contains(first["items"]!.AsArray(), item => item!["Id"]!.GetValue<string>() == first["top"]!["Id"]!.GetValue<string>());
-        await snapshots.AddAsync("last", [Row("near-tie", "songs", 96, song:
-            new Song { Id = "near-tie", Title = "Supermarket", Artist = "Say Now", Duration = 200, Isrc = "USAA12345678" })], CancellationToken.None);
+        await snapshots.AddAsync("last", [Row(late.Id, "songs", 96, song: late)], CancellationToken.None);
         snapshots.Complete([]);
         await running.WaitAsync(TimeSpan.FromSeconds(5));
         var final = await emitted.Reader.ReadAsync();
         Assert.Equal(4, final["items"]!.AsArray().Count);
-        Assert.Equal(expected, final["items"]!.AsArray().Select(item => item!["Id"]!.GetValue<string>()));
+        Assert.Equal(Together(merged with { Songs = [new() { Song = late }, .. merged.Songs] }), final["items"]!.AsArray().Select(item => item!["Id"]!.GetValue<string>()));
         Assert.All(final["items"]!.AsArray(), item => Assert.NotNull(item!["score"]));
     }
 
@@ -97,7 +97,7 @@ public sealed class RankedSearchSnapshotsTests
         Assert.Equal("late-provider", final.Value["late"]![0]!.GetValue<string>());
         Assert.Equal("exact", final.Value["top"]!["Id"]!.GetValue<string>());
         Assert.Equal(["fast", "preferred", "third", "fourth"], final.Value["providers"]!.AsArray().Select(value => value!.GetValue<string>()));
-        Assert.Equal(["brick", "near-tie"], final.Value["sections"]!["songs"]!.AsArray().Select(value => value!["Id"]!.GetValue<string>()));
+        Assert.Equal(["near-tie", "brick"], final.Value["sections"]!["songs"]!.AsArray().Select(value => value!["Id"]!.GetValue<string>()));
         Assert.Equal(["songs", "artists"], final.Value["sections"]!.AsObject().Select(pair => pair.Key));
         Assert.All(final.Value["sections"]!.AsObject(), section => Assert.True(section.Value!.AsArray().Count <= 2));
         Assert.True(second.At - first.At >= TimeSpan.FromMilliseconds(250));
@@ -159,7 +159,7 @@ public sealed class RankedSearchSnapshotsTests
     }
 
     [Fact]
-    public async Task RankedSnapshotsKeepFourPointBarriersWhenMergingNewRows()
+    public async Task RankedSnapshotsPutNewRowsWhereTheyBelongWhateverIsAlreadyListed()
     {
         var clock = new ManualTimeProvider();
         var emitted = Channel.CreateUnbounded<JsonNode>();
@@ -175,7 +175,7 @@ public sealed class RankedSearchSnapshotsTests
         snapshots.Complete([]);
         await running.WaitAsync(TimeSpan.FromSeconds(5));
         var final = await emitted.Reader.ReadAsync();
-        Assert.Equal(["a", "b", "c", "d"], final["sections"]!["songs"]!.AsArray().Select(row => row!["Id"]!.GetValue<string>()));
+        Assert.Equal(["d", "c", "b", "a"], final["sections"]!["songs"]!.AsArray().Select(row => row!["Id"]!.GetValue<string>()));
     }
 
     [Fact]
@@ -288,11 +288,11 @@ public sealed class RankedSearchSnapshotsTests
     }
 
     [Fact]
-    public async Task RankedSnapshotsPlaceASongWhereTheListenersFirstServiceListsItWhicheverAnswersFirst()
+    public async Task RankedSnapshotsPlaceSongsByWhatTheServicesAgreeOnWhicheverAnswersFirst()
     {
         static RankedSearchRow Halo(string source, string artist, string? isrc = null) => ServiceRow($"{source}-{artist}", source,
             new Song { Id = $"{source}-{artist}", Title = "Halo", Artist = artist, Duration = 200 + artist.Length, Isrc = isrc });
-        // Apple lists the well-known one first, Deezer last, and the third service knows no recording codes.
+        // Two services list the well-known one, one of them last, and the third service knows no recording codes.
         var answers = new Dictionary<string, Func<RankedSearchRow[]>>
         {
             ["apple"] = () => [Halo("apple", "Beyonce", "USSM10804556"), Halo("apple", "Haley James Scott", "USWB10600001"), Halo("apple", "Soil", "USJRP0110001")],
@@ -323,7 +323,7 @@ public sealed class RankedSearchSnapshotsTests
             var last = await emitted.Reader.ReadAsync();
             while (emitted.Reader.TryRead(out var update)) last = update;
 
-            Assert.Equal(["apple-Beyonce", "apple-Haley James Scott", "apple-Soil", "deezer-Zuriel", "jiosaavn-Rang", "jiosaavn-Vapor Canvas"], Ids(last, "songs"));
+            Assert.Equal(["apple-Beyonce", "apple-Soil", "apple-Haley James Scott", "deezer-Zuriel", "jiosaavn-Rang", "jiosaavn-Vapor Canvas"], Ids(last, "songs"));
             Assert.Equal(Ids(last, "songs"), last["items"]!.AsArray().Select(item => item!["Id"]!.GetValue<string>()));
         }
     }

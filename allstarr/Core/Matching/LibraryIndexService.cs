@@ -114,6 +114,10 @@ public interface ILibraryIndexService
     /// <summary>Library songs whose title and artist hold every word of a search, best first.</summary>
     Task<LibraryWordMatch[]> FindByWordsAsync(ProtocolExecutionContext context, string query, int limit,
         CancellationToken cancellationToken = default) => Task.FromResult(Array.Empty<LibraryWordMatch>());
+
+    /// <summary>The library albums and artist a search names together, as "evermore taylor swift" does.</summary>
+    Task<LibraryNameMatch> FindNamesAsync(ProtocolExecutionContext context, string query, int limit,
+        CancellationToken cancellationToken = default) => Task.FromResult(LibraryNameMatch.None);
 }
 
 public sealed partial class LibraryIndexService : ILibraryIndexService

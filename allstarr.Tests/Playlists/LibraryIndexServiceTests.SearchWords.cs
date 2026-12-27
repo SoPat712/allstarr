@@ -67,6 +67,48 @@ public sealed partial class LibraryIndexServiceTests
         Assert.Empty(await _service.FindByWordsAsync(viewer, query, 20));
     }
 
+    [Theory]
+    [InlineData("mona lisa dominic fike", "Mona Lisa", "Dominic Fike")]
+    [InlineData("dominic fike mona lisa", "Mona Lisa", "Dominic Fike")]
+    // The name typed last may still be unfinished.
+    [InlineData("mona lisa domi", "Mona Lisa", "Dominic Fike")]
+    [InlineData("dominic fike mon", "Mona Lisa", "Dominic Fike")]
+    // One name alone, or an artist beside words that name nothing of theirs, is left to the media server.
+    [InlineData("mona lisa", null, null)]
+    [InlineData("dominic fike", null, null)]
+    [InlineData("griff mona lisa", null, null)]
+    [InlineData("lisa dominic fike", null, null)]
+    public async Task SearchFindsTheAlbumAndArtistTypedTogether(string query, string? album, string? artist)
+    {
+        var viewer = await SeedSearchWordsAsync();
+        var names = await _service.FindNamesAsync(viewer, query, 2);
+        Assert.Equal(album == null ? [] : [new LibraryAlbumName(album, artist!)], names.Albums);
+        Assert.Equal(artist, names.Artist);
+    }
+
+    [Fact]
+    public async Task SearchListsTheListenersAlbumAndArtistWhenBothNamesAreTyped()
+    {
+        var viewer = await SeedSearchWordsAsync();
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "mona lisa dominic fike", 0, 20, 20, null))
+            .ReturnsAsync(new SearchResult { Albums = [new Album { Id = "ext-deezer-album-mona", Title = "Mona Lisa", Artist = "Dominic Fike", ExternalProvider = "deezer", ExternalId = "mona" }] });
+        // The media server looks for all the words in one name.
+        var native = new Mock<INativeMusicSearch<string>>();
+        native.Setup(item => item.SearchAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        native.Setup(item => item.SearchAgainAsync("Mona Lisa", It.IsAny<CancellationToken>())).ReturnsAsync(
+            [new(MusicItemKind.Album, "own-album", "Mona Lisa", "Dominic Fike", ""), new(MusicItemKind.Album, "other-album", "Mona Lisa", "Somebody Else", "")]);
+        native.Setup(item => item.SearchAgainAsync("Dominic Fike", It.IsAny<CancellationToken>())).ReturnsAsync(
+            [new(MusicItemKind.Artist, "own-artist", "Dominic Fike", null, ""), new(MusicItemKind.Album, "another-album", "Sunburn", "Dominic Fike", "")]);
+
+        var result = await new MusicSearchService(gateway.Object, _service, factory: _factory).SearchAsync(viewer,
+            new MusicSearchRequest("mona lisa dominic fike", MusicSearchWindow.None, new(20), new(20), MusicSearchWindow.None), native.Object);
+
+        // The service's copy of the album the listener has is left out.
+        Assert.Equal(["own-album"], result.Albums.Select(entry => entry.Native?.Id ?? entry.Album!.Id));
+        Assert.Equal(["own-artist"], result.Artists.Select(entry => entry.Native?.Id ?? entry.Artist!.Id));
+    }
+
     [Fact]
     public async Task SearchWordsWaitForNothingBeforeTheLibraryIndexIsBuilt()
     {

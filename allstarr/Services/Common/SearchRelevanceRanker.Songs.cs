@@ -6,7 +6,10 @@ public static partial class SearchRelevanceRanker
 {
     /// <inheritdoc cref="Fits(string, string, string?, string?)"/>
     public static bool Fits(string query, Song song) => song.AlternateTitles.Prepend(song.Title)
-        .Any(title => !string.IsNullOrWhiteSpace(title) && Fits(query, title, song.Artist, song.AlbumArtist));
+        .Any(title => !string.IsNullOrWhiteSpace(title) && Fits(query, title, Credits(song), song.AlbumArtist));
+
+    /// <summary>Everybody credited with the song, the main artist first.</summary>
+    public static string Credits(Song song) => song.Artists.Count > 1 ? string.Join(", ", song.Artists) : song.Artist;
 
     public static double ScoreSong(string query, Song song, bool hasKnownDurationVersion = false, CancellationToken cancellationToken = default)
     {
@@ -15,6 +18,6 @@ public static partial class SearchRelevanceRanker
             song.PreciseDuration?.TotalSeconds ?? song.Duration,
             song.CanonicalRecordingId is { } recording && recording != Guid.Empty ||
             song.Isrc?.Count(char.IsLetterOrDigit) == 12, hasKnownDurationVersion,
-            song.IsLocal ? null : song.AlternateTitles, cancellationToken);
+            song.IsLocal ? null : song.AlternateTitles, song.Artists.Skip(1), cancellationToken);
     }
 }

@@ -197,6 +197,9 @@ public sealed class SearchedLibraryCopies<TPayload>(INativeMusicSearch<TPayload>
 {
     public Task<IReadOnlyList<NativeMusicItem<TPayload>>> SearchAsync(CancellationToken cancellationToken) => inner.SearchAsync(cancellationToken);
 
+    public Task<IReadOnlyList<NativeMusicItem<TPayload>>> SearchAgainAsync(string spelling, CancellationToken cancellationToken) =>
+        inner.SearchAgainAsync(spelling, cancellationToken);
+
     public async Task<NativeMusicItem<TPayload>?> GetSongAsync(string id, CancellationToken cancellationToken) =>
         (await KeepAsync([id], cancellationToken)).Count == 0 ? null : await inner.GetSongAsync(id, cancellationToken);
 

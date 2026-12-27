@@ -105,14 +105,19 @@ public sealed class SubsonicNativeMusicSearch(
 {
     public bool IsJson { get; private set; } = format == "json";
 
-    public async Task<IReadOnlyList<NativeMusicItem<object>>> SearchAsync(CancellationToken cancellationToken)
+    public Task<IReadOnlyList<NativeMusicItem<object>>> SearchAsync(CancellationToken cancellationToken) => SearchAsync(parameters, cancellationToken);
+
+    public Task<IReadOnlyList<NativeMusicItem<object>>> SearchAgainAsync(string spelling, CancellationToken cancellationToken) =>
+        SearchAsync(parameters.SetValue("query", spelling), cancellationToken);
+
+    private async Task<IReadOnlyList<NativeMusicItem<object>>> SearchAsync(SubsonicRequestParameters asked, CancellationToken cancellationToken)
     {
-        if (folders == null) return await SearchAsync(parameters, cancellationToken);
-        var found = await Task.WhenAll(folders.Select(folder => SearchAsync(parameters.SetValue("musicFolderId", folder), cancellationToken)));
+        if (folders == null) return await ReadAsync(asked, cancellationToken);
+        var found = await Task.WhenAll(folders.Select(folder => ReadAsync(asked.SetValue("musicFolderId", folder), cancellationToken)));
         return found.SelectMany(rows => rows).DistinctBy(item => (item.Kind, item.Id)).ToList();
     }
 
-    private async Task<IReadOnlyList<NativeMusicItem<object>>> SearchAsync(SubsonicRequestParameters asked, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<NativeMusicItem<object>>> ReadAsync(SubsonicRequestParameters asked, CancellationToken cancellationToken)
     {
         var response = await proxy.RelaySafeAsync($"rest/{method}", asked, cancellationToken);
         IsJson = format == "json" || response.ContentType?.Contains("json") == true;

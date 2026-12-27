@@ -114,6 +114,122 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(library, ids.FirstOrDefault());
     }
 
+    [Theory]
+    [InlineData("/Items?SearchTerm=metalica&IncludeItemTypes=Audio&Recursive=true&Limit=20&api_key=fixture-key", "Items")]
+    [InlineData("/Search/Hints?SearchTerm=metalica&IncludeItemTypes=Audio&Limit=20&api_key=fixture-key", "SearchHints")]
+    public async Task JellyfinSearch_AsksTheMediaServerForWhatTheServicesTakeAMisspeltSearchToMean(string path, string list)
+    {
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(),
+            It.IsAny<int>(), null)).ReturnsAsync(new SearchResult
+            {
+                Reading = new("metalica", "metallica"),
+                Songs = [new Song { Id = "ext-applemusic-song-one", ExternalProvider = "applemusic", ExternalId = "one", Title = "One", Artist = "Metallica", Duration = 447 }]
+            });
+        gateway.Setup(item => item.SearchPlaylistsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<int>())).ReturnsAsync([]);
+        using var factory = new ProtocolFactory("Jellyfin", request =>
+        {
+            if (BackendRoute(request) == "/Users/Me") return Json(200, """{"Id":"user-1"}""");
+            var term = QueryHelpers.ParseQuery(request.RequestUri!.Query).FirstOrDefault(pair =>
+                pair.Key.Equals("SearchTerm", StringComparison.OrdinalIgnoreCase)).Value.ToString();
+            var rows = term == "metallica" ? """[{"Id":"native-fuel","Name":"Fuel","Type":"Audio","Artists":["Metallica"],"Album":"Reload","RunTimeTicks":2690000000}]""" : "[]";
+            return Json(200, $$"""{"{{list}}":{{rows}},"TotalRecordCount":1}""");
+        }, services =>
+        {
+            services.RemoveAll<IProtocolProviderGateway>();
+            services.AddSingleton(gateway.Object);
+        });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        // The listener's own song comes first, as it does when the name is typed right.
+        Assert.Equal(["native-fuel", "ext-applemusic-song-one"], body.RootElement.GetProperty(list).EnumerateArray().Select(item => item.GetProperty("Id").GetString()));
+    }
+
+    [Fact]
+    public async Task SubsonicSearch_AsksTheMediaServerForWhatTheServicesTakeAMisspeltSearchToMean()
+    {
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(),
+            It.IsAny<int>(), It.IsAny<string?>())).ReturnsAsync(() => new SearchResult
+            {
+                Reading = new("metalica", "metallica"),
+                Songs = [new Song { Id = "ext-applemusic-song-one", ExternalProvider = "applemusic", ExternalId = "one", Title = "One", Artist = "Metallica", Duration = 447 }]
+            });
+        using var factory = new ProtocolFactory("Subsonic", request =>
+        {
+            var query = QueryHelpers.ParseQuery(request.RequestUri!.Query);
+            if (!request.RequestUri.AbsolutePath.Contains("search3", StringComparison.Ordinal)) return Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
+            var songs = query["query"] == "metallica" ? """[{"id":"own-fuel","title":"Fuel","artist":"Metallica","album":"Reload","duration":269}]""" : "[]";
+            return Json(200, """{"subsonic-response":{"status":"ok","searchResult3":{"song":""" + songs + "}}}");
+        }, services =>
+        {
+            services.RemoveAll<IProtocolProviderGateway>();
+            services.AddSingleton(gateway.Object);
+        }, new Dictionary<string, string?> { ["Subsonic:EnableExternalPlaylists"] = "false" });
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/rest/search3?u=listener&p=secret&v=1.16.1&c=fixture&f=json&query=metalica&songCount=20&albumCount=0&artistCount=0");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(["own-fuel", "ext-applemusic-song-one"], body.RootElement.GetProperty("subsonic-response").GetProperty("searchResult3")
+            .GetProperty("song").EnumerateArray().Select(song => song.GetProperty("id").GetString()));
+    }
+
+    [Fact]
+    public async Task ClientApiV2_AMisspeltSearchFindsTheListenersOwnSongsOnceTheServicesAgreeOnTheName()
+    {
+        static SearchResult Answer(string service)
+        {
+            var result = new SearchResult
+            {
+                Songs = [new Song { Id = $"ext-{service}-song-one", ExternalProvider = service, ExternalId = "one", Title = "One", Artist = "Metallica", Album = "Justice", Duration = 447 }]
+            };
+            result.Listing = SearchListing.Of(result);
+            return result;
+        }
+        var gateway = V2BatchGateway();
+        gateway.Setup(item => item.GetProviderOrder(It.IsAny<allstarr.Core.Capabilities.ProviderCapabilityKind>())).Returns(["applemusic", "qobuz"]);
+        gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>())).ReturnsAsync(["applemusic", "qobuz"]);
+        gateway.Setup(item => item.StreamSearchAsync(It.IsAny<ProtocolExecutionContext>(), "metalica", 20, true, true, true, true,
+                It.IsAny<Func<string, SearchResult, IReadOnlyList<ExternalPlaylist>, CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (ProtocolExecutionContext context, string query, int limit, bool songs, bool albums, bool artists, bool playlists,
+                Func<string, SearchResult, IReadOnlyList<ExternalPlaylist>, CancellationToken, Task> write, CancellationToken token) =>
+            {
+                await write("applemusic", Answer("applemusic"), [], token);
+                await write("qobuz", Answer("qobuz"), [], token);
+                return (IReadOnlyList<string>)[];
+            });
+        var searched = new List<string>();
+        using var factory = SearchV2Factory(gateway, request =>
+        {
+            const string song = """{"Items":[{"Id":"native-fuel","Name":"Fuel","Type":"Audio","Artists":["Metallica"],"Album":"Reload","RunTimeTicks":2690000000}],"TotalRecordCount":1}""";
+            var term = QueryHelpers.ParseQuery(request.RequestUri!.Query).FirstOrDefault(pair =>
+                pair.Key.Equals("SearchTerm", StringComparison.OrdinalIgnoreCase)).Value.ToString();
+            lock (searched) searched.Add(term);
+            // The media server knows no typos.
+            return Json(200, term.Length == 0 || term == "metallica" ? song : """{"Items":[],"TotalRecordCount":0}""");
+        });
+        using var icons = new ProviderIconFiles();
+        using var client = CreateClientApiClient(factory);
+        icons.Use(factory.Services);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+
+        using var response = await client.GetAsync("/allstarr/v1/search?q=metalica&limit=20", HttpCompletionOption.ResponseHeadersRead);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
+        JsonNode? last = null;
+        while (await reader.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(15)) is { } line) last = JsonNode.Parse(line);
+        Assert.True(last!["done"]!.GetValue<bool>());
+        Assert.Equal(V2Ids.TrackSource("native-fuel"), last["sections"]!["songs"]![0]!["id"]!.GetValue<string>());
+        Assert.Single(searched, term => term == "metallica");
+    }
+
     [Fact]
     public async Task ClientApi_SearchAsksForTheLibrarysSpellingWhileTheTypedWordIsStillBeingAnswered()
     {

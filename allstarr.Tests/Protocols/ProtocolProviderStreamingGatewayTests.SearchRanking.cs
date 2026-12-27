@@ -140,7 +140,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                 Assert.False(failProvider);
                 calls++;
                 return ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("deezer",
-                    [new(new("deezer", ProviderResourceKind.Track, "original"), "Renamed [V1]", [new("Daft Punk")],
+                    [new(new("deezer", ProviderResourceKind.Track, "original"), "Renamed", [new("Daft Punk")],
                         duration: TimeSpan.FromSeconds(156), alternateTitles: ["Get Lucky"])]));
             });
         var registry = MetadataRegistry(capability.Object);

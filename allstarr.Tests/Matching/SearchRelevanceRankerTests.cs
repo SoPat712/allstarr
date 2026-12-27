@@ -70,12 +70,12 @@ public sealed class SearchRelevanceRankerTests
     public void GenuineAlternateTitleImprovesFitWithoutReplacingTheDisplayedTitle(string query)
     {
         var song = System.Text.Json.JsonSerializer.Deserialize<allstarr.Models.Domain.Song>("""
-            {"Title":"Renamed [V1]","Artist":"Daft Punk","Duration":156,"AlternateTitles":["Get Lucky"]}
+            {"Title":"Renamed","Artist":"Daft Punk","Duration":156,"AlternateTitles":["Get Lucky"]}
             """)!;
 
         Assert.Equal(SearchRelevanceRanker.ScoreSong(query, "Get Lucky", "Daft Punk", durationSeconds: 156),
             SearchRelevanceRanker.ScoreSong(query, song));
-        Assert.Equal("Renamed [V1]", song.Title);
+        Assert.Equal("Renamed", song.Title);
         Assert.True(SearchRelevanceRanker.ScoreSong(query, song) >
             SearchRelevanceRanker.ScoreSong(query, song.Title, song.Artist, durationSeconds: song.Duration));
     }
@@ -323,8 +323,8 @@ public sealed class SearchRelevanceRankerTests
     [InlineData("the beatles")]
     public void AnArtistIsNamedWithoutTheAsWell(string query) =>
         Assert.Equal("the beatles", SearchRelevanceRanker.NamedArtist(query,
-            new[] { "Something", "Help!", "Yesterday" }.Select(title => (title, (string?)"The Beatles", (string?)null))
-                .Append(("Beatles", "Night Guitar", null))));
+            new[] { "Something", "Help!", "Yesterday" }.Select(title => new Song { Title = title, Artist = "The Beatles" })
+                .Append(new Song { Title = "Beatles", Artist = "Night Guitar" })));
 
     [Fact]
     public void ArtistAndTitleAreMatchedTogetherRegardlessOfQueryOrder()
@@ -489,6 +489,13 @@ public sealed class SearchRelevanceRankerTests
             .Select(number => new Song { Title = $"Song {(char)('a' + number)}", Artist = number == 1 ? "Charli XCX" : "Charli xcx" })
             .Concat(Enumerable.Range(1, others).Select(number => new Song { Title = "Charli", Artist = $"Band {(char)('a' + number)}" }))));
 
+    [Theory]
+    [InlineData("harry sty", "harry styles")]
+    [InlineData("har", null)]
+    public void ANameStillBeingTypedIsTheArtistWhoseSongsAreFound(string query, string? expected) =>
+        Assert.Equal(expected, SearchRelevanceRanker.NamedArtist(query, new[] { "As It Was", "Watermelon Sugar", "Adore You" }
+            .Select(title => new Song { Title = title, Artist = "Harry Styles" }).Append(new Song { Title = "Harry Sty", Artist = "Somebody" })));
+
     // Counts from real searches: many artists have an album called "Queen", and few have one called "News of the World".
     [Theory]
     [InlineData(6, 14, "queen")]
@@ -498,8 +505,94 @@ public sealed class SearchRelevanceRankerTests
     public void AlbumsAloneNameAnArtistWithFewerOfTheirOwn(int own, int others, string? expected)
     {
         static string Name(int number) => $"{(char)('a' + number % 26)}{(char)('a' + number / 26)}";
-        Assert.Equal(expected, SearchRelevanceRanker.NamedArtist("Queen", Array.Empty<Song>(), Enumerable.Range(1, own)
+        Assert.Equal(expected, SearchRelevanceRanker.ArtistNamedByAlbums("Queen", Enumerable.Range(1, own)
             .Select(number => new Album { Title = $"Album {Name(number)}", Artist = "Queen" })
-            .Concat(Enumerable.Range(1, others).Select(number => new Album { Title = "Queen", Artist = $"Band {Name(number)}" }))));
+            .Concat(Enumerable.Range(1, others).Select(number => new Album { Title = "Queen", Artist = $"Band {Name(number)}" })).Select(SearchRelevanceRanker.Found)));
+    }
+
+    private static Song Credited(string title, params string[] artists) =>
+        new() { Title = title, Artist = artists[0], Artists = [.. artists], Duration = 200 };
+
+    [Theory]
+    [InlineData("levitating dababy", "Levitating (feat. DaBaby)", new[] { "Dua Lipa" }, "Dua Lipa, DaBaby - Levitating (Lyrics)", "Night Uploads")]
+    [InlineData("umbrella jay z", "Umbrella", new[] { "Rihanna", "JAY-Z" }, "Rihanna - Umbrella [V2]", "Jay-Z")]
+    [InlineData("fortnight post malone", "Fortnight", new[] { "Taylor Swift", "Post Malone" }, "Taylor Swift, Post Malone - Fortnight (Night Remix)", "Night Uploads")]
+    [InlineData("luther sza", "luther", new[] { "Kendrick Lamar", "SZA" }, "luther sza (sped up)", "Night Uploads")]
+    [InlineData("rihanna jay z umbrella", "Umbrella", new[] { "Rihanna", "JAY-Z" }, "Umbrella Rihanna Jay Z", "Night Uploads")]
+    public void ASongTypedWithItsGuestComesBeforeUploadsThatOnlyCarryTheNames(string query, string title, string[] artists, string upload, string uploader) =>
+        Assert.True(SearchRelevanceRanker.ScoreSong(query, Credited(title, artists)) > SearchRelevanceRanker.ScoreSong(query, Credited(upload, uploader)));
+
+    [Fact]
+    public void ASongsOwnArtistCountsForMoreThanAGuest()
+    {
+        Assert.True(SearchRelevanceRanker.ScoreSong("sza", Credited("Kill Bill", "SZA")) >
+            SearchRelevanceRanker.ScoreSong("sza", Credited("luther", "Kendrick Lamar", "SZA")));
+        Assert.True(SearchRelevanceRanker.ScoreSong("work drake", Credited("Work", "Drake")) >
+            SearchRelevanceRanker.ScoreSong("work drake", Credited("Work", "Rihanna", "Drake")));
+        // A song they sing on isn't somebody else's when their name was typed.
+        Assert.Equal(90, SearchRelevanceRanker.ForNamedArtist(90, "sza", SearchRelevanceRanker.Credits(Credited("luther", "Kendrick Lamar", "SZA")), null));
+    }
+
+    [Theory]
+    [InlineData("bad habits acoustic", "Bad Habits (Acoustic)", "Ed Sheeran", "Motormouth (Acoustic)", "Bad Habits")]
+    [InlineData("hurt live", "Hurt (Live)", "Johnny Cash", "Morning (Live)", "Hurt")]
+    public void AVersionTypedBesideANameIsNotTheTitleOfEverySongByIt(string query, string title, string artist, string other, string named) =>
+        Assert.True(SearchRelevanceRanker.Score(query, title, artist) > SearchRelevanceRanker.Score(query, other, named));
+
+    [Theory]
+    [InlineData("dancing queen", "Dancing Queen", "King & Queen")]
+    [InlineData("somebody that i used to know", "Somebody That I Used to Know", "Somebody")]
+    public void ATitleThatIsAllThatWasTypedGainsNothingFromAnArtistNamedLikeAPartOfIt(string query, string title, string artist) =>
+        Assert.Equal(100, SearchRelevanceRanker.Score(query, title, artist));
+
+    [Fact]
+    public void ASongIsFoundByTheFilmItIsFrom()
+    {
+        var song = SearchRelevanceRanker.Score("let it go frozen", "Let It Go", "Idina Menzel", "Frozen (Original Motion Picture Soundtrack)");
+        Assert.Equal(100, song);
+        Assert.True(song > SearchRelevanceRanker.Score("let it go frozen", "Let It Go", "James Bay", "Chaos and the Calm"));
+    }
+
+    [Fact]
+    public void ALeaksNumberAndItsKindOfFileAreOneLabel()
+    {
+        double Score(string title) => SearchRelevanceRanker.Score("communicate", title, "Ariana Grande");
+        Assert.True(Score("Communicate") > Score("Communicate [V2]"));
+        Assert.True(Score("Communicate") > Score("Communicate [OG File]"));
+        Assert.Equal(Score("Communicate [V2]"), Score("Communicate [V3] [OG File]"));
+    }
+
+    [Fact]
+    public void ASongThatIsCalledLikeAVersionIsStillFoundByItsArtist() =>
+        Assert.Equal(130, SearchRelevanceRanker.Score("night uploads live", "Live", "Night Uploads"));
+
+    [Theory]
+    [InlineData("Blinding Lights (Somebody Flip)")]
+    [InlineData("Blinding Lights [Somebody Bootleg]")]
+    [InlineData("Blinding Lights (Mashup)")]
+    public void AnUploadersOwnVersionComesAfterTheSong(string upload) =>
+        Assert.True(SearchRelevanceRanker.Score("blinding lights", "Blinding Lights", "The Weeknd") >
+            SearchRelevanceRanker.Score("blinding lights", upload, "Somebody"));
+
+    [Theory]
+    [InlineData("earth wind and fire september", "September", "Earth, Wind & Fire")]
+    [InlineData("tyler the creator earfquake", "EARFQUAKE", "Tyler, The Creator")]
+    public void ABandsNameMayHoldACommaOrAnAnd(string query, string title, string artist) =>
+        Assert.Equal(130, SearchRelevanceRanker.Score(query, title, artist));
+
+    [Fact]
+    public void EachServiceHasOneVoteOnWhetherAnArtistWasNamed()
+    {
+        static Song At(string service, string title, string artist) => new() { Title = title, Artist = artist, ExternalProvider = service };
+        IEnumerable<Song> Page(string service, string artist) => Enumerable.Range(1, 10).Select(number => At(service, "Song " + number, artist));
+        // One service has a page of songs by a little-known artist called Redbone; the others list the song.
+        var results = Page("soundcloud", "Redbone").Concat(new[] { "deezer", "qobuz" }.SelectMany(service =>
+            new[] { At(service, "Redbone", "Childish Gambino"), At(service, "Come and Get Your Love", "Redbone") })).ToArray();
+        Assert.Null(SearchRelevanceRanker.NamedArtist("redbone", results));
+
+        Assert.Equal("queen", SearchRelevanceRanker.NamedArtist("queen", Page("deezer", "Queen").Concat(Page("qobuz", "Queen")).Append(At("soundcloud", "Queen", "Somebody"))));
+        // Two sources of one service are one voice.
+        Assert.Null(SearchRelevanceRanker.NamedArtist("igor", Page("deezer", "Igor").Concat(Page("spotiflac-deezer", "Igor"))
+            .Append(At("qobuz", "EARFQUAKE", "Tyler, The Creator")).Append(At("soundcloud", "Igor's Theme", "Tyler, The Creator"))));
     }
 }

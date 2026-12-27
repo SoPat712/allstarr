@@ -82,13 +82,11 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
         var services = sources?.Where(id => id != library.Id).ToHashSet(StringComparer.Ordinal);
         var asksServices = services is not { Count: 0 };
         var searching = services == null ? execution : execution with { SearchSources = services };
-        var native = new NativeSearch(proxy, headers, execution, spellings, libraries, libraryItems);
+        var native = new NativeSearch(proxy, headers, execution, spellings, libraries, libraryItems, limit, requested);
         // Library songs found by the query's words join the media server's own results, from the chosen libraries only.
         var nativeTask = !asksLibrary ? Task.FromResult<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>>([]) :
-            Task.Run(() => requested.Contains("Audio")
-            ? music.WithLibraryWordsAsync(execution, query, limit, native,
-                native.ReadAsync(query, limit, requested, token), token, native.KeepChosenAsync)
-            : native.ReadAsync(query, limit, requested, token), token);
+            Task.Run(() => music.WithLibraryWordsAsync(execution, query, requested.Contains("Audio") ? limit : 0, native,
+                native.ReadAsync(query, limit, requested, token), token, native.KeepChosenAsync), token);
         if (link != null)
         {
             var found = nativeTask;
@@ -138,6 +136,34 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
             catch (Exception) { }
         }, token);
         var publishing = snapshots.RunAsync(publishingStop.Token, publishingDeadline.Token);
+        // The library knows no typos. Once the services agree on what a misspelt search means, it is asked for that too.
+        var topNames = new List<(string Catalogue, IReadOnlyList<string> TopNames)>();
+        var askedAgain = new Dictionary<string, Task>(StringComparer.Ordinal);
+        void Hear(string provider, SearchListing? listing)
+        {
+            if (listing == null || !asksLibrary || link != null) return;
+            topNames.Add((ServiceCatalog.Of(provider), listing.TopNames));
+            if (SearchSpelling.Agreed(query, topNames) is { } meant && !askedAgain.ContainsKey(meant)) askedAgain[meant] = AskLibraryAgainAsync(meant);
+        }
+        async Task AskLibraryAgainAsync(string meant)
+        {
+            await Task.Yield();
+            try
+            {
+                var found = await music.WithLibraryWordsAsync(execution, meant, requested.Contains("Audio") ? limit : 0, native,
+                    native.SearchAgainAsync(meant, token), token, native.KeepChosenAsync);
+                var known = (await nativeTask).Select(item => (item.Kind, item.Id)).ToHashSet();
+                // They rank by the words people mean for as long as the services agree on them, so they carry no wording of their own.
+                var more = found.Where(item => !known.Contains((item.Kind, item.Id))).Select(item => item with { LibrarySpelling = null }).ToArray();
+                if (more.Length == 0) return;
+                var links = await music.SavedArtistLinksAsync(execution,
+                    more.Where(item => item.Kind == MusicItemKind.Artist).Select(item => item.Name).ToArray(), token);
+                var rows = BuildLibraryRows(execution, query, more, requested, limit, library, links, null, token);
+                if (rows.Count > 0) await snapshots.AddLibraryAsync(rows, token, MusicSearchService.LinkedKeys(links));
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception error) { logger?.LogDebug("The library could not be asked for a corrected search ({ErrorType})", error.GetType().Name); }
+        }
         var firstTies = FirstTiesAsync();
         async Task<IReadOnlySet<string>?> FirstTiesAsync()
         {
@@ -270,6 +296,7 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                 double AlbumScore(Album album) => Cached(album, () => SearchRelevanceRanker.ScoreAlbum(query, album, cancellation));
                 double ArtistScore(Artist artist) => Cached(artist, () => SearchRelevanceRanker.ScoreArtist(query, artist.Name, cancellationToken: cancellation));
                 double PlaylistScore(ExternalPlaylist playlist) => Cached(playlist, () => SearchRelevanceRanker.Score(query, playlist.Name, playlist.CuratorName, cancellationToken: cancellation));
+                Hear(provider, results.Listing);
                 var items = new List<RankedSearchRow>();
                 var alsoOn = new List<(string Id, JsonObject Entry)>();
                 // Service artists that open to nothing stay out; same-named ones are checked for next time.
@@ -340,9 +367,9 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
                 var byId = items.ToDictionary(item => item.Item["Id"]!.GetValue<string>());
                 var prepared = rows!.AsArray().OfType<JsonObject>().Select(row =>
                     byId[row["Id"]!.GetValue<string>()] with { Item = row }).ToArray();
-                return snapshots.AddAsync(provider, prepared, cancellation, alsoOn);
+                return snapshots.AddAsync(provider, prepared, cancellation, alsoOn, results.Listing);
             }
-            try { await libraryTask.WaitAsync(token); }
+            try { await Task.WhenAll(askedAgain.Values.Append(libraryTask)).WaitAsync(token); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception) { }
             snapshots.Complete(late);
@@ -542,7 +569,8 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
     // are not read from the media server again.
     private sealed class NativeSearch(JellyfinProxyService proxy, IHeaderDictionary headers, ProtocolExecutionContext context,
         ILibrarySpellings? spellings = null, ListeningLibraries? libraries = null,
-        ConcurrentDictionary<string, JsonElement>? libraryItems = null) : INativeMusicSearch<Dictionary<string, object?>>
+        ConcurrentDictionary<string, JsonElement>? libraryItems = null, int searchLimit = 0, HashSet<string>? searchTypes = null)
+        : INativeMusicSearch<Dictionary<string, object?>>
     {
         private Task<IReadOnlyList<string>?>? chosen;
 
@@ -607,6 +635,9 @@ public sealed class V2SearchStream(IProtocolProviderGateway providers, MusicSear
             catch (Exception error) when (error is not OperationCanceledException) { Spelled = null; }
             return Spelled == null ? [] : await QueryAsync(Spelled, limit, types, token);
         }
+
+        public async Task<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>> SearchAgainAsync(string spelling, CancellationToken token) =>
+            searchLimit <= 0 || searchTypes == null ? [] : await QueryAsync(spelling, searchLimit, searchTypes, token);
 
         private async Task<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>> QueryAsync(string query, int limit,
             HashSet<string> types, CancellationToken token)

@@ -23,8 +23,8 @@ internal sealed record RankedSearchRow(JsonObject Item, string Section, Song? So
     /// best placed of its copies. A service lists the well-known song first, whichever copy of it the row shows.
     /// </summary>
     internal (int Service, int Index) Place { get; set; }
-    /// <summary>How well an album fits what was typed, before another artist's album steps back for the one named.</summary>
-    internal double? AlbumFit { get; set; }
+    /// <summary>How well an album, artist or playlist fits what was typed, before a named artist or a corrected spelling counts.</summary>
+    internal double? Fit { get; set; }
     /// <summary>The row's names as the top result's rule compares them.</summary>
     internal SearchTopName? TopName { get; set; }
     /// <summary>
@@ -44,10 +44,28 @@ internal sealed record RankedSearchRow(JsonObject Item, string Section, Song? So
         return sources;
     }
 
+    /// <summary>The other copies joined in this row. Any of them can prove that one more belongs here.</summary>
+    internal List<RankedSearchRow> Copies { get; } = [];
+
     internal void StandsForToo(RankedSearchRow copy)
     {
         foreach (var (id, name) in copy.Sources()) Joined.TryAdd(id, name);
+        Copies.Add(copy);
+        Copies.AddRange(copy.Copies);
     }
+
+    private string? key;
+    /// <summary>What it is called and by whom. Two rows can only be the same when this matches, and services vote by it.</summary>
+    internal string Key => key ??= this switch
+    {
+        { Section: "songs", Song: { } song } => SearchListing.SongKey(song),
+        { Section: "songs", Native: { } native } => MusicSearchService.RecordingKey(native.Name, native.ArtistText),
+        { Section: "albums", Album: { } album } => SearchListing.AlbumKey(album),
+        { Section: "albums", Native: { } native } => SearchListing.AlbumKey(native.Name, native.ArtistText),
+        { Artist: { } artist } => SearchListing.ArtistKey(artist.Name),
+        { Section: "artists", Native: { } native } => SearchListing.ArtistKey(native.Name),
+        _ => Item["Id"]?.GetValue<string>() ?? ""
+    };
 
     private string? recordingTitle;
     internal string RecordingTitle => recordingTitle ??= SearchRelevanceRanker.RecordingTitle(Song?.Title ?? Native!.Name,
@@ -128,19 +146,14 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
 {
     private sealed record Update(string? Provider, IReadOnlyList<RankedSearchRow> Rows,
         IReadOnlyList<string>? Late, TaskCompletionSource? Accepted = null, IReadOnlySet<string>? Linked = null,
-        IReadOnlyList<(string Id, JsonObject Entry)>? AlsoOn = null, string? Spelled = null);
+        IReadOnlyList<(string Id, JsonObject Entry)>? AlsoOn = null, string? Spelled = null, SearchListing? Listing = null);
     private readonly Channel<Update> updates = Channel.CreateUnbounded<Update>(new() { SingleReader = true });
     private readonly Dictionary<string, List<RankedSearchRow>> sections = requested.ToDictionary(section => section, _ => new List<RankedSearchRow>());
     private readonly List<string> providers = [];
-    private readonly List<RankedSearchRow> mixed = [];
-    private readonly List<RankedSearchRow> fresh = [];
-    // Listed rows that a copy from a later answer gave a better place.
-    private readonly HashSet<RankedSearchRow> raised = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<string, ScoreNode?> sectionOrder = new(StringComparer.Ordinal);
-    private ScoreNode? mixedOrder;
-    private bool resetOrder;
-    private RankedSearchRow? pinned;
-    private RankedSearchRow? top;
+    // What the services make of the search, from everything each of them listed.
+    private readonly SearchReader reader = new(query);
+    // The rows a newcomer could be a copy of, by everything that can prove it.
+    private readonly Dictionary<string, List<RankedSearchRow>> handles = new(StringComparer.Ordinal);
     private int revision;
     // Service artists that matched songs tie to a library artist; they live in that artist's alsoOn instead.
     private IReadOnlySet<string> linked = new HashSet<string>();
@@ -150,11 +163,12 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
     private string? spelled;
 
     /// <param name="alsoOn">Service artists proven to be an artist already listed; each joins that row's alsoOn.</param>
+    /// <param name="listing">Everything the service listed in its own order; without it the rows given count as that.</param>
     internal async Task AddAsync(string provider, IReadOnlyList<RankedSearchRow> rows, CancellationToken token,
-        IReadOnlyList<(string Id, JsonObject Entry)>? alsoOn = null)
+        IReadOnlyList<(string Id, JsonObject Entry)>? alsoOn = null, SearchListing? listing = null)
     {
         var accepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await updates.Writer.WriteAsync(new(provider, rows, null, accepted, AlsoOn: alsoOn), token);
+        await updates.Writer.WriteAsync(new(provider, rows, null, accepted, AlsoOn: alsoOn, Listing: listing), token);
         await accepted.Task.WaitAsync(token);
     }
 
@@ -186,6 +200,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         IReadOnlyList<string>? late = null;
         var dirty = true;
         var unprepared = false;
+        Update? taking = null;
         try
         {
             while (true)
@@ -194,40 +209,39 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
                 while (updates.Reader.TryRead(out var update))
                 {
                     token.ThrowIfCancellationRequested();
+                    taking = update;
                     if (update.Provider is { } provider && !providers.Contains(provider, StringComparer.Ordinal)) providers.Add(provider);
-                    if (update.Linked is { Count: > 0 } artists) linked = artists;
+                    // The library is asked again for a misspelt search, so its rows can come twice.
+                    if (update.Linked is { Count: > 0 } artists) linked = linked.Union(artists).ToHashSet();
                     if (update.Spelled is { Length: > 0 } spelling) spelled = spelling;
+                    if (update.Provider is { } service)
+                        reader.Add(service, update.Listing ?? SearchListing.Of(update.Rows.Select(row => row.Song).OfType<Song>().ToArray(),
+                            update.Rows.Select(row => row.Album).OfType<Album>().ToArray(), update.Rows.Select(row => row.Artist).OfType<Artist>().ToArray()));
                     if (update.Provider == null && update.Rows.Count > 0)
                     {
                         PruneLinkedArtists();
-                        libraryArtists = update.Rows.Where(row => row.Native?.Kind == MusicItemKind.Artist)
+                        libraryArtists = libraryArtists.SelectMany(rows => rows).Concat(update.Rows.Where(row => row.Native?.Kind == MusicItemKind.Artist))
                             .ToLookup(row => FuzzyMatcher.NormalizeForMatching(row.Native!.Name));
                     }
-                    var service = SourceRank(update.Provider);
-                    foreach (var (row, index) in update.Rows.Select((row, index) => (row, index)))
-                    {
-                        token.ThrowIfCancellationRequested();
-                        // Services the listener's order doesn't name stay in the order they answered.
-                        row.Place = row.Native != null ? (-1, index) : (service, service == int.MaxValue ? 0 : index);
-                        if (IsLinked(row) || !sections.TryGetValue(row.Section, out var rows)) continue;
-                        if (row.Native != null)
-                            // A library copy wins: it takes the place of every service row proven to be it.
-                            while (Twin(row, token) is { } listed) Replace(listed, row);
-                        else if (Twin(row, token) is { } listed)
+                    var source = SourceRank(update.Provider);
+                    foreach (var section in update.Rows.GroupBy(row => row.Section))
+                        foreach (var (row, index) in section.Select((row, index) => (row, index)))
                         {
-                            // The copy from the service listed first in the listener's order leads, whichever came first.
-                            var (before, place) = (listed.Place, row.Place);
-                            var leads = Leads(row, listed);
-                            if (leads) TakeOver(listed, row);
-                            else Join(listed, row);
-                            var joined = leads ? row : listed;
-                            joined.Place = before.CompareTo(place) <= 0 ? before : place;
-                            if (raised.Remove(listed) || joined.Place != before) raised.Add(joined);
-                            continue;
+                            token.ThrowIfCancellationRequested();
+                            // Services the listener's order doesn't name stay in the order they answered.
+                            row.Place = row.Native != null ? (-1, index) : (source, source == int.MaxValue ? 0 : index);
+                            if (IsLinked(row) || !sections.TryGetValue(row.Section, out var rows)) continue;
+                            // A copy may be what ties two listed rows together.
+                            var joined = row;
+                            while (Twin(joined, token) is { } listed)
+                            {
+                                rows.Remove(listed);
+                                rows.Remove(joined);
+                                joined = Merge(listed, joined);
+                            }
+                            if (!rows.Contains(joined)) rows.Add(joined);
+                            Remember(joined);
                         }
-                        rows.Add(row);
-                        fresh.Add(row);
-                    }
                     TagNamesakes(token);
                     foreach (var (id, entry) in update.AlsoOn ?? [])
                         if (sections.GetValueOrDefault("artists")?.FirstOrDefault(row => row.Item["Id"]?.GetValue<string>() == id) is { } listed)
@@ -282,6 +296,8 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         finally
         {
             updates.Writer.TryComplete();
+            // Whoever adds an answer that ends the snapshots must not wait for it forever.
+            taking?.Accepted?.TrySetCanceled();
             while (updates.Reader.TryRead(out var unread)) unread.Accepted?.TrySetCanceled();
         }
     }
@@ -306,29 +322,63 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
 
     private void PruneLinkedArtists()
     {
-        resetOrder = true;
-        if (linked.Count > 0)
-        {
-            if (sections.TryGetValue("artists", out var artistRows)) artistRows.RemoveAll(IsLinked);
-            mixed.RemoveAll(IsLinked);
-            if (pinned != null && IsLinked(pinned)) pinned = null;
-            if (top != null && IsLinked(top)) top = null;
-        }
+        if (linked.Count == 0) return;
+        if (sections.TryGetValue("artists", out var artistRows)) artistRows.RemoveAll(IsLinked);
     }
 
     // One row per recording: a copy proven to be a listed song (the same service song from another source, say), or another service's copy of a listed album, joins that row.
     // Same-named library albums stay separate rows, and so does any copy without proof.
-    private RankedSearchRow? Twin(RankedSearchRow row, CancellationToken token) =>
-        row.Section is "songs" or "albums" && sections.TryGetValue(row.Section, out var rows)
-            ? rows.FirstOrDefault(listed => { token.ThrowIfCancellationRequested(); return Same(listed, row); }) : null;
+    private RankedSearchRow? Twin(RankedSearchRow row, CancellationToken token) => row.Section is not ("songs" or "albums") ? null
+        : Handles(row).SelectMany(handle => handles.GetValueOrDefault(handle) ?? []).FirstOrDefault(listed =>
+        {
+            token.ThrowIfCancellationRequested();
+            return Same(listed, row);
+        });
+
+    private static IEnumerable<string> Handles(RankedSearchRow row) => row.Copies.Prepend(row).SelectMany(copy =>
+    {
+        var found = new List<string> { copy.Section + ":" + copy.Key };
+        if (copy.Section != "songs") return found;
+        if ((copy.Native?.Id ?? copy.LibraryCopy) is { } library) found.Add("library:" + library);
+        if (copy.Song is not { } song) return found;
+        if (song.Id.Length > 0) found.Add("id:" + song.Id);
+        if (song.CanonicalRecordingId is { } recording && recording != Guid.Empty) found.Add("recording:" + recording);
+        if (song is { ExternalProvider: { Length: > 0 } provider, ExternalId: { Length: > 0 } id }) found.Add("service:" + ServiceCatalog.Key(provider, id));
+        return found;
+    }).Distinct(StringComparer.Ordinal);
+
+    private void Remember(RankedSearchRow row)
+    {
+        if (row.Section is not ("songs" or "albums")) return;
+        foreach (var handle in Handles(row))
+        {
+            if (!handles.TryGetValue(handle, out var rows)) handles[handle] = rows = [];
+            if (!rows.Contains(row)) rows.Add(row);
+        }
+    }
+
+    private void Forget(RankedSearchRow row)
+    {
+        foreach (var handle in Handles(row)) handles.GetValueOrDefault(handle)?.Remove(row);
+    }
 
     private static bool Same(RankedSearchRow listed, RankedSearchRow row)
     {
         if (ReferenceEquals(listed, row) || listed.Native != null && row.Native != null) return false;
+        var pairs = listed.Copies.Prepend(listed).SelectMany(left => row.Copies.Prepend(row).Select(right => (left, right)));
+        if (listed.Section == "albums")
+            return pairs.All(pair => pair.left.Album != null && pair.right.Album != null && MusicSearchService.SameSearchRelease(pair.left.Album, pair.right.Album));
+        // One proof is enough, as long as the two rows shown don't contradict it.
+        return Proven(listed, row) || pairs.Any(pair => Proven(pair.left, pair.right)) &&
+            (listed.Song ?? AsSong(listed.Native)) is { } left && (row.Song ?? AsSong(row.Native)) is { } right &&
+            MusicSearchService.CanBeOneRecording(left, right);
+    }
+
+    private static bool Proven(RankedSearchRow listed, RankedSearchRow row)
+    {
+        if (listed.Native != null && row.Native != null) return false;
         // A song Allstarr knows has one id whichever service answers with it.
-        if (row.Song is { Id.Length: > 0 } same && (listed.Song?.Id == same.Id ||
-            listed.Item["alsoOn"] is JsonArray joined && joined.OfType<JsonObject>().Any(part => IdOf(part) == same.Id))) return true;
-        if (listed.Section == "albums") return listed.Album != null && row.Album != null && MusicSearchService.SameSearchRelease(listed.Album, row.Album);
+        if (row.Song is { Id.Length: > 0 } same && listed.Song?.Id == same.Id) return true;
         if (listed.LibraryCopy != null && (listed.LibraryCopy == row.LibraryCopy || listed.LibraryCopy == row.Native?.Id) ||
             row.LibraryCopy != null && row.LibraryCopy == listed.Native?.Id) return true;
         // Two sources reading one service's catalogue (the Deezer extension and the built-in Deezer) name its song by the same id.
@@ -337,6 +387,20 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
             ServiceCatalog.Same(provider, id, otherProvider, otherId)) return true;
         return (listed.Song ?? AsSong(listed.Native)) is { } left && (row.Song ?? AsSong(row.Native)) is { } right &&
             MusicSearchService.SameSearchRecording(left, right);
+    }
+
+    // A library copy wins: it takes the place of every service row proven to be it. Among services, the copy from the one
+    // listed first in the listener's order leads, whichever came first.
+    private RankedSearchRow Merge(RankedSearchRow listed, RankedSearchRow row)
+    {
+        Forget(listed);
+        Forget(row);
+        var (kept, copy) = row.Native != null || listed.Native == null && Leads(row, listed) ? (row, listed) : (listed, row);
+        var place = kept.Place.CompareTo(copy.Place) <= 0 ? kept.Place : copy.Place;
+        if (kept.Native != null || ReferenceEquals(kept, listed)) Join(kept, copy);
+        else TakeOver(copy, kept);
+        kept.Place = place;
+        return kept;
     }
 
     private static Song? AsSong(NativeMusicItem<object>? native) => native?.Kind != MusicItemKind.Song ? null : new Song
@@ -398,12 +462,6 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
                      .OrderBy(part => SourceRank(part["source"]?.GetValue<string>())).ToArray())
             also.Add(part);
         if (also.Count > 1) copy.Item["alsoOn"] = also;
-        foreach (var list in new[] { sections[listed.Section], mixed, fresh })
-            if (list.FindIndex(row => ReferenceEquals(row, listed)) is var at and >= 0) list[at] = copy;
-        if (ReferenceEquals(top, listed)) top = copy;
-        if (ReferenceEquals(pinned, listed)) pinned = copy;
-        if (sectionOrder.GetValueOrDefault(listed.Section) is { } order) Swap(order, listed, copy);
-        if (mixedOrder != null) Swap(mixedOrder, listed, copy);
     }
 
     private static string? IdOf(JsonObject part) => part["id"]?.GetValue<string>();
@@ -437,17 +495,6 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
     [System.Text.RegularExpressions.GeneratedRegex(@"[\(\[](?:explicit|clean)[\)\]]\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex EditionSuffix();
 
-    private void Replace(RankedSearchRow listed, RankedSearchRow library)
-    {
-        Join(library, listed);
-        sections[listed.Section].Remove(listed);
-        mixed.Remove(listed);
-        fresh.Remove(listed);
-        if (ReferenceEquals(top, listed)) top = library;
-        resetOrder = true;
-    }
-
-
     private async Task EmitAsync(IReadOnlyList<string>? late, CancellationToken token, CancellationToken waiting)
     {
         var all = sections.Values.SelectMany(rows => rows).ToArray();
@@ -459,9 +506,8 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         LabelEditions();
         var knownDurationTitles = all.Where(row => (row.Song?.PreciseDuration?.TotalSeconds ?? row.Song?.Duration ?? row.Native?.DurationSeconds) is > 0)
             .Select(row => row.RecordingTitle).ToHashSet(StringComparer.Ordinal);
-        var named = all.Any(IsSong) ? SearchRelevanceRanker.NamedArtist(query, all.Where(IsSong).Select(Credits))
-            : SearchRelevanceRanker.ArtistNamedByAlbums(query, all.Where(IsAlbum).Select(Credits));
-        var added = fresh.ToHashSet(ReferenceEqualityComparer.Instance);
+        var reading = reader.Empty ? SearchReading.Of(query, all.Where(IsSong).Select(Found).ToArray(), all.Where(IsAlbum).Select(Found).ToArray()) : reader.Read();
+        var corrected = reading.Spelling;
         double DurationScore(RankedSearchRow row, double score)
         {
             if ((row.Song?.PreciseDuration?.TotalSeconds ?? row.Song?.Duration ?? row.Native?.DurationSeconds) is > 0 ||
@@ -471,76 +517,57 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         foreach (var row in all)
         {
             token.ThrowIfCancellationRequested();
-            if (!IsSong(row) && !IsAlbum(row)) continue;
-            var score = IsAlbum(row) ? row.AlbumFit ??= row.Score : row.ScoreFor(query, token);
-            if (IsSong(row))
-            {
-                if (spelled != null) score = Math.Max(score, row.ScoreFor(spelled, token));
-                score = DurationScore(row, score);
-            }
-            if (named != null)
+            var score = IsSong(row) ? row.ScoreFor(query, token) : row.Fit ??= row.Score;
+            if (IsSong(row) && spelled != null) score = Math.Max(score, row.ScoreFor(spelled, token));
+            if (corrected != null) score = Math.Max(score, row.ScoreFor(corrected, token));
+            if (IsSong(row)) score = DurationScore(row, score);
+            if ((IsSong(row) || IsAlbum(row) && !reading.AlbumMeant) && reading.Artist is { } named)
             {
                 var (title, artist, albumArtist) = Credits(row);
                 score = SearchRelevanceRanker.ForNamedArtist(score, named, artist, albumArtist, (row.Native != null || row.LibraryCopy != null) &&
-                    (SearchRelevanceRanker.IsTitled(query, title, artist, albumArtist) ||
-                     spelled != null && SearchRelevanceRanker.IsTitled(spelled, title, artist, albumArtist)));
+                    new[] { query, spelled, corrected }.Any(text => text != null && SearchRelevanceRanker.IsTitled(text, title, artist, albumArtist)));
             }
-            if (row.Score != score && !added.Contains(row)) resetOrder = true;
             row.Item["score"] = score;
         }
-        foreach (var (section, rows) in sections)
-        {
-            sectionOrder.TryGetValue(section, out var order);
-            order = revision == 0 || resetOrder ? null : Raise(order);
-            // Ties go by the listener's order of services and the service's own, not by which service answered first.
-            foreach (var row in (revision == 0 || resetOrder ? rows : fresh.Where(row => row.Section == section))
-                         .OrderBy(row => row.Place).ToArray())
-            {
-                token.ThrowIfCancellationRequested();
-                order = InsertScore(order, row, revision == 0);
-            }
-            sectionOrder[section] = order;
-            rows.Clear();
-            rows.AddRange(Ordered(order));
-        }
-        var included = mixed.ToHashSet(ReferenceEqualityComparer.Instance);
-        var newcomers = all.Where(row => !included.Contains(row))
-            .OrderByDescending(row => IsSong(row) || IsAlbum(row) ? row.Score : row.ScoreFor(query, token))
-            .ThenBy(row => row.Native == null)
-            .ThenBy(row => row.Section switch { "artists" => 0, "albums" => 1, "playlists" => 2, _ => 3 })
-            .ThenBy(row => row.Place).ToArray();
-        mixedOrder = revision == 0 || resetOrder ? null : Raise(mixedOrder);
-        foreach (var row in revision == 0 || resetOrder ? mixed.Concat(newcomers) : newcomers)
+        foreach (var rows in sections.Values)
         {
             token.ThrowIfCancellationRequested();
-            mixedOrder = InsertScore(mixedOrder, row, revision == 0);
+            var arranged = SearchResultOrder.Arrange(rows, row => new(row.Score, row.Native != null, Votes(row)?.For(row.Key) ?? 0,
+                // Which edition of an album a copy joins can depend on who answered first, so for albums only the votes count.
+                IsAlbum(row) ? 1 : row.Copies.Count + 1, row.Place, IsSong(row) ? row.Key : null,
+                row.Song?.PreciseDuration?.TotalSeconds ?? row.Song?.Duration ?? row.Native?.DurationSeconds, Agreed(row)));
+            rows.Clear();
+            rows.AddRange(arranged);
         }
-        mixed.Clear();
-        mixed.AddRange(Ordered(mixedOrder));
-        fresh.Clear();
-        raised.Clear();
-        resetOrder = false;
+        var mixed = SearchResultOrder.Together(new[] { "artists", "albums", "playlists", "songs" }.Select(section => sections.GetValueOrDefault(section) ?? []),
+            row => (row.Score, Agreed(row), row.Native != null, IsSong(row)));
+        SearchVotes? Votes(RankedSearchRow row) => row.Section switch
+        {
+            "songs" => reading.Songs,
+            "albums" => reading.Albums,
+            "artists" => reading.Artists,
+            _ => null
+        };
+        // An artist's name is what it is; only songs and albums come with more in their titles than anybody types.
+        bool Agreed(RankedSearchRow row) => (IsSong(row) || IsAlbum(row)) && Votes(row)?.Agreed(row.Key) == true;
         string? ArtistName(RankedSearchRow row) => row.Artist?.Name ?? (row.Native?.Kind == MusicItemKind.Artist ? row.Native.Name : null);
         bool Exact(RankedSearchRow row)
         {
             token.ThrowIfCancellationRequested();
             return ArtistName(row) is { } name &&
-                (FuzzyMatcher.NormalizeForMatching(name) == FuzzyMatcher.NormalizeForMatching(query) ||
-                 spelled != null && FuzzyMatcher.NormalizeForMatching(name) == FuzzyMatcher.NormalizeForMatching(spelled));
+                new[] { query, spelled, corrected }.Any(text => text != null && FuzzyMatcher.NormalizeForMatching(name) == FuzzyMatcher.NormalizeForMatching(text));
         }
+        // In the order just made, so the pick depends on what was answered and not on who answered first.
+        all = sections.Values.SelectMany(rows => rows).ToArray();
         var exact = all.Where(Exact).OrderByDescending(row => row.Score).ThenBy(row => row.Native == null).FirstOrDefault();
-        if (exact != null && (pinned == null || exact.Native != null && pinned.Native == null))
-            pinned = exact;
-        pinned ??= exact;
         var nearArtists = all.Where(row => ArtistName(row) != null && row.Score >= 95).ToArray();
         var candidates = nearArtists.Length > 0 ? nearArtists : all;
         // While services are still answering, a row that hardly fits isn't shown as the answer: what was meant may be on its way.
         var best = candidates.Where(row => late != null || row.Score >= FittingScore)
             .OrderByDescending(row => row.Score).ThenBy(row => row.Native == null).FirstOrDefault();
-        top = pinned ?? (top != null && candidates.Contains(top) && (best == null || !ShouldMoveUp(best, top)) ? top : best);
         var visible = sections.ToDictionary(pair => pair.Key, pair => pair.Value.Take(limit).ToArray());
         // The best fit by its names is only proposed. Whether it leads is for the rest of the answer to say.
-        var lead = Lead(top, visible, token);
+        var (lead, _) = Lead(exact ?? best, visible, reading, Agreed, token);
         if (lead != null && !visible[lead.Section].Contains(lead))
             visible[lead.Section] = visible[lead.Section].Take(limit - 1).Append(lead).ToArray();
         ++revision;
@@ -548,18 +575,24 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
             sections.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray())), waiting);
     }
 
-    private RankedSearchRow? Lead(RankedSearchRow? proposed, Dictionary<string, RankedSearchRow[]> visible, CancellationToken token)
+    private static (RankedSearchRow?, bool) Lead(RankedSearchRow? proposed, Dictionary<string, RankedSearchRow[]> visible, SearchReading reading,
+        Func<RankedSearchRow, bool> agreed, CancellationToken token)
     {
+        SearchTopCandidate? Candidate(RankedSearchRow row) => AsCandidate(row) is { } made ? made with
+        {
+            Agreed = made.Kind == SearchTopKind.Artist ? !reading.AlbumMeant && reading.Artist != null && row.Key == reading.Artist : agreed(row)
+        } : null;
         SearchTopCandidate[] Listed(string section) => visible.TryGetValue(section, out var rows)
             ? rows.Select(Candidate).OfType<SearchTopCandidate>().ToArray() : [];
         token.ThrowIfCancellationRequested();
         var candidate = proposed == null ? null : Candidate(proposed);
         // A row without names of its own can't be weighed and stands as proposed.
-        if (proposed != null && candidate == null) return proposed;
-        return SearchTopResult.Pick(query, candidate, Listed("songs"), Listed("albums"), Listed("artists"))?.Row as RankedSearchRow;
+        if (proposed != null && candidate == null) return (proposed, false);
+        var found = SearchTopResult.Pick(reading.Spelling ?? reading.Query, candidate, Listed("songs"), Listed("albums"), Listed("artists"));
+        return (found?.Row as RankedSearchRow, found?.Agreed == true);
     }
 
-    private static SearchTopCandidate? Candidate(RankedSearchRow row)
+    private static SearchTopCandidate? AsCandidate(RankedSearchRow row)
     {
         var kind = IsSong(row) ? SearchTopKind.Song : IsAlbum(row) ? SearchTopKind.Album
             : row.Artist != null || row.Native?.Kind == MusicItemKind.Artist ? SearchTopKind.Artist
@@ -582,19 +615,20 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
 
     private static bool IsAlbum(RankedSearchRow row) => row.Album != null || row.Native?.Kind == MusicItemKind.Album;
 
+    private static SearchRelevanceRanker.FoundName Found(RankedSearchRow row)
+    {
+        var (title, artist, albumArtist) = Credits(row);
+        return new(title, artist, albumArtist, SearchRelevanceRanker.Catalogues(row.Copies.Prepend(row)
+            .Where(copy => copy.Native == null).Select(copy => copy.Item["source"]?.GetValue<string>())));
+    }
+
     private static (string Title, string? Artist, string? AlbumArtist) Credits(RankedSearchRow row) => (
-        row.Song?.Title ?? row.Album?.Title ?? row.Native!.Name, row.Song?.Artist ?? row.Album?.Artist ?? row.Native?.ArtistText,
+        row.Song?.Title ?? row.Album?.Title ?? row.Native!.Name,
+        row.Song is { } song ? SearchRelevanceRanker.Credits(song) : row.Album?.Artist ?? row.Native?.ArtistText,
         row.Song?.AlbumArtist ?? row.Native?.AlbumArtistText);
 
     // Below a mistyped name ("bohemain rapsody" scores 65), above letters found inside another word.
     private const double FittingScore = 60;
-
-    private static bool ShouldMoveUp(RankedSearchRow current, RankedSearchRow previous)
-    {
-        if (current.Native != null && previous.Native == null)
-            return current.Score >= previous.Score;
-        return current.Score >= previous.Score + 5;
-    }
 
     private static TimeSpan MaxDelay(TimeSpan delay) => delay > TimeSpan.Zero ? delay : TimeSpan.Zero;
 }

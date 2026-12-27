@@ -797,6 +797,29 @@ public sealed class MusicSearchServiceTests
         public Task<NativeMusicItem<string>?> GetSongAsync(string id, CancellationToken token) => single.GetSongAsync(id, token);
     }
 
+    [Fact]
+    public async Task AMisspeltSearchKeepsWhatTheLibraryFoundWhenAskingItAgainFailsOrTakesTooLong()
+    {
+        var clock = new ManualTimeProvider();
+        var service = new MusicSearchService(Gateway(new SearchResult { Reading = new("metalica", "metallica") }).Object, timeProvider: clock);
+        var own = new NativeMusicItem<string>(MusicItemKind.Song, "own", "Metalica", "Somebody", "own");
+        var request = Request("metalica");
+
+        var failing = new Mock<INativeMusicSearch<string>>();
+        failing.Setup(item => item.SearchAsync(It.IsAny<CancellationToken>())).ReturnsAsync([own]);
+        failing.Setup(item => item.SearchAgainAsync("metallica", It.IsAny<CancellationToken>())).ThrowsAsync(new HttpRequestException("gone"));
+        Assert.Equal(["own"], (await service.SearchAsync(_context, request, failing.Object)).Songs.Select(entry => entry.Native!.Id));
+
+        var slow = new Mock<INativeMusicSearch<string>>();
+        slow.Setup(item => item.SearchAsync(It.IsAny<CancellationToken>())).ReturnsAsync([own]);
+        slow.Setup(item => item.SearchAgainAsync("metallica", It.IsAny<CancellationToken>()))
+            .Returns(new TaskCompletionSource<IReadOnlyList<NativeMusicItem<string>>>().Task);
+        var searching = service.SearchAsync(_context, request, slow.Object);
+        await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(500));
+        clock.Advance(TimeSpan.FromMilliseconds(500));
+        Assert.Equal(["own"], (await searching.WaitAsync(TimeSpan.FromSeconds(10))).Songs.Select(entry => entry.Native!.Id));
+    }
+
     private sealed class FakeNative(
         IReadOnlyList<NativeMusicItem<string>> rows,
         params NativeMusicItem<string>[] songs) : INativeMusicSearch<string>

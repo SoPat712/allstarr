@@ -280,7 +280,9 @@ public partial class JellyfinController
                     ? await GetLocalSearchResultForCurrentRequest(spelled, includeItemTypes,
                         artistSearch ? int.MaxValue : integratedFetchLimit, recursive, userId, cancellationToken)
                     : (null, 200)
-                : null);
+                : null,
+            (spelling, cancellationToken) => GetLocalSearchResultForCurrentRequest(
+                spelling, includeItemTypes, artistSearch ? int.MaxValue : integratedFetchLimit, recursive, userId, cancellationToken));
         var merged = await _musicSearch.SearchAsync(
             context,
             new MusicSearchRequest(
@@ -303,7 +305,7 @@ public partial class JellyfinController
 
         // Native rows stay Jellyfin-shaped; only provider rows are synthesized.
         var allSongs = merged.Songs.Select(RenderSearchEntry).ToList();
-        var allArtists = merged.Artists.Select(entry => artistSearch ? RenderQuerySearchEntry(cleanQuery, entry) : RenderSearchEntry(entry)).ToList();
+        var allArtists = merged.Artists.Select(entry => artistSearch ? RenderQuerySearchEntry(cleanQuery, merged.Reading?.Spelling, entry) : RenderSearchEntry(entry)).ToList();
         var mergedAlbumsAndPlaylists = merged.Albums.Select(RenderSearchEntry).ToList();
 
         _logger.LogDebug(
@@ -368,10 +370,11 @@ public partial class JellyfinController
         }
     }
 
-    private Dictionary<string, object?> RenderQuerySearchEntry(string query, MusicSearchEntry<Dictionary<string, object?>> entry)
+    private Dictionary<string, object?> RenderQuerySearchEntry(string query, string? spelling, MusicSearchEntry<Dictionary<string, object?>> entry)
     {
         var row = entry.Native?.Payload ?? _responseBuilder.ConvertArtistForQuery(entry.Artist!);
-        _searchFit[row] = SearchRelevanceRanker.ScoreArtist(query, entry.Native?.Name ?? entry.Artist!.Name);
+        var name = entry.Native?.Name ?? entry.Artist!.Name;
+        _searchFit[row] = Math.Max(SearchRelevanceRanker.ScoreArtist(query, name), spelling == null ? 0 : SearchRelevanceRanker.ScoreArtist(spelling, name));
         return row;
     }
 
@@ -459,7 +462,8 @@ public partial class JellyfinController
         Func<string, CancellationToken, Task<(JsonDocument? Body, int StatusCode)>> getItem,
         Action<JsonElement>? capture = null,
         Func<IReadOnlyList<string>, CancellationToken, Task<(JsonDocument? Body, int StatusCode)>>? batch = null,
-        Func<CancellationToken, Task<(JsonDocument? Body, int StatusCode)>>? respelled = null)
+        Func<CancellationToken, Task<(JsonDocument? Body, int StatusCode)>>? respelled = null,
+        Func<string, CancellationToken, Task<(JsonDocument? Body, int StatusCode)>>? searchFor = null)
         : INativeMusicSearch<Dictionary<string, object?>>
     {
         public async Task<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>> SearchAsync(
@@ -474,6 +478,9 @@ public partial class JellyfinController
             var known = found.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
             return found.Concat(Read(again).Where(item => known.Add(item.Id))).ToList();
         }
+
+        public async Task<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>> SearchAgainAsync(
+            string spelling, CancellationToken cancellationToken) => searchFor == null ? [] : Read(await searchFor(spelling, cancellationToken));
 
         private List<NativeMusicItem<Dictionary<string, object?>>> Read((JsonDocument? Body, int StatusCode) response)
         {
@@ -600,7 +607,7 @@ public partial class JellyfinController
 
         var context = HttpContext.RequireProtocolExecutionContext();
         var native = new JellyfinNativeHintSearch(
-            cancellationToken => GetLocalSearchHintsResultForCurrentRequest(cleanQuery, userId),
+            text => GetLocalSearchHintsResultForCurrentRequest(text ?? cleanQuery, userId),
             (id, cancellationToken) => _proxyService.GetJsonAsync(
                 JellyfinItemRoutes.Item(context.VerifiedBackendPrincipalId, id),
                 null, Request.Headers, cancellationToken));
@@ -687,17 +694,22 @@ public partial class JellyfinController
 
     /// <summary>The backend half of a Jellyfin hint search; rows stay in SearchHint shape.</summary>
     private sealed class JellyfinNativeHintSearch(
-        Func<CancellationToken, Task<(JsonDocument? Body, int StatusCode)>> search,
+        Func<string?, Task<(JsonDocument? Body, int StatusCode)>> search,
         Func<string, CancellationToken, Task<(JsonDocument? Body, int StatusCode)>> getItem)
         : INativeMusicSearch<Dictionary<string, object?>>
     {
         // Native hints of kinds search does not rank, such as playlists and genres.
         public List<Dictionary<string, object?>> Unranked { get; } = [];
 
-        public async Task<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>> SearchAsync(
-            CancellationToken cancellationToken)
+        public Task<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>> SearchAsync(CancellationToken cancellationToken) => ReadAsync(null);
+
+        public Task<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>> SearchAgainAsync(string spelling, CancellationToken cancellationToken) =>
+            ReadAsync(spelling);
+
+        /// <param name="spelling">What to search for instead of the typed words, or null for those.</param>
+        private async Task<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>> ReadAsync(string? spelling)
         {
-            var (document, _) = await search(cancellationToken);
+            var (document, _) = await search(spelling);
             using (document)
             {
                 if (document == null ||
@@ -711,7 +723,10 @@ public partial class JellyfinController
                     var preserved = ToNativeSearchHint(hint);
                     if (preserved == null) continue;
                     var row = ToNativeSearchItem(preserved);
-                    if (row == null) Unranked.Add(preserved);
+                    if (row == null)
+                    {
+                        if (Unranked.All(known => !Equals(known["Id"], preserved["Id"]))) Unranked.Add(preserved);
+                    }
                     else rows.Add(row);
                 }
                 return rows;

@@ -11,6 +11,17 @@ namespace allstarr.Core.Matching;
 /// </summary>
 public sealed record LibraryWordMatch(string BackendItemId, string? Spelling);
 
+/// <summary>
+/// The library albums and the library artist a search names in full, in words the media server can't find them by: it looks
+/// for all the words in one name, so "evermore taylor swift" finds neither the album nor the artist there.
+/// </summary>
+public sealed record LibraryNameMatch(IReadOnlyList<LibraryAlbumName> Albums, string? Artist)
+{
+    public static readonly LibraryNameMatch None = new([], null);
+}
+
+public sealed record LibraryAlbumName(string Title, string Artist);
+
 /// <summary>A service song's title, artist, album and length, for tying it to a library song that has no shared identifier.</summary>
 public sealed record LibraryRecordingFacts(string Title, string Artist, string? Album, double? DurationSeconds);
 
@@ -29,6 +40,8 @@ internal sealed class LibraryTrackWords
     private readonly string[] titles, plainTitles, artists, mainArtists;
     private readonly Dictionary<string, int[]> runs;
     private readonly Dictionary<string, int[]> recordings;
+    private readonly Dictionary<string, LibraryAlbumName[]> albumsByTitle, albumsByArtist;
+    private readonly Dictionary<string, int[]> songsByArtist;
 
     internal LibraryTrackWords(LibraryTrackRecord[] tracks)
     {
@@ -57,6 +70,49 @@ internal sealed class LibraryTrackWords
         }
         runs = byRun.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray(), StringComparer.Ordinal);
         recordings = byRecording.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray(), StringComparer.Ordinal);
+        var albums = tracks.Where(track => !string.IsNullOrWhiteSpace(track.Album))
+            .Select(track => new LibraryAlbumName(track.Album!, string.IsNullOrWhiteSpace(track.AlbumArtist) ? track.Artist : track.AlbumArtist!)).Distinct().ToArray();
+        static Dictionary<string, LibraryAlbumName[]> By(IEnumerable<(string Name, LibraryAlbumName Album)> named) => named.Where(item => item.Name.Length > 0)
+            .GroupBy(item => item.Name, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Select(item => item.Album).Distinct().ToArray(), StringComparer.Ordinal);
+        albumsByTitle = By(albums.SelectMany(album => TitleNames(album).Select(name => (name, album))));
+        albumsByArtist = By(albums.SelectMany(album => ArtistNames(album.Artist).Select(name => (name, album))));
+        songsByArtist = Enumerable.Range(0, tracks.Length).Where(index => mainArtists[index].Length > 0).GroupBy(index => mainArtists[index], StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+    }
+
+    private static IEnumerable<string> TitleNames(LibraryAlbumName album) =>
+        new[] { Compact(album.Title), Compact(FuzzyMatcher.StripDecorators(album.Title)) }.Distinct(StringComparer.Ordinal);
+
+    private static IEnumerable<string> ArtistNames(string artist) =>
+        new[] { Compact(artist), Compact(FuzzyMatcher.SplitCredits(artist).FirstOrDefault() ?? "") }.Distinct(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The album and artist a search names together, in either order, or the artist of a song it names. The name typed last
+    /// may still be unfinished; a name typed alone is the media server's own to find.
+    /// </summary>
+    internal LibraryNameMatch FindNames(string query, int limit)
+    {
+        var words = FuzzyMatcher.NormalizeForMatching(query).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var albums = new List<LibraryAlbumName>();
+        string? artist = null;
+        // "Kiss Me More" isn't about Kiss: an artist counts beside something of theirs.
+        void Credit(string who, Func<string, bool> title)
+        {
+            if (artist == null && songsByArtist.GetValueOrDefault(who) is { } songs && songs.Any(index => title(titles[index]) || title(plainTitles[index])))
+                artist = FuzzyMatcher.SplitCredits(tracks[songs[0]].Artist).FirstOrDefault();
+        }
+        for (var split = 1; split < words.Length; split++)
+        {
+            var (first, last) = (string.Concat(words[..split]), string.Concat(words[split..]));
+            foreach (var album in albumsByTitle.GetValueOrDefault(first) ?? [])
+                if (ArtistNames(album.Artist).Any(name => name.StartsWith(last, StringComparison.Ordinal))) albums.Add(album);
+            foreach (var album in albumsByArtist.GetValueOrDefault(first) ?? [])
+                if (TitleNames(album).Any(name => name.StartsWith(last, StringComparison.Ordinal))) albums.Add(album);
+            Credit(first, title => title.StartsWith(last, StringComparison.Ordinal));
+            Credit(last, title => title == first);
+        }
+        artist ??= albums.FirstOrDefault()?.Artist;
+        return new(albums.Distinct().OrderBy(album => album.Title.Length).ThenBy(album => album.Title, StringComparer.Ordinal).Take(limit).ToArray(), artist);
     }
 
     /// <summary>
