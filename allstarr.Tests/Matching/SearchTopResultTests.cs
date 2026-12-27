@@ -189,6 +189,10 @@ public sealed class SearchTopResultTests
         Assert.Equal(words, string.Join(' ', SearchTopResult.Words(text)));
 
     [Fact]
+    public void ATitlePrintedWithStarsReadsAsItWasTyped() =>
+        Assert.Equal("norman fucking rockwell", new SearchTopName("Norman F*****g Rockwell!", "Lana Del Rey", typed: "norman fucking rockwell").Title);
+
+    [Fact]
     public void AVersionNoteIsReadApartFromTheTitle()
     {
         var name = new SearchTopName("Smooth Criminal - 2012 Remaster", "Michael Jackson");

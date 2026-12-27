@@ -20,6 +20,7 @@ public static partial class SearchRelevanceRanker
     private static double Score(string query, string name, string? artist, string? album,
         string? albumArtist, IEnumerable<string>? alternateTitles, IEnumerable<string>? otherCredits, CancellationToken cancellationToken)
     {
+        (name, album) = (FuzzyMatcher.StarsAsTyped(name, query) ?? "", FuzzyMatcher.StarsAsTyped(album, query));
         var score = ScoreAsWritten(query, name, artist, album, albumArtist, alternateTitles, otherCredits, cancellationToken);
         static string? Read(string? text) => text == null ? null : FuzzyMatcher.SignsAsLetters(text);
         var (readName, readArtist, readAlbumArtist) = (Read(name), Read(artist), Read(albumArtist));
@@ -241,7 +242,7 @@ public static partial class SearchRelevanceRanker
     public static bool Fits(string query, string name, string? artist = null, string? albumArtist = null)
     {
         var typed = FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.StripDecorators(query)).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var words = Tokens(string.Join(' ', name, artist, albumArtist));
+        var words = Tokens(string.Join(' ', FuzzyMatcher.StarsAsTyped(name, query), artist, albumArtist));
         return typed.Length > 0 && typed[..^1].All(words.Contains) &&
             words.Any(word => word.StartsWith(typed[^1], StringComparison.Ordinal)) &&
             !VariantTags(name, requireDecoration: true).Except(VariantTags(query, requireDecoration: false)).Any();

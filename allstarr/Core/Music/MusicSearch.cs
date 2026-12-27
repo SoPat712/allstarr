@@ -779,10 +779,10 @@ public sealed partial class MusicSearchService(
                 var key = entry.Song is { } song ? RecordingKey(song) : RecordingKey(entry.Native!.Name, entry.Native.ArtistText);
                 return Of(SearchTopKind.Song, new(entry.Song?.Title ?? entry.Native!.Name,
                     entry.Song is { Artists.Count: > 0 } credited ? string.Join(", ", credited.Artists) : entry.Song?.Artist ?? entry.Native?.ArtistText,
-                    entry.Song?.Album ?? entry.Native?.AlbumText), reading.Songs, key, reading.Songs.Agreed(key));
+                    entry.Song?.Album ?? entry.Native?.AlbumText, query), reading.Songs, key, reading.Songs.Agreed(key));
             }
             var release = entry.Album is { } album ? SearchListing.AlbumKey(album) : SearchListing.AlbumKey(entry.Native!.Name, entry.Native.ArtistText);
-            return Of(SearchTopKind.Album, new(entry.Album?.Title ?? entry.Native!.Name, entry.Album?.Artist ?? entry.Native?.ArtistText),
+            return Of(SearchTopKind.Album, new(entry.Album?.Title ?? entry.Native!.Name, entry.Album?.Artist ?? entry.Native?.ArtistText, typed: query),
                 reading.Albums, release, reading.Albums.Agreed(release), entry.Album?.SongCount ?? entry.Native?.AlbumMetadata?.SongCount);
         }
         SearchTopCandidate[] Listed(IEnumerable<MusicSearchEntry<TPayload>> rows) => rows.Take(TopResultWeighs).Select(Candidate).ToArray();

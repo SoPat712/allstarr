@@ -46,6 +46,27 @@ public sealed class SearchRelevanceRankerTests
     public void ANameWrittenWithSignsIsFoundTheWayItIsTyped(string query, string title, string artist) =>
         Assert.Equal(130, SearchRelevanceRanker.Score(query, title, artist));
 
+    [Theory]
+    [InlineData("norman fucking rockwell", "Norman F*****g Rockwell!", 100)]
+    [InlineData("norman fucking rockwell artist name", "Norman F*****g Rockwell!", 130)]
+    [InlineData("fuckin problems artist name", "F**kin' Problems", 130)]
+    [InlineData("fuck love artist name", "F*CK LOVE", 130)]
+    [InlineData("life's a bitch artist name", "Life's a B****", 130)]
+    public void AWordPrintedWithStarsIsFoundTheWayItIsTyped(string query, string title, double expected)
+    {
+        Assert.Equal(expected, SearchRelevanceRanker.Score(query, title, "Artist Name"));
+        Assert.True(SearchRelevanceRanker.Fits(query, title, "Artist Name"));
+    }
+
+    [Theory]
+    [InlineData("norman walking rockwell", "Norman F*****g Rockwell", "Norman F*****g Rockwell")] // another word
+    [InlineData("fucker", "F**k You", "F**k You")] // another length
+    [InlineData("airs", "AIR*", "AIR*")] // a footnote
+    [InlineData("flawless", "***Flawless", "***Flawless")]
+    [InlineData("fuck you", "F**K You", "fuck You")]
+    public void AStarredWordIsReadOnlyAsTheTypedWordItStandsFor(string typed, string text, string expected) =>
+        Assert.Equal(expected, FuzzyMatcher.StarsAsTyped(text, typed));
+
     [Fact]
     public void AnArtistWrittenWithASignIsTheOneWhoseNameWasTyped()
     {

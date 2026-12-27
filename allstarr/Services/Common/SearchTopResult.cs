@@ -46,8 +46,10 @@ public sealed class SearchTopName
     /// <summary>The words of every name the result has, in order: title, artists, album.</summary>
     public IReadOnlyList<string> AllWords { get; }
 
-    public SearchTopName(string title, string? artist = null, string? album = null)
+    /// <param name="typed">What was typed, to read a word in it that a service printed with stars.</param>
+    public SearchTopName(string title, string? artist = null, string? album = null, string? typed = null)
     {
+        if (typed != null) (title, album) = (FuzzyMatcher.StarsAsTyped(title, typed), FuzzyMatcher.StarsAsTyped(album, typed));
         var whole = SearchTopResult.Words(title);
         var cut = BaseLength(title);
         Title = Name(whole);

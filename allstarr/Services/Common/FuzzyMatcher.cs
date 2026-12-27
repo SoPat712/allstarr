@@ -325,6 +325,23 @@ public static partial class FuzzyMatcher
         return a.Length > 0 && (a == b || Fits(a, b) || Fits(b, a));
     }
 
+    // A star after a letter with another one or a letter behind it; "AIR*" is only a footnote.
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?<![\p{L}\p{N}*])\p{L}+\*(?:\*|(?=\p{L}))[\p{L}*]*")]
+    private static partial System.Text.RegularExpressions.Regex StarredWordRegex();
+
+    /// <summary>
+    /// The text with every word a service printed with stars as the typed word it stands for: "Norman F*****g Rockwell" for
+    /// somebody who typed "norman fucking rockwell". A starred word nobody typed stays as it is.
+    /// </summary>
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(text))]
+    internal static string? StarsAsTyped(string? text, string typed)
+    {
+        if (text == null || !text.Contains('*')) return text;
+        var words = NormalizeForMatching(typed).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return StarredWordRegex().Replace(text, starred => words.FirstOrDefault(word => word.Length == starred.Length &&
+            word.Zip(starred.Value).All(pair => pair.Second == '*' || pair.First == char.ToLowerInvariant(pair.Second))) ?? starred.Value);
+    }
+
     [System.Text.RegularExpressions.GeneratedRegex(@"\s*(?:,|&|;|×|\band\b|\bx\b|\bfeat(?:uring)?\b\.?|\bft\b\.?|\bwith\b)\s*", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex CreditSeparatorRegex();
 

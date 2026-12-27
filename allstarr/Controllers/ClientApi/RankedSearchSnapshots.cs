@@ -631,7 +631,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
     private static (RankedSearchRow?, bool) Lead(RankedSearchRow? proposed, Dictionary<string, RankedSearchRow[]> visible, SearchReading reading,
         Func<RankedSearchRow, bool> agreed, CancellationToken token)
     {
-        SearchTopCandidate? Candidate(RankedSearchRow row) => AsCandidate(row) is { } made ? made with
+        SearchTopCandidate? Candidate(RankedSearchRow row) => AsCandidate(row, reading.Query) is { } made ? made with
         {
             Agreed = made.Kind == SearchTopKind.Artist ? !reading.AlbumMeant && reading.Artist != null && row.Key == reading.Artist : agreed(row)
         } : null;
@@ -645,7 +645,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         return (found?.Row as RankedSearchRow, found?.Agreed == true);
     }
 
-    private static SearchTopCandidate? AsCandidate(RankedSearchRow row)
+    private static SearchTopCandidate? AsCandidate(RankedSearchRow row, string query)
     {
         var kind = IsSong(row) ? SearchTopKind.Song : IsAlbum(row) ? SearchTopKind.Album
             : row.Artist != null || row.Native?.Kind == MusicItemKind.Artist ? SearchTopKind.Artist
@@ -655,8 +655,8 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         {
             SearchTopKind.Song => new(row.Song?.Title ?? row.Native!.Name,
                 row.Song is { Artists.Count: > 0 } song ? string.Join(", ", song.Artists) : row.Song?.Artist ?? row.Native?.ArtistText,
-                row.Song?.Album ?? row.Native?.AlbumText),
-            SearchTopKind.Album => new(row.Album?.Title ?? row.Native!.Name, row.Album?.Artist ?? row.Native?.ArtistText),
+                row.Song?.Album ?? row.Native?.AlbumText, query),
+            SearchTopKind.Album => new(row.Album?.Title ?? row.Native!.Name, row.Album?.Artist ?? row.Native?.ArtistText, typed: query),
             SearchTopKind.Artist => new(row.Artist?.Name ?? row.Native!.Name),
             _ => new(row.Playlist!.Name),
         };
