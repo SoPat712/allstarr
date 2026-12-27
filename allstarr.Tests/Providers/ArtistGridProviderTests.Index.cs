@@ -154,7 +154,8 @@ public sealed partial class ArtistGridProviderTests(ITestOutputHelper output) : 
         await BuildAsync(site, Store());
         var one = Directory.GetFiles(IndexFolder).Where(file => !file.Contains("index", StringComparison.Ordinal)).Max(file => new FileInfo(file).Length);
         Directory.Delete(IndexFolder, recursive: true);
-        var store = new ArtistGridStoredLists(new StorageOptions { DataDirectory = _data }) { MaximumBytes = one + 1 };
+        // A list is a few bytes longer or shorter each time, as its build's id compresses; two never fit in this.
+        var store = new ArtistGridStoredLists(new StorageOptions { DataDirectory = _data }) { MaximumBytes = one * 3 / 2 };
 
         var build = await BuildAsync(site, store);
 
