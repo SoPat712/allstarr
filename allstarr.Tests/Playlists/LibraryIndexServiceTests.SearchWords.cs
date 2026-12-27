@@ -27,6 +27,7 @@ public sealed partial class LibraryIndexServiceTests
         };
         await _service.UpsertAsync(viewer, Song("vertigo", "Vertigo", "Griff", 179_757));
         await _service.UpsertAsync(viewer, Song("shh", "SHH…DON’T SAY IT", "FLETCHER", 171_000));
+        await _service.UpsertAsync(viewer, Song("sowhat", "So What", "P!nk", 215_000));
         await _service.UpsertAsync(viewer, Song("kamakazi", "Kamakazi", "Lil Mosey", 139_200));
         await _service.UpsertAsync(viewer, Song("mona", "Mona Lisa", "Dominic Fike", 136_000));
         await _service.UpsertAsync(viewer, Song("gone", "Vertigo Acoustic", "Griff", 181_000));
@@ -41,6 +42,8 @@ public sealed partial class LibraryIndexServiceTests
 
     [Theory]
     [InlineData("vertigo griff", "vertigo", "Vertigo Griff")]
+    [InlineData("pink so what", "sowhat", "P!nk So What")]
+    [InlineData("so what p!nk", "sowhat", "So What P!nk")]
     [InlineData("griff vertigo", "vertigo", "Griff Vertigo")]
     [InlineData("VERTIGO  Griff", "vertigo", "Vertigo Griff")]
     [InlineData("shh don't say it", "shh", "SHH…DON’T SAY IT")]

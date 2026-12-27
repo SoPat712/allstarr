@@ -144,21 +144,9 @@ public static class SearchTopResult
     public static IReadOnlyList<string> Words(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return [];
-        var spelled = new StringBuilder(text.Length);
-        for (var index = 0; index < text.Length; index++)
-        {
-            var (before, after) = (index > 0 && char.IsLetter(text[index - 1]), index + 1 < text.Length && char.IsLetter(text[index + 1]));
-            spelled.Append(text[index] switch
-            {
-                '$' when before || after => 's',
-                '!' when before && after => 'i',
-                '@' when before && after => 'a',
-                var character => character,
-            });
-        }
         var words = new List<string>();
         var word = new StringBuilder();
-        foreach (var rune in spelled.ToString().Normalize(NormalizationForm.FormD).EnumerateRunes())
+        foreach (var rune in FuzzyMatcher.SignsAsLetters(text).Normalize(NormalizationForm.FormD).EnumerateRunes())
         {
             if (rune.Value is '\'' or '\u2019' or '\u2018' || Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark) continue;
             if (Rune.IsLetterOrDigit(rune)) word.Append(Rune.ToLowerInvariant(rune).ToString());

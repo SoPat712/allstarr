@@ -16,7 +16,18 @@ public static partial class SearchRelevanceRanker
         string? albumArtist = null, CancellationToken cancellationToken = default) =>
         Score(query, name, artist, album, albumArtist, null, null, cancellationToken);
 
+    // A name written with signs is typed either way: "P!nk" as "pink", "Hey!Say!JUMP" without them.
     private static double Score(string query, string name, string? artist, string? album,
+        string? albumArtist, IEnumerable<string>? alternateTitles, IEnumerable<string>? otherCredits, CancellationToken cancellationToken)
+    {
+        var score = ScoreAsWritten(query, name, artist, album, albumArtist, alternateTitles, otherCredits, cancellationToken);
+        static string? Read(string? text) => text == null ? null : FuzzyMatcher.SignsAsLetters(text);
+        var (readName, readArtist, readAlbumArtist) = (Read(name), Read(artist), Read(albumArtist));
+        return readName == name && readArtist == artist && readAlbumArtist == albumArtist ? score : Math.Max(score,
+            ScoreAsWritten(Read(query)!, readName!, readArtist, album, readAlbumArtist, alternateTitles, otherCredits, cancellationToken));
+    }
+
+    private static double ScoreAsWritten(string query, string name, string? artist, string? album,
         string? albumArtist, IEnumerable<string>? alternateTitles, IEnumerable<string>? otherCredits, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

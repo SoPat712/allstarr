@@ -37,6 +37,28 @@ public sealed class SearchRelevanceRankerTests
             new allstarr.Models.Domain.Album { Title = title, Artist = artist ?? "" }, cancellationToken: stop.Token));
     }
 
+    [Theory]
+    [InlineData("pink so what", "So What", "P!nk")]
+    [InlineData("p!nk so what", "So What", "P!nk")]
+    [InlineData("hey say jump come on a my house", "Come On A My House", "Hey! Say! JUMP")]
+    [InlineData("heysayjump come on a my house", "Come On A My House", "Hey!Say!JUMP")]
+    [InlineData("bullshit artist name", "Bullsh!t", "Artist Name")]
+    public void ANameWrittenWithSignsIsFoundTheWayItIsTyped(string query, string title, string artist) =>
+        Assert.Equal(130, SearchRelevanceRanker.Score(query, title, artist));
+
+    [Fact]
+    public void AnArtistWrittenWithASignIsTheOneWhoseNameWasTyped()
+    {
+        string[] services = ["deezer", "qobuz"];
+        SearchRelevanceRanker.FoundName[] songs = [new("So What", "P!nk", null, services), new("Try", "P!nk", null, services),
+            new("Raise Your Glass", "P!nk", null, services), new("Pink", "Aerosmith", null, services)];
+        var named = SearchRelevanceRanker.NamedArtist("pink", songs);
+        Assert.Equal("pink", named);
+        Assert.Equal(90, SearchRelevanceRanker.ForNamedArtist(90, named, "P!nk", null));
+        Assert.Equal(70, SearchRelevanceRanker.ForNamedArtist(90, named, "Somebody", null));
+        Assert.True(SearchRelevanceRanker.ScoreArtist("pink", "P!nk") >= 100);
+    }
+
     [Fact]
     public void SearchEditDistanceUsesOnlyTheNormalizedPrefixAndGeneralMatchingKeepsTheFullText()
     {

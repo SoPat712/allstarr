@@ -682,6 +682,25 @@ public static partial class FuzzyMatcher
         return Math.Max(original, CalculateSimilarity(StripDecorators(query), StripDecorators(target), 100, cancellationToken));
     }
 
+    /// <summary>The text with every sign that stands for a letter inside a word as that letter, or the text itself when it has none.</summary>
+    internal static string SignsAsLetters(string text)
+    {
+        if (text.AsSpan().IndexOfAny('$', '!', '@') < 0) return text;
+        var spelled = new System.Text.StringBuilder(text.Length);
+        for (var index = 0; index < text.Length; index++)
+        {
+            var (before, after) = (index > 0 && char.IsLetter(text[index - 1]), index + 1 < text.Length && char.IsLetter(text[index + 1]));
+            spelled.Append(text[index] switch
+            {
+                '$' when before || after => 's',
+                '!' when before && after => 'i',
+                '@' when before && after => 'a',
+                var character => character,
+            });
+        }
+        return spelled.ToString();
+    }
+
     public static string NormalizeForMatching(string text)
     {
         if (string.IsNullOrWhiteSpace(text))

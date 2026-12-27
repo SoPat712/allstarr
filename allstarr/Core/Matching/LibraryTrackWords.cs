@@ -38,6 +38,8 @@ internal sealed class LibraryTrackWords
     private const int Run = 3;
     private readonly LibraryTrackRecord[] tracks;
     private readonly string[] titles, plainTitles, artists, mainArtists;
+    // The same with signs read as the letters they stand for: "P!nk" is typed "pink".
+    private readonly string[] readTitles, readArtists, readMainArtists;
     private readonly Dictionary<string, int[]> runs;
     private readonly Dictionary<string, int[]> recordings;
     private readonly Dictionary<string, LibraryAlbumName[]> albumsByTitle, albumsByArtist;
@@ -50,6 +52,7 @@ internal sealed class LibraryTrackWords
         plainTitles = new string[tracks.Length];
         artists = new string[tracks.Length];
         mainArtists = new string[tracks.Length];
+        (readTitles, readArtists, readMainArtists) = (new string[tracks.Length], new string[tracks.Length], new string[tracks.Length]);
         var byRun = new Dictionary<string, List<int>>(StringComparer.Ordinal);
         var byRecording = new Dictionary<string, List<int>>(StringComparer.Ordinal);
         for (var index = 0; index < tracks.Length; index++)
@@ -59,7 +62,11 @@ internal sealed class LibraryTrackWords
             plainTitles[index] = Compact(FuzzyMatcher.StripDecorators(track.Title));
             artists[index] = Compact(track.Artist);
             mainArtists[index] = Compact(FuzzyMatcher.SplitCredits(track.Artist).FirstOrDefault() ?? "");
-            foreach (var run in Runs(titles[index]).Concat(Runs(artists[index])).Distinct(StringComparer.Ordinal))
+            readTitles[index] = Read(track.Title, titles[index]);
+            readArtists[index] = Read(track.Artist, artists[index]);
+            readMainArtists[index] = Read(FuzzyMatcher.SplitCredits(track.Artist).FirstOrDefault() ?? "", mainArtists[index]);
+            foreach (var run in new[] { titles[index], artists[index], readTitles[index], readArtists[index] }.Distinct(StringComparer.Ordinal)
+                         .SelectMany(Runs).Distinct(StringComparer.Ordinal))
             {
                 if (!byRun.TryGetValue(run, out var listed)) byRun[run] = listed = [];
                 listed.Add(index);
@@ -76,7 +83,9 @@ internal sealed class LibraryTrackWords
             .GroupBy(item => item.Name, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Select(item => item.Album).Distinct().ToArray(), StringComparer.Ordinal);
         albumsByTitle = By(albums.SelectMany(album => TitleNames(album).Select(name => (name, album))));
         albumsByArtist = By(albums.SelectMany(album => ArtistNames(album.Artist).Select(name => (name, album))));
-        songsByArtist = Enumerable.Range(0, tracks.Length).Where(index => mainArtists[index].Length > 0).GroupBy(index => mainArtists[index], StringComparer.Ordinal)
+        songsByArtist = Enumerable.Range(0, tracks.Length)
+            .SelectMany(index => new[] { mainArtists[index], readMainArtists[index] }.Distinct(StringComparer.Ordinal).Select(name => (Name: name, Index: index)))
+            .Where(item => item.Name.Length > 0).GroupBy(item => item.Name, item => item.Index, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
     }
 
@@ -84,7 +93,8 @@ internal sealed class LibraryTrackWords
         new[] { Compact(album.Title), Compact(FuzzyMatcher.StripDecorators(album.Title)) }.Distinct(StringComparer.Ordinal);
 
     private static IEnumerable<string> ArtistNames(string artist) =>
-        new[] { Compact(artist), Compact(FuzzyMatcher.SplitCredits(artist).FirstOrDefault() ?? "") }.Distinct(StringComparer.Ordinal);
+        new[] { artist, FuzzyMatcher.SplitCredits(artist).FirstOrDefault() ?? "" }
+            .SelectMany(name => new[] { Compact(name), Read(name, null) }).Distinct(StringComparer.Ordinal);
 
     /// <summary>
     /// The album and artist a search names together, in either order, or the artist of a song it names. The name typed last
@@ -140,8 +150,12 @@ internal sealed class LibraryTrackWords
             var all = true;
             foreach (var word in words)
             {
-                if (titles[index].Contains(word, StringComparison.Ordinal)) inTitle = true;
-                else if (!artists[index].Contains(word, StringComparison.Ordinal)) { all = false; break; }
+                if (titles[index].Contains(word, StringComparison.Ordinal) || readTitles[index].Contains(word, StringComparison.Ordinal)) inTitle = true;
+                else if (!artists[index].Contains(word, StringComparison.Ordinal) && !readArtists[index].Contains(word, StringComparison.Ordinal))
+                {
+                    all = false;
+                    break;
+                }
             }
             if (all && inTitle) found.Add((index, Spelling(typed, index)));
         }
@@ -192,11 +206,19 @@ internal sealed class LibraryTrackWords
         return null;
     }
 
-    private bool TitleIs(string words, int index) => words == titles[index] || words == plainTitles[index];
+    private bool TitleIs(string words, int index) => words == titles[index] || words == plainTitles[index] || words == readTitles[index];
 
-    private bool ArtistIs(string words, int index) => words == artists[index] || words == mainArtists[index];
+    private bool ArtistIs(string words, int index) => words == artists[index] || words == mainArtists[index] ||
+        words == readArtists[index] || words == readMainArtists[index];
 
     private static string Compact(string text) => FuzzyMatcher.NormalizeForMatching(text).Replace(" ", "", StringComparison.Ordinal);
+
+    // The same string when there are no such signs, so nearly every name is kept once.
+    private static string Read(string text, string? written)
+    {
+        var read = FuzzyMatcher.SignsAsLetters(text);
+        return written != null && ReferenceEquals(read, text) ? written : Compact(read);
+    }
 
     private static IEnumerable<string> Runs(string text)
     {

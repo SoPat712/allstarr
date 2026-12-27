@@ -56,7 +56,7 @@ public static partial class SearchRelevanceRanker
     /// <param name="albums">The albums found, each service's in its own order.</param>
     public static bool AlbumMeant(string query, IEnumerable<FoundName> albums)
     {
-        var typed = FuzzyMatcher.NormalizeForMatching(query);
+        var typed = Name(query);
         var name = WithoutThe(typed);
         var services = ByService(albums);
         var titled = services.Count(service => service.Select(album => album.Names).FirstOrDefault(album =>
@@ -67,7 +67,7 @@ public static partial class SearchRelevanceRanker
     private static string? NamedArtist(string query, IEnumerable<FoundName> names, int othersForEach)
     {
         var services = ByService(names);
-        var typed = FuzzyMatcher.NormalizeForMatching(query);
+        var typed = Name(query);
         return services.Select(service => NamedByOneService(query, service, othersForEach)).OfType<string>().GroupBy(name => name, StringComparer.Ordinal)
             .Where(name => name.Count() * 2 >= services.Length)
             .OrderByDescending(name => name.Count()).ThenByDescending(name => name.Key == typed).ThenBy(name => name.Key, StringComparer.Ordinal)
@@ -76,7 +76,7 @@ public static partial class SearchRelevanceRanker
 
     private static string? NamedByOneService(string query, IEnumerable<FoundName> songs, int othersForEach)
     {
-        var typed = FuzzyMatcher.NormalizeForMatching(query);
+        var typed = Name(query);
         if (typed.Length == 0) return null;
         var found = songs.Select(song => song.Names).Distinct().ToArray();
         var name = WithoutThe(typed);
@@ -93,8 +93,8 @@ public static partial class SearchRelevanceRanker
     public static double ScoreArtist(string query, string name, string? alsoKnownAs = null, CancellationToken cancellationToken = default)
     {
         var score = Score(query, name, alsoKnownAs, cancellationToken: cancellationToken);
-        var typed = FuzzyMatcher.NormalizeForMatching(query);
-        return typed.Length > 0 && WithoutThe(FuzzyMatcher.NormalizeForMatching(name)) == typed ? Math.Max(score, 100) : score;
+        var typed = Name(query);
+        return typed.Length > 0 && WithoutThe(Name(name)) == typed ? Math.Max(score, 100) : score;
     }
 
     private static string WithoutThe(string name) => name.StartsWith("the ", StringComparison.Ordinal) ? name[4..] : name;
@@ -125,13 +125,16 @@ public static partial class SearchRelevanceRanker
     /// </param>
     public static double ForNamedArtist(double score, string? named, string? artist, string? albumArtist, bool asTyped = false) =>
         named == null || asTyped || MainArtist(artist, albumArtist) == named ||
-        FuzzyMatcher.SplitCredits(artist).Any(credit => FuzzyMatcher.NormalizeForMatching(credit) == named)
+        FuzzyMatcher.SplitCredits(artist).Any(credit => Name(credit) == named)
             ? score : Math.Max(0, score - OtherArtistStep);
 
     /// <summary>Whether the song or album is called exactly what was typed.</summary>
     public static bool IsTitled(string query, string title, string? artist, string? albumArtist) =>
         RecordingTitle(title, artist, albumArtist) == FuzzyMatcher.NormalizeForMatching(query);
 
-    private static string MainArtist(string? artist, string? albumArtist) => FuzzyMatcher.NormalizeForMatching(
+    // "P!nk" is typed "pink".
+    private static string Name(string text) => FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.SignsAsLetters(text));
+
+    private static string MainArtist(string? artist, string? albumArtist) => Name(
         FuzzyMatcher.SplitCredits(string.IsNullOrWhiteSpace(artist) ? albumArtist : artist).FirstOrDefault() ?? "");
 }
