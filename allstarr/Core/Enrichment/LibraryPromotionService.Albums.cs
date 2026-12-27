@@ -7,6 +7,7 @@ using allstarr.Core.ManagedFiles;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Operations;
+using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
@@ -858,6 +859,8 @@ public sealed partial class LibraryPromotionService
         foreach (var key in new[] { "track", "totaltracks", "year", "date" })
             if (tags[key] is "" or "0") tags.Remove(key);
         if (track.Lossy) tags["comment"] = "Lossy source";
+        // Only what the service states: 0 means it isn't explicit, not that it is an edited version.
+        if (song.ExplicitContentLyrics switch { 1 => "explicit", 3 => "clean", _ => null } is { } advisory) tags["advisory"] = advisory;
         return tags;
     }
 
@@ -921,17 +924,22 @@ public sealed partial class LibraryPromotionService
         catch (Exception) when (!token.IsCancellationRequested) { return null; }
     }
 
-    private async Task<string?> PromotionLyricsAsync(ProtocolExecutionContext context, PromotionTrack track, PromotionProfile profile, CancellationToken token)
+    private async Task<string?> PromotionLyricsAsync(ProtocolExecutionContext context, PromotionTrack track, PromotionProfile profile, CancellationToken token) =>
+        lyrics == null || profile.LyricsMode == "off" || track.DurationMilliseconds is not > 0 ? null
+            : await FindLyricsAsync(lyrics, context, track.Song, track.RecordingId.ToString("N"), track.DurationMilliseconds.Value, token);
+
+    /// <summary>The best lyrics that fit a file of this measured length, as they are written to a song's file; null when none fit.</summary>
+    internal static async Task<string?> FindLyricsAsync(IProtocolLyricsResolver lyrics, ProtocolExecutionContext context, Song known, string recording,
+        long durationMilliseconds, CancellationToken token)
     {
-        if (lyrics == null || profile.LyricsMode == "off" || track.DurationMilliseconds is not > 0) return null;
-        var song = MusicLyrics.ForLookup(track.Song);
-        song.PreciseDuration = TimeSpan.FromMilliseconds(track.DurationMilliseconds.Value);
+        var song = MusicLyrics.ForLookup(known);
+        song.PreciseDuration = TimeSpan.FromMilliseconds(durationMilliseconds);
         song.Duration = null;
         var lookup = new ProtocolExecutionContext(context.Protocol, context.BackendInstanceId, context.VerifiedBackendPrincipalId,
             context.Principal, context.CorrelationId, DateTimeOffset.UtcNow.AddMinutes(5), token)
         { Policy = context.Policy };
-        var candidates = await lyrics.FindAllAsync(lookup, song, track.RecordingId.ToString("N"), new() { ForPermanentSidecar = true });
-        return SelectPromotionLyrics(candidates, song, track.DurationMilliseconds.Value);
+        var candidates = await lyrics.FindAllAsync(lookup, song, recording, new() { ForPermanentSidecar = true });
+        return SelectPromotionLyrics(candidates, song, durationMilliseconds);
     }
 
     internal static string? SelectPromotionLyrics(IReadOnlyList<ProtocolLyricsCandidate> candidates, allstarr.Models.Domain.Song song, long measuredDurationMilliseconds)
@@ -947,30 +955,48 @@ public sealed partial class LibraryPromotionService
 
     private async Task ConvertCeilingAsync(PromotionRunRecord run, PromotionTrack track, PromotionProfile profile, CancellationToken token)
     {
-        if (!PromotionQuality.IsLossless(track.Song.Codec) ||
-            !(track.Song.BitDepth > profile.HiResCeiling.MaxBitDepth || track.Song.SampleRate > profile.HiResCeiling.MaxSampleRate)) return;
-        var source = new allstarr.Core.Capabilities.ProviderMediaFormat("audio/" + track.Extension!.TrimStart('.'), track.Extension.TrimStart('.'), track.Song.Codec!,
-            sampleRate: track.Song.SampleRate, bitDepth: track.Song.BitDepth);
+        if (!AboveCeiling(track.Song, profile)) return;
+        var oldPath = TrackPath(run.Id, track);
+        await VerifyAsync(oldPath, track.ContentSha256!, track.Length, token);
+        var (newPath, media) = await ApplyCeilingAsync(oldPath, track.Song, profile, conversions, token);
+        track.Extension = ".flac";
+        track.WorkingFileName = Path.GetFileName(newPath);
+        track.Song.Codec = media.Codec;
+        track.Song.BitDepth = media.BitDepth;
+        track.Song.SampleRate = media.SampleRate;
+        await using var stream = File.OpenRead(newPath);
+        track.ContentSha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token));
+        track.Length = stream.Length;
+    }
+
+    internal static bool AboveCeiling(Song song, PromotionProfile profile) => PromotionQuality.IsLossless(song.Codec) &&
+        (song.BitDepth > profile.HiResCeiling.MaxBitDepth || song.SampleRate > profile.HiResCeiling.MaxSampleRate);
+
+    /// <summary>Writes a copy within the profile's quality ceiling beside a lossless file that is above it.</summary>
+    internal static async Task<(string Path, allstarr.Core.Capabilities.ProviderMediaFormat Media)> ApplyCeilingAsync(string path, Song song,
+        PromotionProfile profile, MediaConversionGate? gate, CancellationToken token)
+    {
+        var type = Path.GetExtension(path).TrimStart('.');
+        var source = new allstarr.Core.Capabilities.ProviderMediaFormat("audio/" + type, type, song.Codec!, sampleRate: song.SampleRate, bitDepth: song.BitDepth);
         var delivery = new ProviderAudioDeliveryRequest
         {
             MaxSampleRate = profile.HiResCeiling.MaxSampleRate,
             MaxBitDepth = profile.HiResCeiling.MaxBitDepth,
-            SampleRate = Math.Min(track.Song.SampleRate ?? profile.HiResCeiling.MaxSampleRate, profile.HiResCeiling.MaxSampleRate),
+            SampleRate = Math.Min(song.SampleRate ?? profile.HiResCeiling.MaxSampleRate, profile.HiResCeiling.MaxSampleRate),
             PreferredCodec = "flac",
             Formats = [new(["flac"], ["flac"], [])]
         };
         var plan = ProviderAudioTranscoder.Plan(delivery, source) ?? throw new IOException("The quality ceiling could not be applied.");
         if (!PromotionQuality.Accepts(profile, plan.Media.Codec, plan.Media.BitDepth, plan.Media.SampleRate))
             throw new IOException("The ceiling conversion would fall below the quality floor.");
-        var oldPath = TrackPath(run.Id, track);
-        await VerifyAsync(oldPath, track.ContentSha256!, track.Length, token);
-        var converted = Path.Combine(TrackWorkspace(run.Id, track), "converted.flac");
+        var workspace = Path.GetDirectoryName(path)!;
+        var converted = Path.Combine(workspace, "converted.flac");
         PromotionRoots.RejectLinks(converted);
         if (File.Exists(converted)) File.Delete(converted);
         // Written to a file rather than a pipe, so the header carries the song's length.
-        await ProviderAudioTranscoder.ConvertFileAsync(oldPath, converted, plan, conversions, token);
+        await ProviderAudioTranscoder.ConvertFileAsync(path, converted, plan, gate, token);
         var expected = TimeSpan.Zero;
-        try { using var original = TagLib.File.Create(oldPath); expected = original.Properties.Duration; }
+        try { using var original = TagLib.File.Create(path); expected = original.Properties.Duration; }
         catch (Exception error) when (error is TagLib.UnsupportedFormatException or TagLib.CorruptFileException) { }
         using (var file = TagLib.File.Create(converted))
         {
@@ -981,17 +1007,10 @@ public sealed partial class LibraryPromotionService
             if (!ConvertedLengthFits(expected, file.Properties.Duration))
                 throw new IOException("The converted file's length does not match its source.");
         }
-        var newPath = Path.Combine(TrackWorkspace(run.Id, track), "ceiling.flac");
+        var newPath = Path.Combine(workspace, "ceiling.flac");
         PromotionRoots.RejectLinks(newPath);
         File.Move(converted, newPath, true);
-        track.Extension = ".flac";
-        track.WorkingFileName = "ceiling.flac";
-        track.Song.Codec = plan.Media.Codec;
-        track.Song.BitDepth = plan.Media.BitDepth;
-        track.Song.SampleRate = plan.Media.SampleRate;
-        await using var stream = File.OpenRead(newPath);
-        track.ContentSha256 = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token));
-        track.Length = stream.Length;
+        return (newPath, plan.Media);
     }
 
     // A converted song keeps its length to within a second, or a fiftieth of a long one; one whose header gives no length

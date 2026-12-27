@@ -35,6 +35,20 @@ public sealed partial class LibraryPromotionTests
     }
 
     [Theory]
+    [InlineData(1, "explicit")]
+    [InlineData(3, "clean")]
+    [InlineData(0, null)]
+    [InlineData(2, null)]
+    [InlineData(null, null)]
+    public async Task AnAddedSongIsMarkedAsItsServiceStatesIt(int? rating, string? advisory)
+    {
+        var add = await AddFromAnotherServiceAsync(new Song { Title = "Song", Duration = 1, ExplicitContentLyrics = rating }, null, firstFromQobuz: false);
+
+        Assert.Equal("Placed", add.Run.Outcome);
+        Assert.Equal(advisory, TagLibManagedTagFileMutator.ReadAdvisory(add.Run.Tracks[0].DestinationPath!));
+    }
+
+    [Theory]
     [InlineData(15, null, null, "Song", null, null, "Song", "length differs by 14 seconds")]
     [InlineData(1, null, 1, "Song", null, 0, "Song (Clean)", "it is clean and the song is explicit")]
     [InlineData(1, null, null, "Song", null, null, "Song (Live)", "its title says \"live\"")]

@@ -72,6 +72,7 @@ public sealed class TagLibManagedTagFileMutator : IManagedTagFileMutator
         if (tags.TryGetValue("originaldate", out var originalDate)) WriteDate(tag, originalDate, original: true);
         if (tags.TryGetValue("lyrics", out var lyrics)) WriteLyrics(tag, lyrics);
         if (tags.TryGetValue("wordlyrics", out var wordLyrics)) WriteWordLyrics(tag, wordLyrics);
+        if (tags.TryGetValue("advisory", out var advisory)) WriteAdvisory(tag, advisory);
         ApplyReplayGain(tag, tags, "REPLAYGAIN_TRACK_GAIN", value => tag.ReplayGainTrackGain = value);
         ApplyReplayGain(tag, tags, "REPLAYGAIN_TRACK_PEAK", value => tag.ReplayGainTrackPeak = value);
         ApplyReplayGain(tag, tags, "REPLAYGAIN_ALBUM_GAIN", value => tag.ReplayGainAlbumGain = value);
@@ -100,7 +101,7 @@ public sealed class TagLibManagedTagFileMutator : IManagedTagFileMutator
             tag.Pictures = cover.Length == 0 ? [] : [new Picture(new ByteVector(Convert.FromBase64String(cover))) { Type = PictureType.FrontCover }];
     }
 
-    private static string ReadTag(Tag tag, string key) => key switch
+    internal static string ReadTag(Tag tag, string key) => key switch
     {
         "title" => tag.Title ?? string.Empty,
         "artist" => tag.Performers.FirstOrDefault() ?? string.Empty,
@@ -118,6 +119,7 @@ public sealed class TagLibManagedTagFileMutator : IManagedTagFileMutator
         "originaldate" => ReadDate(tag, original: true),
         "lyrics" => tag.Lyrics ?? string.Empty,
         "wordlyrics" => ReadWordLyrics(tag) ?? string.Empty,
+        "advisory" => ReadAdvisory(tag) ?? string.Empty,
         "REPLAYGAIN_TRACK_GAIN" => PromotionReplayGain.FormatGain(tag.ReplayGainTrackGain),
         "REPLAYGAIN_TRACK_PEAK" => PromotionReplayGain.FormatPeak(tag.ReplayGainTrackPeak),
         "REPLAYGAIN_ALBUM_GAIN" => PromotionReplayGain.FormatGain(tag.ReplayGainAlbumGain),
@@ -140,7 +142,7 @@ public sealed class TagLibManagedTagFileMutator : IManagedTagFileMutator
     {
         // A field only FLAC and Ogg files carry has nothing to be checked against elsewhere.
         if (XiphFields.ContainsKey(key) && !Components(tag).OfType<TagLib.Ogg.XiphComment>().Any()) return true;
-        if (key == "wordlyrics" && !Components(tag).Any(HoldsText)) return true;
+        if (key is "wordlyrics" or "advisory" && !Components(tag).Any(HoldsText)) return true;
         var actual = ReadTag(tag, key);
         if (!key.StartsWith("REPLAYGAIN_", StringComparison.Ordinal))
             return actual.Equals(expected, StringComparison.Ordinal);
@@ -160,7 +162,7 @@ public sealed class TagLibManagedTagFileMutator : IManagedTagFileMutator
             WriteText(component, key, gain ? PromotionReplayGain.FormatGain(value) : PromotionReplayGain.FormatPeak(value));
     }
 
-    private static bool TryReplayGain(string text, bool gain, out double value)
+    internal static bool TryReplayGain(string text, bool gain, out double value)
     {
         text = text.Trim();
         if (gain && text.EndsWith("dB", StringComparison.OrdinalIgnoreCase)) text = text[..^2].TrimEnd();
@@ -168,7 +170,7 @@ public sealed class TagLibManagedTagFileMutator : IManagedTagFileMutator
             double.IsFinite(value) && (gain || value >= 0);
     }
 
-    private static IEnumerable<Tag> Components(Tag tag)
+    internal static IEnumerable<Tag> Components(Tag tag)
     {
         if (tag is CombinedTag combined)
         {
@@ -246,40 +248,84 @@ public sealed class TagLibManagedTagFileMutator : IManagedTagFileMutator
     /// </summary>
     public const string WordLyricsTag = "WORDLYRICS";
 
-    private static bool HoldsText(Tag tag) => tag is TagLib.Ogg.XiphComment or TagLib.Id3v2.Tag or TagLib.Mpeg4.AppleTag;
+    internal static bool HoldsText(Tag tag) => tag is TagLib.Ogg.XiphComment or TagLib.Id3v2.Tag or TagLib.Mpeg4.AppleTag;
 
     private static void WriteWordLyrics(Tag tag, string lyrics)
     {
         if (lyrics.Length > 1024 * 1024) throw new InvalidDataException("Embedded lyrics exceed their size limit.");
         foreach (var component in Components(tag))
         {
-            if (lyrics.Length > 0)
-            {
-                WriteText(component, WordLyricsTag, lyrics);
-                continue;
-            }
-            switch (component)
-            {
-                case TagLib.Ogg.XiphComment xiph:
-                    xiph.RemoveField(WordLyricsTag);
-                    break;
-                case TagLib.Id3v2.Tag id3 when TagLib.Id3v2.UserTextInformationFrame.Get(id3, WordLyricsTag, false) is { } frame:
-                    id3.RemoveFrame(frame);
-                    break;
-                case TagLib.Mpeg4.AppleTag apple when apple.GetDashBox("com.apple.iTunes", WordLyricsTag) is { Length: > 0 }:
-                    apple.SetDashBox("com.apple.iTunes", WordLyricsTag, string.Empty);
-                    break;
-            }
+            if (lyrics.Length > 0) WriteText(component, WordLyricsTag, lyrics);
+            else RemoveText(component, WordLyricsTag);
         }
     }
 
-    private static string? ReadWordLyrics(Tag tag) => Components(tag).Select(component => component switch
+    private static void RemoveText(Tag tag, string key)
     {
-        TagLib.Ogg.XiphComment xiph => xiph.GetFirstField(WordLyricsTag),
-        TagLib.Id3v2.Tag id3 => TagLib.Id3v2.UserTextInformationFrame.Get(id3, WordLyricsTag, false)?.Text.FirstOrDefault(),
-        TagLib.Mpeg4.AppleTag apple => apple.GetDashBox("com.apple.iTunes", WordLyricsTag),
+        switch (tag)
+        {
+            case TagLib.Ogg.XiphComment xiph:
+                xiph.RemoveField(key);
+                break;
+            case TagLib.Id3v2.Tag id3 when TagLib.Id3v2.UserTextInformationFrame.Get(id3, key, false) is { } frame:
+                id3.RemoveFrame(frame);
+                break;
+            case TagLib.Mpeg4.AppleTag apple when apple.GetDashBox("com.apple.iTunes", key) is { Length: > 0 }:
+                apple.SetDashBox("com.apple.iTunes", key, string.Empty);
+                break;
+        }
+    }
+
+    private static string? ReadText(Tag tag, string key) => tag switch
+    {
+        TagLib.Ogg.XiphComment xiph => xiph.GetFirstField(key),
+        TagLib.Id3v2.Tag id3 => TagLib.Id3v2.UserTextInformationFrame.Get(id3, key, false)?.Text.FirstOrDefault(),
+        TagLib.Mpeg4.AppleTag apple => apple.GetDashBox("com.apple.iTunes", key),
         _ => null
-    }).FirstOrDefault(value => !string.IsNullOrEmpty(value));
+    };
+
+    private static string? ReadWordLyrics(Tag tag) =>
+        Components(tag).Select(component => ReadText(component, WordLyricsTag)).FirstOrDefault(value => !string.IsNullOrEmpty(value));
+
+    // Taggers and media servers read the explicit or clean mark from this field, and in MP4 files from the store's own
+    // rating atom, a one-byte number.
+    private const string AdvisoryTag = "ITUNESADVISORY";
+    private static readonly ByteVector Mp4Rating = new("rtng"u8.ToArray());
+
+    private static void WriteAdvisory(Tag tag, string advisory)
+    {
+        byte value = advisory switch
+        {
+            "explicit" => 1,
+            "clean" => 2,
+            "" => 0,
+            _ => throw new InvalidDataException("The advisory tag is invalid.")
+        };
+        foreach (var component in Components(tag))
+        {
+            if (component is TagLib.Mpeg4.AppleTag apple)
+            {
+                if (value == 0) apple.ClearData(Mp4Rating);
+                else apple.SetData(Mp4Rating, new ByteVector(new[] { value }), (uint)TagLib.Mpeg4.AppleDataBox.FlagType.ForTempo);
+            }
+            else if (value == 0) RemoveText(component, AdvisoryTag);
+            else WriteText(component, AdvisoryTag, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+    }
+
+    private static string? ReadAdvisory(Tag tag) => Components(tag).Select(component => component is TagLib.Mpeg4.AppleTag apple
+            ? apple.DataBoxes(Mp4Rating).FirstOrDefault()?.Data.ToUInt().ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : ReadText(component, AdvisoryTag)?.Trim())
+        // Older store files mark explicit songs with 4.
+        .Select(value => value switch { "1" or "4" => "explicit", "2" => "clean", _ => null })
+        .FirstOrDefault(value => value is not null);
+
+    /// <summary>Whether a song file is marked "explicit" or "clean", or null when it says neither.</summary>
+    public static string? ReadAdvisory(string path)
+    {
+        using var file = TagLib.File.Create(path, TagLib.ReadStyle.PictureLazy);
+        return ReadAdvisory(file.Tag);
+    }
 
     /// <summary>The word-by-word lyrics in a song file's own tag, or null when it has none.</summary>
     public static string? ReadWordLyrics(string path)
