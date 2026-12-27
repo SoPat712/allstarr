@@ -599,7 +599,7 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
     [InlineData("notForMe", "song", "less")]
     [InlineData("neverArtist", "artist", "never")]
     [InlineData("moreLikeThis", "tag", "more")]
-    public async Task Feedback_TeachesTasteAndRemovesSong(string kind, string nudgeKind, string mode)
+    public async Task Feedback_TeachesTasteAndRemovesOnlyUnwantedSongs(string kind, string nudgeKind, string mode)
     {
         await Seed();
         var repeat = (await service.GenerateAsync(owner, timeZoneId: "America/New_York")).Single(item => item.Kind == "on-repeat");
@@ -609,7 +609,7 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
         Assert.Equal(nudgeKind, nudge.Kind);
         Assert.Equal(mode, nudge.Mode);
         Assert.Equal(DateTimeOffset.Parse("2026-10-30T04:00:00Z"), nudge.ExpiresAt);
-        Assert.DoesNotContain((await service.ListAsync(owner)).Single(item => item.Id == repeat.Id).Songs, item => item.Song.Id == song.Id);
+        Assert.Equal(kind == "moreLikeThis", (await service.ListAsync(owner)).Single(item => item.Id == repeat.Id).Songs.Any(item => item.Song.Id == song.Id));
         await Assert.ThrowsAsync<KeyNotFoundException>(() => service.FeedbackAsync(other, repeat.Id, new(song.Id, kind, false), default));
     }
 

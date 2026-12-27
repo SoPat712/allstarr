@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using allstarr.Core.Music;
 using allstarr.Core.Storage;
+using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
@@ -48,6 +49,36 @@ public sealed partial class TasteServiceTests
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), $"Ranking waited {watch.Elapsed} for the history");
         Assert.Equal(rock.Id, ranked[0].Id);
         history.Release();
+    }
+
+    // Ranking by taste alone threw away the source's order, which says how similar the songs are.
+    [Fact]
+    public async Task Ranking_WeighsTasteAgainstTheOrderTheSourceGave()
+    {
+        await using var fixture = await Fixture.Create();
+        var liked = await fixture.Song("rock", "Rock singer");
+        for (var i = 0; i < 6; i++)
+        {
+            fixture.Session = $"rock-{i}";
+            await fixture.Play(liked);
+        }
+        var strangers = new List<Song>();
+        for (var i = 0; i < 50; i++) strangers.Add(new() { Id = "stranger-" + i, Title = "Song " + i, Artist = "Stranger " + i });
+        Assert.Equal(strangers.Select(song => song.Id), (await fixture.Service.RankAsync(fixture.User, strangers)).Select(song => song.Id));
+
+        var score = (await fixture.Service.ScoreAsync(fixture.User, liked)).Score;
+        Assert.InRange(score, .05, 1);
+        var last = (await fixture.Service.RankAsync(fixture.User, [.. strangers, liked])).Select(song => song.Id).ToList();
+        var place = last.IndexOf(liked.Id);
+        Assert.True(place < 45, "A liked song moves up");
+        // An untagged song goes by its artist, but the first song of the list doesn't fall far behind it.
+        var untagged = new Song { Id = "untagged", Title = "Untagged", Artist = "Rock singer" };
+        var ranked = (await fixture.Service.RankAsync(fixture.User, [.. strangers, untagged])).Select(song => song.Id).ToList();
+        Assert.True(ranked.IndexOf("untagged") < 45, "A song without tags goes by its artist");
+        Assert.Equal(0, (await fixture.Service.ScoreAsync(fixture.User, untagged)).Score);
+
+        await fixture.Service.PutNudgeAsync(fixture.User, new("artist", "Stranger 49", "more"));
+        Assert.Equal("stranger-49", (await fixture.Service.RankAsync(fixture.User, [.. strangers, liked]))[0].Id);
     }
 
     private sealed class HeldHistory : DbCommandInterceptor

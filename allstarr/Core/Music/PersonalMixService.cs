@@ -319,7 +319,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
                 diagnostics?.Count(item.Source, "access");
                 return true;
             })
-            .Select(item => item with { Score = scores[item.Song].Score, Less = Nudge(item, "less") }).ToArray();
+            .Select(item => item with { Score = scores[item.Song].Score, Less = Nudge(item, "less"), More = Nudge(item, "more") }).ToArray();
     }
 
     private async Task<bool> TrySaveAsync(UserRecord capturedUser, PersonalMixDocument document, int version, string revision,
@@ -471,6 +471,10 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
                 ReadKinds = readKinds,
                 ReusePicks = readKinds.Count == 0,
                 TimeZoneId = captured.TimeZoneId,
+                Day = $"{owner:N}:{LocalDay(clock.UtcNow, captured.TimeZoneId):yyyy-MM-dd}",
+                Week = LocalDay(clock.UtcNow, captured.TimeZoneId).DayNumber / 7,
+                // Only the listener's own refresh of a blend draws it again on the day it was made.
+                KeepToday = requested == null || scheduled,
                 InSeason = HolidaySongs.InSeason(clock.UtcNow, captured.TimeZoneId),
                 SeasonalMarks = await taste.SeasonalMarksAsync(owner, token)
             };
@@ -505,10 +509,20 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
             using (diagnostics.Phase("fill")) fetched = await FillAsync(user, fetched, events, inputs, kinds, captured, features, token);
             if (readKinds.Count > 0)
             {
+                var offered = Offered(captured, inputs);
+                bool Fresh(MixCandidate row) => !PersonalMixRules.IdentityKeys(row.Song).Any(offered.ContainsKey);
                 var selected = kinds.SelectMany(kind => PersonalMixRules.Select(kind,
-                    RecipePool(kind, captured.Mixes[kind].CoverTag, fetched, features, fetched), clock.UtcNow, []))
+                    RecipePool(kind, captured.Mixes[kind].CoverTag, fetched, features, fetched), clock.UtcNow, kind == "discover-weekly" ? offered.Keys.ToHashSet() : [],
+                    draw: Draw(kind, captured, inputs)))
                     .Select(row => row.Song.Id).ToHashSet();
-                await SaveFillAsync(user, fetched.OrderByDescending(row => selected.Contains(row.Song.Id)).ToArray(), readKinds, token, inputs.FreshSongs);
+                // The saved songs are the coming weeks' picks as well: a few of many artists rather than everything by a
+                // few, and those Uncharted has offered lately only while there is room.
+                var saved = fetched.GroupBy(row => row.Song.Artist, StringComparer.OrdinalIgnoreCase)
+                    .SelectMany(artist => artist.Select(row => (Row: row, Selected: selected.Contains(row.Song.Id), Fresh: row.RelatedTo == null || Fresh(row)))
+                        .OrderByDescending(item => item.Selected).ThenByDescending(item => item.Fresh).Select((item, place) => (item.Row, item.Selected, item.Fresh, Place: place)))
+                    .OrderByDescending(item => item.Selected).ThenBy(item => item.Place >= SavedPerArtist).ThenByDescending(item => item.Fresh)
+                    .Select(item => item.Row).ToArray();
+                await SaveFillAsync(user, saved, readKinds, token, inputs.FreshSongs);
             }
             var exclusions = new Dictionary<string, int>(inputs.Excluded);
             for (var attempt = 0; attempt < 3; attempt++)
@@ -640,9 +654,10 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         var primary = completed.Count(item => item.SourceKind == "protocol" && recentIds.Contains(item.Id));
         var fallback = completed.Where(item => item.SourceKind != "protocol" && recentIds.Contains(item.Id)).ToArray();
         var historical = fallback.Length == 0 ? null : $"{fallback.Max(item => item.ListenedAt)?.AddDays(-30):dd MMM yyyy}–{fallback.Max(item => item.ListenedAt):dd MMM yyyy}";
-        var kept = inputs.ReusePicks ? captured.Mixes["discover-weekly"].Songs.SelectMany(item => PersonalMixRules.IdentityKeys(item.Song)).ToHashSet() : [];
-        var previous = document.DiscoverPicks.Where(item => item.Value >= clock.UtcNow.AddDays(-14) && !kept.Contains(item.Key)).Select(item => item.Key).ToHashSet();
-        foreach (var key in document.DiscoverPicks.Where(item => item.Value < clock.UtcNow.AddDays(-14)).Select(item => item.Key).ToArray()) document.DiscoverPicks.Remove(key);
+        var previous = Offered(document, inputs).Where(item => item.Value >= clock.UtcNow.AddDays(-MixRecipes.RepeatDays)).Select(item => item.Key).ToHashSet();
+        foreach (var key in document.DiscoverPicks.Where(item => item.Value < clock.UtcNow.AddDays(-MixRecipes.OfferedDays)).Select(item => item.Key)
+            .Concat(document.DiscoverPicks.OrderByDescending(item => item.Value).ThenBy(item => item.Key, StringComparer.Ordinal).Skip(OfferedKeys).Select(item => item.Key)).ToArray())
+            document.DiscoverPicks.Remove(key);
         foreach (var kind in kinds)
         {
             if (!document.Mixes.ContainsKey(kind) || !captured.Mixes.ContainsKey(kind)) continue;
@@ -666,7 +681,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
                 .Where(item => kind != "discover-weekly" || relatedSeeds.Contains(item.RelatedTo))
                 .Where(item => !removed.Contains(PersonalMixRules.Key(item.Song)) &&
                     (kind != "discover-weekly" || !PersonalMixRules.IdentityKeys(item.Song).Any(previous.Contains))).ToArray();
-            var selected = PersonalMixRules.Select(kind, pool, clock.UtcNow, previous);
+            var selected = PersonalMixRules.Select(kind, pool, clock.UtcNow, previous, draw: Draw(kind, document, inputs));
             var mood = PersonalMixMoods.Kinds.Contains(kind);
             var timeKind = PersonalMixRules.TimeKinds.Contains(kind);
             var ready = selected.Count >= (mood ? 25 : timeKind ? MixRecipes.TimeReady : 1);
@@ -747,6 +762,33 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
             else picks = MixCoverArt.Pick(mix);
             foreach (var song in picks) MixCoverArt.Show(song, shown);
         }
+    }
+
+    // How many of an artist's songs are kept for later mixes before other artists' songs, and how many identity keys of
+    // offered songs are remembered: about twelve mixes, more than sixty days of weekly ones.
+    private const int SavedPerArtist = 12, OfferedKeys = 2500;
+
+    private static DateOnly LocalDay(DateTimeOffset at, string? timeZoneId) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, Zone(timeZoneId)).DateTime);
+
+    /// <summary>
+    /// What Uncharted has offered lately, by identity key. A mix made again without looking for songs keeps the ones it has,
+    /// so those don't count.
+    /// </summary>
+    private Dictionary<string, DateTimeOffset> Offered(PersonalMixDocument document, GenerationInputs inputs)
+    {
+        var kept = inputs.ReusePicks ? document.Mixes["discover-weekly"].Songs.SelectMany(item => PersonalMixRules.IdentityKeys(item.Song)).ToHashSet() : [];
+        return document.DiscoverPicks.Where(item => item.Value >= clock.UtcNow.AddDays(-MixRecipes.OfferedDays) && !kept.Contains(item.Key))
+            .ToDictionary(item => item.Key, item => item.Value);
+    }
+
+    private MixDraw Draw(string kind, PersonalMixDocument document, GenerationInputs inputs)
+    {
+        var mix = document.Mixes[kind];
+        var keep = kind == "discover-weekly" ? inputs.ReusePicks : PersonalMixRules.IsBlend(kind) && inputs.KeepToday && mix.Generation > 0 &&
+            mix.UpdatedAt is { } made && LocalDay(made, inputs.TimeZoneId) == LocalDay(clock.UtcNow, inputs.TimeZoneId);
+        return new(inputs.Day + ":" + kind, inputs.Week, kind == "discover-weekly" ? Offered(document, inputs) : [],
+            keep ? mix.Songs.Select(item => item.Song.Id).ToArray() : []);
     }
 
     private static string Times(int count) => count == 1 ? "once" : count == 2 ? "twice" : $"{count} times";
@@ -840,7 +882,9 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
                 "moreLikeThis" => new(topTag == null ? "artist" : "tag", topTag ?? song.Artist, "more", feedback.TodayOnly, document.TimeZoneId),
                 _ => throw new ArgumentException("Unknown feedback kind.")
             }, token);
-            document.Mixes[document.Mixes.First(item => item.Value.Id == id).Key] = mix with { Songs = mix.Songs.Where(item => item.Song.Id != song.Id).ToArray() };
+            // Asking for more of a song says it belongs here, so it stays; any other choice takes it out.
+            if (feedback.Kind != "moreLikeThis")
+                document.Mixes[document.Mixes.First(item => item.Value.Id == id).Key] = mix with { Songs = mix.Songs.Where(item => item.Song.Id != song.Id).ToArray() };
             await SaveAsync(db, user, document, token);
             clientEvents?.Publish(owner, ClientEvent.Mix(id));
         }

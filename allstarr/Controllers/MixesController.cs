@@ -110,7 +110,8 @@ public sealed partial class MixesController(PersonalMixService mixes, IDurableRu
     public Task<IActionResult> Feedback(Guid id, MixFeedback request, CancellationToken token) => ExecuteAsync(async user =>
     {
         await mixes.FeedbackAsync(user.Id, id, request, token);
-        return new { removed = request.SongId };
+        // A song someone wants more of stays in the mix.
+        return new { removed = request.Kind == "moreLikeThis" ? null : request.SongId };
     }, token);
 
     [HttpGet("together")]

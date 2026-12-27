@@ -5,6 +5,8 @@ namespace allstarr.Core.Music;
 public sealed partial class PersonalMixService
 {
     internal const int ChartSeedArtists = 5;
+    // Played artists Uncharted starts from anew each week, and the reads finding one and their related artists takes.
+    private const int WeeklySeeds = 3, SeedReads = 2;
 
     /// <summary>
     /// The artists whose related artists fill Discover Weekly and the mood mixes: the listener's most played artists,

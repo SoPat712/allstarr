@@ -222,6 +222,8 @@ public sealed class V2AutoplayReader(V2TrackReader tracks, MusicMixService mixes
                         near ??= await neighbours.WaitAsync(caller.Token);
                         found = Boost(found, near);
                     }
+                    // Blending and moving songs up can put one artist's songs side by side again.
+                    if (stage < 2) found = ArtistSpread.Order(found, candidate => candidate.Artist, [seed.Artists.FirstOrDefault()?.Name]);
                     // A list that has gained a service's songs since the last page reads from its top again; the songs
                     // that page returned are skipped as seen.
                     if (arrivals.Late && stage == cursor.Source) offset = 0;

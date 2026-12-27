@@ -177,7 +177,7 @@ public sealed partial class MusicMixService : IDisposable
                 {
                     var front = leads.Select(id => accepted.Find(song => song.Id == id)).OfType<Song>().ToArray();
                     var ranked = await taste.RankAsync(listener, accepted.Where(song => !front.Contains(song)).ToArray(), seedArtist, token);
-                    return new(front.Concat(ranked).Select(song =>
+                    return new(front.Concat(ArtistSpread.Order(ranked, song => song.Artist, Before(front))).Select(song =>
                     {
                         var row = result[accepted.FindIndex(item => item.Id == song.Id)];
                         return row with { TasteReason = song.TasteReason, Song = row.Song?.WithTasteReason(song.TasteReason) };
@@ -198,7 +198,12 @@ public sealed partial class MusicMixService : IDisposable
                 publicId, (long)elapsed.TotalMilliseconds, result.Count);
         }
 
-        return new(result, IsComplete());
+        var led = leads.Select(id => accepted.FindIndex(song => song.Id == id)).Where(index => index >= 0).ToArray();
+        return new(led.Concat(ArtistSpread.Order(Enumerable.Range(0, accepted.Count).Except(led).ToArray(), index => accepted[index].Artist,
+            Before(led.Select(index => accepted[index])))).Select(index => result[index]).ToArray(), IsComplete());
+
+        // The artists already heard when the spread songs begin: the ones in front, or the song autoplay goes on after.
+        string?[] Before(IEnumerable<Song> front) => [.. (continuation && seedSong != null ? new[] { seedSong } : []).Concat(front).Select(song => song.Artist)];
 
         // A full list is complete whatever was still being read; any other needs every read to have answered in time.
         // The budget's own timer counts as well as the clock, because it can fire just before the deadline.
@@ -339,25 +344,31 @@ public sealed partial class MusicMixService : IDisposable
         {
             var relating = ReadSourceAsync(providers.GetSimilarArtistsAsync(context, providerId, externalId, 5));
             var own = (await ReadSourceAsync(providers.GetArtistTracksAsync(context, providerId, externalId), main: true) ?? []).Take(10).ToArray();
+            // A short radio is full after its first songs, so each artist offers only a share of it.
+            var share = Math.Clamp(limit / 5, 3, 10);
             var lead = own.FirstOrDefault(song => !string.IsNullOrWhiteSpace(song.ExternalId));
             if (lead != null) leads = [lead.Id];
-            var found = new List<Task> { OfferAsync(own, 0) };
+            var found = new List<Task> { OfferAsync(own.Take(share).ToArray(), 0) };
             var related = (await relating ?? []).Take(5)
                 .Where(artist => !string.IsNullOrWhiteSpace(artist.ExternalId) && !string.IsNullOrWhiteSpace(artist.ExternalProvider)).ToArray();
             if (enough.IsCancellationRequested) cutShort = true;
-            else if (related.Length > 0) found.AddRange(related.Select((artist, index) => RelatedAsync(artist, index + 1)));
+            else if (related.Length > 0) found.AddRange(related.Select((artist, index) => RelatedAsync(artist, index + 1, share)));
             // Not every service names similar artists. The mix goes on like one from the artist's first song then.
             else if (lead != null)
             {
                 found.Add(SimilarAsync(lead.ExternalProvider ?? providerId, lead.ExternalId!, 1));
                 found.Add(SuggestedAsync(lead, 2));
             }
-            await Task.WhenAll(found);
+            if (own.Length <= share) { await Task.WhenAll(found); return; }
+            // The artist's other songs fill what those left open, or a list whose related songs are still missing at half time.
+            var others = Task.WhenAll(found);
+            await Task.WhenAny(others, Task.Delay(budgetDuration / 2, clock, enough.Token));
+            await Task.WhenAll(others, OfferAsync(own.Skip(share).ToArray(), int.MaxValue));
         }
 
-        async Task RelatedAsync(Artist artist, int source) =>
+        async Task RelatedAsync(Artist artist, int source, int share) =>
             await OfferAsync((await ReadSourceAsync(providers.GetArtistTracksAsync(context, artist.ExternalProvider!, artist.ExternalId!)) ?? [])
-                .Take(10).ToArray(), source);
+                .Take(share).ToArray(), source);
 
         // A source's answer, or nothing once the reads end. A source that had not answered by then marks the list short,
         // also when it stopped because the reads ended; the main source failing on its own marks the radio failed.
@@ -372,12 +383,16 @@ public sealed partial class MusicMixService : IDisposable
             return value;
         }
 
-        // One source's songs, ranked by taste, each checked and taken when it plays.
+        // One source's songs, each checked and taken when it plays. Taste and the spread of artists decide which are
+        // checked first, so a list that fills up early has them; each keeps its place in the source, which the final
+        // order weighs against taste.
         async Task OfferAsync(IReadOnlyList<Song> songs, int source)
         {
             if (songs.Count == 0) return;
             if (enough.IsCancellationRequested) { cutShort = true; return; }
             lock (gate) candidates.AddRange(songs.Take(50));
+            var places = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (var index = 0; index < songs.Count; index++) places.TryAdd(songs[index].Id, index);
             if (taste != null && context.Actor?.EffectiveUserId is { } user)
             {
                 try
@@ -388,10 +403,10 @@ public sealed partial class MusicMixService : IDisposable
                 catch (Exception) when (!IsCallerAbort()) { }
             }
             // The seed, offered again among its similar songs, is checked on its own, or left out by a radio that goes on after it.
-            var offered = songs.Take(50).Where(song => context.Policy?.Includes(song) != false &&
-                (seedSong == null || song.Id != seedSong.Id)).ToArray();
+            var offered = ArtistSpread.Order(songs.Take(50).Where(song => context.Policy?.Includes(song) != false &&
+                (seedSong == null || song.Id != seedSong.Id)).ToArray(), song => song.Artist);
             var listed = await ListedAsync(offered);
-            await Task.WhenAll(offered.Select((song, index) => TakeWhenPlayableAsync(song, source, index, listed.Contains(song.Id))));
+            await Task.WhenAll(offered.Select(song => TakeWhenPlayableAsync(song, source, places[song.Id], listed.Contains(song.Id))));
         }
 
         async Task<MusicSearchEntry<TPayload>?> CheckSeedAsync(Song seed) =>

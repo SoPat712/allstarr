@@ -86,9 +86,11 @@ public sealed partial class SmartPlaylistService
         var byId = rows.GroupBy(row => row.Song.Id, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         var followed = follows == null ? [] : await follows.ListAsync(user.Id, token);
         var followedNames = followed.Select(artist => artist.DisplayName).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var topArtists = rows.Where(row => row.PlayCount > 0).GroupBy(row => row.Song.Artist, StringComparer.OrdinalIgnoreCase)
+        var mostPlayed = rows.Where(row => row.PlayCount > 0).GroupBy(row => row.Song.Artist, StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(group => group.Sum(row => row.PlayCount)).ThenBy(group => group.Key, StringComparer.Ordinal)
-            .Take(10).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .Take(10).ToArray();
+        var topArtists = mostPlayed.Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var resolved = new Dictionary<string, (string Provider, string Id)?>(StringComparer.OrdinalIgnoreCase);
         var budget = allowProviderReads && providers != null ? RecipeReads : 0;
         var services = new Dictionary<string, (List<SmartSong> Songs, string? Seed)>(StringComparer.Ordinal);
 
@@ -111,6 +113,49 @@ public sealed partial class SmartPlaylistService
             }
             services[key] = (found, null);
             return found;
+        }
+
+        // The artists the similar ones are looked up from: a few of the followed artists, others each day, or of the
+        // most played ones for a listener who follows nobody.
+        async Task<List<(string Name, string Provider, string Id)>> SimilarSeedsAsync(int count)
+        {
+            var seeds = followed.Where(artist => !string.IsNullOrWhiteSpace(artist.ArtistId) && Services(artist.ProviderId))
+                .OrderBy(artist => Shuffle(evaluation.Seed + ":similar", artist.ProviderId + ":" + artist.ArtistId))
+                .Take(count).Select(artist => (artist.DisplayName, artist.ProviderId, artist.ArtistId)).ToList();
+            if (seeds.Count > 0 || budget <= 0) return seeds;
+            foreach (var artist in mostPlayed.OrderBy(group => Shuffle(evaluation.Seed + ":similar", group.Key)))
+            {
+                if (seeds.Count == count) break;
+                if (await ServiceArtistAsync(artist) is { } found) seeds.Add((artist.Key, found.Provider, found.Id));
+            }
+            return seeds;
+        }
+
+        // A played song from a service often names its artist there; for any other the services are asked by name.
+        async Task<(string Provider, string Id)?> ServiceArtistAsync(IGrouping<string, SmartSong> artist)
+        {
+            if (resolved.TryGetValue(artist.Key, out var known)) return known;
+            var saved = artist.Where(row => row.Song.Artists.Count <= 1).SelectMany(row => row.Song.ArtistIds.Append(row.Song.ArtistId ?? ""))
+                .Select(allstarr.Services.Local.LocalLibraryService.ParseExternalResource)
+                .FirstOrDefault(id => id.isExternal && id.type == "artist" && context.Policy?.IsEnabled(id.provider!) != false);
+            if (saved.isExternal) return resolved[artist.Key] = (saved.provider!, saved.externalId!);
+            var name = allstarr.Services.Common.FuzzyMatcher.NormalizeForMatching(artist.Key);
+            foreach (var provider in await providers!.GetPlayableProviderOrderAsync(context.RequireActor(), token) ?? [])
+            {
+                if (context.Policy?.IsAutomatic(provider) == false) continue;
+                // Looking up an artist is only worth it while their similar artists can still be read.
+                if (budget <= 1) return null;
+                budget--;
+                try
+                {
+                    var found = (await providers.SearchAsync(context, artist.Key, 0, 0, 5, provider)).Artists
+                        .Find(item => item.ExternalId != null && allstarr.Services.Common.FuzzyMatcher.NormalizeForMatching(item.Name) == name);
+                    if (found != null) return resolved[artist.Key] = (provider, found.ExternalId!);
+                }
+                catch (Exception error) when (error is HttpRequestException or TimeoutException or InvalidOperationException)
+                { logger?.LogInformation("A designed mix could not look up an artist at {Provider}", provider); }
+            }
+            return resolved[artist.Key] = null;
         }
 
         // Each level widens the sources a little; the listener's rules never loosen.
@@ -150,21 +195,21 @@ public sealed partial class SmartPlaylistService
                 case "similar":
                     {
                         var picks = new List<RecipePick>();
-                        foreach (var seed in followed.Where(artist => !string.IsNullOrWhiteSpace(artist.ArtistId) && Services(artist.ProviderId)).Take(widened >= 2 ? 4 : 2))
+                        foreach (var seed in await SimilarSeedsAsync(widened >= 2 ? 4 : 2))
                         {
                             if (budget <= 0) break;
                             budget--;
                             List<Artist> similar;
-                            try { similar = await providers!.GetSimilarArtistsAsync(context, seed.ProviderId, seed.ArtistId, 6); }
+                            try { similar = await providers!.GetSimilarArtistsAsync(context, seed.Provider, seed.Id, 6); }
                             catch (Exception error) when (error is HttpRequestException or TimeoutException or InvalidOperationException) { similar = []; }
                             foreach (var artist in similar.Where(artist => !followedNames.Contains(artist.Name)).Take(widened >= 2 ? 6 : 3))
                             {
-                                var reason = $"Similar to {seed.DisplayName}";
+                                var reason = $"Similar to {seed.Name}";
                                 picks.AddRange(known.Where(row => Artists(row).Contains(artist.Name, StringComparer.OrdinalIgnoreCase)).Select(row => new RecipePick(row, source, reason)));
                                 var parsed = allstarr.Services.Local.LocalLibraryService.ParseExternalResource(artist.Id);
                                 var id = artist.ExternalId ?? (parsed.isExternal ? parsed.externalId : null);
                                 if (!string.IsNullOrWhiteSpace(id))
-                                    picks.AddRange((await ArtistSongsAsync(artist.ExternalProvider ?? parsed.provider ?? seed.ProviderId, id, 10)).Where(Fits)
+                                    picks.AddRange((await ArtistSongsAsync(artist.ExternalProvider ?? parsed.provider ?? seed.Provider, id, 10)).Where(Fits)
                                         .Select(row => new RecipePick(row, source, reason)));
                             }
                         }

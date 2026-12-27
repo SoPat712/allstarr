@@ -1,7 +1,16 @@
 using System.Text.Json;
+using allstarr.Core.Capabilities;
+using allstarr.Core.Enrichment;
+using allstarr.Core.Music;
 using allstarr.Core.Playlists;
 using allstarr.Core.Playlists.Smart;
+using allstarr.Core.Protocols;
+using allstarr.Core.Releases;
+using allstarr.Core.Settings;
+using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
+using Moq;
+using SmartPlaylistService = allstarr.Core.Playlists.Smart.SmartPlaylistService;
 
 namespace allstarr.Tests;
 
@@ -86,5 +95,64 @@ public sealed partial class SmartPlaylistServiceTests
         Assert.Empty(await db.Jobs.Where(item => item.Type == SmartPlaylistService.JobType).ToArrayAsync());
         await service.DeleteAsync(owner, mix.Id);
         Assert.Empty(await db.JobSchedules.Where(item => item.JobType == SmartPlaylistService.JobType && item.Enabled).ToArrayAsync());
+    }
+
+    private Mock<IProtocolProviderGateway> SimilarArtists(out List<string> asked)
+    {
+        var seeds = asked = [];
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>())).ReturnsAsync(["deezer"]);
+        gateway.Setup(item => item.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>())).ReturnsAsync(true);
+        gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), 0, 0, 5, "deezer"))
+            .ReturnsAsync((ProtocolExecutionContext _, string name, int _, int _, int _, string? _) => new() { Artists = [new Artist { Name = name, ExternalId = name }] });
+        gateway.Setup(item => item.GetSimilarArtistsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>(), 6))
+            .ReturnsAsync((ProtocolExecutionContext _, string _, string id, int _) =>
+            {
+                seeds.Add(id);
+                return [.. Enumerable.Range(0, 3).Select(index => new Artist { Name = $"Like {id} {index}", ExternalProvider = "deezer", ExternalId = $"Like {id} {index}" })];
+            });
+        gateway.Setup(item => item.GetArtistTracksAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>(), 10))
+            .ReturnsAsync((ProtocolExecutionContext _, string _, string id, int _) => [.. Enumerable.Range(0, 10).Select(index => new Song
+            { Id = $"ext-deezer-song-{id}-{index}", ExternalProvider = "deezer", ExternalId = $"{id}-{index}", Title = $"{id} {index}", Artist = id })]);
+        return gateway;
+    }
+
+    private SmartPlaylistService WithProviders(IProtocolProviderGateway gateway, NewReleasesService? follows = null) =>
+        new(factory, clock, new SmartSongReader(factory), policies.Object, access.Object,
+            new TasteService(factory, new SharedTagStore(factory, clock), clock), jobs: jobs, follows: follows, providers: gateway);
+
+    [Fact]
+    public async Task SimilarArtistsComeFromTheMostPlayedArtistsWhenNobodyIsFollowed()
+    {
+        await SeedRecipeSongs(5, 0);
+        service = WithProviders(SimilarArtists(out var asked).Object);
+
+        var mix = await service.CreateAsync(owner, Recipe(null, ("similar", 100)));
+
+        Assert.Equal(20, mix.Songs.Count(item => item.Reason!.StartsWith("Similar to Old artist", StringComparison.Ordinal)));
+        Assert.All(asked, name => Assert.StartsWith("Old artist", name));
+        Assert.Equal(2, asked.Take(2).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task SimilarArtistsRotateThroughEveryoneTheListenerFollows()
+    {
+        var releases = new NewReleasesService(factory, clock, Mock.Of<allstarr.Core.Routing.IProviderRouter>(), Mock.Of<IDurableRuntimeSettings>());
+        for (var index = 0; index < 8; index++) await releases.FollowAsync(owner, new("deezer", "followed-" + index, "Followed " + index));
+        service = WithProviders(SimilarArtists(out var asked).Object, releases);
+        var recipe = Recipe(null, ("similar", 100)) with { Recipe = new(10, [new("similar", 100)], Broaden: false) };
+        var days = new List<string[]>();
+        for (var day = 0; day < 14; day++)
+        {
+            asked.Clear();
+            await service.PreviewAsync(owner, recipe);
+            days.Add([.. asked]);
+            asked.Clear();
+            await service.PreviewAsync(owner, recipe);
+            Assert.Equal(days[^1], asked);
+            clock.UtcNow += TimeSpan.FromDays(1);
+        }
+        Assert.All(days, day => Assert.Equal(2, day.Length));
+        Assert.True(days.SelectMany(day => day).Distinct().Count() >= 6);
     }
 }

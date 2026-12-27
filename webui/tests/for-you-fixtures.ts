@@ -200,9 +200,10 @@ export async function mockForYou(
     if (path === "/api/admin/mixes") return reply(state.cards.map(item => ({ ...item, appsAllowed: state.publish })));
     if (path.endsWith("/feedback")) {
       const song = state.songs.find(row => row.song.id === body.songId)!.song;
-      state.songs = state.songs.filter(row =>
-        body.kind === "neverArtist" ? row.song.artist !== song.artist : row.song.id !== body.songId,
-      );
+      if (body.kind !== "moreLikeThis")
+        state.songs = state.songs.filter(row =>
+          body.kind === "neverArtist" ? row.song.artist !== song.artist : row.song.id !== body.songId,
+        );
       const nudge = {
         kind:
           body.kind === "neverArtist"
@@ -228,7 +229,7 @@ export async function mockForYou(
         ...state.taste.nudges.filter(item => item.kind !== nudge.kind || item.name !== nudge.name),
         nudge,
       ];
-      return reply({ removed: body.songId });
+      return reply({ removed: body.kind === "moreLikeThis" ? null : body.songId });
     }
     if (path.endsWith("/in-apps")) {
       if (method === "POST" && !state.publish) return reply({ error: "Your admin hasn't allowed adding mixes." }, 403);

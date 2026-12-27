@@ -188,7 +188,8 @@
       const before = await taste.get();
       await mixes.feedback(target, row.song.id, kind, today);
       if (disposed) return;
-      if (id === target && detail)
+      // Asking for more of a song says it belongs here, so only the other choices take it out.
+      if (id === target && detail && kind !== "moreLikeThis")
         detail = {
           ...detail,
           songs: detail.songs.filter(item =>

@@ -4,7 +4,7 @@ namespace allstarr.Core.Music;
 
 internal static class PersonalMixMoods
 {
-    internal const string RecipeVersion = "moods-v5";
+    internal const string RecipeVersion = "moods-v6";
     internal static readonly string[] Kinds = ["chill", "focus", "workout", "party", "sleep"];
     internal static MixReadiness Readiness(int count) => count >= 25 ? new(true, "Ready") :
         new(false, $"Add about {25 - count} more qualifying analyzed or tagged songs.");
@@ -24,7 +24,7 @@ internal static class PersonalMixMoods
         IReadOnlyDictionary<string, AudioMuseScores> features)
     {
         var best = BestMoods(features);
-        var result = new List<(MixCandidate Row, double Score)>();
+        var result = new List<MixCandidate>();
         foreach (var row in rows)
         {
             features.TryGetValue(row.Song.IsLocal ? row.Song.Id : "", out var sound);
@@ -33,10 +33,10 @@ internal static class PersonalMixMoods
             // A style is only a hint, so it counts for songs the listener knows, not for picks from a service.
             var score = ranked ? best![row.Song.Id] is { } mood && mood.Kind == kind ? (double?)(1 + mood.Rank) : null :
                 measured ? Score(kind, sound!) : TagScore(kind, row.Tags, fitting: row.Song.IsLocal || row.Plays > 0 || row.Loved);
-            if (score != null) result.Add((row with { Source = measured ? "audiomuse" : row.Source }, score.Value));
+            // Songs that plainly carry the mood, by their sound or a mood tag, come before songs that only share a fitting style.
+            if (score != null) result.Add(row with { Source = measured ? "audiomuse" : row.Source, ClearMood = measured || TagScore(kind, row.Tags) != null });
         }
-        // Songs that plainly carry the mood come before songs that only share a fitting style.
-        return result.OrderByDescending(item => item.Score >= 1).Select(item => item.Row).ToList();
+        return result.OrderByDescending(row => row.ClearMood).ToList();
     }
 
     internal const int RankedMinimum = 30;

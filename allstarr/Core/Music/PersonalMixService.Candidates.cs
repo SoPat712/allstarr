@@ -52,6 +52,10 @@ public sealed partial class PersonalMixService
             });
         internal string[] Playable = [];
         internal string? TimeZoneId;
+        internal string Day = "";
+        internal int Week;
+        internal bool KeepToday;
+        internal int ReadsLeft => CanRead ? Math.Min(MixRecipes.RecipeReads - RecipeReads.GetValueOrDefault(Kind), MixRecipes.GenerationReads - SharedReads) : 0;
         internal IReadOnlyDictionary<string, bool> SeasonalMarks = new Dictionary<string, bool>();
         internal bool InSeason;
         internal Dictionary<string, TogetherPartner> Partners = [];
@@ -363,8 +367,9 @@ public sealed partial class PersonalMixService
         inputs.SeedArtists = seedArtists;
         var relatedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var selections = new Dictionary<string, IReadOnlyList<MixCandidate>>();
-        var kept = inputs.ReusePicks ? document.Mixes["discover-weekly"].Songs.SelectMany(item => PersonalMixRules.IdentityKeys(item.Song)).ToHashSet() : [];
-        var previous = document.DiscoverPicks.Where(item => item.Value >= clock.UtcNow.AddDays(-14) && !kept.Contains(item.Key)).Select(item => item.Key).ToArray();
+        // Songs Uncharted offered lately don't count here, so it goes on looking for new ones.
+        var previous = Offered(document, inputs).Keys.ToHashSet();
+        var draws = kinds.ToDictionary(kind => kind, kind => Draw(kind, document, inputs));
         void ApplyEvidence()
         {
             selections.Clear();
@@ -387,9 +392,11 @@ public sealed partial class PersonalMixService
             }
         }
         IReadOnlyList<MixCandidate> Selected(string kind) => selections.TryGetValue(kind, out var cached) ? cached : selections[kind] = PersonalMixRules.Select(kind,
-            RecipePool(kind, document.Mixes[kind].CoverTag, all, features, all), clock.UtcNow, previous);
-        var shortKinds = kinds.Where(kind => kind == "release-radar" || Selected(kind).Count < MixRecipes.For(kind).Target)
-            .OrderBy(kind => Selected(kind).Count >= (PersonalMixMoods.Kinds.Contains(kind) ? 25 : 1)).ToArray();
+            RecipePool(kind, document.Mixes[kind].CoverTag, all, features, all), clock.UtcNow, previous, draw: draws[kind]);
+        // Uncharted looks for new artists each week even when the saved songs would fill it, after every mix that is short.
+        var shortKinds = kinds.Where(kind => kind is "release-radar" or "discover-weekly" || Selected(kind).Count < MixRecipes.For(kind).Target)
+            .OrderBy(kind => Selected(kind).Count >= (PersonalMixMoods.Kinds.Contains(kind) ? 25 : 1))
+            .ThenBy(kind => kind == "discover-weekly" && Selected(kind).Count >= MixRecipes.For(kind).Target).ToArray();
         foreach (var kind in shortKinds)
         {
             if (kind.StartsWith("daily-", StringComparison.Ordinal) && document.Mixes[kind].CoverTag == null) continue;
@@ -448,60 +455,118 @@ public sealed partial class PersonalMixService
                 else if (rows.Count > 0) all.AddRange(await RankCandidatesAsync(rows, context, user, events, [], token, inputs));
                 ApplyEvidence();
             }
+            var searched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // Related artists the saved songs already include, with how many songs by each Uncharted could still offer.
+            var saved = kind != "discover-weekly" ? [] : all.Where(row => row.RelatedTo != null).GroupBy(row => row.Song.Artist, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(artist => artist.Key, artist => artist.Count(row => !row.Heard && !PersonalMixRules.IdentityKeys(row.Song).Any(previous.Contains)),
+                    StringComparer.OrdinalIgnoreCase);
             async Task FindRelated()
             {
                 foreach (var seed in seedArtists)
                 {
                     if (!NeedsSongs()) break;
-                    var reached = false;
-                    foreach (var provider in inputs.Playable)
-                    {
-                        if (!NeedsSongs()) break;
-                        var found = await inputs.ReadAsync(context, c => providers.SearchAsync(c, seed, 0, 0, 5, provider), token, provider);
-                        var artist = found?.Artists.FirstOrDefault(item => FuzzyMatcher.NormalizeForMatching(item.Name) == FuzzyMatcher.NormalizeForMatching(seed));
-                        if (artist?.ExternalId == null) continue;
-                        if (kind != "discover-weekly" && NeedsSongs())
-                            await Add((await Search(provider, artist.Name)).Where(song => string.Equals(song.Artist, artist.Name, StringComparison.OrdinalIgnoreCase)), provider);
-                        foreach (var related in await inputs.ReadAsync(context, c => providers.GetSimilarArtistsAsync(c, provider, artist.ExternalId, 50), token, provider) ?? [])
-                        {
-                            relatedNames.Add(related.Name);
-                            if (related.ExternalId == null || !NeedsSongs() ||
-                                kind.StartsWith("daily-", StringComparison.Ordinal) && !playedNames.Contains(related.Name)) continue;
-                            var songs = (await Search(related.ExternalProvider ?? provider, related.Name))
-                                .Where(song => string.Equals(song.Artist, related.Name, StringComparison.OrdinalIgnoreCase)).ToArray();
-                            await Add(songs, provider, seed);
-                            reached |= songs.Length > 0;
-                        }
-                        if (reached) break;
-                    }
-                    var track = own.Where(row => string.Equals(row.Song.Artist, seed, StringComparison.OrdinalIgnoreCase))
-                        .OrderByDescending(row => row.Plays).ThenBy(row => row.Song.Id, StringComparer.Ordinal).FirstOrDefault();
-                    if (!reached && NeedsSongs() && track != null && similarSongs?.HasSimilarSources == true)
-                    {
-                        var failures = inputs.Failures;
-                        var suggestions = await inputs.ReadAsync(context,
-                            c => similarSongs.FindAsync(c, seed, track.Song.Title, track.Song.Id, 10, c.CancellationToken), token, "lastfm");
-                        // Set only when Last.fm failed for a reason other than the Pro-only refusal and no later source
-                        // had suggestions; the mix is retried rather than published short.
-                        if (suggestions?.Error is { } error)
-                        {
-                            inputs.Failure("lastfm", error.Kind.ToString());
-                            throw new PlaylistSourceUnavailableException("source_unavailable", error, "lastfm");
-                        }
-                        if (inputs.Failures > failures)
-                            throw new PlaylistSourceUnavailableException("source_unavailable", new(ProviderErrorKind.TransientFailure), "lastfm");
-                        foreach (var suggestion in suggestions?.Suggestions ?? [])
-                            foreach (var provider in inputs.Playable)
-                            {
-                                if (!NeedsSongs()) break;
-                                var song = (await Search(provider, suggestion.Artist + " " + suggestion.Title, 3))
-                                    .FirstOrDefault(song => MusicSearchService.MetadataRecordingsMatch(new Song { Title = suggestion.Title, Artist = suggestion.Artist }, song, allowSparse: true));
-                                if (song != null) { relatedNames.Add(song.Artist); await Add([song], suggestions!.Source ?? "Last.fm", seed); break; }
-                            }
-                    }
+                    await foreach (var _ in Related(seed, NeedsSongs)) { }
                 }
             }
-            if (kind == "discover-weekly") await FindRelated();
+            // Uncharted hears a few related artists from each of several played artists, starting from others every week.
+            // Looking up one more played artist costs reads as well, so it waits when they are needed to fill the mix.
+            async Task FindUncharted()
+            {
+                // Artists picked to start with are only for a listener whose played artists do not fill the mix.
+                var turns = seedArtists.Where(playedNames.Contains).ToArray();
+                if (turns.Length == 0) turns = [.. seedArtists];
+                var start = inputs.Week * WeeklySeeds % Math.Max(1, turns.Length);
+                var waiting = new Queue<string>([.. turns[start..], .. turns[..start]]);
+                var spare = new Queue<string>(seedArtists.Except(turns));
+                var open = new Queue<IAsyncEnumerator<bool>>();
+                var (asked, lookup) = (0, SeedReads);
+                try
+                {
+                    while (inputs.CanRead)
+                    {
+                        var missing = Math.Max(0, recipe.Target - Selected(kind).Count);
+                        var share = 1;
+                        IAsyncEnumerator<bool> next;
+                        if (missing > 0 && waiting.Count == 0 && open.Count == 0 && spare.TryDequeue(out var picked)) waiting.Enqueue(picked);
+                        if (waiting.Count > 0 && (missing > 0 || asked < WeeklySeeds) &&
+                            (open.Count == 0 || inputs.ReadsLeft > lookup + (missing + recipe.ArtistLimit - 1) / recipe.ArtistLimit))
+                        {
+                            next = Related(waiting.Dequeue(), () => inputs.CanRead).GetAsyncEnumerator(token);
+                            share = PersonalMixRules.SeedShare / recipe.ArtistLimit;
+                            asked++;
+                        }
+                        else if (missing > 0 && open.Count > 0) next = open.Dequeue();
+                        else break;
+                        var (more, before, artists) = (true, inputs.ReadsLeft, 0);
+                        try
+                        {
+                            for (; artists < share && more; artists++) more = await next.MoveNextAsync();
+                        }
+                        catch { await next.DisposeAsync(); throw; }
+                        // A service that doesn't know the played artist makes finding one take more reads.
+                        lookup = Math.Max(lookup, before - inputs.ReadsLeft - artists);
+                        if (more) open.Enqueue(next); else await next.DisposeAsync();
+                    }
+                }
+                finally { foreach (var left in open) await left.DisposeAsync(); }
+            }
+            // The songs of one played artist's related artists, one related artist at a time.
+            async IAsyncEnumerable<bool> Related(string seed, Func<bool> wanted)
+            {
+                var reached = false;
+                foreach (var provider in inputs.Playable)
+                {
+                    if (!wanted()) break;
+                    var found = await inputs.ReadAsync(context, c => providers.SearchAsync(c, seed, 0, 0, 5, provider), token, provider);
+                    var artist = found?.Artists.FirstOrDefault(item => FuzzyMatcher.NormalizeForMatching(item.Name) == FuzzyMatcher.NormalizeForMatching(seed));
+                    if (artist?.ExternalId == null) continue;
+                    if (kind != "discover-weekly" && NeedsSongs())
+                        await Add((await Search(provider, artist.Name)).Where(song => string.Equals(song.Artist, artist.Name, StringComparison.OrdinalIgnoreCase)), provider);
+                    // Artists new to the saved songs are asked first; the order is the service's for everything else.
+                    foreach (var related in (await inputs.ReadAsync(context, c => providers.GetSimilarArtistsAsync(c, provider, artist.ExternalId, 50), token, provider) ?? [])
+                        .OrderBy(related => saved.ContainsKey(related.Name)))
+                    {
+                        relatedNames.Add(related.Name);
+                        if (related.ExternalId == null || !wanted() ||
+                            kind.StartsWith("daily-", StringComparison.Ordinal) && !playedNames.Contains(related.Name)) continue;
+                        // Another played artist led here already, or the saved songs hold enough by this one.
+                        if (kind == "discover-weekly" && (!searched.Add(related.Name) || saved.GetValueOrDefault(related.Name) >= recipe.ArtistLimit))
+                        { reached = true; continue; }
+                        var songs = (await Search(related.ExternalProvider ?? provider, related.Name))
+                            .Where(song => string.Equals(song.Artist, related.Name, StringComparison.OrdinalIgnoreCase)).ToArray();
+                        await Add(songs, provider, seed);
+                        reached |= songs.Length > 0;
+                        yield return true;
+                    }
+                    if (reached) break;
+                }
+                var track = own.Where(row => string.Equals(row.Song.Artist, seed, StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(row => row.Plays).ThenBy(row => row.Song.Id, StringComparer.Ordinal).FirstOrDefault();
+                if (!reached && NeedsSongs() && track != null && similarSongs?.HasSimilarSources == true)
+                {
+                    var failures = inputs.Failures;
+                    var suggestions = await inputs.ReadAsync(context,
+                        c => similarSongs.FindAsync(c, seed, track.Song.Title, track.Song.Id, 10, c.CancellationToken), token, "lastfm");
+                    // Set only when Last.fm failed for a reason other than the Pro-only refusal and no later source
+                    // had suggestions; the mix is retried rather than published short.
+                    if (suggestions?.Error is { } error)
+                    {
+                        inputs.Failure("lastfm", error.Kind.ToString());
+                        throw new PlaylistSourceUnavailableException("source_unavailable", error, "lastfm");
+                    }
+                    if (inputs.Failures > failures)
+                        throw new PlaylistSourceUnavailableException("source_unavailable", new(ProviderErrorKind.TransientFailure), "lastfm");
+                    foreach (var suggestion in suggestions?.Suggestions ?? [])
+                        foreach (var provider in inputs.Playable)
+                        {
+                            if (!NeedsSongs()) break;
+                            var song = (await Search(provider, suggestion.Artist + " " + suggestion.Title, 3))
+                                .FirstOrDefault(song => MusicSearchService.MetadataRecordingsMatch(new Song { Title = suggestion.Title, Artist = suggestion.Artist }, song, allowSparse: true));
+                            if (song != null) { relatedNames.Add(song.Artist); await Add([song], suggestions!.Source ?? "Last.fm", seed); break; }
+                        }
+                }
+            }
+            if (kind == "discover-weekly") await FindUncharted();
             var styles = kind.StartsWith("daily-", StringComparison.Ordinal) ? new[] { document.Mixes[kind].CoverTag }.OfType<string>()
                 : PersonalMixMoods.Kinds.Contains(kind) ? PersonalMixMoods.Wanted(kind) : [];
             foreach (var tag in styles)
@@ -714,15 +779,15 @@ public sealed partial class PersonalMixService
             { inputs?.Exclude("Never", row.Song.Id); continue; }
             diagnostics?.Count(row.Source, "filters");
             inputs?.Diagnostics.Count(inputs.Stage + ".filters");
-            var less = nudges.Any(nudge => nudge.Mode == "less" && (nudge.Kind == "song" && nudge.Name == PersonalMixRules.Key(row.Song) ||
+            bool Asked(string mode) => nudges.Any(nudge => nudge.Mode == mode && (nudge.Kind == "song" && nudge.Name == PersonalMixRules.Key(row.Song) ||
                 nudge.Kind == "artist" && string.Equals(nudge.Name, row.Song.Artist, StringComparison.OrdinalIgnoreCase) ||
                 nudge.Kind == "tag" && features.ContainsKey(nudge.Name)));
             if (inputs != null) recordings.Add(row.Song);
             result.Add(new(inputs == null ? row.Song.WithTasteReason(row.Song.TasteReason ?? score.Reasons.FirstOrDefault()) : row.Song, features, played.Length, played.Count(play => recentIds.Contains(play.Id)),
                 matched.Select(play => (DateTimeOffset?)(play.ListenedAt ?? play.UpdatedAt)).DefaultIfEmpty().Max(),
-                false, row.Source, inputs == null ? score.Score : 0, row.Release, matched.Length > 0, hearts.Any(item => item.ItemId == row.Song.Id),
+                false, row.Source, score.Score, row.Release, matched.Length > 0, hearts.Any(item => item.ItemId == row.Song.Id),
                 played.Count(play => play.ListenedAt >= clock.UtcNow.AddDays(-MixRecipes.For("on-repeat").FallbackDays)), inputs?.Filled.Contains(row.Song.Id) == true,
-                evidence.Seed, evidence.Tag, evidence.Source, evidence.Release, less, lastFmTags.Distinct().ToArray()));
+                evidence.Seed, evidence.Tag, evidence.Source, evidence.Release, Asked("less"), lastFmTags.Distinct().ToArray(), More: Asked("more")));
         }
         if (inputs == null && result.Count == 0 && failed) throw new InvalidOperationException("Mix sources are unavailable. Try again later.");
         inputs?.Diagnostics.Count(inputs.Stage + ".ranked", result.Count);

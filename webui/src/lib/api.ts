@@ -2798,7 +2798,7 @@ export const mixes = {
     kind: "moreLikeThis" | "notForMe" | "neverArtist" | "seasonal",
     todayOnly = false,
   ) =>
-    json<{ removed: string }>(
+    json<{ removed: string | null }>(
       `/api/admin/mixes/${encodeURIComponent(id)}/feedback`,
       intelligenceBody({ songId, kind, todayOnly }),
     ),

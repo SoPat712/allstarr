@@ -159,6 +159,9 @@ test("More today and hiding an artist use song actions", async ({ page }) => {
   await expect(page.getByRole("menuitem", { name: "Today only", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect.poll(() => state.calls.find(call => call.body?.kind === "moreLikeThis")?.body.todayOnly).toBe(true);
+  // A song you want more of stays in the mix.
+  await expect(page.getByText("Your mixes will follow your choice")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Actions for Blue morning", exact: true })).toBeVisible();
   const quietActions = page
     .getByRole("listitem")
     .filter({ hasText: "Quiet water" })

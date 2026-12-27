@@ -113,6 +113,50 @@ public sealed class MusicRadioTests
         Assert.Equal(["ext-deezer-song-own", "ext-deezer-song-neighbor"], result.Select(row => row.Song!.Id));
     }
 
+    // Fifteen songs by one artist came one after the other, because taste ranked that artist's songs together.
+    [Fact]
+    public async Task SongRadio_SpreadsArtistsAfterTheSeed()
+    {
+        var gateway = Gateway();
+        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", 50))
+            .ReturnsAsync([.. Enumerable.Range(0, 15).Select(index => By("Favourite", index)),
+                .. Enumerable.Range(0, 30).Select(index => By("Artist " + index % 10, index))]);
+
+        var mix = await Radio(new MusicMixService(gateway.Object), Context(), 50);
+
+        var artists = mix.Select(row => row.Song!.Artist).ToArray();
+        Assert.Equal("ext-deezer-song-seed", mix[0].Song!.Id);
+        Assert.Equal(46, artists.Length);
+        Assert.DoesNotContain(artists.Zip(artists.Skip(1)), pair => pair.First == pair.Second);
+        Assert.All(artists.Take(ArtistSpread.Stretch).GroupBy(name => name), group => Assert.InRange(group.Count(), 1, ArtistSpread.StretchLimit));
+    }
+
+    // Ten of an artist's own songs filled a mix of ten.
+    [Fact]
+    public async Task ArtistRadio_AShortOneStillReachesRelatedArtists()
+    {
+        var gateway = Gateway();
+        gateway.Setup(item => item.GetArtistAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed")).ReturnsAsync(new Artist { Name = "Own" });
+        gateway.Setup(item => item.GetArtistTracksAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>()))
+            .ReturnsAsync((ProtocolExecutionContext _, string _, string id) => [.. Enumerable.Range(0, 10).Select(index => By(id == "seed" ? "Own" : id, index))]);
+        gateway.Setup(item => item.GetSimilarArtistsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", 5))
+            .ReturnsAsync([.. Enumerable.Range(0, 5).Select(index => new Artist { Name = "Related " + index, ExternalProvider = "deezer", ExternalId = "Related " + index })]);
+
+        var mix = await new MusicMixService(gateway.Object).RadioAsync(Context(), "deezer", "artist", "seed", "ext-deezer-artist-seed", 10, Native());
+
+        Assert.Equal(10, mix.Count);
+        Assert.Equal("Own", mix[0].Song!.Artist);
+        Assert.InRange(mix.Count(row => row.Song!.Artist == "Own"), 1, 3);
+        Assert.DoesNotContain(mix.Zip(mix.Skip(1)), pair => pair.First.Song!.Artist == pair.Second.Song!.Artist);
+    }
+
+    private static Song By(string artist, int index)
+    {
+        var song = Song(artist + "-" + index);
+        song.Artist = artist;
+        return song;
+    }
+
     // Apple Music names no similar artists, so an artist's mix there was ten of the artist's own songs.
     [Fact]
     public async Task ArtistRadio_GoesOnFromTheArtistsFirstSongWhereAServiceNamesNoSimilarArtists()
@@ -232,7 +276,7 @@ public sealed class MusicRadioTests
 
         var mix = await Radio(new MusicMixService(gateway.Object), Context(), 50);
 
-        Assert.Equal(["seed", "1", "4", "5"], mix.Select(row => row.Song!.ExternalId));
+        Assert.Equal(["seed", "5", "1", "4"], mix.Select(row => row.Song!.ExternalId));
     }
 
     [Fact]

@@ -22,11 +22,11 @@ public sealed class PersonalMixRecipeTests
     }
 
     [Fact]
-    public void HeavyRotation_fills_from_ninety_days_and_ignores_taste_scores()
+    public void HeavyRotation_fills_from_ninety_days_and_taste_only_decides_between_equal_plays()
     {
         var rows = new[] { Row(1, 3) with { Score = -100 }, Row(2, 3) with { Score = 100 },
-            Row(3) with { NinetyPlays = 9 }, Row(4) };
-        Assert.Equal(["001", "002", "003"], PersonalMixRules.Select("on-repeat", rows, Now, []).Select(row => row.Song.Id));
+            Row(3) with { NinetyPlays = 9, Score = 200 }, Row(4), Row(5, 4) with { Score = -200 } };
+        Assert.Equal(["005", "002", "001", "003"], PersonalMixRules.Select("on-repeat", rows, Now, []).Select(row => row.Song.Id));
         Assert.Equal(50, MixRecipes.For("on-repeat").Target);
     }
 

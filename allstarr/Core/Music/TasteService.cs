@@ -429,11 +429,12 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
             return (IReadOnlyDictionary<string, string>)features;
         });
 
-    private TasteScore Score(TasteDocument document, IReadOnlyDictionary<string, string> features, string? seed, bool followed)
+    private TasteScore Score(TasteDocument document, IReadOnlyDictionary<string, string> features, string? seed, bool followed, bool artistAlone = false)
     {
         var matching = document.Nudges.Where(item => features.ContainsKey(Key(item.Kind, item.Name))).ToArray();
         if (matching.FirstOrDefault(item => item.Mode == "never") is { } blocked) return new(0, [$"You blocked {blocked.Name}"], true);
-        if (!features.Keys.Any(key => key.StartsWith("tag:", StringComparison.Ordinal)) && matching.Length == 0) return new(0, []);
+        var tagged = features.Keys.Any(key => key.StartsWith("tag:", StringComparison.Ordinal));
+        if (!tagged && matching.Length == 0 && !artistAlone) return new(0, []);
         var reasons = new List<(double Weight, string Reason)>();
         var blend = Blend(document);
         var score = 0d;
@@ -452,6 +453,8 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
                 ? lately > 0 ? $"You've been playing {name} today" : $"You've been skipping {name} today"
                 : usually > 0 ? $"You usually enjoy {name}" : $"You usually skip {name}"));
         }
+        // The artist alone says less about a song than its artist and styles together.
+        if (!tagged && artistAlone) score /= 2;
         foreach (var nudge in matching)
         {
             score += nudge.Mode == "more" ? 2 : -2;
@@ -495,12 +498,23 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
         return features.Where(item => Score(document, item.Value, null, false).Blocked).Select(item => item.Key).ToHashSet();
     }
 
+    // How far the first song of a source's list is ahead of its last. Learned taste moves a song about as much; a choice
+    // the listener made (More or Less) always counts for more.
+    private const double SourceOrderWeight = .5;
+    private const int ShortList = 25;
+
+    /// <summary>
+    /// The songs in the order of the list they came in, moved up or down by taste, without the blocked ones. A song
+    /// nobody tagged goes by what is known about its artist.
+    /// </summary>
     public async Task<IReadOnlyList<Song>> RankAsync(Guid user, IReadOnlyList<Song> songs, string? seed = null, CancellationToken token = default)
     {
         var document = await LoadForRankingAsync(user, token);
         var features = await FeaturesAsync(songs, token);
-        return songs.Select(song => (Song: song, Taste: Score(document, features[song], seed, false)))
-            .Where(item => !item.Taste.Blocked).OrderByDescending(item => item.Taste.Score)
+        // Places in a short list lie close together: second of three says little about how similar a song is.
+        var step = SourceOrderWeight / Math.Max(ShortList, songs.Count);
+        return songs.Select((song, place) => (Song: song, Place: place, Taste: Score(document, features[song], seed, false, artistAlone: true)))
+            .Where(item => !item.Taste.Blocked).OrderByDescending(item => item.Taste.Score - item.Place * step)
             .Select(item => item.Song.WithTasteReason(item.Taste.Reasons.FirstOrDefault())).ToArray();
     }
 }
