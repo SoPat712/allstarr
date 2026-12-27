@@ -442,8 +442,9 @@ public sealed class V2TrackReader(
             var imageTag = element.TryGetProperty("ImageTags", out var tags) && tags.ValueKind == JsonValueKind.Object ? String(tags, "Primary") : null;
             var gain = element.TryGetProperty("NormalizationGain", out var normalization) && normalization.ValueKind == JsonValueKind.Number
                 ? normalization.GetDouble() : (double?)null;
+            // Jellyfin's "track" is the song's place on one release. Older versions had only that name for the recording.
             var musicBrainz = element.TryGetProperty("ProviderIds", out var providers) && providers.ValueKind == JsonValueKind.Object
-                ? String(providers, "MusicBrainzTrack") ?? String(providers, "MusicBrainzRecording") : null;
+                ? String(providers, "MusicBrainzRecording") ?? String(providers, "MusicBrainzTrack") : null;
             return new(String(element, "Id") ?? id, String(element, "Name") ?? "", Refs(element, "ArtistItems"), Refs(element, "AlbumArtists"), String(element, "AlbumId"),
                 String(element, "Album"), String(element, "AlbumPrimaryImageTag"), imageTag, Int(element, "ParentIndexNumber"),
                 Int(element, "IndexNumber"), ticks / TimeSpan.TicksPerMillisecond, Int(element, "ProductionYear"), ReadFormat(element), gain,

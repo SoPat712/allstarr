@@ -149,7 +149,10 @@ public class ScrobblingHelper
     {
         if (item.TryGetProperty("ProviderIds", out var providerIdsProp))
         {
-            if (providerIdsProp.TryGetProperty("MusicBrainzTrack", out var mbidProp))
+            // Jellyfin's "track" is the song's place on one release, which a scrobble can't name. Older versions had only
+            // that name for the recording.
+            if (providerIdsProp.TryGetProperty("MusicBrainzRecording", out var mbidProp) ||
+                providerIdsProp.TryGetProperty("MusicBrainzTrack", out mbidProp))
             {
                 return mbidProp.GetString();
             }

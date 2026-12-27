@@ -20,6 +20,17 @@ public class ScrobblingHelperTests
     }
 
     [Theory]
+    [InlineData("""{"MusicBrainzTrack":"place-on-a-release","MusicBrainzRecording":"recording"}""", "recording")]
+    [InlineData("""{"MusicBrainzTrack":"recording"}""", "recording")]
+    [InlineData("{}", null)]
+    public void AScrobbleNamesTheRecordingRatherThanItsPlaceOnARelease(string providerIds, string? expected)
+    {
+        var helper = new ScrobblingHelper(null!, Microsoft.Extensions.Logging.Abstractions.NullLogger<ScrobblingHelper>.Instance);
+        using var item = System.Text.Json.JsonDocument.Parse($$"""{"Name":"Song","Artists":["Artist"],"ProviderIds":{{providerIds}}}""");
+        Assert.Equal(expected, helper.ExtractScrobbleTrackFromJson(item)!.MusicBrainzId);
+    }
+
+    [Theory]
     [InlineData(0, false)]      // 0 seconds - too short
     [InlineData(29, false)]     // 29 seconds - too short
     [InlineData(30, true)]      // 30 seconds - minimum

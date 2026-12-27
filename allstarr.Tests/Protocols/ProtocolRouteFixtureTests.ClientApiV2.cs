@@ -22,7 +22,7 @@ public sealed partial class ProtocolRouteFixtureTests
         {"Items":[{"Id":"native1","Type":"Audio","Name":"Library song","ArtistItems":[{"Name":"Library artist","Id":"artist1"}],
         "AlbumArtists":[{"Name":"Library artist","Id":"artist1"}],"Album":"Library album","AlbumId":"album1","AlbumPrimaryImageTag":"albumtag",
         "ImageTags":{"Primary":"songtag"},"RunTimeTicks":2000000000,"ProductionYear":2020,"IndexNumber":3,"ParentIndexNumber":1,
-        "NormalizationGain":-7.5,"ProviderIds":{"MusicBrainzTrack":"mbid-1"},"UserData":{"IsFavorite":true},
+        "NormalizationGain":-7.5,"ProviderIds":{"MusicBrainzTrack":"release-track-1","MusicBrainzRecording":"mbid-1"},"UserData":{"IsFavorite":true},
         "MediaSources":[{"Container":"flac","Bitrate":2000000,"MediaStreams":[{"Type":"Audio","Codec":"flac","SampleRate":96000,"BitDepth":24,"Channels":2}]}]}]}
         """;
 

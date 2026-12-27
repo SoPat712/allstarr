@@ -141,7 +141,7 @@ public sealed class JellyfinPlaybackMetadataResolver : IPlaybackMetadataResolver
             : (int?)null;
         var recordingMbid = root.TryGetProperty("ProviderIds", out var providerIds) &&
                             providerIds.ValueKind == JsonValueKind.Object
-            ? TryGetString(providerIds, "MusicBrainzTrack") ?? TryGetString(providerIds, "MusicBrainzRecording")
+            ? TryGetString(providerIds, "MusicBrainzRecording") ?? TryGetString(providerIds, "MusicBrainzTrack")
             : null;
 
         return new PlaybackTrackMetadata(
