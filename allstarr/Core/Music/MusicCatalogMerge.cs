@@ -8,6 +8,18 @@ using allstarr.Services.Common;
 
 namespace allstarr.Core.Music;
 
+/// <summary>How far a search for a library album's service albums got, for whoever goes by what it did not find.</summary>
+public sealed class AlbumSearchReport
+{
+    /// <summary>The services were searched, though one of them may not have answered.</summary>
+    public bool Searched { get; internal set; }
+    /// <summary>Every service answered in time, with the songs of every album it named.</summary>
+    public bool Complete { get; internal set; }
+
+    internal void NothingToAsk() => Searched = Complete = true;
+    internal void NotRead() => Searched = Complete = false;
+}
+
 /// <summary>
 /// Extends native artists and albums with what providers hold beyond the library.
 /// A linked service artist (shared songs or a person's answer) adds its albums to the library artist's page. Without a
@@ -79,14 +91,18 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         string albumTitle,
         string artistName,
         int limit,
-        TimeSpan? wait = null)
+        TimeSpan? wait = null,
+        AlbumSearchReport? report = null)
     {
         var found = new ConcurrentDictionary<int, Album>();
+        var search = new AlbumSearchReport();
         await WithinWaitAsync(context, async () =>
         {
-            await FindAlbumTwinCandidatesAsync(context, albumTitle, artistName, limit, found);
+            await FindAlbumTwinCandidatesAsync(context, albumTitle, artistName, limit, found, search);
             return (IReadOnlyList<Album>)[];
         }, wait);
+        // Noted before the albums are taken: a search that ran out of time goes on, and what it finds later isn't in them.
+        if (report != null) (report.Complete, report.Searched) = (search.Complete, search.Searched);
         return found.ToArray().OrderBy(item => item.Key).Select(item => item.Value).ToArray();
     }
 
@@ -288,14 +304,22 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
     }
 
     private async Task FindAlbumTwinCandidatesAsync(ProtocolExecutionContext context, string albumTitle, string artistName,
-        int limit, ConcurrentDictionary<int, Album> found)
+        int limit, ConcurrentDictionary<int, Album> found, AlbumSearchReport report)
     {
         var artistKey = FuzzyMatcher.NormalizeForMatching(artistName);
-        if (string.IsNullOrWhiteSpace(albumTitle) || artistKey.Length == 0 || context.Actor == null) return;
+        if (string.IsNullOrWhiteSpace(albumTitle) || artistKey.Length == 0 || context.Actor == null)
+        {
+            report.NothingToAsk();
+            return;
+        }
         try
         {
             var order = (await AlbumTwinSourcesAsync(context)).Select(source => source.ProviderId).ToList();
-            if (order.Count == 0) return;
+            if (order.Count == 0)
+            {
+                report.NothingToAsk();
+                return;
+            }
             var result = await providers.SearchAsync(context, $"{artistName} {albumTitle}", 0, 10, 0);
             int Rank(Album album) => order.IndexOf(AppleMusicClient.NormalizeProviderId(album.ExternalProvider ?? ""));
             // Every service's closest edition goes before any service's second, so a service with several editions of the
@@ -306,7 +330,9 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
                     .Select((album, index) => (Album: album, Rank: group.Key, Index: index)))
                 .OrderBy(item => item.Index).ThenBy(item => item.Rank).Take(limit).OrderBy(item => item.Rank).ThenBy(item => item.Index)
                 .Select(item => item.Album).ToArray();
+            report.Searched = result != null;
             await CollectAlbumsAsync(context, chosen.Select(album => (album.ExternalProvider!, album.ExternalId!)), found);
+            report.Complete = result is { Incomplete: false } && found.Count == chosen.Length;
         }
         // A service failing leaves the library album as it is.
         catch (Exception) when (!context.CancellationToken.IsCancellationRequested) { }

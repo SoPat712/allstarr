@@ -4,6 +4,7 @@ using allstarr.Core.Jobs;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
+using allstarr.Models.Search;
 using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -156,6 +157,79 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(1, await RunAlbumReviewAsync(twins));
         }
         gateway.Verify(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    // No service gives an album any more; the search itself fails, misses a service, or still names the album.
+    private static void TakeServiceDown(Mock<IProtocolProviderGateway> gateway, string how, Album album)
+    {
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ThrowsAsync(new HttpRequestException("down"));
+        if (how == "named")
+        {
+            SetSearch(gateway, album);
+            return;
+        }
+        var search = gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(),
+            It.IsAny<int>(), It.IsAny<string?>()));
+        if (how == "fails") search.ThrowsAsync(new HttpRequestException("down"));
+        else search.ReturnsAsync(() => new SearchResult { Incomplete = true });
+    }
+
+    [Theory]
+    [InlineData("fails")]
+    [InlineData("misses")]
+    [InlineData("named")]
+    public async Task AlbumReview_AServiceThatIsDownTakesNothingAway(string how)
+    {
+        var songs = TwinSongs("deezer", sameSongs: false);
+        songs[0].Title = "Stored song";
+        var album = TwinAlbum("deezer", "7", songs);
+        var gateway = TwinGateway([album], "deezer");
+        using var twins = await AlbumLinksClientAsync(gateway, songs, () => true);
+        var owner = await AdministratorAsync(twins);
+        await using var scope = twins.Services.CreateAsyncScope();
+        var page = AlbumLinksPage(scope.ServiceProvider, owner);
+        await page.Review();
+        await RunAlbumReviewAsync(twins);
+        var asked = Assert.Single(Assert.Single(Answer<AlbumReviewPage>(await page.Get()).Albums).Services);
+
+        TakeServiceDown(gateway, how, album);
+        await page.Review();
+        Assert.Equal(1, await RunAlbumReviewAsync(twins));
+
+        var kept = Assert.Single(Answer<AlbumReviewPage>(await page.Get()).Albums);
+        Assert.Equal("needs-look", kept.Status);
+        Assert.Equal((asked.AlbumId, asked.Reason, "candidate"), (kept.Services[0].AlbumId, kept.Services[0].Reason, Assert.Single(kept.Services).State));
+        Assert.NotNull(kept.CheckedAt);
+    }
+
+    [Fact]
+    public async Task AlbumReview_AnAlbumNoServiceCouldBeAskedAboutIsStillUnchecked()
+    {
+        var songs = TwinSongs("deezer");
+        var album = TwinAlbum("deezer", "7", songs);
+        var gateway = TwinGateway([album], "deezer");
+        TakeServiceDown(gateway, "fails", album);
+        using var twins = await AlbumLinksClientAsync(gateway, songs, () => true, TwinLibraryAlbum + "," + TwinLibraryAlbum.Replace("album1", "album2"));
+        var owner = await AdministratorAsync(twins);
+        await using var scope = twins.Services.CreateAsyncScope();
+        var page = AlbumLinksPage(scope.ServiceProvider, owner);
+
+        // Each is tried once; one that fails doesn't hold up the next or keep the check going.
+        await page.Review(newOnly: true);
+        Assert.Equal(2, await RunAlbumReviewAsync(twins));
+        var failed = Answer<AlbumReviewPage>(await page.Get("all"));
+        Assert.Equal((2, 0), (failed.Counts.Unchecked, failed.Counts.Linked));
+        Assert.All(failed.Albums, row => Assert.Null(row.CheckedAt));
+
+        SetSearch(gateway, album);
+        gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "7")).ReturnsAsync(album);
+        // Opening one looks at it there and then; the next visit's check takes the other.
+        Assert.Equal("linked", Answer<AlbumReviewRow>(await page.Detail("album1", default)).Status);
+        await page.Review(newOnly: true);
+        Assert.Equal(1, await RunAlbumReviewAsync(twins));
+        var found = Answer<AlbumReviewPage>(await page.Get());
+        Assert.Equal((0, 2), (found.Counts.Unchecked, found.Counts.Linked));
     }
 
     [Fact]

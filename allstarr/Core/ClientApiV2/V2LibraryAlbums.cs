@@ -191,11 +191,15 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
     /// </remarks>
     internal async Task<TwinAnswer> TwinAsync(
         HttpContext http, ProtocolExecutionContext execution, V2AlbumEndpoints albums, V2TrackReader tracks, string albumId, V2AlbumSummary album,
-        (string Id, Album Album)? viewed = null, TimeSpan? wait = null)
+        (string Id, Album Album)? viewed = null, TimeSpan? wait = null, AlbumSearchReport? report = null)
     {
         var lead = album.Artists.FirstOrDefault(artist => !string.IsNullOrWhiteSpace(artist.Name))?.Name;
         var artist = FuzzyMatcher.SplitCredits(lead ?? "").FirstOrDefault() ?? lead;
-        if (catalog == null || string.IsNullOrWhiteSpace(album.Title) || string.IsNullOrWhiteSpace(artist)) return new();
+        if (catalog == null || string.IsNullOrWhiteSpace(album.Title) || string.IsNullOrWhiteSpace(artist))
+        {
+            report?.NothingToAsk();
+            return new();
+        }
         try
         {
             var memory = RememberedKey(execution, albumId);
@@ -231,7 +235,7 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
             // service album's page only lists them, so it never waits on their services: it takes them as stored, else as
             // remembered. One the last search found and nothing has compared yet is read, as that search just did.
             var asked = System.Diagnostics.Stopwatch.GetTimestamp();
-            var searching = waits ? catalog.AlbumTwinCandidatesAsync(execution, album.Title, artist, Compared, wait) : Task.FromResult<IReadOnlyList<Album>>([]);
+            var searching = waits ? catalog.AlbumTwinCandidatesAsync(execution, album.Title, artist, Compared, wait, report) : Task.FromResult<IReadOnlyList<Album>>([]);
             Task<IReadOnlyList<Album>> Recall(IEnumerable<string> ids, bool storedOnly) => catalog.ReadAlbumsAsync(execution,
                 ids.Where(id => ServiceRank(ServiceOf(id)) != int.MaxValue && !(viewed is { } shown && SameRelease(shown.Id, id)))
                     .Select(id => LocalLibraryService.ParseExternalResource(id)).Where(parsed => parsed.isExternal)
@@ -257,7 +261,11 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
             }
             // The library's songs are read only when a service has an album of this name, or had one.
             var own = await LibrarySongsAsync(http, execution, albums, albumId);
-            if (own.Count == 0) return new();
+            if (own.Count == 0)
+            {
+                report?.NotRead();
+                return new();
+            }
 
             // One service album known through two of its sources is one release. The source listed first names it, whichever
             // gave its songs now, so its id doesn't change with who answered.
@@ -370,7 +378,11 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
             };
         }
         // The library not answering leaves the album as it is; it never fails the album read.
-        catch (Exception error) when (error is JsonException || ServiceAlbumReads.IsTrouble(error, execution)) { return new(); }
+        catch (Exception error) when (error is JsonException || ServiceAlbumReads.IsTrouble(error, execution))
+        {
+            report?.NotRead();
+            return new();
+        }
     }
 
     private V2AlbumTwinRef ShapeRelease(ProtocolExecutionContext execution, string id, Album item)
@@ -391,9 +403,9 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
     /// another edition stands for it) is still listed, so it can be taken back.
     /// </summary>
     internal async Task<V2AlbumLinksResponse> LinksAsync(HttpContext http, ProtocolExecutionContext execution, V2AlbumEndpoints albums,
-        V2TrackReader tracks, string albumId, V2AlbumSummary album, TimeSpan? wait = null)
+        V2TrackReader tracks, string albumId, V2AlbumSummary album, TimeSpan? wait = null, AlbumSearchReport? report = null)
     {
-        var twin = await TwinAsync(http, execution, albums, tracks, albumId, album, wait: wait);
+        var twin = await TwinAsync(http, execution, albums, tracks, albumId, album, wait: wait, report: report);
         var answers = (await AnswersAsync(execution, [albumId])).GetValueOrDefault(albumId) ?? [];
         LibraryAlbumFix? Said(V2AlbumTwinRef item) => V2Ids.ServiceSource(item.Id, V2IdKind.Album) is { } id ? Answer(answers, id) : null;
         static string Scope(LibraryAlbumFix fix) => fix.Household ? "household" : "you";
