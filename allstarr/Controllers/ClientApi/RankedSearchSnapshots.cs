@@ -181,7 +181,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         IReadOnlyList<(string Id, JsonObject Entry)>? alsoOn = null, SearchListing? listing = null)
     {
         var accepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await updates.Writer.WriteAsync(new(provider, rows, null, accepted, AlsoOn: alsoOn, Listing: listing), token);
+        await WriteAsync(new(provider, rows, null, accepted, AlsoOn: alsoOn, Listing: listing), token);
         await accepted.Task.WaitAsync(token);
     }
 
@@ -189,8 +189,18 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         IReadOnlySet<string>? linkedArtists = null, string? spelling = null)
     {
         var accepted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await updates.Writer.WriteAsync(new(null, rows, null, accepted, linkedArtists, Spelled: spelling), token);
+        await WriteAsync(new(null, rows, null, accepted, linkedArtists, Spelled: spelling), token);
         await accepted.Task.WaitAsync(token);
+    }
+
+    // An answer that comes after the snapshots failed reports what they failed of, not that they ended.
+    private async Task WriteAsync(Update update, CancellationToken token)
+    {
+        try { await updates.Writer.WriteAsync(update, token); }
+        catch (ChannelClosedException closed) when (closed.InnerException is { } cause)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(cause);
+        }
     }
 
     internal void Complete(IReadOnlyList<string> late)
@@ -306,6 +316,11 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
                 await wake.CancelAsync();
                 token.ThrowIfCancellationRequested();
             }
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            updates.Writer.TryComplete(error);
+            throw;
         }
         finally
         {

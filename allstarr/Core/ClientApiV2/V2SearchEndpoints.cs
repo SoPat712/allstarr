@@ -126,7 +126,7 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
                 }
                 try
                 {
-                    var matchesLeftOut = await ReadAsync(songs, full, token);
+                    var matchesLeftOut = await ReadApartAsync(songs, full, token);
                     if (full) next.Full.TrySetResult();
                     else
                     {
@@ -149,6 +149,34 @@ public sealed class V2SearchEndpoints(V2SearchStream stream, V2TrackReader track
                     next.Full.TrySetException(error);
                 }
                 catch (Exception) { next.Full.TrySetResult(); }
+            }
+        }
+        // One song that can't be read is left out alone and doesn't take the search with it: a failed read is done again in
+        // halves until that song is alone. When no song can be read, the search says so.
+        async Task<bool> ReadApartAsync(RankedSearchRow[] songs, bool full, CancellationToken token)
+        {
+            var leftOut = 0;
+            Exception? failure = null;
+            var matchesLeftOut = await ReadPartAsync(songs);
+            if (failure != null && leftOut == songs.Length) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+            return matchesLeftOut;
+
+            async Task<bool> ReadPartAsync(RankedSearchRow[] part)
+            {
+                try { return await ReadAsync(part, full, token); }
+                catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested)
+                {
+                    if (part.Length > 1)
+                    {
+                        var first = await ReadPartAsync(part[..(part.Length / 2)]);
+                        return await ReadPartAsync(part[(part.Length / 2)..]) || first;
+                    }
+                    failure ??= error;
+                    leftOut++;
+                    if (!full) read[Id(part[0])] = null;
+                    logger?.LogWarning("Search leaves out a song whose details could not be read ({ErrorType})", error.GetType().Name);
+                    return false;
+                }
             }
         }
         // Says whether a first read left out match summaries that a full read would weigh.

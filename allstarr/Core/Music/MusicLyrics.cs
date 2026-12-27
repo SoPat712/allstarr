@@ -38,6 +38,8 @@ public static partial class MusicLyrics
         return new ProviderSongLyrics(song, found);
     }
 
+    private const int LongestSongSeconds = 24 * 60 * 60;
+
     // Provider labels are presentation-only and degrade lyric matching.
     public static Song ForLookup(Song song)
     {
@@ -46,6 +48,8 @@ public static partial class MusicLyrics
         var artists = song.Artists.Select(StripPresentationLabels).ToList();
         if (artists.Count == 0 && !string.IsNullOrEmpty(artist)) artists.Add(artist);
 
+        // Uploads of streams that run for days have no lyrics of that length; the name alone may still find some.
+        var hasLength = song.Duration is not (< 0 or > LongestSongSeconds);
         return new Song
         {
             Id = song.Id,
@@ -60,8 +64,8 @@ public static partial class MusicLyrics
             Artists = artists,
             Album = StripPresentationLabels(song.Album),
             AlbumId = song.AlbumId,
-            Duration = song.Duration,
-            PreciseDuration = song.PreciseDuration,
+            Duration = hasLength ? song.Duration : null,
+            PreciseDuration = hasLength ? song.PreciseDuration : null,
             SpotifyId = song.SpotifyId
         };
     }

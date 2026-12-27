@@ -140,13 +140,13 @@ internal static class StoredItemLyrics
             {
                 var selector = CanonicalCatalogKeys.Hash(recordingId?.ToString("N") ?? song.Id);
                 var canonical = recordingId ?? new Guid(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(provider + "\n" + selector)).AsSpan(0, 16));
-                var request = new ProviderLyricsRequest(canonical, new(provider, ProviderResourceKind.Track, selector), preferredFormat: ProviderLyricsFormat.LineTimed,
-                    trackTitle: string.IsNullOrWhiteSpace(lookup.Title) ? null : lookup.Title.Trim(),
-                    artistNames: (lookup.Artists.Count > 0 ? lookup.Artists : [lookup.Artist])
-                        .Where(artist => !string.IsNullOrWhiteSpace(artist)).Select(artist => artist.Trim()).ToArray(),
-                    albumTitle: string.IsNullOrWhiteSpace(lookup.Album) ? null : lookup.Album.Trim(), durationSeconds: lookup.Duration, isrc: lookup.Isrc);
                 try
                 {
+                    var request = new ProviderLyricsRequest(canonical, new(provider, ProviderResourceKind.Track, selector), preferredFormat: ProviderLyricsFormat.LineTimed,
+                        trackTitle: string.IsNullOrWhiteSpace(lookup.Title) ? null : lookup.Title.Trim(),
+                        artistNames: (lookup.Artists.Count > 0 ? lookup.Artists : [lookup.Artist])
+                            .Where(artist => !string.IsNullOrWhiteSpace(artist)).Select(artist => artist.Trim()).ToArray(),
+                        albumTitle: string.IsNullOrWhiteSpace(lookup.Album) ? null : lookup.Album.Trim(), durationSeconds: lookup.Duration, isrc: lookup.Isrc);
                     if (provider == "lyricsplus") key = LyricsPlusCapabilityAdapter.StoredCacheKey(lyricsEndpoint, request);
                     else
                     {
@@ -156,6 +156,7 @@ internal static class StoredItemLyrics
                         continue;
                     }
                 }
+                // A song no lyrics can be asked for, such as one with a line break in its title, has none kept.
                 catch (ArgumentException) { continue; }
             }
             token.ThrowIfCancellationRequested();
