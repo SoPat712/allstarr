@@ -58,8 +58,11 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
     public static readonly TimeSpan UsuallyHalfLife = TimeSpan.FromDays(30);
     // Imported preferences halve over 180 days to preserve the long-term baseline.
     public static readonly TimeSpan ImportedHistoryHalfLife = TimeSpan.FromDays(180);
-    private const int RecentThreshold = 5;
+    // This much listening within the last hours makes them count in full; less counts for its share, so no single play or
+    // skip turns the order of a mix around.
+    private const double RecentFull = 8;
     private const double RecentBlend = .8;
+    private static readonly TimeSpan RecentFor = 4 * LatelyHalfLife;
     private static readonly TimeSpan LoadedFor = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan RankingPatience = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan TagRefreshSpacing = TimeSpan.FromMinutes(1);
@@ -71,7 +74,8 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
     public static double Decay(double value, TimeSpan age, TimeSpan halfLife) =>
         value * Math.Pow(.5, Math.Max(0, age.TotalSeconds) / halfLife.TotalSeconds);
     private static string Key(string kind, string name) => kind + ":" + name.Trim().ToLowerInvariant();
-    private static double Blend(TasteDocument document) => document.Recent.Count >= RecentThreshold ? RecentBlend : 0;
+    private double Blend(TasteDocument document) =>
+        RecentBlend * Math.Min(1, document.Recent.Sum(at => Decay(1, clock.UtcNow - at, LatelyHalfLife)) / RecentFull);
     private static double Bounded(double value, double scale) => value / (scale + Math.Abs(value));
     private static TasteDocument Read(TasteProfileRecord? row) => row == null ? new() : JsonSerializer.Deserialize<TasteDocument>(row.PayloadJson) ?? new();
 
@@ -79,7 +83,7 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
     {
         var now = clock.UtcNow;
         document.Nudges.RemoveAll(item => item.ExpiresAt <= now);
-        document.Recent.RemoveAll(at => at < now - LatelyHalfLife);
+        document.Recent.RemoveAll(at => at < now - RecentFor);
         foreach (var key in document.Receipts.Where(item => item.Value < now.AddDays(-8)).Select(item => item.Key).ToArray()) document.Receipts.Remove(key);
         foreach (var key in document.Plays.Where(item => item.Value < now.AddDays(-7)).Select(item => item.Key).ToArray()) document.Plays.Remove(key);
         foreach (var key in document.Occurrences.Where(item => item.Value.At < now.AddDays(-8)).Select(item => item.Key).ToArray()) document.Occurrences.Remove(key);
@@ -400,7 +404,7 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
             if (previous <= at) document.Plays[id] = at;
         }
         if (history) document.PlaybackLearning[receipt] = new(at, value, features);
-        if (at >= clock.UtcNow - LatelyHalfLife) document.Recent.Add(at);
+        if (at >= clock.UtcNow - RecentFor) document.Recent.Add(at);
         foreach (var feature in features)
         {
             if (feature.Key.StartsWith("song:", StringComparison.Ordinal)) continue;
@@ -444,12 +448,13 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
             var lately = Decay(affinity.Lately, clock.UtcNow - affinity.At, LatelyHalfLife);
             var usually = Decay(affinity.Usually, clock.UtcNow - affinity.At, UsuallyHalfLife);
             var tag = feature.Key.StartsWith("tag:", StringComparison.Ordinal);
-            var contribution = blend * Bounded(lately, tag ? document.Scales.LatelyTag : document.Scales.LatelyArtist) +
-                (1 - blend) * Bounded(usually, tag ? document.Scales.UsuallyTag : document.Scales.UsuallyArtist);
+            var today = blend * Bounded(lately, tag ? document.Scales.LatelyTag : document.Scales.LatelyArtist);
+            var habit = (1 - blend) * Bounded(usually, tag ? document.Scales.UsuallyTag : document.Scales.UsuallyArtist);
+            var contribution = today + habit;
             score += contribution / Math.Max(1, features.Keys.Count(key => !key.StartsWith("song:", StringComparison.Ordinal)));
             if (Math.Abs(contribution) < .01) continue;
             var name = affinity.Name;
-            reasons.Add((Math.Abs(contribution), blend > .5 && Math.Sign(lately) == Math.Sign(contribution)
+            reasons.Add((Math.Abs(contribution), Math.Abs(today) > Math.Abs(habit)
                 ? lately > 0 ? $"You've been playing {name} today" : $"You've been skipping {name} today"
                 : usually > 0 ? $"You usually enjoy {name}" : $"You usually skip {name}"));
         }

@@ -174,7 +174,7 @@ public sealed partial class TasteServiceTests
             await fixture.Play(i % 2 == 0 ? rock : pop);
         }
         fixture.Clock.UtcNow += TimeSpan.FromHours(24);
-        for (var i = 0; i < 5; i++)
+        for (var i = 0; i < 8; i++)
         {
             fixture.Session = $"today-{i}";
             await fixture.Play(rhythm);
@@ -185,6 +185,51 @@ public sealed partial class TasteServiceTests
         var taste = await fixture.Service.GetAsync(fixture.User);
         Assert.True(taste.Usually.Tags.First(item => item.Name == "rock").Strength > 0);
         Assert.True(taste.LatelyWeight > .5);
+    }
+
+    [Fact]
+    public async Task TheLastHours_CountMoreWithEverySongAndFadeAgain()
+    {
+        await using var fixture = await Fixture.Create();
+        var song = await fixture.Song("pop");
+        async Task<double> Weight() => (await fixture.Service.GetAsync(fixture.User)).LatelyWeight;
+        var last = await Weight();
+        Assert.Equal(0, last);
+        for (var i = 0; i < 12; i++)
+        {
+            fixture.Session = $"now-{i}";
+            await fixture.Play(song);
+            var weight = await Weight();
+            Assert.InRange(weight - last, 0, .11);
+            last = weight;
+        }
+        Assert.Equal(.8, last, 3);
+        fixture.Clock.UtcNow += TimeSpan.FromHours(12);
+        Assert.InRange(await Weight(), .2, .4);
+        fixture.Clock.UtcNow += TimeSpan.FromHours(24);
+        Assert.Equal(0, await Weight());
+    }
+
+    [Fact]
+    public async Task AFewQuickSkips_DontTurnAStyleTheListenerLovesAround()
+    {
+        await using var fixture = await Fixture.Create();
+        var rock = await fixture.Song("rock", "Rock singer");
+        var other = await fixture.Song("jazz", "Jazz singer");
+        for (var i = 0; i < 30; i++)
+        {
+            fixture.Session = $"before-{i}";
+            await fixture.Play(rock);
+            fixture.Clock.UtcNow += TimeSpan.FromHours(12);
+        }
+        fixture.Clock.UtcNow += TimeSpan.FromDays(1);
+        for (var i = 0; i < 5; i++)
+        {
+            fixture.Session = $"skip-{i}";
+            await fixture.Play(rock, seconds: 10);
+        }
+        Assert.Equal(rock.Id, (await fixture.Service.RankAsync(fixture.User, new[] { rock, other }))[0].Id);
+        Assert.True((await fixture.Service.ScoreAsync(fixture.User, rock)).Score > 0);
     }
 
     [Theory]

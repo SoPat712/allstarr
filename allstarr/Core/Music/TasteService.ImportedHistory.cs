@@ -147,7 +147,7 @@ public sealed partial class TasteService
                     }
                 }
                 var legacy = learned?.Legacy == true;
-                if (live && learned == null && !legacy && at >= clock.UtcNow - LatelyHalfLife) document.Recent.Add(at);
+                if (live && learned == null && !legacy && at >= clock.UtcNow - RecentFor) document.Recent.Add(at);
                 foreach (var feature in features[songs[index]])
                 {
                     if (feature.Key.StartsWith("song:", StringComparison.Ordinal) || legacy && learned!.Features.ContainsKey(feature.Key)) continue;
