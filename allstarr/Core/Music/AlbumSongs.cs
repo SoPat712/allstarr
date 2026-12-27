@@ -15,18 +15,31 @@ internal static class AlbumSongs
 
     internal sealed record LibrarySong(string Title, string Artist, long? Milliseconds, string? Id = null);
 
+    // Both titles without the rating, and with a word either side prints with stars written out as the other has it. A
+    // library that files a soundtrack's songs under "Various Artists" doesn't say who sings them, so the names in the
+    // service's title don't count either.
+    private static (string Own, string OwnArtist, string Other) Titles(LibrarySong own, Song song)
+    {
+        var (left, right) = (FuzzyMatcher.WithoutRating(own.Title), FuzzyMatcher.WithoutRating(song.Title));
+        var unnamed = FuzzyMatcher.NormalizeForMatching(own.Artist) == "various artists";
+        if (unnamed) (left, right) = (FuzzyMatcher.WithoutCreditNotes(left), FuzzyMatcher.WithoutCreditNotes(right));
+        return (FuzzyMatcher.StarsAsTyped(left, right), unnamed ? song.Artist : own.Artist, FuzzyMatcher.StarsAsTyped(right, left));
+    }
+
     // The same title and the same version of it, on albums already of one name and artist: a live take, a remix or a
     // re-recording is another song. Lengths must be close where both are stated; where one is not, as in some
     // services' album lists, the song's own artists must agree instead.
-    internal static bool SameSong(LibrarySong own, string? ownAlbum, Song song, string? album) =>
-        FuzzyMatcher.RecordingVersionsMatch(own.Title, ownAlbum, song.Title, album) &&
-        FuzzyMatcher.TitleAnnotationsMatch(own.Title, own.Artist, song.Title, song.Artist) &&
-        FuzzyMatcher.NormalizeTitleForMatching(own.Title, own.Artist, song.Artist) ==
-        FuzzyMatcher.NormalizeTitleForMatching(song.Title, song.Artist, own.Artist) &&
-        (own.Milliseconds is > 0 && song.Duration is > 0
-            ? Math.Abs(own.Milliseconds.Value - song.Duration.Value * 1000L) <= SameSongSeconds * 1000L
-            : FuzzyMatcher.SplitCredits(own.Artist).Select(FuzzyMatcher.NormalizeForMatching)
-                .Intersect(FuzzyMatcher.SplitCredits(song.Artist).Select(FuzzyMatcher.NormalizeForMatching), StringComparer.Ordinal).Any());
+    internal static bool SameSong(LibrarySong own, string? ownAlbum, Song song, string? album)
+    {
+        var (title, artist, other) = Titles(own, song);
+        return FuzzyMatcher.RecordingVersionsMatch(title, ownAlbum, other, album) &&
+            FuzzyMatcher.TitleAnnotationsMatch(title, artist, other, song.Artist) &&
+            FuzzyMatcher.NormalizeTitleForMatching(title, artist, song.Artist) == FuzzyMatcher.NormalizeTitleForMatching(other, song.Artist, artist) &&
+            (own.Milliseconds is > 0 && song.Duration is > 0
+                ? Math.Abs(own.Milliseconds.Value - song.Duration.Value * 1000L) <= SameSongSeconds * 1000L
+                : FuzzyMatcher.SplitCredits(own.Artist).Select(FuzzyMatcher.NormalizeForMatching)
+                    .Intersect(FuzzyMatcher.SplitCredits(song.Artist).Select(FuzzyMatcher.NormalizeForMatching), StringComparer.Ordinal).Any());
+    }
 
     /// <summary>
     /// Whether the two are one song with its title spelt another way ("Rab Dikhta Hain" and "Rab Dikhta Hai"): a letter or

@@ -357,6 +357,7 @@ public class FuzzyMatcherTests
     [InlineData("Magic - From the film \"Hexed\"", "Magic (From the movie ‘Hexed’)")]
     [InlineData("Magic - From the series \"Hexed\"", "Magic (From Hexed)")]
     [InlineData("Magic - From \"The Hexed\"", "Magic (From The Hexed)")]
+    [InlineData("Magic (From The Original Series “Hexed”)", "Magic (From “Hexed”)")]
     public void EquivalentFromAnnotationsMatchAcrossDashBracketAndDescriptionForms(
         string source, string candidate)
     {

@@ -132,6 +132,13 @@ public static partial class FuzzyMatcher
     [System.Text.RegularExpressions.GeneratedRegex(@"\s*[\(\[](?:explicit|clean)(?:\s+version)?[\)\]]\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex AlbumRatingRegex();
 
+    [System.Text.RegularExpressions.GeneratedRegex(@"\s*[\(\[](?:explicit|clean|edited)(?:\s+(?:album\s+)?version)?[\)\]]\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex SongRatingRegex();
+
+    /// <summary>A song title without the "(Explicit Version)" or "(Edited)" that tells an album's two editions apart.</summary>
+    internal static string WithoutRating(string title) =>
+        SongRatingRegex().Replace(title, string.Empty) is { Length: > 0 } plain ? plain : title;
+
     /// <summary>
     /// An album title without the "(Explicit)" or "(Clean)" that tells one service's two editions apart, and without its format.
     /// </summary>
@@ -525,6 +532,10 @@ public static partial class FuzzyMatcher
             .OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
 
+    // "From The Original Series “Invincible”" and "From “Invincible”" name one thing: what is quoted.
+    [System.Text.RegularExpressions.GeneratedRegex("[\"“”]([^\"“”]+)[\"“”]\\s*$")]
+    private static partial System.Text.RegularExpressions.Regex QuotedAtTheEndRegex();
+
     private static string? FromAnnotationKey(string annotation)
     {
         var value = annotation.Trim();
@@ -532,6 +543,7 @@ public static partial class FuzzyMatcher
             value.Length > 4 && !char.IsWhiteSpace(value[4])) return null;
 
         value = value[4..].TrimStart();
+        if (QuotedAtTheEndRegex().Match(value) is { Success: true } quoted) value = quoted.Groups[1].Value;
         var description = value;
         if (description.StartsWith("the ", StringComparison.OrdinalIgnoreCase)) description = description[4..].TrimStart();
         if (description.StartsWith("animated ", StringComparison.OrdinalIgnoreCase)) description = description[9..].TrimStart();
