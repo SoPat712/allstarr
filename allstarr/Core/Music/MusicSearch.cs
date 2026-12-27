@@ -337,8 +337,10 @@ public sealed partial class MusicSearchService(
         var clock = timeProvider ?? TimeProvider.System;
         // An app's search answers a short while after the library does, with the services that have replied by then; a
         // cold first search the library can't fill waits for the first service with results instead (AppSearchAnswer).
+        var clockStarted = clock.GetTimestamp();
+        var libraryFillsPage = LibraryFillsPageAsync();
         var app = request.ForApp && request.IncludeProviders
-            ? AppSearchAnswer.Start(LibraryFillsPageAsync(), (cacheSettings?.Value ?? new()).SearchAppWait, clock, cancellationToken)
+            ? AppSearchAnswer.Start(libraryFillsPage, (cacheSettings?.Value ?? new()).SearchAppWait, clock, cancellationToken)
             : null;
         var answerBy = app?.Ready;
         async Task<bool> LibraryFillsPageAsync()
@@ -392,11 +394,16 @@ public sealed partial class MusicSearchService(
             if (answerBy == null) await Task.WhenAll(providerTask, playlistTask).WaitAsync(workToken);
             else
             {
-                // Rows that aren't put together shortly after the wait go out without the services; they are cached by then.
+                // Rows that aren't put together shortly after the wait stay out of a page the library fills; they are
+                // cached by then. A page it doesn't fill would go out empty or nearly so just before they are ready, so
+                // it waits for them as long as a cold search may take.
                 var gathering = Task.WhenAll(providerTask, playlistTask);
                 await Task.WhenAny(gathering, answerBy).WaitAsync(workToken);
                 if (!gathering.IsCompleted)
                     await Task.WhenAny(gathering, Task.Delay(AppMergeGrace, clock, workToken));
+                var left = Models.Settings.CacheSettings.SearchAppColdWait + AppMergeGrace - clock.GetElapsedTime(clockStarted);
+                if (!providerTask.IsCompleted && left > TimeSpan.Zero && !await libraryFillsPage)
+                    await Task.WhenAny(providerTask, Task.Delay(left, clock, workToken));
                 workToken.ThrowIfCancellationRequested();
                 if (!providerTask.IsCompleted || !playlistTask.IsCompleted)
                     logger?.LogInformation("Search answered without {Parts} still being put together after the app wait",

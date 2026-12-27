@@ -165,6 +165,51 @@ public sealed class MusicSearchServiceTests
         finally { services.TrySetResult(new SearchResult()); }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AppSearchLeavesOutServiceRowsStillBeingPutTogetherOnlyWhenTheLibraryFillsThePage(bool libraryFillsPage)
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var services = new TaskCompletionSource<SearchResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.SearchAsync(_context, "Track", 20, 0, 0, null)).Returns(() =>
+        {
+            // The services answered at once with what was typed, but their rows take long to put together.
+            ProtocolProviderGateway.CurrentAppAnswer!.ServiceAnswered(true);
+            return services.Task;
+        });
+        var settings = new allstarr.Models.Settings.CacheSettings { SearchAppWaitMilliseconds = 300 };
+        var service = new MusicSearchService(gateway.Object, timeProvider: clock,
+            cacheSettings: Microsoft.Extensions.Options.Options.Create(settings));
+        var request = Request("Track") with
+        {
+            Songs = new(20, Take: libraryFillsPage ? 1 : 20),
+            Albums = MusicSearchWindow.None,
+            Artists = MusicSearchWindow.None,
+            ForApp = true
+        };
+        try
+        {
+            var pending = service.SearchAsync(_context, request,
+                new FakeNative([new(MusicItemKind.Song, "native", "Track", "Artist", "library row")]));
+            await clock.WaitForTimersAsync(TimeSpan.FromMilliseconds(300));
+            clock.Advance(TimeSpan.FromMilliseconds(300));
+            await clock.WaitForTimersAsync(MusicSearchService.AppMergeGrace);
+            clock.Advance(MusicSearchService.AppMergeGrace);
+            if (!libraryFillsPage)
+            {
+                await clock.WaitForTimersAsync(allstarr.Models.Settings.CacheSettings.SearchAppColdWait - TimeSpan.FromMilliseconds(300));
+                Assert.False(pending.IsCompleted);
+                services.SetResult(new SearchResult { Songs = [new Song { Id = "service", Title = "Track", Artist = "Someone Else" }] });
+            }
+            var result = await pending.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(libraryFillsPage ? ["native"] : ["native", "service"],
+                result.Songs.Select(song => song.Native?.Id ?? song.Song!.Id).ToArray());
+        }
+        finally { services.TrySetResult(new SearchResult()); }
+    }
+
     [Fact]
     public async Task AppSearchKeepsServicesThatAnsweredWithinTheWait()
     {

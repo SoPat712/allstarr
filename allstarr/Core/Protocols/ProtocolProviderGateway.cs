@@ -489,7 +489,7 @@ public sealed partial class ProtocolProviderGateway(
         int albumLimit,
         int artistLimit,
         string? providerId = null) => SearchCoreAsync(protocol, query, songLimit, albumLimit, artistLimit, providerId,
-            AppAnswerScope.Value);
+            CurrentAppAnswer);
 
     private async Task<SearchResult> SearchCoreAsync(
         ProtocolExecutionContext protocol,
@@ -1342,7 +1342,7 @@ public sealed partial class ProtocolProviderGateway(
     public Task<List<ExternalPlaylist>> SearchPlaylistsAsync(
         ProtocolExecutionContext protocol,
         string query,
-        int limit) => SearchPlaylistsCoreAsync(protocol, query, limit, AppAnswerScope.Value?.Ready);
+        int limit) => SearchPlaylistsCoreAsync(protocol, query, limit, CurrentAppAnswer?.Ready);
 
     private async Task<List<ExternalPlaylist>> SearchPlaylistsCoreAsync(
         ProtocolExecutionContext protocol,

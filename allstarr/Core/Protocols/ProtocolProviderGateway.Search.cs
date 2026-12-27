@@ -513,6 +513,9 @@ public sealed partial class ProtocolProviderGateway
 
     private static readonly AsyncLocal<AppSearchAnswer?> AppAnswerScope = new();
 
+    /// <summary>The app answer the searches started in this flow belong to, if any.</summary>
+    internal static AppSearchAnswer? CurrentAppAnswer => AppAnswerScope.Value;
+
     /// <summary>
     /// Marks the searches started in the calling flow, until disposed, as an app's search box waiting on one whole
     /// answer: once <paramref name="answer"/> is ready they answer with the sources that have replied. The others keep
