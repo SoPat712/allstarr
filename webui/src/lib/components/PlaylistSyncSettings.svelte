@@ -297,7 +297,7 @@
       </div>
       <Switch
         aria-label="Set the playlist's cover"
-        bind:checked={() => playlist.syncArtwork, checked => void changePlaylist({ syncArtwork: checked })}
+        bind:checked={() => playlist.syncArtwork === true, checked => void changePlaylist({ syncArtwork: checked })}
         disabled={saving}
       />
     </div>{/if}
