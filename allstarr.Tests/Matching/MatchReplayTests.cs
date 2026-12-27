@@ -9,7 +9,7 @@ using Xunit.Abstractions;
 
 namespace allstarr.Tests;
 
-public sealed class MatchReplayTests(ITestOutputHelper output)
+public sealed partial class MatchReplayTests(ITestOutputHelper output)
 {
     internal static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -680,6 +680,7 @@ public sealed class MatchReplayTests(ITestOutputHelper output)
             chosenProviderChanges = Taxonomy("provider_change/"),
             appleRank1AcceptedToLowerPriority = Taxonomy("apple_rank1_accepted_to_lower_priority/"),
             remainingAmbiguousKnownConflicts = Taxonomy("ambiguous/conflicting_known_fact/"),
+            people = ScorePeople(ReadPeople(db), policy),
             corpus = EvaluateCorpus()
         };
 

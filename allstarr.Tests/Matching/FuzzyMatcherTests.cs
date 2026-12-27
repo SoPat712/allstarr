@@ -519,4 +519,28 @@ public class FuzzyMatcherTests
         var str130b = new string('a', 129) + "y";
         Assert.True(FuzzyMatcher.CalculateSimilarity(str130, str130b) > 70);
     }
+
+    [Theory]
+    [InlineData("Live in Paris", true)]
+    [InlineData("Alive & Well: Live in Las Vegas", true)]
+    [InlineData("Night Lines (Live in the Studio)", true)]
+    [InlineData("Live on Broadway", true)]
+    [InlineData("Live In Concert", true)]
+    [InlineData("MTV Unplugged", true)]
+    [InlineData("MTV Unplugged No. 2.0", true)]
+    [InlineData("Unplugged in New York", true)]
+    [InlineData("Unplugged (Deluxe Edition)", true)]
+    [InlineData("The Unplugged", true)]
+    [InlineData("We Live in Time", false)]
+    [InlineData("The World We Live In", false)]
+    [InlineData("Live in the Moment", false)]
+    [InlineData("Live in Love", false)]
+    [InlineData("Live On", false)]
+    [InlineData("To Live in Paris", false)]
+    [InlineData("Alive in Paris", false)]
+    [InlineData("Night Lines", false)]
+    [InlineData("Getting Unplugged", false)]
+    [InlineData("Unplugged Hearts", false)]
+    public void AConcertAlbumIsToldFromAStudioAlbumThatSaysLive(string album, bool live) =>
+        Assert.Equal(!live, FuzzyMatcher.RecordingVersionsMatch("Morning Train", null, "Morning Train", album));
 }

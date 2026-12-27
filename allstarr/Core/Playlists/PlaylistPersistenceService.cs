@@ -582,7 +582,9 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
             return new PersistedPlaylistPreviewEntry(
                 item.SourcePosition,
                 sourceEntry.ExternalSnapshotId,
-                ToTrackMatchState(decision?.State ?? TrackMatchReviewState.Unresolved),
+                // The plan holds back an accepted match when another recording in the playlist already has its file.
+                item.Status == PlaylistPreviewEntryStatus.Suggested ? TrackMatchState.Suggested
+                    : ToTrackMatchState(decision?.State ?? TrackMatchReviewState.Unresolved),
                 item.LibraryTrackId,
                 manual?.Effective?.Decision,
                 item.SourceEntryId,

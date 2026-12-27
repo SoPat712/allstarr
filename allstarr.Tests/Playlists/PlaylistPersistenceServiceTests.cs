@@ -385,6 +385,31 @@ public sealed partial class PlaylistPersistenceServiceTests : IAsyncLifetime
         Assert.Equal(preview.Entries[1].SourceEntryId, preview.Entries[2].DuplicateOfSourceEntryId);
     }
 
+    [Fact]
+    public async Task Preview_ShowsASecondRecordingOnTheSameFileForReview()
+    {
+        var context = Context(_userA, "principal-a");
+        var entries = new List<PlaylistSourceEntryInput>();
+        foreach (var (id, isrc) in new[] { ("first", "USAAA2600001"), ("second", "USAAA2600002") })
+        {
+            var song = await _matches.CaptureSnapshotAsync(context, Snapshot(1, id) with
+            { PayloadJson = $"{{\"title\":\"Morning Train\",\"artist\":\"Ada Reed\",\"isrc\":\"{isrc}\"}}" });
+            await _matches.RecordDecisionAsync(context, new MatchDecisionInput(
+                song.Id, _localTrack, null, TrackMatchState.Accepted, .95, .8, 1, song.SnapshotVersion, 1,
+                TrackMatchDecisionEngine.AlgorithmVersion, "policy-v1", "[]", "[]", "[]"));
+            entries.Add(new(entries.Count, song.Id, Hash("entry-" + id)));
+        }
+        var link = await _playlists.CreateLinkAsync(context, Link());
+        var source = await _playlists.CaptureSourceSnapshotAsync(context, link.Id,
+            new PlaylistSourceSnapshotInput(1, "revision", null, "Playlist", null, null, Hash("shared-file"), entries));
+
+        var preview = await _playlists.ReadPreviewAsync(context, link.Id, source.Id);
+
+        Assert.Equal([PlaylistPreviewEntryStatus.Included, PlaylistPreviewEntryStatus.Suggested], preview.Entries.Select(item => item.Status));
+        Assert.Equal([TrackMatchState.Accepted, TrackMatchState.Suggested], preview.Entries.Select(item => item.State));
+        Assert.Equal(preview.Entries[0].SourceEntryId, preview.Entries[1].DuplicateOfSourceEntryId);
+    }
+
     [Theory]
     [InlineData("foreign-owner")]
     [InlineData("provider")]

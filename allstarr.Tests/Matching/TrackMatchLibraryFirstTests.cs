@@ -152,6 +152,42 @@ public sealed class TrackMatchLibraryFirstTests
         Assert.DoesNotContain("artist_guest_alias", longer.Reasons);
     }
 
+    [Theory]
+    [InlineData("Мария, Sasha", "Мария, Саша", 180_900L, true)]
+    [InlineData("Anna, Sasha", "Anna, Саша", 180_900L, true)]
+    [InlineData("Anna, Sasha", "Anna, Саша, Миша", 180_900L, false)]
+    [InlineData("Мария, Sasha", "Анна, Саша", 180_900L, false)]
+    [InlineData("Мария, Sasha", "Мария, Kate", 180_900L, false)]
+    [InlineData("Мария, Sasha", "Мария, Саша", 184_000L, false)]
+    public void AGuestInAnotherScriptDoesNotBlockTheSameMainArtist(string artist, string libraryArtist, long libraryDuration, bool accepted)
+    {
+        var source = Source("Morning Train", artist, "Night Lines", 180_000);
+        var library = Library("Morning Train", libraryArtist, "Night Lines", libraryDuration);
+        var engine = new TrackMatchDecisionEngine();
+        var result = engine.Decide(Scope(), source, engine.PrepareCandidates([library]));
+        Assert.Equal(accepted, result.State == TrackMatchReviewState.Accepted);
+    }
+
+    [Theory]
+    [InlineData("Harbor Collective", "Harbor Lights", "Morning Train", 180_900L, true)]
+    [InlineData("Various Artists", "Harbor Lights", "Morning Train", 180_900L, false)]
+    [InlineData(null, "Harbor Lights", "Morning Train", 180_900L, false)]
+    [InlineData("Harbor Collective", "Harbor Lights II", "Morning Train", 180_900L, false)]
+    [InlineData("Harbor Collective", "Harbor Lights", "Morning Train (Live)", 180_900L, false)]
+    [InlineData("Harbor Collective", "Harbor Lights", "Morning Train", 184_000L, false)]
+    public void AMainArtistTheFileNamesOnlyOnItsAlbumCounts(
+        string? albumArtist, string libraryAlbum, string libraryTitle, long libraryDuration, bool accepted)
+    {
+        var source = Source("Morning Train", "Harbor Collective, Ada Reed, Tom Vale", "Harbor Lights", 180_000);
+        var library = Library(libraryTitle, "Ada Reed, Tom Vale, June Park, Otis Lane", libraryAlbum, libraryDuration) with { AlbumArtist = albumArtist };
+        var engine = new TrackMatchDecisionEngine();
+        var result = engine.Decide(Scope(), source, engine.PrepareCandidates([library]));
+        Assert.Equal(accepted, result.State == TrackMatchReviewState.Accepted);
+        // An artist the file doesn't credit anywhere is still a different line-up.
+        var other = engine.Decide(Scope(), source with { Artist = "Harbor Collective, Ada Reed, Nina Holt" }, engine.PrepareCandidates([library]));
+        Assert.NotEqual(TrackMatchReviewState.Accepted, other.State);
+    }
+
     [Fact]
     public void MisspelledLibraryTitleIsFoundByArtistAndLength()
     {
@@ -207,6 +243,122 @@ public sealed class TrackMatchLibraryFirstTests
         var library = Library("חרבו דרבו", "סטילה, נס", null, 153_375);
         var result = new TrackMatchDecisionEngine().Decide(Scope(), source, [library]);
         Assert.NotEqual(TrackMatchReviewState.Accepted, result.State);
+    }
+
+    [Theory]
+    [InlineData("Sia", "Anastasia")]
+    [InlineData("Nas", "Lil Nas X")]
+    [InlineData("Drake", "Nick Drake")]
+    [InlineData("Prince", "Prince Royce")]
+    [InlineData("Queen", "Queens of the Stone Age")]
+    [InlineData("Ghost", "Ghostface Killah")]
+    public void ANameInsideAnotherNameIsAnotherArtist(string artist, string libraryArtist)
+    {
+        Assert.True(TrackMatchSignals.ArtistSimilarity(artist, libraryArtist) < 0.7);
+        Assert.True(TrackMatchSignals.ArtistSimilarity(libraryArtist, artist) < 0.7);
+        var engine = new TrackMatchDecisionEngine();
+        var source = Source("Morning Train", artist, "Night Lines", 180_000);
+        var library = Library("Morning Train", libraryArtist, "Night Lines", 180_000);
+        Assert.NotEqual(TrackMatchReviewState.Accepted, engine.Decide(Scope(), source, engine.PrepareCandidates([library])).State);
+        // A guest doesn't make up for the wrong main artist.
+        var guest = engine.Decide(Scope(), source with { Artist = artist + ", Ada Reed" },
+            engine.PrepareCandidates([library with { Artist = libraryArtist + ", Ada Reed" }]));
+        Assert.NotEqual(TrackMatchReviewState.Accepted, guest.State);
+    }
+
+    [Theory]
+    [InlineData("Queen", "Queen - Topic")]
+    [InlineData("Queen", "QueenVEVO")]
+    [InlineData("Taylor Swift", "TaylorSwiftVEVO")]
+    [InlineData("Queen", "Queen Official")]
+    [InlineData("The Beatles", "Beatles")]
+    [InlineData("P!nk", "Pink")]
+    [InlineData("BTS", "BTS 방탄소년단")]
+    [InlineData("Tyler, The Creator", "Tyler The Creator")]
+    [InlineData("Florence + The Machine", "Florence and the Machine")]
+    [InlineData("Hall & Oates", "Daryl Hall & John Oates")]
+    [InlineData("JAŸ-Z", "Jay-Z")]
+    public void ANameWithSomethingAddedIsStillTheSameArtist(string artist, string libraryArtist)
+    {
+        var engine = new TrackMatchDecisionEngine();
+        foreach (var (left, right) in new[] { (artist, libraryArtist), (libraryArtist, artist) })
+        {
+            var library = Library("Morning Train", right, "Night Lines", 180_000);
+            var result = engine.Decide(Scope(), Source("Morning Train", left, "Night Lines", 180_000), engine.PrepareCandidates([library]));
+            Assert.Equal(TrackMatchReviewState.Accepted, result.State);
+        }
+    }
+
+    [Theory]
+    [InlineData("Live in Paris")]
+    [InlineData("Live on Broadway")]
+    [InlineData("MTV Unplugged")]
+    [InlineData("Unplugged in New York")]
+    [InlineData("Unplugged")]
+    public void ASongOnAConcertAlbumIsNotTheStudioRecording(string album)
+    {
+        var engine = new TrackMatchDecisionEngine();
+        var live = Library("Morning Train", "Ada Reed", album, 180_000);
+        Assert.NotEqual(TrackMatchReviewState.Accepted,
+            engine.Decide(Scope(), Source("Morning Train", "Ada Reed", "Night Lines", 180_000), engine.PrepareCandidates([live])).State);
+        Assert.Equal(TrackMatchReviewState.Accepted,
+            engine.Decide(Scope(), Source("Morning Train", "Ada Reed", album, 180_000), engine.PrepareCandidates([live])).State);
+    }
+
+    [Fact]
+    public void AWrongLengthUnderTheSameCodeDoesNotHideTheRightFile()
+    {
+        var source = Source("Morning Train", "Ada Reed", "Night Lines", 180_000) with { Isrc = "USAAA2600001" };
+        var wrong = Library("Morning Train", "Ada Reed", "Night Lines", 260_000) with { Isrc = source.Isrc };
+        var right = Library("Morning Train", "Ada Reed", "Night Lines", 180_400);
+        var engine = new TrackMatchDecisionEngine();
+        var result = engine.Decide(Scope(), source, engine.PrepareCandidates([wrong, right]));
+        Assert.Equal(TrackMatchReviewState.Accepted, result.State);
+        Assert.Equal(right.LibraryTrackId, result.SelectedLibraryTrackId);
+    }
+
+    [Fact]
+    public void ACommonTitleComparesABoundedNumberOfSongsWithTheArtistsOwnFirst()
+    {
+        var others = Enumerable.Range(0, 900).Select(index => Library("Intro", $"Performer {index}", $"Album {index}", 60_000)).ToArray();
+        var own = Library("Intro", "Ada Reed, Tom Vale", "Night Lines", 61_000);
+        var index = new TrackMatchCandidateIndex([.. others, own]);
+        var found = index.Select(Source("Intro", "Ada Reed", "Night Lines", 61_000));
+        Assert.Equal(300, found.Count);
+        Assert.Same(own, found[0]);
+    }
+
+    [Fact]
+    public void EqualCodesCountForMoreThanAnIncompleteMusicBrainzList()
+    {
+        const string recording = "11111111-1111-4111-8111-111111111111";
+        var source = Source("Morning Train", "Ada Reed", "Night Lines", 180_000) with
+        { Isrc = "USAAA2600001", MusicBrainzRecordingId = recording, MusicBrainzRecordingIsrcs = ["GBAAA2600002"] };
+        var library = Library("Morning Train", "Ada Reed", "Night Lines", 180_000) with { Isrc = "US-AAA-26-00001", MusicBrainzRecordingId = recording };
+        var engine = new TrackMatchDecisionEngine();
+        Assert.Equal(TrackMatchReviewState.Accepted, engine.Decide(Scope(), source, engine.PrepareCandidates([library])).State);
+        // Equal codes are no proof when the lengths say they are different recordings.
+        var longer = library with { DurationMilliseconds = 260_000 };
+        Assert.NotEqual(TrackMatchReviewState.Accepted, engine.Decide(Scope(), source, engine.PrepareCandidates([longer])).State);
+    }
+
+    [Theory]
+    [InlineData("Night Lines", 181_500L, null, null, true)]
+    [InlineData("Night Lines", 180_000L, true, false, false)]
+    [InlineData("Night Lines", 180_000L, true, true, true)]
+    [InlineData("Night Lines", 183_000L, null, null, false)]
+    [InlineData("Greatest Hits", 180_000L, null, null, false)]
+    public void TheSameReleaseUnderAnotherCodeIsOnlyProposed(
+        string libraryAlbum, long libraryDuration, bool? sourceExplicit, bool? libraryExplicit, bool proposed)
+    {
+        var source = Source("Morning Train", "Ada Reed", "Night Lines", 180_000) with { Isrc = "USAAA2600001", IsExplicit = sourceExplicit };
+        var library = Library("Morning Train", "Ada Reed", libraryAlbum, libraryDuration) with { Isrc = "GBAAA2600002", IsExplicit = libraryExplicit };
+        var engine = new TrackMatchDecisionEngine();
+        var result = engine.Decide(Scope(), source, engine.PrepareCandidates([library]));
+        Assert.Equal(proposed ? TrackMatchReviewState.Suggested : TrackMatchReviewState.Unresolved, result.State);
+        // A lower bar for accepting doesn't turn the proposal into a match.
+        var lenient = new TrackMatchDecisionEngine(new TrackMatchPolicy { AcceptThreshold = 0.75 });
+        Assert.NotEqual(TrackMatchReviewState.Accepted, lenient.Decide(Scope(), source, lenient.PrepareCandidates([library])).State);
     }
 
     private static string FirstCredit(string artist) => artist.Split([" & ", ", ", " and "], StringSplitOptions.None)[0];

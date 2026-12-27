@@ -604,11 +604,21 @@ public sealed partial class PlaylistLinksController(
                 ? await playlists.ReadPreviewAsync(
                     execution, link.Id, projection.SnapshotId, cancellationToken)
                 : null;
+            var previewByPosition = preview?.Entries.ToDictionary(item => item.Position);
+            // A match the playlist's plan holds back for a person is shown for review here as well.
+            if (previewByPosition != null)
+                projection = projection with
+                {
+                    Entries = projection.Entries.Select(item => item.MatchState == TrackMatchState.Accepted &&
+                        previewByPosition.GetValueOrDefault(item.Position) is
+                        { Status: PlaylistPreviewEntryStatus.Suggested, DuplicateOfSourceEntryId: not null }
+                            ? item with { MatchState = TrackMatchState.Suggested } : item).ToArray()
+                };
             return Ok(ToProjectionDto(
                 projection,
                 schedule,
                 clientProjection,
-                preview?.Entries.ToDictionary(item => item.Position),
+                previewByPosition,
                 PersonalMixService.IsExternalLink(link) ? MixArtworkUrl(link.Id, projection.SnapshotVersion) : null));
         });
     }

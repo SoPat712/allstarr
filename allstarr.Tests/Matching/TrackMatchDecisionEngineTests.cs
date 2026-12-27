@@ -537,7 +537,16 @@ public sealed class TrackMatchDecisionEngineTests(ITestOutputHelper output)
     public void ConflictingIsrcsDoNotAcceptTheLeftoverFieldScore()
     {
         var scope = Scope();
-        var candidate = Candidate(scope) with { Isrc = "USUM72000714" };
+        var candidate = Candidate(scope) with { Isrc = "USUM72000714", Album = "Another Album" };
+
+        // One release under two codes is proposed, never accepted.
+        var sameRelease = new TrackMatchDecisionEngine().Decide(
+            scope,
+            Source() with { Isrc = "GBUM71029604" },
+            [candidate with { Album = Source().Album }]);
+        Assert.Equal(TrackMatchReviewState.Suggested, sameRelease.State);
+        Assert.Contains("isrc_differs_on_same_release", sameRelease.Reasons);
+        Assert.True(sameRelease.Confidence < sameRelease.AcceptThreshold);
 
         var decision = new TrackMatchDecisionEngine().Decide(
             scope,

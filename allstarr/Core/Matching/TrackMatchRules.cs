@@ -225,8 +225,14 @@ internal sealed class MusicBrainzRecordingIsrcRule : ITrackMatchRule
             source.MusicBrainzRecordingIsrcs is not { Count: > 0 } || string.IsNullOrWhiteSpace(candidate.Isrc))
             return null;
         if (!TrackMatchSignals.MusicBrainzIsrcMatches(source, candidate))
+        {
+            // MusicBrainz lists only the codes someone entered, so a code both copies carry counts for more.
+            if (FuzzyMatcher.IdentifiersEqual(source.Isrc, candidate.Isrc)) return null;
+            if (TrackMatchSignals.SameReleaseUnderAnotherCode(source, candidate))
+                return IsrcConflictRule.SuggestSameRelease(source, candidate, policy);
             return TrackMatchRuleSet.Reject("musicbrainz_recording_isrc_conflict",
                 "The candidate ISRC conflicts with the stored MusicBrainz recording identifiers.", "musicbrainzIsrc");
+        }
         return TrackMatchSignals.ExactRecordingFieldsMatch(source, candidate)
             ? TrackMatchRuleSet.Accept("musicbrainz_recording_isrc_exact",
                 "The candidate ISRC belongs to the source MusicBrainz recording.", "musicbrainzIsrc", 0.99)
@@ -288,6 +294,8 @@ internal sealed class IsrcConflictRule : ITrackMatchRule
         if (string.IsNullOrWhiteSpace(source.Isrc) || string.IsNullOrWhiteSpace(candidate.Isrc) ||
             FuzzyMatcher.IdentifiersEqual(source.Isrc, candidate.Isrc))
             return null;
+        if (TrackMatchSignals.SameReleaseUnderAnotherCode(source, candidate))
+            return SuggestSameRelease(source, candidate, policy);
         return new TrackMatchRuleOutcome(
             TrackMatchRuleDisposition.Reject,
             0,
@@ -296,6 +304,20 @@ internal sealed class IsrcConflictRule : ITrackMatchRule
             ["isrc_conflict"],
             [],
             new Dictionary<string, double> { ["isrc"] = 0 });
+    }
+
+    // One release can carry another code at each service, but a clean and an explicit edition differ in nothing else a
+    // service has to say, so a person decides.
+    internal static TrackMatchRuleOutcome SuggestSameRelease(
+        ExternalTrackMatchSnapshot source, LocalTrackMatchCandidate candidate, TrackMatchPolicy policy)
+    {
+        var outcome = FieldScoreRule.Score(source, candidate, policy);
+        return outcome with
+        {
+            Confidence = Math.Min(outcome.Confidence, policy.AcceptThreshold - 0.01),
+            Reasons = outcome.Reasons.Append("isrc_differs_on_same_release").ToArray(),
+            Components = new Dictionary<string, double>(outcome.Components) { ["isrc"] = 0, ["recordingConfirmation"] = 0 }
+        };
     }
 }
 
@@ -371,7 +393,7 @@ internal sealed class FieldScoreRule : ITrackMatchRule
         {
             ["title"] = Math.Round(title, 4),
             ["artist"] = Math.Round(artist, 4),
-            ["primaryArtist"] = TrackMatchSignals.Similarity(
+            ["primaryArtist"] = TrackMatchSignals.NameSimilarity(
                 FuzzyMatcher.SplitCredits(source.Artist).FirstOrDefault(),
                 FuzzyMatcher.SplitCredits(candidate.Artist).FirstOrDefault()),
             ["versionTags"] = versionMatch ? 1 : 0,
@@ -381,7 +403,8 @@ internal sealed class FieldScoreRule : ITrackMatchRule
         if (TrackMatchSignals.TitleComparisonReason(source.Title, candidate.Title, source.Artist, candidate.Artist) is { } titleReason)
             reasons.Add(titleReason);
         if ((TrackMatchSignals.LibraryCopyArtistFloor(source, candidate, sourceTitle == candidateTitle) ??
-             TrackMatchSignals.GuestAliasArtistFloor(source, candidate, sourceTitle == candidateTitle)) is { } artistFloor &&
+             TrackMatchSignals.GuestAliasArtistFloor(source, candidate, sourceTitle == candidateTitle) ??
+             TrackMatchSignals.AlbumArtistFloor(source, candidate, sourceTitle == candidateTitle)) is { } artistFloor &&
             artist < artistFloor.Score)
         {
             artist = artistFloor.Score;
@@ -495,6 +518,7 @@ internal static class TrackMatchSignals
         source.DurationMilliseconds is > 0 && candidate.DurationMilliseconds is > 0 &&
         Math.Abs(source.DurationMilliseconds.Value - candidate.DurationMilliseconds.Value) <= 2_000 &&
         TrackMatchDecisionEngine.SameAlbumEdition(source.Album, candidate.Album) == true &&
+        !(source.IsExplicit is { } wanted && Explicitness(candidate) is { } offered && wanted != offered) &&
         ExactRecordingFieldsMatch(source, candidate);
 
     public static bool SourceAlbumIsSingle(ExternalTrackMatchSnapshot source) =>
@@ -715,8 +739,32 @@ internal static class TrackMatchSignals
         var sourceGuests = sourceNames.Skip(1).Where(name => !candidateNames.Any(other => SameName(name, other))).ToArray();
         var candidateGuests = candidateNames.Skip(1).Where(name => !sourceNames.Any(other => SameName(name, other))).ToArray();
         if (sourceGuests.Length == 0 || candidateGuests.Length == 0) return null;
+        // The same number of guests, written in Latin letters on one copy and in another script on the other: that says
+        // nothing either way, as with a whole artist line in another script.
+        if (sourceGuests.Length == candidateGuests.Length && WholeScript(sourceGuests) is { } sourceLatin &&
+            WholeScript(candidateGuests) is { } candidateLatin && sourceLatin != candidateLatin)
+            return (0.88, "artist_script_differs");
         var (fewer, more) = sourceGuests.Length <= candidateGuests.Length ? (sourceGuests, candidateGuests) : (candidateGuests, sourceGuests);
         return fewer.All(name => more.Any(other => GuestAlias(name, other))) ? (0.88, "artist_guest_alias") : null;
+    }
+
+    private static bool? WholeScript(IReadOnlyList<string> names) => IsLatinScript(string.Concat(names));
+
+    // A label's or a group's album names it as the album's artist and lists only the performers on each song. A service
+    // that puts it first among the song's artists means the same song, when every other artist it names is on the file.
+    public static (double Score, string Reason)? AlbumArtistFloor(
+        ExternalTrackMatchSnapshot source, LocalTrackMatchCandidate candidate, bool exactTitle)
+    {
+        if (!candidate.IsLocal || !exactTitle || !DurationsMatch(source, candidate, 2) ||
+            string.IsNullOrWhiteSpace(source.Artist) || string.IsNullOrWhiteSpace(candidate.Artist) ||
+            TrackMatchDecisionEngine.SameAlbumEdition(source.Album, candidate.Album) != true)
+            return null;
+        var sourceNames = CreditNames(source.Artist, candidate.Artist);
+        var candidateNames = CreditNames(candidate.Artist, source.Artist);
+        return sourceNames.Count > 1 && SameName(sourceNames[0], candidate.AlbumArtist) &&
+               sourceNames.Skip(1).All(name => candidateNames.Any(other => SameName(name, other)))
+            ? (0.88, "artist_on_album")
+            : null;
     }
 
     private static bool GuestAlias(string left, string right)
@@ -767,24 +815,94 @@ internal static class TrackMatchSignals
     }
 
     private static bool SameName(string? left, string? right) =>
-        !string.IsNullOrWhiteSpace(left) && !string.IsNullOrWhiteSpace(right) &&
-        (WithoutArticle(left) == WithoutArticle(right) || FuzzyMatcher.CalculateSimilarityAggressive(left, right) >= 95);
+        NameSimilarity(left, right) >= 0.95;
 
-    private static string WithoutArticle(string value)
+    // How alike two artist names are. One name inside another is usually another act ("Sia" and "Anastasia", "Drake" and
+    // "Nick Drake"), which CalculateSimilarity rates as nearly the same, so such a pair counts by its letters unless what
+    // was added only says where the name was printed ("Queen - Topic", "QueenVEVO").
+    public static double NameSimilarity(string? left, string? right)
     {
-        var normalized = FuzzyMatcher.NormalizeForMatching(value);
+        if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right)) return 0;
+        if (left.Equals(right, StringComparison.OrdinalIgnoreCase)) return 1;
+        var (a, b) = (NameKey(left), NameKey(right));
+        // Names made only of signs ("!!!") have no letters to compare.
+        if (a.Length == 0 || b.Length == 0) return FuzzyMatcher.CalculateSimilarityAggressive(left, right) / 100d;
+        var (bareA, bareB) = (NameKey(WithoutNameNote(left)), NameKey(WithoutNameNote(right)));
+        if (a == b || a == bareB || bareA == b) return 1;
+        // A channel's name has no spaces ("TaylorSwiftVEVO").
+        if (IsVevo(left) && Compact(bareA) == Compact(b) || IsVevo(right) && Compact(a) == Compact(bareB)) return 1;
+        var (shorter, longer) = a.Length <= b.Length ? (a, b) : (b, a);
+        if (!longer.Contains(shorter, StringComparison.Ordinal))
+            return FuzzyMatcher.CalculateSimilarityAggressive(left, right) / 100d;
+        // The same name again in another script ("BTS 방탄소년단").
+        return InsideAsWords(shorter, longer) && IsLatinScript(shorter) is { } latin &&
+               IsLatinScript(longer.Replace(shorter, "", StringComparison.Ordinal)) == !latin
+            ? 1
+            : 0.75 * shorter.Length / longer.Length;
+    }
+
+    private static string Compact(string value) => value.Replace(" ", "", StringComparison.Ordinal);
+
+    private static bool InsideAsWords(string shorter, string longer) =>
+        $" {longer} ".Contains($" {shorter} ", StringComparison.Ordinal);
+
+    private static bool IsVevo(string value) => value.TrimEnd().EndsWith("vevo", StringComparison.OrdinalIgnoreCase);
+
+    // What a service or a channel adds after an act's name: "(US)", " - Topic", " Official" and "VEVO".
+    private static string WithoutNameNote(string value)
+    {
+        var name = value.Trim();
+        if (name[^1] is ')' or ']' && name.LastIndexOfAny(['(', '[']) is > 0 and var note) name = name[..note].TrimEnd();
+        foreach (var suffix in new[] { " - topic", " official", "vevo" })
+            if (name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                name = name[..^suffix.Length].TrimEnd();
+        return name;
+    }
+
+    private static string NameKey(string value) => CreditKey(FuzzyMatcher.StripDecorators(value));
+
+    // "The" in front and "and" between names come and go, and "P!nk" spells an "i" with its sign. Guests stay in.
+    private static string CreditKey(string name)
+    {
+        if (name.Contains('!'))
+            name = string.Concat(name.Select((character, index) => character == '!' && index > 0 && index < name.Length - 1 &&
+                char.IsLetter(name[index - 1]) && char.IsLetter(name[index + 1]) ? 'i' : character));
+        var normalized = FuzzyMatcher.NormalizeForMatching(name).Replace(" and ", " ", StringComparison.Ordinal);
         return normalized.StartsWith("the ", StringComparison.Ordinal) ? normalized[4..] : normalized;
     }
 
     // "Simon & Garfunkel" stays one name when the other copy credits it that way.
     private static IReadOnlyList<string> CreditNames(string value, string other)
     {
-        var otherNames = other.Split([',', ';'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .Append(other).Select(FuzzyMatcher.NormalizeForMatching).ToHashSet(StringComparer.Ordinal);
-        if (otherNames.Contains(FuzzyMatcher.NormalizeForMatching(value))) return [value.Trim()];
-        return value.Split([',', ';'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .SelectMany(part => otherNames.Contains(FuzzyMatcher.NormalizeForMatching(part)) ? [part] : FuzzyMatcher.SplitCredits(part))
+        var otherParts = other.Split([',', ';'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(CreditKey).ToArray();
+        var otherNames = otherParts.Append(CreditKey(other)).ToHashSet(StringComparer.Ordinal);
+        if (otherNames.Contains(CreditKey(value))) return [value.Trim()];
+        return Rejoined(value.Split([',', ';'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            .SelectMany(part => otherNames.Contains(CreditKey(part)) ? [part] : FuzzyMatcher.SplitCredits(part))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        // "Tyler, The Creator" is one name when the other copy leaves out its comma.
+        IEnumerable<string> Rejoined(string[] parts)
+        {
+            for (var index = 0; index < parts.Length;)
+            {
+                var length = Enumerable.Range(2, Math.Min(3, parts.Length - index - 1))
+                    .FirstOrDefault(count =>
+                        otherParts.Contains(CreditKey(string.Join(' ', parts.Skip(index).Take(count)))), 1);
+                yield return length == 1 ? parts[index] : string.Join(' ', parts.Skip(index).Take(length));
+                index += length;
+            }
+        }
+    }
+
+    // "Hall & Oates" and "Daryl Hall & John Oates": one shared surname can be chance, a whole line-up of them isn't.
+    private static bool SameLineUpByShorterNames(IReadOnlyList<string> left, IReadOnlyList<string> right)
+    {
+        if (left.Count < 2 || left.Count != right.Count) return false;
+        var pairs = left.Select(NameKey).Zip(right.Select(NameKey)).ToArray();
+        return pairs.Count(pair => pair.First != pair.Second) > 1 &&
+               (pairs.All(pair => InsideAsWords(pair.First, pair.Second)) || pairs.All(pair => InsideAsWords(pair.Second, pair.First)));
     }
 
     public static double ArtistSimilarity(string? left, string? right)
@@ -800,15 +918,14 @@ internal static class TrackMatchSignals
             ? (sourceArtists, candidateArtists) : (candidateArtists, sourceArtists);
         if (fewer.All(name => more.Any(other => SameName(name, other))))
             return more.All(name => fewer.Any(other => SameName(name, other))) ? 1 : 0.97;
+        if (SameLineUpByShorterNames(sourceArtists, candidateArtists)) return 0.97;
 
         static double BestScore(string artist, IReadOnlyList<string> candidates) =>
-            candidates.Max(candidate =>
-                FuzzyMatcher.CalculateSimilarityAggressive(artist, candidate) / 100d);
+            candidates.Max(candidate => NameSimilarity(artist, candidate));
 
         var sourceCoverage = sourceArtists.Average(artist => BestScore(artist, candidateArtists));
         var candidatePrecision = candidateArtists.Average(artist => BestScore(artist, sourceArtists));
-        var primaryArtist = FuzzyMatcher.CalculateSimilarityAggressive(
-            sourceArtists[0], candidateArtists[0]) / 100d;
+        var primaryArtist = NameSimilarity(sourceArtists[0], candidateArtists[0]);
         var asymmetricCreditScore = (candidatePrecision * 0.75) + (sourceCoverage * 0.25);
         return Math.Round(
             sourceArtists.Count > 1 && candidateArtists.Count > 1

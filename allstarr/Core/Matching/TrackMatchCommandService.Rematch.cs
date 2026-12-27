@@ -323,17 +323,20 @@ public sealed partial class TrackMatchCommandService
                         db, catalogActor, snapshot, known.Value, latestVersion + 1,
                         clock.UtcNow, cancellationToken);
                 }
-                canonicalRecordingId = await LinkExternalIdentitiesAsync(
-                    db,
-                    catalogActor,
-                    source,
-                    selectedExternal,
-                    playable!.RoutableExternalCandidates,
-                    unavailableIdentities,
-                    decision.State,
-                    latestVersion + 1,
-                    clock.UtcNow,
-                    cancellationToken);
+                // A service song under another code belongs to a recording of its own until a person says otherwise.
+                canonicalRecordingId = TrackMatchDecisionEngine.AwaitsConfirmation(decision)
+                    ? source.CanonicalRecordingId
+                    : await LinkExternalIdentitiesAsync(
+                        db,
+                        catalogActor,
+                        source,
+                        selectedExternal,
+                        playable!.RoutableExternalCandidates,
+                        unavailableIdentities,
+                        decision.State,
+                        latestVersion + 1,
+                        clock.UtcNow,
+                        cancellationToken);
                 if (!canonicalRecordingId.HasValue)
                     return new(false, TrackMatchCommandFailure.Conflict,
                         "The source recording has conflicting identity evidence; review the match before merging it.")

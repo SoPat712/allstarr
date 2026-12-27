@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using allstarr.Core.Matching;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.Playlists;
 
@@ -272,14 +273,21 @@ public sealed class PlaylistMaterializationPlanner
             {
                 if (includedByBackendItem.TryGetValue(assessed.BackendItemId!, out var original))
                 {
+                    // The file goes in once either way. When the source says the two are different recordings, one of
+                    // them has the wrong file, so a person looks at it, unless a person chose this file for it.
+                    var differs = decision!.State != TrackMatchReviewState.Pinned &&
+                                  DifferentRecordings(original.SourceMetadata, assessed.SourceMetadata);
+                    var status = differs ? PlaylistPreviewEntryStatus.Suggested : PlaylistPreviewEntryStatus.Duplicate;
                     assessed = assessed with
                     {
-                        Status = PlaylistPreviewEntryStatus.Duplicate,
+                        Status = status,
                         TargetPosition = original.TargetPosition,
-                        Reasons = assessed.Reasons.Concat(["duplicate_local_backend_item_first_source_entry_kept"]).ToArray(),
+                        Reasons = assessed.Reasons.Append(differs
+                            ? "different_source_recording_shares_local_backend_item"
+                            : "duplicate_local_backend_item_first_source_entry_kept").ToArray(),
                         DuplicateOfSourceEntryId = original.SourceEntryId,
                         TargetEligible = false,
-                        OutcomeCode = PlaylistMaterializationOutcomeCodes.SkippedDuplicate
+                        OutcomeCode = OutcomeCodeFor(status)
                     };
                 }
                 else
@@ -330,6 +338,16 @@ public sealed class PlaylistMaterializationPlanner
         var canonical = string.Concat(components.Select(value => $"{Encoding.UTF8.GetByteCount(value)}:{value}"));
         return $"playlist-materialize:{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant()}";
     }
+
+    // Two services' lengths for one recording differ by a second or two.
+    private const long SameRecordingMilliseconds = 3_000;
+
+    private static bool DifferentRecordings(PlaylistSourceMetadata? first, PlaylistSourceMetadata? second) =>
+        first != null && second != null &&
+        (!string.IsNullOrWhiteSpace(first.Isrc) && !string.IsNullOrWhiteSpace(second.Isrc) &&
+         !FuzzyMatcher.IdentifiersEqual(first.Isrc, second.Isrc) ||
+         first.DurationMilliseconds is > 0 && second.DurationMilliseconds is > 0 &&
+         Math.Abs(first.DurationMilliseconds.Value - second.DurationMilliseconds.Value) > SameRecordingMilliseconds);
 
     private static PlaylistPreviewEntry Assess(
         ImmutablePlaylistSourceEntry entry,

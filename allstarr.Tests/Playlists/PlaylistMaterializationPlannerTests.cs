@@ -71,6 +71,33 @@ public sealed class PlaylistMaterializationPlannerTests(ITestOutputHelper output
         Assert.Equal([0, 1, 2], plan.Entries.Where(entry => entry.Status == PlaylistPreviewEntryStatus.Included).Select(entry => entry.TargetPosition));
     }
 
+    [Theory]
+    [InlineData("USRC1", 123_000L, false, PlaylistPreviewEntryStatus.Duplicate)]
+    [InlineData("us-rc-1", 125_000L, false, PlaylistPreviewEntryStatus.Duplicate)]
+    [InlineData(null, null, false, PlaylistPreviewEntryStatus.Duplicate)]
+    [InlineData("USRC2", 123_000L, false, PlaylistPreviewEntryStatus.Suggested)]
+    [InlineData("USRC1", 190_000L, false, PlaylistPreviewEntryStatus.Suggested)]
+    [InlineData("USRC2", 190_000L, true, PlaylistPreviewEntryStatus.Duplicate)]
+    public void Different_recordings_on_one_file_are_left_for_review(
+        string? isrc, long? duration, bool pinned, PlaylistPreviewEntryStatus expected)
+    {
+        var first = RichEntry(0, "a", "spotify-a", "Song A");
+        var second = RichEntry(1, "b", "spotify-b", "Song A");
+        second = second with { Metadata = second.Metadata! with { Isrc = isrc, DurationMilliseconds = duration } };
+        var source = Source(first, second);
+
+        var plan = Planner().Plan(PlaylistPlanMode.Reconcile, source,
+            [Accepted(first, "backend-a"), Decision(second, pinned ? TrackMatchReviewState.Pinned : TrackMatchReviewState.Accepted, "backend-a", .95)],
+            Target(), Rules());
+
+        Assert.Equal(["backend-a"], plan.OrderedBackendItemIds);
+        Assert.Equal(PlaylistPreviewEntryStatus.Included, plan.Entries[0].Status);
+        Assert.Equal(expected, plan.Entries[1].Status);
+        Assert.Equal(first.SourceEntryId, plan.Entries[1].DuplicateOfSourceEntryId);
+        Assert.False(plan.Entries[1].TargetEligible);
+        Assert.Equal(expected == PlaylistPreviewEntryStatus.Duplicate ? "skipped_duplicate" : "skipped_unresolved", plan.Entries[1].OutcomeCode);
+    }
+
     [Fact]
     public void Backend_preview_keeps_source_rows_and_writes_only_native_a_and_c()
     {

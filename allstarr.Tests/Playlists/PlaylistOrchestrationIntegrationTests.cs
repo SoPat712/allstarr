@@ -1267,14 +1267,16 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Automatic_suggestion_persists_ranked_provider_fallbacks_but_wrong_versions_stay_unresolved(bool differentVersion)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Automatic_suggestion_persists_ranked_provider_fallbacks_but_wrong_versions_stay_unresolved(
+        bool differentVersion, bool otherCode)
     {
         await SetLink(mode: PlaylistLinkMode.Virtual);
         _source.Snapshot = Snapshot(
             "revision-provider-suggestion",
-            Entry(0, "entry-provider-suggestion", "unindexed-source", "Feels"));
+            Entry(0, "entry-provider-suggestion", "unindexed-source", "Feels") with { Isrc = otherCode ? "USAAA2600001" : null });
         var gateway = new Mock<IProtocolProviderGateway>();
         gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Streaming))
             .Returns(["apple-download", "deezer"]);
@@ -1290,7 +1292,8 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
                 {
                     ExternalProvider = "apple-download",
                     ExternalId = "apple-feels",
-                    Title = differentVersion ? "Feels (Live)" : "Fiels",
+                    Title = differentVersion ? "Feels (Live)" : otherCode ? "Feels" : "Fiels",
+                    Isrc = otherCode ? "GBAAA2600002" : null,
                     Artist = "Artist",
                     Album = "Album",
                     Duration = 180
@@ -1299,7 +1302,8 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
                 {
                     ExternalProvider = "deezer",
                     ExternalId = "deezer-feels",
-                    Title = differentVersion ? "Feels (Live)" : "Fiels",
+                    Title = differentVersion ? "Feels (Live)" : otherCode ? "Feels" : "Fiels",
+                    Isrc = otherCode ? "GBAAA2600002" : null,
                     Artist = "Artist",
                     Album = "Album",
                     Duration = 180
@@ -1342,17 +1346,19 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
                 (item.ProviderId == "apple-musickit" || item.ProviderId == "deezer"))
             .OrderBy(item => item.ProviderId)
             .ToListAsync();
-        Assert.Equal(differentVersion ? 0 : 2, routes.Count);
+        // The same release under another code waits for a person, so neither copy is linked or played yet.
+        var linked = !differentVersion && !otherCode;
+        Assert.Equal(linked ? 2 : 0, routes.Count);
         Assert.All(routes, item => Assert.Equal("automatic-suggestion", item.VerificationMethod));
         var projection = await new DurablePlaylistProjectionReader(_factory, new TestBackendLibraryAccess(_factory, "music"), gateway.Object)
             .ReadByLinkIdAsync(_user, _link);
         Assert.NotNull(projection);
         Assert.Equal(1, projection.TotalCount);
-        Assert.Equal(differentVersion ? 0 : 1, projection.PlayableCount);
-        Assert.Equal(differentVersion ? 0 : 1, projection.ExternalCount);
+        Assert.Equal(linked ? 1 : 0, projection.PlayableCount);
+        Assert.Equal(linked ? 1 : 0, projection.ExternalCount);
         Assert.Equal(differentVersion ? 0 : 1, projection.ReviewCount);
-        Assert.Equal(differentVersion ? 1 : 0, projection.MissingCount);
-        Assert.Equal(differentVersion ? [] : new[] { "apple-musickit", "deezer" },
+        Assert.Equal(linked ? 0 : 1, projection.MissingCount);
+        Assert.Equal(linked ? new[] { "apple-musickit", "deezer" } : [],
             Assert.Single(projection.Entries).ProviderRoutes.Select(item => item.ProviderId));
     }
 

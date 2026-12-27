@@ -505,8 +505,8 @@ public sealed class TrackMatchPlayableSearchTests
         Assert.Equal("79590714", result.RoutableExternalCandidates[0].ExternalId);
         var conflicting = Assert.Single(result.Decision.Candidates,
             candidate => candidate.ProviderTrackIds?.GetValueOrDefault("qobuz") == "fixture-conflicting-isrc");
-        Assert.Equal(0, conflicting.Confidence);
-        Assert.Contains("isrc_conflict", conflicting.Reasons);
+        Assert.True(conflicting.Confidence < result.Decision.AcceptThreshold);
+        Assert.Contains("isrc_differs_on_same_release", conflicting.Reasons);
     }
 
     [Fact]

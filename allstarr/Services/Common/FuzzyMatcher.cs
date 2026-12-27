@@ -132,6 +132,18 @@ public static partial class FuzzyMatcher
     [System.Text.RegularExpressions.GeneratedRegex(@"\b(?:ao vivo|en vivo|en directo)\b|\blive\s+(?:at|from)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex LocalizedLiveRegex();
 
+    // A concert album names where it was played: "Live in Paris", "Live on Broadway", "MTV Unplugged", "Unplugged in New
+    // York". The same words are ordinary English on a studio album ("We Live in Time", "Live in the Moment", "Live On"),
+    // so a verb before them, or a state of mind instead of a place after them, does not count.
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?<!\b(?:i|we|you|they|who|people|to|can|can.?t|don.?t|will|must|never|always|still|long|let.?s|(?:i|we|you|they).?ll)\s+)\blive\s+(?:in|on)\s+(?!(?:my|your|our|his|her|their|this|that|me|you|us|love|peace|fear|hope|harmony|sin|dreams?|(?:the\s+|a\s+)?(?:moment|now|present|past|future|dark|darkness|light|shadows?|sun|sunshine|world|real\s+world|dream|lie|memory))\b)\w|\bmtv(?:.?s)?\s+unplugged\b|\bunplugged\s+(?:in|at|from)\b|(?:^|[:(\[]\s*|\s[-–—]\s+)(?:the\s+)?unplugged\s*(?:$|[:)\]]|[-–—(\[])|(?<!\b(?:get|gets|getting|come|comes|coming|came|be|being|become|stay|life|i.?m)\s+)\bunplugged\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex LiveAlbumRegex();
+
+    private static bool IsLiveAlbum(string? album) =>
+        LocalizedLiveRegex().IsMatch(album ?? string.Empty) || LiveAlbumRegex().IsMatch(album ?? string.Empty);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"[(\[][^)\]]*\bunplugged\b|\s[-–—]\s+[^()\[\]]*\bunplugged\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex UnpluggedNoteRegex();
+
     [System.Text.RegularExpressions.GeneratedRegex(@"\b(?:demo|mix|edit)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex AdditionalRecordingVersionRegex();
 
@@ -143,7 +155,7 @@ public static partial class FuzzyMatcher
         var tags = SemanticVersionTags(text).ToHashSet(StringComparer.Ordinal);
         var normalized = RemoveDiacritics(text ?? string.Empty).ToLowerInvariant();
         tags.UnionWith(AdditionalRecordingVersionRegex().Matches(normalized).Select(match => match.Value));
-        if (LocalizedLiveRegex().IsMatch(normalized))
+        if (LocalizedLiveRegex().IsMatch(normalized) || UnpluggedNoteRegex().IsMatch(normalized))
             tags.Add("live");
         tags.UnionWith(MixLabelRegex().Matches(normalized)
             .Select(match => "mix:" + NormalizeForMatching(match.Groups["label"].Value)));
@@ -156,7 +168,7 @@ public static partial class FuzzyMatcher
             .Concat(DashTitlePartRegex().Matches(album ?? string.Empty))
             .SelectMany(match => RecordingVersionTags("(" + match.Groups[1].Value + ")")
                 .Concat(LocalizedLiveRegex().IsMatch(match.Groups[1].Value) ? new[] { "live" } : []))
-            .Concat(LocalizedLiveRegex().IsMatch(album ?? string.Empty) ? new[] { "live" } : [])
+            .Concat(IsLiveAlbum(album) ? new[] { "live" } : [])
             .Where(tag => tag is not ("clean" or "explicit" or "extended" or "extended version"));
 
     internal static bool? AlbumExplicitness(string? album)

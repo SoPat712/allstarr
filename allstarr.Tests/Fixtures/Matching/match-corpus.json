@@ -33,13 +33,25 @@
   },
   {
     "case": "blinding-lights/isrc-conflicts",
-    "state": "Unresolved",
-    "selected": null,
-    "confidence": 0,
+    "state": "Suggested",
+    "selected": "match",
+    "confidence": 0.87,
     "decisionReasons": [
-      "isrc_conflict"
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
     ],
-    "selectedReasons": []
+    "selectedReasons": [
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
+    ]
   },
   {
     "case": "blinding-lights/mbid-agrees",
@@ -273,14 +285,25 @@
   },
   {
     "case": "bohemian-rhapsody/isrc-conflicts",
-    "state": "Unresolved",
-    "selected": null,
-    "confidence": 0,
+    "state": "Suggested",
+    "selected": "match",
+    "confidence": 0.87,
     "decisionReasons": [
-      "isrc_conflict",
-      "local_priority_window_selected"
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
     ],
-    "selectedReasons": []
+    "selectedReasons": [
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
+    ]
   },
   {
     "case": "bohemian-rhapsody/mbid-agrees",
@@ -514,16 +537,25 @@
   },
   {
     "case": "halo/isrc-conflicts",
-    "state": "Unresolved",
-    "selected": null,
-    "confidence": 0.592,
+    "state": "Suggested",
+    "selected": "match",
+    "confidence": 0.87,
     "decisionReasons": [
       "album_artist_exact",
+      "album_exact",
       "artist_exact",
-      "duration_partial",
-      "title_fuzzy"
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
     ],
-    "selectedReasons": []
+    "selectedReasons": [
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
+    ]
   },
   {
     "case": "halo/mbid-agrees",
@@ -766,13 +798,25 @@
   },
   {
     "case": "dreams/isrc-conflicts",
-    "state": "Unresolved",
-    "selected": null,
-    "confidence": 0,
+    "state": "Suggested",
+    "selected": "match",
+    "confidence": 0.87,
     "decisionReasons": [
-      "isrc_conflict"
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
     ],
-    "selectedReasons": []
+    "selectedReasons": [
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
+    ]
   },
   {
     "case": "dreams/mbid-agrees",
@@ -1006,13 +1050,25 @@
   },
   {
     "case": "levitating/isrc-conflicts",
-    "state": "Unresolved",
-    "selected": null,
-    "confidence": 0,
+    "state": "Suggested",
+    "selected": "match",
+    "confidence": 0.87,
     "decisionReasons": [
-      "isrc_conflict"
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
     ],
-    "selectedReasons": []
+    "selectedReasons": [
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
+    ]
   },
   {
     "case": "levitating/mbid-agrees",
@@ -1246,14 +1302,25 @@
   },
   {
     "case": "rolling-in-the-deep/isrc-conflicts",
-    "state": "Unresolved",
-    "selected": null,
-    "confidence": 0,
+    "state": "Suggested",
+    "selected": "match",
+    "confidence": 0.87,
     "decisionReasons": [
-      "isrc_conflict",
-      "local_priority_window_selected"
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
     ],
-    "selectedReasons": []
+    "selectedReasons": [
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
+    ]
   },
   {
     "case": "rolling-in-the-deep/mbid-agrees",
@@ -1487,14 +1554,25 @@
   },
   {
     "case": "get-lucky/isrc-conflicts",
-    "state": "Unresolved",
-    "selected": null,
-    "confidence": 0,
+    "state": "Suggested",
+    "selected": "match",
+    "confidence": 0.87,
     "decisionReasons": [
-      "isrc_conflict",
-      "local_priority_window_selected"
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
     ],
-    "selectedReasons": []
+    "selectedReasons": [
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
+    ]
   },
   {
     "case": "get-lucky/mbid-agrees",
@@ -1728,13 +1806,25 @@
   },
   {
     "case": "sanguine-paradise/isrc-conflicts",
-    "state": "Unresolved",
-    "selected": null,
-    "confidence": 0,
+    "state": "Suggested",
+    "selected": "match",
+    "confidence": 0.87,
     "decisionReasons": [
-      "isrc_conflict"
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
     ],
-    "selectedReasons": []
+    "selectedReasons": [
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
+    ]
   },
   {
     "case": "sanguine-paradise/mbid-agrees",
@@ -1968,13 +2058,25 @@
   },
   {
     "case": "cheek-to-cheek/isrc-conflicts",
-    "state": "Unresolved",
-    "selected": null,
-    "confidence": 0,
+    "state": "Suggested",
+    "selected": "match",
+    "confidence": 0.87,
     "decisionReasons": [
-      "isrc_conflict"
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
     ],
-    "selectedReasons": []
+    "selectedReasons": [
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
+    ]
   },
   {
     "case": "cheek-to-cheek/mbid-agrees",
@@ -2208,13 +2310,25 @@
   },
   {
     "case": "gurenge/isrc-conflicts",
-    "state": "Unresolved",
-    "selected": null,
-    "confidence": 0,
+    "state": "Suggested",
+    "selected": "match",
+    "confidence": 0.87,
     "decisionReasons": [
-      "isrc_conflict"
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
     ],
-    "selectedReasons": []
+    "selectedReasons": [
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
+    ]
   },
   {
     "case": "gurenge/mbid-agrees",
@@ -2448,13 +2562,25 @@
   },
   {
     "case": "despacito/isrc-conflicts",
-    "state": "Unresolved",
-    "selected": null,
-    "confidence": 0,
+    "state": "Suggested",
+    "selected": "match",
+    "confidence": 0.87,
     "decisionReasons": [
-      "isrc_conflict"
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
     ],
-    "selectedReasons": []
+    "selectedReasons": [
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
+    ]
   },
   {
     "case": "despacito/mbid-agrees",
@@ -2688,13 +2814,25 @@
   },
   {
     "case": "smells-like-teen-spirit/isrc-conflicts",
-    "state": "Unresolved",
-    "selected": null,
-    "confidence": 0,
+    "state": "Suggested",
+    "selected": "match",
+    "confidence": 0.87,
     "decisionReasons": [
-      "isrc_conflict"
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
     ],
-    "selectedReasons": []
+    "selectedReasons": [
+      "album_artist_exact",
+      "album_exact",
+      "artist_exact",
+      "duration_close",
+      "isrc_differs_on_same_release",
+      "title_exact"
+    ]
   },
   {
     "case": "smells-like-teen-spirit/mbid-agrees",

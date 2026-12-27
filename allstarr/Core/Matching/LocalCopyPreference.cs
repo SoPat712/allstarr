@@ -14,7 +14,7 @@ internal static class LocalCopyPreference
          string.IsNullOrWhiteSpace(TrackMatchSignals.RecordingIdentity(candidate)) ||
          FuzzyMatcher.IdentifiersEqual(TrackMatchSignals.RecordingIdentity(source), TrackMatchSignals.RecordingIdentity(candidate))) &&
         (source.MusicBrainzRecordingIsrcs is not { Count: > 0 } || string.IsNullOrWhiteSpace(candidate.Isrc) ||
-         TrackMatchSignals.MusicBrainzIsrcMatches(source, candidate)) &&
+         TrackMatchSignals.MusicBrainzIsrcMatches(source, candidate) || FuzzyMatcher.IdentifiersEqual(source.Isrc, candidate.Isrc)) &&
         (!source.IsExplicit.HasValue || !TrackMatchSignals.Explicitness(candidate).HasValue ||
          source.IsExplicit == TrackMatchSignals.Explicitness(candidate)) &&
         (!TrackMatchSignals.DurationMismatch(source, candidate, durationToleranceSeconds) ||

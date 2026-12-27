@@ -164,7 +164,7 @@ public sealed class TrackMatchPolicy
 
 public sealed class TrackMatchDecisionEngine
 {
-    public const string AlgorithmVersion = "library-primary-v34";
+    public const string AlgorithmVersion = "library-primary-v35";
     private const double ScoreEpsilon = 0.0000001;
 
     private readonly TrackMatchPolicy _policy;
@@ -441,14 +441,15 @@ public sealed class TrackMatchDecisionEngine
         IsRecordingAllowed(score) && score.Confidence >= acceptThreshold &&
         HasStrongArtistEvidence(score, acceptThreshold) && HasDurationWithinTolerance(score) &&
         HasSameSemanticVersion(score) && HasSameTitleAnnotations(score) && HasMatchingExplicitness(score) &&
-        HasConfirmedSourceAlbum(score);
+        HasConfirmedSourceAlbum(score) && HasConfirmedRecording(score);
 
     private bool IsAcceptanceQualified(TrackMatchCandidateScore score) =>
         IsRecordingAllowed(score) && score.Confidence >= _policy.AcceptThreshold &&
         HasStrongArtistEvidence(score) &&
         HasDurationWithinTolerance(score) && HasCloseTitleWithoutDuration(score) &&
         HasSameSemanticVersion(score) &&
-        HasSameTitleAnnotations(score) && HasMatchingExplicitness(score) && HasConfirmedSourceAlbum(score);
+        HasSameTitleAnnotations(score) && HasMatchingExplicitness(score) && HasConfirmedSourceAlbum(score) &&
+        HasConfirmedRecording(score);
 
     // With no song length to confirm it, a one-letter difference can be another song by the same artist.
     private static bool HasCloseTitleWithoutDuration(TrackMatchCandidateScore score) =>
@@ -457,6 +458,14 @@ public sealed class TrackMatchDecisionEngine
 
     private static bool HasConfirmedSourceAlbum(TrackMatchCandidateScore score) =>
         score.Components?.GetValueOrDefault("sourceAlbumConfirmation", 1) != 0;
+
+    // Everything but one piece of evidence agrees, and only a person can say whether that one matters.
+    private static bool HasConfirmedRecording(TrackMatchCandidateScore score) =>
+        score.Components?.GetValueOrDefault("recordingConfirmation", 1) != 0;
+
+    internal static bool AwaitsConfirmation(TrackMatchDecision decision) =>
+        decision.Candidates.FirstOrDefault(item => item.LibraryTrackId == decision.SelectedLibraryTrackId) is { } score &&
+        !HasConfirmedRecording(score);
 
     private static bool HasMatchingExplicitness(TrackMatchCandidateScore score) =>
         score.Components?.GetValueOrDefault("explicitContent", 1) != 0;
@@ -481,8 +490,16 @@ public sealed class TrackMatchDecisionEngine
         ExternalTrackMatchSnapshot source,
         TrackMatchCandidateSet candidates,
         ScopedTrackMatchOverride? manualOverride = null,
-        IReadOnlyList<string>? providerPriority = null) =>
-        Decide(scope, source, candidates.Select(source), manualOverride, providerPriority);
+        IReadOnlyList<string>? providerPriority = null)
+    {
+        // The songs the strongest evidence names settle most matches. When none of them is accepted (another length,
+        // say), every song that any lookup finds is compared, or a wrong early hit would hide the right file.
+        var closest = candidates.SelectClosest(source);
+        var decision = Decide(scope, source, closest, manualOverride, providerPriority);
+        if (decision.State is TrackMatchReviewState.Accepted or TrackMatchReviewState.Pinned) return decision;
+        var all = candidates.Select(source);
+        return all.Count == closest.Count ? decision : Decide(scope, source, all, manualOverride, providerPriority);
+    }
 
     public TrackMatchDecision Decide(
         TrackMatchScope scope,
@@ -1046,8 +1063,12 @@ public sealed class TrackMatchCandidateSet(TrackMatchCandidateIndex index, long 
 {
     public long Revision { get; } = revision;
 
+    /// <summary>Every song any lookup finds for the source, strongest evidence first.</summary>
     internal IReadOnlyList<LocalTrackMatchCandidate> Select(ExternalTrackMatchSnapshot source) =>
         index.Select(source);
+
+    internal IReadOnlyList<LocalTrackMatchCandidate> SelectClosest(ExternalTrackMatchSnapshot source) =>
+        index.SelectClosest(source);
 }
 
 public static class TrackMatchOverridePolicy
@@ -1107,6 +1128,9 @@ public sealed class TrackMatchCandidateIndex
 
     // Two rips of one song differ by a second or two; the rules still decide whether a song found this way matches.
     private const long SameArtistLengthToleranceMilliseconds = 3_000;
+
+    // Enough for every real copy of a song, and a bound on what a title half the library shares costs.
+    private const int MaximumCandidates = 300;
 
     // Which library songs a stored song snapshot could match depends only on that snapshot version and this index, and an
     // index lives while the library is unchanged. The Matches list asks it for thousands of snapshots each time it is
@@ -1177,7 +1201,45 @@ public sealed class TrackMatchCandidateIndex
             .ToDictionary(group => group.Key, group => (IReadOnlyList<LocalTrackMatchCandidate>)group.ToArray(), StringComparer.Ordinal);
     }
 
+    /// <summary>
+    /// Every song that meets any of the lookups, strongest evidence first. Titles such as "Intro" are on hundreds of
+    /// albums, so the list is capped, and songs by the source's main artist come before others with the title.
+    /// </summary>
     public IReadOnlyList<LocalTrackMatchCandidate> Select(ExternalTrackMatchSnapshot source)
+    {
+        var isrc = NormalizeIsrc(source.Isrc);
+        var recordingId = TrackMatchSignals.RecordingIdentity(source);
+        IEnumerable<LocalTrackMatchCandidate> named =
+        [
+            .. source.CanonicalRecordingId is { } canonicalId ? _byCanonical.GetValueOrDefault(canonicalId) ?? [] : [],
+            .. string.IsNullOrWhiteSpace(recordingId) ? [] : _byMusicBrainz.GetValueOrDefault(recordingId.Trim()) ?? [],
+            .. isrc == null ? [] : _byIsrc.GetValueOrDefault(isrc) ?? [],
+            .. isrc == null ? [] : _byFileIsrc[isrc],
+            .. ByAlias(source)
+        ];
+        var keys = BuildMatchKeys(source.Title, source.Artist).ToArray();
+        var lead = LeadArtist(source.Artist);
+        var titled = Keyed(keys, "title-artist:")
+            .Concat(Keyed(keys, "title:").OrderByDescending(item => lead.Length > 0 &&
+                _libraryLeadArtists.GetValueOrDefault(item.LibraryTrackId) == lead))
+            .Concat(Keyed(keys, "token-pair:"))
+            .ToArray();
+        // A single shared word finds mostly other songs, so it only counts when the title found nothing.
+        if (titled.Length == 0) titled = Keyed(keys, "title-token:").ToArray();
+        return WithLibraryCopies(named.DistinctBy(item => item.LibraryTrackId).ToArray())
+            .Concat(SameArtistSpellings(source))
+            .Concat(titled)
+            .DistinctBy(item => item.LibraryTrackId)
+            .Take(MaximumCandidates)
+            .ToArray();
+    }
+
+    private IEnumerable<LocalTrackMatchCandidate> Keyed(string[] keys, string prefix) =>
+        keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal))
+            .SelectMany(key => _byMatchKey.GetValueOrDefault(key) ?? []);
+
+    /// <summary>The songs the strongest lookup that finds any names.</summary>
+    internal IReadOnlyList<LocalTrackMatchCandidate> SelectClosest(ExternalTrackMatchSnapshot source)
     {
         if (source.CanonicalRecordingId.HasValue &&
             _byCanonical.TryGetValue(source.CanonicalRecordingId.Value, out var canonicalCandidates))
@@ -1204,17 +1266,19 @@ public sealed class TrackMatchCandidateIndex
 
     private IReadOnlyList<LocalTrackMatchCandidate> ByAliasOrTitle(ExternalTrackMatchSnapshot source)
     {
-        var aliases = (source.ExactProviderAliases ?? new Dictionary<string, string>())
-            .Append(new KeyValuePair<string, string>(source.ProviderId, source.ExternalId));
-        var exactTracks = aliases.SelectMany(alias => _byProviderTrack.GetValueOrDefault(
-                (alias.Key.ToLowerInvariant(), alias.Value)) ?? [])
-            .DistinctBy(item => item.LibraryTrackId).ToArray();
+        var exactTracks = ByAlias(source);
         if (exactTracks.Length > 0) return WithLibraryCopies(exactTracks);
 
         var keys = BuildMatchKeys(source.Title, source.Artist).ToArray();
         if (keys.Length == 0) return [];
         return WithSameArtistSpellings(source, TitleMatches(keys));
     }
+
+    private LocalTrackMatchCandidate[] ByAlias(ExternalTrackMatchSnapshot source) =>
+        (source.ExactProviderAliases ?? new Dictionary<string, string>())
+            .Append(new KeyValuePair<string, string>(source.ProviderId, source.ExternalId))
+            .SelectMany(alias => _byProviderTrack.GetValueOrDefault((alias.Key.ToLowerInvariant(), alias.Value)) ?? [])
+            .DistinctBy(item => item.LibraryTrackId).ToArray();
 
     private IReadOnlyList<LocalTrackMatchCandidate> TitleMatches(string[] keys)
     {
@@ -1234,7 +1298,7 @@ public sealed class TrackMatchCandidateIndex
                 foreach (var candidate in candidates)
                 {
                     selected.TryAdd(candidate.LibraryTrackId, candidate);
-                    if (selected.Count >= 300) return selected.Values.ToArray();
+                    if (selected.Count >= MaximumCandidates) return selected.Values.ToArray();
                 }
             }
         }
@@ -1249,16 +1313,22 @@ public sealed class TrackMatchCandidateIndex
         ExternalTrackMatchSnapshot source, IReadOnlyList<LocalTrackMatchCandidate> found)
     {
         var lead = LeadArtist(source.Artist);
+        if (found.Any(item => item.IsLocal && _libraryLeadArtists.GetValueOrDefault(item.LibraryTrackId) == lead)) return found;
+        var spellings = SameArtistSpellings(source);
+        return spellings.Length == 0 ? found : found.Concat(spellings).DistinctBy(item => item.LibraryTrackId).ToArray();
+    }
+
+    private LocalTrackMatchCandidate[] SameArtistSpellings(ExternalTrackMatchSnapshot source)
+    {
+        var lead = LeadArtist(source.Artist);
         if (source.DurationMilliseconds is not { } length || length <= 0 || lead.Length == 0 ||
-            !_libraryByLeadArtist.TryGetValue(lead, out var songs) ||
-            found.Any(item => item.IsLocal && _libraryLeadArtists.GetValueOrDefault(item.LibraryTrackId) == lead))
-            return found;
+            !_libraryByLeadArtist.TryGetValue(lead, out var songs))
+            return [];
         var title = FuzzyMatcher.NormalizeTitleForMatching(source.Title, source.Artist);
-        var spellings = songs.Where(item =>
+        return songs.Where(item =>
                 Math.Abs(item.DurationMilliseconds!.Value - length) <= SameArtistLengthToleranceMilliseconds &&
                 NearSpelling(title, FuzzyMatcher.NormalizeTitleForMatching(item.Title, item.Artist)))
             .ToArray();
-        return spellings.Length == 0 ? found : found.Concat(spellings).DistinctBy(item => item.LibraryTrackId).ToArray();
     }
 
     // Short titles ("Hit", "Hot") stay strict, as one letter there is often another song.
