@@ -132,7 +132,13 @@ public sealed class MonochromeStreamingCapabilityAdapter(
                 (!track.TryGetProperty("playable", out var playable) || playable.ValueKind != JsonValueKind.False))
                 .Select(track => NativeId(track, "trackId") ?? NativeId(track, "id"))
                 .Where(id => id != null && IsNativeId(id)).Distinct(StringComparer.Ordinal).ToArray();
-            return (exact ? matches.Length == 1 : matches.Length > 0) ? ProviderOutcome<ProviderRecordingAvailability>.Success(new(
+            if (exact)
+                _logger.LogDebug("Monochrome search for a recording: {Answers} answers, {WithCode} with its code, {Matches} of them playable",
+                    tracks.GetArrayLength(), tracks.EnumerateArray().Count(track => track.ValueKind == JsonValueKind.Object &&
+                        NormalizeIsrc(Text(track, "isrc")) == isrc), matches.Length);
+            // A song on several releases, an album and its deluxe edition say, is listed once for each under the same
+            // code. They are one recording, so the first listed plays.
+            return matches.Length > 0 ? ProviderOutcome<ProviderRecordingAvailability>.Success(new(
                 new("monochrome", ProviderResourceKind.Track, matches[0]!))) : Unresolved();
         }
         catch (ContractChangedException) { return ProviderOutcome<ProviderRecordingAvailability>.Failure(ProviderError.CompatibilityContractChanged()); }
@@ -210,7 +216,11 @@ public sealed class MonochromeStreamingCapabilityAdapter(
             uri = new Uri(uri, location);
             // A redirect away from the known hosts means the service moved again; following it blindly would
             // either fail as a generic network error or reach an API with other ids.
-            if (!SafeUri(uri) && !StorageUri(uri)) throw new ContractChangedException();
+            if (!SafeUri(uri) && !StorageUri(uri))
+            {
+                _logger.LogDebug("Monochrome sent a request on to an address that isn't its own ({Host})", uri.Host);
+                throw new ContractChangedException();
+            }
         }
     }
 
@@ -244,11 +254,15 @@ public sealed class MonochromeStreamingCapabilityAdapter(
     private static bool SafeUri(Uri uri) => OutboundRequestGuard.TryCreateSafeHttpUri(uri.AbsoluteUri, out var safe, out _) &&
         safe!.Scheme == Uri.UriSchemeHttps && safe.Port == 443 && Hosts.Contains(safe.Host, StringComparer.OrdinalIgnoreCase) && string.IsNullOrEmpty(safe.Fragment);
     // With a session, Monochrome answers a stream with a short-lived signed link to its files on Cloudflare R2
-    // (<account>.r2.cloudflarestorage.com). That host is followed only as a redirect from Monochrome, never asked first.
+    // (<account>.r2.cloudflarestorage.com). Such a host is followed only as a redirect from Monochrome, never asked first.
     internal static bool StorageUri(Uri uri) => OutboundRequestGuard.TryCreateSafeHttpUri(uri.AbsoluteUri, out var safe, out _) &&
         safe!.Scheme == Uri.UriSchemeHttps && safe.Port == 443 && string.IsNullOrEmpty(safe.Fragment) &&
-        safe.Host.EndsWith(".r2.cloudflarestorage.com", StringComparison.OrdinalIgnoreCase) &&
-        safe.Host[..^".r2.cloudflarestorage.com".Length] is { Length: 32 } account && account.All(char.IsAsciiHexDigit);
+        (safe.Host.EndsWith(".r2.cloudflarestorage.com", StringComparison.OrdinalIgnoreCase) &&
+            safe.Host[..^".r2.cloudflarestorage.com".Length] is { Length: 32 } account && account.All(char.IsAsciiHexDigit) ||
+            // Since late December 2026 it sends some songs on to its own stream nodes instead: one name each under
+            // jukebox.work (sirius, altair). Refusing them read as the service having moved, which paused the whole source.
+            safe.Host.EndsWith(".jukebox.work", StringComparison.OrdinalIgnoreCase) &&
+            safe.Host[..^".jukebox.work".Length] is { Length: > 0 and <= 32 } node && node.All(char.IsAsciiLetterOrDigit));
     private static bool IsNativeId(string id) => id.Length is >= 17 and <= 20 && id.All(char.IsAsciiDigit);
     private static bool IsAudio(HttpResponseMessage response) => response.Content.Headers.ContentType?.MediaType is "audio/flac" or "audio/x-flac" or "application/octet-stream" or "audio/mp4" or "application/mp4";
     private static bool TooLarge(HttpResponseMessage response) => response.Content.Headers.ContentLength is > MaximumAudioBytes || response.Content.Headers.ContentRange?.Length is > MaximumAudioBytes;

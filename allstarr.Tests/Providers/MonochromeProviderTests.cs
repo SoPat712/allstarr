@@ -143,6 +143,12 @@ public sealed partial class MonochromeProviderTests
     [InlineData("https://other.r2.cloudflarestorage.com/mono/node1/file", false)]
     [InlineData("https://2db153428079c2dafbe3f03b29fb6c7e.r2.cloudflarestorage.com.example/file", false)]
     [InlineData("http://2db153428079c2dafbe3f03b29fb6c7e.r2.cloudflarestorage.com/file", false)]
+    [InlineData("https://sirius.jukebox.work/stream/file?token=fixture", true)]
+    [InlineData("https://altair.jukebox.work/stream/file", true)]
+    [InlineData("https://jukebox.work/stream/file", false)]
+    [InlineData("https://a.sirius.jukebox.work/stream/file", false)]
+    [InlineData("https://sirius.jukebox.work.example/stream/file", false)]
+    [InlineData("http://sirius.jukebox.work/stream/file", false)]
     public async Task Stream_RestrictsRedirectsToReferenceHost(string location, bool allowed)
     {
         var calls = 0;
@@ -243,7 +249,6 @@ public sealed partial class MonochromeProviderTests
     [InlineData("invalid")]
     [InlineData("array")]
     [InlineData("null")]
-    [InlineData("duplicate")]
     [InlineData("unplayable")]
     public async Task RecordingLookup_RejectsUnusableResponses(string shape)
     {
@@ -255,7 +260,6 @@ public sealed partial class MonochromeProviderTests
                 "invalid" => "{",
                 "array" => "[]",
                 "null" => "null",
-                "duplicate" => """{"tracks":[{"trackId":"155142501534011392","isrc":"USQX91300108"},{"trackId":"155142501534011393","isrc":"USQX91300108"}]}""",
                 _ => SearchBody.Replace("true", "false", StringComparison.Ordinal)
             };
             return new(HttpStatusCode.OK) { Content = new StringContent(body) };
@@ -263,6 +267,20 @@ public sealed partial class MonochromeProviderTests
         var result = await new MonochromeStreamingCapabilityAdapter(http).ResolveRecordingAsync(Context(),
             new("sample", "Get Lucky", ["Daft Punk"], "USQX91300108", null, new Dictionary<string, string>()), ProviderAudioQuality.Any);
         Assert.True(!result.IsSuccess || result.RequireValue().TrackId == null);
+    }
+
+    // A well-known song is on its album, the deluxe edition and a compilation, each listed under the same code. Asking
+    // for exactly one answer left every such song unplayable here.
+    [Fact]
+    public async Task RecordingLookup_ASongListedOnSeveralReleasesPlaysTheFirstWithItsCode()
+    {
+        using var http = Client(_ => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"tracks":[{"trackId":"155142501534011390","isrc":"GBDUW0000053"},{"trackId":"155142501534011392","isrc":"USQX91300108"},{"trackId":"155142501534011393","isrc":"USQX91300108"}]}""")
+        });
+        var result = await new MonochromeStreamingCapabilityAdapter(http).ResolveRecordingAsync(Context(),
+            new("sample", "Get Lucky", ["Daft Punk"], "USQX91300108", null, new Dictionary<string, string>()), ProviderAudioQuality.Any);
+        Assert.Equal("155142501534011392", result.RequireValue().TrackId!.Value);
     }
 
     [Fact]
