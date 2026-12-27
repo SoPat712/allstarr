@@ -15,7 +15,13 @@ public sealed record ProviderCapabilityScore(string Capability, int? Score, doub
 
 public sealed record ProviderScoreDay(DateOnly Day, int Passed, int Failed);
 
-public sealed record ProviderQuality(string Typical, string? Best, bool Lossless, int Samples);
+public sealed record ProviderQuality(string Typical, string? Best, bool Lossless, int Samples)
+{
+    /// <summary>The numbers behind <see cref="Typical"/>, for guessing a file's size before it is fetched. Null when unknown.</summary>
+    public int? BitDepth { get; init; }
+    public int? SampleRate { get; init; }
+    public int? Bitrate { get; init; }
+}
 
 public sealed record ProviderScore(string ProviderId, int? Score, double? UptimePercent, int Checks,
     IReadOnlyList<ProviderCapabilityScore> Capabilities, IReadOnlyList<ProviderScoreDay> Days, ProviderQuality? Quality = null, ProviderScoreParts? Parts = null);
@@ -171,10 +177,16 @@ public sealed class ProviderScoreService(IDbContextFactory<AllstarrDbContext> fa
         var relevant = typicallyLossless ? lossless : samples.Where(sample => !IsLossless(sample)).ToArray();
         // Prefer samples that report full detail: they name the format the others only hint at.
         var detailed = relevant.Where(sample => typicallyLossless ? sample.BitDepth != null : RealBitrate(sample) != null).ToArray();
-        var typical = (detailed.Length > 0 ? detailed : relevant).GroupBy(Label).OrderByDescending(group => group.Count()).First().Key;
+        var usual = (detailed.Length > 0 ? detailed : relevant).GroupBy(Label).OrderByDescending(group => group.Count()).First();
+        var (typical, numbers) = (usual.Key, usual.First());
         var best = lossless.Where(sample => sample.BitDepth != null)
             .OrderByDescending(sample => sample.BitDepth).ThenByDescending(sample => sample.SampleRate).Select(Label).FirstOrDefault();
-        return new(typical, best != null && best != typical ? best : null, typicallyLossless, samples.Count);
+        return new(typical, best != null && best != typical ? best : null, typicallyLossless, samples.Count)
+        {
+            BitDepth = typicallyLossless ? numbers.BitDepth : null,
+            SampleRate = numbers.SampleRate,
+            Bitrate = typicallyLossless ? null : RealBitrate(numbers)
+        };
     }
 
     private static DeliveredQuality Delivered(ProviderQuality quality, IReadOnlyCollection<AudioSample> samples)

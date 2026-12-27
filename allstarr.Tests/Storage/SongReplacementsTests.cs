@@ -31,6 +31,7 @@ public sealed class SongReplacementsTests : IAsyncLifetime
     private readonly CutFiles _files = new();
     private readonly Log _log = new();
     private readonly Mock<ISongPlaylists> _playlists = new();
+    private readonly Mock<IProtocolProviderGateway> _providers = new();
     private readonly Song _offer = new()
     {
         Title = "Paper Lanterns",
@@ -70,7 +71,7 @@ public sealed class SongReplacementsTests : IAsyncLifetime
         var access = new Mock<IBackendLibraryAccessResolver>();
         access.Setup(item => item.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new BackendLibraryAccess(true, ["music"]));
-        var providers = new Mock<IProtocolProviderGateway>();
+        var providers = _providers;
         providers.Setup(item => item.GetExactSongAsync(It.IsAny<ProtocolExecutionContext>(), "service", "explicit-1")).ReturnsAsync(_offer);
         var identities = new Mock<ITrackIdentityService>();
         identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<ProviderActorContext>(), "ext-service-song-explicit-1", It.IsAny<CancellationToken>()))
@@ -362,6 +363,39 @@ public sealed class SongReplacementsTests : IAsyncLifetime
             _replacements.StartAsync(Context(), Request(SongReplacements.Clean), default))).Status);
         // Nothing is swapped before somebody approved it.
         await Assert.ThrowsAsync<SongReplacementException>(() => _replacements.ApproveAsync(Context(), id, default));
+    }
+
+    [Fact]
+    public async Task ThePageKnowsBothFilesBeforeAnythingIsFetched()
+    {
+        var path = await SongAsync("flac");
+        var mine = await _replacements.FileAsync(Context(), _track, default);
+        Assert.Equal(("flac", 16, OldIsrc, new FileInfo(path).Length), (mine.Codec, mine.BitDepth, mine.Isrc, mine.Size));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _replacements.FileAsync(Context(admin: false), _track, default));
+        Assert.Equal(404, (await Assert.ThrowsAsync<SongReplacementException>(() => _replacements.FileAsync(Context(), Guid.NewGuid(), default))).Status);
+
+        Serve("service", "explicit-1");
+        var offered = await _replacements.SoundAsync(Context(), "service", "explicit-1", default);
+        Assert.Equal(new SongVersionSound("flac", 24, 48_000, null, null, 1_234), offered);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _replacements.SoundAsync(Context(admin: false), "service", "explicit-1", default));
+        // Asking plays nothing and keeps nothing.
+        _providers.Verify(item => item.OpenStreamAsync(It.Is<ProtocolExecutionContext>(context => context.IsReadOnly && context.IsOriginalDownload),
+            "service", "explicit-1", ProviderAudioQuality.HighResolution, null, false), Times.Once);
+
+        // Another copy that would play instead says nothing about this version, and neither does a service that fails.
+        Serve("service", "clean-1");
+        Assert.Null(await _replacements.SoundAsync(Context(), "service", "explicit-1", default));
+        Serve("other", "explicit-1");
+        Assert.Null(await _replacements.SoundAsync(Context(), "service", "explicit-1", default));
+        _providers.Setup(item => item.OpenStreamAsync(It.IsAny<ProtocolExecutionContext>(), "service", "explicit-1",
+            It.IsAny<ProviderAudioQuality>(), null, false)).ThrowsAsync(new HttpRequestException("away"));
+        Assert.Null(await _replacements.SoundAsync(Context(), "service", "explicit-1", default));
+
+        void Serve(string provider, string song) => _providers.Setup(item => item.OpenStreamAsync(It.IsAny<ProtocolExecutionContext>(), "service", "explicit-1",
+            It.IsAny<ProviderAudioQuality>(), null, false)).ReturnsAsync(() => new ProtocolProviderStream(
+                new HttpResponseMessage { Content = new ByteArrayContent(new byte[1_234]) },
+                new("lease", new("https://media.example.test/audio"), DateTimeOffset.UtcNow.AddMinutes(5), true, true,
+                    new("audio/flac", "flac", "flac", sampleRate: 48_000, bitDepth: 24), ProviderStreamRetryBehavior.DoNotRetry), provider, song));
     }
 
     private async Task<(string Path, Guid Id, byte[] Before)> ReadyAsync(string type, bool withLyricsFile = false)

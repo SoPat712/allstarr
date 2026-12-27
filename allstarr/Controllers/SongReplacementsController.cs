@@ -38,6 +38,15 @@ public sealed class SongReplacementsController(SongReplacements replacements, Ad
         csrfToken = AdminFormToken.Issue(antiforgery, HttpContext)
     }));
 
+    [HttpGet("file")]
+    public Task<IActionResult> LibraryFile([FromQuery] Guid track, CancellationToken token) =>
+        ReadAsync(token, async context => Ok(await replacements.FileAsync(context, track, token)));
+
+    // An empty answer means that the service doesn't say; the page then shows what the search told it.
+    [HttpGet("sound")]
+    public Task<IActionResult> Sound([FromQuery] string provider, [FromQuery] string song, CancellationToken token) =>
+        ReadAsync(token, async context => Ok(new { sound = await replacements.SoundAsync(context, provider, song, token) }));
+
     [HttpGet("{id:guid}")]
     public Task<IActionResult> Get(Guid id, CancellationToken token) =>
         ReadAsync(token, async context => Ok(await replacements.GetAsync(context, id, token)));

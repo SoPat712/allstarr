@@ -287,6 +287,7 @@ public sealed class ProviderScoreServiceTests
             Enumerable.Repeat(Audio("deezer", "mp3", bitrate: 128_000), 5).Concat(Enumerable.Repeat(Audio("deezer", "mp3", rate: 44100), 5))));
         Assert.Equal(60, score.Score);
         Assert.Equal("MP3 128 kbps", score.Quality!.Typical);
+        Assert.Equal((null, 128_000), (score.Quality.BitDepth, score.Quality.Bitrate));
         Assert.False(score.Quality.Lossless);
     }
 
@@ -297,6 +298,7 @@ public sealed class ProviderScoreServiceTests
             Enumerable.Repeat(Audio("apple", "flac", 16, 44100), 6).Append(Audio("apple", "flac", 24, 96000))));
         Assert.Equal(100, score.Score);
         Assert.Equal("Lossless 16-bit/44.1 kHz", score.Quality!.Typical);
+        Assert.Equal((16, 44100, null), (score.Quality.BitDepth, score.Quality.SampleRate, score.Quality.Bitrate));
         Assert.Equal("Lossless 24-bit/96 kHz", score.Quality.Best);
     }
 

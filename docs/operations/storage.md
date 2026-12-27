@@ -218,7 +218,7 @@ Picking a version only downloads it, into the data folder. It has to decode from
 
 If Allstarr stops in the middle, it finishes or takes back the swap when it starts again. **Put my old file back** undoes it. **Delete the old file** removes it from the holding folder for good, and only that can't be undone. Held files take up space and aren't in the database backup.
 
-`GET /api/admin/library/replacements` lists them for administrators, with both files' format, length and codes. `POST /api/admin/library/replacements` starts one, and `POST …/{id}/replace`, `/undo`, `/retry`, `/discard` and `/delete-old` do what the buttons do.
+`GET /api/admin/library/replacements` lists them for administrators, with both files' format, length and codes. `POST /api/admin/library/replacements` starts one, and `POST …/{id}/replace`, `/undo`, `/retry`, `/discard` and `/delete-old` do what the buttons do. `GET …/file?track=` says what a library file is, and `GET …/sound?provider=&song=` what a source says it would send; its `sound` is null when the source only tells once the song is fetched.
 
 ### Better copies
 
