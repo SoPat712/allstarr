@@ -14,6 +14,8 @@ internal sealed class JellyfinProviderQuery(IQueryCollection query, string? sear
     /// </summary>
     public IReadOnlyDictionary<Dictionary<string, object?>, double>? SearchFit { get; init; }
 
+    private const double FittingScore = 60;
+
     public int StartIndex => int.TryParse(query["StartIndex"], out var value) ? Math.Max(0, value) : 0;
     public int Limit => int.TryParse(query["Limit"], out var value) ? Math.Max(0, value) : Math.Max(0, defaultLimit);
 
@@ -63,7 +65,8 @@ internal sealed class JellyfinProviderQuery(IQueryCollection query, string? sear
         var root = JsonSerializer.SerializeToElement(item);
         string Read(string name) => Text(item, name);
         var search = (searchTerm ?? query["SearchTerm"].ToString()).Trim().Trim('"');
-        if (search.Length > 0 && !new[] { Read("Name"), Read("Album"), Read("AlbumArtist") }
+        // "pink" is also P!nk and "beyonce" Beyoncé: a row that was searched for counts by how well it fits.
+        if (search.Length > 0 && !(SearchFit?.GetValueOrDefault(item) >= FittingScore) && !new[] { Read("Name"), Read("Album"), Read("AlbumArtist") }
             .Concat(Strings(root, "Artists")).Any(value => value.Contains(search, StringComparison.OrdinalIgnoreCase))) return false;
         var name = Read("Name");
         if (!string.IsNullOrEmpty(query["NameStartsWith"]) && !name.StartsWith(query["NameStartsWith"].ToString(), StringComparison.OrdinalIgnoreCase)) return false;

@@ -250,7 +250,7 @@ public partial class JellyfinController
 
         var itemTypes = ParseItemTypes(includeItemTypes);
         var artistSearch = !playlistRequest && itemTypes?.Length == 1 && itemTypes[0].Equals("MusicArtist", StringComparison.OrdinalIgnoreCase);
-        var integratedFetchLimit = artistSearch ? 200 : GetIntegratedSearchFetchLimit(startIndex, limit);
+        var integratedFetchLimit = artistSearch ? ArtistsSearched : GetIntegratedSearchFetchLimit(startIndex, limit);
         var externalSearchLimits = GetExternalSearchLimits(itemTypes, integratedFetchLimit, includePlaylistsAsAlbums: true);
         _logger.LogDebug(
             "SEARCH TRACE: external limits for query '{Query}' => songs={SongLimit}, albums={AlbumLimit}, artists={ArtistLimit}",
@@ -305,7 +305,7 @@ public partial class JellyfinController
 
         // Native rows stay Jellyfin-shaped; only provider rows are synthesized.
         var allSongs = merged.Songs.Select(RenderSearchEntry).ToList();
-        var allArtists = merged.Artists.Select(entry => artistSearch ? RenderQuerySearchEntry(cleanQuery, merged.Reading?.Spelling, entry) : RenderSearchEntry(entry)).ToList();
+        var allArtists = artistSearch ? RenderQuerySearchEntries(cleanQuery, merged) : merged.Artists.Select(RenderSearchEntry).ToList();
         var mergedAlbumsAndPlaylists = merged.Albums.Select(RenderSearchEntry).ToList();
 
         _logger.LogDebug(
@@ -370,13 +370,18 @@ public partial class JellyfinController
         }
     }
 
-    private Dictionary<string, object?> RenderQuerySearchEntry(string query, string? spelling, MusicSearchEntry<Dictionary<string, object?>> entry)
-    {
-        var row = entry.Native?.Payload ?? _responseBuilder.ConvertArtistForQuery(entry.Artist!);
-        var name = entry.Native?.Name ?? entry.Artist!.Name;
-        _searchFit[row] = Math.Max(SearchRelevanceRanker.ScoreArtist(query, name), spelling == null ? 0 : SearchRelevanceRanker.ScoreArtist(spelling, name));
-        return row;
-    }
+    // The name an app shows can carry a label for songs that aren't in the library, so the fit is that of the artist's own.
+    private List<Dictionary<string, object?>> RenderQuerySearchEntries(string query, MusicSearchResult<Dictionary<string, object?>> found) =>
+        found.Artists.Select((entry, index) =>
+        {
+            var row = entry.Native?.Payload ?? _responseBuilder.ConvertArtistForQuery(entry.Artist!);
+            var name = entry.Native?.Name ?? entry.Artist!.Name;
+            var fit = Math.Max(SearchRelevanceRanker.ScoreArtist(query, name),
+                found.Reading?.Spelling is { } spelling ? SearchRelevanceRanker.ScoreArtist(spelling, name) : 0);
+            // Those that fit as well stay in the order of the search, also when the app asks for them by name.
+            _searchFit[row] = fit + (found.Artists.Count - index) / 1_000_000d;
+            return row;
+        }).ToList();
 
     private bool IsRecursiveRequest() =>
         bool.TryParse(Request.Query["Recursive"].ToString(), out var recursive) && recursive;

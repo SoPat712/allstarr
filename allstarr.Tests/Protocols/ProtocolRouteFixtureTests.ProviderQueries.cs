@@ -56,11 +56,11 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Theory]
-    [InlineData("Artists/AlbumArtists", 0, 1, "ext-deezer-artist-a")]
-    [InlineData("Artists/AlbumArtists", 1, 1, "native-artist")]
+    [InlineData("Artists/AlbumArtists", 0, 1, "native-artist")]
+    [InlineData("Artists/AlbumArtists", 1, 1, "ext-deezer-artist-a")]
     [InlineData("Artists/AlbumArtists", 0, 0, "")]
-    [InlineData("Items", 0, 1, "ext-deezer-artist-a")]
-    [InlineData("Items", 1, 1, "native-artist")]
+    [InlineData("Items", 0, 1, "native-artist")]
+    [InlineData("Items", 1, 1, "ext-deezer-artist-a")]
     [InlineData("Items", 0, 0, "")]
     public async Task JellyfinFinampArtistSearch_DeduplicatesIdsSortsAndPagesMergedPrefix(string endpoint, int start, int limit, string expected)
     {
@@ -80,7 +80,8 @@ public sealed partial class ProtocolRouteFixtureTests
         using var response = await client.GetAsync($"/{endpoint}?IncludeItemTypes=MusicArtist&SearchTerm=Query&SortBy=SortName&SortOrder=Ascending&StartIndex={start}&Limit={limit}&Fields=ProviderIds,Genres,SortName&api_key=fixture-key");
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        // The repeated Alpha id collapses; the same-named Beta has no matched songs, so it stays after the library's Beta.
+        // All fit the search as well, so the library's artist leads although the app sends its usual order by name. The
+        // repeated Alpha id collapses; the same-named Beta has no matched songs, so it stays beside the library's.
         AssertQueryPage(body.RootElement, start, 3, expected.Length == 0 ? [] : [expected]);
         if (expected == "native-artist") Assert.Equal(native, body.RootElement.GetProperty("Items")[0].GetRawText());
         gateway.Verify(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Query", 0, 0, It.Is<int>(count => count >= 20), null), Times.Once);

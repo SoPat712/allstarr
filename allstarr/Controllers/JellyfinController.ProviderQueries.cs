@@ -3,7 +3,6 @@ using allstarr.Core.Favorites;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
-using allstarr.Services.Common;
 using allstarr.Services.Jellyfin;
 using Microsoft.AspNetCore.Mvc;
 
@@ -32,6 +31,8 @@ public partial class JellyfinController
     private readonly Dictionary<Dictionary<string, object?>, (int Disc, int Track)> _albumPlaces = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Dictionary<string, object?>, double> _searchFit = new(ReferenceEqualityComparer.Instance);
 
+    private const int ArtistsSearched = 200;
+
     // The service album rows of this request with their songs, so a listener's own copies can stand in for them.
     private readonly Dictionary<Dictionary<string, object?>, Song> _albumSongs = new(ReferenceEqualityComparer.Instance);
 
@@ -46,32 +47,18 @@ public partial class JellyfinController
 
     private async Task<IActionResult> ReadArtistSearchAsync(string cleanQuery, int limit)
     {
-        var nativeTask = GetLocalArtistsResultForCurrentRequest(cleanQuery);
-        var providerTask = _providerGateway.SearchAsync(HttpContext.RequireProtocolExecutionContext(), cleanQuery, 0, 0, 200);
-        await Task.WhenAll(nativeTask, providerTask);
-        var (native, _) = await nativeTask;
-        using (native)
-        {
-            if (native != null) CaptureNativeQueryRows(native.RootElement);
-            var rows = native != null && native.RootElement.TryGetProperty("Items", out var items)
-                ? items.EnumerateArray().Select(item => item.Deserialize<Dictionary<string, object?>>() ?? []).ToList() : [];
-            // A service artist hides behind a library artist only when matched songs link them; names alone never do.
-            var libraryNames = rows.Select(item => JellyfinProviderQuery.Text(item, "Name")).ToArray();
-            _musicSearch.ProbeArtists(HttpContext.RequireProtocolExecutionContext(), (await providerTask).Artists, libraryNames);
-            var providerArtists = (await providerTask).Artists.Where(artist => !_musicSearch.IsEmptyArtist(artist)).ToList();
-            var linked = await _musicSearch.LinkedProviderArtistsAsync(HttpContext.RequireProtocolExecutionContext(),
-                libraryNames, providerArtists, HttpContext.RequestAborted);
-            foreach (var row in rows) _searchFit[row] = SearchRelevanceRanker.ScoreArtist(cleanQuery, JellyfinProviderQuery.Text(row, "Name"));
-            foreach (var artist in MusicSearchService.OneServiceArtistPerName(providerArtists.Where(artist => !MusicSearchService.IsLinked(artist, linked))))
-            {
-                var row = _responseBuilder.ConvertArtistForQuery(artist);
-                // The name an app shows can carry a label for songs that aren't in the library.
-                _searchFit[row] = SearchRelevanceRanker.ScoreArtist(cleanQuery, artist.Name);
-                rows.Add(row);
-            }
-            return await ShapeProviderQueryAsync(rows, nativeAlreadyFiltered: true, defaultLimit: limit,
-                searchPaginationScope: SearchPaginationScope(Request.Path.Value));
-        }
+        var context = HttpContext.RequireProtocolExecutionContext();
+        var native = new JellyfinNativeMusicSearch(_ => GetLocalArtistsResultForCurrentRequest(cleanQuery),
+            (id, cancellationToken) => _proxyService.GetJsonAsync(JellyfinItemRoutes.Item(context.VerifiedBackendPrincipalId, id),
+                null, Request.Headers, cancellationToken), CaptureNativeQueryRows,
+            searchFor: (spelling, _) => GetLocalArtistsResultForCurrentRequest(spelling));
+        var merged = await _musicSearch.SearchAsync(context,
+            new MusicSearchRequest(cleanQuery, MusicSearchWindow.None, MusicSearchWindow.None, new(ArtistsSearched), MusicSearchWindow.None,
+                HideLinkedProviderArtists: true)
+            { ForApp = true },
+            native, HttpContext.RequestAborted);
+        return await ShapeProviderQueryAsync(RenderQuerySearchEntries(cleanQuery, merged), nativeAlreadyFiltered: true, defaultLimit: limit,
+            searchPaginationScope: SearchPaginationScope(Request.Path.Value));
     }
 
     private async Task<ContentResult> ShapeProviderQueryAsync(IEnumerable<Dictionary<string, object?>> rows,

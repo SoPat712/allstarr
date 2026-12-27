@@ -60,6 +60,48 @@ public sealed partial class ProtocolRouteFixtureTests
             .Select(row => row.GetProperty("Id").GetString()).Order(StringComparer.Ordinal));
     }
 
+    [Theory]
+    [InlineData("/Artists?api_key=fixture&SearchTerm=")]
+    [InlineData("/Artists/AlbumArtists?api_key=fixture&SortBy=SortName&SearchTerm=")]
+    [InlineData("/Items?api_key=fixture&IncludeItemTypes=MusicArtist&Recursive=true&SearchTerm=")]
+    public async Task Search_AServiceArtistIsFoundTheWayItsNameIsTyped(string route)
+    {
+        var gateway = new Mock<IProtocolProviderGateway>();
+        void Answers(string query, string? spelling, params string[] names) =>
+            gateway.Setup(service => service.SearchAsync(It.IsAny<ProtocolExecutionContext>(), query, 0, 0, 200, null)).ReturnsAsync(new SearchResult
+            {
+                Artists = [.. names.Select(name => new Artist { Id = "ext-deezer-artist-" + name, Name = name, ExternalProvider = "deezer", ExternalId = name })],
+                Reading = new(query, spelling)
+            });
+        Answers("pink", null, "P!nk", "Pink Floyd", "Somebody Else");
+        Answers("beyonce", null, "Beyoncé");
+        Answers("olivia rodrgio", "olivia rodrigo", "Olivia Rodrigo");
+        using var factory = new ProtocolFactory("Jellyfin", request => BackendRoute(request) switch
+        {
+            "/Users/Me" => Json(200, """{"Id":"user-1"}"""),
+            // The library knows no typos; it is asked again for what the services took the search for.
+            _ => Json(200, Uri.UnescapeDataString(request.RequestUri!.Query).Contains("olivia rodrigo", StringComparison.OrdinalIgnoreCase)
+                ? """{"Items":[{"Id":"native-olivia","Type":"MusicArtist","Name":"Olivia Rodrigo"}],"TotalRecordCount":1}"""
+                : """{"Items":[],"TotalRecordCount":0}""")
+        }, services =>
+        {
+            services.RemoveAll<IProtocolProviderGateway>();
+            services.AddSingleton(gateway.Object);
+        });
+        using var client = factory.CreateClient();
+        async Task<string[]> NamesAsync(string query)
+        {
+            using var response = await client.GetAsync(route + Uri.EscapeDataString(query));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            return body.RootElement.GetProperty("Items").EnumerateArray().Select(row => row.GetProperty("Id").GetString()!).ToArray();
+        }
+
+        Assert.Equal(["ext-deezer-artist-P!nk", "ext-deezer-artist-Pink Floyd"], await NamesAsync("pink"));
+        Assert.Equal(["ext-deezer-artist-Beyoncé"], await NamesAsync("beyonce"));
+        Assert.Equal(["native-olivia", "ext-deezer-artist-Olivia Rodrigo"], await NamesAsync("olivia rodrgio"));
+    }
+
     [Fact]
     public async Task ClientApiV2_SearchKeepsSameNamedServiceReleasesBesideTheLibraryAndLabelsTheirSource()
     {
