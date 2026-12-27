@@ -48,6 +48,7 @@ public partial class JellyfinController
     private async Task<IActionResult> ReadArtistSearchAsync(string cleanQuery, int limit)
     {
         var context = HttpContext.RequireProtocolExecutionContext();
+        ShareNativeQueryRows();
         var native = new JellyfinNativeMusicSearch(_ => GetLocalArtistsResultForCurrentRequest(cleanQuery),
             (id, cancellationToken) => _proxyService.GetJsonAsync(JellyfinItemRoutes.Item(context.VerifiedBackendPrincipalId, id),
                 null, Request.Headers, cancellationToken), CaptureNativeQueryRows,

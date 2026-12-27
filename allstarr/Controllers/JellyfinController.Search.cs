@@ -260,6 +260,7 @@ public partial class JellyfinController
             externalSearchLimits.ArtistLimit);
 
         var context = HttpContext.RequireProtocolExecutionContext();
+        ShareNativeQueryRows();
         var foundPlaylists = playlistRequest ? ReadSearchedPlaylistsAsync(userId, integratedFetchLimit) : null;
         var nativeSearch = new JellyfinNativeMusicSearch(
             cancellationToken => GetLocalSearchResultForCurrentRequest(
@@ -687,7 +688,11 @@ public partial class JellyfinController
         : INativeMusicSearch<Dictionary<string, object?>>
     {
         // Native hints of kinds search does not rank, such as playlists and genres.
-        public List<Dictionary<string, object?>> Unranked { get; } = [];
+        private readonly List<Dictionary<string, object?>> unranked = [];
+        public IReadOnlyList<Dictionary<string, object?>> Unranked
+        {
+            get { lock (unranked) return [.. unranked]; }
+        }
 
         public Task<IReadOnlyList<NativeMusicItem<Dictionary<string, object?>>>> SearchAsync(CancellationToken cancellationToken) => ReadAsync(null);
 
@@ -713,7 +718,8 @@ public partial class JellyfinController
                     var row = ToNativeSearchItem(preserved);
                     if (row == null)
                     {
-                        if (Unranked.All(known => !Equals(known["Id"], preserved["Id"]))) Unranked.Add(preserved);
+                        lock (unranked)
+                            if (unranked.All(known => !Equals(known["Id"], preserved["Id"]))) unranked.Add(preserved);
                     }
                     else rows.Add(row);
                 }
