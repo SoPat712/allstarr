@@ -1,91 +1,38 @@
-import { json } from "./api-client";
 import { countLabel } from "./count-label";
-import { scopeLabel } from "./components/patterns/helpers";
+import {
+  linkClient,
+  linkPill,
+  linkSections,
+  listNames,
+  scopeText,
+  sentence,
+  serviceNames,
+  type LinkReview,
+  type LinkRow,
+  type LinkService,
+  type LinkState,
+  type LinkStatus,
+} from "./link-review";
 
-export type ArtistLinkState = "songs" | "same" | "not-same" | "candidate";
-export type ArtistLinkScope = "household" | "you";
-export type ArtistLinkStatus = "needs-look" | "linked" | "decided" | "apart" | "library-only";
-export type ArtistLinkFilter = "needs-look" | "linked" | "decided" | "apart" | "all";
-export type ArtistLinkService = {
-  providerId: string;
-  providerName: string;
+export type ArtistLinkService = LinkService & {
   artistId: string;
   name: string;
-  state: ArtistLinkState;
-  scope: ArtistLinkScope | null;
   sharedSongs: number | null;
   sharedSongTitles?: string[];
-  checkedAt?: string;
-  reason?: string;
 };
-export type ArtistLinkRow = {
-  id: string;
-  name: string;
-  songCount: number;
-  imageUrl: string | null;
-  status: ArtistLinkStatus;
-  services: ArtistLinkService[];
-};
-export type ArtistLinkPage = {
-  counts: { needsLook: number; linked: number; decided: number; apart: number; all: number };
-  artists: ArtistLinkRow[];
-  nextCursor: string | null;
-};
+export type ArtistLinkRow = LinkRow<ArtistLinkService> & { name: string; songCount: number };
 
-const base = "/api/admin/artist-links";
-const path = (artist: string, service: Pick<ArtistLinkService, "providerId" | "artistId">) =>
-  `${base}/${[artist, service.providerId, service.artistId].map(encodeURIComponent).join("/")}`;
+const key = (service: ArtistLinkService) => service.artistId;
+export const artistLinks = linkClient<ArtistLinkRow, ArtistLinkService>("/api/admin/artist-links", "artists", key);
 
-export const artistLinks = {
-  list: (filter: ArtistLinkFilter, q = "", cursor?: string | null, limit = 50) =>
-    json<ArtistLinkPage>(
-      `${base}?${new URLSearchParams({ filter, limit: String(limit), ...(q ? { q } : {}), ...(cursor ? { cursor } : {}) })}`,
-    ),
-  get: (id: string, signal?: AbortSignal) => json<ArtistLinkRow>(`${base}/${encodeURIComponent(id)}`, { signal }),
-  set: (artist: string, service: ArtistLinkService, same: boolean, scope: ArtistLinkScope) =>
-    json<ArtistLinkRow>(path(artist, service), {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ same, scope }),
-    }),
-  undo: (artist: string, service: ArtistLinkService, scope: ArtistLinkScope) =>
-    json<ArtistLinkRow>(`${path(artist, service)}?${new URLSearchParams({ scope })}`, { method: "DELETE" }),
-  review: () => json<{ queued: boolean; running: boolean }>(`${base}/review`, { method: "POST" }),
-};
-
-export const artistScopes = [
-  { id: "household", label: scopeLabel("household") },
-  { id: "you", label: scopeLabel("personal") },
-] as const;
-
-export function artistPill(status: ArtistLinkStatus) {
-  return (
-    {
-      "needs-look": { tone: "warn", text: "Needs a look" },
-      linked: { tone: "ok", text: "One entry" },
-      decided: { tone: "neutral", text: "By you" },
-      apart: { tone: "neutral", text: "Kept apart" },
-      "library-only": { tone: "neutral", text: "Library only" },
-    } as const
-  )[status];
-}
-
-function list(items: string[]) {
-  const unique = [...new Set(items)];
-  return unique.length <= 2 ? unique.join(" and ") : `${unique.slice(0, -1).join(", ")} and ${unique.at(-1)}`;
-}
-const names = (services: ArtistLinkService[]) => list(services.map(service => service.providerName));
-
-const scopeText = (scope: ArtistLinkScope | null) => (scope === "you" ? "just for you" : "for the household");
+export const artistPill = (status: LinkStatus) =>
+  status === "linked" ? ({ tone: "ok", text: "One entry" } as const) : linkPill(status);
 
 // One line under each artist says why it has the status it has.
 export function artistSummary(row: ArtistLinkRow) {
   const songs = countLabel(row.songCount, "song");
-  const of = (state: ArtistLinkState) => row.services.filter(service => service.state === state);
-  if (row.status === "needs-look") {
-    const waiting = of("candidate");
-    return `${songs} · ${names(waiting)}: same name, no shared songs yet`;
-  }
+  const of = (state: LinkState) => row.services.filter(service => service.state === state);
+  if (row.status === "needs-look") return `${songs} · ${serviceNames(of("candidate"))}: same name, no shared songs yet`;
   const [same] = of("same"),
     [apart] = of("not-same");
   if (row.status === "decided" && same)
@@ -94,28 +41,6 @@ export function artistSummary(row: ArtistLinkRow) {
   if (row.status === "linked") return `${songs} · linked by shared songs`;
   return `${songs} · no service artist found`;
 }
-
-export type ArtistLinkSection = { id: "ask" | "songs" | "decisions"; label: string; services: ArtistLinkService[] };
-
-export function artistSections(row: ArtistLinkRow): ArtistLinkSection[] {
-  return (
-    [
-      { id: "ask", label: "Not linked yet", services: row.services.filter(service => service.state === "candidate") },
-      {
-        id: "songs",
-        label: "Linked by shared songs",
-        services: row.services.filter(service => service.state === "songs"),
-      },
-      {
-        id: "decisions",
-        label: "Your decisions",
-        services: row.services.filter(service => service.state === "same" || service.state === "not-same"),
-      },
-    ] satisfies ArtistLinkSection[]
-  ).filter(section => section.services.length);
-}
-
-const sentence = (text: string) => (text ? text[0].toUpperCase() + text.slice(1) : text);
 
 export function serviceDetail(service: ArtistLinkService) {
   if (service.state === "same") return `You said same artist, ${scopeText(service.scope)}`;
@@ -134,9 +59,39 @@ export function inAppsNow(row: ArtistLinkRow) {
   const joined = row.services.filter(service => service.state === "songs" || service.state === "same");
   const separate = row.services.filter(service => service.state === "candidate" || service.state === "not-same");
   const one = joined.length
-    ? `One "${row.name}" with ${list(["library", ...joined.map(service => service.providerName)])} songs`
+    ? `One "${row.name}" with ${listNames(["library", ...joined.map(service => service.providerName)])} songs`
     : `"${row.name}" with your library's songs`;
   return separate.length
-    ? `${one}; ${names(separate)} ${separate.length === 1 ? "shows as a separate artist" : "show as separate artists"}`
+    ? `${one}; ${serviceNames(separate)} ${separate.length === 1 ? "shows as a separate artist" : "show as separate artists"}`
     : one;
 }
+
+const words = {
+  one: "artist",
+  many: "artists",
+  linkedBy: "shared songs",
+  ask: "Not linked yet",
+  same: "Same artist",
+  how: "When a service artist shares songs with your library artist, Allstarr treats them as one artist: apps show one entry with every song from both. Without shared songs it keeps them apart, so a different person with the same name never gets mixed in.",
+  none: "No service has an artist by this name yet. Allstarr looks again when it next checks your artists.",
+  quiet: "Artists that share songs link on their own. Allstarr asks here only about same-named artists that don't.",
+  first: "",
+  checking: "Checking every library artist on your services. This runs in the background.",
+  nowSame: (service: string, name: string, row: string) => `${service}'s ${name} now joins your ${row}.`,
+  undone: "Decision undone. Shared songs decide again.",
+};
+export const artistSections = (row: ArtistLinkRow) => linkSections(row.services, words);
+
+export const artistReview: LinkReview<ArtistLinkRow, ArtistLinkService> = {
+  kind: "artists",
+  client: artistLinks,
+  key,
+  name: row => row.name,
+  summary: artistSummary,
+  facts: row => `${countLabel(row.songCount, "song")} in your library`,
+  serviceName: service => service.name,
+  serviceDetail,
+  pill: artistPill,
+  inAppsNow,
+  words,
+};

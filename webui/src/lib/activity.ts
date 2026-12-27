@@ -405,6 +405,7 @@ export const jobNames: Record<string, string> = {
   "recording.odesli.enrich": "Find recording links",
   "library-artist.link": "Match an artist's songs",
   "library-artist.review": "Look for artists to review",
+  "library-album.review": "Look for albums to review",
   "recording.tags.refresh": "Update song details",
   "listening.musicbrainz.enrich": "Identify listened song",
   "listening-history.import": "History import",

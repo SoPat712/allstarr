@@ -143,6 +143,10 @@ Open a song to compare it with what actually plays, then:
 
 Choose **Select** to act on several songs at once. **Rematch songs** (administrators only) re-runs automatic matching for every song, and your own choices and rejections stay. Saved choices survive playlist refreshes and restarts.
 
+Administrators can switch the same page to **Artists** and, with Jellyfin, **Albums**. These say which artist or album on a service is the one in your library, so apps show them as one instead of two. Most link on their own: artists because they share songs with yours, albums because most of their songs match yours by title, version and length. Allstarr looks at new albums when you open **Albums**, a few seconds each, and **Check all albums again** looks once more at the ones it couldn't find.
+
+What's left under **Needs a look** needs a person. Open an album to see what each side has that the other doesn't, then pick **Same album** or **Not the same**, for **Only you** or **Everyone in the household**. **Undo** takes an answer back.
+
 Allstarr only accepts a match on its own when it's confident both are the same recording. A different version, like karaoke, an instrumental, a cover or a DJ-mix excerpt, isn't accepted on its own; I'd much rather it ask you than play the wrong thing. The surest sign is the recording code (ISRC). Jellyfin doesn't pass on the ones in your own files, so Allstarr reads them itself after a library scan, once your music folder is set under **Settings → Library → Where added songs go**. Among good matches, a song in your library wins; otherwise the streaming order in **Settings → Music sources** decides. If you want the details of how matching scores songs, they're in the [architecture overview](architecture/overview.md).
 
 ### To library

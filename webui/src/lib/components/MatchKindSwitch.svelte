@@ -8,13 +8,14 @@
   import { goto } from "$app/navigation";
   import SegmentedNav from "./SegmentedNav.svelte";
 
-  let { active }: { active: "songs" | "artists" } = $props();
+  // Album links are Allstarr's own app API, which a Jellyfin server has and a Subsonic one doesn't.
+  let { active, albums = false }: { active: "songs" | "artists" | "albums"; albums?: boolean } = $props();
   let root = $state<HTMLElement>();
 
   function change(id: string) {
     if (id === active) return;
     focusAfterSwitch = root?.contains(document.activeElement) ?? false;
-    void goto(id === "artists" ? "#/library/matches?view=artists" : "#/library/matches", {
+    void goto(id === "songs" ? "#/library/matches" : `#/library/matches?view=${id}`, {
       keepFocus: true,
       noScroll: true,
     });
@@ -31,12 +32,13 @@
   <SegmentedNav
     variant="segments"
     class="match-kind"
-    label="Match songs or artists"
+    label="What to match"
     {active}
     onchange={change}
     items={[
       { id: "songs", label: "Songs" },
       { id: "artists", label: "Artists" },
+      ...(albums ? [{ id: "albums", label: "Albums" }] : []),
     ]}
   />
 </span>

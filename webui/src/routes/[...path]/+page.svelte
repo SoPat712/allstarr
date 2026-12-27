@@ -266,6 +266,8 @@
                   initialSearch: routeQuery.get("search") ?? "",
                   initialReview: routeQuery.get("review") ?? "",
                   initialArtist: routeQuery.get("artist") ?? "",
+                  initialAlbum: routeQuery.get("album") ?? "",
+                  backend: session?.backend ?? "",
                   view: routeQuery.get("view") ?? "",
                   administrator,
                 }

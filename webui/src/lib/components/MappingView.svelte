@@ -80,7 +80,8 @@
     initialSearch = "",
     initialReview = "",
     administrator = false,
-  }: { initialSearch?: string; initialReview?: string; administrator?: boolean } = $props();
+    albums = false,
+  }: { initialSearch?: string; initialReview?: string; administrator?: boolean; albums?: boolean } = $props();
 
   let data = $state<MatchReviewResponse | null>(null);
   let providers = $state<ProviderDefinition[]>([]);
@@ -799,7 +800,7 @@
       <header class="mapping-heading">
         <div class="match-title">
           <h2>Matches</h2>
-          {#if administrator}<MatchKindSwitch active="songs" /><Button
+          {#if administrator}<MatchKindSwitch active="songs" {albums} /><Button
               class="match-title-action"
               variant="outline"
               size="sm"

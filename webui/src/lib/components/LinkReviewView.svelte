@@ -1,23 +1,14 @@
-<script lang="ts">
+<script lang="ts" generics="R extends LinkRow<S>, S extends LinkService">
   import { onMount, untrack } from "svelte";
   import { home, type ProviderDefinition } from "$lib/api";
-  import {
-    artistLinks,
-    artistPill,
-    artistSummary,
-    type ArtistLinkFilter,
-    type ArtistLinkPage,
-    type ArtistLinkRow,
-    type ArtistLinkScope,
-    type ArtistLinkService,
-  } from "$lib/artist-links";
   import { countLabel } from "$lib/count-label";
   import { formatCount } from "$lib/intelligence";
+  import type { LinkFilter, LinkPage, LinkReview, LinkRow, LinkScope, LinkService } from "$lib/link-review";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
   import { findProviderDefinition } from "$lib/sources";
   import { toast } from "$lib/toasts";
   import MatchKindSwitch from "./MatchKindSwitch.svelte";
-  import ArtistLinkPanel from "./ArtistLinkPanel.svelte";
+  import LinkReviewPanel from "./LinkReviewPanel.svelte";
   import MediaArtwork from "./MediaArtwork.svelte";
   import ProviderMark from "./ProviderMark.svelte";
   import SearchField from "./SearchField.svelte";
@@ -30,8 +21,15 @@
   import ErrorState from "./patterns/ErrorState.svelte";
   import { Button } from "./ui/button";
 
-  let { initialSearch = "", initialArtist = "" }: { initialSearch?: string; initialArtist?: string } = $props();
-  let data = $state<ArtistLinkPage | null>(null),
+  let {
+    review,
+    albums = false,
+    initialSearch = "",
+    initialId = "",
+  }: { review: LinkReview<R, S>; albums?: boolean; initialSearch?: string; initialId?: string } = $props();
+  const { kind, client, words } = untrack(() => review);
+  const Many = words.many[0].toUpperCase() + words.many.slice(1);
+  let data = $state<LinkPage<R> | null>(null),
     loading = $state(true),
     error = $state("");
   let filter = $state<string>("needs-look"),
@@ -39,7 +37,7 @@
     search = $state(untrack(() => initialSearch));
   let providers = $state<ProviderDefinition[]>([]);
   let open = $state(false),
-    selected = $state<ArtistLinkRow | null>(null),
+    selected = $state<R | null>(null),
     panelLoading = $state(false),
     panelError = $state("");
   let busy = $state(""),
@@ -48,25 +46,22 @@
   let listRevision = 0,
     panelRevision = 0,
     panelController: AbortController | undefined;
-  const rows = $derived(data?.artists ?? []);
+  const rows = $derived(data?.rows ?? []);
   const selectedIndex = $derived(rows.findIndex(row => row.id === selected?.id));
   const counts = $derived(data?.counts);
+  const unchecked = $derived(counts?.unchecked ?? 0);
 
   async function refresh() {
     const revision = ++listRevision;
     try {
       // A refresh keeps the rows already shown, so Load more isn't undone by a live change.
-      const page = await artistLinks.list(
-        filter as ArtistLinkFilter,
-        search,
-        null,
-        Math.min(100, Math.max(50, rows.length)),
-      );
+      const page = await client.list(filter as LinkFilter, search, null, Math.min(100, Math.max(50, rows.length)));
       if (revision !== listRevision) return;
       data = page;
       error = "";
+      lookAtNew(page);
     } catch (cause) {
-      if (revision === listRevision) error = cause instanceof Error ? cause.message : "Artists could not load.";
+      if (revision === listRevision) error = cause instanceof Error ? cause.message : `${Many} could not load.`;
     } finally {
       if (revision === listRevision) loading = false;
     }
@@ -76,19 +71,27 @@
     const revision = listRevision;
     loadingMore = true;
     try {
-      const page = await artistLinks.list(filter as ArtistLinkFilter, search, data.nextCursor);
+      const page = await client.list(filter as LinkFilter, search, data.nextCursor);
       if (revision !== listRevision || !data) return;
       data = {
         ...page,
-        artists: [...data.artists, ...page.artists.filter(row => !data!.artists.some(old => old.id === row.id))],
+        rows: [...data.rows, ...page.rows.filter(row => !data!.rows.some(old => old.id === row.id))],
       };
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : "More artists could not load.");
+      toast.error(cause instanceof Error ? cause.message : `More ${words.many} could not load.`);
     } finally {
       loadingMore = false;
     }
   }
-  async function openArtist(id: string, initial?: ArtistLinkRow) {
+  // Albums no check has reached yet are looked at on their own; the button is for looking at all of them again.
+  let lookedAtNew = $state(false);
+  const looking = $derived(Boolean(data?.checking) || lookedAtNew);
+  function lookAtNew(page: LinkPage<R>) {
+    if (lookedAtNew || !page.counts.unchecked || page.checking) return;
+    lookedAtNew = true;
+    void client.review(true).catch(() => (lookedAtNew = false));
+  }
+  async function openRow(id: string, initial?: R) {
     panelController?.abort();
     const controller = new AbortController(),
       revision = ++panelRevision;
@@ -98,18 +101,18 @@
     panelError = "";
     panelLoading = true;
     try {
-      const detail = await artistLinks.get(id, controller.signal);
+      const detail = await client.get(id, controller.signal);
       if (revision === panelRevision) selected = detail;
     } catch (cause) {
       if (!controller.signal.aborted && revision === panelRevision)
-        panelError = cause instanceof Error ? cause.message : "This artist could not load.";
+        panelError = cause instanceof Error ? cause.message : `This ${words.one} could not load.`;
     } finally {
       if (revision === panelRevision) panelLoading = false;
     }
   }
-  async function change(service: ArtistLinkService, work: () => Promise<ArtistLinkRow>, message: string) {
+  async function change(service: S, work: () => Promise<R>, message: string) {
     if (!selected || busy) return;
-    busy = `${service.providerId}:${service.artistId}`;
+    busy = `${service.providerId}:${review.key(service)}`;
     try {
       selected = await work();
       toast.success(message);
@@ -120,30 +123,22 @@
       busy = "";
     }
   }
-  const answer = (service: ArtistLinkService, same: boolean, scope: ArtistLinkScope) =>
+  const answer = (service: S, same: boolean, scope: LinkScope) =>
     change(
       service,
-      () => artistLinks.set(selected!.id, service, same, scope),
+      () => client.set(selected!.id, service, same, scope),
       same
-        ? `${service.providerName}'s ${service.name} now joins your ${selected!.name}.`
-        : `${service.providerName}'s ${service.name} is kept apart.`,
+        ? words.nowSame(service.providerName, review.serviceName(service), review.name(selected!))
+        : `${service.providerName}'s ${review.serviceName(service)} is kept apart.`,
     );
-  const undo = (service: ArtistLinkService) =>
-    change(
-      service,
-      () => artistLinks.undo(selected!.id, service, service.scope ?? "household"),
-      "Decision undone. Shared songs decide again.",
-    );
+  const undo = (service: S) =>
+    change(service, () => client.undo(selected!.id, service, service.scope ?? "household"), words.undone);
   async function checkAll() {
     if (checking) return;
     checking = true;
     try {
-      const result = await artistLinks.review();
-      toast.success(
-        result.queued
-          ? "Checking every library artist on your services. This runs in the background."
-          : "Allstarr is already checking your artists.",
-      );
+      const result = await client.review();
+      toast.success(result.queued ? words.checking : `Allstarr is already checking your ${words.many}.`);
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : "The check could not start. Try again.");
     } finally {
@@ -175,7 +170,7 @@
       .schema()
       .then(schema => (providers = schema.providers))
       .catch(() => {});
-    if (initialArtist) void openArtist(initialArtist);
+    if (initialId) void openRow(initialId);
     const unsubscribe = liveUpdates.subscribe(() => {
       if (document.visibilityState !== "hidden") scheduler.schedule();
     }, 10000);
@@ -189,37 +184,38 @@
   });
 </script>
 
-<section class="artist-links-page" class:panel-open={open} aria-busy={loading}>
-  <header class="artists-heading">
-    <div class="artists-title">
+<section class="link-review-page" class:panel-open={open} aria-busy={loading}>
+  <header class="link-heading">
+    <div class="link-title">
       <h2>Matches</h2>
-      <MatchKindSwitch active="artists" /><Button
+      <MatchKindSwitch active={kind} {albums} /><Button
         variant="outline"
         size="sm"
         disabled={checking}
         onclick={() => void checkAll()}
       >
-        Check all artists again
+        Check all {words.many} again
       </Button>
     </div>
     {#if counts}<PageStatus
-        label="Artist links"
+        label={kind === "artists" ? "Artist links" : "Album links"}
         items={[
-          { label: countLabel(counts.all, "library artist"), emphasis: true },
-          { label: `${formatCount(counts.linked)} linked by shared songs` },
+          { label: countLabel(counts.all, `library ${words.one}`), emphasis: true },
+          { label: `${formatCount(counts.linked)} linked by ${words.linkedBy}` },
           {
             label: `${formatCount(counts.needsLook)} ${counts.needsLook === 1 ? "needs" : "need"} a look`,
             tone: counts.needsLook ? "warn" : "neutral",
           },
+          ...(unchecked ? [{ label: `${formatCount(unchecked)} still to check` }] : []),
           { label: `${formatCount(counts.decided)} decided by you`, hideOnPhone: true },
         ]}
       />{/if}
   </header>
-  <div class="artists-controls">
+  <div class="link-controls">
     <FilterSegments
       bind:value={filter}
-      storageKey="matches.artists.filter"
-      label="Artist filters"
+      storageKey={`matches.${kind}.filter`}
+      label={kind === "artists" ? "Artist filters" : "Album filters"}
       options={[
         { id: "needs-look", label: "Needs a look", count: counts?.needsLook },
         { id: "linked", label: "Linked", count: counts?.linked },
@@ -229,36 +225,40 @@
       ]}
     />
     <SearchField
-      class="artists-search"
+      class="link-search"
       bind:value={searchInput}
-      label="Search artists"
-      placeholder="Search artists"
+      label={`Search ${words.many}`}
+      placeholder={`Search ${words.many}`}
       hiddenLabel
     />
   </div>
-  {#if error}<ErrorState administrator title="Artists could not load" detail={error} onretry={() => refresh()} />{/if}
+  {#if error}<ErrorState administrator title={`${Many} could not load`} detail={error} onretry={() => refresh()} />{/if}
+  {#if data?.problem && unchecked && !data.checking}<ErrorState
+      title="The last check stopped"
+      detail={data.problem}
+      onretry={checkAll}
+    />{/if}
   {#if loading && !data}<RowsSkeleton count={6} />
   {:else if rows.length}
-    <div class="artist-list">
-      {#each rows as row (row.id)}{@const state = artistPill(row.status)}
+    <div class="link-list" class:round={kind === "artists"}>
+      {#each rows as row (row.id)}{@const state = review.pill(row.status)}
         <ItemRow
-          title={row.name}
-          subtitle={artistSummary(row)}
+          title={review.name(row)}
+          subtitle={review.summary(row)}
           attention={row.status === "needs-look"}
           selected={open && selected?.id === row.id}
-          actionLabel={`Open ${row.name}`}
-          onclick={() => openArtist(row.id, row)}
+          actionLabel={`Open ${review.name(row)}`}
+          onclick={() => openRow(row.id, row)}
         >
           {#snippet leading()}<MediaArtwork
-              class="artist-art"
               url={row.imageUrl}
-              fallback={row.name.trim()[0]?.toUpperCase() ?? "?"}
+              fallback={review.name(row).trim()[0]?.toUpperCase() ?? "?"}
             />{/snippet}
           {#snippet chips()}{#if row.services.length}<span
                 class="services"
                 aria-label={`On ${row.services.map(service => service.providerName).join(", ")}`}
               >
-                {#each row.services as service (`${service.providerId}:${service.artistId}`)}<span
+                {#each row.services as service (`${service.providerId}:${review.key(service)}`)}<span
                     class:dim={service.state === "candidate" || service.state === "not-same"}
                   >
                     <ProviderMark
@@ -279,71 +279,76 @@
   {:else if !error && data}
     <EmptyState
       title={search
-        ? "No artists match this search"
+        ? `No ${words.many} match this search`
         : filter === "needs-look"
-          ? "Nothing needs you right now"
-          : "No artists in this filter"}
+          ? unchecked
+            ? "Nothing needs you so far"
+            : "Nothing needs you right now"
+          : `No ${words.many} in this filter`}
       description={filter === "needs-look" && !search
-        ? "Artists that share songs link on their own. Allstarr asks here only about same-named artists that don't."
+        ? unchecked && looking
+          ? words.first
+          : words.quiet
         : "Try another filter or search."}
     />
   {/if}
 </section>
-<ArtistLinkPanel
+<LinkReviewPanel
   bind:open
-  artist={selected}
+  {review}
+  row={selected}
   {providers}
   loading={panelLoading}
   error={panelError}
   {busy}
   onanswer={answer}
   onundo={undo}
-  onretry={() => selected && openArtist(selected.id, selected)}
-  onPrevious={selectedIndex > 0 ? () => openArtist(rows[selectedIndex - 1].id, rows[selectedIndex - 1]) : undefined}
+  onretry={() => selected && openRow(selected.id, selected)}
+  onPrevious={selectedIndex > 0 ? () => openRow(rows[selectedIndex - 1].id, rows[selectedIndex - 1]) : undefined}
   onNext={selectedIndex >= 0 && selectedIndex < rows.length - 1
-    ? () => openArtist(rows[selectedIndex + 1].id, rows[selectedIndex + 1])
+    ? () => openRow(rows[selectedIndex + 1].id, rows[selectedIndex + 1])
     : undefined}
 />
 
 <style>
-  .artist-links-page {
+  .link-review-page {
     display: grid;
     min-width: 0;
     align-content: start;
     gap: var(--space-4);
   }
-  .artists-heading {
+  .link-heading {
     display: grid;
     gap: var(--space-3);
   }
-  .artists-title {
+  .link-title {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3);
   }
-  .artists-title h2 {
+  .link-title h2 {
     margin: 0;
     font-size: var(--text-section);
   }
-  .artists-title > :global(:last-child) {
+  .link-title > :global(:last-child) {
     margin-left: auto;
   }
-  .artists-controls {
+  .link-controls {
     display: grid;
     gap: var(--space-3);
     min-width: 0;
   }
-  .artists-controls :global(.artists-search) {
+  .link-controls :global(.link-search) {
     max-width: 420px;
   }
-  .artist-list {
+  .link-list {
     min-width: 0;
     overflow: hidden;
     border: 1px solid var(--color-edge);
     border-radius: var(--radius-list);
   }
-  .artist-list :global(.artist-art) {
+  .link-list.round :global(.media-art) {
     border-radius: 50%;
   }
   .services {
@@ -359,7 +364,7 @@
     opacity: 0.35;
   }
   @media (max-width: 599px) {
-    .artists-title:has(:global(.match-kind)) h2 {
+    .link-title:has(:global(.match-kind)) h2 {
       position: absolute;
       width: 1px;
       height: 1px;

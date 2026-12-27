@@ -226,7 +226,7 @@ for (const width of [390, 1280])
         "aria-checked",
         "true",
       );
-      const rows = page.locator(".artist-list .item-row");
+      const rows = page.locator(".link-list .item-row");
       await expect(rows).toHaveCount(1);
       await expect(rows.first()).toContainText("47 songs · Spotify: same name, no shared songs yet");
       if (width <= 760) await expectContainedMobileGeometry(page);
@@ -289,12 +289,12 @@ test("Not the same can be saved just for you, and a decided artist explains itse
   await page.keyboard.press("Escape");
 
   await page.getByRole("radio", { name: "By you 1", exact: true }).click();
-  await expect(page.locator(".artist-list .item-row")).toContainText([
+  await expect(page.locator(".link-list .item-row")).toContainText([
     "88 songs · Deezer marked as the same artist for the household",
   ]);
   await page.getByRole("radio", { name: /^All 5$/ }).click();
   await page.getByRole("searchbox", { name: "Search artists" }).fill("say");
-  await expect(page.locator(".artist-list .item-row")).toHaveCount(1);
+  await expect(page.locator(".link-list .item-row")).toHaveCount(1);
   await page.getByRole("button", { name: "Open Say Now", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Say Now", exact: true })).toContainText(
     "No service has an artist by this name yet.",

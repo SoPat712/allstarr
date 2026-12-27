@@ -1,18 +1,16 @@
-<script lang="ts">
+<script lang="ts" generics="R extends LinkRow<S>, S extends LinkService">
   import Fact from "$lib/components/patterns/Fact.svelte";
   import Facts from "$lib/components/patterns/Facts.svelte";
   import type { ProviderDefinition } from "$lib/api";
-  import {
-    artistScopes,
-    artistSections,
-    inAppsNow,
-    serviceDetail,
-    type ArtistLinkRow,
-    type ArtistLinkScope,
-    type ArtistLinkService,
-  } from "$lib/artist-links";
-  import { countLabel } from "$lib/count-label";
   import { formatLocalDateTime } from "$lib/dates";
+  import {
+    linkScopes,
+    linkSections,
+    type LinkReview,
+    type LinkRow,
+    type LinkScope,
+    type LinkService,
+  } from "$lib/link-review";
   import { findProviderDefinition } from "$lib/sources";
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
   import ProviderMark from "$lib/components/ProviderMark.svelte";
@@ -24,7 +22,8 @@
 
   let {
     open = $bindable(false),
-    artist,
+    review,
+    row,
     providers,
     loading = false,
     error = "",
@@ -36,13 +35,14 @@
     onNext,
   }: {
     open?: boolean;
-    artist: ArtistLinkRow | null;
+    review: LinkReview<R, S>;
+    row: R | null;
     providers: ProviderDefinition[];
     loading?: boolean;
     error?: string;
     busy?: string;
-    onanswer: (service: ArtistLinkService, same: boolean, scope: ArtistLinkScope) => void;
-    onundo: (service: ArtistLinkService) => void;
+    onanswer: (service: S, same: boolean, scope: LinkScope) => void;
+    onundo: (service: S) => void;
     onretry: () => void;
     onPrevious?: () => void;
     onNext?: () => void;
@@ -50,62 +50,80 @@
 
   // One choice of who an answer is for covers both buttons, as song matches do.
   let scope = $state<string>("household");
-  const sections = $derived(artist ? artistSections(artist) : []);
+  const words = $derived(review.words);
+  const name = $derived(row ? review.name(row) : "");
+  const sections = $derived(row ? linkSections(row.services, words) : []);
   const asking = $derived(sections.some(section => section.id === "ask"));
-  const checkedAt = $derived(artist?.services.find(service => service.checkedAt)?.checkedAt);
-  const key = (service: ArtistLinkService) => `${service.providerId}:${service.artistId}`;
+  const checkedAt = $derived(row?.checkedAt ?? row?.services.find(service => service.checkedAt)?.checkedAt);
+  const key = (service: S) => `${service.providerId}:${review.key(service)}`;
 </script>
 
 <SidePanel
   bind:open
-  title={artist?.name ?? "Artist"}
-  description={artist ? `${countLabel(artist.songCount, "song")} in your library` : undefined}
-  navigationLabel="artist"
+  title={name || (review.kind === "artists" ? "Artist" : "Album")}
+  description={row ? review.facts(row) : undefined}
+  navigationLabel={words.one}
   {onPrevious}
   {onNext}
 >
   {#snippet artwork()}<MediaArtwork
-      class="artist-art"
-      url={artist?.imageUrl}
-      fallback={artist?.name.trim()[0]?.toUpperCase() ?? "?"}
+      class={review.kind === "artists" ? "round-art" : ""}
+      url={row?.imageUrl}
+      fallback={name.trim()[0]?.toUpperCase() ?? "?"}
     />{/snippet}
-  {#if error}<ErrorState administrator title="This artist could not load" detail={error} {onretry} />
-  {:else if !artist || (loading && !artist.services.length)}<RowsSkeleton count={3} />
+  {#if error}<ErrorState administrator title={`This ${words.one} could not load`} detail={error} {onretry} />
+  {:else if !row || (loading && !row.services.length)}<RowsSkeleton count={3} />
   {:else}
-    <div class="artist-links">
+    <div class="link-review">
       {#if asking}<p class="how">
-          <strong>How this works.</strong> When a service artist shares songs with your library artist, Allstarr treats them
-          as one artist: apps show one entry with every song from both. Without shared songs it keeps them apart, so a different
-          person with the same name never gets mixed in.
+          <strong>How this works.</strong>
+          {words.how}
         </p>{/if}
       {#each sections as section (section.id)}
         <section aria-label={section.label}>
           <h3 class="sec-label">{section.label}</h3>
           <ul class="links">
             {#each section.services as service (key(service))}
-              <li class="link" class:ask={section.id === "ask"}>
-                <ProviderMark
+              {@const cover = review.serviceCover?.(service)}
+              {#snippet mark(decorative: boolean)}<ProviderMark
+                  {decorative}
                   id={service.providerId}
                   definition={findProviderDefinition(providers, service.providerId)}
                   label={service.providerName}
-                />
+                />{/snippet}
+              <li class="link" class:ask={section.id === "ask"} class:covered={cover}>
+                {#if cover}<MediaArtwork
+                    url={cover.url}
+                    fallback={review.serviceName(service).trim()[0]?.toUpperCase() ?? "?"}
+                  />{:else}{@render mark(false)}{/if}
                 <div class="link-copy">
-                  <strong>{service.name} · {service.providerName}</strong> <small>{serviceDetail(service)}</small>
+                  {#if cover}<strong>{review.serviceName(service)}</strong>
+                    <small class="on-service">{@render mark(true)}{cover.facts}</small>
+                  {:else}<strong>{review.serviceName(service)} · {service.providerName}</strong>{/if}
+                  <small>{review.serviceDetail(service)}</small>
+                  {#each section.id === "ask" ? (review.differences?.(service) ?? []) : [] as side (side.label)}
+                    <div class="side">
+                      <span>{side.label}</span>
+                      <ul>
+                        {#each side.items as item}<li>{item}</li>{/each}
+                      </ul>
+                    </div>
+                  {/each}
                 </div>
                 <div class="link-actions">
                   {#if section.id === "ask"}
                     <SplitButton
-                      label="Same artist"
-                      options={artistScopes}
+                      label={words.same}
+                      options={linkScopes}
                       bind:value={scope}
                       disabled={Boolean(busy)}
-                      onclick={() => onanswer(service, true, scope as ArtistLinkScope)}
+                      onclick={() => onanswer(service, true, scope as LinkScope)}
                     />
                     <Button
                       variant="outline"
                       size="sm"
                       disabled={Boolean(busy)}
-                      onclick={() => onanswer(service, false, scope as ArtistLinkScope)}
+                      onclick={() => onanswer(service, false, scope as LinkScope)}
                     >
                       Not the same
                     </Button>
@@ -114,7 +132,7 @@
                       variant="outline"
                       size="sm"
                       disabled={Boolean(busy)}
-                      onclick={() => onanswer(service, false, scope as ArtistLinkScope)}
+                      onclick={() => onanswer(service, false, scope as LinkScope)}
                     >
                       Not the same
                     </Button>
@@ -129,10 +147,10 @@
           </ul>
         </section>
       {:else}<p class="none">
-          No service has an artist by this name yet. Allstarr looks again when it next checks your artists.
+          {words.none}
         </p>{/each}
       <Facts>
-        <Fact label="In apps now">{inAppsNow(artist)}</Fact>
+        <Fact label="In apps now">{review.inAppsNow(row)}</Fact>
         {#if checkedAt}<Fact label="Checked">
             <time datetime={checkedAt}>{formatLocalDateTime(checkedAt)}</time>
           </Fact>{/if}
@@ -142,10 +160,10 @@
 </SidePanel>
 
 <style>
-  :global(.artist-art) {
+  :global(.round-art) {
     border-radius: 50%;
   }
-  .artist-links {
+  .link-review {
     display: grid;
     gap: var(--space-5);
   }
@@ -186,6 +204,23 @@
     width: 32px;
     height: 32px;
   }
+  .link.covered {
+    grid-template-columns: 56px minmax(0, 1fr);
+    align-items: start;
+  }
+  .link > :global(.media-art) {
+    width: 56px;
+    height: 56px;
+  }
+  .on-service {
+    display: flex !important;
+    align-items: center;
+    gap: var(--space-1);
+  }
+  .link .on-service :global(.provider-mark) {
+    width: 16px;
+    height: 16px;
+  }
   .link-copy {
     min-width: 0;
   }
@@ -200,6 +235,20 @@
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
     line-height: 1.45;
+  }
+  .side {
+    margin-top: var(--space-2);
+    font-size: var(--text-xs);
+    line-height: 1.5;
+  }
+  .side span {
+    color: var(--color-ink-muted);
+  }
+  .side ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-wrap: anywhere;
   }
   .link-actions {
     display: flex;
