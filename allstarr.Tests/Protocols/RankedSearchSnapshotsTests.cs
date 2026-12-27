@@ -486,6 +486,31 @@ public sealed class RankedSearchSnapshotsTests
     }
 
     [Fact]
+    public async Task ATopResultThatWasNamedStaysUntilASurerOneIs()
+    {
+        var clock = new ManualTimeProvider();
+        var emitted = Channel.CreateUnbounded<JsonNode>();
+        var snapshots = new RankedSearchSnapshots("hello", 10, ["songs"], null, clock,
+            (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; });
+        snapshots.Expect(4);
+        var running = snapshots.RunAsync(CancellationToken.None);
+        var tops = new List<string?>();
+        foreach (var (service, artist) in new[] { ("deezer", "Adele"), ("qobuz", "Adele"), ("tidal", "Another Band"), ("melon", "Night Uploads"), ("genie", "Somebody Else") })
+        {
+            var song = new Song { Id = service + artist, Title = "Hello", Artist = artist, Duration = 200 };
+            await snapshots.AddAsync(service, [ServiceRow(song.Id, service, song)], CancellationToken.None, listing: SearchListing.Of([song], [], []));
+            var delay = TimeSpan.FromMilliseconds(tops.Count == 0 ? 400 : 250);
+            await clock.WaitForTimersAsync(delay);
+            clock.Advance(delay);
+            tops.Add((await emitted.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)))["top"]?["Id"]!.GetValue<string>());
+        }
+        snapshots.Complete([]);
+        await running.WaitAsync(TimeSpan.FromSeconds(5));
+        // Two of five no longer make half of the services, and nothing else is any surer.
+        Assert.Equal([null, "deezerAdele", "deezerAdele", "deezerAdele", "deezerAdele"], tops);
+    }
+
+    [Fact]
     public async Task TheLastSnapshotNamesItsBestAnswerThoughNoTwoServicesAgree()
     {
         var clock = new ManualTimeProvider();

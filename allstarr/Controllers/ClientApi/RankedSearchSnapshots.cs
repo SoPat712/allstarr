@@ -158,6 +158,8 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
     // How many services were asked for songs, albums and artists, or none when nobody said, and how many have answered.
     private volatile int asked;
     private int answered;
+    // The top result apps were last given.
+    private RankedSearchRow? lastTop;
     // Service artists that matched songs tie to a library artist; they live in that artist's alsoOn instead.
     private IReadOnlySet<string> linked = new HashSet<string>();
     // Library artists by normalized name, so a same-named service artist can name the one it might be.
@@ -579,7 +581,10 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         // The best fit by its names is only proposed. Whether it leads is for the rest of the answer to say.
         var (lead, leadAgreed) = Lead(exact ?? best, visible, reading, Agreed, token);
         // Until half of the services have answered, and they or the listener's library stand behind it, it may still be another.
-        if (late == null && asked > 0 && (answered * 2 < asked || !leadAgreed && lead?.Native == null)) lead = null;
+        // One that was named stays until a surer one is.
+        if (late == null && asked > 0 && (answered * 2 < asked || !leadAgreed && lead?.Native == null))
+            lead = lastTop == null ? null : all.FirstOrDefault(row => row == lastTop || row.Copies.Contains(lastTop));
+        lastTop = lead;
         if (lead != null && !visible[lead.Section].Contains(lead))
             visible[lead.Section] = visible[lead.Section].Take(limit - 1).Append(lead).ToArray();
         ++revision;
