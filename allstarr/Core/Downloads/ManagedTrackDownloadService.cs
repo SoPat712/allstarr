@@ -339,7 +339,7 @@ public sealed class ManagedTrackDownloadService(
                             ReopensAt(candidate.Provider.Id, candidateAccountId, error.RetryAfter), planned: false);
                     return ManagedTrackDownloadResult.Failure(
                         "managed_download_unavailable",
-                        "The track is unavailable from authorized download providers.");
+                        "This source can't download the song.");
                 }
 
                 // Only downloads that are kept or added reach this service, never playback, so each start takes a

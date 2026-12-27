@@ -68,7 +68,7 @@ public sealed partial class SongReplacements
             if (download.Wait is { } wait)
             {
                 await SayAsync(db, row, (download.Error ?? "Waiting for the service to send the new version.") +
-                    " You can also stop and pick another version.", token);
+                    " You can also pick another version.", token);
                 return wait;
             }
             if (download.Path == null)

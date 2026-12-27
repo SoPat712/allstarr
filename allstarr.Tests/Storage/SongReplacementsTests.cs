@@ -340,7 +340,7 @@ public sealed class SongReplacementsTests : IAsyncLifetime
         _downloads.Wait = "The service didn't send the song this time.";
         Assert.Equal(DurableJobCompletionKind.Deferred, (await _replacements.ExecuteAsync(new(claim, Mock.Of<IServiceProvider>()), default)).Kind);
         await _replacements.ExecuteAsync(new(claim with { AttemptNumber = 2 }, Mock.Of<IServiceProvider>()), default);
-        Assert.Equal(["Getting the new version.", "The service didn't send the song this time. You can also stop and pick another version."], said);
+        Assert.Equal(["Getting the new version.", "The service didn't send the song this time. You can also pick another version."], said);
 
         _downloads.Wait = null;
         Assert.Equal(DurableJobCompletionKind.Succeeded,
