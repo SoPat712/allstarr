@@ -26,12 +26,8 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
     private const int Offered = 5;
     // Service albums read and compared for one library album: a few services, each with an edition or two.
     private const int Compared = 8;
-    // Copies of one song differ by seconds between pressings and services, as the matcher allows for library copies.
-    private const int SameSongSeconds = 12;
 
     internal V2Provider? ServiceProvider(string albumId) => libraryArtists?.ServiceProvider(albumId, V2IdKind.Album);
-
-    internal sealed record LibrarySong(string Title, string Artist, long? Milliseconds, string? Id = null);
 
     private sealed record Candidate(Album Album, string? Tag)
     {
@@ -119,18 +115,13 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
                 var own = await LibrarySongsAsync(http, execution, albums, item.Album.Id);
                 item.Songs = own.Count > 0 ? own.Count : item.Album.SongCount;
                 item.Compared = own.Count > 0;
-                var left = full.Songs.ToList();
-                foreach (var song in own)
-                    if (left.FindIndex(candidate => SameSong(song, item.Album.Title, candidate, full.Title)) is >= 0 and var found)
-                    {
-                        if (song.Id != null) item.Pairs.TryAdd(Row(left[found]), song.Id);
-                        left.RemoveAt(found);
-                        item.Matched++;
-                    }
-                // A list the service cut short says nothing about the songs it leaves out, so on its own it proves only
-                // what every library song found on it proves; a proof made before still stands.
-                item.Proven = item.Owned > 0 || item.Matched > 0 &&
-                    (item.Matched == own.Count || !cut && item.Matched == Math.Min(own.Count, full.Songs.Count)) ||
+                foreach (var (song, found) in AlbumSongs.Shared(own, item.Album.Title, full.Songs, full.Title))
+                {
+                    if (song.Id != null) item.Pairs.TryAdd(Row(found), song.Id);
+                    item.Matched++;
+                }
+                // A list the service cut short can still leave a proof made before standing.
+                item.Proven = item.Owned > 0 || AlbumSongs.Prove(item.Matched, own.Count, full) ||
                     cut && own.Count > 0 && own.Count - item.Matched <= ServiceAlbumReads.Unlisted(full) &&
                     (await RememberedAsync(RememberedKey(execution, item.Album.Id))).Any(twin => SameRelease(twin.AlbumId, album.Id));
             }
@@ -256,7 +247,7 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
                     var at = song.Id is not { } ownId ? -1
                         : left.FindIndex(other => rows.GetValueOrDefault(other.Song.Id)?.LibraryItemId is { } owned && Key(owned) == Key(ownId));
                     if (at >= 0) recorded++;
-                    else at = left.FindIndex(other => SameSong(song, album.Title, other.Song, item.Title));
+                    else at = left.FindIndex(other => AlbumSongs.SameSong(song, album.Title, other.Song, item.Title));
                     if (at < 0) continue;
                     left.RemoveAt(at);
                     matched++;
@@ -470,7 +461,7 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
             : "Same title and artist. None of its songs match by title and length.";
     }
 
-    private static async Task<IReadOnlyList<LibrarySong>> LibrarySongsAsync(HttpContext http, ProtocolExecutionContext execution,
+    private static async Task<IReadOnlyList<AlbumSongs.LibrarySong>> LibrarySongsAsync(HttpContext http, ProtocolExecutionContext execution,
         V2AlbumEndpoints albums, string albumId)
     {
         using var document = await albums.LibraryAsync(http, execution, new()
@@ -482,25 +473,12 @@ public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicC
             ["limit"] = "300"
         });
         return V2AlbumEndpoints.Items(document).Where(item => String(item, "Type") == "Audio" && String(item, "Name") is { Length: > 0 })
-            .Select(item => new LibrarySong(String(item, "Name")!,
+            .Select(item => new AlbumSongs.LibrarySong(String(item, "Name")!,
                 string.Join(", ", Refs(item, "ArtistItems").Select(artist => artist.Name)) is { Length: > 0 } artists ? artists : String(item, "AlbumArtist") ?? "",
                 item.TryGetProperty("RunTimeTicks", out var ticks) && ticks.TryGetInt64(out var value) && value > 0 ? value / TimeSpan.TicksPerMillisecond : null,
                 String(item, "Id")))
             .ToArray();
     }
-
-    // The same title and the same version of it, on albums already of one name and artist: a live take, a remix or a
-    // re-recording is another song. Lengths must be close where both are stated; where one is not, as in some
-    // services' album lists, the song's own artists must agree instead.
-    internal static bool SameSong(LibrarySong own, string? ownAlbum, Song song, string? album) =>
-        FuzzyMatcher.RecordingVersionsMatch(own.Title, ownAlbum, song.Title, album) &&
-        FuzzyMatcher.TitleAnnotationsMatch(own.Title, own.Artist, song.Title, song.Artist) &&
-        FuzzyMatcher.NormalizeTitleForMatching(own.Title, own.Artist, song.Artist) ==
-        FuzzyMatcher.NormalizeTitleForMatching(song.Title, song.Artist, own.Artist) &&
-        (own.Milliseconds is > 0 && song.Duration is > 0
-            ? Math.Abs(own.Milliseconds.Value - song.Duration.Value * 1000L) <= SameSongSeconds * 1000L
-            : FuzzyMatcher.SplitCredits(own.Artist).Select(FuzzyMatcher.NormalizeForMatching)
-                .Intersect(FuzzyMatcher.SplitCredits(song.Artist).Select(FuzzyMatcher.NormalizeForMatching), StringComparer.Ordinal).Any());
 
     private static string Key(string id) => Guid.TryParse(id, out var parsed) ? parsed.ToString("N") : id;
 

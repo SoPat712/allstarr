@@ -140,7 +140,7 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
 
     /// <summary>
     /// The service artists proven to be a library artist, each with why: a person's answer (<c>fix</c>), songs with the
-    /// same ISRC on both sides (<c>songs</c>), or a same-named service artist carrying the library artist's MusicBrainz
+    /// same ISRC or an album with the same songs on both sides (<c>songs</c>), or a same-named service artist carrying the library artist's MusicBrainz
     /// artist id (<c>musicbrainz</c>). A service artist a person refused, or one whose MusicBrainz artist id differs
     /// from the library's, is left out even when songs tie it.
     /// </summary>

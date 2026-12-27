@@ -11891,7 +11891,7 @@
           },
           "by": {
             "type": "string",
-            "description": "\u0060songs\u0060 when they share songs (the same ISRC in the library and on the service), \u0060fix\u0060 when a person said so."
+            "description": "\u0060songs\u0060 when they share songs (the same ISRC in the library and on the service, or the same songs on \u0060album\u0060), \u0060fix\u0060 when a person said so."
           },
           "scope": {
             "type": [
@@ -11899,6 +11899,13 @@
               "string"
             ],
             "description": "For a fix: \u0060household\u0060 when an administrator set it for everyone, \u0060you\u0060 when it is this listener\u0027s own."
+          },
+          "album": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "On a \u0060songs\u0060 link that stands by an album both have with the same songs on it: that album\u0027s title, as the library has it. Absent when ISRCs prove the link."
           }
         }
       },
@@ -11940,7 +11947,7 @@
             "items": {
               "$ref": "#/components/schemas/V2ArtistCandidate"
             },
-            "description": "Service artists with the same name that nothing ties to this artist: no shared song and no answer. They could be the same artist; a person decides with the link routes."
+            "description": "Service artists with the same name that nothing ties to this artist: no shared song, no album with the same songs and no answer. They could be the same artist; a person decides with the link routes."
           }
         }
       },
@@ -12141,7 +12148,7 @@
           },
           "by": {
             "type": "string",
-            "description": "Why it is this artist: \u0060id\u0060 (it is the artist asked for), \u0060musicbrainz\u0060 (the same MusicBrainz artist id as the library artist), \u0060songs\u0060 (songs with the same ISRC in the library and on the service), \u0060fix\u0060 (a person said so) or, between two services, \u0060albums\u0060 (the same name and a shared album)."
+            "description": "Why it is this artist: \u0060id\u0060 (it is the artist asked for), \u0060musicbrainz\u0060 (the same MusicBrainz artist id as the library artist), \u0060songs\u0060 (songs with the same ISRC in the library and on the service, or an album with the same songs on both), \u0060fix\u0060 (a person said so) or, between two services, \u0060albums\u0060 (the same name and a shared album)."
           },
           "aliases": {
             "type": [
@@ -13557,7 +13564,7 @@
               "null",
               "string"
             ],
-            "description": "On libraryArtist, why they are the same: \u0060songs\u0060 (songs with the same ISRC in the library and on the service), \u0060musicbrainz\u0060 (both carry the same MusicBrainz artist id) or \u0060fix\u0060 (a person said so)."
+            "description": "On libraryArtist, why they are the same: \u0060songs\u0060 (songs with the same ISRC in the library and on the service, or an album with the same songs on both), \u0060musicbrainz\u0060 (both carry the same MusicBrainz artist id) or \u0060fix\u0060 (a person said so)."
           },
           "reason": {
             "type": [

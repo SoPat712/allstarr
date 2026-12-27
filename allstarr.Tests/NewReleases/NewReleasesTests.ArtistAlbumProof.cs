@@ -1,0 +1,300 @@
+using allstarr.Core.Jobs;
+using allstarr.Core.Matching;
+using allstarr.Core.Protocols;
+using allstarr.Models.Domain;
+using allstarr.Models.Search;
+using Microsoft.EntityFrameworkCore;
+using Moq;
+
+namespace allstarr.Tests;
+
+public sealed partial class NewReleasesTests
+{
+    private static readonly string[] ProofTitles = ["Kelp", "Undertow", "Salt Lamp", "Harbor Wall", "Slack Tide"];
+
+    [Fact]
+    public async Task ArtistAlbumProof_JoinsTheOneNamesakeWhoseAlbumHasTheLibrarysSongs()
+    {
+        await LibraryAlbumAsync("Lanterns Over Kelp", ProofTitles);
+        var service = new ProofService();
+        service.Artist("deezer", "real", ("Lanterns Over Kelp (Deluxe Edition)", [.. ProofTitles, "Bonus Lamp"]));
+        service.Artist("deezer", "namesake", ("Lanterns Over Kelp", ["Neon", "Glass", "Wire", "Static", "Chrome"]));
+        var index = ArtistIndex(service.Gateway.Object);
+        Assert.Empty(await index.ReadAsync(_first, "Artist"));
+
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+
+        var proof = await index.ReadProofAsync(_first, "Artist");
+        Assert.Equal(new LibraryArtistLink("deezer", "real"), Assert.Single(proof.Songs));
+        Assert.Equal(new LibraryArtistAlbum("deezer", "real", "Lanterns Over Kelp"), Assert.Single(proof.Albums));
+        // Search reads saved links, so it hides the service's row from here on.
+        Assert.Equal(new LibraryArtistLink("deezer", "real"), Assert.Single((await index.ReadSavedAsync(_first, ["Artist"]))["Artist"]));
+        // Only the other one is left for a person.
+        Assert.Equal("namesake", Assert.Single((await index.ReadReviewAsync(_first, ["Artist"]))["Artist"].Candidates).ArtistId);
+        // Reading asks no service, and what was compared is not compared again.
+        var reads = service.Reads;
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+        Assert.Equal(reads, service.Reads);
+    }
+
+    [Fact]
+    public async Task ArtistAlbumProof_AnAlbumOfTheSameTitleWithOtherSongsLengthsOrVersionsProvesNothing()
+    {
+        await LibraryAlbumAsync("Lanterns Over Kelp", ProofTitles);
+        var service = new ProofService();
+        service.Artist("deezer", "other-songs", ("Lanterns Over Kelp", ["Neon", "Glass", "Wire", "Static", "Chrome"]));
+        service.Artist("qobuz", "other-lengths", ("Lanterns Over Kelp", ProofTitles), seconds: 240);
+        service.Artist("tidal", "live-takes", ("Lanterns Over Kelp", [.. ProofTitles.Select(title => title + " (Live)")]));
+        // The name is what is in question, so a song agreeing by its artist's name alone is no evidence.
+        service.Artist("apple-musickit", "no-lengths", ("Lanterns Over Kelp", ProofTitles), seconds: null);
+        service.Artist("spotify", "part-of-them", ("Lanterns Over Kelp", ["Kelp", "Undertow", "Salt Lamp", "Harbor Wall", "Chrome"]));
+        var index = ArtistIndex(service.Gateway.Object);
+
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+
+        Assert.Empty(await index.ReadAsync(_first, "Artist"));
+        Assert.Equal(5, (await index.ReadReviewAsync(_first, ["Artist"]))["Artist"].Candidates.Count);
+    }
+
+    [Fact]
+    public async Task ArtistAlbumProof_ASelfTitledAlbumCountsBecauseItsSongsProveIt()
+    {
+        await LibraryAlbumAsync("Artist", ProofTitles);
+        var service = new ProofService();
+        service.Artist("deezer", "real", ("Artist", ProofTitles));
+        service.Artist("qobuz", "namesake", ("Artist", ["Neon", "Glass", "Wire", "Static"]));
+        var index = ArtistIndex(service.Gateway.Object);
+
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+
+        Assert.Equal(new LibraryArtistLink("deezer", "real"), Assert.Single(await index.ReadAsync(_first, "Artist")));
+    }
+
+    [Fact]
+    public async Task ArtistAlbumProof_ASingleOrAShortEpIsTooLittleAndAsksNoService()
+    {
+        await LibraryAlbumAsync("Kelp", "Kelp");
+        await LibraryAlbumAsync("Tide EP", "Undertow", "Salt Lamp", "Harbor Wall");
+        var service = new ProofService();
+        service.Artist("deezer", "real", ("Kelp", ["Kelp"]), ("Tide EP", ["Undertow", "Salt Lamp", "Harbor Wall"]));
+        var index = ArtistIndex(service.Gateway.Object);
+
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+
+        Assert.Empty(await index.ReadAsync(_first, "Artist"));
+        service.Gateway.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ArtistAlbumProof_APersonsAnswerWinsAndTakingItBackLetsTheProofDecide()
+    {
+        await LibraryAlbumAsync("Lanterns Over Kelp", ProofTitles);
+        var service = new ProofService();
+        service.Artist("deezer", "real", ("Lanterns Over Kelp", ProofTitles));
+        service.Artist("deezer", "namesake", ("Glass Weather", ["Neon", "Glass", "Wire", "Static"]));
+        var index = ArtistIndex(service.Gateway.Object);
+        // Answered before the albums were ever compared.
+        Assert.True(await index.SetFixAsync(_first, "Artist", "deezer", "real", false));
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+        Assert.Empty(await index.ReadAsync(_first, "Artist"));
+        Assert.Empty((await index.ReadSavedAsync(_first, ["Artist"]))["Artist"]);
+
+        // An answered artist was no candidate, so its albums are compared once a search or a page has shown it again.
+        Assert.True(await index.SetFixAsync(_first, "Artist", "deezer", "real", null));
+        await index.RecordCandidatesAsync(_first, ["Artist"], service.Artists);
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+        Assert.Equal("real", Assert.Single(await index.ReadAsync(_first, "Artist")).ArtistId);
+
+        // "The other one is the artist" replaces what the album said, until it is taken back.
+        Assert.True(await index.SetFixAsync(_first, "Artist", "deezer", "namesake", true));
+        Assert.Equal("namesake", Assert.Single(await index.ReadAsync(_first, "Artist")).ArtistId);
+        Assert.Equal("namesake", Assert.Single((await index.ReadSavedAsync(_first, ["Artist"]))["Artist"]).ArtistId);
+        Assert.True(await index.SetFixAsync(_first, "Artist", "deezer", "namesake", null));
+        Assert.Equal("real", Assert.Single((await index.ReadSavedAsync(_first, ["Artist"]))["Artist"]).ArtistId);
+    }
+
+    [Fact]
+    public async Task ArtistAlbumProof_TwoNamesakesWithTheAlbumAreLeftToAPerson()
+    {
+        await LibraryAlbumAsync("Lanterns Over Kelp", ProofTitles);
+        var service = new ProofService();
+        service.Artist("deezer", "one", ("Lanterns Over Kelp", ProofTitles));
+        service.Artist("deezer", "two", ("Lanterns Over Kelp", ProofTitles));
+        // Another service has just the one.
+        service.Artist("qobuz", "only", ("Lanterns Over Kelp", ProofTitles));
+        var index = ArtistIndex(service.Gateway.Object);
+
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+
+        Assert.Equal([new LibraryArtistLink("qobuz", "only")], await index.ReadAsync(_first, "Artist"));
+        Assert.Equal(["one", "two"], (await index.ReadReviewAsync(_first, ["Artist"]))["Artist"].Candidates.Select(item => item.ArtistId).Order());
+        // Ruling one of them out leaves the other proven.
+        Assert.True(await index.SetFixAsync(_first, "Artist", "deezer", "one", false));
+        Assert.Contains(new LibraryArtistLink("deezer", "two"), await index.ReadAsync(_first, "Artist"));
+        Assert.True(await index.SetFixAsync(_first, "Artist", "deezer", "one", null));
+        Assert.Equal([new LibraryArtistLink("qobuz", "only")], await index.ReadAsync(_first, "Artist"));
+    }
+
+    [Fact]
+    public async Task ArtistAlbumProof_JoinsNothingWhereSharedIsrcsSpeakForAnotherArtist()
+    {
+        await LibraryAlbumAsync("Lanterns Over Kelp", ProofTitles);
+        var service = new ProofService();
+        service.Artist("deezer", "album-match", ("Lanterns Over Kelp", ProofTitles));
+        var index = ArtistIndex(service.Gateway.Object);
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+        Assert.Equal("album-match", Assert.Single(await index.ReadAsync(_first, "Artist")).ArtistId);
+
+        // One shared song each is no majority, so the songs tie nobody, but they do not agree with the album either.
+        await ArtistSongAsync("Loose", "voted");
+        await ArtistSongAsync("Stray", "album-match");
+        Assert.Empty(await index.ReadAsync(_first, "Artist"));
+        Assert.Empty((await index.ReadSavedAsync(_first, ["Artist"]))["Artist"]);
+
+        // With a majority the songs decide, and the album is not asked about on that service.
+        await ArtistSongAsync("Drift", "voted");
+        await ArtistSongAsync("Ebb", "voted");
+        Assert.Equal("voted", Assert.Single(await index.ReadAsync(_first, "Artist")).ArtistId);
+        var reads = service.Reads;
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+        Assert.Equal(reads, service.Reads);
+    }
+
+    [Fact]
+    public async Task ArtistAlbumProof_StandsWhileTheLibraryHasTheSongsAndEndsWithThem()
+    {
+        await LibraryAlbumAsync("Lanterns Over Kelp", ProofTitles);
+        var service = new ProofService();
+        service.Artist("deezer", "real", ("Lanterns Over Kelp", ProofTitles));
+        var index = ArtistIndex(service.Gateway.Object);
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+
+        await ArtistSongAsync("Something New", null);
+        Assert.Single(await index.ReadAsync(_first, "Artist"));
+
+        await using (var db = _factory.CreateDbContext())
+            await db.LibraryTracks.Where(track => track.Title == "Kelp" || track.Title == "Undertow").ExecuteDeleteAsync();
+        Assert.Empty(await index.ReadAsync(_first, "Artist"));
+    }
+
+    [Fact]
+    public async Task ArtistAlbumProof_AsksAgainOnlyWhenAServiceDidNotAnswer()
+    {
+        await LibraryAlbumAsync("Lanterns Over Kelp", ProofTitles);
+        var service = new ProofService { Down = "qobuz" };
+        service.Artist("deezer", "namesake", ("Glass Weather", ["Neon", "Glass", "Wire", "Static"]));
+        service.Artist("qobuz", "real", ("Lanterns Over Kelp", ProofTitles));
+        // Anyone can upload another act's album under its name.
+        service.Artist("soundcloud", "uploader", ("Lanterns Over Kelp", ProofTitles));
+        var index = ArtistIndex(service.Gateway.Object);
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+        Assert.Empty(await index.ReadAsync(_first, "Artist"));
+
+        service.Down = null;
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+
+        Assert.Equal([new LibraryArtistLink("qobuz", "real")], await index.ReadAsync(_first, "Artist"));
+        Assert.Equal(1, service.AlbumLists("namesake"));
+        Assert.Equal(0, service.AlbumLists("uploader"));
+    }
+
+    [Fact]
+    public async Task ArtistAlbumProof_AServiceStillShownTwiceIsComparedInTheBackgroundAfterASearch()
+    {
+        // Shared songs tie the artist on one service; the other one was never proven, so search showed it as a second row.
+        await LibraryAlbumAsync("Lanterns Over Kelp", ProofTitles);
+        await ArtistSongAsync("Single", "tied");
+        var service = new ProofService();
+        service.Artist("deezer", "tied", ("Lanterns Over Kelp", ProofTitles));
+        service.Artist("qobuz", "real", ("Lanterns Over Kelp", ProofTitles));
+        var index = ArtistIndex(service.Gateway.Object);
+        var links = new LibraryArtistLinks(index, _queue, _clock);
+        Assert.Equal("tied", Assert.Single(await index.ReadAsync(_first, "Artist")).ArtistId);
+
+        await links.RecordCandidatesAsync(_first, ["Artist"], service.Artists, default);
+        await links.RecordCandidatesAsync(_first, ["Artist"], service.Artists, default);
+        var claim = (await _queue.ClaimNextAsync("artist-links", [LibraryArtistLinks.JobType]))!;
+        Assert.Equal(0, service.Reads);
+        var done = await new LibraryArtistLinkJobHandler(index).ExecuteAsync(new(claim, Mock.Of<IServiceProvider>()), default);
+        await _queue.CompleteAsync(claim, done);
+
+        Assert.Equal(DurableJobCompletionKind.Succeeded, done.Kind);
+        Assert.Equal(["real", "tied"], (await links.ReadSavedAsync(_first, ["Artist"], default))["Artist"].Select(link => link.ArtistId).Order());
+        _clock.UtcNow = _clock.UtcNow.AddDays(1);
+        await links.RecordCandidatesAsync(_first, ["Artist"], service.Artists, default);
+        Assert.Null(await _queue.ClaimNextAsync("artist-links", [LibraryArtistLinks.JobType]));
+    }
+
+    private async Task LibraryAlbumAsync(string album, params string[] titles)
+    {
+        foreach (var title in titles)
+        {
+            var song = await ArtistSongAsync(title, null);
+            await using var db = _factory.CreateDbContext();
+            await db.LibraryTracks.Where(row => row.Id == song.Id).ExecuteUpdateAsync(set => set.SetProperty(row => row.Album, album));
+        }
+    }
+
+    // Services with artists called "Artist", their albums and songs; every song is three minutes unless told otherwise.
+    private sealed class ProofService
+    {
+        private readonly Dictionary<string, Album[]> _artists = [];
+        private readonly List<string> _lists = [];
+        public Mock<IProtocolProviderGateway> Gateway { get; } = new();
+        public List<Artist> Artists { get; } = [];
+        public string? Down { get; set; }
+        public int Reads { get; private set; }
+        public int AlbumLists(string artist) => _lists.Count(item => item == artist);
+
+        public ProofService()
+        {
+            Gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist", 0, 0, 20, null))
+                .ReturnsAsync(() => new SearchResult { Artists = [.. Artists] });
+            Gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>()))
+                .ReturnsAsync((ProtocolExecutionContext _, string provider, string artist, int _) =>
+                {
+                    Read(provider);
+                    _lists.Add(artist);
+                    return [.. _artists[artist].Select(album => new Album
+                    {
+                        Title = album.Title,
+                        Artist = album.Artist,
+                        ArtistId = album.ArtistId,
+                        ExternalProvider = provider,
+                        ExternalId = album.ExternalId,
+                        SongCount = album.SongCount
+                    })];
+                });
+            Gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()))
+                .ReturnsAsync((ProtocolExecutionContext _, string provider, string id) =>
+                {
+                    Read(provider);
+                    return _artists.Values.SelectMany(albums => albums).Single(album => album.ExternalId == id);
+                });
+        }
+
+        private void Read(string provider)
+        {
+            Reads++;
+            if (provider == Down) throw new HttpRequestException("down");
+        }
+
+        public void Artist(string provider, string id, params (string Title, string[] Songs)[] albums) => Add(provider, id, 180, albums);
+        public void Artist(string provider, string id, (string Title, string[] Songs) album, int? seconds) => Add(provider, id, seconds, [album]);
+
+        private void Add(string provider, string id, int? seconds, (string Title, string[] Songs)[] albums)
+        {
+            Artists.Add(new() { Name = "Artist", ExternalProvider = provider, ExternalId = id });
+            _artists[id] = [.. albums.Select((album, at) => new Album
+            {
+                Title = album.Title,
+                Artist = "Artist",
+                ArtistId = $"ext-{provider}-artist-{id}",
+                ExternalProvider = provider,
+                ExternalId = $"{id}-{at}",
+                SongCount = album.Songs.Length,
+                Songs = [.. album.Songs.Select(title => new Song { Title = title, Artist = "Artist", Duration = seconds })]
+            })];
+        }
+    }
+}

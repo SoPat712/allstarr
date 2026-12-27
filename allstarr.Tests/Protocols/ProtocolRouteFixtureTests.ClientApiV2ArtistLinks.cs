@@ -219,6 +219,27 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
+    public async Task ClientApiV2_ALinkThatStandsByAnAlbumsSongsNamesTheAlbum()
+    {
+        var links = new Mock<ILibraryArtistLinks>();
+        links.Setup(item => item.ReadComparisonAsync(It.IsAny<Guid>(), "Say Now", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LibraryArtistComparison(new([new("deezer", "1"), new("tidal", "9")], [])
+            {
+                Albums = [new("tidal", "9", "Brick By Brick")]
+            }, ["Brick By Brick"], 12, []));
+        links.Setup(item => item.ReadCandidatesAsync(It.IsAny<Guid>(), "Say Now", It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        using var client = ArtistLinksClient(links.Object, out var factory);
+        using (factory)
+        {
+            var shown = JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/artists/artist1/links"))!["links"]!.AsArray();
+            // Apps that know only "songs" and "fix" keep working; the album says which songs.
+            Assert.All(shown, link => Assert.Equal("songs", link!["by"]!.GetValue<string>()));
+            Assert.False(shown.Single(link => link!["source"]!.GetValue<string>() == "deezer")!.AsObject().ContainsKey("album"));
+            Assert.Equal("Brick By Brick", shown.Single(link => link!["source"]!.GetValue<string>() == "tidal")!["album"]!.GetValue<string>());
+        }
+    }
+
+    [Fact]
     public async Task ClientApiV2_SameNamedArtistsComeWithWhatAPersonComparesThemByAndStillLinkNothing()
     {
         var access = new Mock<IBackendLibraryAccessResolver>();

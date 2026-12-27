@@ -18,8 +18,13 @@ public sealed record V2ArtistLink(
     [property: JsonPropertyName("aliases"), Description("The same artist's older id, as search and artist pages use it today.")] IReadOnlyList<string> Aliases,
     [property: JsonPropertyName("source")] string Source,
     [property: JsonPropertyName("sourceName")] string SourceName,
-    [property: JsonPropertyName("by"), Description("`songs` when they share songs (the same ISRC in the library and on the service), `fix` when a person said so.")] string By,
-    [property: JsonPropertyName("scope"), Description("For a fix: `household` when an administrator set it for everyone, `you` when it is this listener's own.")] string? Scope);
+    [property: JsonPropertyName("by"), Description("`songs` when they share songs (the same ISRC in the library and on the service, or the same songs on `album`), `fix` when a person said so.")] string By,
+    [property: JsonPropertyName("scope"), Description("For a fix: `household` when an administrator set it for everyone, `you` when it is this listener's own.")] string? Scope)
+{
+    [JsonPropertyName("album"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("On a `songs` link that stands by an album both have with the same songs on it: that album's title, as the library has it. Absent when ISRCs prove the link.")]
+    public string? Album { get; init; }
+}
 
 /// <summary>A service artist with the library artist's name that nothing ties to it yet.</summary>
 public sealed record V2ArtistCandidate(
@@ -56,7 +61,7 @@ public sealed record V2ArtistLinksResponse(
     [property: JsonPropertyName("links"), Description("Service artists shown as this library artist.")] IReadOnlyList<V2ArtistLink> Links,
     [property: JsonPropertyName("notSame"), Description("Service artists someone said are a different act; search keeps them apart.")] IReadOnlyList<V2ArtistLink> NotSame)
 {
-    [JsonPropertyName("candidates"), Description("Service artists with the same name that nothing ties to this artist: no shared song and no answer. " +
+    [JsonPropertyName("candidates"), Description("Service artists with the same name that nothing ties to this artist: no shared song, no album with the same songs and no answer. " +
         "They could be the same artist; a person decides with the link routes.")]
     public IReadOnlyList<V2ArtistCandidate> Candidates { get; init; } = [];
 }
@@ -116,7 +121,10 @@ public sealed class V2ArtistLinkEndpoints(ILibraryArtistLinks index, JellyfinPro
         {
             var legacy = ProtocolProviderGateway.ProtocolItemId(new(provider, ProviderResourceKind.Artist, artistId));
             return new(V2Ids.Artist(legacy), [legacy], provider, SourceName(provider), fix != null ? "fix" : "songs",
-                fix == null ? null : fix.Household ? "household" : "you");
+                fix == null ? null : fix.Household ? "household" : "you")
+            {
+                Album = fix != null ? null : proof.Albums.FirstOrDefault(album => ServiceCatalog.Same(album.ProviderId, album.ArtistId, provider, artistId))?.Title
+            };
         }
         var tied = proof.Songs.DistinctBy(link => ServiceCatalog.Key(link.ProviderId, link.ArtistId), StringComparer.Ordinal).ToArray();
         var links = LibraryArtistIndex.Apply(tied, fixes).Select(link =>

@@ -7,7 +7,7 @@ namespace allstarr.Core.Matching;
 
 /// <summary>
 /// Which service artists are the same as a library artist, proven by songs with the same ISRC in the library and on
-/// the service, or by a person's answer; never by names or album titles.
+/// the service, by an album with the same songs on both, or by a person's answer; never by names or album titles alone.
 /// </summary>
 public interface ILibraryArtistLinks
 {
@@ -18,8 +18,8 @@ public interface ILibraryArtistLinks
         IReadOnlyCollection<string> names, CancellationToken token);
 
     /// <summary>
-    /// Queues background song matching for an artist with no links yet, at most once a day unless more of the artist's
-    /// library songs have an ISRC by then.
+    /// Queues background matching of the artist's songs and albums with the services, at most once a day unless more of
+    /// the artist's library songs have an ISRC by then.
     /// </summary>
     Task RequestAsync(Guid owner, string name, CancellationToken token);
 
@@ -73,8 +73,13 @@ public sealed class LibraryArtistLinks(LibraryArtistIndex index, DurableJobQueue
     public Task<bool> SetFixAsync(Guid owner, string name, string providerId, string artistId, bool? same, CancellationToken token) =>
         index.SetFixAsync(owner, name, providerId, artistId, same, token);
 
-    public Task RecordCandidatesAsync(Guid owner, IReadOnlyCollection<string> names, IReadOnlyCollection<Artist> artists,
-        CancellationToken token) => index.RecordCandidatesAsync(owner, names, artists, token);
+    public async Task RecordCandidatesAsync(Guid owner, IReadOnlyCollection<string> names, IReadOnlyCollection<Artist> artists,
+        CancellationToken token)
+    {
+        await index.RecordCandidatesAsync(owner, names, artists, token);
+        // An artist one service already ties can still stand twice because of another, so its albums are compared too.
+        foreach (var name in await index.UncomparedAsync(owner, names, artists, token)) await RequestAsync(owner, name, token);
+    }
 
     public Task<LibraryArtistProof> ReadProofAsync(Guid owner, string name, CancellationToken token) => index.ReadProofAsync(owner, name, token);
 
@@ -90,7 +95,8 @@ public sealed class LibraryArtistLinks(LibraryArtistIndex index, DurableJobQueue
     {
         var trimmed = name.Trim();
         if (trimmed.Length is 0 or > 300 || trimmed.Any(char.IsControl)) return;
-        var key = $"{CanonicalCatalogKeys.Hash(trimmed)}:{clock.UtcNow:yyyy-MM-dd}";
+        // A new rule can tie artists the last one could not, also on the day of the update.
+        var key = $"{CanonicalCatalogKeys.Hash(trimmed)}:{clock.UtcNow:yyyy-MM-dd}:rule-{LibraryArtistIndex.SongRule}";
         // Only songs with an ISRC can link an artist, so one that got its first or another one is worth asking about today.
         if (await index.SongsWithIsrcAsync(owner, trimmed, token) is > 0 and var songs) key += $":{songs}";
         await jobs.EnqueueAsync(new DurableJobEnqueueRequest<LibraryArtistLinkPayload>(
@@ -111,6 +117,7 @@ public sealed class LibraryArtistLinkJobHandler(LibraryArtistIndex index) : IDur
             string.IsNullOrWhiteSpace(payload.Name))
             return DurableJobCompletion.Failure("library_artist_link_invalid", "The saved artist linking request is invalid.");
         await index.BackfillAsync(user, payload.Name, execution.Claim.JobId, cancellationToken);
+        await index.ProveByAlbumsAsync(user, payload.Name, cancellationToken);
         return DurableJobCompletion.Success();
     }
 }

@@ -337,7 +337,7 @@ public sealed record V2LibraryArtistRef(
     public string? LibraryId => V2Ids.LibrarySource(Id, V2IdKind.Artist);
 
     [JsonPropertyName("by"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
-     Description("On libraryArtist, why they are the same: `songs` (songs with the same ISRC in the library and on the service), `musicbrainz` (both carry the same MusicBrainz artist id) or `fix` (a person said so).")]
+     Description("On libraryArtist, why they are the same: `songs` (songs with the same ISRC in the library and on the service, or an album with the same songs on both), `musicbrainz` (both carry the same MusicBrainz artist id) or `fix` (a person said so).")]
     public string? By { get; init; }
 
     [JsonPropertyName("reason"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
@@ -445,7 +445,7 @@ public sealed record V2ArtistService(
     [property: JsonPropertyName("provider")] V2Provider? Provider,
     [property: JsonPropertyName("by"), AllowedValues("id", "musicbrainz", "songs", "fix", "albums"),
      Description("Why it is this artist: `id` (it is the artist asked for), `musicbrainz` (the same MusicBrainz artist id as the library artist), " +
-        "`songs` (songs with the same ISRC in the library and on the service), `fix` (a person said so) or, between two services, `albums` (the same name and a shared album).")]
+        "`songs` (songs with the same ISRC in the library and on the service, or an album with the same songs on both), `fix` (a person said so) or, between two services, `albums` (the same name and a shared album).")]
     string By)
 {
     [JsonPropertyName("aliases"), Description("The older service id, which the media-server routes and the artist link routes accept.")]

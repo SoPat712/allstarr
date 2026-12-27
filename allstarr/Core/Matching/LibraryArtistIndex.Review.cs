@@ -73,7 +73,7 @@ public sealed partial class LibraryArtistIndex
         var albums = tracks.Where(track => !string.IsNullOrWhiteSpace(track.Album) &&
                 MusicCatalogMerge.LeadArtistMatches(string.IsNullOrWhiteSpace(track.AlbumArtist) ? track.Artist : track.AlbumArtist, artistKey))
             .Select(track => track.Album!).DistinctBy(FuzzyMatcher.NormalizeForMatching, StringComparer.Ordinal).ToArray();
-        return new(new(computed.Where(link => Usable(link.ArtistId)).ToArray(), fixes), albums,
+        return new(Proof(computed, fixes), albums,
             tracks.Select(track => track.BackendItemId).Distinct(StringComparer.Ordinal).Count(), evidence);
     }
 
@@ -117,7 +117,7 @@ public sealed partial class LibraryArtistIndex
                     !saved.Any(item => item.ProviderId == NormalizeProvider(artist.ExternalProvider!) && item.ArtistId == artist.ExternalId &&
                         item.Name == artist.Name && !Adds(item, artist))).ToArray();
                 if (unseen.Length == 0) continue;
-                var songs = await ComputedAsync(db, owner, access, name, token);
+                var songs = Proof(await ComputedAsync(db, owner, access, name, token), fixes.GetValueOrDefault(name) ?? []).Songs;
                 var changed = false;
                 foreach (var artist in unseen)
                 {
@@ -214,8 +214,8 @@ public sealed partial class LibraryArtistIndex
             {
                 var candidates = candidatesByKey.GetValueOrDefault(keysByName[name]) ?? [];
                 var evidence = new List<LibraryArtistEvidence>();
-                var songs = detail ? await ComputedAsync(db, owner, access, name, token, evidence) : saved!.GetValueOrDefault(name) ?? [];
                 var decisions = fixes.GetValueOrDefault(name) ?? [];
+                var songs = Proof(detail ? await ComputedAsync(db, owner, access, name, token, evidence) : saved!.GetValueOrDefault(name) ?? [], decisions).Songs;
                 var settled = songs.Select(link => ServiceCatalog.Key(link.ProviderId, link.ArtistId))
                     .Concat(decisions.Select(fix => ServiceCatalog.Key(fix.ProviderId, fix.ArtistId))).ToHashSet(StringComparer.Ordinal);
                 result[name] = new(songs, decisions, candidates.Where(candidate =>

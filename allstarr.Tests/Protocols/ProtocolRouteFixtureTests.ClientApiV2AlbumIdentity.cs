@@ -43,7 +43,7 @@ public sealed partial class ProtocolRouteFixtureTests
     [InlineData("Aaj Se Teri", "Arijit Singh", 321_750L, "Aaj Se Teri", "Someone Else", null, false)]
     public void LibraryAlbum_SongsAreTheSameByTitleVersionAndLength(string ownTitle, string ownArtist, long? ownMilliseconds,
         string title, string artist, int? seconds, bool same) =>
-        Assert.Equal(same, V2LibraryAlbums.SameSong(new(ownTitle, ownArtist, ownMilliseconds), "Stored album",
+        Assert.Equal(same, allstarr.Core.Music.AlbumSongs.SameSong(new(ownTitle, ownArtist, ownMilliseconds), "Stored album",
             new Song { Title = title, Artist = artist, Duration = seconds }, "Stored album"));
 
     [Theory]
