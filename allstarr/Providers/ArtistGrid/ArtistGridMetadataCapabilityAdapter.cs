@@ -30,7 +30,7 @@ public sealed class ArtistGridMetadataCapabilityAdapter : IProviderMetadataCapab
 
         var titles = await _catalog.GetTitleIndexAsync().ConfigureAwait(false);
         var stored = titles != null && FindArtists(titles.Artists, tokens).Count == 0
-            ? await _catalog.FindStoredTrackersAsync(titles, tokens).ConfigureAwait(false)
+            ? await _catalog.FindStoredTrackersAsync(titles, tokens, context.CancellationToken).ConfigureAwait(false)
             : [];
         var candidates = stored.ToList();
         var failures = new List<ProviderError>();
@@ -99,7 +99,7 @@ public sealed class ArtistGridMetadataCapabilityAdapter : IProviderMetadataCapab
         AddMatches(candidates, queryTitleTokens);
         // The name may be part of another artist's song title instead ("Future ..."), so the whole query is tried as one.
         if (tracks.Count == 0 && matches.Count > 0 && titles != null)
-            AddMatches(await _catalog.FindStoredTrackersAsync(titles, tokens).ConfigureAwait(false), tokens);
+            AddMatches(await _catalog.FindStoredTrackersAsync(titles, tokens, context.CancellationToken).ConfigureAwait(false), tokens);
 
         void AddMatches(IEnumerable<(ArtistGridArtist Artist, ArtistGridTracker Tracker)> lists, IReadOnlyList<string> titleTokens)
         {

@@ -211,11 +211,12 @@ public sealed class ArtistGridCatalog
 
     /// <summary>The stored lists with a song that has every word of the query in its title, best first. Never asks ArtistGrid.</summary>
     internal async Task<IReadOnlyList<(ArtistGridArtist Artist, ArtistGridTracker Tracker)>> FindStoredTrackersAsync(
-        ArtistGridTitleIndex index, IReadOnlyList<string> queryWords)
+        ArtistGridTitleIndex index, IReadOnlyList<string> queryWords, CancellationToken cancellationToken)
     {
-        var artists = await Task.Run(() => index.Find(queryWords, ArtistGridConstants.MaximumStoredSearchLists)).ConfigureAwait(false);
+        var artists = await Task.Run(() => index.Find(queryWords, ArtistGridConstants.MaximumStoredSearchLists), cancellationToken)
+            .ConfigureAwait(false);
         var lists = await Task.WhenAll(artists.Select(artist =>
-            Task.Run(() => _stored!.ReadListAsync(artist.Tracker, CancellationToken.None)))).ConfigureAwait(false);
+            Task.Run(() => _stored!.ReadListAsync(artist.Tracker, cancellationToken), cancellationToken))).ConfigureAwait(false);
         // Without the stored version tag: the list has often changed since, and a lookup that insists on the version it
         // was found in would then refuse a song that is still there.
         return artists.Zip(lists).Where(item => item.Second != null)
