@@ -327,6 +327,26 @@ public sealed class SongReplacementsTests : IAsyncLifetime
         Assert.False(Directory.Exists(Path.Combine(_directory, "workspaces", "replacements", id.ToString("N"))));
     }
 
+    // The next try put "Getting the new version" over the reason the last one failed, so the page hardly ever told it.
+    [Fact]
+    public async Task ASongTheServiceDoesNotSendYetSaysSoUntilItComes()
+    {
+        await SongAsync("flac");
+        var id = (await _replacements.StartAsync(Context(), Request(SongReplacements.Damaged), default)).Id;
+        var claim = await ClaimAsync();
+        var said = new List<string?>();
+        _downloads.Asked = async () => said.Add((await _replacements.GetAsync(Context(), id, default)).Message);
+        _downloads.Wait = "The service didn't send the song this time.";
+        Assert.Equal(DurableJobCompletionKind.Deferred, (await _replacements.ExecuteAsync(new(claim, Mock.Of<IServiceProvider>()), default)).Kind);
+        await _replacements.ExecuteAsync(new(claim with { AttemptNumber = 2 }, Mock.Of<IServiceProvider>()), default);
+        Assert.Equal(["Getting the new version.", "The service didn't send the song this time. You can also stop and pick another version."], said);
+
+        _downloads.Wait = null;
+        Assert.Equal(DurableJobCompletionKind.Succeeded,
+            (await _replacements.ExecuteAsync(new(claim with { AttemptNumber = 3 }, Mock.Of<IServiceProvider>()), default)).Kind);
+        Assert.Equal("ready", (await _replacements.GetAsync(Context(), id, default)).State);
+    }
+
     [Fact]
     public async Task OnlyAnAdministratorReplacesASongAndOnlyOnceAtATime()
     {
@@ -493,9 +513,13 @@ public sealed class SongReplacementsTests : IAsyncLifetime
     {
         public string Folder { get; set; } = "";
         public bool Fail { get; set; }
+        public string? Wait { get; set; }
+        public Func<Task>? Asked { get; set; }
 
         public async Task<LibraryBetterCopyDownload> DownloadAsync(LibraryBetterCopyDownloadRequest request, CancellationToken token)
         {
+            if (Asked != null) await Asked();
+            if (Wait != null) return new(null, DurableJobCompletion.WaitUntil("waiting", Wait, DateTimeOffset.UtcNow), Error: Wait);
             if (Fail) return new(null, Error: "The service did not supply the song.");
             Assert.True(request.AnyQuality);
             var path = Path.Combine(Folder, request.ExternalId + ".flac");

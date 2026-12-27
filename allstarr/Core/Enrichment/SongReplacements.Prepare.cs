@@ -54,7 +54,8 @@ public sealed partial class SongReplacements
         var context = LibraryIndexExecution.Create(user, null, claim.CorrelationId, clock, token);
         try
         {
-            await SayAsync(db, row, "Getting the new version.", token);
+            // A service that didn't send it the last time is still why it takes long, so that stays on the page meanwhile.
+            if (claim.AttemptNumber <= 1) await SayAsync(db, row, "Getting the new version.", token);
             PromotionRoots.RejectLinks(row.LibraryPath);
             if (!File.Exists(row.LibraryPath)) return await FailAsync(db, row, "Your file isn't there any more. Nothing was changed.");
             row.OldSha256 = await HashAsync(row.LibraryPath, token);
@@ -66,7 +67,8 @@ public sealed partial class SongReplacements
             { AnyQuality = true, Purpose = "replacement" }, token);
             if (download.Wait is { } wait)
             {
-                await SayAsync(db, row, download.Error ?? "Waiting for the service to send the new version.", token);
+                await SayAsync(db, row, (download.Error ?? "Waiting for the service to send the new version.") +
+                    " You can also stop and pick another version.", token);
                 return wait;
             }
             if (download.Path == null)
