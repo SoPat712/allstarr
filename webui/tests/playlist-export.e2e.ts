@@ -39,9 +39,13 @@ async function openExport(page: Page) {
   await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
   const panel = page.getByRole("dialog", { name: "Test playlist" });
   await clickWhenStable(panel.getByRole("button", { name: "Actions" }));
-  const item = page.getByRole("menuitem", { name: "Export playlist…" });
+  // The exports share one entry; its choices are opened from the keyboard so the menu can't move under the pointer.
+  await page.getByRole("menuitem", { name: "Export", exact: true }).focus();
+  await page.keyboard.press("ArrowRight");
+  const item = page.getByRole("menuitem", { name: "Playlist…", exact: true });
   await expect(item).toBeEnabled();
-  await clickWhenStable(item);
+  await item.focus();
+  await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Export playlist", exact: true });
   await expect(dialog).toBeVisible();
   return { panel, dialog };

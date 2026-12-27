@@ -29,7 +29,7 @@ Use Google Material 3 as the interaction and visual grammar, but adapt it to All
   - `DataTable` for every table: column list, sortable headers with a direction arrow, the action column and the narrow-screen layout. A table sorts from its headers, never from a separate sort list beside them; only a layout that hides the headers (a phone's stacked rows) offers the same orders in one compact sort list.
   - `Input` and `Textarea` (`ui/input`) inside `Field` (label, help, error) for every text box.
   - `AppDialog` for every dialog (sizes sm, md, lg); `ConfirmDialog` for every confirmation.
-  - `OverflowMenu` for every "⋯" menu, named "Actions for …", destructive actions last.
+  - `OverflowMenu` for every "⋯" menu, named "Actions for …", destructive actions last. A menu holds only what has no visible control: an action with a button on the page, or a setting with a switch, stays out of it. Past five or so entries, give related actions the same `section` so a line separates the groups, and fold variants of one action (three exports, say) into one entry with a `submenu`.
   - `Notice` for every inline message (info, ok, warn, error).
   - `ChoiceGroup` for every set of answers where one applies (`ui/radio-group` underneath): a card per answer with its label and description, stacked or side by side, arrow keys to move. Artwork or a service mark goes in its `media` slot.
   - `ScopeChoice` whenever something applies to one listener or the whole household. Its two answers read the way Sources → Accounts describes an account: **Only you** (or **Only Alex** for someone else) and **Everyone in the household**. Menus that pick a scope use the same words (`scopeLabel`).

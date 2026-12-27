@@ -291,7 +291,7 @@ test("A playlist in the right order offers only Update now", async ({ page }) =>
   await expect(panel.getByRole("button", { name: "Fix with a new copy…", exact: true })).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Update now", exact: true })).toBeVisible();
   await panel.getByRole("button", { name: "Actions for Evening mix", exact: true }).click();
-  await expect(page.getByRole("menuitem", { name: "Update now", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Update now", exact: true })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: /Rebuild/ })).toHaveCount(0);
 });
 

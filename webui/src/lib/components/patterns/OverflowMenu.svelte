@@ -15,11 +15,13 @@
     href?: string;
     /** Opens a submenu of these choices instead of acting, e.g. "More like this" → "Today only". */
     submenu?: MenuAction[];
+    /** Groups a long menu: a line is drawn where one section ends and the next begins. Never shown as text. */
+    section?: string;
   };
 </script>
 
 <script lang="ts">
-  import { MoreHorizontal } from "@lucide/svelte";
+  import { ChevronRight, MoreHorizontal } from "@lucide/svelte";
   import { DropdownMenu } from "$lib/components/ui/dropdown-menu";
 
   let {
@@ -59,12 +61,13 @@
   <DropdownMenu.Portal>
     <DropdownMenu.Content preventScroll={false} align="end" class="bits-menu overflow-menu">
       {#each ordered as item, index (item.label)}
-        {#if item.destructive && index > 0 && !ordered[index - 1].destructive}<DropdownMenu.Separator
+        {#if index > 0 && (item.section !== ordered[index - 1].section || (item.destructive && !ordered[index - 1].destructive))}<DropdownMenu.Separator
             class="bits-menu-separator"
           />{/if}
         {#if item.submenu?.length}<DropdownMenu.Sub>
-            <DropdownMenu.SubTrigger class="bits-menu-item" disabled={item.disabled}>
+            <DropdownMenu.SubTrigger class="bits-menu-item overflow-more" disabled={item.disabled}>
               {@render label(item)}
+              <ChevronRight size={16} aria-hidden="true" />
             </DropdownMenu.SubTrigger>
             <DropdownMenu.Portal>
               <DropdownMenu.SubContent class="bits-menu overflow-menu">
@@ -87,6 +90,15 @@
     min-width: 0;
     gap: 2px;
     overflow-wrap: anywhere;
+  }
+  /* An entry that opens more choices says so with an arrow at its far edge. */
+  :global(.bits-menu-item.overflow-more) {
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+  :global(.bits-menu-item.overflow-more > svg) {
+    flex: none;
+    color: var(--color-ink-muted);
   }
   :global(.bits-menu-separator) {
     height: 1px;

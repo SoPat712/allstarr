@@ -494,7 +494,7 @@ test("Playlist details use a responsive dialog and track rows open mapping revie
   ).toContainText("Plays from anywhere");
   await expect(dialog.getByRole("button", { name: "Actions" })).toBeInViewport();
   await clickWhenStable(dialog.getByRole("button", { name: "Actions" }));
-  await expect(page.getByRole("menuitem", { name: "Update now" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Update now" })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "Rematch playlist songs" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Refresh source" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -588,7 +588,7 @@ test("Playlist dialog keeps Actions and close controls independent at desktop an
     await close.focus();
     await expect(close).toBeFocused();
     await actions.click();
-    await expect(page.getByRole("menuitem", { name: "Update now" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Rematch playlist songs" })).toBeVisible();
     await expect(close).toBeVisible();
     await page.keyboard.press("Escape");
     await close.click();
@@ -778,8 +778,7 @@ for (const viewport of [
     await filter.fill("Track");
     await filter.focus();
     const before = await scroll.evaluate(element => element.scrollTop);
-    await dialog.getByRole("button", { name: "Actions" }).click();
-    await chooseMenuItem(page, "Update now", { exact: false });
+    await dialog.getByRole("button", { name: "Update now", exact: true }).click();
     await filter.focus();
     await expect.poll(() => detailRequests).toBe(2);
 
@@ -844,8 +843,7 @@ test("Playlist operations show durable progress and confirm cancellation", async
       item.url().endsWith("/api/admin/playlist-links/playlist-link/run") &&
       item.postDataJSON().snapshotId === "playlist-snapshot",
   );
-  await dialog.getByRole("button", { name: "Actions" }).click();
-  await chooseMenuItem(page, "Update now", { exact: false });
+  await dialog.getByRole("button", { name: "Update now", exact: true }).click();
   await update;
   await expect(page.getByRole("status").filter({ hasText: "Playlist update queued." })).toBeVisible();
   await dialog.getByRole("button", { name: /Operation details:/ }).click();
@@ -937,8 +935,7 @@ test("playlist projections, operations, and cancellation keep the selected playl
   await expect(cancel.getByRole("button", { name: "Cancel operation" })).toBeEnabled();
   await cancel.getByRole("button", { name: "Keep running" }).click();
 
-  await details.getByRole("button", { name: "Actions" }).click();
-  await chooseMenuItem(page, "Update now", { exact: false });
+  await details.getByRole("button", { name: "Update now", exact: true }).click();
   await expect(details.getByRole("button", { name: /Operation details:/ })).toBeVisible();
   await details.getByRole("button", { name: "Close" }).click();
 
@@ -997,7 +994,10 @@ for (const width of [390, 1280]) {
       await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
       const dialog = page.getByRole("dialog", { name: "Test playlist" });
       await clickWhenStable(dialog.getByRole("button", { name: "Actions" }));
-      const item = page.getByRole("menuitem", { name: `Export missing songs as ${format.toUpperCase()}` });
+      // The exports share one entry; its choices are opened from the keyboard so the menu can't move under the pointer.
+      await page.getByRole("menuitem", { name: "Export", exact: true }).focus();
+      await page.keyboard.press("ArrowRight");
+      const item = page.getByRole("menuitem", { name: `Missing songs as ${format.toUpperCase()}`, exact: true });
       // The item stays disabled until the playlist details load, and the menu settles its own focus first.
       await expect(item).toBeEnabled();
       await item.focus();
@@ -1033,13 +1033,24 @@ test("Missing-song export failures keep playlist details open for retry", async 
   await page.goto("#/library/playlists");
   await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
   const dialog = page.getByRole("dialog", { name: "Test playlist" });
-  await clickWhenStable(dialog.getByRole("button", { name: "Actions" }));
-  await chooseMenuItem(page, "Export missing songs as CSV", { exact: false });
+  // The exports share one entry; its choices are opened from the keyboard so the menu can't move under the pointer.
+  const exportMissing = async () => {
+    await clickWhenStable(dialog.getByRole("button", { name: "Actions" }));
+    const entry = page.getByRole("menuitem", { name: "Export", exact: true });
+    // The entry is disabled while an earlier export is still finishing.
+    await expect(entry).toBeEnabled();
+    await entry.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("menuitem", { name: "Playlist…", exact: true })).toBeFocused();
+    await expect(page.getByRole("menuitem", { name: /^Export missing songs/ })).toHaveCount(0);
+    await page.getByRole("menuitem", { name: "Missing songs as CSV", exact: true }).focus();
+    await page.keyboard.press("Enter");
+  };
+  await exportMissing();
   await expect(dialog.getByRole("alert")).toHaveText("This playlist is outside the authenticated scope");
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "Actions" }).click();
   const downloaded = page.waitForEvent("download");
-  await chooseMenuItem(page, "Export missing songs as CSV", { exact: false });
+  await exportMissing();
   expect((await downloaded).suggestedFilename()).toBe("missing-songs.csv");
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   expect(requests).toBe(2);

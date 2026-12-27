@@ -1124,67 +1124,79 @@
             disabled={!details}
             items={[
               {
-                label: selected.importMode === "oneTime" ? "Restore imported copy" : "Update now",
-                disabled: Boolean(action) || !selected.enabled,
-                onSelect: () => void run("sync"),
-              },
-              {
                 label: "Rematch playlist songs",
+                section: "songs",
                 disabled: Boolean(action),
                 onSelect: () => {
                   detailOpen = false;
                   rematchOpen = true;
                 },
               },
+              selected.importMode === "linked" &&
+                selected.enabled && {
+                  label: "Add streaming songs to library…",
+                  section: "songs",
+                  disabled: Boolean(action),
+                  onSelect: () => void previewAdditions({ id: selected.id, name: selected.name }),
+                },
               selected.importMode === "linked" && {
                 label: "Refresh source",
+                section: "source",
                 disabled: Boolean(action),
                 onSelect: () => void refreshSources([selected.id]),
               },
               Boolean(selected.sourceUpdateAvailable) && {
                 label: `Preview changes to ${providerName(selected.sourceProviderId)}`,
+                section: "source",
                 disabled: Boolean(action),
                 onSelect: () => (sourceUpdateOpen = true),
               },
               {
-                label: "Export playlist…",
+                label: "Export",
+                section: "export",
                 disabled: Boolean(action),
-                onSelect: () => {
-                  exporting = { id: selected.id, name: selected.name };
-                  exportOpen = true;
-                },
+                submenu: [
+                  {
+                    label: "Playlist…",
+                    onSelect: () => {
+                      exporting = { id: selected.id, name: selected.name };
+                      exportOpen = true;
+                    },
+                  },
+                  {
+                    label: "Missing songs as CSV",
+                    disabled: !details?.unresolvedCount,
+                    onSelect: () => void exportMissingSongs("csv"),
+                  },
+                  {
+                    label: "Missing songs as JSON",
+                    disabled: !details?.unresolvedCount,
+                    onSelect: () => void exportMissingSongs("json"),
+                  },
+                ],
               },
               {
-                label: "Export missing songs as CSV",
-                disabled: Boolean(action) || !details?.unresolvedCount,
-                onSelect: () => void exportMissingSongs("csv"),
+                label: "Edit settings",
+                section: "link",
+                disabled: Boolean(action),
+                onSelect: () => (settingsOpen = true),
               },
               {
-                label: "Export missing songs as JSON",
-                disabled: Boolean(action) || !details?.unresolvedCount,
-                onSelect: () => void exportMissingSongs("json"),
+                label: selected.enabled ? "Pause" : "Resume",
+                section: "link",
+                disabled: Boolean(action),
+                onSelect: () => void run("toggle"),
               },
-              selected.importMode === "linked" &&
-                selected.enabled && {
-                  label: "Add streaming songs to library…",
-                  disabled: Boolean(action),
-                  onSelect: () => void previewAdditions({ id: selected.id, name: selected.name }),
-                },
-              { label: "Edit settings", disabled: Boolean(action), onSelect: () => (settingsOpen = true) },
               selected.importMode === "linked" &&
                 Boolean(selected.targetPlaylistId) && {
                   label: "Stop syncing, keep playlist…",
+                  section: "link",
                   disabled: Boolean(action),
                   onSelect: () => {
                     unlinkError = "";
                     unlinking = { id: selected.id, name: selected.name };
                   },
                 },
-              {
-                label: selected.enabled ? "Pause" : "Resume",
-                disabled: Boolean(action),
-                onSelect: () => void run("toggle"),
-              },
             ]}
           />
         {/if}{/snippet}
@@ -1202,7 +1214,7 @@
               </Button>{/if}
             <div>
               <Button disabled={Boolean(action) || !selected.enabled || !details} onclick={() => void run("sync")}>
-                Update now
+                {selected.importMode === "oneTime" ? "Restore imported copy" : "Update now"}
               </Button>
             </div>
           </div>{/if}{/snippet}
