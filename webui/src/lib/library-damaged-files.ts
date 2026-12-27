@@ -6,6 +6,8 @@ export type DamageRange = { startMs: number; endMs: number };
 /** A library song whose file has parts that can't be read. */
 export type DamagedFile = {
   id: string;
+  /** The song in the library, for replacing its file. */
+  libraryTrackId: string;
   title: string;
   artist: string;
   album: string | null;

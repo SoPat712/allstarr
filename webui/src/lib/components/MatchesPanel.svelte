@@ -48,6 +48,7 @@
   import StatePill from "$lib/components/patterns/StatePill.svelte";
   import ItemRow from "$lib/components/patterns/ItemRow.svelte";
   import SplitButton from "$lib/components/patterns/SplitButton.svelte";
+  import { replaceHref } from "$lib/song-replacements-presentation";
   import { scopeLabel } from "$lib/components/patterns/helpers";
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
@@ -70,6 +71,7 @@
     acceptRequest = 0,
     lyricsRequest = 0,
     playlists = [],
+    administrator = false,
   }: {
     open: boolean;
     match: MatchReviewItem | null;
@@ -84,6 +86,7 @@
     acceptRequest?: number;
     lyricsRequest?: number;
     playlists?: string[];
+    administrator?: boolean;
   } = $props();
   let loadedMatch = $state<MatchReviewItem | null>(null);
   let loadingFacts = $state(false);
@@ -457,6 +460,13 @@
         >
           Search for another version…
         </Button>
+        {#if administrator && match.localTrack}<Button
+            variant="link"
+            class="search-toggle"
+            href={replaceHref(match.localTrack)}
+          >
+            Replace the file in your library…
+          </Button>{/if}
         {#if searchOpen}<div id="version-search-fields">
             <form
               class="target-search"

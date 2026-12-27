@@ -11,6 +11,7 @@ const id = (index: number) => `d0000000-0000-4000-8000-00000000000${index}`;
 const files = (): DamagedFile[] => [
   {
     id: id(1),
+    libraryTrackId: "f0000000-0000-4000-8000-000000000001",
     title: "Blue morning",
     artist: "North",
     album: "Open skies",
@@ -21,6 +22,7 @@ const files = (): DamagedFile[] => [
   },
   {
     id: id(2),
+    libraryTrackId: "f0000000-0000-4000-8000-000000000002",
     title: "A very long song title that keeps going and going (Live at the Extremely Long Venue Name)",
     artist: "Willow and the Extremely Long Band Name",
     album: null,
@@ -155,6 +157,15 @@ test("Explains an empty list and offers a retry when it can't load", async ({ pa
   await page.reload();
   await expect(page.getByText("The damaged files list is unavailable")).toBeVisible();
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+test("Replace opens the page for it with the song picked", async ({ page }) => {
+  await mockDamaged(page);
+  await page.goto("/#/library/damaged");
+  await expect(page.getByRole("link", { name: "Replace Blue morning" })).toHaveAttribute(
+    "href",
+    "#/library/replace?find=Blue+morning+North&track=f0000000-0000-4000-8000-000000000001&reason=damaged",
+  );
 });
 
 test("Listeners don't get the page", async ({ page }) => {

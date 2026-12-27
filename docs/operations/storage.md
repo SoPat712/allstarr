@@ -23,7 +23,7 @@ The key ring, download and kept folders can live outside the data folder through
 
 The database also holds problem reports. They're included in backups and never sent to an outside service.
 
-Your original media-server music is only ever read, never changed, unless you turn on [saving chosen lyrics to the song's file](lyrics.md#saving-a-chosen-version-to-the-songs-file) or approve lyrics under [Library → Lyrics and covers](../user-guide.md#songs-without-lyrics-albums-without-a-cover).
+Your original media-server music is only ever read, never changed, unless you turn on [saving chosen lyrics to the song's file](lyrics.md#saving-a-chosen-version-to-the-songs-file), approve lyrics under [Library → Lyrics and covers](../user-guide.md#songs-without-lyrics-albums-without-a-cover), or replace a song yourself under [Library → Replace songs](#replaced-songs).
 
 ## Song cache and kept songs
 
@@ -174,7 +174,7 @@ After a restart, jobs that were interrupted are queued again with the same retry
 
 Approve a writable Jellyfin music folder in **Settings → Library → Where added songs go**, then use **Add to library** on a song, or **Library → To library**. If Jellyfin and Allstarr see the folder under different paths, map the media-server path to its path inside the Allstarr container. Approval rejects symbolic links and checks write access. `Promotion__AllowedBase` is an optional [container override](configuration.md#container-overrides) that limits where added songs may go; it is not needed.
 
-Library permissions and approval apply to each request and again while the work runs. Quality checks can pause a run for review. Existing media-server files are never changed. Back up approved library folders separately from database archives.
+Library permissions and approval apply to each request and again while the work runs. Quality checks can pause a run for review. Adding never changes the files that are already there. Back up approved library folders separately from database archives.
 
 An addition copies each song into the hidden `.allstarr-staging` folder of the library folder, checks it, and moves it into place only when every song of the batch is ready, so the media server never scans half an album.
 
@@ -205,6 +205,20 @@ A file counts as damaged when audio is missing inside the song, or when it ends 
 Other formats are never marked. Neither are tags after the audio, encoder delay, cover art or a decoder's warnings.
 
 `GET /api/admin/library/damaged-files` lists the damaged files with their paths, for administrators. `POST …/damaged-files/{id}/check` reads one again, and `POST …/damaged-files/{id}/hide` marks one as `hidden` in the list until the file changes or `POST …/damaged-files/{id}/show` brings it back.
+
+### Replaced songs
+
+Administrators use this from **Library → Replace songs**; see the [user guide](../user-guide.md#replacing-a-song). It works on songs whose file Allstarr can reach and write to, in a music folder set up under **Settings → Library**.
+
+Picking a version only downloads it, into the data folder. It has to decode from start to end, then gets its tags, cover and lyrics there. Your file isn't touched until **Replace my file**, and nothing is swapped when it changed since you compared the two. Then:
+
+1. The new file is copied next to yours under a hidden name that media servers skip, and checked.
+2. Your old file and its lyrics file move to `.allstarr-quarantine/<id>/` in the same music folder, where media servers don't look.
+3. The new one takes the old one's name, with its own ending when the format differs (`.flac` for `.mp3`). A media server sees a new ending as a new song, so Allstarr moves playlists, plays and hearts over once the library lists it.
+
+If Allstarr stops in the middle, it finishes or takes back the swap when it starts again. **Put my old file back** undoes it. **Delete the old file** removes it from the holding folder for good, and only that can't be undone. Held files take up space and aren't in the database backup.
+
+`GET /api/admin/library/replacements` lists them for administrators, with both files' format, length and codes. `POST /api/admin/library/replacements` starts one, and `POST …/{id}/replace`, `/undo`, `/retry`, `/discard` and `/delete-old` do what the buttons do.
 
 ### Better copies
 

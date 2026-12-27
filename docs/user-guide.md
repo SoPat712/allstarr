@@ -27,7 +27,7 @@ What you see depends on whether you're a listener or an administrator:
 
 | Page | Listeners | Administrators also get |
 | --- | --- | --- |
-| Library | Playlists, Smart playlists, Matches, To library, Wanted, Move your music | Cached, Kept, Duplicates, Damaged, Lyrics and covers, artist matches in Matches, and any listener's wanted songs |
+| Library | Playlists, Smart playlists, Matches, To library, Wanted, Move your music | Cached, Kept, Duplicates, Damaged, Replace songs, Lyrics and covers, artist matches in Matches, and any listener's wanted songs |
 | Sources | **Available services** and **My accounts** | Every account, shared accounts, extensions and checks |
 | Activity | Events and Plays | Jobs, Tasks, Reports, and an **Everyone** view of household work |
 | Settings | Listening, Appearance, Adding to the library, Alerts | Every household and server setting |
@@ -72,7 +72,7 @@ If you're curious how playback picks a source, or what `[A]` titles mean in each
 
 ## Library
 
-**Library** has Playlists, Smart playlists, Matches, To library, Wanted and Move your music. Administrators also see Cached, Kept, Duplicates, Damaged, and Lyrics and covers; see [Cached and kept songs](#cached-and-kept-songs), [Duplicate songs](#duplicate-songs), [Damaged files](#damaged-files) and [Songs without lyrics, albums without a cover](#songs-without-lyrics-albums-without-a-cover).
+**Library** has Playlists, Smart playlists, Matches, To library, Wanted and Move your music. Administrators also see Cached, Kept, Duplicates, Damaged, Replace songs, and Lyrics and covers; see [Cached and kept songs](#cached-and-kept-songs), [Duplicate songs](#duplicate-songs), [Damaged files](#damaged-files), [Replacing a song](#replacing-a-song) and [Songs without lyrics, albums without a cover](#songs-without-lyrics-albums-without-a-cover).
 
 ### Playlists
 
@@ -518,9 +518,23 @@ Open a song to see every copy, the kept one first, with its file, format, length
 
 Sometimes a music file is broken in the middle: a few seconds can't be read, often after a bad copy or a tired disk. Some players skip that part. Others, every app that uses Apple's own player among them, take it for the end of the song and jump to the next one, which looks like the app's fault or mine.
 
-So when somebody plays a song from your library, Allstarr reads its file once in the background and remembers whether parts of it are missing. If they are, **Library → Damaged** lists the song with the times that can't be read and where the file is, and **Activity → Events** shows **Damaged library file**. A file is checked again only after it changes, so putting a good copy in its place clears the mark the next time it's played; **Check again** does it right away. If you can live with a file as it is, hide it from the list in its **More** menu. Songs nobody plays aren't checked, and Allstarr never changes, replaces or deletes the file: a fresh rip or download is up to you.
+So when somebody plays a song from your library, Allstarr reads its file once in the background and remembers whether parts of it are missing. If they are, **Library → Damaged** lists the song with the times that can't be read and where the file is, and **Activity → Events** shows **Damaged library file**. A file is checked again only after it changes, so putting a good copy in its place clears the mark the next time it's played; **Check again** does it right away. If you can live with a file as it is, hide it from the list in its **More** menu. Songs nobody plays aren't checked. Allstarr doesn't touch the file by itself: put in a fresh rip, or choose **Replace** to get the song [from one of your sources](#replacing-a-song).
 
 I'd rather miss a damaged file than blame a good one. Some files don't say enough about themselves to be sure, and Allstarr keeps quiet about those. What it looks for in each format is in [damaged files](operations/storage.md#damaged-files).
+
+### Replacing a song
+
+Ever find out months later that you've got the clean version of a song? Or a bad rip, or just a recording you don't like as much? **Library → Replace songs** swaps your file for another version from your sources.
+
+1. Choose **Replace a song** and find it in your library.
+2. Say what's wrong with it: it's the clean version, you want another version, or the file is damaged. That decides which versions come first.
+3. Pick one and choose **Get this version**. Allstarr downloads it, checks that it plays to the end and gives it proper tags, your album's cover and lyrics.
+4. Listen to both. Switching between **Your file** and **New version** keeps your place in the song, the lyrics move along, and below them you see how the two files differ.
+5. **Replace my file** makes the swap. Until you choose that, nothing in your library changes. **Pick another version** goes back to the list, and **Keep my file** drops the whole thing.
+
+Your old file isn't gone after that. It waits in a hidden holding folder, so **Put my old file back** undoes the swap. **Delete the old file** is the one step you can't take back, and Allstarr asks first. Playlists, plays and hearts stay with the song.
+
+Allstarr needs to be allowed to write in that music folder; you set that up under **Settings → Library**. What happens to the files step by step is in [replaced songs](operations/storage.md#replaced-songs).
 
 ### Songs without lyrics, albums without a cover
 

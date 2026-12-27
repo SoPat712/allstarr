@@ -18,6 +18,7 @@ const pages = [
   "#/library/to-library",
   "#/library/duplicates",
   "#/library/damaged",
+  "#/library/replace",
   "#/library/lyrics-and-covers",
   "#/library/wanted",
   "#/library/import",

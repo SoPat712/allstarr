@@ -109,7 +109,7 @@ export function lowerDownloadQuality(file: ManagedDownload) {
   );
 }
 
-function formatSampleRate(value: number) {
+export function formatSampleRate(value: number) {
   const kilohertz = value / 1_000;
   return kilohertz.toFixed(value % 1_000 ? 1 : 0);
 }

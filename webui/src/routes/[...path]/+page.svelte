@@ -65,6 +65,7 @@
       ["to-library", "To library", true],
       ["duplicates", "Duplicates", false],
       ["damaged", "Damaged", false],
+      ["replace", "Replace songs", false],
       ["lyrics-and-covers", "Lyrics and covers", false],
       ["better-copies", "Better copies", true],
       ["wanted", "Wanted", true],
@@ -387,6 +388,7 @@
     if (path === "/library/wanted") return import("$lib/components/WantedView.svelte");
     if (path === "/library/duplicates") return import("$lib/components/LibraryDuplicatesView.svelte");
     if (path === "/library/damaged") return import("$lib/components/LibraryDamagedFilesView.svelte");
+    if (path === "/library/replace") return import("$lib/components/LibraryReplaceView.svelte");
     if (path === "/library/lyrics-and-covers") return import("$lib/components/LibraryLyricsAndCoversView.svelte");
     if (path === "/library/better-copies" && BETTER_COPIES_OFFERED)
       return import("$lib/components/LibraryBetterCopiesView.svelte");

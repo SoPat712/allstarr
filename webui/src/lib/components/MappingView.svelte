@@ -1090,6 +1090,7 @@
         match={selected}
         {providers}
         {backend}
+        {administrator}
         {acceptRequest}
         {lyricsRequest}
         playlists={selected ? rowPlaylists(selected) : []}

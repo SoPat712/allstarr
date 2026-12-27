@@ -18,7 +18,7 @@ public sealed record LibraryFileCheckPayload(Guid LibraryTrackId, bool Again = f
 public sealed record LibraryFileDamageMark(DateTimeOffset CheckedAt, IReadOnlyList<AudioDamageRange> Ranges);
 
 /// <summary>A damaged file for administrators, with its path as the media server names it. <c>Hidden</c> ones were set aside.</summary>
-public sealed record DamagedLibraryFile(Guid Id, string Title, string Artist, string? Album, string FilePath,
+public sealed record DamagedLibraryFile(Guid Id, Guid LibraryTrackId, string Title, string Artist, string? Album, string FilePath,
     IReadOnlyList<AudioDamageRange> Ranges, DateTimeOffset CheckedAt, bool Hidden);
 
 /// <summary>
@@ -103,7 +103,7 @@ public sealed class LibraryFileDamage(IDbContextFactory<AllstarrDbContext> facto
                 ids.Contains(item.BackendItemId) && item.IndexedAt != LibraryTrackRecord.Gone).ToArrayAsync(token))
             .GroupBy(item => item.BackendItemId, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.MinBy(item => item.Id)!, StringComparer.Ordinal);
         return checks.Where(item => tracks.ContainsKey(item.BackendItemId)).Select(item => (Check: item, Track: tracks[item.BackendItemId]))
-            .Select(item => new DamagedLibraryFile(item.Check.Id, item.Track.Title, item.Track.Artist, item.Track.Album, item.Track.FilePath,
+            .Select(item => new DamagedLibraryFile(item.Check.Id, item.Track.Id, item.Track.Title, item.Track.Artist, item.Track.Album, item.Track.FilePath,
                 Ranges(item.Check), item.Check.CheckedAt, item.Check.HiddenAt != null))
             .OrderBy(item => item.Artist, StringComparer.OrdinalIgnoreCase).ThenBy(item => item.Title, StringComparer.OrdinalIgnoreCase).ToArray();
     }

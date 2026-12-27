@@ -326,7 +326,7 @@ public sealed class LibraryFileDamageTests : IAsyncLifetime
 
         var list = Body(Assert.IsType<OkObjectResult>(await admin.List(default)).Value);
         var file = Assert.Single(list.GetProperty("files").EnumerateArray());
-        Assert.Equal(["id", "title", "artist", "album", "filePath", "ranges", "checkedAt", "hidden"], file.EnumerateObject().Select(field => field.Name));
+        Assert.Equal(["id", "libraryTrackId", "title", "artist", "album", "filePath", "ranges", "checkedAt", "hidden"], file.EnumerateObject().Select(field => field.Name));
         Assert.Equal("/media/music/Artist/Album/01 Song.wav", file.GetProperty("filePath").GetString());
         Assert.Equal("""[{"startMs":12000,"endMs":20000}]""", file.GetProperty("ranges").GetRawText());
         Assert.False(file.GetProperty("hidden").GetBoolean());

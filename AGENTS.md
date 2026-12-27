@@ -58,7 +58,7 @@ Keep responsibilities modular. Extend the existing owner instead of creating a s
 
 - One deployment exposes either Jellyfin or Subsonic/OpenSubsonic, never both catch-all protocol surfaces.
 - SQLite is the only durable database. Audio, artwork, cache payloads, backups, and the encryption key ring remain files.
-- Original backend library files are read-only inputs. Only explicitly owned managed, cache, download, or kept paths may be written.
+- Original backend library files are read-only inputs. Only explicitly owned managed, cache, download, or kept paths may be written. Two exceptions: lyrics somebody approved or chose to have saved into a song's file, and one song an administrator replaces (`SongReplacements`), which keeps the original in the holding folder until an administrator deletes it.
 - One deployment serves one household. Users are keyed by backend type, instance, and principal; backend roles are authoritative. Provider accounts are Personal (one owner) or Shared (no owner).
 - Provider credentials are encrypted and resolved only for the exact user, account revision, capability, and credential purpose. Backend library access is checked separately for local items.
 - Local backend objects pass through unchanged. A matched item uses the complete original backend object; a virtual item must be internally consistent and clearly external.

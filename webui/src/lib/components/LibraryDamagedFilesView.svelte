@@ -24,14 +24,16 @@
   import PageHeader from "./patterns/PageHeader.svelte";
   import RowsSkeleton from "./patterns/RowsSkeleton.svelte";
   import { copyText } from "./patterns/clipboard";
+  import { replaceHref } from "$lib/song-replacements-presentation";
   import RefreshButton from "./RefreshButton.svelte";
   import { Button } from "./ui/button";
 
-  type Column = DamagedSort | "breaks" | "check" | "actions";
+  type Column = DamagedSort | "breaks" | "replace" | "check" | "actions";
   const columns: DataColumn<Column>[] = [
     { key: "song", label: "Song", sortable: true },
     { key: "breaks", label: "Can't be read at", width: "8.5rem" },
     { key: "checked", label: "Checked", sortable: true, wide: true, width: "10rem" },
+    { key: "replace", label: "", srLabel: "Replace", align: "end", wide: true, width: "6.5rem" },
     { key: "check", label: "", srLabel: "Check again", align: "end", wide: true, width: "8.5rem" },
     { key: "actions", label: "", srLabel: "More actions", align: "end", width: "4.5rem" },
   ];
@@ -151,8 +153,10 @@
     else toast.error("Your browser didn't allow copying. Select the path in the list instead.");
   }
 
+  const replaceLink = (file: DamagedFile) => replaceHref({ ...file, id: file.libraryTrackId }, "damaged");
   const menu = (file: DamagedFile) => [
-    // Phones have no room for the button in the row.
+    // Phones have no room for the buttons in the row.
+    { label: "Replace", onSelect: () => (window.location.hash = replaceLink(file)) },
     {
       label: checking.has(file.id) ? "Checking…" : "Check again",
       disabled: checking.has(file.id),
@@ -176,7 +180,7 @@
 <section class="damaged-page" aria-label="Damaged files">
   <PageHeader
     title="Damaged files"
-    description="Library songs whose file has a part that can't be read. Some apps stop there and go to the next song. Allstarr reads a file once after somebody plays it, and never changes it: replace the file with a fresh copy, and it leaves this list after the next play."
+    description="Library songs whose file has a part that can't be read. Some apps stop there and go to the next song. Allstarr reads a file once after somebody plays it, and never changes it by itself. Choose Replace to get the song from one of your sources, or put in a fresh copy yourself."
   >
     {#snippet actions()}<RefreshButton label="Refresh" onrefresh={load} />{/snippet}
   </PageHeader>
@@ -197,7 +201,7 @@
   {#if !files && !error}<RowsSkeleton count={4} artwork={false} label="Loading damaged files" />
   {:else if visible.length}
     <div class="damaged-list">
-      <DataTable label="Damaged files" {columns} {sort} onsort={sortBy} minWidth="46rem" fixed>
+      <DataTable label="Damaged files" {columns} {sort} onsort={sortBy} minWidth="50rem" fixed>
         <tbody>
           {#each visible as file (file.id)}{@const breaks = breakSummary(file.ranges)}
             <tr aria-label={file.title}>
@@ -209,6 +213,11 @@
               </td>
               <td class="wide">
                 <time datetime={file.checkedAt}>{formatLocalDateTime(file.checkedAt)}</time>
+              </td>
+              <td class="wide end">
+                <Button size="sm" variant="outline" href={replaceLink(file)} aria-label={`Replace ${file.title}`}>
+                  Replace
+                </Button>
               </td>
               <td class="wide end">
                 <Button

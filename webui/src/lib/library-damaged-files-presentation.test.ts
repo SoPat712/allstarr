@@ -13,6 +13,7 @@ import {
 
 const file = (values: Partial<DamagedFile> = {}): DamagedFile => ({
   id: "f1",
+  libraryTrackId: "t1",
   title: "Blue morning",
   artist: "North",
   album: "Open skies",
