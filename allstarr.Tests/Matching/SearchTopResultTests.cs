@@ -56,6 +56,19 @@ public sealed class SearchTopResultTests
     }
 
     [Fact]
+    public void AnAlbumNamedAfterItsBandMeansTheBand()
+    {
+        SearchTopCandidate[] songs = [Song("Blur", "Britney Spears", 3), Song("Blur", "Imagine Dragons", 3), Song("Song 2", "Blur", 3)];
+        Assert.Equal("Blur", Pick("blur", null, songs, [Album("Blur", "Blur", 3, 14)], [Artist("Blur", 7)]));
+        // Without the band in the answer its album stands, and an album by somebody else says nothing about a band.
+        Assert.Equal("Blur - Blur", Pick("blur", null, [Song("Song 2", "Blur", 3)], [Album("Blur", "Blur", 3, 14)]));
+    }
+
+    [Fact]
+    public void TheListenersOwnAlbumComesBeforeAStrangersSongOfThatTitle() =>
+        Assert.Equal("25 - Adele", Pick("adele 25", null, [Song("25.", "nino. adele.")], [Album("25", "Adele", 1, 11, own: true)], [Artist("Adele", 5)]));
+
+    [Fact]
     public void AnArtistWhoseNameIsOnlyTheStartOfWhatWasTypedDoesNotLead()
     {
         var fragment = Artist("Blind");

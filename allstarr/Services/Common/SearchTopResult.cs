@@ -196,8 +196,12 @@ public static class SearchTopResult
         {
             if (typed.Length == 0) return proposed;
             var found = Own() ?? TitleAndMore() ?? Named() ?? NearlyNamed() ?? Fitting();
-            return found == null ? null : OwnCopy(found) ?? found;
+            return found == null ? null : SelfTitledBy(found) ?? OwnCopy(found) ?? found;
         }
+
+        // "Blur" by Blur and "Heart" by Heart are named after the band, which is what was typed.
+        private SearchTopCandidate? SelfTitledBy(SearchTopCandidate entry) => entry.Kind == SearchTopKind.Artist || !IsTitled(entry) ? null
+            : artists.FirstOrDefault(artist => IsNamed(artist) && entry.Name.Artists.Contains(artist.Title, StringComparer.Ordinal));
 
         // The library's own copy of a song or album found on a service.
         private SearchTopCandidate? OwnCopy(SearchTopCandidate entry)
@@ -266,6 +270,8 @@ public static class SearchTopResult
             if (album == null) return song;
             if (song == null) return album;
             if (song.Agreed != album.Agreed && (song.Agreed || IsWhole(album))) return song.Agreed ? song : album;
+            // "adele 25" is the album at home, not a song called "25." by somebody else.
+            if (album.IsOwn && !song.IsOwn && IsWhole(album)) return album;
             // A title song is as good a guess as its album, and a single is named after its song. The album was meant when
             // the song is somebody's leak on one service, or when it is a whole album known far more widely.
             var isMeant = album.Services > 1 && song.Services == 1 || album.SongCount >= 7 && album.Services > 2 * song.Services;

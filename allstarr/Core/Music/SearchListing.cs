@@ -28,5 +28,5 @@ internal sealed record SearchListing(IReadOnlyList<string> SongKeys, IReadOnlyLi
         FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.SplitCredits(artist).FirstOrDefault() ?? "") + "\u001f" +
         FuzzyMatcher.NormalizeAlbumForMatching(title);
 
-    internal static string ArtistKey(string name) => FuzzyMatcher.NormalizeForMatching(name);
+    internal static string ArtistKey(string name) => SearchRelevanceRanker.Name(name);
 }

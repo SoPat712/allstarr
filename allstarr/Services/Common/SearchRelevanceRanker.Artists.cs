@@ -133,7 +133,7 @@ public static partial class SearchRelevanceRanker
         RecordingTitle(title, artist, albumArtist) == FuzzyMatcher.NormalizeForMatching(query);
 
     // "P!nk" is typed "pink".
-    private static string Name(string text) => FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.SignsAsLetters(text));
+    internal static string Name(string text) => FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.SignsAsLetters(text));
 
     private static string MainArtist(string? artist, string? albumArtist) => Name(
         FuzzyMatcher.SplitCredits(string.IsNullOrWhiteSpace(artist) ? albumArtist : artist).FirstOrDefault() ?? "");
