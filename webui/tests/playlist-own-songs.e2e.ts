@@ -116,7 +116,7 @@ test("A song the listener added on the media server shows its name and says wher
   await expect(page.locator(".track-details-menu")).not.toContainText("unmatched");
 });
 
-test("Playlist settings can give a Liked Songs playlist on an existing Jellyfin playlist its cover", async ({
+test("A Liked Songs playlist on an existing Jellyfin playlist gets its cover from a switch in its panel", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -131,19 +131,21 @@ test("Playlist settings can give a Liked Songs playlist on an existing Jellyfin 
         : route.fallback(),
   );
   const details = await openDetails(page);
-  await details.getByRole("button", { name: "Actions" }).click();
-  await chooseMenuItem(page, "Edit settings", { exact: false });
-  const settings = page.getByRole("dialog", { name: "Edit playlist settings" });
-  const cover = settings.getByRole("checkbox", { name: /Set the playlist's cover/ });
+  const cover = details.getByRole("switch", { name: "Set the playlist's cover" });
   await expect(cover).not.toBeChecked();
-  await expect(settings).toContainText("Put the Liked Songs cover on the Jellyfin playlist");
-  await cover.click();
-  await expect(cover).toBeChecked();
+  await expect(details).toContainText("Puts the Liked Songs cover on the Jellyfin playlist at its next update");
   const update = page.waitForRequest(
     request => request.method() === "PUT" && request.url().endsWith("/api/admin/playlist-links/playlist-link"),
   );
-  await settings.getByRole("button", { name: "Save settings" }).click();
+  await cover.click();
   expect((await update).postDataJSON()).toMatchObject({ syncArtwork: true, targetPlaylistId: "jellyfin-playlist" });
+
+  // The setting has one place: the settings dialog no longer repeats it.
+  await details.getByRole("button", { name: "Actions" }).click();
+  await chooseMenuItem(page, "Edit settings", { exact: false });
+  const settings = page.getByRole("dialog", { name: "Edit playlist settings" });
+  await expect(settings).toBeVisible();
+  await expect(settings.getByText("Set the playlist's cover")).toHaveCount(0);
 });
 
 test("A long playlist draws its songs as you scroll, and the filter still searches all of them", async ({ page }) => {

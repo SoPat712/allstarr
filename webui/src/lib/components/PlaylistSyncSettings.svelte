@@ -39,6 +39,8 @@
     custom && !administrator && scheduleCadence(cron).startsWith("Custom") ? "A custom time" : scheduleCadence(cron),
   );
   const removalForced = $derived(playlist.mirrorStaleEntries !== false);
+  // Only a playlist stored in Jellyfin has a picture of its own to set.
+  const coverOffered = $derived(playlist.mode !== "virtual" && playlist.targetProtocol === "jellyfin");
 
   function chooseTime(value: string) {
     customChosen = value === "custom";
@@ -133,7 +135,7 @@
   }
 
   async function changePlaylist(
-    changes: Partial<Pick<PlaylistLink, "mirrorStaleEntries" | "trackRetention">>,
+    changes: Partial<Pick<PlaylistLink, "mirrorStaleEntries" | "trackRetention" | "syncArtwork">>,
     undo = false,
   ) {
     if (saving) return;
@@ -284,6 +286,21 @@
       disabled={saving}
     />
   </div>
+  {#if coverOffered}<div class="setting">
+      <div>
+        <strong>Set the playlist's cover</strong>
+        <small>
+          {playlist.sourcePlaylistId === "liked-songs"
+            ? `Puts the Liked Songs cover on the ${targetName} playlist at its next update`
+            : `Puts ${sourceName}'s cover on the ${targetName} playlist at its next update`}
+        </small>
+      </div>
+      <Switch
+        aria-label="Set the playlist's cover"
+        bind:checked={() => playlist.syncArtwork, checked => void changePlaylist({ syncArtwork: checked })}
+        disabled={saving}
+      />
+    </div>{/if}
   {#if error}<Notice tone="error" urgent class="sync-error">{error}</Notice>{/if}
 </section>
 

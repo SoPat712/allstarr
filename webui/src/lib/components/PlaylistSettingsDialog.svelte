@@ -35,7 +35,6 @@
   let prepared = $state(false);
   let targetMode = $state<TargetMode>("existing");
   let trackRetention = $state<"onDemand" | "keepAll">("onDemand");
-  let syncArtwork = $state(false);
   let targetPlaylistId = $state("");
   let targetPlaylists = $state<TargetPlaylist[]>([]);
   let revision = $state(0);
@@ -54,7 +53,6 @@
   const sourcePlaylistName = $derived(playlist?.name ?? "this playlist");
   const importMode = $derived(playlist?.importMode ?? "linked");
   // Only a playlist written into Jellyfin can be given a picture.
-  const coverSyncOffered = $derived(playlist?.mode !== "virtual" && playlist?.targetProtocol === "jellyfin");
   const updateCadence = $derived.by(() => {
     if (!details?.schedule) return undefined;
     const cadence = scheduleCadence(details.schedule.cronExpression);
@@ -88,7 +86,6 @@
     revision = playlist.revision;
     targetMode = playlist.targetPlaylistId ? "existing" : "new";
     trackRetention = playlist.trackRetention;
-    syncArtwork = playlist.syncArtwork;
     targetPlaylistId = playlist.targetPlaylistId ?? "";
     targetPlaylists = [];
     error = "";
@@ -168,7 +165,7 @@
         preserveManualEntries: playlist.preserveManualEntries,
         syncName: playlist.syncName,
         syncDescription: playlist.syncDescription,
-        syncArtwork,
+        syncArtwork: playlist.syncArtwork,
         ruleVersion: playlist.ruleVersion,
         policyVersion: playlist.policyVersion,
       });
@@ -298,26 +295,6 @@
           </span>
         </label>
       </div>
-      {#if coverSyncOffered}
-        <div class="pl-row pl-row-full">
-          <label class="pl-retention-toggle">
-            <Checkbox
-              checked={syncArtwork}
-              onCheckedChange={checked => {
-                syncArtwork = checked === true;
-              }}
-            />
-            <span>
-              <strong>Set the playlist's cover</strong>
-              <small>
-                {playlist?.sourcePlaylistId === "liked-songs"
-                  ? `Put the Liked Songs cover on the ${targetName} playlist at its next update, in place of the picture it has now. A picture you choose there afterwards stays.`
-                  : `Use ${sourceName}'s cover for the ${targetName} playlist, in place of the picture it has now.`}
-              </small>
-            </span>
-          </label>
-        </div>
-      {/if}
     </div>
   </form>
   {#snippet footer()}
