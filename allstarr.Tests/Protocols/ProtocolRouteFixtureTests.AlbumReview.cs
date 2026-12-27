@@ -232,6 +232,25 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal((0, 2), (found.Counts.Unchecked, found.Counts.Linked));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(true)]
+    public async Task AlbumReview_AnAdministratorsOwnAnswerIsTheOneAnAppChanges(bool? then)
+    {
+        var songs = TwinSongs("deezer");
+        using var twins = await AlbumLinksClientAsync(TwinGateway([TwinAlbum("deezer", "7", songs)], "deezer"), songs, () => true);
+        var owner = await AdministratorAsync(twins);
+        await using var scope = twins.Services.CreateAsyncScope();
+        var page = AlbumLinksPage(scope.ServiceProvider, owner);
+        Assert.Equal("apart", Answer<AlbumReviewRow>(await page.Put("album1", "deezer", "7", new() { Same = false, Scope = "you" }, default)).Status);
+
+        var body = await AnswerAlbumAsync(twins, "ext-deezer-album-7", then);
+
+        Assert.Empty(body["notSame"]!.AsArray());
+        Assert.Equal(["ext-deezer-album-7"], LinkIds(body, "links"));
+        Assert.Equal(then == null ? null : "you", body["links"]![0]!["scope"]?.GetValue<string>());
+    }
+
     [Fact]
     public async Task AlbumReview_SaysWhyACheckStopped()
     {

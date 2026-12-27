@@ -41,16 +41,18 @@ public sealed class V2AlbumLinkEndpoints(LibraryAlbumLinks links, V2LibraryAlbum
             LocalLibraryService.ParseExternalResource(service) is not { isExternal: true, type: "album", provider: { } provider, externalId: { } albumId } ||
             string.IsNullOrWhiteSpace(provider) || string.IsNullOrWhiteSpace(albumId)) return new(400, null);
         if (await LibraryAlbumAsync(http, execution, libraryAlbumId) is not { } library) return new(404, null);
+        var given = ((await links.ReadAsync(execution, [library.Id], http.RequestAborted)).GetValueOrDefault(library.Id) ?? [])
+            .FirstOrDefault(fix => fix.Covers(provider, albumId));
         if (same == null)
         {
             // A listener undoes only their own answer; the household's stays, and their own answer overrides it for them.
             var authority = await libraryAccess.ResolveUserAsync(owner, http.RequestAborted);
-            if (!(authority.Access.Succeeded && authority.Context?.Principal?.IsAdministrator == true) &&
-                ((await links.ReadAsync(execution, [library.Id], http.RequestAborted)).GetValueOrDefault(library.Id) ?? [])
-                    .Any(fix => fix.Household && fix.Covers(provider, albumId)))
+            if (!(authority.Access.Succeeded && authority.Context?.Principal?.IsAdministrator == true) && given is { Household: true })
                 return new(403, new ClientApiError("household_fix", "This was set for the whole household. Give your own answer to change it for you."));
         }
-        if (!await links.SetAsync(owner, library.Id, provider, albumId, same, http.RequestAborted)) return new(400, null);
+        // An answer an administrator gave only for themselves wins over the household's for them, so it is the one that changes.
+        if (!await links.SetAsync(owner, library.Id, provider, albumId, same, http.RequestAborted, household: given is not { Household: false }))
+            return new(400, null);
         return new(200, await libraryAlbums.LinksAsync(http, execution, albums, tracks, library.Id, library.Album));
     }
 
