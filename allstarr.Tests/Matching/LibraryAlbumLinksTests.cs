@@ -1,8 +1,11 @@
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
+using allstarr.Core.Music;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
+using allstarr.Models.Domain;
+using allstarr.Models.Search;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 
@@ -80,6 +83,36 @@ public sealed class LibraryAlbumLinksTests : IAsyncLifetime
         var read = await _links.ReadAsync(Context(_listener), [Album, "album2", "album3"]);
         Assert.Equal([Album, "album2"], read.Keys);
         Assert.False(await _links.SetAsync(_listener, "album2", "deezer", " ", true));
+    }
+
+    [Fact]
+    public async Task The_songs_an_app_finds_missing_from_an_album_come_from_the_album_a_person_said_it_is()
+    {
+        var context = Context(_listener);
+        Song Song(string id, string title) => new() { Id = "ext-deezer-song-" + id, Title = title, Artist = "Weezer", ExternalProvider = "deezer", ExternalId = id };
+        Album Service(string id, params Song[] songs) => new() { Title = "Weezer", Artist = "Weezer", ExternalProvider = "deezer", ExternalId = id, Songs = [.. songs] };
+        var albums = new[] { Service("blue", Song("1", "Buddy Holly"), Song("2", "Undone")), Service("live", Song("3", "Buddy Holly"), Song("4", "Surf Wax America")), Service("green", Song("5", "Hash Pipe")) };
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(item => item.GetAlbumSourcesAsync(context)).ReturnsAsync([new("deezer", true, true)]);
+        gateway.Setup(item => item.SearchAsync(context, It.IsAny<string>(), 0, 10, 0, null)).ReturnsAsync(new SearchResult { Albums = [.. albums] });
+        foreach (var album in albums) gateway.Setup(item => item.GetAlbumAsync(context, "deezer", album.ExternalId!)).ReturnsAsync(album);
+        gateway.Setup(item => item.ListPlayableSongsAsync(context, It.IsAny<IReadOnlyList<Song>>()))
+            .ReturnsAsync((ProtocolExecutionContext _, IReadOnlyList<Song> found) => found);
+        var merge = new MusicCatalogMerge(gateway.Object, albumLinks: _links);
+        async Task<string[]> MissingAsync() => [.. (await merge.MissingAlbumSongsAsync(context, "Weezer", "Weezer", ["Buddy Holly"], Album)).Select(song => song.Title)];
+
+        Assert.Equal(["Undone"], await MissingAsync());
+
+        // One that shares a song but isn't the album stops adding its songs.
+        Assert.True(await _links.SetAsync(_listener, Album, "deezer", "blue", false));
+        Assert.Equal(["Surf Wax America"], await MissingAsync());
+
+        // The one a person picked needs no shared title.
+        Assert.True(await _links.SetAsync(_listener, Album, "deezer", "green", true));
+        Assert.Equal(["Hash Pipe"], await MissingAsync());
+
+        // Another library album of that name isn't answered for.
+        Assert.Equal(["Undone"], (await merge.MissingAlbumSongsAsync(context, "Weezer", "Weezer", ["Buddy Holly"], "album2")).Select(song => song.Title));
     }
 
     private async Task<IReadOnlyList<LibraryAlbumFix>> ReadAsync(Guid owner) =>

@@ -812,7 +812,7 @@ public partial class SubsonicController : ControllerBase
             parameters,
             HttpContext.RequestAborted);
         return await MergeProviderChildrenAsync(nativeResult, format, "album", "song", async (name, artist, titles, _) =>
-            (await _catalogMerge.MissingAlbumSongsAsync(CurrentProtocolContext, name, artist ?? "", titles))
+            (await _catalogMerge.MissingAlbumSongsAsync(CurrentProtocolContext, name, artist ?? "", titles, id))
             .Select(song => format == "json"
                 ? (object)_responseBuilder.ConvertSongToJson(song)
                 : _responseBuilder.ConvertSongToXml(song, XNamespace.Get("http://subsonic.org/restapi")))

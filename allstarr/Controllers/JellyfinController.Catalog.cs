@@ -86,7 +86,7 @@ public partial class JellyfinController
                         artists.ValueKind == JsonValueKind.Array)
                         artist = artists.EnumerateArray().FirstOrDefault().ValueKind == JsonValueKind.String
                             ? artists[0].GetString() : null;
-                    foreach (var song in await merge.MissingAlbumSongsAsync(context, name.GetString() ?? "", artist ?? "", titles))
+                    foreach (var song in await merge.MissingAlbumSongsAsync(context, name.GetString() ?? "", artist ?? "", titles, parent))
                         additions.Add(QuerySong(song));
                 }
                 if (additions.Count == 0) return new ProtocolRelayResponseResult(upstream);
