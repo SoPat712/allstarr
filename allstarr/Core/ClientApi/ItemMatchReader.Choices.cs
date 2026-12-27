@@ -22,6 +22,8 @@ public sealed partial class ItemMatchReader
     private const int ChoiceSearches = 2, SongsPerSearch = 25, ChoicesListed = 20, NamingSources = 3;
     private static readonly TimeSpan SearchTime = TimeSpan.FromSeconds(3), SearchesTime = TimeSpan.FromSeconds(7);
     private static readonly TimeSpan NamingTime = TimeSpan.FromSeconds(5);
+    // What a copy that is another recording by its ISRC may count for: worth offering, never as sure as one that isn't.
+    private const double OtherRecordingConfidence = .5;
     // Long enough to choose from the list that was shown. Nothing found can also mean that a service was away.
     private static readonly TimeSpan FoundFor = TimeSpan.FromMinutes(5), NothingFoundFor = TimeSpan.FromSeconds(30);
 
@@ -113,11 +115,22 @@ public sealed partial class ItemMatchReader
 
         var bySong = songs.ToDictionary(song => TrackMatchPlayableSearch.CandidateId(song.ExternalProvider!, song.ExternalId!));
         var byTrack = tracks.ToDictionary(track => track.Id);
-        var scores = matcher.ScoreCandidates(source, tracks.Select(LocalCopyPreference.ToCandidate)
+        var compared = tracks.Select(LocalCopyPreference.ToCandidate)
             .Concat(songs.Select(song => TrackMatchPlayableSearch.ToCandidate(song, scope)))
             .Concat(match.Candidates.Select(item => Saved(item, match, scope)).OfType<LocalTrackMatchCandidate>())
-            .DistinctBy(item => item.LibraryTrackId).ToArray(), order);
+            .DistinctBy(item => item.LibraryTrackId).ToArray();
+        var scores = WithOtherRecordings(matcher, source, compared, matcher.ScoreCandidates(source, compared, order), order);
         var ranked = new List<Candidate>();
+        // One service has a recording on several albums (the single, a deluxe edition, a compilation), and each plays the
+        // same. It is offered once, so the list has room for copies that are different. The song itself is always a choice.
+        var offered = match.Candidates.Where(item => item.ProviderId != null)
+            .Select(item => (Service: ServiceCatalog.Of(item.ProviderId!), item.Value.Isrc, item.Value.DurationMs))
+            .Append((Service: ServiceCatalog.Of(match.Snapshot.ProviderId), source.Isrc, DurationMs: source.DurationMilliseconds)).ToList();
+        bool Itself(Song song) => match.SourceId is { } listedId &&
+            ServiceCatalog.Same(song.ExternalProvider!, song.ExternalId!, match.Snapshot.ProviderId, listedId);
+        bool Repeats(Song song) => !Itself(song) && !string.IsNullOrWhiteSpace(song.Isrc) && offered.Any(item => item.Service == ServiceCatalog.Of(song.ExternalProvider!) &&
+            string.Equals(item.Isrc, song.Isrc, StringComparison.OrdinalIgnoreCase) &&
+            (item.DurationMs == null || Milliseconds(song) is not { } length || Math.Abs(item.DurationMs.Value - length) <= 2000));
         foreach (var score in scores)
         {
             if (saved[score.LibraryTrackId].FirstOrDefault() is { } kept) ranked.Add(kept);
@@ -125,13 +138,33 @@ public sealed partial class ItemMatchReader
             else if (byTrack.TryGetValue(score.LibraryTrackId, out var track))
                 ranked.Add(new(Value($"local:{track.Id}", track.Title, track.Artist, track.Album, track.DurationMilliseconds, track.Isrc,
                     await libraryProvider.ResolveAsync(http, execution), false, score), track.Id, null, null));
-            else if (bySong.TryGetValue(score.LibraryTrackId, out var song))
+            else if (bySong.TryGetValue(score.LibraryTrackId, out var song) && !Repeats(song))
+            {
+                offered.Add((ServiceCatalog.Of(song.ExternalProvider!), song.Isrc, Milliseconds(song)));
                 ranked.Add(new(Value($"{song.ExternalProvider}:{song.ExternalId}", song.Title, song.Artist, song.Album, Milliseconds(song), song.Isrc,
                     await ServiceAsync(http, song.ExternalProvider!, token), true, score), null, song.ExternalProvider, song.ExternalId));
+            }
         }
         // The matcher already puts a library copy that is the song before every service's.
         var all = ranked.Concat(match.Candidates).DistinctBy(item => item.Value.CandidateId).ToArray();
         return match with { Value = match.Value with { Candidates = all.Select(item => item.Value).ToArray() }, Candidates = all };
+    }
+
+    // The matcher never takes a copy whose ISRC names another recording. A person may be after exactly that one, a remaster
+    // or the album's version, so those that are the song by title, artist and length come after the copies it does take.
+    private static IEnumerable<TrackMatchCandidateScore> WithOtherRecordings(TrackMatchDecisionEngine matcher, ExternalTrackMatchSnapshot source,
+        IReadOnlyList<LocalTrackMatchCandidate> compared, IReadOnlyList<TrackMatchCandidateScore> scores, IReadOnlyList<string> order)
+    {
+        var others = scores.Where(score => score.Confidence <= 0 && score.Reasons.Any(reason => reason is "isrc_conflict" or "musicbrainz_recording_isrc_conflict"))
+            .Select(score => score.LibraryTrackId).ToHashSet();
+        if (others.Count == 0) return scores;
+        var unnumbered = matcher.ScoreCandidates(source with { Isrc = null, MusicBrainzRecordingId = null, MusicBrainzRecordingIsrcs = null },
+            compared.Where(item => others.Contains(item.LibraryTrackId)).Select(item => item with { Isrc = null, FileIsrc = null, MusicBrainzRecordingId = null }).ToArray(), order);
+        return scores.Where(score => !others.Contains(score.LibraryTrackId)).Concat(unnumbered.Select(score => score with
+        {
+            Confidence = Math.Min(score.Confidence, OtherRecordingConfidence),
+            Reasons = [.. score.Reasons, "isrc_conflict"]
+        }));
     }
 
     private async Task<IReadOnlyList<Song>> FoundAsync(ProtocolExecutionContext execution, ExternalMetadataSnapshotRecord snapshot,

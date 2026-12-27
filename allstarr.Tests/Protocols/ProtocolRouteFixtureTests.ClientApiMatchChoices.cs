@@ -105,6 +105,37 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
+    public async Task ClientApi_MatchChoices_ARecordingOnSeveralAlbumsOfOneServiceIsOneChoice()
+    {
+        var services = new ChoiceServices("deezer", "qobuz", "tidal");
+        Song Copy(string provider, string id, string album, string isrc)
+        {
+            var song = services.Song(provider, id, "Golden Brown", "The Stranglers", album);
+            song.Isrc = isrc;
+            return song;
+        }
+        services.Named["ext-deezer-song-listed"] = Copy("deezer", "listed", "La Folie", "GBAYE8100012");
+        services.Found = [Copy("deezer", "single", "Golden Brown", "GBAYE8100012"), Copy("deezer", "live", "The Hits", "GBAYE9500034"),
+            Copy("qobuz", "album", "La Folie", "GBAYE8100012"), Copy("qobuz", "compilation", "Greatest Hits", "gbaye8100012"),
+            Copy("tidal", "album", "La Folie", "GBAYE8100012")];
+        using var factory = services.Factory();
+        using var client = services.Client(factory);
+
+        var match = await ReadClientLyricsJsonAsync(client, ListedMatch);
+
+        // The song that plays now stays, and so does one copy on each other service. Another recording of it comes last.
+        Assert.Equal(["deezer", "deezer", "qobuz", "tidal"], ServicesOf(match).Order());
+        var last = match["candidates"]!.AsArray()[^1]!;
+        Assert.Equal(("deezer", "The Hits"), (last["provider"]!["id"]!.GetValue<string>(), last["album"]!.GetValue<string>()));
+        Assert.InRange(last["confidence"]!.GetValue<double>(), .1, .5);
+        Assert.Contains("isrc_conflict", last["reasons"]!.AsArray().Select(reason => reason!.GetValue<string>()));
+
+        using var response = await client.PutAsJsonAsync(ListedMatch, Choice(last, match));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("The Hits", JsonNode.Parse(await response.Content.ReadAsStringAsync())!["current"]!["album"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task ClientApi_MatchChoices_ASourceThatIsDownHidesOnlyWhatItAloneKnows()
     {
         var services = new ChoiceServices("deezer", "qobuz") { Down = true };
@@ -240,7 +271,7 @@ public sealed partial class ProtocolRouteFixtureTests
 
         public async Task RememberAsync(ProtocolFactory factory, Song song)
         {
-            var payload = JsonSerializer.Serialize(new { song.Title, song.Artist, song.Album, DurationMilliseconds = song.Duration * 1000L, song.ExplicitContentLyrics });
+            var payload = JsonSerializer.Serialize(new { song.Title, song.Artist, song.Album, DurationMilliseconds = song.Duration * 1000L, song.Isrc, song.ExplicitContentLyrics });
             var owner = await ListenerAsync(factory);
             await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
             db.ExternalMetadataSnapshots.Add(new()
