@@ -278,7 +278,7 @@ public sealed partial class ExtensionControlPlaneService
         asks.AddRange((update.Settings ?? []).Where(item => item.Sensitive && !credentials.Contains(item.Key))
             .Select(item => $"the “{item.Label}” setting"));
         if (update.SignedSession is { } session &&
-            (running.SignedSession is not { } current || session with { AppVersion = current.AppVersion } != current))
+            (running.SignedSession is not { } current || !session.IsSameSignIn(current)))
             asks.Add($"a sign-in at {session.BaseUrl.Host}");
         var uses = running.Capabilities.Select(item => item.Kind).ToHashSet();
         asks.AddRange(update.Capabilities.Where(item => !uses.Contains(item.Kind))

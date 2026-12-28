@@ -2545,6 +2545,8 @@ export type ExtensionSession = {
   helper?: "ready" | "working" | "failed" | null;
   // When the helper tries again, after a try that didn't go through; absent while it is at it.
   helperRetryAt?: string | null;
+  // The service's sign-in for its supporters; absent when it has none. "covers" names every extension it counts for.
+  supporter?: { active: boolean; until?: string | null; ended: boolean; covers: string[] } | null;
 };
 
 export type ExtensionStoreItem = {
@@ -2657,11 +2659,12 @@ export const extensions = {
       `/api/admin/extensions/packages/${item.id}/session${accountId ? `?accountId=${encodeURIComponent(accountId)}` : ""}`,
     ),
   // Hands the sign-in to the sign-in helper when it runs; manual opens the verification page instead.
-  startSession: (item: ExtensionPackage, accountId?: string, manual = false) =>
+  // The sign-in helper signs in unless a page is asked for: the service's verification, or the one for its supporters.
+  startSession: (item: ExtensionPackage, accountId?: string, page?: "manual" | "supporter") =>
     json<ExtensionSession>(`/api/admin/extensions/packages/${item.id}/session/start`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ expectedRevision: item.revision, accountId, ...(manual ? { manual: true } : {}) }),
+      body: JSON.stringify({ expectedRevision: item.revision, accountId, ...(page ? { [page]: true } : {}) }),
     }),
   completeSession: (item: ExtensionPackage, grant: string, accountId?: string) =>
     json<ExtensionSession>(`/api/admin/extensions/packages/${item.id}/session/grant`, {

@@ -168,7 +168,7 @@ Spotify lyrics run inside Allstarr with a connected Spotify account and need no 
 
 ## Extension sign-in helper
 
-Some extensions, such as Deezer and Tidal from the SpotiFLAC catalog, sign in through `api.zarz.moe`, which asks for a check page when they first sign in and now and then after. A small Chromium service, the session verifier, completes that check for Allstarr: when an extension is turned on, when its sign-in runs out, and when you choose **Sign in**. You only see the page to do it by hand if the helper couldn't. It also passes Monochrome's browser check, so the built-in Monochrome source can play. It runs by default, publishes no host port and stores no provider sessions.
+Some extensions, such as Deezer and Tidal from the SpotiFLAC catalog, sign in through `api.zarz.moe`, which asks for a check page when they first sign in and now and then after. A small Chromium service, the session verifier, completes that check for Allstarr: when an extension is turned on, when its sign-in runs out, and when you choose **Sign in**. One check covers all extensions of that service. You only see the page to do it by hand if the helper couldn't. It also passes Monochrome's browser check, so the built-in Monochrome source can play. It runs by default, publishes no host port and stores no provider sessions.
 
 To turn it off, put these two lines in `.env` and run `docker compose up -d`:
 

@@ -57,7 +57,13 @@ public sealed record ExtensionSignedSessionConfig(
     string SchemeLabel,
     string HeaderPrefix,
     int TimeWindowSeconds,
-    ExtensionSignedSessionEndpoints Endpoints);
+    ExtensionSignedSessionEndpoints Endpoints,
+    bool SharedDeviceVerification = false)
+{
+    /// <summary>The same sign-in, whatever its version and whether it is shared: neither makes it another service.</summary>
+    internal bool IsSameSignIn(ExtensionSignedSessionConfig other) =>
+        this with { AppVersion = other.AppVersion, SharedDeviceVerification = other.SharedDeviceVerification } == other;
+}
 
 public sealed record ExtensionSdkManifest(
     string Id,
@@ -186,7 +192,8 @@ public static partial class ExtensionSdkV1
                 Uri.TryCreate(endpoint, UriKind.Absolute, out var absolute) && absolute.Scheme != Uri.UriSchemeHttps)
                 throw new ExtensionSdkValidationException("signedSession endpoints must use HTTPS.");
         }
-        return new(ns, baseUrl, appVersion, platform, callbackUrl, schemeLabel, headerPrefix, window, resolvedEndpoints);
+        return new(ns, baseUrl, appVersion, platform, callbackUrl, schemeLabel, headerPrefix, window, resolvedEndpoints,
+            value.TryGetProperty("sharedDeviceVerification", out var shared) && shared.ValueKind == JsonValueKind.True);
     }
 
     public static VerifiedExtensionPackage VerifyArchive(

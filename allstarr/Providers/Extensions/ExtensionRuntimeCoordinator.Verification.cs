@@ -17,6 +17,8 @@ public sealed partial class ExtensionRuntimeCoordinator
     private async Task<ExtensionSessionView> WithHelperAsync(Guid packageId, Guid accountId, ExtensionSandbox sandbox,
         ExtensionSessionView view, CancellationToken cancellationToken)
     {
+        if (sandbox.SharedSignIn is { } shared && shared.AccountId == accountId)
+            view = view with { Supporter = SupporterAccess(sandbox) };
         if (!HelperAvailable(sandbox)) return view;
         var prefix = $"{packageId:N}:";
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);
@@ -34,6 +36,54 @@ public sealed partial class ExtensionRuntimeCoordinator
         DateTimeOffset? retryAt = jobs.Any(job => job.State is DurableJobState.Pending or DurableJobState.Running) ? null
             : jobs.Where(job => job.State == DurableJobState.RetryScheduled && job.AvailableAt > now).Min(job => (DateTimeOffset?)job.AvailableAt);
         return view with { Helper = helper, HelperRetryAt = retryAt };
+    }
+
+    private ExtensionSupporterAccess? SupporterAccess(ExtensionSandbox sandbox)
+    {
+        try
+        {
+            return sandbox.SignedSessionClient.SupporterAccess([.. Sharing(sandbox).Select(item => item.Value.DisplayName).Order(StringComparer.OrdinalIgnoreCase)]);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            _logger.LogWarning("A shared extension sign-in could not be read ({ErrorType})", exception.GetType().Name);
+            return null;
+        }
+    }
+
+    private KeyValuePair<Guid, ExtensionSandbox>[] Sharing(ExtensionSandbox sandbox) => sandbox.SharedSignIn is not { } shared ? [] :
+        [.. _sandboxes.Where(item => ReferenceEquals(item.Value.SharedSignIn?.SignIn, shared.SignIn))];
+
+    /// <summary>
+    /// After one extension was verified, the service's others that share its sign-in are signed in too, without a
+    /// verification of their own. One that can't be right now does so itself when it next needs to.
+    /// </summary>
+    /// <param name="renew">Also those still signed in: a supporter's sign-in counts everywhere from now on.</param>
+    private async Task ShareSignInAsync(Guid packageId, ExtensionSandbox sandbox, Guid accountId, bool renew, CancellationToken cancellationToken)
+    {
+        if (sandbox.SharedSignIn?.AccountId != accountId) return;
+        await Task.WhenAll(Sharing(sandbox).Where(item => item.Key != packageId).Select(async item =>
+        {
+            var (otherId, other) = item;
+            var otherAccountId = other.SharedSignIn!.Value.AccountId;
+            try
+            {
+                await using (var db = await _factory.CreateDbContextAsync(cancellationToken))
+                {
+                    var account = await db.ProviderAccounts.AsNoTracking().SingleOrDefaultAsync(row => row.Id == otherAccountId, cancellationToken);
+                    if (account is not { Enabled: true } || ProviderAccountSettings.IsRemoved(account)) return;
+                }
+                using var scope = other.OpenSignedSessionAccount(otherAccountId);
+                if (!await other.SignedSessionClient.UseSharedSignInAsync(renew, cancellationToken)) return;
+                await RequestChecksIfSignedInAsync(otherId, otherAccountId, await other.SignedSessionStatusAsync(cancellationToken), cancellationToken);
+                await _controlPlane.WriteLogAsync(otherId, "information", "session.shared-used",
+                    "Signed in with the sign-in this service's extensions share.", "extension-session", cancellationToken);
+            }
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning("A shared extension sign-in could not be used yet ({ErrorType})", exception.GetType().Name);
+            }
+        }));
     }
 
     // A refused sign-in asks the helper once in this time per connection, however many songs fail at once; the queued
@@ -165,7 +215,26 @@ public sealed partial class ExtensionRuntimeCoordinator
         await transaction.CommitAsync(cancellationToken);
     }
 
+    // The helper's page takes up to two minutes.
+    private static readonly TimeSpan SharedTurnWait = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// Has the helper verify a connection. Extensions that share a sign-in go one at a time: once the first is verified,
+    /// the receipt it got signs the others in and they need no page of their own.
+    /// </summary>
     internal async Task<DurableJobCompletion> VerifyExpiredSignedSessionAsync(DurableJobClaim claim,
+        ExtensionSessionVerificationRequest request, CancellationToken cancellationToken)
+    {
+        var turn = _sandboxes.TryGetValue(request.PackageId, out var sandbox) && sandbox.SharedSignIn is { } shared &&
+            shared.AccountId == claim.ProviderAccountId ? shared.SignIn.Turn : null;
+        if (turn == null) return await VerifyExpiredSessionInTurnAsync(claim, request, cancellationToken);
+        if (!await turn.WaitAsync(SharedTurnWait, cancellationToken))
+            return DurableJobCompletion.Defer("session_shared_waiting", "Waiting for another extension's sign-in at the same service.", TimeSpan.FromSeconds(30));
+        try { return await VerifyExpiredSessionInTurnAsync(claim, request, cancellationToken); }
+        finally { turn.Release(); }
+    }
+
+    private async Task<DurableJobCompletion> VerifyExpiredSessionInTurnAsync(DurableJobClaim claim,
         ExtensionSessionVerificationRequest request, CancellationToken cancellationToken)
     {
         if (_sessionVerification?.Enabled != true || _sessionJobs == null)

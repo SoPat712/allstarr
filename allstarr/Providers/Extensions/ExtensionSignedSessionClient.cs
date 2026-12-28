@@ -37,6 +37,8 @@ public sealed record ExtensionSessionView(
     public string? Helper { get; init; }
     // When the helper tries again, after a try that didn't go through; null while it is at it.
     public DateTimeOffset? HelperRetryAt { get; init; }
+    // What the service's supporter sign-in gives this connection; null when the service has none.
+    public ExtensionSupporterAccess? Supporter { get; init; }
 }
 
 public static class ExtensionSessionStates
@@ -80,9 +82,17 @@ internal sealed class ExtensionSignedSessionClient
     internal const string UnreadableSuffix = ".unreadable";
     internal const string SessionUnreadable = "session_unreadable";
     private readonly object _setAsideGate = new();
+    // A service that turns the shared sign-in down gets this connection's own one, as before, for this long.
+    private static readonly TimeSpan SharedRefusal = TimeSpan.FromDays(1);
+    private DateTimeOffset _sharedRefusedUntil;
+    private int _sharedGrantsRefused;
+    private (ExtensionSharedSignIn? SignIn, DateTimeOffset StartedAt)? _pendingShared;
     private bool _storageFailureLogged;
     private SessionRecord? _storageUnavailableRecord;
     internal bool SupportsAutomaticVerification => ExtensionSessionVerificationClient.Supports(_config.BaseUrl.AbsoluteUri);
+
+    /// <summary>The sign-in this connection shares with the service's other extensions; null when it signs in on its own.</summary>
+    internal ExtensionSharedSignInUse? Shared { get; set; }
 
     /// <summary>
     /// Called when a signed request finds the sign-in needs verifying again (the service refused or dropped it, or there
@@ -152,7 +162,7 @@ internal sealed class ExtensionSignedSessionClient
             }
             foreach (var previous in previousVersions)
             {
-                if (previous.AppVersion == _config.AppVersion || (previous with { AppVersion = _config.AppVersion }) != _config)
+                if (previous.AppVersion == _config.AppVersion || !previous.IsSameSignIn(_config))
                     continue;
                 var path = Path.Combine(Path.GetDirectoryName(_statePath)!, StateFileName(previous));
                 if (!File.Exists(path)) continue;
@@ -204,8 +214,9 @@ internal sealed class ExtensionSignedSessionClient
     {
         var record = Load();
         var authenticated = HasUsableSession(record);
-        return Task.FromResult(new ExtensionSignedSessionStatus(authenticated, record.ExpiresAt, record.InstallId,
-            authenticated ? record.SessionId : null, _config.AppVersion, _config.Platform, _pendingAuthUrl));
+        // A shared sign-in is this server's own, so a script learns that it exists and no more.
+        return Task.FromResult(new ExtensionSignedSessionStatus(authenticated, record.ExpiresAt, record.SharedInstallId == null ? record.InstallId : "",
+            authenticated && record.SharedInstallId == null ? record.SessionId : null, _config.AppVersion, _config.Platform, _pendingAuthUrl));
     });
 
     // Reading the stored session needs no turn: saves replace the file whole. Playback asks this for every song, and a
@@ -285,6 +296,122 @@ internal sealed class ExtensionSignedSessionClient
             var result = await BeginVerificationAsync(limit, cancellationToken);
             return ViewOf(Load(), result.ReasonCode);
         }, cancellationToken);
+
+    /// <summary>
+    /// Opens the service's own page for a supporter's email. The page always comes, also when the service would sign this
+    /// server in without one, and a signed-in connection keeps its sign-in until the new one is complete.
+    /// </summary>
+    public Task<ExtensionSessionView> StartSupporterVerificationViewAsync(CancellationToken cancellationToken) =>
+        RunAdministratorAsync(async limit =>
+        {
+            var result = await BeginVerificationAsync(limit, cancellationToken, fresh: true);
+            return ViewOf(Load(), result.ReasonCode) with { VerificationUrl = result.VerificationUrl };
+        }, cancellationToken);
+
+    /// <summary>
+    /// Signs this connection in with the receipt another extension of the service was given. Nothing changes when the
+    /// service asks for a verification instead.
+    /// </summary>
+    /// <param name="renew">Also replaces a sign-in that still works, so that a supporter's counts everywhere at once.</param>
+    internal async Task<bool> UseSharedSignInAsync(bool renew, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await RunAdministratorAsync(async limit =>
+            {
+                var record = Load();
+                if (Shared is not { SignIn.HasReceipt: true } || record.SignedOutByAdministrator || !renew && HasUsableSession(record)) return false;
+                var startedAt = _timeProvider.GetUtcNow();
+                if (await SharedSignInAsync(limit) is not { } shared) return false;
+                var response = await BootstrapAsync(record, shared, fresh: false, limit);
+                if (!response.IsSuccessStatusCode || ParseSession(response.Body) is not { } boot || !boot.HasSession ||
+                    !DateTimeOffset.TryParse(boot.ExpiresAt, out var expiry) || expiry <= _timeProvider.GetUtcNow()) return false;
+                SaveSession(record, boot, shared, startedAt, verified: false);
+                return true;
+            }, cancellationToken);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested && exception is HttpRequestException or
+            OperationCanceledException or IOException or JsonException or TimeoutException or UnauthorizedAccessException)
+        {
+            // It signs in with the receipt the next time it needs to.
+            return false;
+        }
+    }
+
+    /// <summary>What the service's supporter sign-in gives; null for a service without one.</summary>
+    internal ExtensionSupporterAccess? SupporterAccess(IReadOnlyList<string> covers)
+    {
+        if (Shared is not { } use || !SupportsAutomaticVerification) return null;
+        var (active, until, ended) = use.SignIn.Supporter;
+        return new(active, until, ended, covers);
+    }
+
+    // The shared sign-in, when the service lists this exact version of the extension for it.
+    private async Task<ExtensionSharedSignIn?> SharedSignInAsync(CancellationToken cancellationToken, bool evenRefused = false)
+    {
+        if (Shared is not { } use || !evenRefused && _sharedRefusedUntil > _timeProvider.GetUtcNow()) return null;
+        var list = await SendAsync("GET", use.SignIn.ListUri, string.Empty, ServerHeaders(), cancellationToken);
+        if (list.IsSuccessStatusCode) return use.SignIn.Lists(list.Body, use) ? use.SignIn : null;
+        // Without its list for a moment, the service would take a separate sign-in and drop the shared one.
+        if (ResponseReason(list.StatusCode, "") == "provider_unavailable" && use.SignIn.HasReceipt)
+            throw new HttpRequestException("The service's shared sign-in is unavailable.", null, list.StatusCode);
+        return null;
+    }
+
+    private static Dictionary<string, string> ServerHeaders() => new(StringComparer.OrdinalIgnoreCase) { ["User-Agent"] = "Allstarr" };
+
+    private Task<ResponseData> BootstrapAsync(SessionRecord record, ExtensionSharedSignIn? shared, bool fresh, CancellationToken cancellationToken)
+    {
+        var builder = new UriBuilder(Resolve(_config.Endpoints.Bootstrap));
+        var separator = string.IsNullOrEmpty(builder.Query) ? "" : builder.Query.TrimStart('?') + "&";
+        builder.Query = $"{separator}app_version={Uri.EscapeDataString(_config.AppVersion)}&install_id={Uri.EscapeDataString(shared?.InstallId ?? record.InstallId)}";
+        var headers = shared == null ? new Dictionary<string, string>() : ServerHeaders();
+        if (shared != null)
+            foreach (var (key, value) in shared.BootstrapHeaders(_config.AppVersion, fresh)) headers[key] = value;
+        return SendAsync(HttpMethod.Get.Method, builder.Uri, string.Empty, headers, cancellationToken);
+    }
+
+    // Turned down for good, rather than busy, or asking for a sign-in.
+    private static bool RefusesShared(HttpStatusCode status) => (int)status is >= 400 and < 500 &&
+        status is not (HttpStatusCode.Unauthorized or HttpStatusCode.RequestTimeout or HttpStatusCode.PreconditionRequired or HttpStatusCode.TooManyRequests);
+
+    private void RefuseShared(HttpStatusCode? status)
+    {
+        _sharedRefusedUntil = _timeProvider.GetUtcNow() + SharedRefusal;
+        _sharedGrantsRefused = 0;
+        _logSink?.Invoke("warning", "session.shared-refused",
+            $"The service did not take the shared sign-in (status={(status.HasValue ? ((int)status.Value).ToString(CultureInfo.InvariantCulture) : "none")}); this extension signs in on its own for a day.");
+    }
+
+    private static SessionExchange? ParseSession(string body) =>
+        JsonSerializer.Deserialize<SessionExchange>(body, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+    /// <param name="verified">A verification was just completed, so a sign-in that isn't a supporter's says so; one the
+    /// service gave for a receipt alone may leave it out.</param>
+    private void SaveSession(SessionRecord record, SessionExchange session, ExtensionSharedSignIn? shared, DateTimeOffset startedAt, bool verified)
+    {
+        Save(record with
+        {
+            SessionId = session.SessionId,
+            SessionSecret = session.SessionSecret,
+            ExpiresAt = session.ExpiresAt,
+            RenewalExpiresAt = null,
+            SignedOutByAdministrator = false,
+            SessionChangedAt = _timeProvider.GetUtcNow(),
+            SharedInstallId = shared?.InstallId
+        });
+        _pendingAuthUrl = null;
+        _manualVerificationExpiresAt = null;
+        _pendingShared = null;
+        _lastRenewalFailure = null;
+        _restoreAttemptedFor = null;
+        if (shared == null) return;
+        _sharedGrantsRefused = 0;
+        var supporter = session.IsSupporter;
+        shared.Accept(session.DeviceReceipt, supporter || verified ? supporter : null, session.SupporterUntil, startedAt);
+        _logSink?.Invoke("information", "session.shared",
+            $"Shared sign-in: receipt={(session.DeviceReceipt == null ? "none" : "new")}; supporter={(supporter ? "yes" : "no")}; kind={session.Kind}.");
+    }
 
     internal Task<ExtensionSessionChallenge?> PrepareAutomaticVerificationAsync(string expiresAt, CancellationToken cancellationToken,
         Func<CancellationToken, Task<bool>>? authorize = null) =>
@@ -529,40 +656,34 @@ internal sealed class ExtensionSignedSessionClient
         try
         {
             var record = Load();
-            var payload = JsonSerializer.Serialize(new
+            // Started before a restart, a verification is taken for the kind that would start now.
+            var (shared, startedAt) = _pendingShared ?? (await SharedSignInAsync(cancellationToken), _timeProvider.GetUtcNow());
+            if (shared != null && !ExtensionSharedSignIn.IsGrant(normalized))
+                return SessionResult.Failed("grant_invalid", "The session grant is invalid.");
+            var fields = new Dictionary<string, string>
             {
-                grant = normalized,
-                install_id = record.InstallId,
-                app_version = _config.AppVersion,
-                platform = _config.Platform
-            });
-            var response = await SendUnsignedAsync(HttpMethod.Post, Resolve(_config.Endpoints.Exchange), payload, cancellationToken);
+                ["grant"] = normalized,
+                ["install_id"] = shared?.InstallId ?? record.InstallId,
+                ["app_version"] = _config.AppVersion,
+                ["platform"] = _config.Platform
+            };
+            if (shared != null) fields["device_proof"] = shared.ExchangeProof(_config.AppVersion, normalized);
+            var payload = JsonSerializer.Serialize(fields);
+            var response = await SendAsync(HttpMethod.Post.Method, Resolve(_config.Endpoints.Exchange), payload,
+                shared == null ? new Dictionary<string, string>() : ServerHeaders(), cancellationToken);
+            // A refused grant is most often an old link; three in a row mean the service doesn't take the shared kind.
+            if (shared != null && RefusesShared(response.StatusCode) && ++_sharedGrantsRefused >= 3) RefuseShared(response.StatusCode);
             if (!response.IsSuccessStatusCode)
                 return SessionResult.Failed(ResponseReason(response.StatusCode, "grant_rejected"),
                     $"session exchange failed: HTTP {(int)response.StatusCode}");
-            var exchanged = JsonSerializer.Deserialize<SessionExchange>(response.Body,
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            if (string.IsNullOrWhiteSpace(exchanged?.SessionId) ||
-                string.IsNullOrWhiteSpace(exchanged.SessionSecret) ||
-                string.IsNullOrWhiteSpace(exchanged.ExpiresAt))
+            var exchanged = ParseSession(response.Body);
+            if (exchanged is not { HasSession: true })
                 return SessionResult.Failed("unexpected_response", "session exchange response missing session fields");
-            if (minimumExpiry != null && !AdvancesExpiry(exchanged.ExpiresAt, minimumExpiry))
+            if (minimumExpiry != null && !AdvancesExpiry(exchanged.ExpiresAt!, minimumExpiry))
                 return SessionResult.Failed("unexpected_response", "The renewed sign-in did not extend its expiry.");
             if (authorizeBeforeSave != null && !await authorizeBeforeSave(cancellationToken))
                 return SessionResult.Failed("context_changed", "The connection changed before sign-in completed.");
-            Save(record with
-            {
-                SessionId = exchanged.SessionId,
-                SessionSecret = exchanged.SessionSecret,
-                ExpiresAt = exchanged.ExpiresAt,
-                RenewalExpiresAt = null,
-                SignedOutByAdministrator = false,
-                SessionChangedAt = _timeProvider.GetUtcNow()
-            });
-            _pendingAuthUrl = null;
-            _manualVerificationExpiresAt = null;
-            _lastRenewalFailure = null;
-            _restoreAttemptedFor = null;
+            SaveSession(record, exchanged, shared, startedAt, verified: true);
             return SessionResult.Succeeded;
         }
         catch (OperationCanceledException) when (callerToken.IsCancellationRequested)
@@ -619,7 +740,7 @@ internal sealed class ExtensionSignedSessionClient
 
     private async Task<SessionResult> BeginVerificationAsync(CancellationToken cancellationToken,
         CancellationToken callerToken = default, bool allowChallenge = true, string call = "verification",
-        Func<CancellationToken, Task<bool>>? authorizeBeforeSave = null, string? minimumExpiry = null)
+        Func<CancellationToken, Task<bool>>? authorizeBeforeSave = null, string? minimumExpiry = null, bool fresh = false)
     {
         ExpireManualVerification();
         if (_pendingAuthUrl != null && !_pendingForRenewal && call != "verification")
@@ -627,16 +748,29 @@ internal sealed class ExtensionSignedSessionClient
         _pendingAuthUrl = null;
         _manualVerificationExpiresAt = null;
         _automaticChallenge = null;
+        _pendingShared = null;
         _pendingForRenewal = call is "restore" or "signed_fetch";
         if (!_pendingForRenewal) _renewalExpiresAt = null;
         try
         {
             var record = Load();
-            var bootstrap = Resolve(_config.Endpoints.Bootstrap);
-            var builder = new UriBuilder(bootstrap);
-            var separator = string.IsNullOrEmpty(builder.Query) ? "" : builder.Query.TrimStart('?') + "&";
-            builder.Query = $"{separator}app_version={Uri.EscapeDataString(_config.AppVersion)}&install_id={Uri.EscapeDataString(record.InstallId)}";
-            var response = await SendUnsignedAsync(HttpMethod.Get, builder.Uri, null, cancellationToken);
+            var startedAt = _timeProvider.GetUtcNow();
+            var shared = await SharedSignInAsync(cancellationToken, evenRefused: fresh);
+            if (fresh && shared == null)
+                return SessionResult.Failed("shared_sign_in_unavailable", "The service does not list this version of the extension for its shared sign-in.");
+            var response = await BootstrapAsync(record, shared, fresh, cancellationToken);
+            var boot = response.IsSuccessStatusCode ? ParseSession(response.Body) : null;
+            if (shared != null && !fresh && (RefusesShared(response.StatusCode) || boot is { HasSession: false, IsShared: false }))
+            {
+                RefuseShared(response.IsSuccessStatusCode ? null : response.StatusCode);
+                shared = null;
+                response = await BootstrapAsync(record, null, false, cancellationToken);
+                boot = response.IsSuccessStatusCode ? ParseSession(response.Body) : null;
+            }
+            // A supporter's page that doesn't open says nothing about the sign-in in use.
+            if (fresh && !response.IsSuccessStatusCode)
+                return SessionResult.Failed(RefusesShared(response.StatusCode) ? "shared_sign_in_unavailable" : ResponseReason(response.StatusCode, "session_rejected"),
+                    $"session bootstrap failed: HTTP {(int)response.StatusCode}");
             if (!response.IsSuccessStatusCode)
             {
                 var contract = ErrorContract.Parse(response.Body);
@@ -648,25 +782,21 @@ internal sealed class ExtensionSignedSessionClient
                             ? "verification_required" : "session_rejected"), response.StatusCode, contract);
                 return SessionResult.Failed(_lastRenewalFailure!, $"session bootstrap failed: HTTP {(int)response.StatusCode}");
             }
-            var boot = JsonSerializer.Deserialize<SessionExchange>(response.Body,
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            if (!string.IsNullOrWhiteSpace(boot?.SessionId) && !string.IsNullOrWhiteSpace(boot.SessionSecret) &&
-                !string.IsNullOrWhiteSpace(boot.ExpiresAt))
+            if (boot is { HasSession: true })
             {
                 if (call == "restore" && (!DateTimeOffset.TryParse(boot.ExpiresAt, out var expiry) || expiry <= _timeProvider.GetUtcNow()))
                     return SessionResult.Failed("unexpected_response", "The restored sign-in has no usable expiry.");
-                if (minimumExpiry != null && !AdvancesExpiry(boot.ExpiresAt, minimumExpiry))
+                if (minimumExpiry != null && !AdvancesExpiry(boot.ExpiresAt!, minimumExpiry))
                     return SessionResult.Failed("unexpected_response", "The renewed sign-in did not extend its expiry.");
                 if (authorizeBeforeSave != null && !await authorizeBeforeSave(cancellationToken))
                     return SessionResult.Failed("context_changed", "The connection changed before sign-in completed.");
-                Save(record with { SessionId = boot.SessionId, SessionSecret = boot.SessionSecret, ExpiresAt = boot.ExpiresAt, RenewalExpiresAt = null, SignedOutByAdministrator = false, SessionChangedAt = _timeProvider.GetUtcNow() });
-                _pendingAuthUrl = null;
-                _lastRenewalFailure = null;
+                SaveSession(record, boot, shared, startedAt, verified: false);
                 return SessionResult.Authenticated;
             }
             if (!allowChallenge)
                 return SessionResult.Failed("verification_required", "the service requires signing in again");
-            var authUrl = boot?.AuthUrl ?? boot?.ChallengeUrl;
+            // The page of a shared sign-in is always the service's own, built from the id it gave.
+            var authUrl = shared == null ? boot?.AuthUrl ?? boot?.ChallengeUrl : null;
             if (string.IsNullOrWhiteSpace(authUrl) && !string.IsNullOrWhiteSpace(boot?.ChallengeId))
                 authUrl = BuildChallengeUrl(boot.ChallengeId);
             if (string.IsNullOrWhiteSpace(authUrl))
@@ -675,6 +805,7 @@ internal sealed class ExtensionSignedSessionClient
                 !string.IsNullOrEmpty(verification.UserInfo))
                 return SessionResult.Failed("unexpected_response", "session bootstrap returned an unsafe verification link");
             _pendingAuthUrl = verification.AbsoluteUri;
+            _pendingShared = (shared, startedAt);
             if (!_pendingForRenewal)
             {
                 _manualVerificationExpiresAt = _timeProvider.GetUtcNow().AddMinutes(10);
@@ -691,7 +822,7 @@ internal sealed class ExtensionSignedSessionClient
         {
             if (exception is InvalidOperationException) throw;
             var reason = ExceptionReason(exception);
-            RetainSession(Load(), call, reason);
+            if (!fresh) RetainSession(Load(), call, reason);
             return SessionResult.Failed(reason, "The session service is temporarily unavailable.");
         }
     }
@@ -845,7 +976,8 @@ internal sealed class ExtensionSignedSessionClient
             [_config.HeaderPrefix + "Platform"] = _config.Platform
         };
         if (extraHeaders != null)
-            foreach (var (key, value) in extraHeaders) signedHeaders[key] = value;
+            foreach (var (key, value) in extraHeaders)
+                if (!key.StartsWith(ExtensionSharedSignIn.HeaderPrefix, StringComparison.OrdinalIgnoreCase)) signedHeaders[key] = value;
         var started = _timeProvider.GetTimestamp();
         var response = await SendAsync(requestMethod, target, payload, signedHeaders, cancellationToken);
         if (!response.IsSuccessStatusCode)
@@ -875,7 +1007,7 @@ internal sealed class ExtensionSignedSessionClient
     {
         try
         {
-            var body = JsonSerializer.Serialize(new { install_id = record.InstallId });
+            var body = JsonSerializer.Serialize(new { install_id = record.SharedInstallId ?? record.InstallId });
             var result = await SendSignedAsync(record, "POST", _config.Endpoints.Refresh!, body, null, cancellationToken);
             if (!result.Response.IsSuccessStatusCode)
             {
@@ -937,9 +1069,6 @@ internal sealed class ExtensionSignedSessionClient
         open_auth_url = authUrl,
         auth_url = authUrl
     };
-
-    private Task<ResponseData> SendUnsignedAsync(HttpMethod method, Uri target, string? body, CancellationToken cancellationToken) =>
-        SendAsync(method.Method, target, body ?? string.Empty, new Dictionary<string, string>(), cancellationToken);
 
     private async Task<ResponseData> SendAsync(string method, Uri target, string body, IReadOnlyDictionary<string, string> headers,
         CancellationToken cancellationToken)
@@ -1155,7 +1284,9 @@ internal sealed class ExtensionSignedSessionClient
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RenewalExpiresAt = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SignedOutByAdministrator = false,
         // When this session was last granted, restored or renewed; older checks that said "sign in" no longer apply.
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? SessionChangedAt = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? SessionChangedAt = null,
+        // The install the service knows this session by when it came from the shared sign-in; InstallId stays this connection's own.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SharedInstallId = null);
     private sealed record ResponseData(HttpStatusCode StatusCode, string Body, IReadOnlyDictionary<string, object> Headers,
         int RetryAfterSeconds, TimeSpan? RetryDelta, DateTimeOffset? RetryDate)
     {
@@ -1259,5 +1390,35 @@ internal sealed class ExtensionSignedSessionClient
         public string? ChallengeUrl { get; set; }
         [JsonPropertyName("auth_url")]
         public string? AuthUrl { get; set; }
+        [JsonPropertyName("device_verification")]
+        public JsonElement? DeviceVerification { get; set; }
+        [JsonPropertyName("device_receipt")]
+        public JsonElement? Receipt { get; set; }
+        [JsonPropertyName("auth_type")]
+        public JsonElement? AuthType { get; set; }
+        [JsonPropertyName("supporter_access_expires_at")]
+        public JsonElement? SupporterAccessExpiresAt { get; set; }
+
+        public bool HasSession => !string.IsNullOrWhiteSpace(SessionId) && !string.IsNullOrWhiteSpace(SessionSecret) && !string.IsNullOrWhiteSpace(ExpiresAt);
+
+        // Read loosely: a service without a shared sign-in may use these names for something else.
+        public bool IsShared => DeviceVerification is { ValueKind: JsonValueKind.Number } version && version.TryGetInt32(out var number) && number == 1;
+        public string? DeviceReceipt => Receipt is { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
+
+        /// <summary>The kind of sign-in as the service calls it, when it is a plain label.</summary>
+        public string Kind => AuthType is not { ValueKind: JsonValueKind.String } type ? "none" :
+            type.GetString() is { Length: > 0 and <= 24 } text && text.All(value => char.IsAsciiLetter(value) || value is '_' or '-') ? text : "unrecognized";
+
+        public bool IsSupporter => SupporterAccessExpiresAt is { ValueKind: JsonValueKind.String or JsonValueKind.Number } ||
+            Kind.Contains("supporter", StringComparison.OrdinalIgnoreCase);
+
+        public DateTimeOffset? SupporterUntil => SupporterAccessExpiresAt switch
+        {
+            { ValueKind: JsonValueKind.String } text when DateTimeOffset.TryParse(text.GetString(), CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal, out var until) => until,
+            { ValueKind: JsonValueKind.Number } number when number.TryGetInt64(out var value) && value is > 0 and < 253402300799000 =>
+                value > 100_000_000_000 ? DateTimeOffset.FromUnixTimeMilliseconds(value) : DateTimeOffset.FromUnixTimeSeconds(value),
+            _ => null
+        };
     }
 }

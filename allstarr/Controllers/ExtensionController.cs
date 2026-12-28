@@ -282,7 +282,7 @@ public sealed class ExtensionController(
         if (RequireAdministrator() is { } error) return error;
         if (_runtime == null) return Conflict(new { error = "The extension runtime is unavailable." });
         return await ControlPlaneAsync(async () => Ok(await _runtime.StartSignedSessionVerificationAsync(
-            packageId, request.ExpectedRevision, cancellationToken, request.AccountId, request.Manual)));
+            packageId, request.ExpectedRevision, cancellationToken, request.AccountId, request.Manual, request.Supporter)));
     }
 
     [HttpPost("packages/{packageId:guid}/session/grant")]
@@ -667,6 +667,9 @@ public sealed class SignedSessionStartRequest : RevisionRequest
 {
     // Opens the verification page for the administrator instead of handing the sign-in to the sign-in helper.
     public bool Manual { get; set; }
+
+    // Opens the service's page for a supporter's email, also while the connection is signed in.
+    public bool Supporter { get; set; }
 }
 
 public sealed class PermissionReviewRequest : RevisionRequest

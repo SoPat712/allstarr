@@ -217,6 +217,18 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Mornye shared sign-in
+
+`allstarr/Providers/Extensions/ExtensionSharedSignIn.cs` and its calls in
+`ExtensionSignedSessionClient.cs` adapt `device.rs` and `catalog.rs` in
+[`rust_backend/crates/extensions/src/signed_session` at a9aeac6a7647531c7e54801dfbf4853718510dc4](https://github.com/mornyeapp/Mornye/tree/a9aeac6a7647531c7e54801dfbf4853718510dc4/rust_backend/crates/extensions/src/signed_session).
+Mornye is copyright 2026 zarzet and licensed under the
+[GNU Lesser General Public License, version 3](https://github.com/mornyeapp/Mornye/blob/a9aeac6a7647531c7e54801dfbf4853718510dc4/LICENSE).
+Modified for Allstarr on 2026-12-27: rewritten in C#, one key per service and
+owner, the package list read for each sign-in, and a fallback to the package's
+own sign-in. These adaptations are distributed under Allstarr's
+[GPL-3.0 license](../../LICENSE), as section 2 of the LGPL allows.
+
 ## QQMusicDecoder notice
 
 The QRC lyrics cipher (`QrcCipher`) in

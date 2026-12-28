@@ -668,6 +668,43 @@ test("extension sign-in shows automatic renewal without starting verification", 
   expect(mock.writes).toHaveLength(0);
 });
 
+test("a supporter email is entered on the service's own page while the extension stays signed in", async ({ page }) => {
+  await mockApi(page);
+  const supporter = { active: false, until: null, ended: false, covers: ["Other Audio", "Signed Audio"] };
+  const signedIn = { state: "signed_in", expiresAt: "2099-06-15T12:00:00Z", helper: "ready" };
+  const mock = await mockSignedSessionExtension(page, { ...signedIn, supporter });
+  await page.goto("#/integrations/services/signed-audio");
+  const panel = page.getByRole("region", { name: "Sign-in" });
+  await expect(panel).toContainText("It counts for Other Audio and Signed Audio.");
+  mock.respond("start", { ...signedIn, supporter, verificationUrl: "https://verify.example.test/challenge/opaque" });
+  await panel.getByRole("button", { name: "Use a supporter email" }).click();
+  expect(mock.writes.at(-1)).toEqual({
+    action: "start",
+    body: { expectedRevision: 1, accountId: "signed-account", supporter: true },
+  });
+  const link = panel.getByRole("link", { name: "Open sign-in page" });
+  await expect(link).toBeFocused();
+  await expect(link).toHaveAttribute("href", "https://verify.example.test/challenge/opaque");
+  // No field asks for the email: it belongs on the service's page.
+  await expect(panel.getByRole("textbox")).toHaveCount(1);
+  await expect(panel).toContainText("Signed in. Session valid until");
+
+  // The page was left with its ordinary check, so the service knows of no supporter.
+  mock.respond("grant", { ...signedIn, supporter });
+  await panel.getByRole("textbox", { name: "Link from that page" }).fill("spotiflac://session-grant?grant=one");
+  await panel.getByRole("button", { name: "Finish" }).click();
+  await expect(panel.getByRole("alert")).toContainText("didn't say you're a supporter");
+
+  mock.respond("start", { ...signedIn, supporter, verificationUrl: "https://verify.example.test/challenge/second" });
+  await panel.getByRole("button", { name: "Use a supporter email" }).click();
+  mock.respond("grant", { ...signedIn, supporter: { ...supporter, active: true, until: "2099-01-26T12:00:00Z" } });
+  await panel.getByRole("textbox", { name: "Link from that page" }).fill("spotiflac://session-grant?grant=two");
+  await panel.getByRole("button", { name: "Finish" }).click();
+  await expect(panel.getByRole("status").first()).toContainText("Signed in as a supporter.");
+  await expect(panel).toContainText("Signed in as a supporter until January 26, 2099.");
+  await expect(panel.getByRole("button", { name: "Use another supporter email" })).toBeFocused();
+});
+
 test("extension sign-in goes to the sign-in helper without opening the verification page", async ({ page }) => {
   await mockApi(page);
   const mock = await mockSignedSessionExtension(page, { state: "signed_out", helper: "ready" });

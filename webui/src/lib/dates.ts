@@ -16,6 +16,22 @@ export function formatLocalDateTime(
   }).format(date);
 }
 
+/** The day alone, e.g. "January 26, 2027". */
+export function formatLocalDate(
+  value?: string | null,
+  fallback = "Date unavailable",
+  options: LocalDateTimeOptions = {},
+) {
+  const date = value ? new Date(value) : null;
+  if (!date || !Number.isFinite(date.getTime())) return fallback;
+  return new Intl.DateTimeFormat(options.locale, {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    ...(options.timeZone ? { timeZone: options.timeZone } : {}),
+  }).format(date);
+}
+
 /** The time of day alone, e.g. "7:45 PM", for something happening today. */
 export function formatLocalTime(
   value?: string | number | Date | null,

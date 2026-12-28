@@ -15,15 +15,13 @@ import {
   heldVersionText,
   installedPackage,
   redundantOffers,
-  renewalFailureText,
-  sessionReasonText,
   sessionSummary,
   updateNeedsReview,
   valueChanges,
-  verificationHost,
   permissionHost,
   permissionWording,
 } from "./extensions";
+import { renewalFailureText, sessionReasonText, supporterText, verificationHost } from "./extension-sign-in";
 import type { ExtensionPackage, ExtensionStoreItem } from "./api";
 
 const pkg = (overrides: Partial<ExtensionPackage> = {}): ExtensionPackage => ({
@@ -234,6 +232,17 @@ describe("extension sign-in", () => {
     expect(sessionReasonText("origin_not_approved")).toContain("Review access");
     expect(sessionReasonText("provider_unavailable")).toContain("Try again");
     expect(sessionReasonText("internal_detail_code")).toBe("Sign-in didn't complete. Try again.");
+  });
+
+  it("says what a supporter email does, until when, and for which extensions", () => {
+    const covers = ["Amazon Music", "Deezer", "TIDAL"];
+    expect(supporterText({ active: false, ended: false, covers })).toContain("Amazon Music, Deezer and TIDAL");
+    expect(supporterText({ active: false, ended: false, covers: ["Deezer"] })).not.toContain("counts for");
+    expect(supporterText({ active: true, until: "2027-01-26T12:00:00Z", ended: false, covers }, "en-US")).toContain(
+      "until January 26, 2027.",
+    );
+    expect(supporterText({ active: true, ended: false, covers: [] })).toBe("Signed in as a supporter.");
+    expect(supporterText({ active: false, ended: true, covers })).toContain("ended");
   });
 
   it("shows only the host of safe verification links", () => {

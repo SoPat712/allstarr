@@ -1339,12 +1339,19 @@ public class ExtensionSandbox
 
     private Func<ProviderAccountContext, CancellationToken, Task<bool>>? _signedAccountValidator;
 
+    /// <summary>The connection that uses the service's shared sign-in, and that sign-in; null when it signs in on its own.</summary>
+    internal (Guid AccountId, ExtensionSharedSignIn SignIn)? SharedSignIn { get; private set; }
+
     public void BindSignedSessionAccounts(Guid defaultAccountId,
-        Func<ProviderAccountContext, CancellationToken, Task<bool>> validator)
+        Func<ProviderAccountContext, CancellationToken, Task<bool>> validator) => BindSignedSessionAccounts(defaultAccountId, validator, null);
+
+    internal void BindSignedSessionAccounts(Guid defaultAccountId,
+        Func<ProviderAccountContext, CancellationToken, Task<bool>> validator, ExtensionSharedSignInUse? shared)
     {
         _signedAccountValidator = validator;
         _hostBridge.BindSessionAccounts(defaultAccountId, account =>
-            validator(account, ExtensionInvocationBudget.Current?.Token ?? CancellationToken.None).GetAwaiter().GetResult());
+            validator(account, ExtensionInvocationBudget.Current?.Token ?? CancellationToken.None).GetAwaiter().GetResult(), shared);
+        SharedSignIn = shared == null ? null : (defaultAccountId, shared.SignIn);
     }
 
     public IDisposable OpenSignedSessionAccount(Guid accountId) => _hostBridge.OpenSessionAccount(accountId);
@@ -1383,6 +1390,8 @@ public class ExtensionSandbox
         _hostBridge.SessionViewAsync(cancellationToken);
     public Task<ExtensionSessionView> StartSignedSessionVerificationAsync(CancellationToken cancellationToken = default) =>
         _hostBridge.SessionBeginViewAsync(cancellationToken);
+    internal async Task<ExtensionSessionView> StartSupporterVerificationAsync(Guid accountId, CancellationToken cancellationToken) =>
+        (await SignedSessionClient.StartSupporterVerificationViewAsync(cancellationToken)) with { AccountId = accountId };
     public Task<ExtensionSessionView> CompleteSignedSessionGrantAsync(string grant, CancellationToken cancellationToken = default) =>
         _hostBridge.SessionCompleteViewAsync(grant, cancellationToken);
     public Task<ExtensionSessionView> ClearSignedSessionAsync(CancellationToken cancellationToken = default) =>
@@ -1749,13 +1758,14 @@ public partial class ExtensionHostBridge
         }
     }
 
-    internal void BindSessionAccounts(Guid defaultAccountId, Func<ProviderAccountContext, bool> validator)
+    internal void BindSessionAccounts(Guid defaultAccountId, Func<ProviderAccountContext, bool> validator, ExtensionSharedSignInUse? shared = null)
     {
         if (_accountSessionFactory == null) throw new InvalidOperationException("This extension does not declare a signed session.");
         lock (_accountSessions)
         {
-            if (!_accountSessions.ContainsKey(defaultAccountId))
-                _accountSessions.Add(defaultAccountId, _accountSessionFactory(defaultAccountId, true));
+            if (!_accountSessions.TryGetValue(defaultAccountId, out var client))
+                _accountSessions.Add(defaultAccountId, client = _accountSessionFactory(defaultAccountId, true));
+            client.Shared = shared;
             _sessionAccountValidator = validator;
             _sessionsRequireAccount = true;
         }

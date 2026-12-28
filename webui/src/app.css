@@ -3413,10 +3413,29 @@
     display: grid;
     gap: var(--space-3);
     margin: 0;
-    padding-left: 1.25rem;
+    padding-left: 1.5rem;
+    counter-reset: step;
+  }
+
+  /* A flex row has no list marker, so the number is written here. */
+  .extension-session-steps li::before {
+    position: absolute;
+    top: 0;
+    left: -1.5rem;
+    color: var(--color-ink-muted);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.5;
+    content: counter(step) ".";
+    counter-increment: step;
+  }
+
+  .extension-session-steps li:first-child::before {
+    top: 0.3rem;
   }
 
   .extension-session-steps li {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;

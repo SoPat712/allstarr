@@ -39,41 +39,6 @@ export function sessionSummary(session: ExtensionSession, locale?: string): Sess
   }
 }
 
-const sessionReasons: Record<string, string> = {
-  grant_required: "Paste the link or code shown after verification.",
-  grant_invalid: "That isn't a sign-in link. Copy the full link or code shown after verification.",
-  grant_wrong_extension:
-    "That sign-in link belongs to a different extension. Start verification here and use the new link.",
-  grant_rejected: "The service rejected this code. It may have expired or already been used. Start verification again.",
-  session_rejected: "The service refused to start a sign-in for this extension version. Check for an extension update.",
-  provider_unavailable: "The sign-in service is unavailable right now. Try again in a few minutes.",
-  origin_not_approved:
-    "The sign-in service isn't in this extension's approved network access. Use Review access to allow it, then try again.",
-  unexpected_response:
-    "The sign-in service returned an unexpected response. Try again, or check for an extension update.",
-  session_unreadable:
-    "The saved sign-in couldn't be read, usually after restoring a backup made by an older version. Sign in again.",
-};
-
-export function renewalFailureText(reasonCode?: string | null, expiresAt?: string | null) {
-  if (!reasonCode) return "";
-  if (reasonCode === "renewal_capped") {
-    const limit = expiresAt
-      ? `past ${new Date(expiresAt).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}`
-      : "any further";
-    return `This service limits how long a sign-in lasts, so it can't be renewed ${limit}. Sign in again before then to avoid an interruption.`;
-  }
-  if (reasonCode === "verification_required")
-    return "The sign-in reached the service's time limit and needs verifying again. Use Sign in to do that.";
-  const reasons: Record<string, string> = {
-    provider_unavailable: "The sign-in service is unavailable.",
-    renewal_rejected: "The sign-in service refused renewal.",
-    origin_not_approved: "The sign-in service needs approved network access.",
-    unexpected_response: "The sign-in service returned an unexpected response.",
-  };
-  return `Last automatic renewal failed. ${reasons[reasonCode] ?? "Renewal could not complete."} Your sign-in was kept; renewal will be retried while the session is valid.`;
-}
-
 const packageFailureReasons: Record<string, string> = {
   required_permission_denied: "A required permission was denied during review.",
   staged_contents_invalid: "The staged package changed before it could be enabled.",
@@ -81,11 +46,6 @@ const packageFailureReasons: Record<string, string> = {
   activation_failed: "The extension could not be enabled.",
   staging_cancelled: "Package staging was cancelled before the extension could start.",
 };
-
-export function sessionReasonText(reasonCode?: string | null) {
-  if (!reasonCode) return "";
-  return sessionReasons[reasonCode] ?? "Sign-in didn't complete. Try again.";
-}
 
 export function extensionFailureReason(reasonCode?: string | null) {
   if (!reasonCode) return "The extension could not be enabled.";
@@ -143,16 +103,6 @@ export function extensionAttentionRow(
       action,
     };
   return { subtitle: "Turned off", pill: "Off", tone: "neutral" as const, action };
-}
-
-export function verificationHost(url?: string | null) {
-  if (!url) return "";
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === "https:" ? parsed.host : "";
-  } catch {
-    return "";
-  }
 }
 
 // The host an extension asks to reach, as the person reads it: URL parsing writes a wildcard as "%2A".

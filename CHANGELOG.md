@@ -13,6 +13,7 @@
 - Songs you add to your library carry the usual explicit or clean mark in their file, if the service says which one it is.
 - A linked playlist opens fast however long it is, its songs keep their names next to a narrow panel, and **Set the playlist's cover** gives a Jellyfin playlist the cover from its source. The playlist's menu is sorted into groups, too.
 - Paxsenix is back as a lyrics source. It has Apple Music's lyrics with word timing, free and without an account, and steps in when Zarz-LRC is busy.
+- One sign-in for all of Mornye's extensions. Amazon Music, Apple Music, Beatport, Deezer, Qobuz and Tidal each went through their own check before; now the first one signs in the rest. If you support them on Ko-fi or Patreon, **Use a supporter email** in any of those extensions does it once for all of them, and Allstarr never sees your email.
 - lrc.red's lyrics belong to the song you play. Allstarr took the first one it listed, which could be the version with a guest. Now title, artist, version and length have to agree.
 - Finding a song's links on other services doesn't wait for one that is down. Squigly isn't asked any more, since it wants a partner key now.
 - Lyrics sources that take long still get to answer: Allstarr keeps asking in the background, and the next time you open the song its lyrics are there.

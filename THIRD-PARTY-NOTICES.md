@@ -271,6 +271,7 @@ and license notices are in the [reference ledger](docs/architecture/reference-pr
 | [Octo-Fiesta](https://github.com/V1ck3s/octo-fiesta) | GPL-3.0 | Deezer media handling, the built-in Tidal source and track-label normalization. Allstarr grew out of this project by way of the octo-fiestarr fork |
 | [hifi and hifi-api](https://github.com/binimum/hifi-api) | MIT | Tidal catalog endpoints |
 | [SpotiFLAC-Mobile](https://github.com/zarzet/SpotiFLAC-Mobile) | MIT | Extension compatibility runtime, signed sessions and the platform link resolver |
+| [Mornye](https://github.com/mornyeapp/Mornye) | LGPL-3.0 | The sign-in that extensions of one service share |
 | [QQMusicDecoder](https://github.com/WXRIW/QQMusicDecoder) | MIT | The QRC lyrics cipher |
 
 ## Data and services

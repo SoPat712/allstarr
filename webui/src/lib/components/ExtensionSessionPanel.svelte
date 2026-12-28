@@ -9,7 +9,8 @@
   import InlineLoading from "$lib/components/patterns/InlineLoading.svelte";
   import Notice from "$lib/components/patterns/Notice.svelte";
   import { formatLocalTime } from "$lib/dates";
-  import { renewalFailureText, sessionReasonText, sessionSummary, verificationHost } from "$lib/extensions";
+  import { renewalFailureText, sessionReasonText, supporterText, verificationHost } from "$lib/extension-sign-in";
+  import { sessionSummary } from "$lib/extensions";
 
   // The sign-in of one extension connection, shown inside that connection's account card: its state in a sentence and
   // the one action it needs. Who can use the connection lives on the card itself.
@@ -30,6 +31,10 @@
   let startButton = $state<HTMLElement | null>(null);
   let verificationLink = $state<HTMLElement | null>(null);
   let signOutButton = $state<HTMLElement | null>(null);
+  // The service's page for a supporter's email, while its steps are open. The connection can be signed in meanwhile.
+  let supporterPage = $state("");
+  let supporterLink = $state<HTMLElement | null>(null);
+  let supporterButton = $state<HTMLElement | null>(null);
 
   const titleId = $derived(`extension-session-${item.id}-${accountId}`);
   const summary = $derived(session ? sessionSummary(session) : null);
@@ -129,7 +134,7 @@
   function start(manual = false) {
     return act(
       "start",
-      () => extensions.startSession(item, accountId || undefined, manual),
+      () => extensions.startSession(item, accountId || undefined, manual ? "manual" : undefined),
       next =>
         next.state === "signed_in"
           ? "Sign-in restored."
@@ -156,6 +161,53 @@
       )
     )
       grant = "";
+  }
+
+  async function startSupporter() {
+    const opened = await act(
+      "start",
+      () => extensions.startSession(item, accountId || undefined, "supporter"),
+      () => "",
+    );
+    if (!opened || !session?.verificationUrl) return;
+    grant = "";
+    supporterPage = session.verificationUrl;
+    await tick();
+    supporterLink?.focus();
+  }
+
+  async function completeSupporter(event: SubmitEvent) {
+    event.preventDefault();
+    const value = grant.trim();
+    if (!value) {
+      message = "";
+      problem = sessionReasonText("grant_required");
+      return;
+    }
+    if (
+      !(await act(
+        "grant",
+        () => extensions.completeSession(item, value, accountId || undefined),
+        () => "Signed in as a supporter.",
+      ))
+    )
+      return;
+    grant = "";
+    supporterPage = "";
+    if (!session?.supporter?.active) {
+      message = "";
+      problem =
+        "Signed in, but the service didn't say you're a supporter. Pick the email option on its page and try again.";
+    }
+    await tick();
+    supporterButton?.focus();
+  }
+
+  async function closeSupporter() {
+    grant = "";
+    supporterPage = "";
+    await tick();
+    supporterButton?.focus();
   }
 
   function cancel() {
@@ -197,6 +249,40 @@
     </div>
   {:else if !canManage}
     <!-- Only someone who manages this connection signs it in. -->
+  {:else if supporterPage}
+    <ol class="extension-session-steps">
+      <li>
+        <Button bind:ref={supporterLink} size="sm" href={supporterPage} target="_blank" rel="noopener noreferrer">
+          Open sign-in page<ExternalLink aria-hidden="true" />
+        </Button>
+        <small>
+          Pick “Verify with your supporter email” there and enter the code it sends you. Allstarr doesn't see your
+          email.
+        </small>
+      </li>
+      <li>
+        <form onsubmit={event => void completeSupporter(event)}>
+          <Field label="Link from that page" class="grant-field">
+            {#snippet children({ id, describedby })}<Input
+                {id}
+                aria-describedby={describedby}
+                bind:value={grant}
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                maxlength={16384}
+                placeholder="It shows up a few seconds after the code"
+              />{/snippet}
+          </Field>
+          <Button type="submit" size="sm" disabled={Boolean(busy)}>
+            {busy === "grant" ? "Signing in…" : "Finish"}
+          </Button>
+        </form>
+      </li>
+    </ol>
+    <div class="extension-session-actions">
+      <Button size="sm" variant="outline" disabled={Boolean(busy)} onclick={() => void closeSupporter()}>Cancel</Button>
+    </div>
   {:else if session?.state === "verification_pending"}
     <!-- The helper opens a verification of its own while it works, so these steps are only for when it can't. -->
     {#if helperWorking}<p class="extension-session-message" role="status">
@@ -309,6 +395,21 @@
       </Button>
     </div>
   {/if}
+
+  {#if canManage && session?.supporter && !supporterPage}
+    <div class="extension-session-supporter">
+      <p>{supporterText(session.supporter)}</p>
+      <Button
+        bind:ref={supporterButton}
+        size="sm"
+        variant="outline"
+        disabled={Boolean(busy)}
+        onclick={() => void startSupporter()}
+      >
+        {session.supporter.active ? "Use another supporter email" : "Use a supporter email"}
+      </Button>
+    </div>
+  {/if}
 </section>
 
 <ConfirmDialog
@@ -328,5 +429,21 @@
   }
   .extension-session-steps :global(.grant-field) {
     flex: 1 1 14rem;
+  }
+  .extension-session-supporter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--color-edge);
+  }
+  .extension-session-supporter p {
+    flex: 1 1 18rem;
+    margin: 0;
+    color: var(--color-ink-muted);
+    font-size: 0.875rem;
+    line-height: 1.5;
   }
 </style>

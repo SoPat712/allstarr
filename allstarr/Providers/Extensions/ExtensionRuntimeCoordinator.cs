@@ -30,6 +30,7 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
     private readonly TimeProvider _timeProvider;
     private readonly MediaConversionGate _conversions;
     private readonly string _packageRoot;
+    private readonly ExtensionSharedSignIns _sharedSignIns;
     private readonly IDataProtector _sessionProtector;
     private readonly ConcurrentDictionary<Guid, ExtensionSandbox> _sandboxes = new();
     private readonly object _runtimeMutationLock = new();
@@ -80,6 +81,7 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
         _packageRoot = Path.GetFullPath(configuration["Extensions:Directory"] ??
                                         Path.Combine(Directory.GetCurrentDirectory(), "extensions"));
         _runtimeRoot = Path.Combine(_packageRoot, ".runtime");
+        _sharedSignIns = new(Path.Combine(_runtimeRoot, ".shared-sign-ins"), _sessionProtector, _timeProvider);
     }
 
     // Restoring every extension can take minutes when a source is slow or the database is busy at boot, so it runs beside
@@ -451,7 +453,8 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
         if (manifest.SignedSession != null)
         {
             var account = await EnsureDefaultSessionAccountAsync(package, manifest.DisplayName, cancellationToken);
-            sandbox.BindSignedSessionAccounts(account.Id, SessionAccountIsCurrentAsync);
+            sandbox.BindSignedSessionAccounts(account.Id, SessionAccountIsCurrentAsync,
+                _sharedSignIns.For(manifest.SignedSession, account.OwnerUserId, package.Sha256, package.Version));
             var packageId = package.Id;
             sandbox.SignedSessionVerificationNeeded = accountId => RequestSessionVerificationSoon(packageId, accountId);
             sandbox.SignedSessionVerificationWait = (accountId, until, token) =>
@@ -557,12 +560,20 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
     /// Signs a connection in. While the sign-in helper can do it, the helper takes the verification and the administrator
     /// waits; only <paramref name="manual"/>, after the helper could not, opens the verification page for them instead.
     /// </summary>
+    /// <param name="supporter">Opens the service's page for a supporter's email, also while the connection is signed in.</param>
     public async Task<ExtensionSessionView> StartSignedSessionVerificationAsync(
-        Guid packageId, long expectedRevision, CancellationToken cancellationToken = default, Guid? accountId = null, bool manual = false)
+        Guid packageId, long expectedRevision, CancellationToken cancellationToken = default, Guid? accountId = null, bool manual = false,
+        bool supporter = false)
     {
         var sandbox = await RequireCurrentSandboxAsync(packageId, expectedRevision, cancellationToken);
         var sessionAccountId = await ResolveSessionAccountIdAsync(packageId, accountId, cancellationToken);
         using var scope = sandbox.OpenSignedSessionAccount(sessionAccountId);
+        if (supporter)
+        {
+            var page = await sandbox.StartSupporterVerificationAsync(sessionAccountId, cancellationToken);
+            await LogSessionAsync(packageId, page, "Supporter sign-in started.", "session.supporter-started");
+            return await WithHelperAsync(packageId, sessionAccountId, sandbox, page, cancellationToken);
+        }
         if (!manual && HelperAvailable(sandbox))
         {
             var current = await sandbox.SignedSessionClient.HandOverToHelperAsync(cancellationToken);
@@ -594,6 +605,8 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
         var view = await sandbox.CompleteSignedSessionGrantAsync(grant, cancellationToken);
         await RequestChecksIfSignedInAsync(packageId, sessionAccountId, view, cancellationToken);
         await LogSessionAsync(packageId, view, "Sign-in completed.", "session.granted");
+        if (view.State == ExtensionSessionStates.SignedIn && view.ReasonCode == null)
+            await ShareSignInAsync(packageId, sandbox, sessionAccountId, renew: sandbox.SignedSessionClient.SupporterAccess([])?.Active == true, cancellationToken);
         return await WithHelperAsync(packageId, sessionAccountId, sandbox, view, cancellationToken);
     }
 
