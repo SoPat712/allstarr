@@ -85,12 +85,11 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
     // A wait up to this long is taken in place; a longer one answers "busy" at once without asking MusicBrainz, so
     // background work comes back later and a listener is not held up.
     private static readonly TimeSpan MaximumInlineWait = TimeSpan.FromSeconds(5);
-    private readonly object _busyGate = new();
-    private DateTimeOffset _busyUntil = DateTimeOffset.MinValue;
+    // How long the second server is left alone after it refused a program (a bot check included) or didn't answer in time.
+    internal static readonly TimeSpan RefusedRest = TimeSpan.FromHours(1);
+    internal static readonly TimeSpan TimeoutRest = TimeSpan.FromMinutes(5);
     // MusicBrainz can be overloaded for hours, and nearly every request then gets a busy answer.
     private static readonly TimeSpan BusyNoteInterval = TimeSpan.FromMinutes(10);
-    private DateTimeOffset _busyNotedAt = DateTimeOffset.MinValue;
-    private int _busyAnswers;
     private readonly HttpClient _httpClient;
     private readonly MusicBrainzSettings _settings;
     private readonly CacheSettings _cacheSettings;
@@ -102,8 +101,37 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
     private readonly string _sourceId;
     private readonly string _sourceRevision;
     private readonly string _userAgent;
-    private readonly SemaphoreSlim _rateLimitSemaphore = new(1, 1);
-    private DateTimeOffset _lastRequestAt = DateTimeOffset.MinValue;
+    private readonly Server[] _servers;
+
+    /// <summary>
+    /// One server of the catalog. Each has its own pace and its own pauses: they count requests separately, so a busy
+    /// one doesn't hold back the other.
+    /// </summary>
+    private sealed class Server(string baseUrl, string name, TimeSpan interval, bool second)
+    {
+        public string BaseUrl { get; } = baseUrl;
+        public string Name { get; } = name;
+        public TimeSpan Interval { get; } = interval;
+        public bool Second { get; } = second;
+        public SemaphoreSlim Turn { get; } = new(1, 1);
+        public object Gate { get; } = new();
+        public int Waiting;
+        public DateTimeOffset LastRequestAt = DateTimeOffset.MinValue;
+        public DateTimeOffset BusyUntil = DateTimeOffset.MinValue;
+        public DateTimeOffset BusyNotedAt = DateTimeOffset.MinValue;
+        public int BusyAnswers;
+
+        /// <summary>About how long a request made now would wait here.</summary>
+        public TimeSpan Wait(DateTimeOffset now)
+        {
+            lock (Gate)
+            {
+                var next = LastRequestAt == DateTimeOffset.MinValue ? now : LastRequestAt + Interval;
+                if (BusyUntil > next) next = BusyUntil;
+                return (next > now ? next - now : TimeSpan.Zero) + Volatile.Read(ref Waiting) * Interval;
+            }
+        }
+    }
 
     public MusicBrainzService(
         IHttpClientFactory httpClientFactory,
@@ -132,7 +160,21 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _providerPolicies = providerPolicies;
+        var first = new Server(_settings.BaseUrl, SourceName, TimeSpan.FromMilliseconds(
+            Math.Clamp(_settings.RateLimitMs, MinimumIntervalMs(_settings.BaseUrl), 60_000)), second: false);
+        // Somebody else's server is never asked more than once a second, whatever the first one allows.
+        _servers = Uri.TryCreate(_settings.SecondBaseUrl?.Trim(), UriKind.Absolute, out var other) &&
+            !SameServer(other, _settings.BaseUrl) && (_settings.SecondBaseUrl != MusicBrainzSettings.DefaultSecondBaseUrl ||
+                Uri.TryCreate(_settings.BaseUrl, UriKind.Absolute, out var own) && IsOfficialHost(own.Host))
+            ? [first, new Server(_settings.SecondBaseUrl!.Trim(), $"The second MusicBrainz server ({other.Host})",
+                TimeSpan.FromMilliseconds(Math.Clamp(_settings.RateLimitMs, 1000, 60_000)), second: true)]
+            : [first];
     }
+
+    // The same server twice would be asked twice as often as it allows.
+    private static bool SameServer(Uri other, string baseUrl) => Uri.TryCreate(baseUrl, UriKind.Absolute, out var first) &&
+        (string.Equals(first.Host, other.Host, StringComparison.OrdinalIgnoreCase) && first.Port == other.Port ||
+            IsOfficialHost(first.Host) && IsOfficialHost(other.Host));
 
     public string ConfiguredSourceId => _sourceId;
 
@@ -427,22 +469,43 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
     private async Task<T?> GetJsonAsync<T>(string relativeUrl, CancellationToken cancellationToken, TimeSpan? requestTimeout = null)
         where T : class
     {
-        await RateLimitAsync(cancellationToken);
+        if (_servers.Length == 1) return await GetJsonAsync<T>(_servers[0], relativeUrl, cancellationToken, requestTimeout);
+        // The one that is free sooner is asked, and the other one if that fails. What the first server says is what counts
+        // when both do.
+        var now = _timeProvider.GetUtcNow();
+        MusicBrainzLookupException? failure = null;
+        foreach (var server in _servers.OrderBy(item => item.Wait(now)).ThenBy(item => item.Second).ToArray())
+        {
+            try { return await GetJsonAsync<T>(server, relativeUrl, cancellationToken, requestTimeout); }
+            catch (MusicBrainzLookupException exception) { if (failure == null || !server.Second) failure = exception; }
+            catch (OperationCanceledException) when (server.Second && !cancellationToken.IsCancellationRequested)
+            {
+                Rest(server, TimeoutRest);
+                throw;
+            }
+        }
+        throw failure!;
+    }
+
+    private async Task<T?> GetJsonAsync<T>(Server server, string relativeUrl, CancellationToken cancellationToken,
+        TimeSpan? requestTimeout) where T : class
+    {
+        await RateLimitAsync(server, cancellationToken);
         using var deadline = new CancellationTokenSource(requestTimeout ?? Timeout.InfiniteTimeSpan, _timeProvider);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         cancellationToken = linked.Token;
         try
         {
-            var uri = BuildUri(relativeUrl);
+            var uri = BuildUri(server, relativeUrl);
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             var response = await _httpClient.SendAsync(
                 request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             // MusicBrainz answers a lookup of a merged entity's old id with 301 to the id it was merged into. The
             // client follows no redirect by itself, so one hop is followed here, and only to the same source.
-            if (IsRedirect(response.StatusCode) && SameSourceRedirect(uri, response.Headers.Location) is { } moved)
+            if (IsRedirect(response.StatusCode) && SameSourceRedirect(server, uri, response.Headers.Location) is { } moved)
             {
                 response.Dispose();
-                await RateLimitAsync(cancellationToken);
+                await RateLimitAsync(server, cancellationToken);
                 using var redirected = new HttpRequestMessage(HttpMethod.Get, moved);
                 response = await _httpClient.SendAsync(
                     redirected, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
@@ -450,18 +513,30 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
             using var answer = response;
             if (response.StatusCode == HttpStatusCode.NotFound) return null;
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                throw Lookup("catalog_source_access_denied", $"{SourceName} refused Allstarr's requests.", false);
+            {
+                Rest(server, RefusedRest);
+                throw Lookup("catalog_source_access_denied", $"{server.Name} refused Allstarr's requests.", false);
+            }
             if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
             {
                 var retryAfter = RetryAfter(response);
-                PauseAfterBusy(retryAfter ?? DefaultBusyPause, (int)response.StatusCode);
-                throw Busy(retryAfter);
+                PauseAfterBusy(server, retryAfter ?? DefaultBusyPause, (int)response.StatusCode);
+                throw Busy(server, retryAfter);
             }
             if ((int)response.StatusCode is >= 500 and <= 599)
             {
                 _logger.LogInformation("{Source} answered {StatusCode}; Allstarr will try again later ({Code}).",
-                    SourceName, (int)response.StatusCode, UnreachableCode);
-                throw Unreachable(RetryAfter(response));
+                    server.Name, (int)response.StatusCode, UnreachableCode);
+                Rest(server, TimeoutRest);
+                throw Unreachable(server, RetryAfter(response));
+            }
+            // A page instead of data is a server asking for a browser: it doesn't want programs, so it is left alone.
+            if (server.Second && (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType is "text/html"))
+            {
+                _logger.LogInformation("{Source} doesn't answer programs ({StatusCode}); Allstarr leaves it alone for {Minutes} minutes.",
+                    server.Name, (int)response.StatusCode, RefusedRest.TotalMinutes);
+                Rest(server, RefusedRest);
+                throw Lookup("catalog_source_access_denied", $"{server.Name} refused Allstarr's requests.", false);
             }
             if (!response.IsSuccessStatusCode)
             {
@@ -469,7 +544,7 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
                 return null;
             }
             if (response.Content.Headers.ContentLength > MaximumResponseBytes)
-                throw TooLarge();
+                throw TooLarge(server);
             try
             {
                 await response.Content.LoadIntoBufferAsync(MaximumResponseBytes, cancellationToken);
@@ -478,12 +553,12 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
             }
             catch (HttpRequestException exception)
             {
-                throw TooLarge(exception);
+                throw TooLarge(server, exception);
             }
             catch (JsonException exception)
             {
                 throw Lookup("catalog_source_response_invalid",
-                    $"{SourceName} sent song details Allstarr could not read.", false, inner: exception);
+                    $"{server.Name} sent song details Allstarr could not read.", false, inner: exception);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -497,39 +572,50 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
         catch (HttpRequestException exception)
         {
             _logger.LogInformation("{Source} could not be reached ({ErrorType}); Allstarr will try again later ({Code}).",
-                SourceName, exception.GetType().Name, UnreachableCode);
-            throw Unreachable(null, exception);
+                server.Name, exception.GetType().Name, UnreachableCode);
+            Rest(server, TimeoutRest);
+            throw Unreachable(server, null, exception);
         }
     }
 
     private MusicBrainzLookupException Lookup(string code, string message, bool retryable, TimeSpan? retryAfter = null,
         Exception? inner = null) => new(code, message, retryable, retryAfter, inner) { ServiceName = SourceName };
 
-    private MusicBrainzLookupException Busy(TimeSpan? retryAfter) =>
-        Lookup(BusyCode, $"{SourceName} is busy; Allstarr will try again later.", true, retryAfter);
+    private MusicBrainzLookupException Busy(Server server, TimeSpan? retryAfter) =>
+        Lookup(BusyCode, $"{server.Name} is busy; Allstarr will try again later.", true, retryAfter);
 
-    private MusicBrainzLookupException Unreachable(TimeSpan? retryAfter, Exception? inner = null) =>
-        Lookup(UnreachableCode, $"{SourceName} could not be reached; Allstarr will try again later.", true, retryAfter, inner);
+    private MusicBrainzLookupException Unreachable(Server server, TimeSpan? retryAfter, Exception? inner = null) =>
+        Lookup(UnreachableCode, $"{server.Name} could not be reached; Allstarr will try again later.", true, retryAfter, inner);
 
-    private MusicBrainzLookupException TooLarge(Exception? inner = null) =>
-        Lookup("catalog_source_response_too_large", $"{SourceName} sent more data than Allstarr can safely read.", false,
+    private MusicBrainzLookupException TooLarge(Server server, Exception? inner = null) =>
+        Lookup("catalog_source_response_too_large", $"{server.Name} sent more data than Allstarr can safely read.", false,
             inner: inner);
 
-    // A busy answer holds back every request from this server, not just the one that got it: MusicBrainz counts
+    // Only the second server rests this way. Without the first there may be nobody else to ask, so that one is tried
+    // again at its usual pace.
+    private void Rest(Server server, TimeSpan rest)
+    {
+        if (!server.Second) return;
+        var until = _timeProvider.GetUtcNow() + rest;
+        lock (server.Gate) if (until > server.BusyUntil) server.BusyUntil = until;
+    }
+
+    // A busy answer holds back every request to that server, not just the one that got it: MusicBrainz counts
     // requests per address, so asking again at once only keeps it busy.
-    private void PauseAfterBusy(TimeSpan pause, int statusCode)
+    private void PauseAfterBusy(Server server, TimeSpan pause, int statusCode)
     {
         var now = _timeProvider.GetUtcNow();
         var answers = 0;
-        lock (_busyGate)
+        lock (server.Gate)
         {
-            if (now + pause > _busyUntil) _busyUntil = now + pause;
-            _busyAnswers++;
-            if (now - _busyNotedAt >= BusyNoteInterval) (answers, _busyAnswers, _busyNotedAt) = (_busyAnswers, 0, now);
+            if (now + pause > server.BusyUntil) server.BusyUntil = now + pause;
+            server.BusyAnswers++;
+            if (now - server.BusyNotedAt >= BusyNoteInterval)
+                (answers, server.BusyAnswers, server.BusyNotedAt) = (server.BusyAnswers, 0, now);
         }
         if (answers > 0)
             _logger.LogInformation("{Source} is busy; Allstarr will wait {PauseSeconds} seconds before asking again ({Code}, {StatusCode}). Busy answers since the last note: {Answers}; noted every {Minutes} minutes at most.",
-                SourceName, Math.Ceiling(pause.TotalSeconds), BusyCode, statusCode, answers, BusyNoteInterval.TotalMinutes);
+                server.Name, Math.Ceiling(pause.TotalSeconds), BusyCode, statusCode, answers, BusyNoteInterval.TotalMinutes);
     }
 
     private async Task<T?> GetCachedAsync<T>(
@@ -578,27 +664,30 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
         host.Equals("musicbrainz.org", StringComparison.OrdinalIgnoreCase) ||
         host.EndsWith(".musicbrainz.org", StringComparison.OrdinalIgnoreCase);
 
-    private async Task RateLimitAsync(CancellationToken cancellationToken)
+    private async Task RateLimitAsync(Server server, CancellationToken cancellationToken)
     {
-        // One request at a time leaves here, at least the configured interval after the last one started, and never
+        // One request at a time leaves for each server, at least its interval after the last one started, and never
         // before a busy pause ends. musicbrainz.org allows one request a second; a mirror can be asked faster.
-        await _rateLimitSemaphore.WaitAsync(cancellationToken);
+        Interlocked.Increment(ref server.Waiting);
         try
         {
-            var now = _timeProvider.GetUtcNow();
-            var delay = TimeSpan.FromMilliseconds(Math.Clamp(_settings.RateLimitMs, MinimumIntervalMs(_settings.BaseUrl), 60_000)) -
-                        (now - _lastRequestAt);
-            TimeSpan busy;
-            lock (_busyGate) busy = _busyUntil - now;
-            if (busy > MaximumInlineWait) throw Busy(busy);
-            if (busy > delay) delay = busy;
-            if (delay > TimeSpan.Zero) await Task.Delay(delay, _timeProvider, cancellationToken);
-            _lastRequestAt = _timeProvider.GetUtcNow();
+            await server.Turn.WaitAsync(cancellationToken);
+            try { await TakeTurnAsync(server, cancellationToken); }
+            finally { server.Turn.Release(); }
         }
-        finally
-        {
-            _rateLimitSemaphore.Release();
-        }
+        finally { Interlocked.Decrement(ref server.Waiting); }
+    }
+
+    private async Task TakeTurnAsync(Server server, CancellationToken cancellationToken)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var delay = server.Interval - (now - server.LastRequestAt);
+        TimeSpan busy;
+        lock (server.Gate) busy = server.BusyUntil - now;
+        if (busy > MaximumInlineWait) throw Busy(server, busy);
+        if (busy > delay) delay = busy;
+        if (delay > TimeSpan.Zero) await Task.Delay(delay, _timeProvider, cancellationToken);
+        lock (server.Gate) server.LastRequestAt = _timeProvider.GetUtcNow();
     }
 
     private static bool IsRedirect(HttpStatusCode status) => status is HttpStatusCode.MovedPermanently or HttpStatusCode.Found
@@ -606,11 +695,11 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
 
     // The redirect's path and query, sent to the configured source itself: never another host, and never outside the
     // configured web service path.
-    private Uri? SameSourceRedirect(Uri requested, Uri? location)
+    private static Uri? SameSourceRedirect(Server server, Uri requested, Uri? location)
     {
         if (location == null) return null;
         var target = location.IsAbsoluteUri ? location : new Uri(requested, location);
-        var baseUri = BuildUri(string.Empty);
+        var baseUri = BuildUri(server, string.Empty);
         if (target.Scheme != Uri.UriSchemeHttps && target.Scheme != Uri.UriSchemeHttp ||
             !string.IsNullOrEmpty(target.UserInfo) ||
             !string.Equals(target.Host, baseUri.Host, StringComparison.OrdinalIgnoreCase) ||
@@ -620,9 +709,9 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
         return new UriBuilder(baseUri) { Path = target.AbsolutePath, Query = target.Query.TrimStart('?') }.Uri;
     }
 
-    private Uri BuildUri(string relativeUrl)
+    private static Uri BuildUri(Server server, string relativeUrl)
     {
-        if (!Uri.TryCreate(_settings.BaseUrl.TrimEnd('/') + "/", UriKind.Absolute, out var baseUri) ||
+        if (!Uri.TryCreate(server.BaseUrl.TrimEnd('/') + "/", UriKind.Absolute, out var baseUri) ||
             baseUri.Scheme != Uri.UriSchemeHttps && baseUri.Scheme != Uri.UriSchemeHttp ||
             !string.IsNullOrEmpty(baseUri.UserInfo))
             throw new InvalidOperationException("MusicBrainz base URL is invalid.");

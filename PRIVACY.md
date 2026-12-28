@@ -56,6 +56,8 @@ apps send through Allstarr, and Allstarr reads your library from it.
   the song a music app asks lyrics for. Administrators choose and order these in **Settings → Music sources →
   Lyrics**.
 - **MusicBrainz** receives recording codes (ISRCs) and MusicBrainz ids, to identify songs and find their genres.
+- **VideoLAN** runs a copy of MusicBrainz, which gets some of those same requests so neither server is asked too often.
+  Clear **Second metadata service URL** in **Sources → Services → MusicBrainz enrichment** and it isn't asked any more.
 - **ListenBrainz and Deezer** receive song or artist ids and genres when Allstarr looks for similar songs for mixes
   and radio.
 - **Source checks:** every few hours Allstarr checks that the sources it can use still answer, with a few sample

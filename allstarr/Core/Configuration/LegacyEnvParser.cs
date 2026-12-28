@@ -89,6 +89,7 @@ public static class LegacyEnvParser
             ["JELLYFIN_LIBRARY_ID"] = "Backend:MusicLibraryIds",
             ["MUSICBRAINZ_SOURCE_ID"] = "MusicBrainz:SourceId",
             ["MUSICBRAINZ_BASE_URL"] = "MusicBrainz:BaseUrl",
+            ["MUSICBRAINZ_SECOND_BASE_URL"] = "MusicBrainz:SecondBaseUrl",
             ["MUSICBRAINZ_RATE_LIMIT_MS"] = "MusicBrainz:RateLimitMs",
             ["MUSICBRAINZ_AUTHORIZED_USER_AGENT_OVERRIDE"] = "MusicBrainz:AuthorizedUserAgentOverride",
             ["CHALLENGE_SOLVER_URL"] = "ChallengeSolver:Url",

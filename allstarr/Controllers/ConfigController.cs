@@ -274,6 +274,7 @@ public class ConfigController : ControllerBase
             {
                 sourceId = RuntimeString("MusicBrainz:SourceId", _musicBrainzSettings.SourceId),
                 baseUrl = RuntimeString("MusicBrainz:BaseUrl", _musicBrainzSettings.BaseUrl),
+                secondBaseUrl = RuntimeString("MusicBrainz:SecondBaseUrl", _musicBrainzSettings.SecondBaseUrl ?? ""),
                 rateLimitMs = RuntimeInt("MusicBrainz:RateLimitMs", _musicBrainzSettings.RateLimitMs),
                 authorizedUserAgentOverride = RuntimeString("MusicBrainz:AuthorizedUserAgentOverride", _musicBrainzSettings.AuthorizedUserAgentOverride ?? "")
             },

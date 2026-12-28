@@ -128,6 +128,8 @@ MusicBrainz settings are in **Sources → Services → MusicBrainz enrichment**:
 
 You can point Allstarr at another service that speaks the read-only MusicBrainz `/ws/2` API. Give it its own source identifier so cached answers are kept apart, and please ask that service's operator before you use it. For example, BrainzMash uses `brainzmash` and `https://api.brainzmash.cc/ws/2` once it has approved Allstarr's user agent. Don't use `https://lidarrapi.brainzmash.cc`; that's a different API. A 401 or 403 means access isn't set up, not that a recording is missing.
 
+MusicBrainz is busy a lot, so Allstarr also asks VideoLAN's copy of it at `https://mb.videolan.org/ws/2`, which is brought up to date once a day. Each lookup goes to whichever of the two is free sooner, each at most once a second, and if one doesn't answer, the other one does. **Second metadata service URL** takes another mirror instead, or leave it blank to ask only musicbrainz.org. If you point the first URL at your own server, VideoLAN's isn't asked.
+
 Leave the user-agent override blank: Allstarr identifies itself with its own version. Only use an override with the metadata service operator's permission, and please never copy another application's identity.
 
 ## Spotify compatibility

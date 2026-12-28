@@ -393,6 +393,8 @@ public sealed class DurableRuntimeSettingsTests : IAsyncLifetime
 
     [Theory]
     [InlineData("MusicBrainz:BaseUrl", "https://musicbrainz.org")]
+    [InlineData("MusicBrainz:SecondBaseUrl", "https://mirror.example.test/ws/2")]
+    [InlineData("MusicBrainz:SecondBaseUrl", "")]
     [InlineData("MusicBrainz:SourceId", "household-metadata")]
     [InlineData("MusicBrainz:RateLimitMs", "1500")]
     [InlineData("Odesli:Enabled", "true")]
@@ -417,6 +419,7 @@ public sealed class DurableRuntimeSettingsTests : IAsyncLifetime
     [Theory]
     [InlineData("MusicBrainz:BaseUrl", "https://user:password@example.test")]
     [InlineData("MusicBrainz:BaseUrl", "https://example.test/?token=secret")]
+    [InlineData("MusicBrainz:SecondBaseUrl", "https://example.test/?token=secret")]
     [InlineData("MusicBrainz:SourceId", "invalid source")]
     [InlineData("MusicBrainz:RateLimitMs", "99")]
     [InlineData("Backend:MusicLibraryIds", "A, A")]
@@ -454,6 +457,7 @@ public sealed class DurableRuntimeSettingsTests : IAsyncLifetime
     public async Task MetadataDefaultsUseTheSamePublicContractAsTheCatalogClient()
     {
         Assert.Equal(new MusicBrainzSettings().BaseUrl, (await CreateService([]).GetAsync("MusicBrainz:BaseUrl")).Value);
+        Assert.Equal(new MusicBrainzSettings().SecondBaseUrl, (await CreateService([]).GetAsync("MusicBrainz:SecondBaseUrl")).Value);
     }
 
     [Fact]

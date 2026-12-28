@@ -1821,6 +1821,8 @@ public class AdminUiController : ControllerBase
             [
                 Field("MUSICBRAINZ_SOURCE_ID", "Metadata source identifier", "text", "musicBrainz.sourceId", requiresRestart: true),
                 Field("MUSICBRAINZ_BASE_URL", "Metadata service URL", "url", "musicBrainz.baseUrl", requiresRestart: true),
+                Field("MUSICBRAINZ_SECOND_BASE_URL", "Second metadata service URL", "url", "musicBrainz.secondBaseUrl", requiresRestart: true,
+                    helpText: "A copy of MusicBrainz, VideoLAN's by default. Allstarr asks whichever of the two is free sooner, each at most once a second. Leave blank to ask only the first one."),
                 Field("MUSICBRAINZ_RATE_LIMIT_MS", "Request interval (ms)", "number", "musicBrainz.rateLimitMs", requiresRestart: true, min: 1000, max: 60000),
                 Field("MUSICBRAINZ_AUTHORIZED_USER_AGENT_OVERRIDE", "Authorized user agent override", "text", "musicBrainz.authorizedUserAgentOverride", requiresRestart: true,
                     helpText: "Leave blank for the standard application identity. Use an override only with the metadata service operator's permission.")

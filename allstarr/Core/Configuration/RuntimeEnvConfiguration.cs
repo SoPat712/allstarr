@@ -108,6 +108,7 @@ public static class RuntimeEnvConfiguration
 
             ["MUSICBRAINZ_SOURCE_ID"] = ["MusicBrainz:SourceId"],
             ["MUSICBRAINZ_BASE_URL"] = ["MusicBrainz:BaseUrl"],
+            ["MUSICBRAINZ_SECOND_BASE_URL"] = ["MusicBrainz:SecondBaseUrl"],
             ["MUSICBRAINZ_RATE_LIMIT_MS"] = ["MusicBrainz:RateLimitMs"],
             ["MUSICBRAINZ_AUTHORIZED_USER_AGENT_OVERRIDE"] = ["MusicBrainz:AuthorizedUserAgentOverride"],
 

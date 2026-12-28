@@ -14,6 +14,7 @@ internal static class OperatorSettingPolicy
         new("ChallengeSolver:TimeoutSeconds", RuntimeSettingValueType.Integer, "ChallengeSolver:TimeoutSeconds", 10, 180, DefaultValue: "60"),
         new("MusicBrainz:SourceId", RuntimeSettingValueType.String, "MusicBrainz:SourceId", DefaultValue: "musicbrainz", MaximumLength: 100, RequiresRestart: true),
         new("MusicBrainz:BaseUrl", RuntimeSettingValueType.String, "MusicBrainz:BaseUrl", DefaultValue: "https://musicbrainz.org/ws/2", MaximumLength: 2048, RequiresRestart: true),
+        new("MusicBrainz:SecondBaseUrl", RuntimeSettingValueType.String, "MusicBrainz:SecondBaseUrl", AllowEmpty: true, DefaultValue: allstarr.Models.Settings.MusicBrainzSettings.DefaultSecondBaseUrl, MaximumLength: 2048, RequiresRestart: true),
         new("MusicBrainz:RateLimitMs", RuntimeSettingValueType.Integer, "MusicBrainz:RateLimitMs", 100, 60000, DefaultValue: "1000", RequiresRestart: true),
         new("MusicBrainz:AuthorizedUserAgentOverride", RuntimeSettingValueType.String, "MusicBrainz:AuthorizedUserAgentOverride", AllowEmpty: true, DefaultValue: "", MaximumLength: 500, RequiresRestart: true),
         new("Odesli:Enabled", RuntimeSettingValueType.Boolean, "Odesli:Enabled", DefaultValue: "false", RequiresRestart: true),
@@ -47,7 +48,7 @@ internal static class OperatorSettingPolicy
         if (key == "ChallengeSolver:Url" && value.Length > 0 &&
             (value.Any(char.IsControl) || !OutboundRequestGuard.TryCreateConfiguredServiceUri(value, out _, out _)))
             throw new ArgumentException("Use an HTTP or HTTPS solver URL without credentials, query or fragment.");
-        if (key == "MusicBrainz:BaseUrl" &&
+        if ((key == "MusicBrainz:BaseUrl" || key == "MusicBrainz:SecondBaseUrl" && value.Length > 0) &&
             !OutboundRequestGuard.TryCreateConfiguredServiceUri(value, out _, out _))
             throw new ArgumentException("Use an HTTP or HTTPS metadata service URL without credentials, query or fragment.");
         if (key == "MusicBrainz:SourceId" && (value.Length == 0 || !value.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_' or '.')))

@@ -354,6 +354,137 @@ public sealed class MusicBrainzServiceTests
         Assert.Equal(5, handler.Calls);
     }
 
+    private const string FirstServer = "musicbrainz.org", SecondServer = "mirror.example.test";
+
+    private static MusicBrainzSettings TwoServers(string first = "https://musicbrainz.org/ws/2",
+        string second = "https://mirror.example.test/ws/2") => new() { BaseUrl = first, SecondBaseUrl = second, RateLimitMs = 200 };
+
+    private static QueueHandler ByHost(ManualTimeProvider clock, Func<string, HttpResponseMessage> answer) =>
+        new([.. Enumerable.Repeat<Func<HttpRequestMessage, HttpResponseMessage>>(request => answer(request.RequestUri!.Host), 20)])
+        { Clock = clock };
+
+    private static string NewId() => Guid.NewGuid().ToString("D");
+
+    [Fact]
+    public async Task TwoServers_ShareTheLookupsAndEachKeepsItsOwnPace()
+    {
+        var clock = new ManualTimeProvider();
+        var handler = ByHost(clock, _ => Json("{}"));
+        var service = Create(new RecordingFactory(handler), TwoServers(), clock);
+
+        await service.LookupByMbidAsync(NewId());
+        await service.LookupByMbidAsync(NewId());
+        Assert.Equal([FirstServer, SecondServer], handler.RequestUris.Select(item => item.Host));
+        Assert.Equal(handler.RequestTimes[0], handler.RequestTimes[1]);
+
+        // Both have had their request of this second.
+        var third = service.LookupByMbidAsync(NewId());
+        Assert.Equal(TimeSpan.FromSeconds(1), await clock.NextTimerAsync());
+        Assert.Equal(2, handler.Calls);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await third;
+        Assert.Equal(3, handler.Calls);
+    }
+
+    [Theory]
+    [InlineData("https://musicbrainz.org/ws/2", "mb.videolan.org")]
+    [InlineData("https://mirror.example.test/ws/2", null)]
+    public async Task TheDefaultSecondServer_JoinsMusicBrainzOrgAndNoServerSomebodyChose(string first, string? second)
+    {
+        var clock = new ManualTimeProvider();
+        var handler = ByHost(clock, _ => Json("{}"));
+        var service = Create(new RecordingFactory(handler), new MusicBrainzSettings { BaseUrl = first, RateLimitMs = 1000 }, clock);
+
+        await service.LookupByMbidAsync(NewId());
+        var next = service.LookupByMbidAsync(NewId());
+        if (second == null)
+        {
+            await clock.NextTimerAsync();
+            clock.Advance(TimeSpan.FromSeconds(1));
+        }
+        await next;
+
+        Assert.Equal(second ?? new Uri(first).Host, handler.RequestUris[1].Host);
+    }
+
+    [Fact]
+    public async Task TwoServers_TheOtherOneAnswersWhileOneIsBusy()
+    {
+        var clock = new ManualTimeProvider();
+        var bothBusy = false;
+        var handler = ByHost(clock, host =>
+        {
+            if (host == SecondServer && !bothBusy) return Json("""{"title":"From the mirror"}""");
+            var busy = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            busy.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(30));
+            return busy;
+        });
+        var service = Create(new RecordingFactory(handler), TwoServers(), clock);
+
+        Assert.Equal("From the mirror", (await service.LookupByMbidAsync(NewId()))?.Title);
+        Assert.Equal([FirstServer, SecondServer], handler.RequestUris.Select(item => item.Host));
+
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.Equal("From the mirror", (await service.LookupByMbidAsync(NewId()))?.Title);
+        Assert.Equal(SecondServer, handler.RequestUris[^1].Host);
+        Assert.Equal(3, handler.Calls);
+
+        bothBusy = true;
+        clock.Advance(TimeSpan.FromSeconds(5));
+        var failure = await Assert.ThrowsAsync<MusicBrainzLookupException>(() => service.LookupByMbidAsync(NewId()));
+        Assert.Equal(MusicBrainzService.BusyCode, failure.Code);
+        Assert.Equal("MusicBrainz is busy; Allstarr will try again later.", failure.Message);
+    }
+
+    [Fact]
+    public async Task TwoServers_AServerThatAsksForABrowserIsLeftAloneForAnHour()
+    {
+        var clock = new ManualTimeProvider();
+        var handler = ByHost(clock, host => host == FirstServer ? Json("""{"title":"From MusicBrainz"}""") :
+            new(HttpStatusCode.OK) { Content = new StringContent("<html>Making sure you're not a bot!</html>", Encoding.UTF8, "text/html") });
+        var service = Create(new RecordingFactory(handler), TwoServers(), clock);
+        await service.LookupByMbidAsync(NewId());
+
+        // The second server is free sooner, refuses, and the first one answers a second later.
+        var lookup = service.LookupByMbidAsync(NewId());
+        await clock.NextTimerAsync();
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal("From MusicBrainz", (await lookup)?.Title);
+        Assert.Equal(1, handler.RequestUris.Count(item => item.Host == SecondServer));
+
+        var next = service.LookupByMbidAsync(NewId());
+        await clock.NextTimerAsync();
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await next;
+        Assert.Equal(1, handler.RequestUris.Count(item => item.Host == SecondServer));
+
+        clock.Advance(MusicBrainzService.RefusedRest);
+        await service.LookupByMbidAsync(NewId());
+        var again = service.LookupByMbidAsync(NewId());
+        await clock.NextTimerAsync();
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await again;
+        Assert.Equal(2, handler.RequestUris.Count(item => item.Host == SecondServer));
+    }
+
+    [Theory]
+    [InlineData("https://musicbrainz.org/ws/2/")]
+    [InlineData("https://beta.musicbrainz.org/ws/2")]
+    [InlineData("")]
+    public async Task TwoServers_TheSameServerTwiceCountsOnce(string second)
+    {
+        var clock = new ManualTimeProvider();
+        var handler = ByHost(clock, _ => Json("{}"));
+        var service = Create(new RecordingFactory(handler), TwoServers(second: second), clock);
+
+        await service.LookupByMbidAsync(NewId());
+        var next = service.LookupByMbidAsync(NewId());
+        Assert.Equal(TimeSpan.FromSeconds(1), await clock.NextTimerAsync());
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await next;
+        Assert.All(handler.RequestUris, item => Assert.Equal(FirstServer, item.Host));
+    }
+
     [Theory]
     [InlineData("https://musicbrainz.org/ws/2", 1000)]
     [InlineData("https://beta.musicbrainz.org/ws/2", 1000)]
@@ -371,7 +502,7 @@ public sealed class MusicBrainzServiceTests
     {
         var clock = new ManualTimeProvider();
         var handler = new QueueHandler(_ => Json("{}"), _ => Json("{}")) { Clock = clock };
-        var service = Create(new RecordingFactory(handler), new MusicBrainzSettings { BaseUrl = baseUrl, RateLimitMs = 200 }, clock);
+        var service = Create(new RecordingFactory(handler), new MusicBrainzSettings { BaseUrl = baseUrl, SecondBaseUrl = "", RateLimitMs = 200 }, clock);
 
         await service.LookupByMbidAsync("31e68c1d-31f9-432c-a3a4-13aef4a53833");
         var next = service.LookupByMbidAsync("41e68c1d-31f9-432c-a3a4-13aef4a53833");

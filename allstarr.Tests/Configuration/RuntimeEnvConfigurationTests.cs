@@ -70,6 +70,7 @@ public sealed class RuntimeEnvConfigurationTests : IDisposable
     [Theory]
     [InlineData("MUSICBRAINZ_SOURCE_ID", "MusicBrainz:SourceId")]
     [InlineData("MUSICBRAINZ_BASE_URL", "MusicBrainz:BaseUrl")]
+    [InlineData("MUSICBRAINZ_SECOND_BASE_URL", "MusicBrainz:SecondBaseUrl")]
     [InlineData("MUSICBRAINZ_RATE_LIMIT_MS", "MusicBrainz:RateLimitMs")]
     [InlineData("MUSICBRAINZ_AUTHORIZED_USER_AGENT_OVERRIDE", "MusicBrainz:AuthorizedUserAgentOverride")]
     public void MapEnvVarToConfiguration_MapsCanonicalCatalogSource(
