@@ -58,10 +58,8 @@ export function supporterText(supporter: NonNullable<ExtensionSession["supporter
     return `Signed in as a supporter${until}.`;
   }
   return supporter.ended
-    ? "Your supporter access ended. If you still donate, sign in with your email again."
-    : supporter.email
-      ? "Not signed in as a supporter here. The service gives each extension its own code."
-      : "Do you donate on Ko-fi or Patreon? Sign in with that email. Each extension gets its own code.";
+    ? "Your supporter sign-in ended. Sign in with that email again to get what supporters get."
+    : "This extension gives supporters more. If you donate on Ko-fi or Patreon, sign in with that email.";
 }
 
 export function verificationHost(url?: string | null) {

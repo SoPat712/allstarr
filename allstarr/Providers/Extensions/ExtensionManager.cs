@@ -721,6 +721,8 @@ public class ExtensionSandbox
     internal TimeSpan StreamResolutionTimeout { get; }
     internal bool AllowsProgressiveDownload { get; }
     internal bool AllowsImmutableFlacDownload { get; }
+    /// <summary>The extension's own code treats a service's supporters differently, so signing in as one brings something.</summary>
+    internal bool GivesSupportersMore { get; }
     internal ExtensionDeezerSpeculation? DeezerSpeculation { get; }
 
     public ExtensionSandbox(
@@ -750,6 +752,7 @@ public class ExtensionSandbox
         StreamResolutionTimeout = (executionOptions ?? new()).GetStreamResolutionTimeout();
         AllowsProgressiveDownload = ExtensionProgressiveTransfer.IsEligible(indexJs);
         AllowsImmutableFlacDownload = ExtensionProgressiveTransfer.IsImmutableFlacEligible(indexJs);
+        GivesSupportersMore = indexJs.Contains("supporter", StringComparison.OrdinalIgnoreCase);
 
         using var doc = JsonDocument.Parse(manifestJson);
         var root = doc.RootElement;

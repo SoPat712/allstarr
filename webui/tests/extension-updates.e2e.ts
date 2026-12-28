@@ -677,7 +677,7 @@ test("a supporter signs in with an email and its code, and a reopened page still
   const mock = await mockSignedSessionExtension(page, { ...signedIn, supporter });
   await page.goto("#/integrations/services/signed-audio");
   const panel = page.getByRole("region", { name: "Sign-in" });
-  await expect(panel).toContainText("Each extension gets its own code.");
+  await expect(panel).toContainText("This extension gives supporters more.");
   await panel.getByRole("button", { name: "Use a supporter email" }).click();
   const email = panel.getByRole("textbox", { name: "Supporter email" });
   await expect(email).toBeFocused();

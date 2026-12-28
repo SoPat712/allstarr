@@ -17,7 +17,8 @@ public sealed partial class ExtensionRuntimeCoordinator
     private async Task<ExtensionSessionView> WithHelperAsync(Guid packageId, Guid accountId, ExtensionSandbox sandbox,
         ExtensionSessionView view, CancellationToken cancellationToken)
     {
-        if (sandbox.SharedSignIn is { } shared && shared.AccountId == accountId)
+        // The code comes by email each time, so it is only asked for where it brings something.
+        if (sandbox.GivesSupportersMore && sandbox.SharedSignIn is { } shared && shared.AccountId == accountId)
             view = view with { Supporter = SupporterAccess(sandbox) };
         if (!HelperAvailable(sandbox)) return view;
         var prefix = $"{packageId:N}:";

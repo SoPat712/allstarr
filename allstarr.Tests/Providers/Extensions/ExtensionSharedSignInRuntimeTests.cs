@@ -17,7 +17,7 @@ public sealed partial class ExtensionControlPlaneServiceTests
     [Fact]
     public async Task ASupportersSignInLeavesTheOtherExtensionsSignIn_AsTheOrdinaryOneItIs()
     {
-        var (runtime, gateway, queue, packages) = await SharedExtensionsAsync();
+        var (runtime, gateway, queue, packages) = await SharedExtensionsAsync("one", "two");
         var first = packages[0];
         await runtime.StartSignedSessionVerificationAsync(first.Id, first.Revision, manual: true);
         await runtime.CompleteSignedSessionGrantAsync(first.Id, first.Revision, SharedSignInGateway.Grant);
@@ -42,7 +42,7 @@ public sealed partial class ExtensionControlPlaneServiceTests
     [Fact]
     public async Task ASupportersCodeOnOneExtensionLeavesTheOthersSupporterSignInAlone()
     {
-        var (runtime, gateway, _, packages) = await SharedExtensionsAsync();
+        var (runtime, gateway, _, packages) = await SharedExtensionsAsync("one", "two");
         var first = packages[0];
         await runtime.StartSignedSessionVerificationAsync(first.Id, first.Revision, manual: true);
         await runtime.CompleteSignedSessionGrantAsync(first.Id, first.Revision, SharedSignInGateway.Grant);
@@ -64,6 +64,15 @@ public sealed partial class ExtensionControlPlaneServiceTests
     }
 
     [Fact]
+    public async Task OnlyAnExtensionThatGivesSupportersMoreAsksForTheirEmail()
+    {
+        var (runtime, _, _, packages) = await SharedExtensionsAsync("one");
+
+        Assert.NotNull((await runtime.SignedSessionStatusAsync(packages[0].Id)).Supporter);
+        Assert.Null((await runtime.SignedSessionStatusAsync(packages[1].Id)).Supporter);
+    }
+
+    [Fact]
     public async Task TheHelperVerifiesOnlyOneOfTheExtensionsThatShareASignIn()
     {
         var (runtime, gateway, queue, packages) = await SharedExtensionsAsync();
@@ -81,7 +90,8 @@ public sealed partial class ExtensionControlPlaneServiceTests
             Assert.Equal(ExtensionSessionStates.SignedIn, (await runtime.SignedSessionStatusAsync(package.Id)).State);
     }
 
-    private async Task<(ExtensionRuntimeCoordinator Runtime, SharedSignInGateway Gateway, DurableJobQueue Queue, ExtensionPackageRecord[] Packages)> SharedExtensionsAsync()
+    private async Task<(ExtensionRuntimeCoordinator Runtime, SharedSignInGateway Gateway, DurableJobQueue Queue, ExtensionPackageRecord[] Packages)> SharedExtensionsAsync(
+        params string[] forSupporters)
     {
         var clock = new ManualTimeProvider(new DateTimeOffset(2026, 12, 27, 12, 0, 0, TimeSpan.Zero));
         var gateway = new SharedSignInGateway(clock) { BrowserGrant = SharedSignInGateway.Grant };
@@ -108,6 +118,7 @@ public sealed partial class ExtensionControlPlaneServiceTests
             manifest["signedSession"]!["namespace"] = "shared-v2";
             manifest["signedSession"]!["sharedDeviceVerification"] = true;
             File.WriteAllText(path, manifest.ToJsonString());
+            if (forSupporters.Contains(name)) File.AppendAllText(Path.Combine(verified.PackageRoot, "index.js"), "\n// SUPPORTER_REQUIRED\n");
             verified = verified with { Manifest = ExtensionSdkV1.ParseManifest(manifest.ToJsonString()), ContentSha256 = ExtensionSdkV1.ComputePackageContentSha256(verified.PackageRoot) };
             gateway.Listed.Add(verified.Sha256);
             var package = await _service.StageAsync(verified);

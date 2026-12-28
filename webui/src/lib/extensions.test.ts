@@ -235,8 +235,7 @@ describe("extension sign-in", () => {
   });
 
   it("says whether this extension is signed in as a supporter, and until when", () => {
-    expect(supporterText({ active: false, ended: false })).toContain("Each extension gets its own code.");
-    expect(supporterText({ active: false, ended: false, email: "s•••@example.com" })).toContain("Not signed in");
+    expect(supporterText({ active: false, ended: false })).toContain("gives supporters more");
     expect(supporterText({ active: true, until: "2027-01-26T12:00:00Z", ended: false }, "en-US")).toBe(
       "Signed in as a supporter until January 26, 2027.",
     );
