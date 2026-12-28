@@ -81,6 +81,20 @@ public sealed class ProblemAlertTests : IAsyncLifetime
         _service.SaveChannelAsync(Session(owner), null, new("Push", kind, true, household,
             "http://notification-fixture/topic-private", ExpectedRevision: 0), default);
 
+    private static ExtensionPackageRecord Package(string extension, ExtensionPackageState state) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        ExtensionId = extension,
+        DisplayName = "Fixture",
+        Version = "1.0.0",
+        SdkVersion = "1",
+        Sha256 = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
+        ContentSha256 = new string('b', 64),
+        PackagePath = "/fixture/packages/" + Guid.NewGuid().ToString("N"),
+        State = state,
+        StagedAt = DateTimeOffset.UtcNow
+    };
+
     private ProblemAlertEvidence Evidence(bool active = true, string severity = "warning", int open = 1, int recover = 1) =>
         new("provider-login", "source-fixture", _owner, active, severity, _now, open, recover);
 
@@ -613,6 +627,43 @@ public sealed class ProblemAlertTests : IAsyncLifetime
         health.Record(catalog, null, true, 10, null);
         await monitor.SampleAsync(default);
         Assert.Equal("resolved", await StateAsync());
+    }
+
+    [Fact]
+    public async Task AlertsOfAccountsAndExtensionsNobodyUsesAnyMoreAreClosedWithoutAMessage()
+    {
+        await Channel(_admin, household: true);
+        Guid used = Guid.NewGuid(), removed = Guid.NewGuid(), disabled = Guid.NewGuid();
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            db.ProviderAccounts.AddRange(
+                new() { Id = used, ProviderId = "deezer", Enabled = true, Revision = 1 },
+                new() { Id = disabled, ProviderId = "deezer", Enabled = false, Revision = 1 });
+            db.ExtensionPackages.AddRange(Package("fixture-uninstalled", ExtensionPackageState.Uninstalled),
+                Package("fixture-installed", ExtensionPackageState.Uninstalled), Package("fixture-installed", ExtensionPackageState.Active));
+            await db.SaveChangesAsync();
+        }
+        string[] open = [used.ToString("N"), "deezer", "fixture-installed"];
+        string[] gone = [removed.ToString("N"), disabled.ToString("N"), "fixture-uninstalled"];
+        foreach (var resource in open.Concat(gone))
+            await _service.ObserveAsync(new("provider-login", resource, null, true, "warning", _now), default);
+        await using var verify = await _factory.CreateDbContextAsync();
+        var messages = await verify.NotificationDeliveries.CountAsync();
+        var disks = new Mock<IProblemDiskSampler>();
+        disks.Setup(item => item.Sample()).Returns(Array.Empty<ProblemDiskSample>());
+        var health = new ProviderRuntimeHealth(clock: _clock.Object);
+        var monitor = new ProblemAlertMonitor(_factory, _service, health, new ProviderStatusManager(new ConfigurationManager(),
+            Mock.Of<IHttpClientFactory>(), NullLogger<ProviderStatusManager>.Instance, Options.Create(new SpotifyApiSettings()),
+            Options.Create(new AppleDownloadSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()), health: health),
+            disks.Object, _clock.Object, NullLogger<ProblemAlertMonitor>.Instance);
+
+        _now = _now.AddSeconds(30);
+        await monitor.SampleAsync(default);
+
+        var states = await verify.ProblemIncidents.AsNoTracking().ToDictionaryAsync(item => item.Resource, item => item.State);
+        Assert.All(open, resource => Assert.Equal("open", states[resource]));
+        Assert.All(gone, resource => Assert.Equal("resolved", states[resource]));
+        Assert.Equal(messages, await verify.NotificationDeliveries.CountAsync());
     }
 
     [Fact]

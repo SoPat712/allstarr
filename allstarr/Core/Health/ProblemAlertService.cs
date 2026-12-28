@@ -338,6 +338,30 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
         finally { _gate.Release(); }
     }
 
+    /// <summary>Closes the open source alerts of these resources without a message: they didn't recover, they are gone.</summary>
+    internal async Task RetireAsync(IReadOnlyCollection<string> resources, CancellationToken token)
+    {
+        await _gate.WaitAsync(token);
+        try
+        {
+            await using var db = await factory.CreateDbContextAsync(token);
+            var scope = Deployment + ":";
+            var rows = await db.ProblemIncidents.Where(item => item.ScopeKey.StartsWith(scope) && item.State == "open" &&
+                (item.Kind == "provider-login" || item.Kind == "source-failure") && resources.Contains(item.Resource)).ToArrayAsync(token);
+            foreach (var row in rows)
+            {
+                row.State = "resolved";
+                row.ResolvedAt = clock.UtcNow;
+                row.Failures = 0;
+                row.WindowStartedAt = null;
+                row.Transition++;
+                row.Revision++;
+            }
+            await db.SaveChangesAsync(token);
+        }
+        finally { _gate.Release(); }
+    }
+
     internal async Task ObserveWithinAsync(AllstarrDbContext db, ProblemAlertEvidence evidence, CancellationToken token, Guid? healthRunId = null, Guid? healthScheduleId = null)
     {
         if (evidence.Kind is not ("provider-login" or "source-failure" or "disk-space" or "health-check") ||

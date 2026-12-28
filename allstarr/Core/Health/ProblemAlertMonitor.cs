@@ -112,6 +112,7 @@ public sealed class ProblemAlertMonitor(IDbContextFactory<AllstarrDbContext> fac
             if (sample.Health == ProviderHealthState.Healthy && !ProviderRuntimeStatus.IsNeutralReason(sample.ReasonCode) && !recoveryBlocked.Contains(resource))
                 await ObserveAsync(new("source-failure", resource, owner, false, "warning", sample.ObservedAt, RecoverAfter: 2));
         }
+        await RetireAsync(db, token);
         if (health.AppleDownloadSnapshot is { } apple && health.AppleDownloadObservedAt is { } appleAt &&
             apple.State is Services.AppleMusic.AppleDownloadEndpointState.Available or Services.AppleMusic.AppleDownloadEndpointState.NeedsAuthentication)
             await ObserveAsync(new("provider-login", ProviderIds.AppleDownload, null,
@@ -124,6 +125,28 @@ public sealed class ProblemAlertMonitor(IDbContextFactory<AllstarrDbContext> fac
             if (DiskEvidence(sample.Filesystem, sample.FreeBytes, sample.TotalBytes, thresholds, clock.UtcNow, open) is { } evidence)
                 await ObserveAsync(evidence with { Detail = new(sample.Roots, sample.FreeBytes, sample.TotalBytes) });
         }
+    }
+
+    /// <summary>
+    /// Closes the alerts of accounts and extensions nobody uses any more. Nothing asks them for anything again, so no
+    /// answer of theirs could.
+    /// </summary>
+    private async Task RetireAsync(AllstarrDbContext db, CancellationToken token)
+    {
+        var open = await db.ProblemIncidents.AsNoTracking().Where(item => item.State == "open" &&
+            (item.Kind == "provider-login" || item.Kind == "source-failure")).Select(item => item.Resource).Distinct().ToArrayAsync(token);
+        if (open.Length == 0) return;
+        var ids = open.Select(item => Guid.TryParseExact(item, "N", out var id) ? id : (Guid?)null).OfType<Guid>().ToArray();
+        var kept = await db.ProviderAccounts.AsNoTracking().Where(item => ids.Contains(item.Id) && item.Enabled).ToArrayAsync(token);
+        var leftovers = await Extensions.ExtensionAccountLeftovers.FindAsync(db, kept, token);
+        var states = await db.ExtensionPackages.AsNoTracking().Where(item => open.Contains(item.ExtensionId))
+            .Select(item => new { item.ExtensionId, item.State }).ToArrayAsync(token);
+        var uninstalled = states.GroupBy(item => item.ExtensionId, StringComparer.Ordinal)
+            .Where(group => group.All(item => item.State is ExtensionPackageState.Uninstalled or ExtensionPackageState.RolledBack))
+            .Select(group => group.Key);
+        var gone = ids.Where(id => leftovers.ContainsKey(id) || kept.All(item => item.Id != id)).Select(id => id.ToString("N"))
+            .Concat(uninstalled).ToArray();
+        if (gone.Length > 0) await alerts.RetireAsync(gone, token);
     }
 
     private static string Resource(ProviderRuntimeStatusKey key) => key.ProviderAccountId?.ToString("N") ?? key.Provider;
