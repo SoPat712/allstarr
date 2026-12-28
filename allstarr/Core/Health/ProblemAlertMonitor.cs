@@ -103,7 +103,8 @@ public sealed class ProblemAlertMonitor(IDbContextFactory<AllstarrDbContext> fac
             var resource = Resource(key);
             var currentTime = ReferenceEquals(currentByKey[key], sample) ? clock.UtcNow : (DateTimeOffset?)null;
             if (ProviderEvidence(resource, owner, sample, currentTime) is { } evidence &&
-                (evidence.Active || statuses.CanProveAccountAuthentication(key)))
+                // A source used without an account has no sign-in to prove; its answers are all there is to go by.
+                (evidence.Active || key.ProviderAccountId == null || statuses.CanProveAccountAuthentication(key)))
                 await ObserveAsync(evidence);
             if (sample.ReauthenticationRequired && ProviderEvidence(resource, owner,
                     sample with { ReauthenticationRequired = false }, currentTime) is { Kind: "source-failure" } failure)

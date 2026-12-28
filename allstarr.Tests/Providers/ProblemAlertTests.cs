@@ -590,6 +590,32 @@ public sealed class ProblemAlertTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ASourceUsedWithoutAnAccountClosesItsOwnSignInProblem()
+    {
+        await Channel(_owner);
+        var health = new ProviderRuntimeHealth(clock: _clock.Object);
+        var statuses = new ProviderStatusManager(new ConfigurationManager(), Mock.Of<IHttpClientFactory>(),
+            NullLogger<ProviderStatusManager>.Instance, Options.Create(new SpotifyApiSettings()), Options.Create(new AppleDownloadSettings()),
+            Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()), health: health);
+        var disks = new Mock<IProblemDiskSampler>();
+        disks.Setup(item => item.Sample()).Returns(Array.Empty<ProblemDiskSample>());
+        var monitor = new ProblemAlertMonitor(_factory, _service, health, statuses, disks.Object, _clock.Object,
+            NullLogger<ProblemAlertMonitor>.Instance);
+        var catalog = ProviderRuntimeStatusKey.CreateAccountFree("deezer", "metadata");
+        await using var verify = await _factory.CreateDbContextAsync();
+        async Task<string> StateAsync() => (await verify.ProblemIncidents.AsNoTracking().SingleAsync(item => item.Kind == "provider-login")).State;
+
+        health.Record(catalog, null, false, null, "unauthorized");
+        await monitor.SampleAsync(default);
+        Assert.Equal("open", await StateAsync());
+
+        _now = _now.AddSeconds(1);
+        health.Record(catalog, null, true, 10, null);
+        await monitor.SampleAsync(default);
+        Assert.Equal("resolved", await StateAsync());
+    }
+
+    [Fact]
     public async Task MonitorReadsExistingEvidenceWithoutProviderRequestsAndGroupsDiskRoots()
     {
         await Channel(_owner);
