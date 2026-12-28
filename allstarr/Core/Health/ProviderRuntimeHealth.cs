@@ -638,8 +638,12 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
         var current = Get(Key(providerId, accountId, capability.ToString()));
         var open = current?.RetryAfter > _clock.UtcNow &&
             !(current.PausedForBackgroundOnly && !allstarr.Core.Capabilities.ProviderRequestPriority.IsBackground);
+        // A refused sign-in stays refused until it is renewed or works again, however old the answer is.
+        var refused = accountId.HasValue && GetForDisplay(Key(providerId, accountId, capability.ToString())) is
+        { ReauthenticationRequired: true } last ? last.AccountRevision : null;
         return new(current?.Health == ProviderHealthState.Healthy ? ProviderRouteHealthState.Healthy :
-            ProviderRouteHealthState.Unknown, open, current?.AccountRevision);
+            ProviderRouteHealthState.Unknown, open, current?.AccountRevision)
+        { RefusedRevision = refused };
     }
 
     public bool IsCircuitOpen(ProviderHealthObservation observation) => observation.RetryAfter > _clock.UtcNow;

@@ -38,7 +38,11 @@ public sealed record ProviderRouteHealthSnapshot(
     ProviderRouteHealthState State,
     bool CircuitOpen,
     long? AccountRevision = null,
-    string? ReasonCode = null);
+    string? ReasonCode = null)
+{
+    /// <summary>The revision of the account whose sign-in the service refused at its last word; a new sign-in raises it.</summary>
+    public long? RefusedRevision { get; init; }
+}
 
 public interface IProviderRouteHealthSource
 {

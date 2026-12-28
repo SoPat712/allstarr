@@ -342,7 +342,7 @@ Don't want to update extensions by hand? On that same card, turn on **Update by 
 
 Before you turn it on, know what it means: you won't see a new version before it runs, so only do this for a catalog you trust.
 
-When an extension moves to another catalog, its connection from the old catalog stays behind, signed out. Allstarr shows it as a quiet card that says "Left over from an older catalog. Allstarr doesn't use it." and stops checking and renewing it, but never deletes it on its own: choose **Remove…** on that card.
+When an extension moves to another catalog, it gets a new connection, and Allstarr removes the one it had made for the old catalog. A connection you added yourself stays: it shows as a quiet card that says "Left over from an older catalog. Allstarr doesn't use it.", and **Remove…** on that card deletes it.
 
 To connect a service:
 
@@ -352,6 +352,8 @@ To connect a service:
 4. Save, then test it.
 
 **Sources → Accounts → Connect account** works the same way from the other side: pick the service first, then the account details.
+
+If the sign-in you have for a service stopped working, **Connect account** replaces it. Choose **Add another account instead** to keep both. Until you sign in again, Allstarr uses the household's account for search, playing, downloads and lyrics if there's one that works. Your playlists wait for your own account.
 
 ![The Connect an account dialog at step 1, Service, offering Last.fm, ListenBrainz and Spotify](images/guide-connect-service.webp)
 

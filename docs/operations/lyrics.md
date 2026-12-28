@@ -71,7 +71,7 @@ LyricsPlus can return plain, line-timed and word-timed lyrics. Apps receive line
 
 Musixmatch can get a token automatically, with no account. To use your own app connection, choose **Connect account** in **Sources → Accounts**, pick Musixmatch and paste its **Debug Info** or user token. Use a Personal account for one listener or Shared for the household. The token is stored encrypted; please don't paste it into a URL or a support message.
 
-Musixmatch checks the matched title and artist, then prefers word-timed (richsync) lyrics, then line-timed, then plain. A rejected token shows as needing attention on the account. What you can get in your region is up to Musixmatch.
+Musixmatch checks the matched title and artist, then prefers word-timed (richsync) lyrics, then line-timed, then plain. A rejected token shows as **Sign in needed** on the account, and until you renew it, lyrics come through the household's token or the automatic one. What you can get in your region is up to Musixmatch.
 
 ### Zarz-LRC and Paxsenix
 

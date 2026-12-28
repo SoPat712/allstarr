@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
   import AppDialog from "$lib/components/patterns/AppDialog.svelte";
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
@@ -29,6 +30,7 @@
     currentUserId = "",
     testConnection = false,
     account = null,
+    signInNeeded = [],
     users = [],
     initialProviderId = "",
     onSaved,
@@ -39,6 +41,8 @@
     currentUserId?: string;
     testConnection?: boolean;
     account?: ProviderAccount | null;
+    /** Accounts whose sign-in stopped working: connecting their service signs that one in again. */
+    signInNeeded?: ProviderAccount[];
     users?: { id: string; displayName: string }[];
     initialProviderId?: string;
     onSaved: (message: string) => void | Promise<void>;
@@ -55,6 +59,9 @@
   const formId = `connect-form-${uid}`;
 
   let choices = $state<ProviderDefinition[]>([]);
+  // Read once when the dialog opens, so a check finishing in the background can't change the form under somebody's hands.
+  let renewable = $state.raw<ProviderAccount[]>([]);
+  let addAnother = $state(false);
   // One plain line per service, in the order listeners care about; internal categories such as health are left out.
   const categoryWords: [string, string][] = [
     ["streaming", "playback"],
@@ -102,7 +109,18 @@
     choices.find(provider => provider.id === (account?.providerId ?? providerId)) ?? choices[0],
   );
 
-  const currentSetting = (key: string, fallback: unknown) => account?.configuration?.[key] ?? fallback;
+  const needsSignIn = (id?: string) => renewable.find(item => item.providerId === id);
+  // Connecting a service whose sign-in stopped working renews that one; a second one beside it would leave the dead one.
+  const renewing = $derived(account || addAnother ? undefined : needsSignIn(selected?.id));
+  const target = $derived(account ?? renewing ?? null);
+
+  async function addAnotherInstead() {
+    addAnother = true;
+    await tick();
+    document.getElementById(formId)?.querySelector<HTMLElement>("input, textarea, button")?.focus();
+  }
+
+  const currentSetting = (key: string, fallback: unknown) => target?.configuration?.[key] ?? fallback;
 
   $effect(() => {
     if (!open) {
@@ -111,11 +129,13 @@
       error = "";
       scope = "Personal";
       ownerUserId = "";
+      addAnother = false;
       step = 1;
     } else if (!initialized) {
       choices = providers.filter(provider => accountSettings(provider).length);
       if (choices[0]) {
         initialized = true;
+        renewable = signInNeeded;
         providerId = account?.providerId || initialProviderId || choices[0].id;
         step = account || initialProviderId ? 2 : 1;
         ownerUserId = currentUserId;
@@ -143,14 +163,14 @@
       ),
     );
     try {
-      if (!account && scope === "Shared" && !data.has("confirmShare"))
+      if (!target && scope === "Shared" && !data.has("confirmShare"))
         throw new Error("Confirm that household users may use this connection.");
       let saved: ProviderAccount;
-      if (account) {
-        const replacement = await sources.replaceSecret(account, secret);
-        saved = account.enabled
-          ? { ...account, revision: replacement.revision }
-          : await sources.setEnabled({ ...account, revision: replacement.revision }, true);
+      if (target) {
+        const replacement = await sources.replaceSecret(target, secret);
+        saved = target.enabled
+          ? { ...target, revision: replacement.revision }
+          : await sources.setEnabled({ ...target, revision: replacement.revision }, true);
       } else {
         saved = await sources.create({
           providerId: selected.id,
@@ -167,7 +187,8 @@
           String(data.get("username") || ""),
           String(data.get("password") || ""),
         );
-      const savedState = !account ? "connected" : account.enabled ? "configuration saved" : "connection enabled";
+      const savedState =
+        !target || renewing ? "connected" : target.enabled ? "configuration saved" : "connection enabled";
       if (!testConnection) {
         await onSaved(`${selected.name} ${savedState}.`);
       } else
@@ -194,7 +215,9 @@
     ? `Configure ${selected?.name ?? "service"}`
     : step === 1
       ? "Connect an account"
-      : `Connect ${selected?.name ?? "an account"}`}
+      : renewing
+        ? `Sign in to ${selected?.name ?? "the service"} again`
+        : `Connect ${selected?.name ?? "an account"}`}
   description={account
     ? "Update the saved sign-in. Leave stored secrets blank to keep them."
     : step === 1
@@ -221,21 +244,29 @@
         >
           <ProviderMark id={choice.id} definition={choice} decorative /><strong>{choice.name}</strong>
           <small>{sourceOriginLabel(choice)}</small><small>{whatItDoes(choice.categories ?? [])}</small>
+          {#if needsSignIn(choice.id)}<small class="tile-state">Sign in needed</small>{/if}
         </button>
       {/each}
     </div>
   {:else if selected}
     <form id={formId} class="connect-form" onsubmit={create}>
-      {#if account}
+      {#if target}
         <div class="provider-select source-dialog-provider">
           <ProviderMark id={selected.id} definition={selected} decorative />
-          <span><strong>{selected.name}</strong> <small>{accountSubtitle(account)}</small></span>
+          <span><strong>{selected.name}</strong> <small>{accountSubtitle(target, currentUserId)}</small></span>
         </div>
       {:else}
         <div class="provider-select source-dialog-provider">
           <ProviderMark id={selected.id} definition={selected} decorative /><strong>{selected.name}</strong>
         </div>
       {/if}
+
+      {#if renewing}<Notice tone="warn" title="This replaces the sign-in that stopped working">
+          The same people can use it as before.
+          {#snippet action()}<Button variant="outline" size="sm" disabled={saving} onclick={addAnotherInstead}>
+              Add another account instead
+            </Button>{/snippet}
+        </Notice>{/if}
 
       <div class="source-setting-grid">
         {#each accountSettings(selected) as field}
@@ -267,7 +298,7 @@
                     class="account-secret"
                     name={field.key}
                     rows={6}
-                    required={field.required && !account?.configuredFields?.includes(field.key)}
+                    required={field.required && (Boolean(renewing) || !target?.configuredFields?.includes(field.key))}
                     autocomplete="off"
                     autocapitalize="off"
                     spellcheck="false"
@@ -290,7 +321,8 @@
                           ? "url"
                           : "text"}
                     value={field.sensitive ? "" : String(currentSetting(field.key, settingDefault(field)))}
-                    required={field.required && (!field.sensitive || !account?.configuredFields?.includes(field.key))}
+                    required={field.required &&
+                      (!field.sensitive || Boolean(renewing) || !target?.configuredFields?.includes(field.key))}
                     autocomplete={field.key === "username"
                       ? "username"
                       : field.key === "password"
@@ -314,7 +346,7 @@
           {/if}
         {/each}
       </div>
-      {#if !account}
+      {#if !target}
         <ScopeChoice
           label="Who can use it?"
           bind:value={scope}
@@ -396,7 +428,7 @@
       {#if !account}<Button variant="text" disabled={saving} onclick={() => (step = 1)}>Back</Button>{/if}
       <Button variant="text" onclick={() => (open = false)}>Cancel</Button>
       <Button type="submit" form={formId} disabled={saving}>
-        {saving ? "Saving…" : account ? "Save changes" : "Connect"}
+        {saving ? "Saving…" : account ? "Save changes" : renewing ? "Save sign-in" : "Connect"}
       </Button>
     {:else}
       <Button variant="text" onclick={() => (open = false)}>Cancel</Button>
@@ -469,6 +501,10 @@
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
     font-weight: 400;
+  }
+  .connection-tile .tile-state {
+    color: var(--color-warning);
+    font-weight: 600;
   }
   .connection-tile strong {
     font-size: var(--text-sm);

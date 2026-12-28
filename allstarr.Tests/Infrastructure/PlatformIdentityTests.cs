@@ -291,6 +291,80 @@ public sealed class PlatformIdentityTests : IAsyncLifetime
         Assert.Equal(personal.Id, (await routes.ResolveAsync(request with { RequestedAccountId = personal.Id }))!.Account.AccountId);
     }
 
+    // A sign-in the service refused answers nothing until it is renewed, so the household's working one takes over. The
+    // listener's playlists never move to another account, and naming an account still means that account.
+    [Theory]
+    [InlineData(ProviderCapabilityKind.Lyrics, true)]
+    [InlineData(ProviderCapabilityKind.Metadata, true)]
+    [InlineData(ProviderCapabilityKind.Streaming, true)]
+    [InlineData(ProviderCapabilityKind.Download, true)]
+    [InlineData(ProviderCapabilityKind.Playlist, false)]
+    public async Task Routing_ARefusedPersonalSignInGivesWayToAWorkingHouseholdOne(ProviderCapabilityKind capability, bool moves)
+    {
+        var user = (await Resolver(Options()).ResolveAsync(new BackendIdentityDescriptor("Jellyfin", "listener")))!;
+        var personal = Account("musixmatch", ProviderAccountScope.Personal, user.UserId);
+        var shared = Account("musixmatch", ProviderAccountScope.Shared, null);
+        await AddAccounts(personal, shared);
+        var clock = new MovingClock(DateTimeOffset.UtcNow);
+        var health = new allstarr.Core.Health.ProviderRuntimeHealth(new(), clock);
+        var routes = new DurableProviderRouteAccountResolver(new ProviderAccountResolver(_factory), new RuntimeProviderRouteHealthSource(health));
+        var request = new ProviderRouteAccountRequest(new ProviderActorContext(ProviderActorKind.User, user.UserId,
+            new ProviderBackendPrincipal("jellyfin", "fixture", "listener")), "musixmatch", capability, null,
+            [ProviderAccountScope.Personal, ProviderAccountScope.Shared]);
+        async Task<Guid> Chosen() => (await routes.ResolveAsync(request))!.Account.AccountId;
+        void Answer(ProviderAccountRecord account, bool works) => health.Record(
+            allstarr.Core.Providers.ProviderRuntimeStatusKey.CreateManaged("musixmatch", capability.ToString(), account.Id),
+            account.Revision, works, 100, works ? null : "account-needs-reauthentication");
+
+        Assert.Equal(personal.Id, await Chosen());
+        Answer(personal, works: false);
+        Assert.Equal(moves ? shared.Id : personal.Id, await Chosen());
+        // It stays refused after the short memory for ordinary failures has run out.
+        clock.UtcNow += TimeSpan.FromHours(3);
+        Assert.Equal(moves ? shared.Id : personal.Id, await Chosen());
+        Assert.Equal(personal.Id, (await routes.ResolveAsync(request with { RequestedAccountId = personal.Id }))!.Account.AccountId);
+
+        // With no working sign-in left, the listener's own stays the one to renew.
+        Answer(shared, works: false);
+        Assert.Equal(personal.Id, await Chosen());
+        Answer(shared, works: true);
+
+        // Signing in again raises the revision and brings the listener's own account back.
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            (await db.ProviderAccounts.SingleAsync(item => item.Id == personal.Id)).Revision++;
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(personal.Id, await Chosen());
+    }
+
+    // A lyrics source that can also be asked without an account is, when every sign-in it has was refused.
+    [Theory]
+    [InlineData(ProviderAccountRequirement.Optional, true)]
+    [InlineData(ProviderAccountRequirement.Required, false)]
+    public async Task Routing_LyricsWithoutAWorkingSignInAskWithoutAnAccountWhenTheSourceAllowsIt(
+        ProviderAccountRequirement requirement, bool withoutAccount)
+    {
+        var user = (await Resolver(Options()).ResolveAsync(new BackendIdentityDescriptor("Jellyfin", "listener")))!;
+        var personal = Account("musixmatch", ProviderAccountScope.Personal, user.UserId);
+        await AddAccounts(personal);
+        var health = new allstarr.Core.Health.ProviderRuntimeHealth();
+        health.Record(allstarr.Core.Providers.ProviderRuntimeStatusKey.CreateManaged("musixmatch", "lyrics", personal.Id),
+            personal.Revision, false, 100, "account-needs-reauthentication");
+        var registry = new ProviderRegistry([new ProviderRegistration(new ProviderDescriptor(
+            "musixmatch", "Musixmatch", "Musixmatch", ProviderOrigin.BuiltIn, "1", "1",
+            [new ProviderCapabilityDescriptor(ProviderCapabilityKind.Lyrics, ProviderCapabilitySupportState.ConfiguredOnly,
+                requirement, "1", [], [ProviderAccountScope.Personal, ProviderAccountScope.Shared])], new ProviderPermissionDescriptor()))]);
+        var routes = new DurableProviderRouteAccountResolver(new ProviderAccountResolver(_factory),
+            new RuntimeProviderRouteHealthSource(health), registry);
+        var chosen = await routes.ResolveAsync(new ProviderRouteAccountRequest(new ProviderActorContext(ProviderActorKind.User,
+            user.UserId, new ProviderBackendPrincipal("jellyfin", "fixture", "listener")), "musixmatch", ProviderCapabilityKind.Lyrics,
+            null, [ProviderAccountScope.Personal, ProviderAccountScope.Shared]));
+
+        if (withoutAccount) Assert.Null(chosen);
+        else Assert.Equal(personal.Id, chosen!.Account.AccountId);
+    }
+
     private sealed class AccountHealth(Guid personalId, ProviderRouteHealthState state, bool circuitOpen)
         : IProviderRouteHealthSource
     {

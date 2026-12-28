@@ -394,13 +394,7 @@ public sealed partial class ProviderAccountsController : ControllerBase
             return NotFound();
         }
 
-        account.Enabled = false;
-        account.UpdatedAt = DateTimeOffset.UtcNow;
-        account.Revision++;
-        var removedSettings = System.Text.Json.Nodes.JsonNode.Parse(account.SettingsJson)?.AsObject() ?? [];
-        removedSettings[ProviderAccountSettings.RemovedSetting] = true;
-        if (UsesSignedSession(account.ProviderId)) removedSettings["__extensionSessionRemoved"] = true;
-        account.SettingsJson = removedSettings.ToJsonString();
+        ProviderAccountRemoval.MarkRemoved(account, UsesSignedSession(account.ProviderId), DateTimeOffset.UtcNow);
         if (account.SecretReferenceId.HasValue)
         {
             await _secretStore.RevokeAsync(
@@ -416,7 +410,7 @@ public sealed partial class ProviderAccountsController : ControllerBase
             "succeeded",
             new { accountId = account.Id, account.ProviderId });
         await context.SaveChangesAsync(cancellationToken);
-        await DeleteIfUnreferencedAsync(context, account, cancellationToken);
+        await ProviderAccountRemoval.DeleteIfUnreferencedAsync(context, account, cancellationToken);
         await InvalidateAccountCacheAsync(account.Id);
         return NoContent();
     }
@@ -426,24 +420,6 @@ public sealed partial class ProviderAccountsController : ControllerBase
     {
         HttpContext?.RequestServices?.GetService<allstarr.Core.Providers.IProviderCheckRequests>()?.Request(account.ProviderId, account.Id);
         HttpContext?.RequestServices?.GetService<allstarr.Core.Settings.RuntimeSettingsChangeSignal>()?.Publish();
-    }
-
-    // History, matches and scrobble deliveries keep pointing at a removed account, so only an unused one is deleted;
-    // the rest stay archived and hidden.
-    private static async Task DeleteIfUnreferencedAsync(AllstarrDbContext context, ProviderAccountRecord account,
-        CancellationToken cancellationToken)
-    {
-        if (await context.PlaybackDeliveryCheckpoints.AnyAsync(item => item.DestinationAccountId == account.Id, cancellationToken))
-            return;
-        try
-        {
-            context.ProviderAccounts.Remove(account);
-            await context.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException)
-        {
-            context.Entry(account).State = EntityState.Detached;
-        }
     }
 
     [HttpPatch("{accountId:guid}")]

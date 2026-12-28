@@ -27,6 +27,7 @@
 - The next song in your queue gets ready after 10 seconds instead of 30, so skipping early has less of a wait.
 - Songs in a Navidrome library match by their recording code (ISRC) now. Navidrome sends it as a list, and Allstarr skipped it.
 - MusicBrainz is busy a lot, so Allstarr also asks VideoLAN's copy of it now, whichever of the two is free sooner. You can change or remove the second one under **Sources → Services → MusicBrainz enrichment**.
+- One dead sign-in doesn't block a good one any more. If a service refuses your own sign-in and the household has one that works, Allstarr uses that for search, playing, downloads and lyrics. **Connect account** replaces a sign-in that stopped working instead of adding a second one next to it, and when an extension moves to another catalog, Allstarr removes the old connection it had made.
 - Finding a song's links on other services doesn't wait for one that is down. Squigly isn't asked any more, since it wants a partner key now.
 - Lyrics sources that take long still get to answer: Allstarr keeps asking in the background, and the next time you open the song its lyrics are there.
 - Scrobbles name the right MusicBrainz recording for songs in your library. If Jellyfin knew both of a song's MusicBrainz ids, Allstarr sent the one for its place on an album.

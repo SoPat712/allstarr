@@ -8,8 +8,8 @@ namespace allstarr.Core.Extensions;
 /// <summary>
 /// Finds extension connections the installed package no longer uses: one left behind when a signed extension moved to
 /// another catalog (its sign-in belongs to the old catalog and is never read again), a removed connection, or one whose
-/// extension was uninstalled. They are only reported; checks and session renewals skip them, and an administrator
-/// removes them.
+/// extension was uninstalled. Checks and session renewals skip them. One that Allstarr made itself for an older catalog
+/// is removed when the extension starts; the others stay until an administrator removes them.
 /// </summary>
 public static class ExtensionAccountLeftovers
 {

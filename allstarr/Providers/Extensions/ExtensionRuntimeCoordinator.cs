@@ -1,6 +1,7 @@
 using allstarr.Core.Caching;
 using allstarr.Core.Playback;
 using allstarr.Core.Capabilities;
+using allstarr.Core.Identity;
 using allstarr.Core.Providers.Spotify;
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;
@@ -845,6 +846,7 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
         if (previous != null) await previous.DisposeAsync();
         foreach (var sandbox in replaced) sandbox.Cleanup();
         if (!build.Sandbox.HasSignedSession) return;
+        await RemoveOlderConnectionsAsync(package, cancellationToken);
         var session = ExtensionSdkV1.ParseManifest(package.ManifestJson).SignedSession;
         if (session == null || !ExtensionSessionVerificationClient.Supports(session.BaseUrl.AbsoluteUri)) return;
         try
@@ -862,6 +864,33 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
         catch (Exception)
         {
             _logger.LogWarning("An extension session activation check could not complete; it will be retried next tick");
+        }
+    }
+
+    // Moving an extension to another catalog gives it a new connection, and the one Allstarr made for the old catalog is
+    // never read again. Nobody added it, so nobody has to remove it; a connection somebody made or set up stays theirs.
+    private async Task RemoveOlderConnectionsAsync(ExtensionPackageRecord package, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var db = await _factory.CreateDbContextAsync(cancellationToken);
+            var made = (await db.ProviderAccounts.Where(item => item.ProviderId == package.ExtensionId).ToListAsync(cancellationToken))
+                .Where(ExtensionAccountLeftovers.IsAutomatic).ToArray();
+            var leftovers = await ExtensionAccountLeftovers.FindAsync(db, made, cancellationToken);
+            foreach (var account in made.Where(item => leftovers.GetValueOrDefault(item.Id) == ExtensionAccountLeftovers.OlderCatalog))
+            {
+                ProviderAccountRemoval.MarkRemoved(account, usesSignedSession: true, _timeProvider.GetUtcNow());
+                await db.SaveChangesAsync(cancellationToken);
+                await ProviderAccountRemoval.DeleteIfUnreferencedAsync(db, account, cancellationToken);
+                await _controlPlane.WriteLogAsync(package.Id, "information", "session.older-connection-removed",
+                    "Removed the connection left over from an older catalog.", "extension-session", cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception exception)
+        {
+            _logger.LogWarning("A connection left over from an older catalog could not be removed ({Error}); it is tried again at the next start",
+                exception.GetType().Name);
         }
     }
 

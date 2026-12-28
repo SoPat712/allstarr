@@ -60,6 +60,16 @@ public sealed class DurableProviderRouteAccountResolver(
                     signedIn.Add(candidate);
             candidates = signedIn;
         }
+        // A sign-in the service refused answers nothing until somebody renews it, so one that still works takes over.
+        // Playlists stay with the listener's own account: another sign-in would show somebody else's.
+        if (!request.RequestedAccountId.HasValue && candidates.Count > 0 && request.Capability is ProviderCapabilityKind.Lyrics or
+            ProviderCapabilityKind.Metadata or ProviderCapabilityKind.Streaming or ProviderCapabilityKind.Download)
+        {
+            var working = candidates.Where(candidate =>
+                health.Get(request.ProviderId, candidate.Account.Id, request.Capability).RefusedRevision != candidate.Account.Revision).ToArray();
+            if (working.Length > 0) candidates = working;
+            else if (request.Capability == ProviderCapabilityKind.Lyrics && AsksWithoutAccount(request.ProviderId)) return null;
+        }
         var preferredScope = candidates.FirstOrDefault()?.Account.Scope;
         var resolved = request.RequestedAccountId.HasValue
             ? candidates.FirstOrDefault()
@@ -91,6 +101,10 @@ public sealed class DurableProviderRouteAccountResolver(
                 account.SecretReferenceId),
             account.Revision);
     }
+
+    private bool AsksWithoutAccount(string providerId) =>
+        registry?.TryGet(providerId, out var descriptor) == true && descriptor!.Capabilities.Any(item =>
+            item.Capability == ProviderCapabilityKind.Lyrics && item.AccountRequirement == ProviderAccountRequirement.Optional);
 
     private static string CapabilityName(ProviderCapabilityKind capability) =>
         capability.ToString().ToLowerInvariant();

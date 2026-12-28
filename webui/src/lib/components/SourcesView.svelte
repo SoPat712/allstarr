@@ -209,11 +209,16 @@
     if (!needing.length && state !== "Sign in needed") return null;
     const name = providerDisplayName(providers, account.providerId);
     const missing = !provider(account.providerId)?.usesSignedSession && !account.secret.configured;
+    const other = providerAccounts(account.providerId).some(
+      item => item.id !== account.id && !item.leftover && accountState(item) === "Working",
+    );
     return {
       title: missing ? `${name} isn't signed in` : `Sign in to ${name} again`,
-      detail: needing.length
-        ? `${new Intl.ListFormat("en", { type: "conjunction" }).format(needing)} ${needing.length === 1 ? "needs" : "need"} it.`
-        : "Its checks can't run until then.",
+      detail: other
+        ? "Another account for this service works. If you don't need this one, remove it."
+        : needing.length
+          ? `${new Intl.ListFormat("en", { type: "conjunction" }).format(needing)} ${needing.length === 1 ? "needs" : "need"} it.`
+          : "Its checks can't run until then.",
     };
   }
   function signIn(account: ProviderAccount) {
@@ -735,6 +740,18 @@
   const editsSignIn = (account: ProviderAccount) =>
     !account.automatic &&
     accountSettings(provider(account.providerId) ?? { id: account.providerId, name: account.displayName }).length > 0;
+
+  // The household's and the person's own sign-ins that stopped working, which Connect account renews.
+  const renewableAccounts = $derived(
+    accounts.filter(
+      account =>
+        account.canManage &&
+        (account.scope === "Shared" || account.ownerUserId === currentUserId) &&
+        !provider(account.providerId)?.usesSignedSession &&
+        editsSignIn(account) &&
+        accountState(account) === "Sign in needed",
+    ),
+  );
 
   function provider(id: string) {
     return providers.find(item => item.id.toLowerCase() === id.toLowerCase());
@@ -2075,6 +2092,7 @@
       {currentUserId}
       testConnection={administrator}
       initialProviderId={connectProviderId}
+      signInNeeded={renewableAccounts}
       onSaved={completed}
     />
     <ConnectSourceDialog

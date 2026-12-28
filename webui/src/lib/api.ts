@@ -703,7 +703,8 @@ export type ProviderAccount = {
     renewsAutomatically?: boolean;
   } | null;
   sessionRenewedAt?: string | null;
-  // Left from an older catalog or a removed connection: Allstarr doesn't use it, and only a person removes it.
+  // Left from an older catalog or a removed connection: Allstarr doesn't use it, and a person removes it. Connections
+  // Allstarr made itself for an older catalog go on their own.
   leftover?: boolean;
   leftoverReason?: "older-catalog" | "removed-connection" | "extension-uninstalled" | null;
   // Made by Allstarr for an installed extension (to hold its sign-in), not added by a person.

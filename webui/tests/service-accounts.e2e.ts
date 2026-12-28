@@ -189,6 +189,87 @@ test("provider readiness separates provider names from account labels", async ({
       .screenshot({ path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/provider-readiness.png` });
 });
 
+for (const [width, theme] of [
+  [390, "light"],
+  [1280, "light"],
+  [1280, "dark"],
+] as const)
+  test(`Connect account renews a sign-in that stopped working at ${width}px ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
+    await mockApi(page);
+    const musixmatch = {
+      id: "musixmatch",
+      name: "Musixmatch",
+      categories: ["lyrics"],
+      accountSettings: [
+        { key: "userToken", label: "User token", type: "password", sensitive: true, multiline: true, required: true },
+      ],
+    };
+    await page.route("**/api/admin/ui/schema", route =>
+      route.fulfill({ json: { ...schema, providers: [...schema.providers, musixmatch] } }),
+    );
+    const fixture = responses["/api/admin/provider-accounts"] as { accounts: Record<string, unknown>[] };
+    const base = { ...fixture.accounts[0], providerId: "musixmatch", displayName: "Musixmatch", configuration: {} };
+    const added: unknown[] = [];
+    await page.route("**/api/admin/provider-accounts", route => {
+      if (route.request().method() === "POST") {
+        added.push(route.request().postDataJSON());
+        return route.fulfill({ status: 201, json: { ...base, id: "second" } });
+      }
+      return route.fulfill({
+        json: {
+          ...fixture,
+          accounts: [
+            fixture.accounts[0],
+            { ...base, id: "refused", configuredFields: ["userToken"], summary: "sign-in", failing: ["lyrics"] },
+          ],
+        },
+      });
+    });
+    const renewed: unknown[] = [];
+    await page.route("**/api/admin/provider-accounts/refused/secret", route => {
+      renewed.push(route.request().postDataJSON());
+      return route.fulfill({ json: { accountId: "refused", revision: 2 } });
+    });
+    const shots = process.env.ALLSTARR_SCREENSHOT_DIR ?? "test-results/shots-renew";
+
+    await page.goto("#/sources/accounts");
+    const open = page.getByRole("button", { name: "Connect account", exact: true });
+    const dialog = page.locator(".connect-source-dialog");
+    await open.click();
+    // Only the service that needs it says so.
+    await expect(dialog.getByText("Sign in needed")).toHaveCount(1);
+    await dialog.getByRole("radio", { name: /Musixmatch/ }).click();
+    await page.screenshot({ path: `${shots}/connect-renew-pick-${width}-${theme}.png` });
+    await dialog.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(dialog.getByRole("heading", { name: "Sign in to Musixmatch again" })).toBeVisible();
+    await expect(dialog.getByText("This replaces the sign-in that stopped working")).toBeVisible();
+    await expect(dialog.getByText("Who can use it?")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: `${shots}/connect-renew-${width}-${theme}.png` });
+    await dialog.getByLabel("User token").fill("fixture-token");
+    await dialog.getByRole("button", { name: "Save sign-in", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(renewed).toEqual([{ secret: { userToken: "fixture-token" } }]);
+    expect(added).toEqual([]);
+
+    // A second account is still one press away, with its own audience.
+    await open.click();
+    await dialog.getByRole("radio", { name: /Musixmatch/ }).click();
+    await dialog.getByRole("button", { name: "Next", exact: true }).click();
+    await dialog.getByRole("button", { name: "Add another account instead" }).click();
+    await expect(dialog.getByRole("heading", { name: "Connect Musixmatch" })).toBeVisible();
+    await expect(dialog.getByText("Who can use it?")).toBeVisible();
+    await expect(dialog.getByLabel("User token")).toBeFocused();
+    await dialog.getByLabel("User token").fill("second-token");
+    await dialog.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(added).toHaveLength(1);
+    expect(renewed).toHaveLength(1);
+  });
+
 test("Sources gives each account one word and sets leftover accounts apart", async ({ page }) => {
   await mockApi(page);
   const definitions = [

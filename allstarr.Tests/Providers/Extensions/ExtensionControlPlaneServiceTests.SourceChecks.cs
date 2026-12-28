@@ -61,4 +61,40 @@ public sealed partial class ExtensionControlPlaneServiceTests
         Assert.Equal(ExtensionSessionStates.SignedOut, (await coordinator.SignedSessionStatusAsync(package.Id, accountId: older.Id)).State);
         await coordinator.DisposeAsync();
     }
+
+    // Moving an extension to another catalog gives it a new connection. The one Allstarr had made for the old catalog goes
+    // by itself; one a person made stays until they remove it.
+    [Fact]
+    public async Task ActivatingAnExtensionRemovesTheConnectionAllstarrMadeForItsOlderCatalog()
+    {
+        var package = await ReviewedPackage("5.1.0", "older-connection", signedSession: true);
+        var made = await LeftoverAsync(package.ExtensionId);
+        var own = await LeftoverAsync(package.ExtensionId);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            var person = await db.Users.FirstAsync();
+            (await db.ProviderAccounts.SingleAsync(item => item.Id == own.Id)).CreatedByUserId = person.Id;
+            await db.SaveChangesAsync();
+        }
+        var registry = new ProviderRegistry([]);
+        var clients = new Mock<IHttpClientFactory>();
+        var handler = new SignedSessionHandler();
+        clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(handler, false));
+        var options = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_root, "downloads") };
+        await using var coordinator = new ExtensionRuntimeCoordinator(_factory, _service, registry, registry, clients.Object,
+            Mock.Of<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(),
+            new ProviderDownloadArtifactResolver(Mock.Of<IProviderDownloadArtifactStore>(), options, audioVerifier: FixtureAudioVerifier.Instance),
+            options, _configuration, NullLogger<ExtensionRuntimeCoordinator>.Instance);
+
+        package = await coordinator.ActivateAsync(package.Id, package.Revision);
+
+        var current = Assert.IsType<Guid>((await coordinator.SignedSessionStatusAsync(package.Id)).AccountId);
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            var left = await db.ProviderAccounts.AsNoTracking().Where(item => item.ProviderId == package.ExtensionId).ToListAsync();
+            Assert.Equal(new[] { own.Id, current }.Order(), left.Select(item => item.Id).Order());
+            Assert.DoesNotContain(left, item => item.Id == made.Id);
+            Assert.All(left, item => Assert.True(item.Enabled));
+        }
+    }
 }
