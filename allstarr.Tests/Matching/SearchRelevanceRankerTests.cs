@@ -228,10 +228,28 @@ public sealed class SearchRelevanceRankerTests
     [InlineData("8-bit Version")]
     [InlineData("8-bit")]
     [InlineData("Piano Cover")]
+    [InlineData("Fortnight (MR)")]
+    [InlineData("Fortnight (-1키)")]
+    [InlineData("Fortnight [+2 Key]")]
+    [InlineData("Fortnight (여자키)")]
+    [InlineData("Fortnight (Off Vocal)")]
+    [InlineData("Fortnight (カラオケ)")]
     public void SharedClassifiersRecognizeDerivativeRecordings(string label)
     {
         Assert.True(FuzzyMatcher.HasCoverRecordingLabel(label) || FuzzyMatcher.BackingRecordingTags(label).Count > 0);
     }
+
+    [Theory]
+    [InlineData("Mr. Brightside")]
+    [InlineData("Alive (Mr. Somebody Remix)")]
+    [InlineData("Songs in the Key of Life (2 Key Tracks)")]
+    [InlineData("Low Key (+1)")]
+    public void WordsThatOnlyLookLikeAKaraokeMarkAreNone(string title) => Assert.Empty(FuzzyMatcher.BackingRecordingTags(title));
+
+    [Fact]
+    public void AKaraokeCopyRanksBelowTheSongTypedWithItsGuest() =>
+        Assert.True(SearchRelevanceRanker.Score("fortnight post malone", "Fortnight (feat. Post Malone)", "Taylor Swift") >
+                    SearchRelevanceRanker.Score("fortnight post malone", "Fortnight (Feat. Post Malone) (MR) (-1키)", "Backing Tracks"));
 
     [Theory]
     [InlineData("Drumless Edition")]

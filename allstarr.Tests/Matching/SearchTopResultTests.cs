@@ -90,7 +90,8 @@ public sealed class SearchTopResultTests
         SearchTopCandidate[] songs =
         [
             Song("Fortnight (Piano Rendition of Taylor Swift, Post Malone)", "The Lullabeats"),
-            Song("Fortnight (feat. Post Malone) [Karaoke Version]", "Sing Along Band", 2),
+            Song("Fortnight (feat. Post Malone) [Karaoke Version]", "Sing Along Band", 7),
+            Song("Fortnight (Feat. Post Malone) (MR) (-1키)", "Backing Tracks", 6),
             Song("Fortnight (feat. Post Malone)", "Taylor Swift", 5, "THE TORTURED POETS DEPARTMENT"),
             Song("Fortnight (feat. Post Malone) [Live]", "Taylor Swift", 5),
         ];
@@ -223,6 +224,18 @@ public sealed class SearchTopResultTests
         Assert.Equal("Thriller (Instrumental) - Michael Jackson", Pick("thriller instrumental", null,
             [Song("Thriller (Instrumental)", "Estro Kara", 5) with { Starts = 2 }, Song("Thriller (Instrumental)", "Michael Jackson"), Song("Thriller", "Michael Jackson", 4)],
             [Album("Thriller (Instrumental)", "Dance Instrumental Beat", 5, 15)]));
+    }
+
+    [Fact]
+    public void ACoverOneServiceListsWithoutItsNoteIsNotTheOriginal()
+    {
+        var original = Agreed(Song("All Too Well (10 Minute Version) [Taylor's Version] [From The Vault]", "Taylor Swift", 3) with { Seconds = 613 }, 1);
+        var cover = Song("All Too Well (10 Minute Version - Unplugged)", "Two Strings", 3) with { Seconds = 613 };
+        var bare = Song("All Too Well", "Two Strings") with { Seconds = 612 };
+
+        Assert.Equal(original.Row, Pick("all too well 10 minute version", original, [original, bare, cover]));
+        // At its own length it is the song, and the version belongs to whoever sings it.
+        Assert.Equal(cover.Row, Pick("all too well 10 minute version", original, [original, bare with { Seconds = 329, Services = 4 }, cover]));
     }
 
     [Fact]

@@ -76,6 +76,11 @@ public static partial class FuzzyMatcher
     [System.Text.RegularExpressions.GeneratedRegex(@"\b(karaoke|instrumental|originally (?:performed )?by|in the style of|backing track|sing[- ]?along)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex BackingRecordingRegex();
 
+    // How karaoke copies are marked where they are sold most: "(MR)" is the backing track, "(-1키)" and "(+2 Key)" the same in
+    // another key.
+    [System.Text.RegularExpressions.GeneratedRegex(@"\boff[- ]?vocal\b|カラオケ|オフボーカル|노래방|[\(\[]\s*(?:(?-i:MR)|[-–+±]\s*\d{1,2}\s*(?:키|key)|key\s*[-–+±]\s*\d{1,2}|[남여]자?\s*키)\s*[\)\]]", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex KaraokeCopyRegex();
+
     [System.Text.RegularExpressions.GeneratedRegex(@"\b(?:tribute|made famous by|covers?|lullaby|music[ -]+box|bossa[ -]+nova[ -]+version|8[ -]?bit(?:[ -]+version)?)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex CoverRecordingRegex();
 
@@ -485,9 +490,12 @@ public static partial class FuzzyMatcher
             .Any(match => MixedRegex().IsMatch(match.Groups[1].Value));
 
     public static IReadOnlySet<string> BackingRecordingTags(string? text) =>
-        BackingRecordingRegex().Matches(text ?? string.Empty)
+        BackingRecordingRegex().Matches(text ?? string.Empty).Concat(KaraokeCopyRegex().Matches(text ?? string.Empty))
             .Select(match => NormalizeForMatching(match.Value))
             .ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Whether a title carries one of the marks of a karaoke copy that doesn't say "karaoke", such as "(MR)".</summary>
+    public static bool HasKaraokeMark(string? title) => KaraokeCopyRegex().IsMatch(title ?? string.Empty);
 
     public static bool HasCoverRecordingLabel(string? text) =>
         CoverRecordingRegex().IsMatch(text ?? string.Empty);

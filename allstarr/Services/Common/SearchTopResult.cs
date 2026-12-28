@@ -39,7 +39,7 @@ public sealed class SearchTopName
     public IReadOnlyList<string> Note { get; }
     /// <summary>The version note's other words, but for those the usual release can have too, such as "2013 Remaster".</summary>
     public IReadOnlySet<string> VersionWords { get; }
-    /// <summary>Somebody else's take on the song, as its version note says: "(In the Style of …)".</summary>
+    /// <summary>Somebody else's take on the song, as its version note says: "(In the Style of …)", or a karaoke copy.</summary>
     public bool IsImitation { get; }
     public IReadOnlyList<string> ArtistWords { get; }
     public IReadOnlyList<string> AlbumWords { get; }
@@ -62,7 +62,8 @@ public sealed class SearchTopName
         IsPlainVersion = !version.Overlaps(OtherVersions);
         VersionWords = version.Where(word => !UsualVersions.Contains(word) &&
             !int.TryParse(word, NumberStyles.None, CultureInfo.InvariantCulture, out _)).ToHashSet(StringComparer.Ordinal);
-        IsImitation = version.Overlaps(Imitations);
+        // "(feat. Post Malone) [Karaoke Version]" says it after the guest.
+        IsImitation = version.Overlaps(Imitations) || Note.Contains("karaoke", StringComparer.Ordinal) || FuzzyMatcher.HasKaraokeMark(title);
         Artists = Credited(artist ?? "");
         ArtistWords = SearchTopResult.Words(artist ?? "");
         AlbumWords = SearchTopResult.Words(album ?? "");
@@ -327,9 +328,15 @@ public static class SearchTopResult
             if (MatchOf(entry) != Match.Version) return false;
             if (!originals.TryGetValue(entry.BaseTitle, out var artist))
                 originals[entry.BaseTitle] = artist = everything.Where(other => other.BaseTitle == entry.BaseTitle &&
-                    other.Name is { VersionWords.Count: 0, IsImitation: false }).MaxBy(other => (other.Sureness, other.Services))?.Artist;
+                    other.Name is { VersionWords.Count: 0, IsImitation: false } && !LeavesOutItsNote(other))
+                    .MaxBy(other => (other.Sureness, other.Services))?.Artist;
             return artist == entry.Artist;
         }
+
+        // One service's "All Too Well" is as long as what more services call "All Too Well (10 Minute Version - Unplugged)": the
+        // same cover, and no sign that the song is theirs.
+        private bool LeavesOutItsNote(SearchTopCandidate plain) => copies[(plain.Artist, plain.BaseTitle)].Any(other => other.Kind == plain.Kind &&
+            other.Name.VersionWords.Count > 0 && other.Services > plain.Services && Math.Abs((other.Seconds - plain.Seconds) ?? double.MaxValue) <= 2);
 
         // Not a single or EP, which are named after their song. A service that doesn't tell the length may stand. Of the
         // library's own the listener may have one song only, so the services tell its length.
