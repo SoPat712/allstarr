@@ -25,6 +25,7 @@
 - lrc.red's lyrics belong to the song you play. Allstarr took the first one it listed, which could be the version with a guest. Now title, artist, version and length have to agree.
 - Feishin and other Subsonic apps get more right. Albums an artist only guests on show up under Appears On, singles, EPs and compilations carry their name, an artist's top songs include the ones from your services, background vocals and a second singer keep their own word timing, and a service song your app can't play as it is gets converted instead of failing.
 - The next song in your queue gets ready after 10 seconds instead of 30, so skipping early has less of a wait.
+- Songs in a Navidrome library match by their recording code (ISRC) now. Navidrome sends it as a list, and Allstarr skipped it.
 - Finding a song's links on other services doesn't wait for one that is down. Squigly isn't asked any more, since it wants a partner key now.
 - Lyrics sources that take long still get to answer: Allstarr keeps asking in the background, and the next time you open the song its lyrics are there.
 - Scrobbles name the right MusicBrainz recording for songs in your library. If Jellyfin knew both of a song's MusicBrainz ids, Allstarr sent the one for its place on an album.

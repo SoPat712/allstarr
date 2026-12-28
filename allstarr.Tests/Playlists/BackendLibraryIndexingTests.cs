@@ -130,6 +130,22 @@ public sealed class BackendLibraryIndexingTests
         Assert.Single(handler.Requests);
     }
 
+    [Theory]
+    [InlineData("""["USRC17607839"]""", "USRC17607839")]
+    [InlineData("""["", "us-rc1-76-07839", "GBAYE6800011"]""", "USRC17607839")]
+    [InlineData("\"USRC17607839\"", "USRC17607839")]
+    [InlineData("[]", null)]
+    public async Task SubsonicScanner_ReadsTheRecordingCodesNavidromeLists(string isrc, string? expected)
+    {
+        var catalog = CatalogWithTrack(ProtocolKind.Subsonic).Replace("\"id\":\"song\"", "\"id\":\"song\",\"isrc\":" + isrc, StringComparison.Ordinal);
+        var index = new RecordingIndex();
+
+        await CreateScanner(ProtocolKind.Subsonic, new RecordingHandler(catalog, Discovery(ProtocolKind.Subsonic, "lib-a")), index)
+            .ScanAsync(Context(ProtocolKind.Subsonic), new(null, Guid.CreateVersion7()), default);
+
+        Assert.Equal(expected, Assert.Single(index.Inputs).Isrc);
+    }
+
     private IBackendLibraryCatalogScanner CreateScanner(ProtocolKind protocol, RecordingHandler handler, RecordingIndex index, IConfiguration? configuration = null) =>
         protocol == ProtocolKind.Jellyfin
             ? new JellyfinLibraryCatalogScanner(new HttpClient(handler), new JellyfinSettings { Url = "https://jellyfin.test", ApiKey = "ephemeral-key" }, index, new Clock(), configuration)

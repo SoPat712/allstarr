@@ -118,6 +118,9 @@ public abstract class JsonLibraryCatalogScanner(ILibraryIndexService index, IPla
     protected static string[] Strings(JsonElement root, string name) => root.ValueKind == JsonValueKind.Object &&
         root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array
             ? value.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String).Select(item => item.GetString()!).ToArray() : [];
+    // OpenSubsonic servers list a song's ISRCs, since a file can carry several; the first real one names the recording.
+    protected static string? SubsonicIsrc(JsonElement song) => Strings(song, "isrc").Append(Text(song, "isrc"))
+        .Select(TrackIdentityService.NormalizeLibraryIsrc).FirstOrDefault(code => code != null);
     // OpenSubsonic servers list every genre; classic Subsonic gives one.
     protected static string[] SubsonicGenres(JsonElement song) =>
         song.TryGetProperty("genres", out var genres) && genres.ValueKind == JsonValueKind.Array && genres.GetArrayLength() > 0
@@ -372,7 +375,7 @@ public sealed class SubsonicLibraryCatalogScanner : JsonLibraryCatalogScanner, I
                     var artist = ArtistCredit(Text(item, "artist") is { } named && !string.IsNullOrWhiteSpace(named) ? [named] : [],
                         Text(item, "albumArtist"));
                     var providers = new SortedDictionary<string, string>(StringComparer.Ordinal);
-                    Add(providers, "musicbrainztrack", Text(item, "musicBrainzId")); Add(providers, "isrc", Text(item, "isrc"));
+                    Add(providers, "musicbrainztrack", Text(item, "musicBrainzId")); Add(providers, "isrc", SubsonicIsrc(item));
                     if (item.TryGetProperty("providerIds", out var providerRoot)) foreach (var pair in ProviderIds(providerRoot)) providers[pair.Key] = pair.Value;
                     try
                     {
@@ -380,7 +383,7 @@ public sealed class SubsonicLibraryCatalogScanner : JsonLibraryCatalogScanner, I
                         var duration = seconds > 0 ? checked(seconds * 1000) : null;
                         await Index.UpsertAsync(context, new(libraryId, id, path, title, artist, Text(item, "album"),
                             Text(item, "albumArtist"), duration, duration.HasValue ? "subsonic" : null,
-                            duration.HasValue ? Clock.UtcNow : null, Text(item, "isrc"),
+                            duration.HasValue ? Clock.UtcNow : null, SubsonicIsrc(item),
                             Text(item, "musicBrainzId"), Text(item, "releaseMusicBrainzId"), Text(item, "artistMusicBrainzId"),
                             providers, null, null, Text(item, "coverArt") is { } cover ? $"subsonic-cover:{cover}" : null, modified.Value,
                             SubsonicGenres(item), (int?)Number(item, "year"), Date(item, "created")), cancellationToken);
