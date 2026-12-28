@@ -226,6 +226,25 @@ public sealed class SearchTopResultTests
             [Album("Thriller (Instrumental)", "Dance Instrumental Beat", 5, 15)]));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PartOfAnAlbumsNameTypedWithItsArtistIsTheAlbum(bool agreed)
+    {
+        // Everything on the album carries the typed words too, and so does somebody's upload named after the artist.
+        var album = Album("Racine Carrée (Standard US Version)", "Stromae", 6, 13);
+        var song = Song("Formidable", "Stromae", 2, "Racine carrée");
+        SearchTopCandidate[] songs = [agreed ? Agreed(song, 2) : song, Song("Papaoutai", "Stromae", 2, "Racine carrée"),
+            Song("Stromae - Racine Carrée Live (Full Concert) 2", "Somebody")];
+
+        Assert.Equal(album.Row, Pick("stromae racine", album, songs, [album], [Artist("Stromae", 5)]));
+        // Without the album in the answer, a song on it is the best there is.
+        Assert.Equal(song.Row, Pick("stromae racine", song, songs, [], [Artist("Stromae", 5)]));
+        // A dash before a version is still a version.
+        Assert.Equal("Thriller - Live - Michael Jackson", Pick("thriller live", null,
+            [Song("Thriller - Live", "Michael Jackson", 3), Song("Thriller", "Michael Jackson", 5), Song("Night Drive", "Thriller")]));
+    }
+
     [Fact]
     public void ACoverOneServiceListsWithoutItsNoteIsNotTheOriginal()
     {

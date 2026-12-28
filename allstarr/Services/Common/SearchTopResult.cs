@@ -29,6 +29,8 @@ public sealed class SearchTopName
     /// <summary>The title or name as it is compared, and the same without its version note.</summary>
     public string Title { get; }
     public string BaseTitle { get; }
+    /// <summary>Whether the note comes after a dash, as in "Thriller - Live" and in "Stromae - Papaoutai", which names the artist.</summary>
+    public bool HasDash { get; }
     /// <summary>Whether the version note, if there is one, leaves it the same recording: "2013 Remaster", not "Live".</summary>
     public bool IsPlainVersion { get; }
     /// <summary>Each artist credited, and all of them as written, for "Hall &amp; Oates".</summary>
@@ -43,6 +45,7 @@ public sealed class SearchTopName
     public bool IsImitation { get; }
     public IReadOnlyList<string> ArtistWords { get; }
     public IReadOnlyList<string> AlbumWords { get; }
+    public IReadOnlyList<string> TitleAndArtistWords { get; }
     /// <summary>The words of every name the result has, in order: title, artists, album.</summary>
     public IReadOnlyList<string> AllWords { get; }
 
@@ -54,6 +57,7 @@ public sealed class SearchTopName
         var cut = BaseLength(title);
         Title = Name(whole);
         BaseTitle = cut == title.Length ? Title : Name(SearchTopResult.Words(title[..cut]));
+        HasDash = title.AsSpan(cut).StartsWith(NoteSeparators[0], StringComparison.Ordinal);
         Note = cut == title.Length ? [] : SearchTopResult.Words(title[cut..]);
         var guestStart = Note.ToList().FindIndex(GuestWords.Contains);
         // "(feat. ROSALÍA) [Remix]" says more after the guest.
@@ -67,7 +71,8 @@ public sealed class SearchTopName
         Artists = Credited(artist ?? "");
         ArtistWords = SearchTopResult.Words(artist ?? "");
         AlbumWords = SearchTopResult.Words(album ?? "");
-        AllWords = [.. whole, .. ArtistWords, .. AlbumWords];
+        TitleAndArtistWords = [.. whole, .. ArtistWords];
+        AllWords = [.. TitleAndArtistWords, .. AlbumWords];
     }
 
     /// <summary>A name as it is compared: its words, without "and", which is also written "&amp;".</summary>
@@ -357,6 +362,8 @@ public static class SearchTopResult
             if (title.Length == 0 || !title.All(typedWords.Contains)) return null;
             var rest = typedWords.Where(word => !title.Contains(word, StringComparer.Ordinal) && !Joining.Contains(word)).ToArray();
             if (rest.Length == 0) return null;
+            // Somebody's upload "Stromae - Racine Carrée Live" isn't a song called Stromae.
+            if (entry.Name.HasDash && entry.Artist != entry.BaseTitle && everything.Count(other => other.Artist == entry.BaseTitle) > 1) return null;
             // A version is what its note says, also when somebody called "Dance Instrumental Beat" plays it.
             if (rest.All(entry.Name.Note.Except(entry.Name.Guests).Contains)) return Match.Version;
             // One service leaves out the guests another names on the same song.
@@ -452,15 +459,19 @@ public static class SearchTopResult
         // The proposed result when it has every typed word, else the first that has them, else one with a word misspelled.
         private SearchTopCandidate? Fitting()
         {
-            if (songs.Take(3).Concat(albums.Take(3)).FirstOrDefault(entry => entry.Agreed && IsSureMatch(entry)) is { } agreed) return agreed;
+            // "stromae racine" is in the names of every song on "Racine carrée", and the album is what was typed.
+            var isAlbum = albums.Take(3).Any(IsSureMatch);
+            SearchTopCandidate[] first = [.. songs.Take(3).Where(song => !isAlbum || !FitsByItsAlbum(song)), .. albums.Take(3)];
+            if (first.FirstOrDefault(entry => entry.Agreed && IsSureMatch(entry)) is { } agreed) return agreed;
             // Playlists have any words in their names: "asia" is at the start of one in "Top Asian Music".
             if (proposed != null && IsSureMatch(proposed) && (proposed.Kind != SearchTopKind.Playlist || telling.Length > 1 || proposed.Title == typed)) return proposed;
             // One word is in many names.
             if (telling.Length <= 1) return null;
-            SearchTopCandidate[] first = [.. songs.Take(3), .. albums.Take(3)];
             return first.FirstOrDefault(IsSureMatch)
                 ?? (proposed == null ? first : first.Prepend(proposed)).FirstOrDefault(IsNearlyTyped);
         }
+
+        private bool FitsByItsAlbum(SearchTopCandidate song) => IsSureMatch(song) && !IsSureMatch(song, song.Name.TitleAndArtistWords);
 
         private bool IsNearlyTyped(SearchTopCandidate entry)
         {
@@ -471,11 +482,13 @@ public static class SearchTopResult
 
         // Whether every word typed is in the result's own names. A word still being typed counts by its start ("charl" for
         // "Charli"). Small words between names ("walk by griff", "hall and oates") are in no name and decide nothing.
-        private bool IsSureMatch(SearchTopCandidate entry)
+        private bool IsSureMatch(SearchTopCandidate entry) =>
+            IsSureMatch(entry, entry.Kind is SearchTopKind.Artist or SearchTopKind.Playlist ? Words(entry.Title) : entry.Name.AllWords);
+
+        private bool IsSureMatch(SearchTopCandidate entry, IReadOnlyList<string> named)
         {
             var words = telling.Length == 0 ? typedWords : telling;
             if (words.Count == 0) return true;
-            var named = entry.Kind is SearchTopKind.Artist or SearchTopKind.Playlist ? Words(entry.Title) : entry.Name.AllWords;
             // A name written with signs, "AC/DC" typed as "acdc", matches as one run of letters. The run starts where a word
             // does: "halo" is in the middle of "Alphalove" and says nothing about it.
             var joined = string.Concat(named);
