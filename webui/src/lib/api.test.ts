@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, activityWork, auth, normalizeResponse, playlistLinks, playTraces, settings, sources } from "./api";
 import { json, signInRefused } from "./api-client";
+import { savedBeforeRestart } from "./restart";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -23,6 +24,21 @@ describe("a refused sign-in", () => {
     refuse(403);
     await expect(json("/api/admin/jobs")).rejects.toBeInstanceOf(ApiError);
     expect(heard).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a request without an answer", () => {
+  it("says so in words, and stays the kind of error a restart is told by", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Load failed")));
+    const cause = await json("/api/admin/jobs").catch((error: unknown) => error);
+    expect(cause).toMatchObject({ message: expect.stringContaining("Allstarr didn't answer") });
+    expect(savedBeforeRestart(cause)).toBe(true);
+  });
+
+  it("leaves a request the page itself gave up on alone", async () => {
+    const given = new DOMException("Left the page", "AbortError");
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(given));
+    await expect(json("/api/admin/jobs")).rejects.toBe(given);
   });
 });
 

@@ -22,6 +22,8 @@ export async function request(input: RequestInfo | URL, init?: RequestInit) {
     credentials: "same-origin",
     ...init,
     headers,
+  }).catch((cause: unknown) => {
+    throw cause instanceof TypeError ? new NoAnswerError(cause) : cause;
   });
 
   if (!response.ok) {
@@ -36,6 +38,13 @@ export async function request(input: RequestInfo | URL, init?: RequestInit) {
 function signInAddress(input: RequestInfo | URL) {
   const address = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   return address.includes("/api/admin/auth/");
+}
+
+/** The request never got an answer: browsers only say "Load failed" or "Failed to fetch" then. */
+export class NoAnswerError extends TypeError {
+  constructor(cause: unknown) {
+    super("Allstarr didn't answer. It may be restarting, so try again in a moment.", { cause });
+  }
 }
 
 export class ApiError extends Error {
