@@ -59,6 +59,18 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Empty(AutoplayTitles(page));
         Assert.True(V2AutoplayReader.TryCursor(seed.Id, page["next"]!.GetValue<string>(), out var position));
         Assert.Equal(0, position.Source);
+
+        // Asked again while the radio is still running: empty again, with the very same cursor, which stays good until
+        // the radio ends.
+        routes.Forget(radio + ":late");
+        var asked = client.GetStringAsync($"/allstarr/v1/tracks/{seed.Id}/autoplay?limit=5&cursor=" + page["next"]!.GetValue<string>());
+        await clock.WaitForTimersAsync(TimeSpan.FromSeconds(1.25), TimeSpan.FromSeconds(1.75));
+        clock.Advance(TimeSpan.FromSeconds(1.25));
+        await WaitUntilAsync(() => routes.TryRemembered(radio + ":late", out object _));
+        clock.Advance(TimeSpan.FromSeconds(0.5));
+        var again = JsonNode.Parse(await asked.WaitAsync(TimeSpan.FromSeconds(10)))!;
+        Assert.Empty(AutoplayTitles(again));
+        Assert.Equal(page["next"]!.GetValue<string>(), again["next"]!.GetValue<string>());
         // The radio's own budget ends with nothing gathered; the next page moves on to the seed's similar songs.
         clock.Advance(TimeSpan.FromSeconds(4));
         await WaitUntilAsync(() => routes.TryRemembered(radio, out V2AutoplayReader.Candidate[] _));
