@@ -123,6 +123,40 @@ public sealed class LibraryFileDamageTests : IAsyncLifetime
         Assert.Empty(_server.Requests);
     }
 
+    [MediaToolsFact]
+    public async Task AClipIsHalfAMinuteForListenersOfTheLibraryAndIsNoPlay()
+    {
+        await TrackAsync();
+        await File.WriteAllBytesAsync(Mounted, AudioDamageCheckTests.Wave(90, 90));
+        var clips = new LibrarySongClips(_factory, _access, Files(_factory, _server, _directory), _conversions);
+
+        // Asked for by either spelling of the id.
+        foreach (var id in new[] { Song, Guid.Parse(Song).ToString("D") })
+        {
+            var clip = await clips.OpenAsync(_listener, id, default);
+            Assert.Equal("mp3", AudioMediaFacts.ReadPrefix(clip!, clip!.Length)!.Media.Codec);
+            // 192 kbit/s for thirty seconds, give or take a frame.
+            Assert.InRange(clip.Length, 700_000, 760_000);
+        }
+
+        Assert.Null(await clips.OpenAsync(_outsider, Song, default));
+        Assert.Null(await clips.OpenAsync(_listener, "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b01", default));
+        File.Delete(Mounted);
+        Assert.Null(await clips.OpenAsync(_listener, Song, default));
+        Assert.Null(await RunAsync());
+        await using var db = _factory.CreateDbContext();
+        Assert.Empty(await db.AuditEvents.AsNoTracking().ToArrayAsync());
+    }
+
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData(20_000L, 0)]
+    [InlineData(36_000L, 6)]
+    [InlineData(45_000L, 15)]
+    [InlineData(180_000L, 60)]
+    public void AClipStartsAThirdIntoTheSongAndStillFits(long? duration, int start) =>
+        Assert.Equal(start, LibrarySongClips.StartSeconds(duration));
+
     [Fact]
     public async Task DamageIsToldOnceInPlainWordsAndWithoutThePath()
     {
@@ -414,6 +448,11 @@ public sealed class LibraryFileDamageTests : IAsyncLifetime
     internal static LibraryFileDamage Create(IDbContextFactory<AllstarrDbContext> factory, DurableJobQueue jobs, IPlatformClock clock,
         IBackendLibraryAccessResolver access, IHttpClientFactory server, string directory, MediaConversionGate? conversions = null,
         long maximumBytes = LibraryFileSource.MaximumFetched, Func<long>? freeBytes = null)
+        => new(factory, access, Files(factory, server, directory, maximumBytes, freeBytes), new AudioDamageCheck(), jobs, conversions ?? new(), clock);
+
+    /// <summary>Reads library files from the directory's music folder, else from the given media server.</summary>
+    internal static LibraryFileSource Files(IDbContextFactory<AllstarrDbContext> factory, IHttpClientFactory server, string directory,
+        long maximumBytes = LibraryFileSource.MaximumFetched, Func<long>? freeBytes = null)
     {
         var music = Path.Combine(directory, "music");
         var settings = new Mock<IDurableRuntimeSettings>();
@@ -426,11 +465,10 @@ public sealed class LibraryFileDamageTests : IAsyncLifetime
         signIn.Setup(item => item.ResolveAsync(It.IsAny<BackendPlaylistTargetContext>(), It.IsAny<CancellationToken>()))
             .Returns((BackendPlaylistTargetContext context, CancellationToken _) => ValueTask.FromResult(new BackendPlaylistAuthentication(
                 new Dictionary<string, string>(), [new("u", context.VerifiedPrincipalId), new("s", "salt")])));
-        var files = new LibraryFileSource(new LibraryFileLyrics(roots), server,
+        return new(new LibraryFileLyrics(roots), server,
             Options.Create(new JellyfinSettings { Url = "http://jellyfin.example.com", ApiKey = "server-key" }),
             Options.Create(new SubsonicSettings { Url = "http://subsonic.example.com" }), signIn.Object, new StorageOptions { DataDirectory = directory })
         { MaximumBytes = maximumBytes, FreeBytes = _ => freeBytes?.Invoke() ?? long.MaxValue };
-        return new(factory, access, files, new AudioDamageCheck(), jobs, conversions ?? new(), clock);
     }
 
     private async Task TrackAsync(string item = Song, string path = "/media/music/Artist/Album/01 Song.wav", string protocol = "jellyfin")

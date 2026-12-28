@@ -39,6 +39,12 @@ test("A song the listener added on the media server shows its name and says wher
   await page.setViewportSize({ width: 1280, height: 900 });
   await mockApi(page);
   const song = { title: "Test song", artists: ["Artist"], album: "Album", durationMs: 180_000, routeKind: "local" };
+  await page.route("**/api/admin/downloads/artwork/199eb8fb7ba6d6ccd4dd59cdb03182ad", route =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path fill="red" d="M0 0h32v32H0z"/></svg>',
+    }),
+  );
   await page.route(
     url => url.pathname === "/api/admin/playlist-links/playlist-link",
     route =>
@@ -111,6 +117,11 @@ test("A song the listener added on the media server shows its name and says wher
   await expect(rows.nth(1)).toContainText("Added by hand");
   await expect(rows.nth(1)).toContainText("Someone Else");
   await expect(rows.nth(1).locator(".track-added-badge")).toHaveText("Added in Jellyfin");
+  // Its cover is the one of the file in the library, since no source song stands behind it.
+  await expect(rows.nth(1).locator(".track-art img")).toHaveAttribute(
+    "src",
+    /\/api\/admin\/downloads\/artwork\/199eb8fb7ba6d6ccd4dd59cdb03182ad$/,
+  );
   await rows.nth(1).getByRole("button", { name: "Technical details for Added by hand", exact: true }).click();
   await expect(page.locator(".track-details-menu")).toContainText("Added in Jellyfin, not from");
   await expect(page.locator(".track-details-menu")).not.toContainText("unmatched");

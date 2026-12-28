@@ -289,6 +289,10 @@
   const loadTrackRoutes = () =>
     (trackRoutesModule ??= import("$lib/components/TrackRoutes.svelte").then(module => module.default));
   const trackRoutes = $derived(details ? loadTrackRoutes() : undefined);
+  let clipButtonModule: Promise<typeof import("$lib/components/SongClipButton.svelte").default> | undefined;
+  const loadClipButton = () =>
+    (clipButtonModule ??= import("$lib/components/SongClipButton.svelte").then(module => module.default));
+  const clipButton = $derived(details ? loadClipButton() : undefined);
 
   // A service's saved songs (Spotify Liked Songs) have no cover of their own; they show the shared Liked Songs art.
   const savedSongs = (playlist: { sourcePlaylistId?: string | null }) => playlist.sourcePlaylistId === "liked-songs";
@@ -387,7 +391,11 @@
         album: track.album,
         isrc: source?.isrc,
         durationMs: track.durationMs,
-        artworkUrl: source?.artworkUrl,
+        // A song added on the media server has no source song to take a cover from; its file has one.
+        artworkUrl:
+          source || !track.itemId
+            ? source?.artworkUrl
+            : `/api/admin/downloads/artwork/${encodeURIComponent(track.itemId)}`,
         backendItemId: track.itemId,
         routeKind: track.routeKind === "unresolved" ? "unmatched" : track.routeKind,
         routeProviderId: track.routeProviderId,
@@ -1495,7 +1503,13 @@
                       {/if}
                       <th scope="row" class="track-identity-cell">
                         <span class="track-identity">
-                          <MediaArtwork class="track-art" url={track.artworkUrl} />
+                          <span class="relative inline-grid flex-none">
+                            <MediaArtwork class="track-art" url={track.artworkUrl} />
+                            {#if track.routeKind === "local" && track.backendItemId}{#await clipButton then Clip}<Clip
+                                  itemId={track.backendItemId}
+                                  title={track.title}
+                                />{/await}{/if}
+                          </span>
                           {#if track.externalSnapshotId}
                             <button
                               type="button"

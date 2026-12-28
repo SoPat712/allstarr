@@ -279,6 +279,7 @@ public static class LibraryFileDamageRegistration
         services.AddSingleton<AudioDamageCheck>();
         services.AddSingleton<LibraryFileSource>();
         services.AddSingleton<LibraryFileDamage>();
+        services.AddSingleton<LibrarySongClips>();
         services.AddSingleton<IDurableJobHandler, LibraryFileCheckJobHandler>();
         return services;
     }

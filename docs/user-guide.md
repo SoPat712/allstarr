@@ -92,7 +92,9 @@ Choose **Import playlist** to bring a playlist into your apps. Nothing changes o
 
 After the import, songs Allstarr is unsure about wait for you in [Matches](#matches), and songs with no match show as not playable in the playlist's details. Through Allstarr, your apps play the playlist with its service songs. The copy stored in your media server only holds songs from your library, so it still works if you open it without Allstarr. Liked Songs (on Apple Music, Library songs) has no cover of its own, so on Jellyfin its playlist gets the same heart cover the dashboard shows. A playlist Allstarr made for you gets it by itself. One you linked to a playlist you already had keeps the picture it has until you tick **Set the playlist's cover** under **Actions → Edit settings**. If you give the playlist another picture in Jellyfin after that, later syncs keep yours.
 
-Open a playlist to see its songs and details. Its **Actions** menu has:
+Open a playlist to see its songs and details. A song that plays from your library has a play button on its cover: it plays 30 seconds of your own file, so you can hear which version it is. That doesn't count as a play. The songs [Matches](#matches) suggests from your library have it too.
+
+The playlist's **Actions** menu has:
 
 - **Update now** to check the source for changes, and **Refresh source**.
 - **Export playlist…** to download the playlist's songs in order as **M3U8** (a playlist file music players can open), **CSV** or **JSON**. You can export a playlist once its first update has finished.

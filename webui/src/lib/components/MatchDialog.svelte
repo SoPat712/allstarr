@@ -21,6 +21,7 @@
   } from "$lib/api";
   import ArtworkSimilarity from "$lib/components/ArtworkSimilarity.svelte";
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
+  import SongClipButton from "$lib/components/SongClipButton.svelte";
   import ProviderMark from "$lib/components/ProviderMark.svelte";
   import {
     candidateResolution,
@@ -308,7 +309,12 @@
               {@const resolution = candidateResolution(candidate, match.providerId, playbackProviders)}
               <article class="candidate-card">
                 <div class="match-row">
-                  <MediaArtwork class="mapping-art" url={candidateArtwork(candidate)} fallback="♫" />
+                  <span class="relative inline-grid flex-none">
+                    <MediaArtwork class="mapping-art" url={candidateArtwork(candidate)} fallback="♫" />
+                    {#if candidate.backendItemId && !candidateProvider(candidate)}
+                      <SongClipButton itemId={candidate.backendItemId} title={candidate.title || "this song"} />
+                    {/if}
+                  </span>
                   <div class="candidate-copy">
                     <strong>
                       {#if candidate.isBestVersion && candidateProvider(candidate).toLowerCase() === "artistgrid"}<span
