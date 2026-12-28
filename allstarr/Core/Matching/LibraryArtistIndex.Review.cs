@@ -38,6 +38,9 @@ public sealed record LibraryArtistReviewParts(IReadOnlyList<LibraryArtistLink> S
 public sealed record LibraryArtistComparison(LibraryArtistProof Proof, IReadOnlyList<string>? AlbumTitles, int? SongCount,
     IReadOnlyList<LibraryArtistEvidence>? Evidence)
 {
+    /// <summary>The library albums somebody else leads and the artist has a song on.</summary>
+    public IReadOnlyList<LibraryGuestAlbum> GuestAlbums { get; init; } = [];
+
     /// <summary>
     /// How many library songs share an ISRC with this service artist, on any of its service's sources; 0 when none do
     /// and null when the songs were not compared.
@@ -69,12 +72,18 @@ public sealed partial class LibraryArtistIndex
         var computed = (await ComputedAsync(db, owner, access, name, token, evidence, savedOnly: false, saveInTurn: true, known: tracks))!;
         var fixes = (await FixesAsync(db, owner, access.Context, [name], token)).GetValueOrDefault(name) ?? [];
         var artistKey = FuzzyMatcher.NormalizeForMatching(name);
-        // Only albums the artist leads count as its own, so a guest spot on someone else's album is not compared.
-        var albums = tracks.Where(track => !string.IsNullOrWhiteSpace(track.Album) &&
-                MusicCatalogMerge.LeadArtistMatches(string.IsNullOrWhiteSpace(track.AlbumArtist) ? track.Artist : track.AlbumArtist, artistKey))
-            .Select(track => track.Album!).DistinctBy(FuzzyMatcher.NormalizeForMatching, StringComparer.Ordinal).ToArray();
+        // Only albums the artist leads count as its own. A guest spot on someone else's is kept apart: it only says
+        // something when the service credits the artist on that album too.
+        var titled = tracks.Where(track => !string.IsNullOrWhiteSpace(track.Album)).ToLookup(track =>
+            MusicCatalogMerge.LeadArtistMatches(string.IsNullOrWhiteSpace(track.AlbumArtist) ? track.Artist : track.AlbumArtist, artistKey));
+        var albums = titled[true].Select(track => track.Album!).DistinctBy(FuzzyMatcher.NormalizeForMatching, StringComparer.Ordinal).ToArray();
         return new(Proof(computed, fixes), albums,
-            tracks.Select(track => track.BackendItemId).Distinct(StringComparer.Ordinal).Count(), evidence);
+            tracks.Select(track => track.BackendItemId).Distinct(StringComparer.Ordinal).Count(), evidence)
+        {
+            GuestAlbums = titled[false].GroupBy(track => track.Album!, StringComparer.Ordinal).Select(group => new LibraryGuestAlbum(group.Key,
+                string.Join(", ", group.SelectMany(track => new[] { track.AlbumArtist, track.Artist }).Where(name => !string.IsNullOrWhiteSpace(name))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)))).ToArray()
+        };
     }
 
     public async Task<IReadOnlyDictionary<string, int>> SongCountsAsync(Guid owner, IReadOnlyCollection<string> names, CancellationToken token)

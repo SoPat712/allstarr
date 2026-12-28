@@ -314,8 +314,13 @@ public sealed record V2AlbumResponse([property: JsonPropertyName("album")] V2Alb
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("versions"),
      Description("Every source's release of this album, to switch between, each shaped like serviceAlbum with `current` and `available`: the library album first (with `libraryId` and the media server as `provider`), then one release per service proven to be it (it holds the library album, or a person said so), in the listener's search order. Of a service's several editions it is the one closest to the library album, or the one being read. " +
-        "A proof is remembered, so a service that misses the wait or is cooling down stays listed. Set for a library album and for a service album proven to be one.")]
+        "A proof is remembered, so a service that misses the wait or is cooling down stays listed. Set for a library album and for a service album proven to be one. " +
+        "A service album the library doesn't have lists every service's release of it, itself included and none with a `libraryId`, once another service is known to have it.")]
     public IReadOnlyList<V2AlbumTwinRef>? Versions { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("versionsPending"),
+     Description("True while the services are searched for a service album's other releases for the first time, so reading the album again in a few seconds may give `versions`. Absent once that is done, whatever it found.")]
+    public bool? VersionsPending { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("tracks")]
     public IReadOnlyList<V2Track>? Tracks { get; init; }

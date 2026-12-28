@@ -146,8 +146,8 @@ public static partial class FuzzyMatcher
     public static string PlainAlbumTitle(string? album) =>
         WithoutAlbumFormat(AlbumRatingRegex().Replace(album ?? string.Empty, string.Empty)) is { Length: > 0 } plain ? plain : (album ?? string.Empty).Trim();
 
-    // "(Expanded Edition)", "[Extended Version]", "(Original Motion Picture Soundtrack)", ": Original Score".
-    [System.Text.RegularExpressions.GeneratedRegex(@"\s*[\(\[](?:[^\(\)\[\]]*\b(?:edition|soundtrack|score)\b[^\(\)\[\]]*|super\s+deluxe|extended(?:\s+version)?)[\)\]]\s*$|\s*[-–—:]\s+(?:the\s+)?(?:original|official)\b[^\(\)\[\]]*\b(?:soundtrack|score)\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    // "(Expanded Edition)", "[Extended Version]", "(Standard US Version)", "(Original Motion Picture Soundtrack)", ": Original Score".
+    [System.Text.RegularExpressions.GeneratedRegex(@"\s*[\(\[](?:[^\(\)\[\]]*\b(?:edition|soundtrack|score)\b[^\(\)\[\]]*|super\s+deluxe|extended(?:\s+version)?|(?:(?:standard|international|u\.?s\.?a?\.?|u\.?k\.?|eu|european|japan(?:ese)?)\s+)+version)[\)\]]\s*$|\s*[-–—:]\s+(?:the\s+)?(?:original|official)\b[^\(\)\[\]]*\b(?:soundtrack|score)\s*$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex AlbumNoteRegex();
 
     /// <summary>

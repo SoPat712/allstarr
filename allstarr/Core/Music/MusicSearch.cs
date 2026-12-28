@@ -301,7 +301,7 @@ public sealed partial class MusicSearchService(
         return groups;
     }
 
-    private static string? NormalizeIdentifier(string? value)
+    internal static string? NormalizeIdentifier(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
         var normalized = new string(value.Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());

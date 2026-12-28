@@ -75,6 +75,8 @@ public sealed class V2SessionReader(IDurableRuntimeSettings settings, LibraryPro
                 ["rankedSearch"] = true,
                 // An album read lists every source's release of it (versions), to switch between them.
                 ["albumVersions"] = true,
+                // So does the read of a service album the library doesn't have; versionsPending says the first search still runs.
+                ["serviceAlbumVersions"] = true,
                 // Album summaries (search, artist pages, album reads) carry songCount when it is known.
                 ["albumSongCount"] = true,
                 // A service song's measured loudness arrives as trackGainDb, announced by track.updated with changed ["loudness"].

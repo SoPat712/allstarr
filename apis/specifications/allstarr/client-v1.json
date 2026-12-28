@@ -11658,7 +11658,14 @@
             "items": {
               "$ref": "#/components/schemas/V2AlbumTwinRef"
             },
-            "description": "Every source\u0027s release of this album, to switch between, each shaped like serviceAlbum with \u0060current\u0060 and \u0060available\u0060: the library album first (with \u0060libraryId\u0060 and the media server as \u0060provider\u0060), then one release per service proven to be it (it holds the library album, or a person said so), in the listener\u0027s search order. Of a service\u0027s several editions it is the one closest to the library album, or the one being read. A proof is remembered, so a service that misses the wait or is cooling down stays listed. Set for a library album and for a service album proven to be one."
+            "description": "Every source\u0027s release of this album, to switch between, each shaped like serviceAlbum with \u0060current\u0060 and \u0060available\u0060: the library album first (with \u0060libraryId\u0060 and the media server as \u0060provider\u0060), then one release per service proven to be it (it holds the library album, or a person said so), in the listener\u0027s search order. Of a service\u0027s several editions it is the one closest to the library album, or the one being read. A proof is remembered, so a service that misses the wait or is cooling down stays listed. Set for a library album and for a service album proven to be one. A service album the library doesn\u0027t have lists every service\u0027s release of it, itself included and none with a \u0060libraryId\u0060, once another service is known to have it."
+          },
+          "versionsPending": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "True while the services are searched for a service album\u0027s other releases for the first time, so reading the album again in a few seconds may give \u0060versions\u0060. Absent once that is done, whatever it found."
           },
           "tracks": {
             "type": [

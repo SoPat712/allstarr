@@ -20,7 +20,7 @@ namespace allstarr.Core.ClientApiV2;
 /// way round, a library album names the service album that holds its songs (<see cref="TwinAsync"/>), by the same rule.
 /// A person's answer (<see cref="LibraryAlbumLinks"/>) goes before what the songs say, both ways.
 /// </summary>
-public sealed class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicCatalogMerge? catalog = null,
+public sealed partial class V2LibraryAlbums(ListeningLibraries? libraries = null, MusicCatalogMerge? catalog = null,
     V2LibraryArtists? libraryArtists = null, IApplicationCache? cache = null, LibraryAlbumLinks? links = null)
 {
     private const int Candidates = 20;

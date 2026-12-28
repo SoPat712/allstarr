@@ -121,6 +121,35 @@ internal static class AlbumSongs
         HoldsMost(shared, own) || recorded > 0 && !IsSingleOf(listed, own) && shared * 2 >= Math.Min(own, listed);
 
     /// <summary>
+    /// How many songs two services' albums share, by recording code first and then by title, version and length, and how
+    /// many of those have the same code. Where one is the explicit release and the other the clean one, only the same
+    /// recordings count.
+    /// </summary>
+    internal static (int Shared, int Recorded) Shared(Album own, Album other)
+    {
+        var (mine, left) = (own.Songs.ToList(), other.Songs.ToList());
+        var recorded = mine.RemoveAll(song =>
+        {
+            if (MusicSearchService.NormalizeIdentifier(song.Isrc) is not { } isrc ||
+                left.FindIndex(item => MusicSearchService.NormalizeIdentifier(item.Isrc) == isrc) is not (>= 0 and var at)) return false;
+            left.RemoveAt(at);
+            return true;
+        });
+        if (own.IsExplicit is { } rated && other.IsExplicit is { } rating && rated != rating) return (recorded, recorded);
+        return (recorded + Shared(mine.Select(song => new LibrarySong(song.Title, song.Artist, song.Duration is > 0 and var seconds ? seconds * 1000L : null,
+            song.Id)), own.Title, left, other.Title).Count, recorded);
+    }
+
+    /// <summary>
+    /// Whether two services' albums of one name are the same album: <see cref="AreOne"/> with the shorter one in the library
+    /// album's place. Both are whole here, so a single or a short EP is not the album it is named like: they must share a
+    /// third of the longer one as well.
+    /// </summary>
+    internal static bool AreOneRelease(int shared, int recorded, int first, int second) =>
+        !IsSingleOf(first, second) && !IsSingleOf(second, first) && shared * 3 >= Math.Max(first, second) &&
+        AreOne(shared, recorded, Math.Min(first, second), Math.Max(first, second));
+
+    /// <summary>
     /// Whether a service album that short is a single named after the library's longer album, which can't be the whole of
     /// it: one song beside two or more, or up to three beside at least three times as many.
     /// </summary>

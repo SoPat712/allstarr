@@ -134,7 +134,8 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
             SongCount = comparison.SongCount,
             Genres = genres is { Count: > 0 } ? genres : null,
             Albums = newest == null ? null : V2ArtistComparison.Newest(newest.Select(V2ArtistComparison.Preview)),
-            InCommon = V2ArtistComparison.InCommon(name, comparison.AlbumTitles, serviceAlbums, comparison.SharedSongs(provider, artistId))
+            InCommon = V2ArtistComparison.InCommon(name, comparison.AlbumTitles, serviceAlbums, comparison.SharedSongs(provider, artistId),
+                comparison.GuestAlbums)
         }]);
     }
 

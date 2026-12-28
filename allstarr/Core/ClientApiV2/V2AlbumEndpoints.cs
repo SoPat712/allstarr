@@ -156,6 +156,11 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
                 return (full, (await tracks.ReadAsync(http, execution, SongIds(execution, full), false)).Tracks);
             });
             response = response with { LibraryAlbum = library, CouldBe = couldBe };
+            if (library == null)
+            {
+                var (versions, pending) = await libraryAlbums.ServiceVersionsAsync(execution, source, service ?? stored);
+                response = response with { Versions = versions, VersionsPending = pending ? true : null };
+            }
             // The album's other releases are its library album's: the library album and each service's release of it.
             if (library?.LibraryId is { } libraryId && await OwnedAlbumAsync(http, execution, libraryId) is { } owned)
                 response = response with

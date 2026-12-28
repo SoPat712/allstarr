@@ -4,6 +4,9 @@ using allstarr.Services.Common;
 
 namespace allstarr.Core.Matching;
 
+/// <summary>A library album with the artists its songs credit.</summary>
+public sealed record LibraryGuestAlbum(string Title, string Artists);
+
 public sealed partial class LibraryArtistIndex
 {
     // Titles many acts share prove nothing about which act it is.
@@ -20,16 +23,20 @@ public sealed partial class LibraryArtistIndex
     /// The library albums a same-named service artist also has, credited to the artist on both sides, each with a title
     /// of its own: not the artist's name, and not one many acts use. At most <paramref name="limit"/>, named as the
     /// library names them. They hint that the two could be one act; they never prove it, since different acts release
-    /// albums with the same title.
+    /// albums with the same title. An album somebody else leads counts too when both sides credit the artist on it: the
+    /// service names another of its artists as well, or one side has the guest in the title ("des fleurs x stromae").
     /// </summary>
     internal static IReadOnlyList<string> SharedAlbums(string artistName, IEnumerable<string> libraryAlbums, IEnumerable<Album> serviceAlbums,
-        int limit = 5)
+        int limit = 5, IEnumerable<LibraryGuestAlbum>? guestAlbums = null)
     {
         var artistKey = FuzzyMatcher.NormalizeForMatching(artistName);
         if (artistKey.Length == 0 || limit < 1) return [];
         bool Telling(string title) => FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.StripDecorators(title)) is { Length: >= 3 } key &&
             key != artistKey && !CommonTitles.Contains(key);
-        var owned = libraryAlbums.Where(title => !string.IsNullOrWhiteSpace(title) && Telling(title)).Distinct(StringComparer.Ordinal).ToArray();
+        bool Credits(string? artists) => FuzzyMatcher.SplitCredits(artists).Any(name => FuzzyMatcher.NormalizeForMatching(name) == artistKey);
+        var guested = (guestAlbums ?? []).Where(album => Credits(album.Artists)).ToHashSet();
+        var owned = libraryAlbums.Select(title => new LibraryGuestAlbum(title, artistName)).Concat(guested)
+            .Where(album => !string.IsNullOrWhiteSpace(album.Title) && Telling(album.Title)).DistinctBy(album => album.Title, StringComparer.Ordinal).ToArray();
         if (owned.Length == 0) return [];
         var shared = new List<string>();
         // A deluxe edition and its plain album are one title here.
@@ -37,12 +44,26 @@ public sealed partial class LibraryArtistIndex
         foreach (var album in serviceAlbums)
         {
             if (string.IsNullOrWhiteSpace(album.Title) || !Telling(album.Title) ||
-                !string.IsNullOrWhiteSpace(album.Artist) && !MusicCatalogMerge.LeadArtistMatches(album.Artist, artistKey)) continue;
-            if (owned.FirstOrDefault(mine => MusicCatalogMerge.IsSameAlbum(album.Title, mine)) is not { } title ||
+                !string.IsNullOrWhiteSpace(album.Artist) && !MusicCatalogMerge.LeadArtistMatches(album.Artist, artistKey) && !Credits(album.Artist)) continue;
+            if (owned.FirstOrDefault(mine => SameTitle(album, mine) && (!guested.Contains(mine) || SharesCredits(album, mine)))?.Title is not { } title ||
                 !named.Add(FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.StripDecorators(title)))) continue;
             shared.Add(title);
             if (shared.Count == limit) break;
         }
         return shared;
+
+        static HashSet<string> Names(string? credits) => FuzzyMatcher.SplitCredits(credits).Select(FuzzyMatcher.NormalizeForMatching).ToHashSet(StringComparer.Ordinal);
+
+        // Somebody else's album of a title the service's artist also used is another album.
+        bool SharesCredits(Album album, LibraryGuestAlbum mine) => Names(album.Artist).Intersect(Names(mine.Artists)).Any(name => name != artistKey) ||
+            new[] { album.Title, mine.Title }.Any(title => FuzzyMatcher.WithoutTrailingArtists(title, new HashSet<string> { artistKey }) != null);
+
+        static bool SameTitle(Album album, LibraryGuestAlbum mine)
+        {
+            if (MusicCatalogMerge.IsSameAlbum(album.Title, mine.Title)) return true;
+            var credited = Names(string.Join(", ", mine.Artists, album.Artist));
+            string Bare(string title) => FuzzyMatcher.WithoutTrailingArtists(title, credited) ?? FuzzyMatcher.WithoutCreditNotes(title);
+            return MusicCatalogMerge.IsSameAlbum(Bare(album.Title), Bare(mine.Title));
+        }
     }
 }

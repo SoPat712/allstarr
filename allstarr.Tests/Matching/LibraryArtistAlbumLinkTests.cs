@@ -41,6 +41,21 @@ public sealed partial class TrackIdentityServiceTests
         Assert.Equal(["Weedkiller", "Smoochies"], LibraryArtistIndex.SharedAlbums("Ashnikko", library, service, limit: 2));
     }
 
+    [Theory]
+    // A single by two artists: the library files it under the other one, and the service names the guest in the title.
+    [InlineData("des fleurs x stromae", "Stromae", "des fleurs", "Tove Lo, Stromae", "des fleurs")]
+    [InlineData("des fleurs", "Tove Lo & Stromae", "des fleurs", "Tove Lo, Stromae", "des fleurs")]
+    [InlineData("des fleurs (feat. Stromae)", "Tove Lo, Stromae", "des fleurs", "Tove Lo, Stromae", "des fleurs")]
+    // Somebody else's album on either side, one of the artist's own with that title, or a name nobody credits, says nothing.
+    [InlineData("des fleurs", "Stromae", "des fleurs", "Tove Lo, Stromae", null)]
+    [InlineData("des fleurs", "Tove Lo", "des fleurs", "Tove Lo, Stromae", null)]
+    [InlineData("des fleurs", "Stromae", "des fleurs", "Tove Lo", null)]
+    [InlineData("des fleurs x Nina Holt", "Stromae", "des fleurs", "Tove Lo, Stromae", null)]
+    public void LibraryArtist_AnAlbumBothSidesCreditTheArtistOnIsShared(string serviceTitle, string serviceArtist, string libraryTitle,
+        string libraryArtists, string? expected) =>
+        Assert.Equal(expected, LibraryArtistIndex.SharedAlbums("Stromae", [], [new Album { Title = serviceTitle, Artist = serviceArtist }],
+            guestAlbums: [new(libraryTitle, libraryArtists)]).SingleOrDefault());
+
     [Fact]
     public async Task LibraryArtist_ASharedAlbumTieSavedByAnEarlierVersionNoLongerLinksTheArtists()
     {

@@ -76,4 +76,36 @@ public class AlbumSongsTests
         Assert.Equal(["a1+b1"], Copies(
             Release(null, Listed("a", "1", "Pillow", 182), Listed("a", "2", "Interlude", 40)),
             Release(null, Listed("b", "1", "Pillow", 182), Listed("b", "2", "Interlude", 40), Listed("b", "3", "Interlude", 41))));
+
+    // The same album, a bonus edition, and a deluxe with some of its songs on it under other codes.
+    [Theory]
+    [InlineData(14, 0, 14, 14, true)]
+    [InlineData(14, 0, 14, 20, true)]
+    [InlineData(14, 0, 20, 14, true)]
+    [InlineData(7, 1, 14, 14, true)]
+    [InlineData(1, 0, 1, 1, true)]
+    // Too few songs, and a single or a short EP named like the album.
+    [InlineData(7, 0, 14, 14, false)]
+    [InlineData(1, 1, 1, 14, false)]
+    [InlineData(1, 1, 14, 1, false)]
+    [InlineData(4, 4, 4, 14, false)]
+    [InlineData(0, 0, 14, 14, false)]
+    public void TwoWholeAlbumsAreOneWhenEnoughOfTheLongerIsShared(int shared, int recorded, int first, int second, bool one) =>
+        Assert.Equal(one, AlbumSongs.AreOneRelease(shared, recorded, first, second));
+
+    [Fact]
+    public void TwoAlbumsShareSongsByCodeFirstAndACleanReleaseSharesOnlyTheSameRecordings()
+    {
+        static Song Track(string title, string? isrc) => new() { Title = title, Artist = "Artist", Duration = 200, Isrc = isrc };
+        // The second album names the first song another way and lists a second take of the second one's title.
+        var own = new Album { Title = "Album", Songs = [Track("Intro", null), Track("Song", "QZTWN2600002"), Track("Other", "QZTWN2600003")] };
+        var other = new Album { Title = "Album", Songs = [Track("Song", null), Track("Song (feat. Somebody)", "QZTWN2600002"), Track("Intro", null)] };
+        Assert.Equal((2, 1), AlbumSongs.Shared(own, other));
+
+        own.IsExplicit = true;
+        other.IsExplicit = true;
+        Assert.Equal((2, 1), AlbumSongs.Shared(own, other));
+        other.IsExplicit = false;
+        Assert.Equal((1, 1), AlbumSongs.Shared(own, other));
+    }
 }

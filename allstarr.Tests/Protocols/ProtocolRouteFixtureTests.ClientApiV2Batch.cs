@@ -107,6 +107,8 @@ public sealed partial class ProtocolRouteFixtureTests
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         if (external) await SeedV2DetailsAsync(factory, "listener", "known", personal: true);
         var path = $"/allstarr/v1/albums/{V2Ids.Album(source)}?include=tracks&views=more-by-artist";
+        // The first read of a service album starts a search for its other releases and says so; the reads below come after it.
+        for (var wait = 0; wait < 200 && JsonNode.Parse(await client.GetStringAsync(path))!["versionsPending"] != null; wait++) await Task.Delay(20);
         using var response = await client.GetAsync(path);
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.OK, text + "\n" + factory.Services.GetRequiredService<V2PlaybackErrors>().Last);

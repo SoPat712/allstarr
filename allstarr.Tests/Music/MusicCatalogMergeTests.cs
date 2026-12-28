@@ -500,6 +500,7 @@ public sealed class MusicCatalogMergeTests
     [InlineData("SO CLOSE TO WHAT??? (deluxe) (Clean)", "So Close to What", true)]
     [InlineData("Confessions (20th Anniversary Edition)", "Confessions", true)]
     [InlineData("Animal (Expanded Edition)", "Animal", true)]
+    [InlineData("Racine Carrée (Standard US Version)", "Racine carrée", true)]
     [InlineData("The Forever Story", "The Forever Story (Extended Version)", true)]
     [InlineData("Wreck-It Ralph (Original Score)", "Wreck-It Ralph", true)]
     [InlineData("Dilwale (Original Motion Picture Soundtrack)", "Dilwale - Deluxe Edition", true)]

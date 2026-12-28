@@ -374,7 +374,7 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
     /// give in time is left out. With <paramref name="storedOnly"/> no service is asked, only what is stored of them.
     /// </summary>
     public async Task<IReadOnlyList<Album>> ReadAlbumsAsync(ProtocolExecutionContext context, IReadOnlyList<(string Provider, string ExternalId)> albums,
-        bool storedOnly = false)
+        bool storedOnly = false, TimeSpan? wait = null)
     {
         if (albums.Count == 0) return [];
         var found = new ConcurrentDictionary<int, Album>();
@@ -382,7 +382,7 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         {
             await CollectAlbumsAsync(context, albums, found, storedOnly);
             return (IReadOnlyList<Album>)[];
-        });
+        }, wait);
         return found.ToArray().OrderBy(item => item.Key).Select(item => item.Value).ToArray();
     }
 

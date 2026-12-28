@@ -48,10 +48,10 @@ internal static class V2ArtistComparison
     /// were compared. Null when neither could be compared.
     /// </summary>
     internal static V2ArtistInCommon? InCommon(string name, IReadOnlyList<string>? libraryAlbums, IReadOnlyCollection<Album>? serviceAlbums,
-        int? sharedSongs)
+        int? sharedSongs, IReadOnlyList<LibraryGuestAlbum>? guestAlbums = null)
     {
         var albums = libraryAlbums == null || serviceAlbums is not { Count: > 0 } ? null
-            : LibraryArtistIndex.SharedAlbums(name, libraryAlbums, serviceAlbums, SharedAlbumsShown);
+            : LibraryArtistIndex.SharedAlbums(name, libraryAlbums, serviceAlbums, SharedAlbumsShown, guestAlbums);
         return albums == null && sharedSongs == null ? null : new() { Albums = albums, Songs = sharedSongs };
     }
 }
