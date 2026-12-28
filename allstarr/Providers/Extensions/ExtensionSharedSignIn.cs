@@ -8,13 +8,13 @@ using Org.BouncyCastle.Crypto.Signers;
 
 namespace allstarr.Core.Extensions;
 
-/// <summary>What a service's supporter sign-in (its Ko-fi or Patreon email) gives a connection.</summary>
+/// <summary>What a service's supporter sign-in (its Ko-fi or Patreon email) gives a connection. The service marks only the
+/// connection it was made for: one signed in with the shared sign-in's receipt is an ordinary one.</summary>
 /// <param name="Until">When the service ends it, if it said.</param>
 /// <param name="Ended">It was active before and the service no longer grants it.</param>
-/// <param name="Covers">The extensions this one sign-in serves.</param>
 /// <param name="Email">The email it was made with, mostly hidden; null when none is kept.</param>
 /// <param name="Code">The code the service was asked to send; null when none is awaited.</param>
-public sealed record ExtensionSupporterAccess(bool Active, DateTimeOffset? Until, bool Ended, IReadOnlyList<string> Covers,
+public sealed record ExtensionSupporterAccess(bool Active, DateTimeOffset? Until, bool Ended,
     string? Email = null, ExtensionSupporterCode? Code = null);
 
 /// <summary>A one-time code on its way to a supporter's email.</summary>
@@ -64,19 +64,6 @@ internal sealed class ExtensionSharedSignIn
 
     public bool HasReceipt { get { lock (_gate) return Load().Receipt.Length > 0; } }
     public string InstallId { get { lock (_gate) return "device-" + Convert.ToHexString(SHA256.HashData(PublicKey(Load()))).ToLowerInvariant(); } }
-
-    public (bool Active, DateTimeOffset? Until, bool Ended) Supporter
-    {
-        get
-        {
-            lock (_gate)
-            {
-                var saved = Load();
-                var active = saved.Supporter && (saved.SupporterUntil is not { } until || until > _clock.GetUtcNow());
-                return (active, saved.SupporterUntil, !active && (saved.Supporter || saved.SupporterEnded));
-            }
-        }
-    }
 
     /// <summary>The email a supporter signed in with, kept so that a new code needs no typing.</summary>
     public string? SupporterEmail { get { lock (_gate) return Load().SupporterEmail; } }
@@ -133,27 +120,12 @@ internal sealed class ExtensionSharedSignIn
 
     public static bool IsGrant(string grant) => grant.StartsWith("gr_", StringComparison.Ordinal) && grant.Length is >= 23 and <= 67 && grant[3..].All(IsUrlCharacter);
 
-    /// <summary>Keeps what the service answered a sign-in with.</summary>
-    /// <param name="supporter">Whether it was a supporter's; null when a receipt alone signed in and the service didn't say.</param>
-    /// <param name="startedAt">When that sign-in began. An ordinary one that was already under way when a supporter
-    /// signed in finishes later, and must not take the supporter's place.</param>
-    public void Accept(string? receipt, bool? supporter, DateTimeOffset? supporterUntil, DateTimeOffset startedAt)
+    /// <summary>Keeps the receipt the service answered a sign-in with, unless it is older than the one kept.</summary>
+    public void Accept(string? receipt)
     {
         lock (_gate)
-        {
-            var saved = Load();
-            if (supporter == false && saved.Supporter && saved.AcceptedAt > startedAt) return;
-            var next = saved with { AcceptedAt = _clock.GetUtcNow() };
-            if (supporter is { } known)
-                next = next with
-                {
-                    Supporter = known,
-                    SupporterUntil = known ? supporterUntil : null,
-                    SupporterEnded = !known && (saved.Supporter || saved.SupporterEnded)
-                };
-            if (ReceiptTime(receipt) is { } time && time >= (ReceiptTime(saved.Receipt) ?? 0)) next = next with { Receipt = receipt! };
-            Save(next);
-        }
+            if (Load() is var saved && ReceiptTime(receipt) is { } time && time >= (ReceiptTime(saved.Receipt) ?? 0))
+                Save(saved with { Receipt = receipt! });
     }
 
     // "<13-digit time>.sess_<20 characters>.<43 characters>"
@@ -210,9 +182,7 @@ internal sealed class ExtensionSharedSignIn
         _saved = saved;
     }
 
-    private sealed record Saved(byte[] Seed, string Receipt, bool Supporter = false,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? SupporterUntil = null,
-        bool SupporterEnded = false, DateTimeOffset AcceptedAt = default,
+    private sealed record Saved(byte[] Seed, string Receipt,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SupporterEmail = null);
 }
 

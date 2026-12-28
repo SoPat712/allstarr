@@ -86,7 +86,8 @@ internal sealed partial class ExtensionSignedSessionClient
     private static readonly TimeSpan SharedRefusal = TimeSpan.FromDays(1);
     private DateTimeOffset _sharedRefusedUntil;
     private int _sharedGrantsRefused;
-    private (ExtensionSharedSignIn? SignIn, DateTimeOffset StartedAt)? _pendingShared;
+    // The kind the verification under way was begun with; its sign-in is null for the extension's own.
+    private ValueTuple<ExtensionSharedSignIn?>? _pendingShared;
     private bool _storageFailureLogged;
     private SessionRecord? _storageUnavailableRecord;
     internal bool SupportsAutomaticVerification => ExtensionSessionVerificationClient.Supports(_config.BaseUrl.AbsoluteUri);
@@ -312,21 +313,19 @@ internal sealed partial class ExtensionSignedSessionClient
     /// Signs this connection in with the receipt another extension of the service was given. Nothing changes when the
     /// service asks for a verification instead.
     /// </summary>
-    /// <param name="renew">Also replaces a sign-in that still works, so that a supporter's counts everywhere at once.</param>
-    internal async Task<bool> UseSharedSignInAsync(bool renew, CancellationToken cancellationToken)
+    internal async Task<bool> UseSharedSignInAsync(CancellationToken cancellationToken)
     {
         try
         {
             return await RunAdministratorAsync(async limit =>
             {
                 var record = Load();
-                if (Shared is not { SignIn.HasReceipt: true } || record.SignedOutByAdministrator || !renew && HasUsableSession(record)) return false;
-                var startedAt = _timeProvider.GetUtcNow();
+                if (Shared is not { SignIn.HasReceipt: true } || record.SignedOutByAdministrator || HasUsableSession(record) || SupporterStep != null) return false;
                 if (await SharedSignInAsync(limit) is not { } shared) return false;
                 var response = await BootstrapAsync(record, shared, fresh: false, limit);
                 if (!response.IsSuccessStatusCode || ParseSession(response.Body) is not { } boot || !boot.HasSession ||
                     !DateTimeOffset.TryParse(boot.ExpiresAt, out var expiry) || expiry <= _timeProvider.GetUtcNow()) return false;
-                SaveSession(record, boot, shared, startedAt, verified: false);
+                SaveSession(record, boot, shared);
                 return true;
             }, cancellationToken);
         }
@@ -339,12 +338,13 @@ internal sealed partial class ExtensionSignedSessionClient
     }
 
     /// <summary>What the service's supporter sign-in gives; null for a service without one.</summary>
-    internal ExtensionSupporterAccess? SupporterAccess(IReadOnlyList<string> covers)
+    internal ExtensionSupporterAccess? SupporterAccess()
     {
         if (Shared is not { } use || !SupportsAutomaticVerification) return null;
-        var (active, until, ended) = use.SignIn.Supporter;
+        var record = Load();
+        var active = record.Supporter && HasUsableSession(record) && (record.SupporterUntil is not { } until || until > _timeProvider.GetUtcNow());
         var code = SupporterStep is { } step ? new ExtensionSupporterCode(ExtensionSharedSignIn.Hidden(step.Email), step.ResendAt) : null;
-        return new(active, until, ended, covers, use.SignIn.SupporterEmail is { } email ? ExtensionSharedSignIn.Hidden(email) : null, code);
+        return new(active, record.SupporterUntil, !active && (record.Supporter || record.SupporterEnded), use.SignIn.SupporterEmail is { } email ? ExtensionSharedSignIn.Hidden(email) : null, code);
     }
 
     // The shared sign-in, when the service lists this exact version of the extension for it.
@@ -387,10 +387,9 @@ internal sealed partial class ExtensionSignedSessionClient
     private static SessionExchange? ParseSession(string body) =>
         JsonSerializer.Deserialize<SessionExchange>(body, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
 
-    /// <param name="verified">A verification was just completed, so a sign-in that isn't a supporter's says so; one the
-    /// service gave for a receipt alone may leave it out.</param>
-    private void SaveSession(SessionRecord record, SessionExchange session, ExtensionSharedSignIn? shared, DateTimeOffset startedAt, bool verified)
+    private void SaveSession(SessionRecord record, SessionExchange session, ExtensionSharedSignIn? shared)
     {
+        var supporter = shared != null && session.IsSupporter;
         Save(record with
         {
             SessionId = session.SessionId,
@@ -399,7 +398,10 @@ internal sealed partial class ExtensionSignedSessionClient
             RenewalExpiresAt = null,
             SignedOutByAdministrator = false,
             SessionChangedAt = _timeProvider.GetUtcNow(),
-            SharedInstallId = shared?.InstallId
+            SharedInstallId = shared?.InstallId,
+            Supporter = supporter,
+            SupporterUntil = supporter ? session.SupporterUntil : null,
+            SupporterEnded = !supporter && (record.Supporter || record.SupporterEnded)
         });
         _pendingAuthUrl = null;
         _manualVerificationExpiresAt = null;
@@ -408,8 +410,7 @@ internal sealed partial class ExtensionSignedSessionClient
         _restoreAttemptedFor = null;
         if (shared == null) return;
         _sharedGrantsRefused = 0;
-        var supporter = session.IsSupporter;
-        shared.Accept(session.DeviceReceipt, supporter || verified ? supporter : null, session.SupporterUntil, startedAt);
+        shared.Accept(session.DeviceReceipt);
         _logSink?.Invoke("information", "session.shared",
             $"Shared sign-in: receipt={(session.DeviceReceipt == null ? "none" : "new")}; supporter={(supporter ? "yes" : "no")}; kind={session.Kind}.");
     }
@@ -593,7 +594,9 @@ internal sealed partial class ExtensionSignedSessionClient
             SessionSecret = null,
             ExpiresAt = null,
             RenewalExpiresAt = call == "user_clear" ? null : record.ExpiresAt ?? record.RenewalExpiresAt,
-            SignedOutByAdministrator = call == "user_clear"
+            SignedOutByAdministrator = call == "user_clear",
+            Supporter = record.Supporter && call != "user_clear",
+            SupporterEnded = record.SupporterEnded && call != "user_clear"
         };
         Save(cleared);
         if (call != "user_clear") _renewalExpiresAt = record.ExpiresAt;
@@ -659,7 +662,7 @@ internal sealed partial class ExtensionSignedSessionClient
         {
             var record = Load();
             // Started before a restart, a verification is taken for the kind that would start now.
-            var (shared, startedAt) = _pendingShared ?? (await SharedSignInAsync(cancellationToken), _timeProvider.GetUtcNow());
+            var shared = _pendingShared is { } pending ? pending.Item1 : await SharedSignInAsync(cancellationToken);
             if (shared != null && !ExtensionSharedSignIn.IsGrant(normalized))
                 return SessionResult.Failed("grant_invalid", "The session grant is invalid.");
             var fields = new Dictionary<string, string>
@@ -685,7 +688,7 @@ internal sealed partial class ExtensionSignedSessionClient
                 return SessionResult.Failed("unexpected_response", "The renewed sign-in did not extend its expiry.");
             if (authorizeBeforeSave != null && !await authorizeBeforeSave(cancellationToken))
                 return SessionResult.Failed("context_changed", "The connection changed before sign-in completed.");
-            SaveSession(record, exchanged, shared, startedAt, verified: true);
+            SaveSession(record, exchanged, shared);
             return SessionResult.Succeeded;
         }
         catch (OperationCanceledException) when (callerToken.IsCancellationRequested)
@@ -756,7 +759,6 @@ internal sealed partial class ExtensionSignedSessionClient
         try
         {
             var record = Load();
-            var startedAt = _timeProvider.GetUtcNow();
             var shared = await SharedSignInAsync(cancellationToken, evenRefused: fresh);
             if (fresh && shared == null)
                 return SessionResult.Failed("shared_sign_in_unavailable", "The service does not list this version of the extension for its shared sign-in.");
@@ -792,7 +794,7 @@ internal sealed partial class ExtensionSignedSessionClient
                     return SessionResult.Failed("unexpected_response", "The renewed sign-in did not extend its expiry.");
                 if (authorizeBeforeSave != null && !await authorizeBeforeSave(cancellationToken))
                     return SessionResult.Failed("context_changed", "The connection changed before sign-in completed.");
-                SaveSession(record, boot, shared, startedAt, verified: false);
+                SaveSession(record, boot, shared);
                 return SessionResult.Authenticated;
             }
             if (!allowChallenge)
@@ -808,7 +810,7 @@ internal sealed partial class ExtensionSignedSessionClient
                 return SessionResult.Failed("unexpected_response", "session bootstrap returned an unsafe verification link");
             _pendingAuthUrl = verification.AbsoluteUri;
             _pendingChallengeId = boot?.ChallengeId;
-            _pendingShared = (shared, startedAt);
+            _pendingShared = new(shared);
             if (!_pendingForRenewal)
             {
                 _manualVerificationExpiresAt = _timeProvider.GetUtcNow().AddMinutes(10);
@@ -1029,6 +1031,7 @@ internal sealed partial class ExtensionSignedSessionClient
                 SessionId = refreshed?.SessionId ?? record.SessionId,
                 SessionSecret = refreshed?.SessionSecret ?? record.SessionSecret,
                 ExpiresAt = refreshed?.ExpiresAt ?? record.ExpiresAt,
+                SupporterUntil = record.Supporter ? refreshed?.SupporterUntil ?? record.SupporterUntil : null,
                 RenewalExpiresAt = null,
                 SessionChangedAt = _timeProvider.GetUtcNow()
             };
@@ -1289,7 +1292,11 @@ internal sealed partial class ExtensionSignedSessionClient
         // When this session was last granted, restored or renewed; older checks that said "sign in" no longer apply.
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? SessionChangedAt = null,
         // The install the service knows this session by when it came from the shared sign-in; InstallId stays this connection's own.
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SharedInstallId = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SharedInstallId = null,
+        // The service gave this session to a supporter; ended when an ordinary one took its place.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Supporter = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? SupporterUntil = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool SupporterEnded = false);
     private sealed record ResponseData(HttpStatusCode StatusCode, string Body, IReadOnlyDictionary<string, object> Headers,
         int RetryAfterSeconds, TimeSpan? RetryDelta, DateTimeOffset? RetryDate)
     {

@@ -606,7 +606,7 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
         await RequestChecksIfSignedInAsync(packageId, sessionAccountId, view, cancellationToken);
         await LogSessionAsync(packageId, view, "Sign-in completed.", "session.granted");
         if (view.State == ExtensionSessionStates.SignedIn && view.ReasonCode == null)
-            await ShareSignInAsync(packageId, sandbox, sessionAccountId, renew: sandbox.SignedSessionClient.SupporterAccess([])?.Active == true, cancellationToken);
+            await ShareSignInAsync(packageId, sandbox, sessionAccountId, cancellationToken);
         return await WithHelperAsync(packageId, sessionAccountId, sandbox, view, cancellationToken);
     }
 

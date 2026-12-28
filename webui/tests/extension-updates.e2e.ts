@@ -668,14 +668,16 @@ test("extension sign-in shows automatic renewal without starting verification", 
   expect(mock.writes).toHaveLength(0);
 });
 
-test("a supporter signs in with an email and its code, and a reopened page still waits for the code", async ({ page }) => {
+test("a supporter signs in with an email and its code, and a reopened page still waits for the code", async ({
+  page,
+}) => {
   await mockApi(page);
-  const supporter = { active: false, until: null, ended: false, covers: ["Other Audio", "Signed Audio"] };
+  const supporter = { active: false, until: null, ended: false };
   const signedIn = { state: "signed_in", expiresAt: "2099-06-15T12:00:00Z", helper: "ready" };
   const mock = await mockSignedSessionExtension(page, { ...signedIn, supporter });
   await page.goto("#/integrations/services/signed-audio");
   const panel = page.getByRole("region", { name: "Sign-in" });
-  await expect(panel).toContainText("It counts for Other Audio and Signed Audio.");
+  await expect(panel).toContainText("Each extension gets its own code.");
   await panel.getByRole("button", { name: "Use a supporter email" }).click();
   const email = panel.getByRole("textbox", { name: "Supporter email" });
   await expect(email).toBeFocused();
@@ -730,7 +732,7 @@ test("a supporter can use the service's own page instead, and is told when it wa
   page,
 }) => {
   await mockApi(page);
-  const supporter = { active: false, until: null, ended: false, covers: ["Other Audio", "Signed Audio"] };
+  const supporter = { active: false, until: null, ended: false };
   const signedIn = { state: "signed_in", expiresAt: "2099-06-15T12:00:00Z", helper: "ready" };
   const mock = await mockSignedSessionExtension(page, { ...signedIn, supporter });
   await page.goto("#/integrations/services/signed-audio");

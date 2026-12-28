@@ -15,21 +15,24 @@ namespace allstarr.Tests;
 public sealed partial class ExtensionControlPlaneServiceTests
 {
     [Fact]
-    public async Task ASupportersSignInReachesEveryExtensionOfTheService()
+    public async Task ASupportersSignInLeavesTheOtherExtensionsSignIn_AsTheOrdinaryOneItIs()
     {
         var (runtime, gateway, queue, packages) = await SharedExtensionsAsync();
         var first = packages[0];
+        await runtime.StartSignedSessionVerificationAsync(first.Id, first.Revision, manual: true);
+        await runtime.CompleteSignedSessionGrantAsync(first.Id, first.Revision, SharedSignInGateway.Grant);
+        Assert.Equal(ExtensionSessionStates.SignedIn, (await runtime.SignedSessionStatusAsync(packages[1].Id)).State);
+        var signIns = gateway.Count("/bootstrap");
 
         var page = await runtime.StartSignedSessionVerificationAsync(first.Id, first.Revision, supporter: true);
         Assert.NotNull(page.VerificationUrl);
-        Assert.Equal(["Fixture one", "Fixture two"], page.Supporter!.Covers);
         var done = await runtime.CompleteSignedSessionGrantAsync(first.Id, first.Revision, SharedSignInGateway.SupporterGrant);
         Assert.True(done.Supporter!.Active);
 
         var other = await runtime.SignedSessionStatusAsync(packages[1].Id);
-        Assert.Equal(ExtensionSessionStates.SignedIn, other.State);
-        Assert.True(other.Supporter!.Active);
-        Assert.Equal(1, gateway.Count("/exchange"));
+        Assert.Equal((ExtensionSessionStates.SignedIn, false), (other.State, other.Supporter!.Active));
+        // The page itself is the only sign-in that was asked for.
+        Assert.Equal(signIns + 1, gateway.Count("/bootstrap"));
         await using var db = await _factory.CreateDbContextAsync();
         Assert.Contains(await db.ExtensionLogs.ToListAsync(), item => item.ExtensionPackageId == packages[1].Id && item.EventCode == "session.shared-used");
         Assert.Equal(0, gateway.BrowserCalls);
@@ -37,10 +40,12 @@ public sealed partial class ExtensionControlPlaneServiceTests
     }
 
     [Fact]
-    public async Task ASupportersCodeSignsInEveryExtensionOfTheService()
+    public async Task ASupportersCodeOnOneExtensionLeavesTheOthersSupporterSignInAlone()
     {
         var (runtime, gateway, _, packages) = await SharedExtensionsAsync();
         var first = packages[0];
+        await runtime.StartSignedSessionVerificationAsync(first.Id, first.Revision, manual: true);
+        await runtime.CompleteSignedSessionGrantAsync(first.Id, first.Revision, SharedSignInGateway.Grant);
         var sent = await runtime.SendSupporterCodeAsync(first.Id, first.Revision, "someone@example.com");
         Assert.Equal("s•••@example.com", sent.Supporter!.Code!.Email);
         // The step is the server's, so a page opened again finds it.
@@ -50,7 +55,11 @@ public sealed partial class ExtensionControlPlaneServiceTests
 
         Assert.Equal((true, null), (done.Supporter!.Active, done.Supporter.Code));
         var other = await runtime.SignedSessionStatusAsync(packages[1].Id);
-        Assert.Equal((ExtensionSessionStates.SignedIn, true), (other.State, other.Supporter!.Active));
+        Assert.Equal((ExtensionSessionStates.SignedIn, false, "s•••@example.com"), (other.State, other.Supporter!.Active, other.Supporter.Email));
+        // The email is known by then, so the next extension only needs a code of its own.
+        await runtime.SendSupporterCodeAsync(packages[1].Id, packages[1].Revision, null);
+        await runtime.CompleteSupporterCodeAsync(packages[1].Id, packages[1].Revision, SharedSignInGateway.SupporterCode);
+        foreach (var package in packages) Assert.True((await runtime.SignedSessionStatusAsync(package.Id)).Supporter!.Active);
         Assert.Equal(0, gateway.BrowserCalls);
     }
 

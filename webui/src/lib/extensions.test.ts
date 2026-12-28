@@ -234,15 +234,14 @@ describe("extension sign-in", () => {
     expect(sessionReasonText("internal_detail_code")).toBe("Sign-in didn't complete. Try again.");
   });
 
-  it("says what a supporter email does, until when, and for which extensions", () => {
-    const covers = ["Amazon Music", "Deezer", "TIDAL"];
-    expect(supporterText({ active: false, ended: false, covers })).toContain("Amazon Music, Deezer and TIDAL");
-    expect(supporterText({ active: false, ended: false, covers: ["Deezer"] })).not.toContain("counts for");
-    expect(supporterText({ active: true, until: "2027-01-26T12:00:00Z", ended: false, covers }, "en-US")).toContain(
-      "until January 26, 2027.",
+  it("says whether this extension is signed in as a supporter, and until when", () => {
+    expect(supporterText({ active: false, ended: false })).toContain("Each extension gets its own code.");
+    expect(supporterText({ active: false, ended: false, email: "s•••@example.com" })).toContain("Not signed in");
+    expect(supporterText({ active: true, until: "2027-01-26T12:00:00Z", ended: false }, "en-US")).toBe(
+      "Signed in as a supporter until January 26, 2027.",
     );
-    expect(supporterText({ active: true, ended: false, covers: [] })).toBe("Signed in as a supporter.");
-    expect(supporterText({ active: false, ended: true, covers })).toContain("ended");
+    expect(supporterText({ active: true, ended: false })).toBe("Signed in as a supporter.");
+    expect(supporterText({ active: false, ended: true })).toContain("ended");
   });
 
   it("shows only the host of safe verification links", () => {

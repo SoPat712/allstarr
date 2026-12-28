@@ -1,6 +1,5 @@
 import type { ExtensionSession } from "$lib/api";
 import { formatLocalDate } from "./dates";
-import { listNames } from "./link-review";
 
 // What the sign-in panel of an extension says. It loads with the panel, so the pages around it stay small.
 
@@ -20,8 +19,7 @@ const sessionReasons: Record<string, string> = {
     "The service doesn't take a supporter email for this version of the extension. Update the extension, then try again.",
   supporter_email_required: "Type the email you donate with.",
   supporter_code_required: "Type the code from the email.",
-  supporter_code_not_sent:
-    "The service didn't send a code. Check that it's the email you donate with, then try again.",
+  supporter_code_not_sent: "The service didn't send a code. Check that it's the email you donate with, then try again.",
   supporter_code_wait: "The service won't send another code yet. Wait a minute, then try again.",
   supporter_code_rejected: "That code isn't right or has run out. Check it, or send a new one.",
   supporter_code_attempts: "The service wants a break between tries. Wait a minute, then type the code again.",
@@ -55,14 +53,15 @@ export function renewalFailureText(reasonCode?: string | null, expiresAt?: strin
 }
 
 export function supporterText(supporter: NonNullable<ExtensionSession["supporter"]>, locale?: string) {
-  const covers = supporter.covers.length > 1 ? ` It counts for ${listNames(supporter.covers)}.` : "";
   if (supporter.active) {
     const until = supporter.until ? ` until ${formatLocalDate(supporter.until, "", { locale })}` : "";
-    return `Signed in as a supporter${until}.${covers}`;
+    return `Signed in as a supporter${until}.`;
   }
   return supporter.ended
     ? "Your supporter access ended. If you still donate, sign in with your email again."
-    : `Do you donate on Ko-fi or Patreon? Sign in with that email once.${covers}`;
+    : supporter.email
+      ? "Not signed in as a supporter here. The service gives each extension its own code."
+      : "Do you donate on Ko-fi or Patreon? Sign in with that email. Each extension gets its own code.";
 }
 
 export function verificationHost(url?: string | null) {

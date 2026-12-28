@@ -338,9 +338,7 @@
         <Button bind:ref={supporterLink} size="sm" href={supporterPage} target="_blank" rel="noopener noreferrer">
           Open sign-in page<ExternalLink aria-hidden="true" />
         </Button>
-        <small>
-          Pick “Verify with your supporter email” there and enter the code it sends you.
-        </small>
+        <small> Pick “Verify with your supporter email” there and enter the code it sends you. </small>
       </li>
       <li>
         <form onsubmit={event => void completeSupporter(event)}>

@@ -43,7 +43,7 @@ public sealed partial class ExtensionRuntimeCoordinator
     public Task<ExtensionSessionView> SendSupporterCodeAsync(Guid packageId, long expectedRevision, string? email, CancellationToken cancellationToken = default, Guid? accountId = null) =>
         SupporterStepAsync(packageId, expectedRevision, client => client.SendSupporterCodeAsync(email, cancellationToken), accountId, cancellationToken);
 
-    /// <summary>Signs in with the code a supporter was sent, and every extension that shares the sign-in with it.</summary>
+    /// <summary>Signs in with the code a supporter was sent. The service's other extensions aren't a supporter's by it.</summary>
     public Task<ExtensionSessionView> CompleteSupporterCodeAsync(Guid packageId, long expectedRevision, string? code, CancellationToken cancellationToken = default, Guid? accountId = null) =>
         SupporterStepAsync(packageId, expectedRevision, client => client.CompleteSupporterCodeAsync(code, cancellationToken), accountId, cancellationToken, completes: true);
 
@@ -62,7 +62,7 @@ public sealed partial class ExtensionRuntimeCoordinator
         {
             await RequestChecksIfSignedInAsync(packageId, sessionAccountId, view, cancellationToken);
             await LogSessionAsync(packageId, view, "Sign-in completed.", "session.granted");
-            await ShareSignInAsync(packageId, sandbox, sessionAccountId, renew: sandbox.SignedSessionClient.SupporterAccess([])?.Active == true, cancellationToken);
+            await ShareSignInAsync(packageId, sandbox, sessionAccountId, cancellationToken);
         }
         return await WithHelperAsync(packageId, sessionAccountId, sandbox, view, cancellationToken);
     }
@@ -71,7 +71,7 @@ public sealed partial class ExtensionRuntimeCoordinator
     {
         try
         {
-            return sandbox.SignedSessionClient.SupporterAccess([.. Sharing(sandbox).Select(item => item.Value.DisplayName).Order(StringComparer.OrdinalIgnoreCase)]);
+            return sandbox.SignedSessionClient.SupporterAccess();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
         {
@@ -85,10 +85,10 @@ public sealed partial class ExtensionRuntimeCoordinator
 
     /// <summary>
     /// After one extension was verified, the service's others that share its sign-in are signed in too, without a
-    /// verification of their own. One that can't be right now does so itself when it next needs to.
+    /// verification of their own. One that can't be right now does so itself when it next needs to, and one that is signed
+    /// in keeps its sign-in, which can be a supporter's.
     /// </summary>
-    /// <param name="renew">Also those still signed in: a supporter's sign-in counts everywhere from now on.</param>
-    private async Task ShareSignInAsync(Guid packageId, ExtensionSandbox sandbox, Guid accountId, bool renew, CancellationToken cancellationToken)
+    private async Task ShareSignInAsync(Guid packageId, ExtensionSandbox sandbox, Guid accountId, CancellationToken cancellationToken)
     {
         if (sandbox.SharedSignIn?.AccountId != accountId) return;
         await Task.WhenAll(Sharing(sandbox).Where(item => item.Key != packageId).Select(async item =>
@@ -103,7 +103,7 @@ public sealed partial class ExtensionRuntimeCoordinator
                     if (account is not { Enabled: true } || ProviderAccountSettings.IsRemoved(account)) return;
                 }
                 using var scope = other.OpenSignedSessionAccount(otherAccountId);
-                if (!await other.SignedSessionClient.UseSharedSignInAsync(renew, cancellationToken)) return;
+                if (!await other.SignedSessionClient.UseSharedSignInAsync(cancellationToken)) return;
                 await RequestChecksIfSignedInAsync(otherId, otherAccountId, await other.SignedSessionStatusAsync(cancellationToken), cancellationToken);
                 await _controlPlane.WriteLogAsync(otherId, "information", "session.shared-used",
                     "Signed in with the sign-in this service's extensions share.", "extension-session", cancellationToken);

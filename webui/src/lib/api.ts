@@ -2545,13 +2545,12 @@ export type ExtensionSession = {
   helper?: "ready" | "working" | "failed" | null;
   // When the helper tries again, after a try that didn't go through; absent while it is at it.
   helperRetryAt?: string | null;
-  // The service's sign-in for its supporters; absent when it has none. "covers" names every extension it counts for.
+  // The service's sign-in for its supporters; absent when it has none. It counts for this extension only.
   // "email" is the one it was made with and "code" a code on its way; both emails arrive mostly hidden.
   supporter?: {
     active: boolean;
     until?: string | null;
     ended: boolean;
-    covers: string[];
     email?: string | null;
     code?: { email: string; resendAt: string } | null;
   } | null;
