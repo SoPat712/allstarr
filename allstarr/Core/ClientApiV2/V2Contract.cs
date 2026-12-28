@@ -416,7 +416,19 @@ public sealed record V2ArtistInCommon
      Description("How many library songs carry the same ISRC as one of this service artist's songs; 0 when none do. " +
         "Absent when the songs could not be compared.")]
     public int? Songs { get; init; }
+
+    [JsonPropertyName("linked"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("What it shares with a service artist already linked to this library artist, which says more when the library has only a few songs. " +
+        "Absent when no artist is linked or either side's releases were not read.")]
+    public V2LinkedInCommon? Linked { get; init; }
 }
+
+/// <summary>The releases a service artist has in common with one that is already linked to the library artist.</summary>
+public sealed record V2LinkedInCommon(
+    [property: JsonPropertyName("source"), Description("The linked artist's service.")] string Source,
+    [property: JsonPropertyName("sourceName")] string SourceName,
+    [property: JsonPropertyName("albumCount"), Description("How many releases both have by title, singles included; 0 when none. Titles many acts use don't count.")] int AlbumCount,
+    [property: JsonPropertyName("albums"), Description("Up to five of their titles.")] IReadOnlyList<string> Albums);
 
 public sealed record V2ArtistResponse([property: JsonPropertyName("artist")] V2ArtistSummary Artist)
 {

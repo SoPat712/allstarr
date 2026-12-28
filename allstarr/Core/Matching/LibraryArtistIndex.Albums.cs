@@ -19,6 +19,28 @@ public sealed partial class LibraryArtistIndex
         "Christmas", "Covers", "Sessions", "Love", "Home", "Intro"
     }.Select(FuzzyMatcher.NormalizeForMatching).ToHashSet(StringComparer.Ordinal);
 
+    // A title of the artist's own: not its name, and not one many acts use.
+    private static bool Telling(string title, string artistKey) => FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.StripDecorators(title)) is { Length: >= 3 } key &&
+        key != artistKey && !CommonTitles.Contains(key);
+
+    /// <summary>
+    /// The releases two service artists of one name both lead, singles included, paired by title and each title once: the
+    /// editions closest in length. Titles many acts use don't count.
+    /// </summary>
+    internal static IReadOnlyList<(Album First, Album Second)> SharedTitles(string artistKey, IEnumerable<Album> first, IEnumerable<Album> second)
+    {
+        var others = Own(second).ToLookup(item => item.Key, item => item.Album, StringComparer.Ordinal);
+        return Own(first).Where(item => others.Contains(item.Key))
+            .SelectMany(item => others[item.Key].Select(other => (item.Key, First: item.Album, Second: other)))
+            .GroupBy(pair => pair.Key, StringComparer.Ordinal)
+            .Select(title => title.OrderBy(pair => Math.Abs((pair.First.SongCount ?? 0) - (pair.Second.SongCount ?? 0))).First())
+            .Select(pair => (pair.First, pair.Second)).ToArray();
+
+        IEnumerable<(string Key, Album Album)> Own(IEnumerable<Album> albums) => albums.Where(album => !string.IsNullOrWhiteSpace(album.Title) &&
+                Telling(album.Title, artistKey) && (string.IsNullOrWhiteSpace(album.Artist) || MusicCatalogMerge.LeadArtistMatches(album.Artist, artistKey)))
+            .Select(album => (FuzzyMatcher.AlbumTitleKey(FuzzyMatcher.AlbumNameForMatching(album.Title)), album));
+    }
+
     /// <summary>
     /// The library albums a same-named service artist also has, credited to the artist on both sides, each with a title
     /// of its own: not the artist's name, and not one many acts use. At most <paramref name="limit"/>, named as the
@@ -32,8 +54,7 @@ public sealed partial class LibraryArtistIndex
     {
         var artistKey = FuzzyMatcher.NormalizeForMatching(artistName);
         if (artistKey.Length == 0 || limit < 1) return [];
-        bool Telling(string title) => FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.StripDecorators(title)) is { Length: >= 3 } key &&
-            key != artistKey && !CommonTitles.Contains(key);
+        bool Telling(string title) => LibraryArtistIndex.Telling(title, artistKey);
         bool Credits(string? artists) => FuzzyMatcher.SplitCredits(artists).Any(name => FuzzyMatcher.NormalizeForMatching(name) == artistKey);
         var guested = (guestAlbums ?? []).Where(album => Credits(album.Artists)).ToHashSet();
         var owned = libraryAlbums.Select(title => new LibraryGuestAlbum(title, artistName)).Concat(guested)

@@ -24,6 +24,10 @@ public sealed record V2ArtistLink(
     [JsonPropertyName("album"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
      Description("On a `songs` link that stands by an album both have with the same songs on it: that album's title, as the library has it. Absent when ISRCs prove the link.")]
     public string? Album { get; init; }
+
+    [JsonPropertyName("albumFrom"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
+     Description("When the library doesn't have `album`: the name of the service whose artist, already linked to this library artist, has it with the same songs.")]
+    public string? AlbumFrom { get; init; }
 }
 
 /// <summary>A service artist with the library artist's name that nothing ties to it yet.</summary>
@@ -120,10 +124,12 @@ public sealed class V2ArtistLinkEndpoints(ILibraryArtistLinks index, JellyfinPro
         V2ArtistLink Shape(string provider, string artistId, LibraryArtistFix? fix)
         {
             var legacy = ProtocolProviderGateway.ProtocolItemId(new(provider, ProviderResourceKind.Artist, artistId));
+            var album = fix != null ? null : proof.Albums.FirstOrDefault(album => ServiceCatalog.Same(album.ProviderId, album.ArtistId, provider, artistId));
             return new(V2Ids.Artist(legacy), [legacy], provider, SourceName(provider), fix != null ? "fix" : "songs",
                 fix == null ? null : fix.Household ? "household" : "you")
             {
-                Album = fix != null ? null : proof.Albums.FirstOrDefault(album => ServiceCatalog.Same(album.ProviderId, album.ArtistId, provider, artistId))?.Title
+                Album = album?.Title,
+                AlbumFrom = album?.Via is { } via ? SourceName(via) : null
             };
         }
         var tied = proof.Songs.DistinctBy(link => ServiceCatalog.Key(link.ProviderId, link.ArtistId), StringComparer.Ordinal).ToArray();
@@ -142,7 +148,11 @@ public sealed class V2ArtistLinkEndpoints(ILibraryArtistLinks index, JellyfinPro
             .DistinctBy(candidate => ServiceCatalog.Key(candidate.ProviderId, candidate.ArtistId), StringComparer.Ordinal)
             .GroupBy(candidate => ServiceCatalog.Of(candidate.ProviderId), StringComparer.Ordinal).SelectMany(service => service.Take(CandidatesPerService))
             .ToArray();
-        var albums = readAlbums ? await AlbumsAsync(execution, offered, token) : new List<Album>?[offered.Length];
+        // An artist the library has little of shares more with one of its linked service artists, whose albums are read as well.
+        var linked = offered.Length == 0 ? null : LibraryArtistIndex.Apply(tied, fixes).FirstOrDefault(link => !ServiceCatalog.TakesUploads(link.ProviderId));
+        var albums = readAlbums ? await AlbumsAsync(execution, linked == null ? offered : [.. offered, new(linked.ProviderId, linked.ArtistId, name, 0, [], true)], token)
+            : new List<Album>?[offered.Length];
+        var linkedAlbums = linked == null || !readAlbums ? null : albums[^1];
         var candidates = offered.Select((candidate, at) =>
         {
             var legacy = ProtocolProviderGateway.ProtocolItemId(new(candidate.ProviderId, ProviderResourceKind.Artist, candidate.ArtistId));
@@ -155,7 +165,8 @@ public sealed class V2ArtistLinkEndpoints(ILibraryArtistLinks index, JellyfinPro
                 Genres = candidate.Genres is { Count: > 0 } genres ? genres : null,
                 Albums = found == null ? null : V2ArtistComparison.Newest(name, found),
                 InCommon = V2ArtistComparison.InCommon(name, comparison.AlbumTitles, found,
-                    comparison.SharedSongs(candidate.ProviderId, candidate.ArtistId), comparison.GuestAlbums)
+                    comparison.SharedSongs(candidate.ProviderId, candidate.ArtistId), comparison.GuestAlbums, linkedAlbums == null ? null :
+                    (linked!.ProviderId, SourceName(linked.ProviderId), linkedAlbums))
             };
         }).ToArray();
         return new(links, notSame) { Candidates = candidates };

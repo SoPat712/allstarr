@@ -16,15 +16,19 @@ namespace allstarr.Core.Matching;
 public sealed record LibraryArtistLink(string ProviderId, string ArtistId);
 
 /// <summary>Why service artists count as a library artist: shared songs or a person's answer. Songs are shared by the
-/// same ISRC on both sides, or by an album both have with the same songs on it.</summary>
+/// same ISRC on both sides, or by an album with the same songs on it that both have, or that a service artist tied like this has.</summary>
 public sealed record LibraryArtistProof(IReadOnlyList<LibraryArtistLink> Songs, IReadOnlyList<LibraryArtistFix> Fixes)
 {
     /// <summary>Those of <see cref="Songs"/> that stand by an album's songs, with that album. The others stand by ISRCs.</summary>
     public IReadOnlyList<LibraryArtistAlbum> Albums { get; init; } = [];
 }
 
-/// <summary>The library album whose songs show that a service artist is the library artist, titled as the library has it.</summary>
-public sealed record LibraryArtistAlbum(string ProviderId, string ArtistId, string Title);
+/// <summary>The album whose songs show that a service artist is the library artist, titled as the library has it.</summary>
+public sealed record LibraryArtistAlbum(string ProviderId, string ArtistId, string Title)
+{
+    /// <summary>For an album the library doesn't have: the service whose artist, tied to the library artist by itself, has it.</summary>
+    public string? Via { get; init; }
+}
 
 /// <summary>A person's own answer for one service artist: the same artist as the library one, or not. Household fixes come from administrators.</summary>
 public sealed record LibraryArtistFix(string ProviderId, string ArtistId, bool Same, bool Household);

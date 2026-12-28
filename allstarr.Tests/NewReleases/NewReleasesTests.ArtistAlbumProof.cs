@@ -242,6 +242,61 @@ public sealed partial class NewReleasesTests
         Assert.Null(await _queue.ClaimNextAsync("artist-links", [LibraryArtistLinks.JobType]));
     }
 
+    [Fact]
+    public async Task ArtistAlbumProof_AnArtistTiedByOneSongVouchesForTheOnesWhoseAlbumsItShares()
+    {
+        // The library has one song of the artist, so its own albums prove nothing.
+        await ArtistSongAsync("Loose", "tied");
+        var service = new ProofService();
+        (string, string[])[] releases = [("Lanterns Over Kelp", ProofTitles), ("Tidepool Static", ["Neon", "Glass", "Wire", "Static", "Chrome"]), ("Loose", ["Loose"])];
+        service.Artist("deezer", "tied", releases);
+        service.Artist("qobuz", "real", [("Lanterns Over Kelp (Deluxe Edition)", [.. ProofTitles, "Bonus Lamp"]), .. releases[1..]]);
+        // The service filed a namesake's album under the tied artist: one shared release is not enough.
+        service.Artist("tidal", "one-album", ("Lanterns Over Kelp", ProofTitles), ("Glass Weather", ProofTitles));
+        // Titles alone never are.
+        service.Artist("spotify", "titles-only", [.. releases.Select(release => (release.Item1, release.Item2.Select(title => title + " Again").ToArray()))]);
+        var index = ArtistIndex(service.Gateway.Object);
+
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+
+        Assert.Equal(["real", "tied"], (await index.ReadAsync(_first, "Artist")).Select(link => link.ArtistId).Order());
+        Assert.Equal(["one-album", "titles-only"], (await index.ReadReviewAsync(_first, ["Artist"]))["Artist"].Candidates.Select(item => item.ArtistId).Order());
+        var album = Assert.Single((await index.ReadProofAsync(_first, "Artist")).Albums);
+        Assert.Equal(("qobuz", "real", "deezer"), (album.ProviderId, album.ArtistId, album.Via));
+        Assert.Contains(album.Title, releases.Select(release => release.Item1));
+        // The tied artist's albums are listed once for all of them, and nothing is asked again.
+        Assert.Equal(1, service.AlbumLists("tied"));
+        var reads = service.Reads;
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+        Assert.Equal(reads, service.Reads);
+    }
+
+    [Fact]
+    public async Task ArtistAlbumProof_WhatATiedArtistVouchesForEndsWithItsOwnTie()
+    {
+        await ArtistSongAsync("Loose", "tied");
+        var service = new ProofService();
+        (string, string[])[] releases = [("Lanterns Over Kelp", ProofTitles), ("Tidepool Static", ["Neon", "Glass", "Wire", "Static"]), ("Loose", ["Loose"])];
+        service.Artist("deezer", "tied", releases);
+        service.Artist("qobuz", "real", releases);
+        var index = ArtistIndex(service.Gateway.Object);
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+        Assert.Equal(2, (await index.ReadAsync(_first, "Artist")).Count);
+
+        // Somebody says the tied artist is another act, so nothing it showed counts either, until that is taken back.
+        Assert.True(await index.SetFixAsync(_first, "Artist", "deezer", "tied", false));
+        Assert.Empty(await index.ReadAsync(_first, "Artist"));
+        Assert.Empty((await index.ReadSavedAsync(_first, ["Artist"]))["Artist"]);
+        Assert.True(await index.SetFixAsync(_first, "Artist", "deezer", "tied", null));
+        Assert.Equal(2, (await index.ReadAsync(_first, "Artist")).Count);
+
+        // Without the song nothing ties the first one any more. A person's answer does it as well as a song.
+        await using (var db = _factory.CreateDbContext()) await db.LibraryTracks.ExecuteDeleteAsync();
+        Assert.Empty(await index.ReadAsync(_first, "Artist"));
+        Assert.True(await index.SetFixAsync(_first, "Artist", "deezer", "tied", true));
+        Assert.Equal(["real", "tied"], (await index.ReadAsync(_first, "Artist")).Select(link => link.ArtistId).Order());
+    }
+
     private async Task LibraryAlbumAsync(string album, params string[] titles)
     {
         foreach (var title in titles)

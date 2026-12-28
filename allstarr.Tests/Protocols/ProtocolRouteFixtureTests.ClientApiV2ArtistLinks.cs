@@ -392,7 +392,8 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         var links = new Mock<ILibraryArtistLinks>();
         links.Setup(item => item.ReadComparisonAsync(It.IsAny<Guid>(), "Say Now", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LibraryArtistComparison(new([], []), ["Brick By Brick"], 4, [new("tidal", "9", "Say Now", 1, ["Shared song"], true)]));
+            .ReturnsAsync(new LibraryArtistComparison(new([new("qobuz", "7")], []) { Albums = [new("qobuz", "7", "Loose Tiles") { Via = "apple-musickit" }] },
+                ["Brick By Brick"], 4, [new("tidal", "9", "Say Now", 1, ["Shared song"], true)]));
         links.Setup(item => item.ReadCandidatesAsync(It.IsAny<Guid>(), "Say Now", It.IsAny<CancellationToken>()))
             .ReturnsAsync([new("tidal", "9", "Say Now", 0, [], true) { Genres = ["Synthpop"] }, new("deezer", "5", "Say Now", 0, [], true)]);
         var gateway = V2BatchGateway();
@@ -400,7 +401,14 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "tidal", "9")).Returns(slow.Task);
         gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "5")).ReturnsAsync(() => new List<Album>
         {
-            new() { Id = "ext-deezer-album-50", Title = "Brick By Brick", Year = 2015, Artist = "Say Now" }
+            new() { Id = "ext-deezer-album-50", Title = "Brick By Brick", Year = 2015, Artist = "Say Now" },
+            new() { Id = "ext-deezer-album-51", Title = "Loose Tiles - EP", Year = 2014, Artist = "Say Now" },
+            new() { Id = "ext-deezer-album-52", Title = "Greatest Hits", Year = 2013, Artist = "Say Now" }
+        });
+        gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "qobuz", "7")).ReturnsAsync(() => new List<Album>
+        {
+            new() { Id = "ext-qobuz-album-70", Title = "Loose Tiles", Artist = "Say Now" },
+            new() { Id = "ext-qobuz-album-71", Title = "Greatest Hits", Artist = "Say Now" }
         });
         using var factory = ClientDetailsFactory(request => BackendRoute(request) switch
         {
@@ -434,11 +442,19 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(1, waiting["inCommon"]!["songs"]!.GetValue<int>());
             Assert.False(waiting["inCommon"]!.AsObject().ContainsKey("albums"));
             var answered = offered.Single(item => item!["source"]!.GetValue<string>() == "deezer")!;
-            Assert.Equal(1, answered["albumCount"]!.GetValue<int>());
-            Assert.Equal("Brick By Brick", Assert.Single(answered["albums"]!.AsArray())!["title"]!.GetValue<string>());
+            Assert.Equal(3, answered["albumCount"]!.GetValue<int>());
+            Assert.Equal(["Brick By Brick", "Loose Tiles - EP", "Greatest Hits"], answered["albums"]!.AsArray().Select(album => album!["title"]!.GetValue<string>()));
             Assert.Equal(["Brick By Brick"], answered["inCommon"]!["albums"]!.AsArray().Select(title => title!.GetValue<string>()));
             // A service that does not give its albums' song counts leaves the song count out.
             Assert.Null(answered["songCount"]);
+            // What it has in common with the artist another service's albums already tied, and what tied that one.
+            var linked = answered["inCommon"]!["linked"]!;
+            Assert.Equal(("qobuz", 1), (linked["source"]!.GetValue<string>(), linked["albumCount"]!.GetValue<int>()));
+            Assert.Equal(["Loose Tiles"], linked["albums"]!.AsArray().Select(title => title!.GetValue<string>()));
+            Assert.False(waiting["inCommon"]!.AsObject().ContainsKey("linked"));
+            var link = Assert.Single(JsonNode.Parse(text)!["links"]!.AsArray())!;
+            Assert.Equal("Loose Tiles", link["album"]!.GetValue<string>());
+            Assert.False(string.IsNullOrEmpty(link["albumFrom"]!.GetValue<string>()));
         }
         finally { slow.TrySetResult([]); }
     }

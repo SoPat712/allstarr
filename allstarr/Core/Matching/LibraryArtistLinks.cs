@@ -96,7 +96,7 @@ public sealed class LibraryArtistLinks(LibraryArtistIndex index, DurableJobQueue
         var trimmed = name.Trim();
         if (trimmed.Length is 0 or > 300 || trimmed.Any(char.IsControl)) return;
         // A new rule can tie artists the last one could not, also on the day of the update.
-        var key = $"{CanonicalCatalogKeys.Hash(trimmed)}:{clock.UtcNow:yyyy-MM-dd}:rule-{LibraryArtistIndex.SongRule}";
+        var key = $"{CanonicalCatalogKeys.Hash(trimmed)}:{clock.UtcNow:yyyy-MM-dd}:rule-{LibraryArtistIndex.SongRule}.{LibraryArtistIndex.AlbumRule}";
         // Only songs with an ISRC can link an artist, so one that got its first or another one is worth asking about today.
         if (await index.SongsWithIsrcAsync(owner, trimmed, token) is > 0 and var songs) key += $":{songs}";
         await jobs.EnqueueAsync(new DurableJobEnqueueRequest<LibraryArtistLinkPayload>(

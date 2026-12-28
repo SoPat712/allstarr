@@ -12239,6 +12239,21 @@
             ],
             "description": "How many library songs carry the same ISRC as one of this service artist\u0027s songs; 0 when none do. Absent when the songs could not be compared.",
             "format": "int32"
+          },
+          "linked": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "anyOf": [
+              {
+                "description": "What it shares with a service artist already linked to this library artist, which says more when the library has only a few songs. Absent when no artist is linked or either side\u0027s releases were not read.",
+                "$ref": "#/components/schemas/V2LinkedInCommon"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -12286,6 +12301,13 @@
               "string"
             ],
             "description": "On a \u0060songs\u0060 link that stands by an album both have with the same songs on it: that album\u0027s title, as the library has it. Absent when ISRCs prove the link."
+          },
+          "albumFrom": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When the library doesn\u0027t have \u0060album\u0060: the name of the service whose artist, already linked to this library artist, has it with the same songs."
           }
         }
       },
@@ -14068,6 +14090,36 @@
             "type": "integer",
             "description": "How many of the tracks \u0060bytes\u0060 covers.",
             "format": "int32"
+          }
+        }
+      },
+      "V2LinkedInCommon": {
+        "required": [
+          "source",
+          "sourceName",
+          "albumCount",
+          "albums"
+        ],
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "The linked artist\u0027s service."
+          },
+          "sourceName": {
+            "type": "string"
+          },
+          "albumCount": {
+            "type": "integer",
+            "description": "How many releases both have by title, singles included; 0 when none. Titles many acts use don\u0027t count.",
+            "format": "int32"
+          },
+          "albums": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to five of their titles."
           }
         }
       },

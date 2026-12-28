@@ -45,13 +45,20 @@ internal static class V2ArtistComparison
 
     /// <summary>
     /// What the two share: album titles when both sides' albums are known, and songs with the same ISRC when the songs
-    /// were compared. Null when neither could be compared.
+    /// were compared, and the releases the service artist has in common with one already linked to the library artist.
+    /// Null when nothing could be compared.
     /// </summary>
     internal static V2ArtistInCommon? InCommon(string name, IReadOnlyList<string>? libraryAlbums, IReadOnlyCollection<Album>? serviceAlbums,
-        int? sharedSongs, IReadOnlyList<LibraryGuestAlbum>? guestAlbums = null)
+        int? sharedSongs, IReadOnlyList<LibraryGuestAlbum>? guestAlbums = null, (string Source, string SourceName, IReadOnlyCollection<Album> Albums)? linked = null)
     {
         var albums = libraryAlbums == null || serviceAlbums is not { Count: > 0 } ? null
             : LibraryArtistIndex.SharedAlbums(name, libraryAlbums, serviceAlbums, SharedAlbumsShown, guestAlbums);
-        return albums == null && sharedSongs == null ? null : new() { Albums = albums, Songs = sharedSongs };
+        V2LinkedInCommon? shared = null;
+        if (linked is { } other && serviceAlbums is { Count: > 0 })
+        {
+            var titles = LibraryArtistIndex.SharedTitles(FuzzyMatcher.NormalizeForMatching(name), other.Albums, serviceAlbums);
+            shared = new(other.Source, other.SourceName, titles.Count, titles.Take(SharedAlbumsShown).Select(pair => pair.First.Title).ToArray());
+        }
+        return albums == null && sharedSongs == null && shared == null ? null : new() { Albums = albums, Songs = sharedSongs, Linked = shared };
     }
 }

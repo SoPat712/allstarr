@@ -11,8 +11,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Matching;
 
-// A same-named service artist is the library's when one of its albums is a library album of the artist, song by song.
-// Only the background job asks the services for this; every read uses what it saved.
+// A same-named service artist is the library's when one of its albums is a library album of the artist, song by song. A
+// library often has only a song or two of an artist, so an album of a service artist already tied to it does as well,
+// once the two share several releases. Only the background job asks the services for this; every read uses what it saved.
 public sealed partial class LibraryArtistIndex
 {
     // How many of the album's songs both sides must have, each with its length known on both. Up to three songs is a
@@ -23,6 +24,12 @@ public sealed partial class LibraryArtistIndex
     // artist's albums, this many of those albums' songs, and this many reads in all.
     private const int ProofArtistsPerService = 3, ProofAlbumsPerArtist = 2, ProofReads = 30, ProofAlbumsListed = 200;
     private const int ProofPrints = 30;
+    // How many releases a service artist must share by title with a tied one before their songs are compared. A service can
+    // file a namesake's album under the wrong artist, so one album they both list is not enough. At most this many tied
+    // artists are asked.
+    private const int SharedReleases = 3, TiedArtists = 2;
+    /// <summary>What albums can prove. Artists compared under an earlier rule without a result are compared again.</summary>
+    internal const int AlbumRule = 2;
     // An artist whose albums proved nothing is compared again after this, or sooner when the library's songs change.
     private static readonly TimeSpan ComparedFor = TimeSpan.FromDays(7);
     private static readonly TimeSpan ProofTime = TimeSpan.FromMinutes(5);
@@ -43,6 +50,11 @@ public sealed partial class LibraryArtistIndex
         public bool Disputed { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public DateTimeOffset? ComparedAt { get; init; }
+        // The tied service artist whose album this is, when the library doesn't have it. The proof ends with that tie.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Via { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int Rule { get; init; }
 
         [JsonIgnore]
         public string Service => ServiceCatalog.Of(ProviderId);
@@ -65,14 +77,22 @@ public sealed partial class LibraryArtistIndex
         var refused = fixes.Where(fix => !fix.Same).Select(fix => ServiceCatalog.Key(fix.ProviderId, fix.ArtistId)).ToHashSet(StringComparer.Ordinal);
         var chosen = fixes.Where(fix => fix.Same).ToLookup(fix => ServiceCatalog.Of(fix.ProviderId),
             fix => ServiceCatalog.Key(fix.ProviderId, fix.ArtistId), StringComparer.Ordinal);
-        var albums = saved.Where(link => link is { Album: not null, ComparedAt: not null, Disputed: false } && !refused.Contains(link.Key) &&
-                (!chosen.Contains(link.Service) || chosen[link.Service].Contains(link.Key)))
-            .GroupBy(link => link.Service, StringComparer.Ordinal)
-            .Where(service => service.Select(link => link.Key).Distinct(StringComparer.Ordinal).Count() == 1).Select(service => service.First()).ToArray();
+        var proven = saved.Where(link => link is { Album: not null, ComparedAt: not null, Disputed: false } && !refused.Contains(link.Key) &&
+            (!chosen.Contains(link.Service) || chosen[link.Service].Contains(link.Key))).ToArray();
+        // An album of another service's artist counts while that artist is tied by itself: one such proof never carries the next.
+        var tied = songs.Concat(OnePerService(proven.Where(link => link.Via == null))).Where(link => !refused.Contains(link.Key))
+            .Select(link => (link.Key, link.ProviderId))
+            .Concat(fixes.Where(fix => fix.Same).Select(fix => (Key: ServiceCatalog.Key(fix.ProviderId, fix.ArtistId), fix.ProviderId)))
+            .DistinctBy(link => link.Key, StringComparer.Ordinal).ToDictionary(link => link.Key, link => link.ProviderId, StringComparer.Ordinal);
+        var albums = OnePerService(proven.Where(link => link.Via == null || tied.ContainsKey(link.Via)));
         return new(songs.Concat(albums).Select(link => new LibraryArtistLink(link.ProviderId, link.ArtistId)).ToArray(), fixes)
         {
-            Albums = albums.Select(link => new LibraryArtistAlbum(link.ProviderId, link.ArtistId, link.Album!)).ToArray()
+            Albums = albums.Select(link => new LibraryArtistAlbum(link.ProviderId, link.ArtistId, link.Album!)
+            { Via = link.Via == null ? null : tied[link.Via] }).ToArray()
         };
+
+        static SavedLink[] OnePerService(IEnumerable<SavedLink> links) => links.GroupBy(link => link.Service, StringComparer.Ordinal)
+            .Where(service => service.Select(link => link.Key).Distinct(StringComparer.Ordinal).Count() == 1).Select(service => service.First()).ToArray();
     }
 
     // The library albums the artist leads that have enough songs to prove anything, each song once.
@@ -90,14 +110,17 @@ public sealed partial class LibraryArtistIndex
     private static string Print(OwnAlbum album, AlbumSongs.LibrarySong song) => CanonicalCatalogKeys.Hash(string.Join('\n',
         FuzzyMatcher.AlbumTitleKey(album.Title), FuzzyMatcher.NormalizeForMatching(song.Title), song.Milliseconds))[..16];
 
-    /// <summary>The saved album proofs whose songs the library still has, weighed against what the ISRCs say now.</summary>
+    /// <summary>
+    /// The saved album proofs whose songs the library still has, weighed against what the ISRCs say now. One that stands by
+    /// a tied artist's album is kept as it is: reading it checks that tie.
+    /// </summary>
     private static IEnumerable<SavedLink> Standing(IReadOnlyList<SavedLink> saved, LibraryTrackRecord[] tracks, string name,
         IReadOnlyList<SavedLink> songLinks, IReadOnlyList<LibraryArtistEvidence> evidence)
     {
         var proven = saved.Where(link => link is { ComparedAt: not null, Album: not null }).ToArray();
         if (proven.Length == 0) return [];
         var prints = OwnAlbums(tracks, name).SelectMany(album => album.Songs.Select(song => Print(album, song))).ToHashSet(StringComparer.Ordinal);
-        return proven.Where(link => link.Songs?.Count(prints.Contains) >= ProofSongs).Select(link => Weighed(link, songLinks, evidence));
+        return proven.Where(link => link.Via != null || link.Songs?.Count(prints.Contains) >= ProofSongs).Select(link => Weighed(link, songLinks, evidence));
     }
 
     private static SavedLink Weighed(SavedLink link, IEnumerable<SavedLink> songLinks, IEnumerable<LibraryArtistEvidence> evidence) => link with
@@ -108,8 +131,9 @@ public sealed partial class LibraryArtistIndex
     };
 
     /// <summary>
-    /// Compares the albums of the same-named artists on the services no ISRC has tied yet with the library's, and saves
-    /// which of them an album proves. It asks the listener's own services, so it belongs in a background job.
+    /// Compares the albums of the same-named artists on the services no ISRC has tied yet with the library's, then with
+    /// those of the service artists already tied, and saves which of them an album proves. It asks the listener's own
+    /// services, so it belongs in a background job.
     /// </summary>
     public async Task ProveByAlbumsAsync(Guid owner, string name, CancellationToken token)
     {
@@ -119,10 +143,11 @@ public sealed partial class LibraryArtistIndex
         await using var db = await factory.CreateDbContextAsync(token);
         var tracks = await TracksAsync(db, access, name, token);
         var own = OwnAlbums(tracks, name);
-        if (own.Length == 0) return;
-        await DiscoverAsync(owner, name, token);
+        var fixes = (await FixesAsync(db, owner, access.Context, [name], token)).GetValueOrDefault(name) ?? [];
         var evidence = new List<LibraryArtistEvidence>();
         var saved = (await ComputedAsync(db, owner, access, name, token, evidence, savedOnly: false, saveInTurn: true, known: tracks))!;
+        if (own.Length == 0 && Apply(Proof(saved, fixes).Songs, fixes).Count == 0) return;
+        await DiscoverAsync(owner, name, token);
         var songLinks = saved.Where(link => link.ComparedAt == null).ToArray();
         var tied = songLinks.Select(link => link.Service).ToHashSet(StringComparer.Ordinal);
         var household = HouseholdKey(access.Context, name);
@@ -135,24 +160,31 @@ public sealed partial class LibraryArtistIndex
             access.Context.VerifiedBackendPrincipalId, access.Context.Principal, "library-artist-link", deadline, token);
         using var traffic = new HistoryRequestBudget();
         var reads = 0;
-        var compared = new List<SavedLink>();
+        var artistKey = FuzzyMatcher.NormalizeForMatching(name);
+        var lists = new Dictionary<string, Album[]?>(StringComparer.Ordinal);
+        var songs = new Dictionary<string, Album?>(StringComparer.Ordinal);
+        var asked = new List<IGrouping<string, LibraryArtistEvidence>>();
         foreach (var service in candidates.Where(candidate => CanProve(candidate.ProviderId) && !tied.Contains(ServiceCatalog.Of(candidate.ProviderId)))
                      .GroupBy(candidate => ServiceCatalog.Of(candidate.ProviderId), StringComparer.Ordinal))
-            foreach (var artist in service.GroupBy(candidate => ServiceCatalog.Key(candidate.ProviderId, candidate.ArtistId), StringComparer.Ordinal)
-                         .OrderByDescending(artist => artist.Max(source => source.AlbumCount ?? 0)).ThenBy(artist => artist.Key, StringComparer.Ordinal)
-                         .Take(ProofArtistsPerService))
-            {
-                if (saved.Any(link => link.Key == artist.Key && Fresh(link, now))) continue;
-                // Another source of the same service stands in for one that doesn't answer.
-                foreach (var source in artist)
-                {
-                    if (reads >= ProofReads || clock.UtcNow >= deadline) break;
-                    if (await CompareAlbumsAsync(source) is not { } answer) continue;
-                    compared.Add(Weighed(answer, songLinks, evidence));
-                    break;
-                }
-            }
-        if (compared.Count == 0) return;
+            asked.AddRange(service.GroupBy(candidate => ServiceCatalog.Key(candidate.ProviderId, candidate.ArtistId), StringComparer.Ordinal)
+                .OrderByDescending(artist => artist.Max(source => source.AlbumCount ?? 0)).ThenBy(artist => artist.Key, StringComparer.Ordinal)
+                .Take(ProofArtistsPerService).Where(artist => !saved.Any(link => link.Key == artist.Key && Fresh(link, now))));
+        // What an artist's albums showed: a proof, nothing, or null when its service didn't say enough to tell.
+        var answers = new Dictionary<string, SavedLink?>(StringComparer.Ordinal);
+        if (own.Length > 0)
+            foreach (var artist in asked) await AskAsync(artist, CompareWithLibraryAsync);
+        // The library's own albums come first, so an artist they tie on one service can speak for the others right away.
+        var standing = Proof([.. songLinks, .. saved.Where(link => link.ComparedAt != null && !answers.ContainsKey(link.Key)), .. answers.Values.OfType<SavedLink>()], fixes);
+        var secondhand = standing.Albums.Where(album => album.Via != null).Select(album => ServiceCatalog.Key(album.ProviderId, album.ArtistId)).ToHashSet(StringComparer.Ordinal);
+        var tiedArtists = Apply(standing.Songs, fixes).Where(link => CanProve(link.ProviderId) && !secondhand.Contains(ServiceCatalog.Key(link.ProviderId, link.ArtistId)))
+            .OrderByDescending(link => evidence.Where(item => ServiceCatalog.Same(item.ProviderId, item.ArtistId, link.ProviderId, link.ArtistId))
+                .Select(item => item.SharedSongs).DefaultIfEmpty().Max()).ToArray();
+        var settled = tiedArtists.Select(link => ServiceCatalog.Of(link.ProviderId)).ToHashSet(StringComparer.Ordinal);
+        if (tiedArtists.Length > 0)
+            foreach (var artist in asked.Where(artist => answers.GetValueOrDefault(artist.Key)?.Album == null && !settled.Contains(ServiceCatalog.Of(artist.First().ProviderId))))
+                await AskAsync(artist, CompareWithTiedAsync);
+        var compared = answers.Values.OfType<SavedLink>().ToArray();
+        if (compared.Length == 0) return;
         await Gate.WaitAsync(token);
         try
         {
@@ -166,49 +198,110 @@ public sealed partial class LibraryArtistIndex
         }
         finally { Gate.Release(); }
 
-        // What the artist's albums prove, or null when its service didn't say enough to tell.
-        async Task<SavedLink?> CompareAlbumsAsync(LibraryArtistEvidence artist)
+        async Task AskAsync(IGrouping<string, LibraryArtistEvidence> artist, Func<LibraryArtistEvidence, Task<SavedLink?>> compare)
         {
-            var artistKey = FuzzyMatcher.NormalizeForMatching(name);
-            reads++;
-            if (await QuietlyAsync(async () => await providers.GetArtistAlbumsAsync(context, artist.ProviderId, artist.ArtistId, ProofAlbumsListed)) is not { Count: > 0 } albums)
-                return null;
-            var alike = albums.Where(album => !string.IsNullOrWhiteSpace(album.ExternalId) && IsBy(album) && album.SongCount is not (> 0 and < ProofSongs))
+            // Another source of the same service stands in for one that doesn't answer.
+            foreach (var source in artist)
+            {
+                if (reads >= ProofReads || clock.UtcNow >= deadline) break;
+                if (await compare(source) is not { } answer) continue;
+                answers[artist.Key] = Weighed(answer, songLinks, evidence);
+                return;
+            }
+            answers[artist.Key] = null;
+        }
+
+        SavedLink Compared(LibraryArtistEvidence artist, DateTimeOffset at) =>
+            new(NormalizeProvider(artist.ProviderId), artist.ArtistId) { ComparedAt = at, Rule = AlbumRule };
+
+        async Task<SavedLink?> CompareWithLibraryAsync(LibraryArtistEvidence artist)
+        {
+            if (await AlbumsAsync(artist.ProviderId, artist.ArtistId) is not { } albums) return null;
+            var alike = albums.Where(album => album.SongCount is not (> 0 and < ProofSongs))
                 .Select(album => (Album: album, Own: own.Where(mine => MusicCatalogMerge.IsSameAlbum(album.Title, mine.Title)).MaxBy(mine => mine.Songs.Count)))
-                .Where(pair => pair.Own != null).DistinctBy(pair => pair.Album.ExternalId, StringComparer.Ordinal)
+                .Where(pair => pair.Own != null)
                 // The edition closest to the library's first, then the album with the most songs to go by.
                 .OrderBy(pair => Math.Abs((pair.Album.SongCount ?? pair.Own!.Songs.Count) - pair.Own!.Songs.Count))
                 .ThenByDescending(pair => pair.Own!.Songs.Count).Take(ProofAlbumsPerArtist).ToArray();
             var unread = false;
             foreach (var (album, mine) in alike)
             {
-                if (reads >= ProofReads) return null;
-                reads++;
-                if (await QuietlyAsync(async () => await providers.GetAlbumAsync(context, album.ExternalProvider ?? artist.ProviderId, album.ExternalId!)) is not { Songs.Count: > 0 } full)
+                if (await SongsAsync(album, artist.ProviderId, artist.ArtistId) is not { } full) unread = true;
+                else if (Agreed(mine!.Songs, mine.Title, full) is { Count: > 0 } shared)
+                    return Compared(artist, now) with { Album = mine.Title, Songs = [.. shared.Take(ProofPrints).Select(pair => Print(mine, pair.Own))] };
+            }
+            return unread ? null : Compared(artist, now);
+        }
+
+        async Task<SavedLink?> CompareWithTiedAsync(LibraryArtistEvidence artist)
+        {
+            if (await AlbumsAsync(artist.ProviderId, artist.ArtistId) is not { } albums) return null;
+            var unread = false;
+            foreach (var tie in tiedArtists.Take(TiedArtists))
+            {
+                if (await AlbumsAsync(tie.ProviderId, tie.ArtistId) is not { } theirs)
                 {
                     unread = true;
                     continue;
                 }
-                // Without its length a song agrees by its artists' names, which is the very thing in question here.
-                var shared = AlbumSongs.Shared(mine!.Songs, mine.Title, full.Songs.Where(song => song.Duration is > 0), full.Title);
-                if (IsBy(full) && shared.Count >= ProofSongs && AlbumSongs.Prove(shared.Count, mine.Songs.Count, full))
-                    return new(NormalizeProvider(artist.ProviderId), artist.ArtistId)
-                    {
-                        Album = mine.Title,
-                        Songs = [.. shared.Take(ProofPrints).Select(pair => Print(mine, pair.Own))],
-                        ComparedAt = now
-                    };
+                var alike = SharedTitles(artistKey, theirs, albums);
+                if (alike.Count < SharedReleases) continue;
+                foreach (var (first, second) in alike.Where(pair => pair.First.SongCount is not (> 0 and < ProofSongs) && pair.Second.SongCount is not (> 0 and < ProofSongs))
+                             // One already read for another service costs nothing, then the closest editions and the most songs.
+                             .OrderByDescending(pair => songs.ContainsKey(AlbumKey(pair.First, tie.ProviderId)))
+                             .ThenBy(pair => Math.Abs((pair.First.SongCount ?? 0) - (pair.Second.SongCount ?? pair.First.SongCount ?? 0)))
+                             .ThenByDescending(pair => pair.First.SongCount ?? 0).Take(ProofAlbumsPerArtist).ToArray())
+                {
+                    if (await SongsAsync(first, tie.ProviderId, tie.ArtistId) is not { } known || await SongsAsync(second, artist.ProviderId, artist.ArtistId) is not { } full)
+                        unread = true;
+                    else if (Agreed([.. known.Songs.Where(song => song.Duration is > 0).Select(song => new AlbumSongs.LibrarySong(song.Title, song.Artist, song.Duration!.Value * 1000L))],
+                                 known.Title, full).Count > 0)
+                        return Compared(artist, now) with { Album = known.Title, Via = ServiceCatalog.Key(tie.ProviderId, tie.ArtistId) };
+                }
             }
-            return unread ? null : new(NormalizeProvider(artist.ProviderId), artist.ArtistId) { ComparedAt = now };
+            return unread ? null : Compared(artist, now);
+        }
 
-            // A service can list an album its artist only appears on, or one of a namesake.
-            bool IsBy(Album album)
-            {
-                if (!string.IsNullOrWhiteSpace(album.Artist) && !MusicCatalogMerge.LeadArtistMatches(album.Artist, artistKey)) return false;
-                var credited = album.Artists.Select(credit => credit.Id).Append(album.ArtistId ?? "").Select(LocalLibraryService.ParseExternalResource)
-                    .Where(id => id is { isExternal: true, type: "artist", externalId: not null } && Usable(id.externalId)).ToArray();
-                return credited.Length == 0 || credited.Any(id => ServiceCatalog.Same(id.provider!, id.externalId!, artist.ProviderId, artist.ArtistId));
-            }
+        // The songs both have, when there are enough of them to prove the album. Without its length a song agrees by its
+        // artists' names, which is the very thing in question here.
+        static IReadOnlyList<(AlbumSongs.LibrarySong Own, Song Song)> Agreed(IReadOnlyList<AlbumSongs.LibrarySong> mine, string title, Album full)
+        {
+            var shared = AlbumSongs.Shared(mine, title, full.Songs.Where(song => song.Duration is > 0), full.Title);
+            return shared.Count >= ProofSongs && AlbumSongs.Prove(shared.Count, mine.Count, full) ? shared : [];
+        }
+
+        // An artist's own albums on its service, each read once however many artists are compared with it. Kept by source,
+        // since another one of the same service may answer where the first one didn't.
+        async Task<Album[]?> AlbumsAsync(string provider, string artistId)
+        {
+            var key = $"{provider}\n{artistId}";
+            if (lists.TryGetValue(key, out var read)) return read;
+            if (reads >= ProofReads) return null;
+            reads++;
+            return lists[key] = await QuietlyAsync(async () => await providers.GetArtistAlbumsAsync(context, provider, artistId, ProofAlbumsListed)) is { Count: > 0 } albums
+                ? albums.Where(album => !string.IsNullOrWhiteSpace(album.ExternalId) && IsBy(album, provider, artistId)).DistinctBy(album => album.ExternalId, StringComparer.Ordinal).ToArray()
+                : null;
+        }
+
+        async Task<Album?> SongsAsync(Album album, string provider, string artistId)
+        {
+            var key = AlbumKey(album, provider);
+            if (songs.TryGetValue(key, out var read)) return read;
+            if (reads >= ProofReads) return null;
+            reads++;
+            return songs[key] = await QuietlyAsync(async () => await providers.GetAlbumAsync(context, album.ExternalProvider ?? provider, album.ExternalId!)) is { Songs.Count: > 0 } full
+                ? IsBy(full, provider, artistId) ? full : new Album { Title = full.Title } : null;
+        }
+
+        static string AlbumKey(Album album, string provider) => $"{album.ExternalProvider ?? provider}\n{album.ExternalId}";
+
+        // A service can list an album its artist only appears on, or one of a namesake.
+        bool IsBy(Album album, string provider, string artistId)
+        {
+            if (!string.IsNullOrWhiteSpace(album.Artist) && !MusicCatalogMerge.LeadArtistMatches(album.Artist, artistKey)) return false;
+            var credited = album.Artists.Select(credit => credit.Id).Append(album.ArtistId ?? "").Select(LocalLibraryService.ParseExternalResource)
+                .Where(id => id is { isExternal: true, type: "artist", externalId: not null } && Usable(id.externalId)).ToArray();
+            return credited.Length == 0 || credited.Any(id => ServiceCatalog.Same(id.provider!, id.externalId!, provider, artistId));
         }
 
         async Task<T?> QuietlyAsync<T>(Func<Task<T?>> read) where T : class
@@ -226,7 +319,8 @@ public sealed partial class LibraryArtistIndex
     // made them, not whose account it is.
     private static bool CanProve(string provider) => !ServiceCatalog.TakesUploads(provider);
 
-    private static bool Fresh(SavedLink link, DateTimeOffset now) => link.ComparedAt is { } at && (link.Album != null || now - at < ComparedFor);
+    private static bool Fresh(SavedLink link, DateTimeOffset now) => link.ComparedAt is { } at &&
+        (link.Album != null && link.Via == null || link.Rule == AlbumRule && now - at < ComparedFor);
 
     /// <summary>
     /// Which of the names have a same-named artist among these on a service nothing ties yet and whose albums were not
