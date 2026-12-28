@@ -29,6 +29,8 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         // Somebody waits for what an app's request asks the services.
         var background = new System.Collections.Concurrent.ConcurrentBag<bool>();
+        var joint = CatalogAlbum("r2", "Art Angels");
+        joint.Artists = [CatalogArtist("real", 8), new() { Id = "ext-deezer-artist-friend", Name = "Some Friend" }];
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Grimes", 0, 0, 20, null))
             .Callback(() => background.Add(ProviderRequestPriority.IsBackground))
@@ -44,7 +46,7 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync([CatalogAlbum("n1", "Grimes Plays the Hits")]);
         gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "real"))
             .Callback(() => background.Add(ProviderRequestPriority.IsBackground))
-            .ReturnsAsync([CatalogAlbum("r1", "Visions"), CatalogAlbum("r2", "Art Angels"), CatalogAlbum("r3", "Miss Anthropocene")]);
+            .ReturnsAsync([CatalogAlbum("r1", "Visions"), joint, CatalogAlbum("r3", "Miss Anthropocene")]);
         var observed = new List<ObservedRequest>();
         using var factory = CatalogFactory(observed, gateway.Object, _ => CatalogNative(format, NativeArtistJson, NativeArtistXml));
         using var client = factory.CreateClient();
@@ -70,6 +72,9 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(expected, albums.Select(album => album.GetProperty("id").GetString()));
             Assert.Equal("kept", albums[0].GetProperty("futureField").GetString());
             Assert.All(albums.Skip(1), album => Assert.Equal("native-artist", album.GetProperty("artistId").GetString()));
+            // Feishin goes by these before artistId, and lists an album without the page's id as a guest appearance.
+            Assert.Equal(["native-artist", "ext-deezer-artist-friend"],
+                albums[1].GetProperty("artists").EnumerateArray().Select(credit => credit.GetProperty("id").GetString()));
             Assert.Equal(["Art Angels [A]", "Miss Anthropocene [A]"], albums.Skip(1).Select(album => album.GetProperty("name").GetString()));
         }
         else
@@ -85,6 +90,8 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal(expected, albums.Select(album => album.Attribute("id")?.Value));
             Assert.Equal("kept", albums[0].Attribute("futureField")?.Value);
             Assert.All(albums.Skip(1), album => Assert.Equal("native-artist", album.Attribute("artistId")?.Value));
+            Assert.Equal(["native-artist", "ext-deezer-artist-friend"],
+                albums[1].Elements().Where(child => child.Name.LocalName == "artists").Select(credit => credit.Attribute("id")?.Value));
             Assert.Equal(["Art Angels [A]", "Miss Anthropocene [A]"], albums.Skip(1).Select(album => album.Attribute("name")?.Value));
         }
         Assert.Equal(

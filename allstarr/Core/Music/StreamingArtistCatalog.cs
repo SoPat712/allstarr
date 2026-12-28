@@ -3,6 +3,7 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
+using allstarr.Services.Local;
 
 namespace allstarr.Core.Music;
 
@@ -172,6 +173,17 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
         !album.IsLocal && (string.IsNullOrWhiteSpace(album.ArtistId) || ProviderArtistCreditId.IsStandIn(album.ArtistId)) &&
         !string.IsNullOrWhiteSpace(name) &&
         (string.IsNullOrWhiteSpace(album.Artist) || MusicCatalogMerge.LeadArtistMatches(album.Artist, FuzzyMatcher.NormalizeForMatching(name)))
+            ? Filed(album, artistId, name) : album;
+
+    /// <summary>
+    /// The album on a library artist's page: with the library's id where the artist leads it, by name or by one of
+    /// <paramref name="serviceIds"/>, their own ids at services that may spell the name another way. An album they only
+    /// appear on keeps its service's ids, so apps still show it as a guest appearance.
+    /// </summary>
+    internal static Album FiledUnderLibraryArtist(Album album, string artistId, string name, IReadOnlySet<string> serviceIds) =>
+        string.IsNullOrWhiteSpace(album.Artist) || MusicCatalogMerge.LeadArtistMatches(album.Artist, FuzzyMatcher.NormalizeForMatching(name)) ||
+        LocalLibraryService.ParseExternalResource(album.ArtistId ?? "") is { isExternal: true } lead &&
+            serviceIds.Contains(Matching.ServiceCatalog.Key(lead.provider!, lead.externalId!))
             ? Filed(album, artistId, name) : album;
 
     private static Album Filed(Album album, string artistId, string name)

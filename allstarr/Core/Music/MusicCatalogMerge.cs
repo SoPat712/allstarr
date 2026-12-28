@@ -43,15 +43,19 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
     public async Task<IReadOnlyList<Album>> MissingArtistAlbumsAsync(
         ProtocolExecutionContext context,
         string artistName,
-        IReadOnlyCollection<Album> libraryAlbums)
+        IReadOnlyCollection<Album> libraryAlbums,
+        string? libraryArtistId = null)
     {
         if (FuzzyMatcher.NormalizeForMatching(artistName).Length == 0) return [];
         // A person's answer about who this artist is counts on the next visit, so the links are part of the page.
         var linked = await SongLinksAsync(context, artistName);
-        return await KeptAsync(context, "artist-albums", [artistName,
+        var albums = await KeptAsync(context, "artist-albums", [artistName,
             string.Join(',', linked.Select(link => $"{link.ProviderId}:{link.ArtistId}").Order(StringComparer.Ordinal)),
             .. libraryAlbums.Select(album => album.Title).Order(StringComparer.Ordinal)], AdditionsWait,
             (during, soon) => FindMissingArtistAlbumsAsync(during, artistName, libraryAlbums, linked, soon), KeepArtistAlbums);
+        if (libraryArtistId == null) return albums;
+        var serviceIds = linked.Select(link => ServiceCatalog.Key(link.ProviderId, link.ArtistId)).ToHashSet(StringComparer.Ordinal);
+        return albums.Select(album => StreamingArtistCatalog.FiledUnderLibraryArtist(album, libraryArtistId, artistName, serviceIds)).ToArray();
     }
 
     /// <summary>

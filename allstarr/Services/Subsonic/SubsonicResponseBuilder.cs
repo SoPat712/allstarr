@@ -185,6 +185,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
     {
         var hasContent = lyrics is { Lines.Count: > 0 };
         var cueLines = CueLines(hasContent && enhanced && lyrics!.Synced ? lyrics : null);
+        var agents = cueLines.Count > 0 ? lyrics!.Agents ?? [] : [];
         if (format.Equals("json", StringComparison.OrdinalIgnoreCase))
         {
             object lyricsList = new { };
@@ -202,10 +203,19 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
                         : new { value = line.Text }).ToList()
                 };
                 if (enhanced) entry["kind"] = "main";
+                if (agents.Count > 0)
+                    entry["agents"] = agents.Select(agent =>
+                    {
+                        var value = new Dictionary<string, object?> { ["id"] = agent.Id, ["role"] = agent.Role };
+                        if (agent.Name != null) value["name"] = agent.Name;
+                        return value;
+                    }).ToList();
                 if (cueLines.Count > 0)
                     entry["cueLine"] = cueLines.Select(item =>
                     {
-                        var cueLine = new Dictionary<string, object?> { ["index"] = item.Index, ["start"] = item.Line.StartMilliseconds };
+                        var cueLine = new Dictionary<string, object?> { ["index"] = item.Index };
+                        if (agents.Count > 0) cueLine["agentId"] = item.Line.AgentId;
+                        cueLine["start"] = item.Line.StartMilliseconds;
                         if (item.End is { } end) cueLine["end"] = end;
                         cueLine["value"] = item.Line.Text;
                         cueLine["cue"] = item.Line.Cues!.Select(cue =>
@@ -252,9 +262,13 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
                 structured.Add(element);
             }
 
+            foreach (var agent in agents)
+                structured.Add(new XElement(ns + "agent", new XAttribute("id", agent.Id), new XAttribute("role", agent.Role),
+                    agent.Name == null ? null : new XAttribute("name", agent.Name)));
             foreach (var item in cueLines)
             {
                 var cueLine = new XElement(ns + "cueLine", new XAttribute("index", item.Index),
+                    agents.Count == 0 ? null : new XAttribute("agentId", item.Line.AgentId!),
                     new XAttribute("start", item.Line.StartMilliseconds));
                 if (item.End is { } end) cueLine.Add(new XAttribute("end", end));
                 cueLine.Add(new XAttribute("value", item.Line.Text));
@@ -282,9 +296,9 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
         };
     }
 
-    // The spec puts "end" on every cue of a cue line or on none, so a line whose last word has no end time gets none.
+    // The spec puts "end" on every cue of a cue line or on none, so a line with a word whose end nobody knows gets none.
     private static List<(int Index, SubsonicLyricLine Line, long? End)> CueLines(SubsonicStructuredLyrics? lyrics) =>
-        (lyrics?.Lines ?? []).Select((line, index) => (Index: index, Line: line))
+        (lyrics?.Lines ?? []).SelectMany((line, index) => (line.Vocals ?? [line]).Select(vocal => (Index: index, Line: vocal)))
             .Where(item => item.Line.Cues is { Count: > 0 })
             .Select(item => (item.Index, item.Line, item.Line.Cues!.All(cue => cue.EndMilliseconds.HasValue)
                 ? item.Line.Cues![^1].EndMilliseconds : null))
@@ -295,7 +309,7 @@ public partial class SubsonicResponseBuilder(IHttpContextAccessor? httpContexts 
         if (format == "json")
         {
             var result = ConvertAlbumToJson(album);
-            result["isCompilation"] = false;
+            result["isCompilation"] = ReleaseType(album) == "Compilation";
             result["song"] = album.Songs.Select(ConvertSongToJson).ToList();
             return CreateJsonResponse(new Dictionary<string, object?>
             {

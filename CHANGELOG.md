@@ -15,6 +15,7 @@
 - Paxsenix is back as a lyrics source. It has Apple Music's lyrics with word timing, free and without an account, and steps in when Zarz-LRC is busy.
 - One sign-in for all of Mornye's extensions. Amazon Music, Apple Music, Beatport, Deezer, Qobuz and Tidal each went through their own check before; now the first one signs in the rest. If you support them on Ko-fi or Patreon, **Use a supporter email** in any of those extensions does it once for all of them, and Allstarr never sees your email.
 - lrc.red's lyrics belong to the song you play. Allstarr took the first one it listed, which could be the version with a guest. Now title, artist, version and length have to agree.
+- Feishin and other Subsonic apps get more right. Albums an artist only guests on show up under Appears On, singles, EPs and compilations carry their name, an artist's top songs include the ones from your services, background vocals and a second singer keep their own word timing, and a service song your app can't play as it is gets converted instead of failing.
 - Finding a song's links on other services doesn't wait for one that is down. Squigly isn't asked any more, since it wants a partner key now.
 - Lyrics sources that take long still get to answer: Allstarr keeps asking in the background, and the next time you open the song its lyrics are there.
 - Scrobbles name the right MusicBrainz recording for songs in your library. If Jellyfin knew both of a song's MusicBrainz ids, Allstarr sent the one for its place on an album.

@@ -25,6 +25,23 @@ public class SubsonicResponseBuilderTests
         Assert.Equal("clean", _builder.ConvertAlbumToXml(album, XNamespace.None).Attribute("explicitStatus")!.Value);
     }
 
+    [Theory]
+    [InlineData("album", "Album")]
+    [InlineData("single", "Single")]
+    [InlineData("ep", "EP")]
+    [InlineData("compile", "Compilation")]
+    [InlineData("appearance", null)]
+    [InlineData(null, null)]
+    public void AlbumRowsNameTheirReleaseTypeOnlyWhenItIsKnown(string? given, string? sent)
+    {
+        var album = new Album { Id = "typed", Title = "Album", ReleaseType = given };
+        string[] expected = sent == null ? [] : [sent];
+        Assert.Equal(expected, _builder.ConvertAlbumToJson(album).GetValueOrDefault("releaseTypes") as string[] ?? []);
+        Assert.Equal(expected, _builder.ConvertAlbumToXml(album, XNamespace.None).Elements("releaseTypes").Select(type => type.Value));
+        var opened = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<JsonResult>(_builder.CreateAlbumResponse("json", album)).Value));
+        Assert.Equal(sent == "Compilation", opened.RootElement.GetProperty("subsonic-response").GetProperty("album").GetProperty("isCompilation").GetBoolean());
+    }
+
     [Fact]
     public void CreateLyricsBySongIdResponse_Json_SyncedBuildsOpenSubsonicShape()
     {
@@ -94,6 +111,38 @@ public class SubsonicResponseBuilderTests
         Assert.False(cueLine.TryGetProperty("end", out _));
         Assert.All(cueLine.GetProperty("cue").EnumerateArray(), cue => Assert.False(cue.TryGetProperty("end", out _)));
         Assert.Equal(["start", "value", "byteStart", "byteEnd"], cueLine.GetProperty("cue")[1].EnumerateObject().Select(item => item.Name));
+    }
+
+    [Theory]
+    [InlineData("json")]
+    [InlineData("xml")]
+    public void CreateLyricsBySongIdResponse_EnhancedNamesWhoSingsEachCueLine(string format)
+    {
+        var lyrics = new SubsonicStructuredLyrics("Artist", "Title", "xxx", 0, true,
+            [new SubsonicLyricLine(1_000, "Hello (hey)", Vocals:
+            [
+                new SubsonicLyricLine(1_000, "Hello", [new SubsonicLyricCue(1_000, 1_800, 0, 4, "Hello")], "v1"),
+                new SubsonicLyricLine(1_500, "(hey)", [new SubsonicLyricCue(1_500, 1_900, 0, 4, "(hey)")], "v1-bg")
+            ])],
+            [new SubsonicLyricAgent("v1", "main", "First Singer"), new SubsonicLyricAgent("v1-bg", "bg")]);
+        var result = _builder.CreateLyricsBySongIdResponse(format, lyrics, enhanced: true);
+        if (format == "json")
+        {
+            var structured = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<JsonResult>(result).Value))
+                .RootElement.GetProperty("subsonic-response").GetProperty("lyricsList").GetProperty("structuredLyrics")[0];
+            Assert.Equal("Hello (hey)", Assert.Single(structured.GetProperty("line").EnumerateArray()).GetProperty("value").GetString());
+            Assert.Equal("""[{"id":"v1","role":"main","name":"First Singer"},{"id":"v1-bg","role":"bg"}]""", structured.GetProperty("agents").GetRawText());
+            Assert.Equal([(0, "v1", "Hello"), (0, "v1-bg", "(hey)")], structured.GetProperty("cueLine").EnumerateArray().Select(line =>
+                (line.GetProperty("index").GetInt32(), line.GetProperty("agentId").GetString()!, line.GetProperty("value").GetString()!)));
+            return;
+        }
+        XNamespace ns = "http://subsonic.org/restapi";
+        var element = XDocument.Parse(Assert.IsType<ContentResult>(result).Content!).Root!.Element(ns + "lyricsList")!.Element(ns + "structuredLyrics")!;
+        Assert.Equal(["line", "agent", "agent", "cueLine", "cueLine"], element.Elements().Select(child => child.Name.LocalName));
+        Assert.Equal([("v1", "main", "First Singer"), ("v1-bg", "bg", null)], element.Elements(ns + "agent").Select(agent =>
+            (agent.Attribute("id")!.Value, agent.Attribute("role")!.Value, agent.Attribute("name")?.Value)));
+        Assert.Equal([("0", "v1", "Hello"), ("0", "v1-bg", "(hey)")], element.Elements(ns + "cueLine").Select(line =>
+            (line.Attribute("index")!.Value, line.Attribute("agentId")!.Value, line.Attribute("value")!.Value)));
     }
 
     [Fact]

@@ -219,6 +219,28 @@ public sealed class MusicCatalogMergeTests
         Assert.Equal(["apple-download/271256", "spotiflac-spotify-web/4NHQ", "spotiflac-tidal-web/tidal:59165707", "qobuz/9"], asked);
     }
 
+    // Apps show an album under its artist when it has the open page's id, and as a guest appearance otherwise.
+    [Fact]
+    public async Task ArtistAlbums_HaveTheLibraryArtistsIdOnlyWhereThatArtistLeads()
+    {
+        Artist linked = new() { Id = "ext-deezer-artist-linked", Name = "Another Spelling" }, host = new() { Id = "ext-deezer-artist-host", Name = "Some Host" };
+        Album own = ProviderAlbum("r2", "Art Angels"), guest = ProviderAlbum("g1", "The Host's Album");
+        (own.Artist, own.ArtistId, own.Artists) = (linked.Name, linked.Id, [linked, host]);
+        (guest.Artist, guest.ArtistId, guest.Artists) = (host.Name, host.Id, [host, linked]);
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        gateway.Setup(item => item.SearchAsync(_listener, "Grimes", 0, 0, 20, null)).ReturnsAsync(new SearchResult());
+        gateway.Setup(item => item.GetArtistAlbumsAsync(_listener, "deezer", "linked")).ReturnsAsync([own, guest]);
+
+        var albums = await new MusicCatalogMerge(gateway.Object, Links(new LibraryArtistLink("deezer", "linked")).Object)
+            .MissingArtistAlbumsAsync(_listener, "Grimes", [NativeAlbum("Visions")], "native-artist");
+
+        Assert.Equal(["native-artist", host.Id], albums.Select(album => album.ArtistId));
+        Assert.Equal(["native-artist", host.Id], albums[0].Artists.Select(artist => artist.Id));
+        Assert.Equal([host.Id, linked.Id], albums[1].Artists.Select(artist => artist.Id));
+        // The service's own album is kept for other pages.
+        Assert.Equal(linked.Id, own.ArtistId);
+    }
+
     // The links name the built-in Apple Music and Deezer; this listener has an Apple Music extension, and Deezer is down.
     [Fact]
     public async Task ArtistAlbums_ALinkedSourceThatGivesNothingLeavesItsServiceToTheSearch()

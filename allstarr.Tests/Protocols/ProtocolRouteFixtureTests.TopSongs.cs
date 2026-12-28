@@ -87,6 +87,32 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(NativeTopSongsJson, await response.Content.ReadAsStringAsync());
     }
 
+    [Theory]
+    [InlineData("""{"subsonic-response":{"status":"ok","artist":{"id":"native-artist","name":"Grimes"}}}""", true)]
+    [InlineData("""{"subsonic-response":{"status":"failed","error":{"code":70,"message":"Artist not found"}}}""", false)]
+    public async Task SubsonicTopSongs_ALibraryArtistsIdFindsServiceSongsByName(string artist, bool named)
+    {
+        var gateway = TopSongsGateway(new SearchResult { Songs = [ProviderSong("ext-deezer-song-2", "Genesis")] });
+        var observed = new List<ObservedRequest>();
+        using var factory = CatalogFactory(observed, gateway.Object, request =>
+            Json(200, request.RequestUri!.AbsolutePath == "/rest/getArtist.view" ? artist : NativeTopSongsJson));
+        using var client = factory.CreateClient();
+
+        var body = await client.GetStringAsync("/rest/getTopSongs.view?u=fixture&p=secret&v=1.16.1&c=Feishin&f=json&id=native-artist&count=5");
+
+        Assert.Contains(observed, request => request.PathAndQuery.StartsWith("/rest/getArtist.view", StringComparison.Ordinal) &&
+            request.PathAndQuery.Contains("id=native-artist", StringComparison.Ordinal));
+        if (named) Assert.Equal(["native-1", "ext-deezer-song-2"], TopSongIds(body));
+        else Assert.Equal(NativeTopSongsJson, body);
+    }
+
+    private static string[] TopSongIds(string body)
+    {
+        using var document = JsonDocument.Parse(body);
+        return document.RootElement.GetProperty("subsonic-response").GetProperty("topSongs").GetProperty("song")
+            .EnumerateArray().Select(song => song.GetProperty("id").GetString()!).ToArray();
+    }
+
     [Fact]
     public async Task SubsonicTopSongs_WithoutAnArtistKeepsTheBackendAnswer()
     {

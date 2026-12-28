@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
+using allstarr.Core.Capabilities;
 using allstarr.Core.Music;
 using allstarr.Models.Domain;
 using allstarr.Models.Lyrics;
@@ -49,13 +50,14 @@ public static partial class SubsonicStructuredLyricsMapper
     public static SubsonicStructuredLyrics? Map(Song song, LyricsInfo? lyrics)
     {
         ArgumentNullException.ThrowIfNull(song);
+        var taggedWords = lyrics is { TimedLines: not { Count: > 0 } } && !LyricsTiming.IsTimedText(lyrics.SyncedLyrics);
         if (lyrics != null) lyrics = LyricsCleanup.Clean(lyrics);
         if (!string.IsNullOrWhiteSpace(lyrics?.SyncedLyrics))
         {
             var lines = ParseSynced(lyrics.SyncedLyrics);
             if (lines.Count > 0)
             {
-                return CreateLyrics(song, true, WithWordTiming(lines, lyrics));
+                return WithWordTiming(CreateLyrics(song, true, lines), lyrics, taggedWords);
             }
         }
 
@@ -86,40 +88,97 @@ public static partial class SubsonicStructuredLyricsMapper
         lines);
 
     private static List<SubsonicLyricLine> ParseSynced(string value) =>
-        MusicLyrics.ParseSyncedLines(value).Select(line => new SubsonicLyricLine(line.StartMilliseconds, line.Text,
-            Cues(line.Text, (line.Cues ?? []).Select(cue => (cue.Position, cue.EndPosition, cue.StartMilliseconds, cue.EndMilliseconds))))).ToList();
+        MusicLyrics.ParseSyncedLines(value).Select(line => new SubsonicLyricLine(line.StartMilliseconds, line.Text)).ToList();
 
-    // Word timing kept as structured lines (rather than enhanced LRC) is matched to the line with the same start and text.
-    private static List<SubsonicLyricLine> WithWordTiming(List<SubsonicLyricLine> lines, LyricsInfo lyrics)
+    /// <summary>
+    /// Adds the word times. Every voice on a line gets words of its own, and an app shows those in place of the line, so
+    /// a line where the words of one voice aren't timed goes without.
+    /// </summary>
+    private static SubsonicStructuredLyrics WithWordTiming(SubsonicStructuredLyrics lyrics, LyricsInfo source, bool taggedWords)
     {
-        var timed = LyricsTiming.ReadLines(lyrics);
-        if (timed is not { Count: > 0 }) return lines;
-        var lead = LyricsTiming.VocalLines(timed).Where(line => line.IsBackground != true && line.Segments is { Count: > 0 })
-            .GroupBy(line => ((long)line.Start.TotalMilliseconds, line.Text))
-            .ToDictionary(group => group.Key, group => group.First());
-        return lines.Select(line => line.Cues == null && lead.TryGetValue((line.StartMilliseconds, line.Text), out var words)
-            ? line with
+        var parts = LyricsTiming.VocalLines(source.TimedLines ?? []);
+        if (!parts.Any(part => part.Segments is { Count: > 0 })) return lyrics;
+        var following = LyricsTiming.FollowingStarts(parts);
+        var vocals = lyrics.Lines.Select(_ => new List<SubsonicLyricLine>()).ToArray();
+        for (var index = 0; index < parts.Count; index++)
+        {
+            var part = parts[index];
+            if (string.IsNullOrWhiteSpace(part.Text) || LineOf(part, lyrics.Lines, vocals) is not { } line) continue;
+            var nextStart = KnowsWordEnds(part.Segments ?? [], taggedWords)
+                ? following[index] ?? (source.Duration > 0 ? TimeSpan.FromSeconds(source.Duration) : null) : null;
+            vocals[line].Add(new(Milliseconds(part.Start), part.Text, Cues(part, nextStart), AgentId(part)));
+        }
+        foreach (var line in vocals.Where(line => line.Any(vocal => vocal.Cues == null))) line.Clear();
+        var agents = Agents(parts, vocals.SelectMany(line => line).Select(vocal => vocal.AgentId!).ToHashSet(StringComparer.Ordinal));
+        var order = agents.Select((agent, index) => (agent.Id, index)).ToDictionary(agent => agent.Id, agent => agent.index, StringComparer.Ordinal);
+        return lyrics with
+        {
+            Lines = lyrics.Lines.Select((line, index) => vocals[index] switch
             {
-                Cues = Cues(line.Text, LyricsTiming.Cues(words, null).Select(cue => (cue.Position, cue.EndPosition,
-                    (long)cue.Start.TotalMilliseconds, cue.End is { } end ? (long?)end.TotalMilliseconds : null)))
-            }
-            : line).ToList();
+                [] => line,
+                [var only] when only.Text == line.Text => line with { Cues = only.Cues, AgentId = only.AgentId },
+                var several => line with { Vocals = several.OrderBy(vocal => order[vocal.AgentId!]).ToArray() }
+            }).ToList(),
+            // Lyrics with one unnamed voice have nobody to tell apart.
+            Agents = agents.Count > 1 || agents.Any(agent => agent.Name != null) ? agents : null
+        };
     }
 
-    // songLyrics 2 cues address the line by inclusive UTF-8 byte offsets.
-    private static IReadOnlyList<SubsonicLyricCue>? Cues(string line,
-        IEnumerable<(int Position, int EndPosition, long Start, long? End)> source)
+    // The line that is just this voice's words. When voices share one line of text, a lead starts with it, and any other
+    // voice's words are in it; a source may also leave background words out of the text, and then they are sung over the
+    // line that started last.
+    private static int? LineOf(ProviderLyricsTimedLine part, IReadOnlyList<SubsonicLyricLine> lines, List<SubsonicLyricLine>[] vocals)
     {
-        var cues = new List<SubsonicLyricCue>();
-        foreach (var cue in source)
+        var start = Milliseconds(part.Start);
+        int? together = null, holding = null, latest = null;
+        for (var index = 0; index < lines.Count && lines[index].StartMilliseconds <= start; index++)
         {
-            if (cue.Position < 0 || cue.EndPosition > line.Length || cue.EndPosition <= cue.Position) continue;
-            var text = line[cue.Position..cue.EndPosition];
-            var byteStart = System.Text.Encoding.UTF8.GetByteCount(line.AsSpan(0, cue.Position));
-            cues.Add(new(cue.Start, cue.End, byteStart, byteStart + System.Text.Encoding.UTF8.GetByteCount(text) - 1, text));
+            var starts = lines[index].StartMilliseconds == start;
+            if (starts && lines[index].Text == part.Text && vocals[index].Count == 0) return index;
+            if (starts && part.IsBackground != true) together = index;
+            if (lines[index].Text.Contains(part.Text, StringComparison.Ordinal)) holding = index;
+            if (part.IsBackground == true) latest = index;
         }
+        return together ?? holding ?? latest;
+    }
+
+    // The spec has a missing end filled when the source gives others on the line, and every end left out when it gives
+    // none. A tag in LRC only says when the next word starts, so there a gap between two words is what gives an end.
+    private static bool KnowsWordEnds(IReadOnlyList<ProviderLyricsTimedSegment> words, bool tagged) =>
+        words.Where((word, index) => word.Duration is { } duration &&
+            (!tagged || index + 1 < words.Count && word.Start + duration < words[index + 1].Start)).Any();
+
+    private static string AgentId(ProviderLyricsTimedLine part) => (part.Voice ?? "lead") + (part.IsBackground == true ? "-bg" : "");
+
+    // The voice heard first leads. The spec wants exactly one main agent, even when only the background is timed by word.
+    private static List<SubsonicLyricAgent> Agents(IReadOnlyList<ProviderLyricsTimedLine> parts, HashSet<string> heard)
+    {
+        var agents = parts.GroupBy(AgentId, StringComparer.Ordinal).Where(voice => heard.Contains(voice.Key))
+            .Select(voice => new SubsonicLyricAgent(voice.Key, voice.First().IsBackground == true ? "bg" : "voice",
+                voice.Select(part => part.Singer).FirstOrDefault(name => name != null))).ToList();
+        if (agents.Count == 0) return agents;
+        var main = agents.FindIndex(agent => agent.Role == "voice");
+        var lead = main < 0 ? new SubsonicLyricAgent("lead", "main") : agents[main] with { Role = "main" };
+        if (main >= 0) agents.RemoveAt(main);
+        return [lead, .. agents.OrderBy(agent => agent.Role == "bg")];
+    }
+
+    // songLyrics 2 cues address the line by inclusive UTF-8 byte offsets and never overlap.
+    private static List<SubsonicLyricCue>? Cues(ProviderLyricsTimedLine line, TimeSpan? nextStart)
+    {
+        var words = LyricsTiming.Cues(line, nextStart);
+        var cues = words.Select((word, index) =>
+        {
+            var text = line.Text[word.Position..word.EndPosition];
+            var byteStart = System.Text.Encoding.UTF8.GetByteCount(line.Text.AsSpan(0, word.Position));
+            var end = index + 1 < words.Count && word.End > words[index + 1].Start ? words[index + 1].Start : word.End;
+            return new SubsonicLyricCue(Milliseconds(word.Start), end is { } known ? Milliseconds(known < word.Start ? word.Start : known) : null,
+                byteStart, byteStart + System.Text.Encoding.UTF8.GetByteCount(text) - 1, text);
+        }).ToList();
         return cues.Count > 0 ? cues : null;
     }
+
+    private static long Milliseconds(TimeSpan time) => (long)time.TotalMilliseconds;
 }
 
 public sealed class SubsonicLyricsProtocolAdapter

@@ -47,6 +47,7 @@ public partial class SubsonicResponseBuilder
         if (album.IsExplicit is { } rating) item["explicitStatus"] = rating ? "explicit" : "clean";
         var artists = MusicDescriptiveMetadata.AlbumArtists(album).Select(ArtistCredit).ToArray();
         if (artists.Length > 0) item["artists"] = artists;
+        if (ReleaseType(album) is { } type) item["releaseTypes"] = new[] { type };
         if (!string.IsNullOrWhiteSpace(album.Label)) item["recordLabels"] = new[] { new { name = album.Label } };
         var id = MusicDescriptiveMetadata.Identifier(album.ProviderIds, "MusicBrainzAlbum", "MusicBrainz");
         if (id != null) item["musicBrainzId"] = id;
@@ -59,11 +60,22 @@ public partial class SubsonicResponseBuilder
         if (album.IsExplicit is { } rating) item.SetAttributeValue("explicitStatus", rating ? "explicit" : "clean");
         var ns = item.Name.Namespace;
         foreach (var artist in MusicDescriptiveMetadata.AlbumArtists(album)) item.Add(CreditElement(ns + "artists", artist));
+        if (ReleaseType(album) is { } type) item.Add(new XElement(ns + "releaseTypes", type));
         if (!string.IsNullOrWhiteSpace(album.Label)) item.Add(new XElement(ns + "recordLabels", new XAttribute("name", album.Label)));
         var id = MusicDescriptiveMetadata.Identifier(album.ProviderIds, "MusicBrainzAlbum", "MusicBrainz");
         if (id != null) item.SetAttributeValue("musicBrainzId", id);
         AddReleaseDate(item, album.ReleaseDate, album.Year);
     }
+
+    // OpenSubsonic spells the types as MusicBrainz does. Services also file guest appearances here, which aren't a type.
+    private static string? ReleaseType(Album album) => album.ReleaseType?.Trim().ToLowerInvariant() switch
+    {
+        "album" => "Album",
+        "single" => "Single",
+        "ep" => "EP",
+        "compilation" or "compile" => "Compilation",
+        _ => null
+    };
 
     private static Dictionary<string, string> ArtistCredit(Artist artist) => new()
     {

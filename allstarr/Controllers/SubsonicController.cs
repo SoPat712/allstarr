@@ -3,6 +3,7 @@ using allstarr.Core.Caching;
 using allstarr.Core.Operations;
 using allstarr.Core.Playlists;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
 using System.Xml.Linq;
 using Microsoft.Extensions.Options;
 using allstarr.Models.Domain;
@@ -288,14 +289,41 @@ public partial class SubsonicController : ControllerBase
             return await _proxyService.RelayStreamAsync(parameters, HttpContext.RequestAborted);
         }
 
+        return await StreamProviderSongAsync(id, provider!, externalId!, format, parameters);
+    }
+
+    // getTranscodeDecision answers for service songs itself, so the stream it describes is Allstarr's to serve as well.
+    private async Task<IActionResult> TranscodeStreamAsync(string endpoint, string format, SubsonicRequestParameters parameters)
+    {
+        var id = parameters.GetValueOrDefault("mediaId", "");
+        var (isExternal, provider, externalId) = _localLibraryService.ParseSongId(id);
+        if (isExternal && _libraryIndex != null &&
+            await _libraryIndex.ResolveKnownTrackAsync(CurrentProtocolContext, id, HttpContext.RequestAborted) is { } nativeId &&
+            await HttpContext.RequestServices.GetRequiredService<allstarr.Core.Protocols.CleanOnlyProtocolContent>().AllowsAsync(HttpContext, nativeId))
+        {
+            parameters = parameters.SetValue("mediaId", nativeId);
+            isExternal = false;
+        }
+        if (!isExternal)
+            return await _proxyService.RelayMediaAsync(endpoint, parameters, HttpContext.RequestAborted, Request.Headers);
+
+        var target = QueryHelpers.ParseQuery(parameters.GetValueOrDefault("transcodeParams", ""))
+            .ToDictionary(pair => pair.Key, pair => pair.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+        if (parameters.HasNonEmptyValue("offset")) target["timeOffset"] = parameters.GetValueOrDefault("offset", "");
+        return await StreamProviderSongAsync(id, provider!, externalId!, format, SubsonicRequestParameters.FromDictionary(target));
+    }
+
+    private async Task<IActionResult> StreamProviderSongAsync(string id, string provider, string externalId, string format,
+        SubsonicRequestParameters parameters)
+    {
         var delivery = ProviderAudioDeliveryRequests.Subsonic(parameters);
         try
         {
             return await _streamOpener.OpenAsync(
                 HttpContext,
                 CurrentProtocolContext with { RequestedItemId = id },
-                provider!,
-                externalId!,
+                provider,
+                externalId,
                 delivery.Quality,
                 delivery);
         }
@@ -542,10 +570,13 @@ public partial class SubsonicController : ControllerBase
         var format = parameters.GetValueOrDefault("f", "xml");
         var artist = parameters.GetValueOrDefault("artist", "").Trim();
         var relayEndpoint = Request.Path.Value?.TrimStart('/') ?? "rest/getTopSongs";
-        var (externalArtist, provider, type, externalId) = _localLibraryService.ParseExternalId(parameters.GetValueOrDefault("id", ""));
+        var id = parameters.GetValueOrDefault("id", "");
+        var (externalArtist, provider, type, externalId) = _localLibraryService.ParseExternalId(id);
         if (externalArtist && type == "artist")
             return await GetProviderTopSongsAsync(parameters, format, provider!, type!, externalId!);
         var nativeTask = _proxyService.RelayRawAsync(relayEndpoint, parameters, HttpContext.RequestAborted, Request.Headers);
+        // OpenSubsonic apps name the artist by id alone, and the services are searched by name.
+        if (artist.Length == 0 && !externalArtist && id.Length > 0) artist = await ReadLibraryArtistNameAsync(id, parameters);
         if (artist.Length == 0)
             return _relayProtocolAdapter.CreateResult(await nativeTask, $"application/{format}");
 
@@ -716,7 +747,7 @@ public partial class SubsonicController : ControllerBase
                 }
             }
 
-            var nativeRows = await ReadOwnedArtistAlbumsAsync(artist.Name, albums, parameters, format);
+            var nativeRows = await ReadOwnedArtistAlbumsAsync(artist, albums, parameters, format);
             var owned = DescribeNativeAlbums(nativeRows, artist.Name);
             var merged = MusicAlbumReleases.WithoutServiceRepeats(MusicAlbumReleases.Collapse(owned.Concat(albums)));
             var nativeAlbums = nativeRows.DistinctBy(row => SubsonicModelMapper.ToNativeItem(row, MusicItemKind.Album).Id)
@@ -730,11 +761,9 @@ public partial class SubsonicController : ControllerBase
             parameters,
             HttpContext.RequestAborted);
         return await MergeProviderChildrenAsync(nativeResult, format, "artist", "album", async (name, _, titles, nativeAlbums) =>
-            (await _catalogMerge.MissingArtistAlbumsAsync(CurrentProtocolContext, name, nativeAlbums))
+            (await _catalogMerge.MissingArtistAlbumsAsync(CurrentProtocolContext, name, nativeAlbums, id))
             .Select(album =>
             {
-                if (string.IsNullOrEmpty(album.Artist)) album.Artist = name;
-                album.ArtistId = id;
                 var title = ExternalTrackPresentation.Title(album.Title, false, CurrentProtocolContext.Policy?.Preferences);
                 if (format == "json")
                 {
@@ -1424,7 +1453,7 @@ public partial class SubsonicController : ControllerBase
             var method = SubsonicMusicEndpointPolicy.MethodName(endpoint);
             // The one relayed method that answers with a whole song.
             if ("getTranscodeStream".Equals(method, StringComparison.OrdinalIgnoreCase))
-                return await _proxyService.RelayMediaAsync(endpoint, parameters, HttpContext.RequestAborted, Request.Headers);
+                return await TranscodeStreamAsync(endpoint, format, parameters);
             var result = await _proxyService.RelayRawAsync(
                 endpoint,
                 parameters,

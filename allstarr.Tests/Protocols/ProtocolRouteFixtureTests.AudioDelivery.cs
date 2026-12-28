@@ -119,6 +119,29 @@ public sealed partial class ProtocolRouteFixtureTests
                 .Single(element => element.Name.LocalName == "transcodeDecision").Attribute("canDirectPlay")?.Value);
     }
 
+    // The factory refuses every request to the media server, which doesn't know the song.
+    [MediaToolsTheory]
+    [InlineData("0")]
+    [InlineData("0.1")]
+    public async Task FeishinTranscodeStream_PlaysAServiceSongAsItsDecisionDescribed(string offset)
+    {
+        using var factory = DeliveryFactory("Subsonic", DeliveryGateway("flac", "flac"));
+        using var client = factory.CreateClient();
+        const string account = "u=fixture&p=secret&v=1.13.0&c=Feishin&f=json&mediaId=ext-deezer-song-42&mediaType=song";
+        using var asked = await client.PostAsync($"/rest/getTranscodeDecision.view?{account}", new StringContent(
+            """{"name":"Feishin","platform":"web","maxAudioBitrate":128000,"directPlayProfiles":[{"containers":["mp3"],"audioCodecs":["mp3"],"protocols":["http"]}],"transcodingProfiles":[{"container":"mp3","audioCodec":"mp3","protocol":"http"}]}""",
+            Encoding.UTF8, "application/json"));
+        using var document = JsonDocument.Parse(await asked.Content.ReadAsStringAsync());
+        var parameters = document.RootElement.GetProperty("subsonic-response").GetProperty("transcodeDecision").GetProperty("transcodeParams").GetString()!;
+
+        using var response = await client.GetAsync(
+            $"/rest/getTranscodeStream.view?{account}&offset={offset}&transcodeParams={Uri.EscapeDataString(parameters)}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var bytes = await response.Content.ReadAsByteArrayAsync();
+        Assert.Equal("mp3", AudioMediaFacts.ReadPrefix(bytes, bytes.Length)!.Media.Codec);
+    }
+
     [MediaToolsTheory]
     [InlineData("json", "format=mp3&maxBitRate=128&estimateContentLength=true", "flac", false)]
     [InlineData("xml", "format=mp3&maxBitRate=128&estimateContentLength=true", "flac", false)]

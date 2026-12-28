@@ -31,8 +31,8 @@ public sealed partial class ProtocolRouteFixtureTests
                     """<subsonic-response xmlns="http://subsonic.org/restapi" status="ok"><artist id="namesake" name="Grimes"><album id="wrong" name="Unrelated"/></artist></subsonic-response>""");
             Assert.Contains("id=real", request.RequestUri.Query, StringComparison.Ordinal);
             return CatalogNative(format,
-                """{"subsonic-response":{"status":"ok","artist":{"id":"real","name":"Grimes","album":[{"id":"owned-visions","name":"Visions","upc":"012345678905","coverArt":"native-cover","futureField":"kept"},{"id":"owned-halfaxa","name":"Halfaxa","futureField":"kept"}]}}}""",
-                """<subsonic-response xmlns="http://subsonic.org/restapi" status="ok"><artist id="real" name="Grimes"><album id="owned-visions" name="Visions" upc="012345678905" coverArt="native-cover" futureField="kept"/><album id="owned-halfaxa" name="Halfaxa" futureField="kept"/></artist></subsonic-response>""");
+                """{"subsonic-response":{"status":"ok","artist":{"id":"real","name":"Grimes","album":[{"id":"owned-visions","name":"Visions","upc":"012345678905","coverArt":"native-cover","futureField":"kept","artistId":"real","artists":[{"id":"real","name":"Grimes"},{"id":"friend","name":"Some Friend"}]},{"id":"owned-halfaxa","name":"Halfaxa","futureField":"kept"}]}}}""",
+                """<subsonic-response xmlns="http://subsonic.org/restapi" status="ok"><artist id="real" name="Grimes"><album id="owned-visions" name="Visions" upc="012345678905" coverArt="native-cover" futureField="kept" artistId="real"><artists id="real" name="Grimes"/><artists id="friend" name="Some Friend"/></album><album id="owned-halfaxa" name="Halfaxa" futureField="kept"/></artist></subsonic-response>""");
         });
         using var client = factory.CreateClient();
         using var response = await client.GetAsync(
@@ -51,6 +51,12 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.Equal("kept", rows[0]["futureField"]);
             Assert.Equal("native-cover", rows[0]["coverArt"]);
             Assert.Equal("kept", rows[1]["futureField"]);
+            Assert.Equal("ext-deezer-artist-real", rows[0]["artistId"]);
+            var credits = format == "json"
+                ? JsonDocument.Parse(rows[0]["artists"]!).RootElement.EnumerateArray().Select(credit => credit.GetProperty("id").GetString())
+                : XDocument.Parse(body).Descendants().Where(element => element.Name.LocalName == "artists" &&
+                    element.Parent!.Attribute("id")!.Value == "owned-visions").Select(credit => credit.Attribute("id")?.Value);
+            Assert.Equal(["ext-deezer-artist-real", "friend"], credits);
             Assert.Equal(3, observed.Count);
         }
         gateway.VerifyAll();

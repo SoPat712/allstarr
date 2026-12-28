@@ -140,6 +140,14 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("mediaId=native-7", observed[^1].PathAndQuery, StringComparison.Ordinal);
         Assert.Equal(FeishinClientInfo, observed[^1].Body);
+
+        // The backend made these parameters for its own copy, so they go back to it with that song.
+        using var stream = await client.GetAsync(
+            "/rest/getTranscodeStream.view?u=fixture&p=secret&v=1.13.0&c=Feishin&mediaId=ext-deezer-song-42&mediaType=song&offset=0&transcodeParams=opaque");
+        Assert.Equal(HttpStatusCode.OK, stream.StatusCode);
+        Assert.StartsWith("/rest/getTranscodeStream.view", observed[^1].PathAndQuery, StringComparison.Ordinal);
+        Assert.Contains("mediaId=native-7", observed[^1].PathAndQuery, StringComparison.Ordinal);
+        Assert.Contains("transcodeParams=opaque", observed[^1].PathAndQuery, StringComparison.Ordinal);
         index.VerifyAll();
     }
 }
