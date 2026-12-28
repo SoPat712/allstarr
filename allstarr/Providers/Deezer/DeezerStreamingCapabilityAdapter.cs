@@ -133,20 +133,19 @@ public sealed class DeezerStreamingCapabilityAdapter : IProviderStreamingCapabil
         var credential = await secrets.UseAsync(context.Account!, bytes =>
             Task.FromResult(ParseCredential(bytes)), context.CancellationToken);
         if (credential == null) return null;
-        var quality = DeezerDownloadCapabilityAdapter.Quality(request.RequestedQuality, configuredQuality);
         var prepared = await downloads.ResolveDownloadAsync(
             request.TrackId.Value,
             credential.Arl,
             credential.ArlFallback,
-            quality,
+            DeezerDownloadCapabilityAdapter.Quality(request.RequestedQuality, configuredQuality),
             context.CancellationToken);
         if (!DeezerDownloadCapabilityAdapter.TryMedia(
                 prepared.Format, out var media, out _) ||
             !DeezerDownloadCapabilityAdapter.TryProviderUri(
                 prepared.DownloadUrl, out var source))
             throw new InvalidDataException("The Deezer stream response is incompatible.");
-        // Playback steps down to a lower format where a download refuses, so only the format asked for speaks for both.
-        return (source, media!, prepared.TrackId, prepared.Format.Equals(quality, StringComparison.OrdinalIgnoreCase));
+        // A download refuses an account that doesn't have the quality; playback steps down.
+        return (source, media!, prepared.TrackId, prepared.AccountDowngrade == null);
     }
 
     private async Task<HttpResponseMessage> OpenAsync(

@@ -193,12 +193,15 @@ public sealed class DirectProviderDownloadCapabilityAdapterTests : IDisposable
     }
 
     [Theory]
-    [InlineData("FLAC", "FLAC", true)]
-    [InlineData("FLAC", "MP3_320", false)]
-    [InlineData("MP3_320", "MP3_320", true)]
-    public async Task DeezerStream_ProvesDownloadsOnlyInTheFormatADownloadInsistsOn(string configured, string delivered, bool proves)
+    [InlineData("FLAC", "\"web_lossless\":true,", true)]
+    // A download refuses an account without the quality it is set to, where playback steps down.
+    [InlineData("FLAC", "\"web_lossless\":false,\"mobile_lossless\":false,", false)]
+    [InlineData("MP3_320", "\"web_lossless\":false,\"web_hq\":true,", true)]
+    [InlineData("MP3_320", "\"web_lossless\":false,\"web_hq\":false,", false)]
+    [InlineData("FLAC", "", true)]
+    public async Task DeezerStream_ProvesDownloadsOnlyWhenTheAccountHasTheQuality(string configured, string options, bool proves)
     {
-        var client = new HttpClient(new DeezerHandler(EncryptDeezer(new byte[4096], "42"), failFirstMediaRequest: false, format: delivered));
+        var client = new HttpClient(new DeezerHandler(EncryptDeezer(new byte[4096], "42"), failFirstMediaRequest: false, accountOptions: options));
         var adapter = new DeezerStreamingCapabilityAdapter(client,
             new RawSecretAccessor("""{"arl":"selected-arl","arlFallback":null}"""), DeezerService(client), configured);
         var (context, _, _) = await SetupAsync(Resolver(new MemoryStore()), DeezerDownloadCapabilityAdapter.StableProviderId);
@@ -394,7 +397,7 @@ public sealed class DirectProviderDownloadCapabilityAdapterTests : IDisposable
         bool failFirstMediaRequest = true,
         bool invalidFirstMediaResponse = false,
         bool useAlternative = false,
-        string format = "FLAC") : HttpMessageHandler
+        string accountOptions = "") : HttpMessageHandler
     {
         public List<RequestSnapshot> Requests { get; } = [];
         public List<string> MediaTokens { get; } = [];
@@ -414,8 +417,8 @@ public sealed class DirectProviderDownloadCapabilityAdapterTests : IDisposable
             if (uri.Host == "www.deezer.com")
             {
                 response = Json("""
-                    {"results":{"checkForm":"form","USER":{"OPTIONS":{"license_token":"license"}}}}
-                    """);
+                    {"results":{"checkForm":"form","USER":{"OPTIONS":{MORE"license_token":"license"}}}}
+                    """.Replace("MORE", accountOptions, StringComparison.Ordinal));
             }
             else if (uri.Host == "api.deezer.com")
             {
@@ -430,8 +433,9 @@ public sealed class DirectProviderDownloadCapabilityAdapterTests : IDisposable
                 using var body = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
                 MediaTokens.Add(body.RootElement.GetProperty("track_tokens")[0].GetString()!);
                 response = Json("""
-                    {"data":[{"media":[{"format":"FORMAT","sources":[{"url":"https://cdn.deezer.test/audio/42"}]}]}]}
-                    """.Replace("FORMAT", format, StringComparison.Ordinal));
+                    {"data":[{"media":[{"format":"FLAC","sources":[{"url":"https://cdn.deezer.test/audio/42"}]},
+                                        {"format":"MP3_320","sources":[{"url":"https://cdn.deezer.test/audio/42"}]}]}]}
+                    """);
             }
             else if (uri.Host == "cdn.deezer.test")
             {

@@ -619,7 +619,8 @@ public class ProviderStatusManager
                 accountSecrets,
                 cancellationToken, providerAccountId);
             if (key.Capability == ProviderCapabilities.Download && probe.Success)
-                probe = new(false, "download-not-verified", probe.MeasuresLatency);
+                probe = new(false, await DownloadsStoppedAsync(key, accountRevision, cancellationToken)
+                    ? ProviderError.AccountLowerQualityCode : "download-not-verified", probe.MeasuresLatency);
             if (probe.IsNeutral || ProviderRuntimeStatus.IsNeutralReason(probe.ReasonCode))
             {
                 _health.CancelProbe(probeObservation);
@@ -1093,7 +1094,7 @@ public class ProviderStatusManager
             ("deezer", ProviderCapabilities.Metadata) => await TestDeezerMetadataAsync(cancellationToken),
             ("deezer", ProviderCapabilities.Playlist or ProviderCapabilities.Streaming or ProviderCapabilities.Download) => await TestDeezerAccountAsync(
                 SecretValue(accountSecrets, "arl") ?? _deezerSettings.Arl,
-                cancellationToken),
+                capability == ProviderCapabilities.Download, cancellationToken),
             ("qobuz", ProviderCapabilities.Metadata) => await TestQobuzMetadataAsync(
                 SecretValue(accountSecrets, "userauthtoken", "token"), SecretValue(accountSecrets, "userid"), cancellationToken),
             ("qobuz", ProviderCapabilities.Playlist or ProviderCapabilities.Streaming or ProviderCapabilities.Download) => await TestQobuzAccountAsync(
@@ -1553,14 +1554,20 @@ public class ProviderStatusManager
         }
     }
 
-    private async Task<ProbeOutcome> TestDeezerAccountAsync(string? arl, CancellationToken cancellationToken)
+    // Downloads from an account that delivers less than it is set to are refused, whatever its sign-in says.
+    private async Task<bool> DownloadsStoppedAsync(ProviderRuntimeStatusKey key, long? revision, CancellationToken cancellationToken) =>
+        _services?.GetService<allstarr.Core.Downloads.IProviderDownloadGuards>() is { } guards &&
+        await guards.FindAsync(key.Provider, key.ProviderAccountId, revision, cancellationToken) != null;
+
+    private async Task<ProbeOutcome> TestDeezerAccountAsync(string? arl, bool download, CancellationToken cancellationToken)
     {
         for (var attempt = 0; ; attempt++)
         {
             try
             {
-                var result = await TestDeezerAccountOnceAsync(arl, cancellationToken);
-                if (result.Success || result.ReasonCode == "account-needs-reauthentication" || attempt > 0) return result;
+                var result = await TestDeezerAccountOnceAsync(arl, download, cancellationToken);
+                if (result.Success || attempt > 0 ||
+                    result.ReasonCode is "account-needs-reauthentication" or ProviderError.AccountLowerQualityCode) return result;
             }
             catch (HttpRequestException) when (attempt == 0 && !cancellationToken.IsCancellationRequested) { }
             catch (OperationCanceledException) when (attempt == 0 && !cancellationToken.IsCancellationRequested) { }
@@ -1571,6 +1578,7 @@ public class ProviderStatusManager
 
     private async Task<ProbeOutcome> TestDeezerAccountOnceAsync(
         string? arl,
+        bool download,
         CancellationToken cancellationToken)
     {
         using var client = _httpClientFactory.CreateClient("DeezerApi");
@@ -1597,6 +1605,9 @@ public class ProviderStatusManager
                 JsonValueKind.String when long.TryParse(userId.GetString(), out var stringId) => stringId,
                 _ => null
             };
+            if (download && id > 0 && user.TryGetProperty("OPTIONS", out var options) && options.ValueKind == JsonValueKind.Object &&
+                allstarr.Core.Providers.Deezer.DeezerMediaClient.AccountDowngrade(ProviderAudioQuality.Any, _deezerSettings.Quality, options) is { } downgrade)
+                return new(false, downgrade.Code);
             return new(id > 0, id == 0 ? "account-needs-reauthentication" : null);
         }
 

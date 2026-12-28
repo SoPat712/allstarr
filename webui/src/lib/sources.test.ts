@@ -296,6 +296,9 @@ describe("source presentation", () => {
     expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "probe_not_available" })).toBe(
       "Not checked yet",
     );
+    expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "account-lower-quality" })).toBe(
+      "Lower quality only",
+    );
     expect(checkStatusLabel({ ready: false, health: "degraded", reasonCode: "download-not-verified" })).toBe(
       "Not verified",
     );

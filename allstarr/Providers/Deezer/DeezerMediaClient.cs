@@ -145,6 +145,7 @@ public sealed class DeezerMediaClient(DeezerHttpClient http, ILogger<DeezerMedia
                     {
                         DownloadUrl = url,
                         Format = format,
+                        AccountDowngrade = AccountDowngrade(formats[0], session),
                         Title = selected.Title,
                         Artist = selected.Artist,
                         TrackId = selected.Id
@@ -328,6 +329,11 @@ public sealed class DeezerMediaClient(DeezerHttpClient http, ILogger<DeezerMedia
         _ => ["FLAC", "MP3_320", "MP3_128"]
     };
 
+    /// <summary>What the account may not have at this quality, read from Deezer's own answer about it.</summary>
+    internal static ProviderError? AccountDowngrade(ProviderAudioQuality requested, string? configured, JsonElement options) =>
+        AccountDowngrade(AllowedFormats(DeezerDownloadCapabilityAdapter.Quality(requested, configured))[0],
+            Entitled(options, "web_lossless", "mobile_lossless"), Entitled(options, "web_hq", "mobile_hq"));
+
     // Deezer lists what the account may stream; an option it leaves out says nothing either way.
     private static bool? Entitled(JsonElement options, string web, string mobile)
     {
@@ -362,6 +368,8 @@ public sealed class DeezerMediaClient(DeezerHttpClient http, ILogger<DeezerMedia
     {
         public string DownloadUrl { get; init; } = string.Empty;
         public string Format { get; init; } = string.Empty;
+        /// <summary>Why a download refuses this account at the quality asked for; playback steps down instead.</summary>
+        public ProviderError? AccountDowngrade { get; init; }
         public string Title { get; init; } = string.Empty;
         public string Artist { get; init; } = string.Empty;
         public string TrackId { get; init; } = string.Empty;

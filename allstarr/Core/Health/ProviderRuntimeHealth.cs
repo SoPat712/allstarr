@@ -726,7 +726,8 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
         "authentication-required" or "access-denied" or "not-found" or "metadata-not-found" or "metadata-invalid" or "playlist-not-found" or
         "playlist-empty" or "playlist-invalid" or "playlist-sample-unavailable" or "probe-limit-exceeded" or
         "blocked-by-challenge" or "lyrics-upstream-busy-or-timed-out" or "unreachable" or "sidecar_not_installed" or "sidecar_unreachable" or "sidecar_timeout" or
-        "sidecar_authentication_required" or "sidecar_version_mismatch" or "sign_in_needed" or "apple-download-sign-in-required" => reason,
+        "sidecar_authentication_required" or "sidecar_version_mismatch" or "sign_in_needed" or "apple-download-sign-in-required" or
+        ProviderError.AccountLowerQualityCode => reason,
         _ => "probe_failed"
     };
 }

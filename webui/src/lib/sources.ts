@@ -46,6 +46,10 @@ const checkGuides: Record<string, CheckGuide> = {
     label: "Not verified",
     step: "Downloads have not been verified. Run a playback check to verify the download path.",
   },
+  "account-lower-quality": {
+    label: "Lower quality only",
+    step: "This account gets lower quality than you set for this source, so Allstarr doesn't save songs from it and uses your other sources. Playing still works. To download from it, use an account with that quality.",
+  },
   "sample-unavailable": { label: "Sample unavailable", step: "Sample unavailable, retrying another recording." },
   // A connection left over from an older catalog or a removed connection: nothing uses it, so it isn't checked.
   "connection-not-used": {

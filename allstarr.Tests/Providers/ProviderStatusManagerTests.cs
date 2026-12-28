@@ -91,6 +91,44 @@ public sealed partial class ProviderStatusManagerTests
     }
 
     [Theory]
+    [InlineData("FLAC", "account-lower-quality")]
+    [InlineData("MP3_320", "download-not-verified")]
+    public async Task ADeezerAccountWithoutTheQualityItIsSetToSaysWhyNothingIsDownloaded(string configured, string reason)
+    {
+        var handler = new AppleProviderTestFactory.Handler(_ => Json(HttpStatusCode.OK,
+            """{"results":{"USER":{"USER_ID":42,"OPTIONS":{"web_lossless":false,"mobile_lossless":false,"web_hq":true}}}}"""));
+        var manager = CreateManager(new Dictionary<string, string?>(), httpClientFactory: new HandlerHttpClientFactory(handler),
+            deezerSettings: new DeezerSettings { Quality = configured });
+        var account = Guid.NewGuid();
+        var secrets = new Dictionary<string, string> { ["arl"] = "fixture-cookie" };
+
+        var download = await manager.TestManagedProviderCapabilityAsync("deezer", "download", account, secrets);
+        var streaming = await manager.TestManagedProviderCapabilityAsync("deezer", "streaming", account, secrets);
+
+        Assert.Equal(reason, download.ReasonCode);
+        Assert.Equal(reason == "account-lower-quality" ? ProviderHealthState.Degraded : ProviderHealthState.Unknown, download.Health);
+        Assert.Equal(ProviderHealthState.Healthy, streaming.Health);
+        Assert.Equal(reason, allstarr.Core.Providers.ProviderCheckHistory.SafeReasonCode(reason));
+    }
+
+    [Fact]
+    public async Task AnAccountWhoseDownloadsWereStoppedSaysSoInsteadOfAskingForACheck()
+    {
+        var guards = new Mock<allstarr.Core.Downloads.IProviderDownloadGuards>();
+        var account = Guid.NewGuid();
+        guards.Setup(item => item.FindAsync("deezer", account, It.IsAny<long?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new allstarr.Core.Downloads.ProviderDownloadGuardRecord());
+        using var services = new ServiceCollection().AddSingleton(guards.Object).BuildServiceProvider();
+        var handler = new AppleProviderTestFactory.Handler(_ => Json(HttpStatusCode.OK, """{"results":{"USER":{"USER_ID":42}}}"""));
+        var manager = CreateManager(new Dictionary<string, string?>(), httpClientFactory: new HandlerHttpClientFactory(handler), services: services);
+
+        var result = await manager.TestManagedProviderCapabilityAsync("deezer", "download", account,
+            new Dictionary<string, string> { ["arl"] = "fixture-cookie" });
+
+        Assert.Equal("account-lower-quality", result.ReasonCode);
+    }
+
+    [Theory]
     [InlineData("download-not-verified")]
     [InlineData("probe_not_available")]
     [InlineData("sample-unavailable")]
