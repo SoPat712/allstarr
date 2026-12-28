@@ -258,6 +258,11 @@ session-invalid or verification-required responses start verification, and with
 the verifier on they queue it at once (at most once a minute per connection).
 Error-contract fields are returned to the script with the response.
 
+A service that answers HTTP 429 with a wait gets no more requests of that kind until the wait is over, an hour at
+most; scripts get the same refusal, with the time that's left, from the host. For signed requests, looking things up
+and playing are kept apart, and a wait of 15 seconds or less doesn't hold back playing. When a wait outlasts the
+call, `utils.sleep` ends the call as rate limited instead of sleeping through what's left of it.
+
 A sign-in belongs to the extension ID and the registry the package came from; packages installed from a direct link without a catalog share one sign-in. Updates from the same registry keep it; a package with the same ID from another source starts signed out. Uninstalling the last package of that source deletes its session, and uninstalling the last package of the extension deletes all of its runtime state.
 
 Extensions of one service can share a sign-in. A manifest asks for it with `"sharedDeviceVerification": true` in `signedSession`, and the service lists the packages that may, by checksum and version, at `/.well-known/mornye-device-catalog.json` on the base URL's origin. The host then proves itself with an Ed25519 key of its own, one per service, and keeps the receipt it gets for a completed verification. With that receipt the service signs in its other extensions without a verification each. The key and the receipt are encrypted on disk, and scripts see neither: `session.status()` leaves out the install and session IDs of a shared sign-in. A package the service doesn't list, or a service that turns the shared sign-in down, gets a sign-in of its own as before. Only the connection Allstarr made for the extension takes part; any other one signs in separately.

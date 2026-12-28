@@ -163,6 +163,8 @@ public abstract class ExtensionCapabilityAdapterBase : IProviderUrlCapability, I
         }
         catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested || Intelligence.HistoryRequestBudget.Current != null)
         { return Failure<T>(ProviderErrorKind.Canceled); }
+        catch (ExtensionRateLimitedException exception) when (hook != "download")
+        { return ProviderOutcome<T>.Failure(new(ProviderErrorKind.RateLimited, exception.Wait)); }
         catch (Exception exception) when (hook == "fetchLyrics" && (exception is TimeoutException || LocalCapacityException.IsLocal(exception)))
         { return ProviderOutcome<T>.Failure(ProviderError.LocalCapacity()); }
         catch (Exception exception) when (hook == "download")

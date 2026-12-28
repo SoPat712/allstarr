@@ -1074,6 +1074,12 @@ public class ExtensionSandbox
                 throw new InvalidOperationException("Extension response is too large.");
             return serialized;
         }
+        // A call the service refused didn't fail for a reason of its own. A download's own error can say more, so it stays.
+        catch (Exception exception) when (budget.Refusal != null && !callerToken.IsCancellationRequested && !LocalCapacityException.IsLocal(exception) &&
+            exception is not ExtensionRateLimitedException && (hook != "download" || exception is OperationCanceledException or TimeoutException))
+        {
+            throw new ExtensionRateLimitedException(budget.Refusal.Value, exception);
+        }
         catch (OperationCanceledException) when (budget.Token.IsCancellationRequested && !callerToken.IsCancellationRequested)
         {
             var exception = new TimeoutException("Extension hook exceeded its time budget.");
@@ -1746,16 +1752,18 @@ public partial class ExtensionHostBridge
         (await RequireSignedSession().ClearViewAsync(cancellationToken)) with { AccountId = _sessionAccount.Value };
     public object SessionSignedFetch(string method, string path, string? body, object? headers)
     {
+        var request = $"{method.Trim().ToUpperInvariant()} {path}";
         try
         {
             var response = RequireSignedSession().SignedFetch(method, path, body, headers);
-            if (response is not IDictionary<string, object> values || !values.TryGetValue("ok", out var ok) || ok is not true)
-                ExtensionInvocationBudget.Current?.RecordFetchFailure();
+            if (response is IDictionary<string, object> values && values.TryGetValue("ok", out var ok) && ok is true)
+                ExtensionInvocationBudget.Current?.RecordFetch(request);
+            else ExtensionInvocationBudget.Current?.RecordFetchFailure(request);
             return response;
         }
         catch
         {
-            ExtensionInvocationBudget.Current?.RecordFetchFailure();
+            ExtensionInvocationBudget.Current?.RecordFetchFailure(request);
             throw;
         }
     }
@@ -2307,6 +2315,7 @@ public partial class ExtensionHostBridge
     public bool Sleep(int milliseconds)
     {
         using var timing = PlaybackStartTimings.Current?.Measure(PlaybackStartPhase.Retry, _extensionId);
+        ExtensionInvocationBudget.Current?.ThrowIfRefusedForTheRest();
         if (milliseconds is < 0 or > 300_000) throw new ArgumentOutOfRangeException(nameof(milliseconds));
         (ExtensionInvocationBudget.Current is { } budget
             ? budget.DelayAsync(milliseconds)
@@ -2434,6 +2443,7 @@ public partial class ExtensionHostBridge
 
     private object HttpCall(string method, string url, string? body, object? headersObj)
     {
+        var request = $"{method.Trim().ToUpperInvariant()} {url}";
         try
         {
             if (!OutboundRequestGuard.TryCreateSafeHttpUri(url, out var safeUri, out _) ||
@@ -2446,7 +2456,8 @@ public partial class ExtensionHostBridge
             var rateLimitKey = $"429 {safeUri.GetLeftPart(UriPartial.Authority)}";
             if (TryGetHttpCooldown(rateLimitKey, out var rateLimitSeconds, out _))
             {
-                ExtensionInvocationBudget.Current?.RecordFetchFailure();
+                ExtensionInvocationBudget.Current?.RecordFetchFailure(request);
+                ExtensionInvocationBudget.Current?.RecordRefusal(TimeSpan.FromSeconds(rateLimitSeconds));
                 _lastSyntheticRateLimitResponseAt = DateTimeOffset.UtcNow;
                 var seconds = rateLimitSeconds.ToString(CultureInfo.InvariantCulture);
                 return new
@@ -2466,7 +2477,7 @@ public partial class ExtensionHostBridge
             }
             if (TryGetHttpCooldown(routeKey, out var retryAfterSeconds, out var lastStatusCode))
             {
-                ExtensionInvocationBudget.Current?.RecordFetchFailure();
+                ExtensionInvocationBudget.Current?.RecordFetchFailure(request);
                 _lastSyntheticCooldownResponseAt = DateTimeOffset.UtcNow;
                 return new
                 {
@@ -2491,13 +2502,21 @@ public partial class ExtensionHostBridge
             if (response.RequestMessage?.RequestUri is { } finalUri &&
                 !IsNetworkAllowed(finalUri))
                 throw new UnauthorizedAccessException("Extension redirect left its approved origin.");
+            if (response.StatusCode != HttpStatusCode.TooManyRequests) ExtensionInvocationBudget.Current?.RecordAnswer();
             if (response.IsSuccessStatusCode)
+            {
                 RecordHttpSuccess(routeKey);
+                ExtensionInvocationBudget.Current?.RecordFetch(request);
+            }
             else
             {
-                ExtensionInvocationBudget.Current?.RecordFetchFailure();
+                ExtensionInvocationBudget.Current?.RecordFetchFailure(request);
                 if (response.StatusCode == HttpStatusCode.TooManyRequests)
-                    RecordHttpRateLimit(rateLimitKey, normalizedMethod, safeUri, HttpRetryAfter(response) ?? HttpRateLimitFallback);
+                {
+                    var wait = HttpRetryAfter(response) ?? HttpRateLimitFallback;
+                    RecordHttpRateLimit(rateLimitKey, normalizedMethod, safeUri, wait);
+                    ExtensionInvocationBudget.Current?.RecordRefusal(wait);
+                }
                 else if (ShouldCoolDown(response.StatusCode))
                     RecordHttpFailure(routeKey, normalizedMethod, safeUri, (int)response.StatusCode,
                         response.StatusCode == HttpStatusCode.ServiceUnavailable ? HttpRetryAfter(response) : null);
@@ -2541,7 +2560,7 @@ public partial class ExtensionHostBridge
         }
         catch (Exception ex)
         {
-            ExtensionInvocationBudget.Current?.RecordFetchFailure();
+            ExtensionInvocationBudget.Current?.RecordFetchFailure(request);
             LogHttpFailure(method, url, ex);
             return new
             {

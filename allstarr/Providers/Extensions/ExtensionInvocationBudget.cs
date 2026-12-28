@@ -15,15 +15,20 @@ internal sealed class ExtensionInvocationBudget : IDisposable
     private readonly DateTimeOffset? resolutionDeadline;
     private readonly object phaseGate = new();
     private bool transferring;
+    private readonly HashSet<string> failedFetches = new(StringComparer.Ordinal);
+    private DateTimeOffset? refusedUntil;
 
     public static ExtensionInvocationBudget? Current => Ambient.Value;
     public CancellationToken Token => cancellation.Token;
     /// <summary>Whoever asked doesn't need the answer any more, while the call still had time.</summary>
     public bool StoppedByCaller => cancellation.IsCancellationRequested && !timeout.IsCancellationRequested;
-    public bool FetchFailed { get; private set; }
+    /// <summary>A request failed and wasn't answered when it was tried again.</summary>
+    public bool FetchFailed => failedFetches.Count > 0;
+    /// <summary>What is left of the pause the service's last answer asked for; null when that answer wasn't a refusal.</summary>
+    public TimeSpan? Refusal => refusedUntil is { } until
+        ? until - clock.GetUtcNow() is var left && left > TimeSpan.FromSeconds(1) ? left : TimeSpan.FromSeconds(1) : null;
     public bool IsDownload { get; }
     public bool IsHealthProbe { get; }
-    public bool HasResolutionDeadline => resolutionDeadline.HasValue;
     private long FullRemainingMilliseconds => Math.Max(0, (long)(duration - clock.GetElapsedTime(started)).TotalMilliseconds);
     public long ResolutionRemainingMilliseconds => resolutionDeadline is { } deadline
         ? Math.Min(FullRemainingMilliseconds, Math.Max(0, (long)(deadline - clock.GetUtcNow()).TotalMilliseconds))
@@ -50,7 +55,19 @@ internal sealed class ExtensionInvocationBudget : IDisposable
 
     public Task DelayAsync(int milliseconds) => Task.Delay(TimeSpan.FromMilliseconds(milliseconds), clock, Token);
 
-    public void RecordFetchFailure() => FetchFailed = true;
+    public void RecordFetchFailure(string request) => failedFetches.Add(request);
+
+    public void RecordFetch(string request) => failedFetches.Remove(request);
+
+    public void RecordRefusal(TimeSpan wait) => refusedUntil = clock.GetUtcNow() + wait;
+
+    public void RecordAnswer() => refusedUntil = null;
+
+    /// <summary>Ends a call that would only sleep: the service asked for a pause that outlasts it.</summary>
+    public void ThrowIfRefusedForTheRest()
+    {
+        if (Refusal is { } wait && wait.TotalMilliseconds > RemainingMilliseconds) throw new ExtensionRateLimitedException(wait);
+    }
 
     public void Check()
     {

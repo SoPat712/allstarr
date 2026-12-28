@@ -95,6 +95,49 @@ public sealed class ExtensionSessionRetentionTests : IDisposable
         Assert.Null((await client.ViewAsync(default)).LastRenewalFailure);
     }
 
+    [Fact]
+    public async Task ARefusalHoldsUntilTheTimeTheServiceNamed_ForThatKindOfRequestOnly()
+    {
+        var client = await SignedInAsync();
+        (_handler.Status, _handler.RetryAfter) = (HttpStatusCode.TooManyRequests, TimeSpan.FromMinutes(50));
+        Dictionary<string, object> Fetch(string path) => (Dictionary<string, object>)client.SignedFetch("GET", path, null, null);
+        Assert.Equal(429, Fetch("/catalog/search?private=value")["status"]);
+        var sent = _handler.Requests;
+
+        _clock.Advance(TimeSpan.FromMinutes(20));
+        _handler.Status = HttpStatusCode.OK;
+        var held = Fetch("/catalog/album/1");
+
+        Assert.Equal((429, false, 1800, sent), ((int)held["status"], (bool)held["ok"], (int)held["retryAfterSeconds"], _handler.Requests));
+        Assert.Equal("1800", ((IReadOnlyDictionary<string, object>)held["headers"])["retry-after"]);
+        Assert.Equal(true, Fetch("/dl/fixture")["ok"]);
+        Assert.Equal(true, Fetch("/other/search")["ok"]);
+        Assert.Single(_logs, item => item.Code == "session.paused");
+        AssertSafeLogs();
+        _clock.Advance(TimeSpan.FromMinutes(30));
+        Assert.Equal(true, Fetch("/catalog/album/1")["ok"]);
+    }
+
+    [Fact]
+    public async Task ASongRefusedForAMomentIsAskedForAgain_AndANewSignInStartsAfresh()
+    {
+        var client = await SignedInAsync();
+        object Status(string path) => ((Dictionary<string, object>)client.SignedFetch("POST", path, "{}", null))["status"];
+        (_handler.Status, _handler.RetryAfter) = (HttpStatusCode.TooManyRequests, TimeSpan.FromSeconds(9));
+        Assert.Equal(429, Status("/dl/fixture"));
+        _handler.Status = HttpStatusCode.OK;
+        Assert.Equal(200, Status("/dl/fixture"));
+
+        (_handler.Status, _handler.RetryAfter) = (HttpStatusCode.TooManyRequests, TimeSpan.FromMinutes(5));
+        Assert.Equal(429, Status("/dl/fixture"));
+        _handler.Status = HttpStatusCode.OK;
+        Assert.Equal(429, Status("/dl/fixture"));
+        Assert.Equal(200, Status("/dl/another"));
+        _handler.ExchangeBody = SessionBody(_clock.GetUtcNow().AddHours(6)).Replace("private-session", "another-session", StringComparison.Ordinal);
+        await client.CompleteGrantViewAsync("fixture-grant", default);
+        Assert.Equal(200, Status("/dl/fixture"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -290,10 +333,13 @@ public sealed class ExtensionSessionRetentionTests : IDisposable
         public string BootstrapBody { get; set; } = "{\"challenge_id\":\"fixture\"}";
         public Exception? Failure { get; set; }
         public bool WaitForCancellation { get; set; }
+        public TimeSpan? RetryAfter { get; set; }
+        public int Requests { get; private set; }
         public TaskCompletionSource Waiting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Requests++;
             if (WaitForCancellation)
             {
                 Waiting.TrySetResult();
@@ -304,11 +350,13 @@ public sealed class ExtensionSessionRetentionTests : IDisposable
             var body = path == "/exchange" ? ExchangeBody : path == "/bootstrap" ? BootstrapBody : Body;
             if (path == "/refresh" && Status == HttpStatusCode.OK && Body == "{}")
                 body = SessionBody(new DateTimeOffset(2026, 10, 18, 0, 0, 0, TimeSpan.Zero));
-            return new HttpResponseMessage(path == "/exchange" ? HttpStatusCode.OK : path == "/bootstrap" ? BootstrapStatus : Status)
+            var response = new HttpResponseMessage(path == "/exchange" ? HttpStatusCode.OK : path == "/bootstrap" ? BootstrapStatus : Status)
             {
                 RequestMessage = request,
                 Content = new StringContent(body)
             };
+            if (response.StatusCode == HttpStatusCode.TooManyRequests && RetryAfter is { } wait) response.Headers.RetryAfter = new(wait);
+            return response;
         }
     }
 }

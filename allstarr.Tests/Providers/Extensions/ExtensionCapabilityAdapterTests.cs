@@ -770,6 +770,55 @@ public sealed partial class ExtensionCapabilityAdapterTests
         }
     }
 
+    [Fact]
+    public async Task ASearchTheServiceRefusesForLongerThanItMayTake_EndsAtOnceAsRefused()
+    {
+        // Mirrors an extension that sleeps through the wait it was told, a tenth of a second at a time.
+        var handler = new RateLimitHandler(TimeSpan.FromSeconds(120));
+        var adapter = SearchAdapter(handler, "if (response.statusCode === 429) for (var i = 0; i < 1200; i++) utils.sleep(100);");
+
+        var outcome = await adapter.SearchTracksAsync(Context(), new("query", new ProviderPageRequest(10))).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal((ProviderErrorKind.RateLimited, TimeSpan.FromSeconds(120), 1),
+            (outcome.Error!.Kind, outcome.Error.RetryAfter, handler.CallCount));
+        // One that gives up by itself was refused too.
+        outcome = await SearchAdapter(handler, "if (!response.ok) throw new Error('search failed');")
+            .SearchTracksAsync(Context(), new("query", new ProviderPageRequest(10))).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(ProviderErrorKind.RateLimited, outcome.Error!.Kind);
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public async Task ASearchKeepsWhatItsOwnSecondTryFound(int failures, bool found)
+    {
+        var handler = new FailingFirstHandler(failures);
+        var adapter = SearchAdapter(handler, "if (!response.ok) response = http.get('https://api.example.test/tracks', {});");
+
+        var outcome = await adapter.SearchTracksAsync(Context(), new("query", new ProviderPageRequest(10))).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal((found, 2), (outcome.IsSuccess, handler.CallCount));
+        if (!found) Assert.Equal(ProviderErrorKind.TransientFailure, outcome.Error!.Kind);
+    }
+
+    private static ExtensionMetadataCapabilityAdapter SearchAdapter(HttpMessageHandler handler, string afterResponse) => new(
+        new ExtensionSandbox(Path.GetTempPath(), """{"id":"fixture-extension","displayName":"Fixture","version":"1.0.0"}""",
+            "registerExtension({searchTracks:function(){var response=http.get('https://api.example.test/tracks',{});" + afterResponse +
+            "return {items:[{id:'track',title:'Track',artists:[{name:'Artist'}]}]};}});",
+            new HttpClientFactory(handler), NullLogger.Instance,
+            new ExtensionRuntimePermissionSet(new HashSet<string>(["https://api.example.test/"]), new HashSet<string>(), new HashSet<string>()),
+            hookTimeout: TimeSpan.FromSeconds(12), timeProvider: new ManualTimeProvider()),
+        Manifest(ProviderCapabilityKind.Metadata, "searchTracks"));
+
+    private sealed class FailingFirstHandler(int failures) : HttpMessageHandler
+    {
+        public int CallCount { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(++CallCount <= failures ? HttpStatusCode.BadGateway : HttpStatusCode.OK)
+            { Content = new StringContent("{}"), RequestMessage = request });
+    }
+
     private sealed class RateLimitHandler(TimeSpan retryAfter) : HttpMessageHandler
     {
         public int CallCount { get; private set; }

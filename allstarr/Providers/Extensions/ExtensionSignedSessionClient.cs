@@ -878,6 +878,7 @@ internal sealed partial class ExtensionSignedSessionClient
             return RunScript(async limit =>
             {
                 var record = Load();
+                if (Refused(record, method, Resolve(path)) is { } refused) return refused.ToHostResponse();
                 if (!HasUsableSession(record))
                 {
                     var bootstrap = await BeginVerificationAsync(limit, call: "signed_fetch");
@@ -900,11 +901,11 @@ internal sealed partial class ExtensionSignedSessionClient
                     {
                         var response = await SendSignedAsync(record, method, path, payload, extraHeaders, limit);
                         var contract = ErrorContract.Parse(response.Response.Body);
+                        NoteAnswer(record, method, response, contract);
                         if (contract.ProviderRetry(response.StatusCode) && retry < 2)
                         {
                             var delay = response.Response.ProviderDelay(contract.RetryAfterSeconds, _timeProvider.GetUtcNow());
-                            var remaining = ExtensionInvocationBudget.Current is { HasResolutionDeadline: true } budget
-                                ? budget.ResolutionRemainingMilliseconds : (long?)null;
+                            var remaining = ExtensionInvocationBudget.Current?.RemainingMilliseconds;
                             if (!remaining.HasValue || delay.TotalMilliseconds < remaining.Value)
                             {
                                 using var retryTiming = PlaybackStartTimings.Current?.Measure(PlaybackStartPhase.Retry);
@@ -1001,7 +1002,7 @@ internal sealed partial class ExtensionSignedSessionClient
         _logSink?.Invoke("warning", "session.response",
             $"Signed response: method={Label(method, "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")}; path={path}; status={(int)response.StatusCode}; " +
             $"error={Label(contract.Error, "PROVIDER_UNAVAILABLE", "VERIFY_REQUIRED", "SESSION_INVALID", "REQUEST_AUTH_INVALID")}; " +
-            $"code={Label(contract.Code, "PROVIDER_UNAVAILABLE", "VERIFY_REQUIRED", "SESSION_INVALID", "REQUEST_AUTH_INVALID", "PROVIDER_AUTH_REQUIRED", "TICKET_REQUIRED", "TICKET_INVALID", "TICKET_EXPIRED")}; " +
+            $"code={Label(contract.Code, "PROVIDER_UNAVAILABLE", "VERIFY_REQUIRED", "SESSION_INVALID", "REQUEST_AUTH_INVALID", "PROVIDER_AUTH_REQUIRED", "TICKET_REQUIRED", "TICKET_INVALID", "TICKET_EXPIRED", "V2_BUSY", "RATE_LIMITED")}; " +
             $"origin={Label(contract.Origin, "provider", "gateway")}; action={Label(contract.Action, "bootstrap_session", "verify")}; " +
             $"retry_mode={Label(contract.RetryMode, "same_operation", "poll_existing", "new_ticket", "none")}; " +
             $"retry_after={Math.Max(response.RetryAfterSeconds, contract.RetryAfterSeconds)}; elapsed_ms={(long)elapsed.TotalMilliseconds}.");
