@@ -56,6 +56,20 @@ public sealed partial class TrackIdentityServiceTests
         Assert.Equal(expected, LibraryArtistIndex.SharedAlbums("Stromae", [], [new Album { Title = serviceTitle, Artist = serviceArtist }],
             guestAlbums: [new(libraryTitle, libraryArtists)]).SingleOrDefault());
 
+    [Theory]
+    // The service prints the guest only in the album's artist list.
+    [InlineData("it's not u it's me", "Bea Miller", new[] { "Bea Miller", "6LACK" }, "it’s not u it’s me")]
+    [InlineData("it's not u it's me", "Bea Miller", new[] { "Bea Miller" }, null)]
+    // Stars stand for the letters the file spells out, one each.
+    [InlineData("First F**k - Single", "6LACK & Jhené Aiko", new string[0], "First Fuck")]
+    [InlineData("First F***k - Single", "6LACK & Jhené Aiko", new string[0], null)]
+    [InlineData("First F**k - Single", "Someone Else", new string[0], null)]
+    public void LibraryArtist_ASharedAlbumIsFoundByItsArtistListAndUnderACensoredTitle(string serviceTitle, string serviceArtist,
+        string[] serviceArtists, string? expected) =>
+        Assert.Equal(expected, LibraryArtistIndex.SharedAlbums("6LACK", ["First Fuck"],
+            [new Album { Title = serviceTitle, Artist = serviceArtist, Artists = [.. serviceArtists.Select(name => new Artist { Name = name })] }],
+            guestAlbums: [new("it’s not u it’s me", "Bea Miller, 6LACK")]).SingleOrDefault());
+
     [Fact]
     public async Task LibraryArtist_ASharedAlbumTieSavedByAnEarlierVersionNoLongerLinksTheArtists()
     {

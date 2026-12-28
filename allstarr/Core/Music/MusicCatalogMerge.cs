@@ -391,10 +391,15 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
         IsSameAlbum(album.Title, albumTitle) &&
         LeadArtistMatches(album.Artist, artistKey);
 
-    // "Visions" matches "Visions (Deluxe Edition)" but not "Starhand Visions" or "Visions of Gideon". Whoever asks lets the
-    // songs decide in the end.
-    internal static bool IsSameAlbum(string? candidate, string libraryTitle) => !string.IsNullOrWhiteSpace(candidate) &&
-        FuzzyMatcher.AlbumTitleKey(FuzzyMatcher.AlbumNameForMatching(candidate)) == FuzzyMatcher.AlbumTitleKey(FuzzyMatcher.AlbumNameForMatching(libraryTitle));
+    // "Visions" matches "Visions (Deluxe Edition)" but not "Starhand Visions" or "Visions of Gideon", and a title a service
+    // prints with stars matches the one the file spells out. Whoever asks lets the songs decide in the end.
+    internal static bool IsSameAlbum(string? candidate, string libraryTitle)
+    {
+        if (string.IsNullOrWhiteSpace(candidate)) return false;
+        var (theirs, ours) = (FuzzyMatcher.AlbumNameForMatching(candidate), FuzzyMatcher.AlbumNameForMatching(libraryTitle));
+        return FuzzyMatcher.AlbumTitleKey(theirs) == FuzzyMatcher.AlbumTitleKey(ours) ||
+            (theirs.Contains('*') || ours.Contains('*')) && FuzzyMatcher.TitlesEqualAllowingCensoring(theirs, ours);
+    }
 
     internal static bool LeadArtistMatches(string? credit, string artistKey)
     {
