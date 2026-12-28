@@ -51,7 +51,10 @@ public interface ILibraryArtistLinks
     Task<IReadOnlyList<LibraryArtistEvidence>> ReadCandidatesAsync(Guid owner, string name, CancellationToken token) =>
         Task.FromResult<IReadOnlyList<LibraryArtistEvidence>>([]);
 
-    /// <summary>Looks the name up on the listener's services and records who answers to it, for a person to decide; at most once every few hours.</summary>
+    /// <summary>
+    /// Looks the name up on the listener's services and records who answers to it, for a person to decide; at most once
+    /// every few hours. Those whose albums were not compared yet are compared in the background.
+    /// </summary>
     Task DiscoverAsync(Guid owner, string name, CancellationToken token) => Task.CompletedTask;
 }
 
@@ -77,7 +80,12 @@ public sealed class LibraryArtistLinks(LibraryArtistIndex index, DurableJobQueue
         CancellationToken token)
     {
         await index.RecordCandidatesAsync(owner, names, artists, token);
-        // An artist one service already ties can still stand twice because of another, so its albums are compared too.
+        await RequestUncomparedAsync(owner, names, artists, token);
+    }
+
+    // An artist one service already ties can still stand twice because of another, so its albums are compared too.
+    private async Task RequestUncomparedAsync(Guid owner, IReadOnlyCollection<string> names, IReadOnlyCollection<Artist> artists, CancellationToken token)
+    {
         foreach (var name in await index.UncomparedAsync(owner, names, artists, token)) await RequestAsync(owner, name, token);
     }
 
@@ -89,7 +97,13 @@ public sealed class LibraryArtistLinks(LibraryArtistIndex index, DurableJobQueue
     public async Task<IReadOnlyList<LibraryArtistEvidence>> ReadCandidatesAsync(Guid owner, string name, CancellationToken token) =>
         (await index.ReadReviewAsync(owner, [name], token)).GetValueOrDefault(name)?.Candidates ?? [];
 
-    public Task DiscoverAsync(Guid owner, string name, CancellationToken token) => index.DiscoverAsync(owner, name, token);
+    public async Task DiscoverAsync(Guid owner, string name, CancellationToken token)
+    {
+        await index.DiscoverAsync(owner, name, token);
+        // Whoever looks at an artist's open questions gets the ones its albums can answer answered.
+        await RequestUncomparedAsync(owner, [name], (await ReadCandidatesAsync(owner, name, token)).Select(candidate => new Artist
+        { Name = candidate.Name, ExternalProvider = candidate.ProviderId, ExternalId = candidate.ArtistId }).ToArray(), token);
+    }
 
     public async Task RequestAsync(Guid owner, string name, CancellationToken token)
     {

@@ -272,6 +272,40 @@ public sealed partial class NewReleasesTests
     }
 
     [Fact]
+    public async Task ArtistAlbumProof_LookingAtAnArtistsOpenQuestionsComparesAllItsNamesakesInTurn()
+    {
+        await ArtistSongAsync("Loose", "tied");
+        var service = new ProofService();
+        (string, string[])[] releases = [("Lanterns Over Kelp", ProofTitles), ("Tidepool Static", ["Neon", "Glass", "Wire", "Static"]), ("Loose", ["Loose"])];
+        service.Artist("deezer", "tied", releases);
+        // The service names four, and doesn't say how many albums each has.
+        foreach (var namesake in new[] { "9", "3", "2" }) service.Artist("qobuz", namesake, ("Glass Weather", ["Neon", "Glass", "Wire", "Static"]));
+        service.Artist("qobuz", "1", releases);
+        var index = ArtistIndex(service.Gateway.Object);
+        var links = new LibraryArtistLinks(index, _queue, _clock);
+
+        // The first three it named come first, the last one with the next visit.
+        await VisitAsync();
+        Assert.Equal("tied", Assert.Single(await index.ReadAsync(_first, "Artist")).ArtistId);
+        Assert.Equal([1, 1, 1, 0], new[] { "9", "3", "2", "1" }.Select(service.AlbumLists));
+        _clock.UtcNow = _clock.UtcNow.AddDays(1);
+        await VisitAsync();
+        Assert.Equal(["1", "tied"], (await index.ReadAsync(_first, "Artist")).Select(link => link.ArtistId).Order());
+        Assert.Equal([1, 1, 1, 1], new[] { "9", "3", "2", "1" }.Select(service.AlbumLists));
+
+        _clock.UtcNow = _clock.UtcNow.AddDays(1);
+        await links.DiscoverAsync(_first, "Artist", default);
+        Assert.Null(await _queue.ClaimNextAsync("artist-links", [LibraryArtistLinks.JobType]));
+
+        async Task VisitAsync()
+        {
+            await links.DiscoverAsync(_first, "Artist", default);
+            var claim = (await _queue.ClaimNextAsync("artist-links", [LibraryArtistLinks.JobType]))!;
+            await _queue.CompleteAsync(claim, await new LibraryArtistLinkJobHandler(index).ExecuteAsync(new(claim, Mock.Of<IServiceProvider>()), default));
+        }
+    }
+
+    [Fact]
     public async Task ArtistAlbumProof_WhatATiedArtistVouchesForEndsWithItsOwnTie()
     {
         await ArtistSongAsync("Loose", "tied");

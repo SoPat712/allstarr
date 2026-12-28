@@ -166,9 +166,10 @@ public sealed partial class LibraryArtistIndex
         var asked = new List<IGrouping<string, LibraryArtistEvidence>>();
         foreach (var service in candidates.Where(candidate => CanProve(candidate.ProviderId) && !tied.Contains(ServiceCatalog.Of(candidate.ProviderId)))
                      .GroupBy(candidate => ServiceCatalog.Of(candidate.ProviderId), StringComparer.Ordinal))
+            // The ones with the most albums first, else in the order the service named them; the next run takes the rest.
             asked.AddRange(service.GroupBy(candidate => ServiceCatalog.Key(candidate.ProviderId, candidate.ArtistId), StringComparer.Ordinal)
-                .OrderByDescending(artist => artist.Max(source => source.AlbumCount ?? 0)).ThenBy(artist => artist.Key, StringComparer.Ordinal)
-                .Take(ProofArtistsPerService).Where(artist => !saved.Any(link => link.Key == artist.Key && Fresh(link, now))));
+                .Where(artist => !saved.Any(link => link.Key == artist.Key && Fresh(link, now)))
+                .OrderByDescending(artist => artist.Max(source => source.AlbumCount ?? 0)).Take(ProofArtistsPerService));
         // What an artist's albums showed: a proof, nothing, or null when its service didn't say enough to tell.
         var answers = new Dictionary<string, SavedLink?>(StringComparer.Ordinal);
         if (own.Length > 0)
