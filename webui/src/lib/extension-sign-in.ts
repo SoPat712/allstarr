@@ -18,6 +18,14 @@ const sessionReasons: Record<string, string> = {
     "The sign-in service returned an unexpected response. Try again, or check for an extension update.",
   shared_sign_in_unavailable:
     "The service doesn't take a supporter email for this version of the extension. Update the extension, then try again.",
+  supporter_email_required: "Type the email you donate with.",
+  supporter_code_required: "Type the code from the email.",
+  supporter_code_not_sent:
+    "The service didn't send a code. Check that it's the email you donate with, then try again.",
+  supporter_code_wait: "The service won't send another code yet. Wait a minute, then try again.",
+  supporter_code_rejected: "That code isn't right or has run out. Check it, or send a new one.",
+  supporter_code_attempts: "The service wants a break between tries. Wait a minute, then type the code again.",
+  supporter_code_expired: "That code can't be used any more. Send a new one.",
   session_unreadable:
     "The saved sign-in couldn't be read, usually after restoring a backup made by an older version. Sign in again.",
 };

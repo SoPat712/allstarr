@@ -37,6 +37,24 @@ public sealed partial class ExtensionControlPlaneServiceTests
     }
 
     [Fact]
+    public async Task ASupportersCodeSignsInEveryExtensionOfTheService()
+    {
+        var (runtime, gateway, _, packages) = await SharedExtensionsAsync();
+        var first = packages[0];
+        var sent = await runtime.SendSupporterCodeAsync(first.Id, first.Revision, "someone@example.com");
+        Assert.Equal("s•••@example.com", sent.Supporter!.Code!.Email);
+        // The step is the server's, so a page opened again finds it.
+        Assert.NotNull((await runtime.SignedSessionStatusAsync(first.Id)).Supporter!.Code);
+
+        var done = await runtime.CompleteSupporterCodeAsync(first.Id, first.Revision, SharedSignInGateway.SupporterCode);
+
+        Assert.Equal((true, null), (done.Supporter!.Active, done.Supporter.Code));
+        var other = await runtime.SignedSessionStatusAsync(packages[1].Id);
+        Assert.Equal((ExtensionSessionStates.SignedIn, true), (other.State, other.Supporter!.Active));
+        Assert.Equal(0, gateway.BrowserCalls);
+    }
+
+    [Fact]
     public async Task TheHelperVerifiesOnlyOneOfTheExtensionsThatShareASignIn()
     {
         var (runtime, gateway, queue, packages) = await SharedExtensionsAsync();

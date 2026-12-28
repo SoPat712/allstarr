@@ -1387,7 +1387,7 @@ async function mockSignedSessionExtension(page: Page, initial: Record<string, un
   let session: Record<string, unknown> = initial === "unavailable" ? { state: "signed_out" } : initial;
   let statusFailures = initial === "unavailable" ? 1 : 0;
   type SessionResponse = { status?: number; body: Record<string, unknown> };
-  const queued: Record<string, SessionResponse[]> = { start: [], grant: [], clear: [] };
+  const queued: Record<string, SessionResponse[]> = { start: [], grant: [], clear: [], supporter: [] };
   const writes: Array<{ action: string; body: Record<string, unknown> }> = [];
   const pending = { state: "verification_pending", verificationUrl: "https://verify.example.test/challenge/opaque" };
   // The extension's service and the connection Allstarr made for it, whose card holds the sign-in.
@@ -1470,7 +1470,13 @@ async function mockSignedSessionExtension(page: Page, initial: Record<string, un
         });
       return route.fulfill({ contentType: "application/json", body: JSON.stringify(session) });
     }
-    const action = path.endsWith("/start") ? "start" : path.endsWith("/grant") ? "grant" : "clear";
+    const action = path.includes("/supporter")
+      ? "supporter"
+      : path.endsWith("/start")
+        ? "start"
+        : path.endsWith("/grant")
+          ? "grant"
+          : "clear";
     writes.push({ action, body: request.postDataJSON() as Record<string, unknown> });
     const next: SessionResponse = queued[action].shift() ?? {
       body:
@@ -1490,7 +1496,7 @@ async function mockSignedSessionExtension(page: Page, initial: Record<string, un
   return {
     writes,
     pending,
-    respond: (action: "start" | "grant" | "clear", body: Record<string, unknown>, status?: number) =>
+    respond: (action: "start" | "grant" | "clear" | "supporter", body: Record<string, unknown>, status?: number) =>
       queued[action].push({ status, body }),
     updatePackage: () => {
       revision++;

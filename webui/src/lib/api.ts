@@ -2546,8 +2546,23 @@ export type ExtensionSession = {
   // When the helper tries again, after a try that didn't go through; absent while it is at it.
   helperRetryAt?: string | null;
   // The service's sign-in for its supporters; absent when it has none. "covers" names every extension it counts for.
-  supporter?: { active: boolean; until?: string | null; ended: boolean; covers: string[] } | null;
+  // "email" is the one it was made with and "code" a code on its way; both emails arrive mostly hidden.
+  supporter?: {
+    active: boolean;
+    until?: string | null;
+    ended: boolean;
+    covers: string[];
+    email?: string | null;
+    code?: { email: string; resendAt: string } | null;
+  } | null;
 };
+
+const supporterStep = (item: ExtensionPackage, method: "POST" | "DELETE", path: string, body: object) =>
+  json<ExtensionSession>(`/api/admin/extensions/packages/${item.id}/session/supporter${path}`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ expectedRevision: item.revision, ...body }),
+  });
 
 export type ExtensionStoreItem = {
   id: string;
@@ -2672,6 +2687,14 @@ export const extensions = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ grant, expectedRevision: item.revision, accountId }),
     }),
+  // Has the service email a supporter their code; without an email, to the one used last time.
+  sendSupporterCode: (item: ExtensionPackage, email?: string, accountId?: string) =>
+    supporterStep(item, "POST", "", { email, accountId }),
+  completeSupporterCode: (item: ExtensionPackage, code: string, accountId?: string) =>
+    supporterStep(item, "POST", "/code", { code, accountId }),
+  // Drops a code that is on its way; "forget" also drops the email that was kept.
+  cancelSupporterCode: (item: ExtensionPackage, forget: boolean, accountId?: string) =>
+    supporterStep(item, "DELETE", "", { forget, accountId }),
   clearSession: (item: ExtensionPackage, accountId?: string) =>
     json<ExtensionSession>(`/api/admin/extensions/packages/${item.id}/session`, {
       method: "DELETE",

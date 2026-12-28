@@ -23,6 +23,9 @@ internal sealed class SharedSignInGateway(TimeProvider clock) : HttpMessageHandl
     public int BrowserCalls { get; private set; }
     public const string Grant = "gr_ordinary0000000000000000";
     public const string SupporterGrant = "gr_supporter000000000000000";
+    public const string SupporterCode = "482913";
+    public HttpStatusCode CodeStatus { get; set; } = HttpStatusCode.OK;
+    public bool SessionsEnded { get; set; }
 
     public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
     public void ForgetReceipts() { lock (_gate) _receipts.Clear(); }
@@ -66,6 +69,15 @@ internal sealed class SharedSignInGateway(TimeProvider clock) : HttpMessageHandl
                 ? (HttpStatusCode.OK, Session(supporter, null))
                 : (HttpStatusCode.OK, "{\"challenge_id\":\"shared\",\"device_verification\":1,\"auth_url\":\"https://elsewhere.example.test/\"}");
         }
+        if (path == "/v2/challenge/verify")
+        {
+            var asked = JsonDocument.Parse(sent).RootElement;
+            Assert.Equal("shared", asked.GetProperty("challenge_id").GetString());
+            if (CodeStatus != HttpStatusCode.OK) return (CodeStatus, "{\"error\":\"refused\"}");
+            if (asked.GetProperty("supporter_action").GetString() != "confirm") return (HttpStatusCode.OK, "{\"ok\":true}");
+            return asked.GetProperty("code").GetString() == SupporterCode
+                ? (HttpStatusCode.OK, JsonSerializer.Serialize(new { grant = SupporterGrant })) : (HttpStatusCode.Forbidden, "{}");
+        }
         if (path == "/v2/session/exchange")
         {
             var body = JsonDocument.Parse(sent).RootElement;
@@ -77,6 +89,8 @@ internal sealed class SharedSignInGateway(TimeProvider clock) : HttpMessageHandl
             _receipts[receipt] = grant == SupporterGrant;
             return (HttpStatusCode.OK, Session(grant == SupporterGrant, receipt));
         }
+        if (SessionsEnded && path == "/v2/tickets")
+            return (HttpStatusCode.Unauthorized, "{\"error\":\"SESSION_INVALID\",\"code\":\"SESSION_INVALID\",\"origin\":\"gateway\",\"action\":\"bootstrap_session\"}");
         return path.EndsWith("/refresh", StringComparison.Ordinal) ? (HttpStatusCode.OK, Session(false, null)) : (HttpStatusCode.OK, "{}");
     }
 
@@ -132,8 +146,9 @@ public sealed class ExtensionSharedSignInTests : IDisposable
     private static ExtensionSignedSessionConfig Config(string name, bool shared = true) => new("shared-v2", new Uri("https://api.zarz.moe/v2"), name + "@1.0.0",
         "extension", "spotiflac://session-grant", "FIXTURE-HMAC-V1", "X-Test-", 300, new("/bootstrap", "/challenge", "/session/exchange", "/session/refresh"), shared);
 
-    private ExtensionSignedSessionClient Client(string name, Guid? owner = null, ExtensionSharedSignIns? signIns = null) =>
-        new(Config(name), _gateway, _protector, new HashSet<string>(["https://api.zarz.moe/"]), Path.Combine(_root, name), name, timeProvider: _clock)
+    private ExtensionSignedSessionClient Client(string name, Guid? owner = null, ExtensionSharedSignIns? signIns = null, List<string>? log = null) =>
+        new(Config(name), _gateway, _protector, new HashSet<string>(["https://api.zarz.moe/"]), Path.Combine(_root, name), name, timeProvider: _clock,
+            logSink: (_, _, message) => log?.Add(message))
         {
             Shared = (signIns ?? _signIns).For(Config(name), owner, name, "8.0.0")
         };
@@ -199,6 +214,95 @@ public sealed class ExtensionSharedSignInTests : IDisposable
         Assert.Equal(["One", "Two"], access.Covers);
         _clock.Advance(TimeSpan.FromDays(31));
         Assert.Equal((false, true), (two.SupporterAccess([])!.Active, two.SupporterAccess([])!.Ended));
+    }
+
+    [Fact]
+    public async Task ASupporterSignsInWithAnEmailAndItsCode_WhileTheOldSignInStays()
+    {
+        const string email = "someone@example.com";
+        var logged = new List<string>();
+        var one = Client("one", log: logged);
+        await one.StartVerificationViewAsync(default);
+        await one.CompleteGrantViewAsync(SharedSignInGateway.Grant, default);
+        Assert.Equal("supporter_email_required", (await one.SendSupporterCodeAsync("nobody", default)).ReasonCode);
+
+        var sent = await one.SendSupporterCodeAsync($" {email} ", default);
+        Assert.Equal((ExtensionSessionStates.SignedIn, null), (sent.State, sent.ReasonCode));
+        Assert.Equal("s•••@example.com", one.SupporterAccess([])!.Code!.Email);
+        Assert.Equal("supporter_code_wait", (await one.SendSupporterCodeAsync(null, default)).ReasonCode);
+        _clock.Advance(TimeSpan.FromSeconds(46));
+        Assert.Null((await one.SendSupporterCodeAsync(null, default)).ReasonCode);
+        // A mistyped code can be typed again.
+        Assert.Equal("supporter_code_rejected", (await one.CompleteSupporterCodeAsync("111111", default)).ReasonCode);
+        Assert.NotNull(one.SupporterAccess([])!.Code);
+        var done = await one.CompleteSupporterCodeAsync("482 913", default);
+
+        Assert.Equal((ExtensionSessionStates.SignedIn, null), (done.State, done.ReasonCode));
+        var access = one.SupporterAccess([])!;
+        Assert.Equal((true, "s•••@example.com", null), (access.Active, access.Email, access.Code));
+        var asked = _gateway.Requests.Where(item => item.Path == "/v2/challenge/verify").ToArray();
+        Assert.Equal(["send", "resend", "confirm", "confirm"], asked.Select(item => JsonDocument.Parse(item.Body).RootElement.GetProperty("supporter_action").GetString()));
+        Assert.Equal(email, JsonDocument.Parse(asked[1].Body).RootElement.GetProperty("email").GetString());
+        Assert.All(asked, item => Assert.Equal("Allstarr", item.Headers["User-Agent"]));
+        Assert.All(Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories), file => Assert.DoesNotContain(email, File.ReadAllText(file), StringComparison.Ordinal));
+        Assert.All(logged, line => Assert.False(line.Contains(email, StringComparison.Ordinal) || line.Contains(SharedSignInGateway.SupporterCode, StringComparison.Ordinal)));
+        // The email is known after a restart too, until it is forgotten.
+        Assert.Null((await Client("two", signIns: SignIns()).SendSupporterCodeAsync(null, default)).ReasonCode);
+        await one.CancelSupporterCodeAsync(forget: true, default);
+        Assert.Null(one.SupporterAccess([])!.Email);
+        Assert.Equal(ExtensionSessionStates.SignedIn, (await one.ViewAsync(default)).State);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, "supporter_code_not_sent")]
+    [InlineData(HttpStatusCode.TooManyRequests, "supporter_code_wait")]
+    [InlineData(HttpStatusCode.NotFound, "supporter_code_expired")]
+    [InlineData(HttpStatusCode.BadGateway, "provider_unavailable")]
+    public async Task ACodeThatIsNotSentLeavesTheSignInAsItWas(HttpStatusCode status, string reason)
+    {
+        var one = Client("one");
+        await one.StartVerificationViewAsync(default);
+        await one.CompleteGrantViewAsync(SharedSignInGateway.Grant, default);
+        _gateway.CodeStatus = status;
+
+        var refused = await one.SendSupporterCodeAsync("someone@example.com", default);
+
+        Assert.Equal((ExtensionSessionStates.SignedIn, reason), (refused.State, refused.ReasonCode));
+        Assert.Equal((null, null), (one.SupporterAccess([])!.Code, one.SupporterAccess([])!.Email));
+        Assert.Equal("supporter_code_expired", (await one.CompleteSupporterCodeAsync(SharedSignInGateway.SupporterCode, default)).ReasonCode);
+    }
+
+    [Fact]
+    public async Task ACodeOnItsWayStillCounts_WhenTheServiceEndsTheOldSignIn()
+    {
+        var one = Client("one");
+        await one.StartVerificationViewAsync(default);
+        await one.CompleteGrantViewAsync(SharedSignInGateway.Grant, default);
+        await one.SendSupporterCodeAsync("someone@example.com", default);
+        _gateway.SessionsEnded = true;
+        _gateway.ForgetReceipts();
+        one.SignedFetch("GET", "/tickets", null, null);
+        Assert.NotEqual(ExtensionSessionStates.SignedIn, (await one.ViewAsync(default)).State);
+
+        var done = await one.CompleteSupporterCodeAsync(SharedSignInGateway.SupporterCode, default);
+
+        Assert.Equal((ExtensionSessionStates.SignedIn, null), (done.State, done.ReasonCode));
+        Assert.True(one.SupporterAccess([])!.Active);
+    }
+
+    [Fact]
+    public async Task ACodeIsAwaitedForTenMinutes_OrUntilItIsCancelled()
+    {
+        var one = Client("one");
+        await one.SendSupporterCodeAsync("someone@example.com", default);
+        await one.CancelSupporterCodeAsync(forget: false, default);
+        Assert.Null(one.SupporterAccess([])!.Code);
+        Assert.Equal(ExtensionSessionStates.SignedOut, (await one.ViewAsync(default)).State);
+
+        await one.SendSupporterCodeAsync("someone@example.com", default);
+        _clock.Advance(TimeSpan.FromMinutes(11));
+        Assert.Null(one.SupporterAccess([])!.Code);
+        Assert.Equal("supporter_code_expired", (await one.CompleteSupporterCodeAsync(SharedSignInGateway.SupporterCode, default)).ReasonCode);
     }
 
     [Fact]

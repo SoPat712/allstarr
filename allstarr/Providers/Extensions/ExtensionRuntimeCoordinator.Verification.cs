@@ -38,6 +38,35 @@ public sealed partial class ExtensionRuntimeCoordinator
         return view with { Helper = helper, HelperRetryAt = retryAt };
     }
 
+    /// <summary>Has the service email a supporter their one-time code. The connection keeps its sign-in meanwhile.</summary>
+    /// <param name="email">Null for the email the last supporter sign-in was made with.</param>
+    public Task<ExtensionSessionView> SendSupporterCodeAsync(Guid packageId, long expectedRevision, string? email, CancellationToken cancellationToken = default, Guid? accountId = null) =>
+        SupporterStepAsync(packageId, expectedRevision, client => client.SendSupporterCodeAsync(email, cancellationToken), accountId, cancellationToken);
+
+    /// <summary>Signs in with the code a supporter was sent, and every extension that shares the sign-in with it.</summary>
+    public Task<ExtensionSessionView> CompleteSupporterCodeAsync(Guid packageId, long expectedRevision, string? code, CancellationToken cancellationToken = default, Guid? accountId = null) =>
+        SupporterStepAsync(packageId, expectedRevision, client => client.CompleteSupporterCodeAsync(code, cancellationToken), accountId, cancellationToken, completes: true);
+
+    /// <summary>Drops the code a supporter was sent, and with <paramref name="forget"/> the email that was kept.</summary>
+    public Task<ExtensionSessionView> CancelSupporterCodeAsync(Guid packageId, long expectedRevision, bool forget, CancellationToken cancellationToken = default, Guid? accountId = null) =>
+        SupporterStepAsync(packageId, expectedRevision, client => client.CancelSupporterCodeAsync(forget, cancellationToken), accountId, cancellationToken);
+
+    private async Task<ExtensionSessionView> SupporterStepAsync(Guid packageId, long expectedRevision,
+        Func<ExtensionSignedSessionClient, Task<ExtensionSessionView>> step, Guid? accountId, CancellationToken cancellationToken, bool completes = false)
+    {
+        var sandbox = await RequireCurrentSandboxAsync(packageId, expectedRevision, cancellationToken);
+        var sessionAccountId = await ResolveSessionAccountIdAsync(packageId, accountId, cancellationToken);
+        using var scope = sandbox.OpenSignedSessionAccount(sessionAccountId);
+        var view = await sandbox.SupporterStepAsync(sessionAccountId, step);
+        if (completes && view.State == ExtensionSessionStates.SignedIn && view.ReasonCode == null)
+        {
+            await RequestChecksIfSignedInAsync(packageId, sessionAccountId, view, cancellationToken);
+            await LogSessionAsync(packageId, view, "Sign-in completed.", "session.granted");
+            await ShareSignInAsync(packageId, sandbox, sessionAccountId, renew: sandbox.SignedSessionClient.SupporterAccess([])?.Active == true, cancellationToken);
+        }
+        return await WithHelperAsync(packageId, sessionAccountId, sandbox, view, cancellationToken);
+    }
+
     private ExtensionSupporterAccess? SupporterAccess(ExtensionSandbox sandbox)
     {
         try

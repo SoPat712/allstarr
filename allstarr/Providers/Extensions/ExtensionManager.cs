@@ -1392,6 +1392,8 @@ public class ExtensionSandbox
         _hostBridge.SessionBeginViewAsync(cancellationToken);
     internal async Task<ExtensionSessionView> StartSupporterVerificationAsync(Guid accountId, CancellationToken cancellationToken) =>
         (await SignedSessionClient.StartSupporterVerificationViewAsync(cancellationToken)) with { AccountId = accountId };
+    internal async Task<ExtensionSessionView> SupporterStepAsync(Guid accountId, Func<ExtensionSignedSessionClient, Task<ExtensionSessionView>> step) =>
+        (await step(SignedSessionClient)) with { AccountId = accountId };
     public Task<ExtensionSessionView> CompleteSignedSessionGrantAsync(string grant, CancellationToken cancellationToken = default) =>
         _hostBridge.SessionCompleteViewAsync(grant, cancellationToken);
     public Task<ExtensionSessionView> ClearSignedSessionAsync(CancellationToken cancellationToken = default) =>

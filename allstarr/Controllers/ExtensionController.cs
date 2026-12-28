@@ -296,6 +296,25 @@ public sealed class ExtensionController(
             packageId, request.ExpectedRevision, request.Grant, cancellationToken, request.AccountId)));
     }
 
+    [HttpPost("packages/{packageId:guid}/session/supporter")]
+    public Task<IActionResult> SendSupporterCode(Guid packageId, [FromBody] SupporterSignInRequest request, CancellationToken cancellationToken) =>
+        SupporterStepAsync(runtime => runtime.SendSupporterCodeAsync(packageId, request.ExpectedRevision, request.Email, cancellationToken, request.AccountId));
+
+    [HttpPost("packages/{packageId:guid}/session/supporter/code")]
+    public Task<IActionResult> CompleteSupporterCode(Guid packageId, [FromBody] SupporterSignInRequest request, CancellationToken cancellationToken) =>
+        SupporterStepAsync(runtime => runtime.CompleteSupporterCodeAsync(packageId, request.ExpectedRevision, request.Code, cancellationToken, request.AccountId));
+
+    [HttpDelete("packages/{packageId:guid}/session/supporter")]
+    public Task<IActionResult> CancelSupporterCode(Guid packageId, [FromBody] SupporterSignInRequest request, CancellationToken cancellationToken) =>
+        SupporterStepAsync(runtime => runtime.CancelSupporterCodeAsync(packageId, request.ExpectedRevision, request.Forget, cancellationToken, request.AccountId));
+
+    private async Task<IActionResult> SupporterStepAsync(Func<ExtensionRuntimeCoordinator, Task<ExtensionSessionView>> step)
+    {
+        if (RequireAdministrator() is { } error) return error;
+        if (_runtime == null) return Conflict(new { error = "The extension runtime is unavailable." });
+        return await ControlPlaneAsync(async () => Ok(await step(_runtime)));
+    }
+
     [HttpDelete("packages/{packageId:guid}/session")]
     public async Task<IActionResult> ClearSignedSession(
         Guid packageId, [FromBody] RevisionRequest request, CancellationToken cancellationToken)
@@ -670,6 +689,16 @@ public sealed class SignedSessionStartRequest : RevisionRequest
 
     // Opens the service's page for a supporter's email, also while the connection is signed in.
     public bool Supporter { get; set; }
+}
+
+public sealed class SupporterSignInRequest : RevisionRequest
+{
+    // Left out to use the email the last supporter sign-in was made with.
+    public string? Email { get; set; }
+    public string? Code { get; set; }
+
+    // Also drops the email that was kept.
+    public bool Forget { get; set; }
 }
 
 public sealed class PermissionReviewRequest : RevisionRequest

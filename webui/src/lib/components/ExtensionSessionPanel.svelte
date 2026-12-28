@@ -23,7 +23,7 @@
 
   let session = $state<ExtensionSession | null>(null);
   let loadFailed = $state(false);
-  let busy = $state<"" | "start" | "grant" | "clear">("");
+  let busy = $state<"" | "start" | "grant" | "clear" | "send" | "code">("");
   let grant = $state("");
   let message = $state("");
   let problem = $state("");
@@ -31,7 +31,14 @@
   let startButton = $state<HTMLElement | null>(null);
   let verificationLink = $state<HTMLElement | null>(null);
   let signOutButton = $state<HTMLElement | null>(null);
-  // The service's page for a supporter's email, while its steps are open. The connection can be signed in meanwhile.
+  // A supporter's sign-in: their email, then the code the service sends there. The connection can be signed in meanwhile.
+  let emailOpen = $state(false);
+  let email = $state("");
+  let code = $state("");
+  let emailField = $state<HTMLInputElement | null>(null);
+  let codeField = $state<HTMLInputElement | null>(null);
+  let now = $state(Date.now());
+  // The service's own page for it, while its steps are open; for when the code can't be had here.
   let supporterPage = $state("");
   let supporterLink = $state<HTMLElement | null>(null);
   let supporterButton = $state<HTMLElement | null>(null);
@@ -44,6 +51,17 @@
   const helper = $derived(session?.helper ?? null);
   const helperWorking = $derived(helper === "working" && session?.state !== "signed_in");
   const retryAt = $derived(helperWorking ? (session?.helperRetryAt ?? null) : null);
+
+  const awaited = $derived(session?.supporter?.code ?? null);
+  const kept = $derived(session?.supporter?.email ?? "");
+  const resendIn = $derived(awaited ? Math.max(0, Math.ceil((Date.parse(awaited.resendAt) - now) / 1000)) : 0);
+
+  $effect(() => {
+    if (!awaited) return;
+    now = Date.now();
+    const timer = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(timer);
+  });
 
   $effect(() => {
     void packageKey;
@@ -90,7 +108,7 @@
   }
 
   async function act(
-    kind: "start" | "grant" | "clear",
+    kind: "start" | "grant" | "clear" | "send" | "code",
     operation: () => Promise<ExtensionSession>,
     success: (next: ExtensionSession) => string,
   ) {
@@ -163,6 +181,70 @@
       grant = "";
   }
 
+  async function openEmail() {
+    message = "";
+    problem = "";
+    emailOpen = true;
+    await tick();
+    emailField?.focus();
+  }
+
+  async function closeEmail() {
+    emailOpen = false;
+    email = "";
+    code = "";
+    await tick();
+    supporterButton?.focus();
+  }
+
+  async function sendCode(event?: SubmitEvent) {
+    event?.preventDefault();
+    const value = email.trim();
+    if (!awaited && !kept && !value.includes("@")) {
+      message = "";
+      problem = sessionReasonText("supporter_email_required");
+      return;
+    }
+    const sent = await act(
+      "send",
+      () => extensions.sendSupporterCode(item, value || undefined, accountId || undefined),
+      () => "",
+    );
+    if (!sent) return;
+    code = "";
+    await tick();
+    codeField?.focus();
+  }
+
+  async function completeCode(event: SubmitEvent) {
+    event.preventDefault();
+    if (!/\d/.test(code)) {
+      message = "";
+      problem = sessionReasonText("supporter_code_required");
+      return;
+    }
+    const done = await act(
+      "code",
+      () => extensions.completeSupporterCode(item, code, accountId || undefined),
+      () => "Signed in as a supporter.",
+    );
+    if (!done) return;
+    if (!session?.supporter?.active) {
+      message = "";
+      problem = "Signed in, but the service didn't say you're a supporter. Check that it's the email you donate with.";
+    }
+    await closeEmail();
+  }
+
+  async function cancelCode(forget = false) {
+    const cancelled = await act(
+      "clear",
+      () => extensions.cancelSupporterCode(item, forget, accountId || undefined),
+      () => (forget ? "Email forgotten." : "Sign-in cancelled."),
+    );
+    if (cancelled) await closeEmail();
+  }
+
   async function startSupporter() {
     const opened = await act(
       "start",
@@ -171,6 +253,7 @@
     );
     if (!opened || !session?.verificationUrl) return;
     grant = "";
+    emailOpen = false;
     supporterPage = session.verificationUrl;
     await tick();
     supporterLink?.focus();
@@ -256,8 +339,7 @@
           Open sign-in page<ExternalLink aria-hidden="true" />
         </Button>
         <small>
-          Pick “Verify with your supporter email” there and enter the code it sends you. Allstarr doesn't see your
-          email.
+          Pick “Verify with your supporter email” there and enter the code it sends you.
         </small>
       </li>
       <li>
@@ -283,6 +365,8 @@
     <div class="extension-session-actions">
       <Button size="sm" variant="outline" disabled={Boolean(busy)} onclick={() => void closeSupporter()}>Cancel</Button>
     </div>
+  {:else if awaited || emailOpen}
+    <!-- The supporter's steps below take the place of the others. -->
   {:else if session?.state === "verification_pending"}
     <!-- The helper opens a verification of its own while it works, so these steps are only for when it can't. -->
     {#if helperWorking}<p class="extension-session-message" role="status">
@@ -396,7 +480,74 @@
     </div>
   {/if}
 
-  {#if canManage && session?.supporter && !supporterPage}
+  {#if canManage && awaited && !supporterPage}
+    <form class="extension-session-email" novalidate onsubmit={event => void completeCode(event)}>
+      <Field label="Code from the email" class="grant-field" help={`Sent to ${awaited.email}. It can take a minute.`}>
+        {#snippet children({ id, describedby })}<Input
+            {id}
+            bind:ref={codeField}
+            aria-describedby={describedby}
+            bind:value={code}
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength={32}
+          />{/snippet}
+      </Field>
+      <div class="extension-session-actions">
+        <Button type="submit" size="sm" disabled={Boolean(busy)}>
+          {busy === "code" ? "Signing in…" : "Sign in"}
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={Boolean(busy) || resendIn > 0}
+          onclick={() => {
+            email = "";
+            void sendCode();
+          }}
+        >
+          {busy === "send" ? "Sending…" : resendIn > 0 ? `Send a new code in ${resendIn} s` : "Send a new code"}
+        </Button>
+        <Button size="sm" variant="outline" disabled={Boolean(busy)} onclick={() => void cancelCode()}>
+          {busy === "clear" ? "Cancelling…" : "Cancel"}
+        </Button>
+      </div>
+    </form>
+  {:else if canManage && emailOpen && session?.supporter && !supporterPage}
+    <form class="extension-session-email" novalidate onsubmit={event => void sendCode(event)}>
+      <Field
+        label="Supporter email"
+        class="grant-field"
+        help={kept
+          ? `Leave it empty to use ${kept} again.`
+          : "The one you donate with on Ko-fi or Patreon. The service sends a code there. Allstarr keeps the email, encrypted, for next time."}
+      >
+        {#snippet children({ id, describedby })}<Input
+            {id}
+            bind:ref={emailField}
+            type="email"
+            aria-describedby={describedby}
+            bind:value={email}
+            autocomplete="email"
+            autocapitalize="off"
+            spellcheck="false"
+            maxlength={254}
+          />{/snippet}
+      </Field>
+      <div class="extension-session-actions">
+        <Button type="submit" size="sm" disabled={Boolean(busy)}>
+          {busy === "send" ? "Sending…" : "Send code"}
+        </Button>
+        <Button size="sm" variant="secondary" disabled={Boolean(busy)} onclick={() => void startSupporter()}>
+          Use their page instead
+        </Button>
+        {#if kept}<Button size="sm" variant="outline" disabled={Boolean(busy)} onclick={() => void cancelCode(true)}>
+            Forget this email
+          </Button>{/if}
+        <Button size="sm" variant="outline" disabled={Boolean(busy)} onclick={() => void closeEmail()}>Cancel</Button>
+      </div>
+    </form>
+  {:else if canManage && session?.supporter && !supporterPage}
     <div class="extension-session-supporter">
       <p>{supporterText(session.supporter)}</p>
       <Button
@@ -404,7 +555,7 @@
         size="sm"
         variant="outline"
         disabled={Boolean(busy)}
-        onclick={() => void startSupporter()}
+        onclick={() => void openEmail()}
       >
         {session.supporter.active ? "Use another supporter email" : "Use a supporter email"}
       </Button>
@@ -429,6 +580,13 @@
   }
   .extension-session-steps :global(.grant-field) {
     flex: 1 1 14rem;
+  }
+  .extension-session-email {
+    display: grid;
+    gap: var(--space-3);
+    max-width: 32rem;
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--color-edge);
   }
   .extension-session-supporter {
     display: flex;

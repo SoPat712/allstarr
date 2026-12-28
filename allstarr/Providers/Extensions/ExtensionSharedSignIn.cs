@@ -12,7 +12,14 @@ namespace allstarr.Core.Extensions;
 /// <param name="Until">When the service ends it, if it said.</param>
 /// <param name="Ended">It was active before and the service no longer grants it.</param>
 /// <param name="Covers">The extensions this one sign-in serves.</param>
-public sealed record ExtensionSupporterAccess(bool Active, DateTimeOffset? Until, bool Ended, IReadOnlyList<string> Covers);
+/// <param name="Email">The email it was made with, mostly hidden; null when none is kept.</param>
+/// <param name="Code">The code the service was asked to send; null when none is awaited.</param>
+public sealed record ExtensionSupporterAccess(bool Active, DateTimeOffset? Until, bool Ended, IReadOnlyList<string> Covers,
+    string? Email = null, ExtensionSupporterCode? Code = null);
+
+/// <summary>A one-time code on its way to a supporter's email.</summary>
+/// <param name="ResendAt">From then on the service sends another one.</param>
+public sealed record ExtensionSupporterCode(string Email, DateTimeOffset ResendAt);
 
 /// <summary>The sign-in an extension shares, and the exact package it runs: a service lists the packages that may.</summary>
 internal sealed record ExtensionSharedSignInUse(ExtensionSharedSignIn SignIn, string PackageSha256, string PackageVersion);
@@ -70,6 +77,18 @@ internal sealed class ExtensionSharedSignIn
             }
         }
     }
+
+    /// <summary>The email a supporter signed in with, kept so that a new code needs no typing.</summary>
+    public string? SupporterEmail { get { lock (_gate) return Load().SupporterEmail; } }
+
+    public void KeepSupporterEmail(string? email)
+    {
+        lock (_gate)
+            if (Load() is var saved && saved.SupporterEmail != email) Save(saved with { SupporterEmail = email });
+    }
+
+    /// <summary>Enough of an email to recognize it by: its first letter and its domain.</summary>
+    public static string Hidden(string email) => email.LastIndexOf('@') is > 0 and var at ? $"{email[0]}•••{email[at..]}" : "•••";
 
     public bool Lists(string body, ExtensionSharedSignInUse use)
     {
@@ -193,7 +212,8 @@ internal sealed class ExtensionSharedSignIn
 
     private sealed record Saved(byte[] Seed, string Receipt, bool Supporter = false,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? SupporterUntil = null,
-        bool SupporterEnded = false, DateTimeOffset AcceptedAt = default);
+        bool SupporterEnded = false, DateTimeOffset AcceptedAt = default,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SupporterEmail = null);
 }
 
 /// <summary>The shared sign-ins of this server, one per service and owner.</summary>

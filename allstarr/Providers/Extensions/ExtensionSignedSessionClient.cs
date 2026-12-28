@@ -51,7 +51,7 @@ public static class ExtensionSessionStates
 
 internal sealed record ExtensionSessionChallenge(string VerificationUrl, string ExpiresAt);
 
-internal sealed class ExtensionSignedSessionClient
+internal sealed partial class ExtensionSignedSessionClient
 {
     private const int MaximumResponseBytes = 4 * 1024 * 1024;
     private static readonly TimeSpan RefreshSkew = TimeSpan.FromHours(1);
@@ -343,7 +343,8 @@ internal sealed class ExtensionSignedSessionClient
     {
         if (Shared is not { } use || !SupportsAutomaticVerification) return null;
         var (active, until, ended) = use.SignIn.Supporter;
-        return new(active, until, ended, covers);
+        var code = SupporterStep is { } step ? new ExtensionSupporterCode(ExtensionSharedSignIn.Hidden(step.Email), step.ResendAt) : null;
+        return new(active, until, ended, covers, use.SignIn.SupporterEmail is { } email ? ExtensionSharedSignIn.Hidden(email) : null, code);
     }
 
     // The shared sign-in, when the service lists this exact version of the extension for it.
@@ -596,7 +597,8 @@ internal sealed class ExtensionSignedSessionClient
         };
         Save(cleared);
         if (call != "user_clear") _renewalExpiresAt = record.ExpiresAt;
-        _pendingAuthUrl = null;
+        // Somebody waiting for a supporter's code can still finish with it.
+        if (SupporterStep == null) _pendingAuthUrl = null;
         _lastRenewalFailure = "verification_required";
         return cleared;
     }
@@ -805,6 +807,7 @@ internal sealed class ExtensionSignedSessionClient
                 !string.IsNullOrEmpty(verification.UserInfo))
                 return SessionResult.Failed("unexpected_response", "session bootstrap returned an unsafe verification link");
             _pendingAuthUrl = verification.AbsoluteUri;
+            _pendingChallengeId = boot?.ChallengeId;
             _pendingShared = (shared, startedAt);
             if (!_pendingForRenewal)
             {
