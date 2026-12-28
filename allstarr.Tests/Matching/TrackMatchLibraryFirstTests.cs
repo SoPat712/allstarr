@@ -48,7 +48,14 @@ public sealed class TrackMatchLibraryFirstTests
         // A guest one copy names by a longer or differently spelled name, in either direction.
         { "Sunroof", "Nicky Youre & hey daisy", "Sunroof - Single", 163_000, "Sunroof", "Nicky Youre, dazy", "Sunroof", 163_025 },
         { "Sunroof", "Nicky Youre & dazy", null, 163_025, "Sunroof", "Nicky Youre, hey daisy", "Sunroof", 163_000 },
-        { "Kamikaze", "Lil Mosey", "Northsbest (Extended)", 139_400, "Kamakazi", "Lil Mosey", "Northsbest", 139_200 }
+        { "Kamikaze", "Lil Mosey", "Northsbest (Extended)", 139_400, "Kamakazi", "Lil Mosey", "Northsbest", 139_200 },
+        // A single whose file leaves the subtitle out of the title and the album, and a guest named after an "x".
+        { "death bed (coffee for your head)", "Powfu, beabadoobee", "death bed (coffee for your head)", 173_333,
+          "death bed", "Powfu, beabadoobee", "death bed", 173_333 },
+        { "death bed", "Powfu, beabadoobee", "death bed - Single", 173_333,
+          "death bed (coffee for your head)", "Powfu, beabadoobee", "death bed (coffee for your head)", 173_333 },
+        { "des fleurs x stromae", "Tove Lo, Stromae", "des fleurs x stromae", 172_544,
+          "des fleurs", "Tove Lo, Stromae", "des fleurs", 172_544 }
     };
 
     [Theory]
@@ -120,6 +127,25 @@ public sealed class TrackMatchLibraryFirstTests
         var source = Source(title, "Dominic Fike", null, 186_100);
         var library = Library(libraryTitle, "Dominic Fike", null, 186_066);
         var result = new TrackMatchDecisionEngine().Decide(Scope(), source, [library]);
+        Assert.NotEqual(TrackMatchReviewState.Accepted, result.State);
+    }
+
+    [Theory]
+    // The subtitle names another recording, the length differs, or the album doesn't leave the subtitle out too.
+    [InlineData("Night Drive (Reprise)", "Ada Reed", "Night Drive (Reprise)", "Night Drive", "Ada Reed", "Night Drive", 0)]
+    [InlineData("Night Drive (Nina's Version)", "Ada Reed", "Night Drive (Nina's Version)", "Night Drive", "Ada Reed", "Night Drive", 0)]
+    [InlineData("Night Drive (Acoustic)", "Ada Reed", "Night Drive (Acoustic)", "Night Drive", "Ada Reed", "Night Drive", 0)]
+    [InlineData("Night Drive (coffee at dawn)", "Ada Reed", "Night Drive (coffee at dawn)", "Night Drive", "Ada Reed", "Night Drive", 4_000)]
+    [InlineData("Night Drive (coffee at dawn)", "Ada Reed", "Night Drive (coffee at dawn)", "Night Drive", "Ada Reed", "Harbor Lights", 0)]
+    // The guest after the "x" isn't credited on both copies, or the length differs.
+    [InlineData("Night Drive x June Park", "Ada Reed, June Park", "Night Drive x June Park", "Night Drive", "Ada Reed", "Night Drive", 0)]
+    [InlineData("Night Drive x June Park", "Ada Reed", "Night Drive x June Park", "Night Drive", "Ada Reed", "Night Drive", 0)]
+    [InlineData("Night Drive x June Park", "Ada Reed, June Park", "Night Drive", "Night Drive", "Ada Reed, June Park", "Night Drive", 4_000)]
+    public void ASubtitleOrGuestThatMayMeanAnotherRecordingStaysAQuestion(string title, string artist, string album,
+        string libraryTitle, string libraryArtist, string libraryAlbum, long longer)
+    {
+        var result = new TrackMatchDecisionEngine().Decide(Scope(), Source(title, artist, album, 180_000),
+            [Library(libraryTitle, libraryArtist, libraryAlbum, 180_000 + longer)]);
         Assert.NotEqual(TrackMatchReviewState.Accepted, result.State);
     }
 

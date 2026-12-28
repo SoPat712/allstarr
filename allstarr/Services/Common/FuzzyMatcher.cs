@@ -280,6 +280,9 @@ public static partial class FuzzyMatcher
     [System.Text.RegularExpressions.GeneratedRegex(@"(?:\s+[-–—]\s+(?<note>[^\(\)\[\]]+?)|\s*[\(\[](?<note>[^\(\)\[\]]+)[\)\]])\s*$")]
     private static partial System.Text.RegularExpressions.Regex TrailingNoteRegex();
 
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?<=\S)\s+[x×]\s+(?<names>\S.*)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex TrailingArtistsRegex();
+
     [System.Text.RegularExpressions.GeneratedRegex(@"^\s*(?:super\s+)?(?:(?:\d+(?:st|nd|rd|th)\s+)?anniversary|expanded|deluxe)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex AlbumEditionNoteRegex();
 
@@ -318,6 +321,17 @@ public static partial class FuzzyMatcher
                bracketed && albums.Any(album => (" " + NormalizeForMatching(album ?? "") + " ").Contains(normalized, StringComparison.Ordinal))
             ? null
             : title[..match.Index].Trim();
+    }
+
+    /// <summary>The title without a last " x Artist" that only names credited artists, or null when it ends in none.</summary>
+    /// <param name="credited">The artists' names as <see cref="NormalizeForMatching"/> writes them.</param>
+    public static string? WithoutTrailingArtists(string title, IReadOnlySet<string> credited)
+    {
+        var match = TrailingArtistsRegex().Match(title);
+        return match.Success && SplitCredits(match.Groups["names"].Value) is { Count: > 0 } names &&
+               names.All(name => credited.Contains(NormalizeForMatching(name)))
+            ? title[..match.Index].Trim()
+            : null;
     }
 
     // Services print "F**k" where the file says "Fuck"; each star stands for one letter.

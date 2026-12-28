@@ -681,13 +681,22 @@ internal static class TrackMatchSignals
         if (FuzzyMatcher.TitlesEqualAllowingCensoring(left, right)) return right.Contains('*') ? left : right;
         // A film after a dash or a subtitle only one copy prints, on a copy of the same length.
         if (!DurationsMatch(sourceTrack, candidateTrack, 2)) return null;
-        if (FuzzyMatcher.WithoutTrailingNote(left, sourceTrack.Album, candidateTrack.Album) is { } shorterLeft &&
-            FuzzyMatcher.TitlesEqualAllowingCensoring(shorterLeft, right))
-            return right;
-        return FuzzyMatcher.WithoutTrailingNote(right, sourceTrack.Album, candidateTrack.Album) is { } shorterRight &&
-               FuzzyMatcher.TitlesEqualAllowingCensoring(left, shorterRight)
-            ? left
-            : null;
+        var credited = FuzzyMatcher.SplitCredits(sourceTrack.Artist).Select(FuzzyMatcher.NormalizeForMatching)
+            .Intersect(FuzzyMatcher.SplitCredits(candidateTrack.Artist).Select(FuzzyMatcher.NormalizeForMatching), StringComparer.Ordinal)
+            .ToHashSet(StringComparer.Ordinal);
+        if (IsShorter(left, sourceTrack.Album, right, candidateTrack.Album)) return right;
+        return IsShorter(right, candidateTrack.Album, left, sourceTrack.Album) ? left : null;
+
+        bool IsShorter(string longer, string? album, string shorter, string? otherAlbum) =>
+            Equal(FuzzyMatcher.WithoutTrailingNote(longer, album, otherAlbum), shorter) ||
+            // A single is named after its song, so the copy that leaves out the subtitle leaves it out of the album too.
+            Equal(FuzzyMatcher.WithoutTrailingNote(longer), shorter) && NamedAfter(album, longer) && NamedAfter(otherAlbum, shorter) ||
+            // "des fleurs x stromae", when both copies credit Stromae.
+            Equal(FuzzyMatcher.WithoutTrailingArtists(longer, credited), shorter);
+
+        static bool Equal(string? left, string right) => left != null && FuzzyMatcher.TitlesEqualAllowingCensoring(left, right);
+        static bool NamedAfter(string? album, string title) => FuzzyMatcher.NormalizeAlbumForMatching(album) is { Length: > 0 } name &&
+            name == FuzzyMatcher.NormalizeAlbumForMatching(title);
     }
 
     // A library file spelled a letter or two differently ("Kamakazi" for "Kamikaze") by the same main artist and of
