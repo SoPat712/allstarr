@@ -149,8 +149,14 @@ public static partial class SearchRelevanceRanker
     // Services name a guest in the song's credits, in its title ("Levitating (feat. DaBaby)") or in both.
     private static HashSet<string>[] Guests(string name, string? artist, IEnumerable<string>? otherCredits) =>
         FuzzyMatcher.SplitCredits(artist).Skip(1).Concat(otherCredits ?? [])
-            .Concat(GuestsInTitleRegex().Matches(name).SelectMany(match => FuzzyMatcher.SplitCredits(match.Groups["who"].Value)))
+            .Concat(GuestsInTitle(name))
             .Distinct(StringComparer.OrdinalIgnoreCase).Take(GuestsRead).Select(Tokens).Where(words => words.Count > 0).ToArray();
+
+    private static IEnumerable<string> GuestsInTitle(string title) =>
+        GuestsInTitleRegex().Matches(title).SelectMany(match => FuzzyMatcher.SplitCredits(match.Groups["who"].Value));
+
+    /// <summary>Everybody a song names beside its main artist, in its credits or its title.</summary>
+    internal static IEnumerable<string> GuestsOf(string title, string? artist) => FuzzyMatcher.SplitCredits(artist).Skip(1).Concat(GuestsInTitle(title));
 
     /// <param name="Words">What was typed beside the names of the song's artists.</param>
     /// <param name="ByMainArtist">Whether the main artist is among the names typed, or only a guest.</param>
@@ -206,8 +212,8 @@ public static partial class SearchRelevanceRanker
 
     public static double ScoreSong(string query, string title, string? artist, string? album = null,
         string? albumArtist = null, double? durationSeconds = null, bool provenRecording = false,
-        bool hasKnownDurationVersion = false, CancellationToken cancellationToken = default) =>
-        ScoreSong(query, title, artist, album, albumArtist, durationSeconds, provenRecording, hasKnownDurationVersion, null, null, cancellationToken);
+        bool hasKnownDurationVersion = false, IEnumerable<string>? guests = null, CancellationToken cancellationToken = default) =>
+        ScoreSong(query, title, artist, album, albumArtist, durationSeconds, provenRecording, hasKnownDurationVersion, null, guests, cancellationToken);
 
     private static double ScoreSong(string query, string title, string? artist, string? album,
         string? albumArtist, double? durationSeconds, bool provenRecording,

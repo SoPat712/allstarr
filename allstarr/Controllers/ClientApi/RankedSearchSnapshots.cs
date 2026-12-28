@@ -49,11 +49,22 @@ internal sealed record RankedSearchRow(JsonObject Item, string Section, Song? So
     /// <summary>The other copies joined in this row. Any of them can prove that one more belongs here.</summary>
     internal List<RankedSearchRow> Copies { get; } = [];
 
+    // Whom the joined copies name on the song. One service's "Fortnight" is another's "Fortnight (feat. Post Malone)", and
+    // whoever types his name means this row, whichever copy leads it.
+    private readonly HashSet<string> guests = new(StringComparer.OrdinalIgnoreCase);
+
+    private IEnumerable<string> Guests() => guests.Concat(Section != "songs" ? []
+        : Song is { } song ? SearchRelevanceRanker.GuestsOf(song.Title, SearchRelevanceRanker.Credits(song))
+        : SearchRelevanceRanker.GuestsOf(Native!.Name, Native.ArtistText));
+
     internal void StandsForToo(RankedSearchRow copy)
     {
         foreach (var (id, name) in copy.Sources()) Joined.TryAdd(id, name);
         Copies.Add(copy);
         Copies.AddRange(copy.Copies);
+        var known = guests.Count;
+        guests.UnionWith(copy.Guests());
+        if (guests.Count > known) Scores.Clear();
     }
 
     private string? key;
@@ -79,9 +90,9 @@ internal sealed record RankedSearchRow(JsonObject Item, string Section, Song? So
         if (Scores.TryGetValue(query, out var cached)) return cached;
         var value = this switch
         {
-            { Song: { } song } => SearchRelevanceRanker.ScoreSong(query, song, cancellationToken: token),
+            { Song: { } song } => SearchRelevanceRanker.ScoreSong(query, song, guests: guests, cancellationToken: token),
             { Native: { Kind: MusicItemKind.Song } native } => SearchRelevanceRanker.ScoreSong(query, native.Name, native.ArtistText,
-                native.AlbumText, native.AlbumArtistText, native.DurationSeconds, provenRecording: true, cancellationToken: token),
+                native.AlbumText, native.AlbumArtistText, native.DurationSeconds, provenRecording: true, guests: guests, cancellationToken: token),
             { Native: { Kind: MusicItemKind.Artist } native } => SearchRelevanceRanker.ScoreArtist(query, native.Name, native.ArtistText, token),
             { Native: { } native } => SearchRelevanceRanker.Score(query, native.Name, native.ArtistText, cancellationToken: token),
             { Album: { } album } => SearchRelevanceRanker.ScoreAlbum(query, album, token),

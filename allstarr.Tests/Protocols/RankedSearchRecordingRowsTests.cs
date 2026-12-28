@@ -29,6 +29,24 @@ public sealed class RankedSearchRecordingRowsTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASongTypedWithAGuestOnlyOneServiceNamesIsFoundWhicheverCopyLeads(bool titled)
+    {
+        await using var search = new Search(["songs"], query: "walk dua lipa");
+        await search.AddAsync("deezer", Song("ext-deezer-song-1", "deezer", "Walk", "Walk", 152, "GBAHT2100001"),
+            Song("ext-deezer-song-9", "deezer", "Walk Dua", "Other", 200));
+        var named = Song("ext-tidal-song-2", "tidal", titled ? "Walk (feat. Dua Lipa)" : "Walk", "Walk", 152, "GBAHT2100001");
+        if (!titled) named.Song!.Artists = ["Griff", "Dua Lipa"];
+        await search.AddAsync("tidal", named);
+
+        var songs = (await search.FinalAsync())["sections"]!["songs"]!.AsArray();
+
+        Assert.Equal(["ext-deezer-song-1", "ext-deezer-song-9"], songs.Select(Id));
+        Assert.Equal([("deezer", "ext-deezer-song-1"), ("tidal", "ext-tidal-song-2")], Copies(songs[0]!));
+    }
+
+    [Theory]
     [InlineData("deezer", "ext-deezer-song-123")]
     [InlineData("spotiflac-deezer", "ext-spotiflac-deezer-song-deezer:123")]
     public async Task TwoSourcesCopiesOfOneServiceSongAreOneRowLedByTheSourceFirstInTheOrder(string first, string expected)
@@ -186,9 +204,9 @@ public sealed class RankedSearchRecordingRowsTests
         private readonly RankedSearchSnapshots snapshots;
         private readonly Task running;
 
-        internal Search(IReadOnlyList<string> sections, IReadOnlyList<string>? sourceOrder = null)
+        internal Search(IReadOnlyList<string> sections, IReadOnlyList<string>? sourceOrder = null, string query = "walk griff")
         {
-            snapshots = new("walk griff", 20, sections, "deezer", new ManualTimeProvider(),
+            snapshots = new(query, 20, sections, "deezer", new ManualTimeProvider(),
                 (value, _) => { emitted.Writer.TryWrite(RankedSearchSnapshotJson.Of(value)); return Task.CompletedTask; },
                 sourceOrder: sourceOrder);
             running = snapshots.RunAsync(CancellationToken.None);
