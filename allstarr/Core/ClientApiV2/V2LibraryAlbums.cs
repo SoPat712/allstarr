@@ -472,7 +472,7 @@ public sealed partial class V2LibraryAlbums(ListeningLibraries? libraries = null
                 try
                 {
                     using var stop = new CancellationTokenSource(BackgroundSearch);
-                    var background = V2AutoplayReader.Bounded(execution, DateTimeOffset.UtcNow.Add(BackgroundSearch), stop.Token);
+                    var background = V2AutoplayReader.Bounded(execution, DateTimeOffset.UtcNow.Add(BackgroundSearch), stop.Token) with { SearchEveryService = true };
                     var found = await catalog.AlbumTwinCandidatesAsync(background, title, artist, Compared, BackgroundSearch);
                     await store.SetAsync(key, new SearchedAlbums(DateTimeOffset.UtcNow, found.Count > 0 ? [.. found.Select(item => item.Id)] : last?.AlbumIds ?? []), RememberedFor);
                 }

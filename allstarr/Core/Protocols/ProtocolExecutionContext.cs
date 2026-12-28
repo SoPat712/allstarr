@@ -39,6 +39,11 @@ public sealed record ProtocolExecutionContext
     /// <summary>Asks the services again instead of using what they answered to the same search a while ago.</summary>
     internal bool RefreshSearch { get; init; }
     /// <summary>
+    /// Lets a search take its whole time for every service instead of answering once a few have results: nobody waits
+    /// for it, and it needs to know which services have something rather than to show something soon.
+    /// </summary>
+    internal bool SearchEveryService { get; init; }
+    /// <summary>
     /// The only services a streamed search asks, by id; null asks every service the listener uses. Naming a service picks
     /// it by hand, so one set to Manual only is asked too, but one that is off or closed to the listener still isn't.
     /// </summary>

@@ -568,8 +568,8 @@ public sealed partial class ProtocolProviderGateway(
                 answer.Result.Albums.Count > 0 || answer.Result.Artists.Count > 0;
         }
         // The preferred source and two others are plenty, so a search answered from cache doesn't sit out the window.
-        await WaitForFirstAnswersAsync(awaited.Select(index => (Task)searchTasks[index]).ToArray(), () => awaited.Any(Useful), settings,
-            protocol.CancellationToken, () => awaited.Length > 0 && searchTasks[awaited[0]].IsCompleted && awaited.Count(Useful) >= 3, answerBy,
+        await WaitForFirstAnswersAsync(awaited.Select(index => (Task)searchTasks[index]).ToArray(), () => !protocol.SearchEveryService && awaited.Any(Useful), settings,
+            protocol.CancellationToken, () => !protocol.SearchEveryService && awaited.Length > 0 && searchTasks[awaited[0]].IsCompleted && awaited.Count(Useful) >= 3, answerBy,
             app == null ? null : () => app.ServiceAnswered(awaited.Any(Fits)));
         // Once every automatic source has answered, one still at work (a manual-only source answering from its cache, say)
         // gets a moment more, never longer.

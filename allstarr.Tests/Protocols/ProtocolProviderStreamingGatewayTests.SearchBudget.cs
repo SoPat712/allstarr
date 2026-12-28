@@ -167,6 +167,29 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(["monochrome"], SearchProviders(result));
     }
 
+    [Fact]
+    public async Task MetadataSearch_ForEveryServiceDoesNotAnswerWithTheFirstThree()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var slower = DelayedSearchProvider("spotiflac-tidal-web", clock, TimeSpan.FromSeconds(2));
+        var never = DelayedSearchProvider("spotiflac-soundcloud", clock, TimeSpan.FromSeconds(8));
+        var gateway = BudgetGateway(clock, new TestMemoryApplicationCache(), DelayedSearchProvider("deezer", clock, TimeSpan.Zero).Object,
+            DelayedSearchProvider("qobuz", clock, TimeSpan.Zero).Object, DelayedSearchProvider("monochrome", clock, TimeSpan.Zero).Object,
+            slower.Object, never.Object);
+
+        var search = gateway.SearchAsync(Context() with { SearchEveryService = true }, "Track Artist", 0, 10, 0);
+        await clock.WaitForTimersAsync(TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(2));
+        clock.Advance(TimeSpan.FromSeconds(2));
+        await Task.Delay(50, guard.Token);
+        Assert.False(search.IsCompleted);
+        clock.Advance(TimeSpan.FromMilliseconds(1500));
+        var result = await search.WaitAsync(guard.Token);
+        Assert.Contains("spotiflac-tidal-web", SearchProviders(result));
+        Assert.DoesNotContain("spotiflac-soundcloud", SearchProviders(result));
+        Assert.True(result.Incomplete);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

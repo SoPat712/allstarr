@@ -81,7 +81,7 @@ public sealed partial class V2LibraryAlbums
                 try
                 {
                     using var stop = new CancellationTokenSource(BackgroundSearch);
-                    var background = V2AutoplayReader.Bounded(execution, DateTimeOffset.UtcNow.Add(BackgroundSearch), stop.Token);
+                    var background = V2AutoplayReader.Bounded(execution, DateTimeOffset.UtcNow.Add(BackgroundSearch), stop.Token) with { SearchEveryService = true };
                     (releases, complete) = await CompareAsync(background, id, album, title, artist, known);
                 }
                 // What was known stays, and a later read tries again.
