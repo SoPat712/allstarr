@@ -40,9 +40,13 @@ async function openExport(page: Page) {
   const panel = page.getByRole("dialog", { name: "Test playlist" });
   await clickWhenStable(panel.getByRole("button", { name: "Actions" }));
   // The exports share one entry; its choices are opened from the keyboard so the menu can't move under the pointer.
-  await page.getByRole("menuitem", { name: "Export", exact: true }).focus();
-  await page.keyboard.press("ArrowRight");
   const item = page.getByRole("menuitem", { name: "Playlist…", exact: true });
+  await expect(async () => {
+    // A key pressed while the menu is still opening is lost.
+    await page.getByRole("menuitem", { name: "Export", exact: true }).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(item).toBeVisible({ timeout: 1000 });
+  }).toPass();
   await expect(item).toBeEnabled();
   await item.focus();
   await page.keyboard.press("Enter");
