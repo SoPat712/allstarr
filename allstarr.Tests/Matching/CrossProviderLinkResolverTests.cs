@@ -202,7 +202,8 @@ public sealed class CrossProviderLinkResolverTests
             [new("tidal", ProviderResourceKind.Track, "42")], Actor(), "fixture", default));
         Assert.True(result.Verified);
         Assert.Equal("99", result.ExternalId);
-        Assert.Equal(3, handler.Calls);
+        // The song.link page names Deezer only, so UniTune is asked for the rest.
+        Assert.Equal(2, handler.Calls);
         metadata.VerifyAll();
     }
 

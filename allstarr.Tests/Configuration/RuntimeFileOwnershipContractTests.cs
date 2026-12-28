@@ -41,6 +41,7 @@ public sealed class RuntimeFileOwnershipContractTests
             ["Core/Enrichment/TagLibManagedMetadataWriter.cs"] = "managed audio and artwork",
             ["Providers/Extensions/ExtensionSdkV1.cs"] = "extension packages",
             ["Providers/Extensions/ExtensionSignedSessionClient.cs"] = "protected extension session",
+            ["Providers/Extensions/ExtensionSharedSignIn.cs"] = "protected key and receipt of the sign-in extensions of one service share",
             ["Core/ListeningHistory/ListeningHistoryImportPersistence.cs"] = "bounded listening-history upload",
             ["Core/Matching/LibraryDuplicates.Quarantine.cs"] = "duplicate copies Allstarr placed, moved aside to its quarantine folder and back",
             ["Core/Matching/LibraryFileCodes.cs"] = "nothing: it opens a library file's tags only to read the recording code",
@@ -122,6 +123,7 @@ public sealed class RuntimeFileOwnershipContractTests
         {
             "Providers/Extensions/ExtensionSdkV1.cs",
             "Providers/Extensions/ExtensionSignedSessionClient.cs",
+            "Providers/Extensions/ExtensionSharedSignIn.cs",
             "Core/Enrichment/LibraryPromotionService.cs",
             "Core/Enrichment/TagLibManagedMetadataWriter.cs",
             "Core/ManagedFiles/FilePlacementService.cs",
