@@ -539,6 +539,39 @@ public sealed partial class TrackRematchAllIntegrationTests
             item.Category == "track-rematch")).Outcome);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "Sqlite")]
+    public async Task A_song_whose_file_was_deleted_moves_to_the_copy_that_is_left(bool libraryAway)
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new DbFactory(database.Options);
+        var now = new DateTimeOffset(2026, 8, 26, 12, 0, 0, TimeSpan.Zero);
+        var clock = new Clock(now);
+        var (userId, snapshotId, keptId) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        var access = new TestBackendLibraryAccess(factory, "music");
+        await SeedUnavailableLibraryAsync(factory, Queue(factory, clock), access, userId, snapshotId, "", now);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            (await db.LibraryTracks.SingleAsync()).IndexedAt = LibraryTrackRecord.Gone;
+            db.LibraryTracks.Add(Local(keptId, userId, "Missing", libraryAway ? now.AddMinutes(-61) : now));
+            await db.SaveChangesAsync();
+        }
+        var configuration = new ConfigurationManager { ["Jellyfin:Url"] = "https://jellyfin.test", ["Jellyfin:ApiKey"] = "fixture" };
+        var commands = new TrackMatchCommandService(factory, new TrackMatchDecisionEngine(),
+            new ProviderAccountResolver(factory), clock, access, configuration: configuration);
+
+        var result = await commands.RematchSnapshotAsync(new TrackMatchActor(userId, true), snapshotId, "snapshot-rematch");
+
+        // A library that hasn't been read for an hour says nothing yet about the copy that is left.
+        Assert.Equal(!libraryAway, result.Succeeded);
+        await using var verification = await factory.CreateDbContextAsync();
+        var latest = await verification.TrackMatches.OrderByDescending(item => item.DecisionVersion).FirstAsync();
+        if (libraryAway) Assert.NotEqual(keptId, latest.LibraryTrackId);
+        else Assert.Equal((keptId, TrackMatchState.Accepted), (latest.LibraryTrackId!.Value, latest.State));
+    }
+
     private static async Task<Guid> AddNewerSnapshotAsync(DbFactory factory, Guid originalId, DateTimeOffset now)
     {
         await using var db = await factory.CreateDbContextAsync();

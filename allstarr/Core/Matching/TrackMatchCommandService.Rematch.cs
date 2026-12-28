@@ -502,12 +502,16 @@ public sealed partial class TrackMatchCommandService
             (string.IsNullOrWhiteSpace(configuration["Jellyfin:Url"]) || string.IsNullOrWhiteSpace(configuration["Jellyfin:ApiKey"])))
             return false;
         if (access.Context == null || !access.Access.Succeeded) return false;
-        var existing = candidates.FirstOrDefault(item => item.Id == existingLocalId);
+        // A song the media server itself says it no longer has isn't coming back: the library is there without it, and the
+        // song is matched again. Its own index time is only that mark, so the library's other songs tell how fresh it is.
+        var existing = candidates.FirstOrDefault(item => item.Id == existingLocalId) ??
+            await LibraryTrackAccess.Query(db, access, includeGone: true)
+                .FirstOrDefaultAsync(item => item.Id == existingLocalId && item.IndexedAt == LibraryTrackRecord.Gone, cancellationToken);
         if (existing == null) return false;
         var lastIndexedAt = candidates.Where(item =>
                 item.BackendLibraryId == existing.BackendLibraryId)
-            .Max(item => item.IndexedAt);
-        if (clock.UtcNow - lastIndexedAt >= LocalLibraryAvailability.MaximumIndexAge) return false;
+            .Max(item => (DateTimeOffset?)item.IndexedAt);
+        if (lastIndexedAt == null || clock.UtcNow - lastIndexedAt >= LocalLibraryAvailability.MaximumIndexAge) return false;
         var failures = await db.Jobs.AsNoTracking()
             .Where(item => item.Type == "library.index" && item.OwnerUserId == snapshot.OwnerUserId &&
                 item.LastErrorCode != null && item.LastAttemptCompletedAt >= lastIndexedAt)
