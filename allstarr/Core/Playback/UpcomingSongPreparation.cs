@@ -16,6 +16,9 @@ public sealed class UpcomingSongPreparation(
     IUpcomingTrackPreparation preparation, TimeProvider? timeProvider = null,
     IPlaybackDeliveryActivitySource? activity = null) : BackgroundService
 {
+    // Somebody flicking through a queue leaves a song within seconds, and preparing for them asks services for nothing.
+    // Past that, a song is as likely to be skipped before half a minute as after it, and the next one should be ready.
+    private static readonly TimeSpan Settled = TimeSpan.FromSeconds(10);
     private readonly object gate = new();
     private readonly Dictionary<DeviceKey, DeviceState> devices = [];
     private readonly HashSet<Task> work = [];
@@ -104,8 +107,7 @@ public sealed class UpcomingSongPreparation(
                     continue;
                 }
                 if (state.Context == null || state.Paused || state.Quality == ProviderAudioQuality.DataSaver ||
-                    (state.PositionTicks is { } ticks ? ticks < TimeSpan.FromSeconds(30).Ticks :
-                        now - state.StartedAt < TimeSpan.FromSeconds(30))) continue;
+                    (state.PositionTicks is { } ticks ? ticks < Settled.Ticks : now - state.StartedAt < Settled)) continue;
                 if (runningListeners.Count >= 2 || runningListeners.Contains(key.Owner)) continue;
                 var item = state.Next.FirstOrDefault();
                 if (string.IsNullOrWhiteSpace(item) || item.Length > 500 ||

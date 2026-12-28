@@ -65,17 +65,17 @@ public sealed class UpcomingSongPreparationTests
     }
 
     [Fact]
-    public async Task OnlyTheClientNextSongPreparesAtThirtySeconds()
+    public async Task OnlyTheClientNextSongPreparesAtTenSeconds()
     {
         var probe = new PreparationProbe();
         using var service = Service(probe);
         var context = Context();
         service.Observe(context, PlaybackTransition.Progress, "current", "device", null,
-            TimeSpan.FromSeconds(29).Ticks, ["next", "last"]);
+            TimeSpan.FromSeconds(9).Ticks, ["next", "last"]);
         service.ProcessPending();
         Assert.Empty(probe.Items);
         service.Observe(context, PlaybackTransition.Progress, "current", "device", null,
-            TimeSpan.FromSeconds(30).Ticks, ["next", "last"]);
+            TimeSpan.FromSeconds(10).Ticks, ["next", "last"]);
         service.ProcessPending();
         await probe.WaitForCountAsync(1);
         Assert.Equal(["next"], probe.Items.Keys.ToArray());
@@ -186,18 +186,18 @@ public sealed class UpcomingSongPreparationTests
     }
 
     [Fact]
-    public async Task MissingPositionWaitsThirtySecondsAndASkipRestartsTheWait()
+    public async Task MissingPositionWaitsTenSecondsAndASkipRestartsTheWait()
     {
         var clock = new PreparationClock();
         var probe = new PreparationProbe();
         using var service = new UpcomingSongPreparation(probe, clock);
         service.RememberQueue(Context(), "current", ["next"]);
         service.Observe(Context(), PlaybackTransition.Start, "current", "device", null, null);
-        clock.Now += TimeSpan.FromSeconds(29);
+        clock.Now += TimeSpan.FromSeconds(9);
         service.ProcessPending();
         Assert.Empty(probe.Items);
         service.Observe(Context(), PlaybackTransition.Start, "skipped-to", "device", null, null, ["replacement"]);
-        clock.Now += TimeSpan.FromSeconds(29);
+        clock.Now += TimeSpan.FromSeconds(9);
         service.ProcessPending();
         Assert.Empty(probe.Items);
         clock.Now += TimeSpan.FromSeconds(1);

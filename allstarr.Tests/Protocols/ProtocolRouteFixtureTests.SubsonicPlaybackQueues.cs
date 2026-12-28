@@ -57,12 +57,12 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Contains("Song 42", nowPlaying, StringComparison.Ordinal);
         Assert.Contains(SubsonicNativeNowPlayingEntry(format), nowPlaying, StringComparison.Ordinal);
 
-        clock.Now = clock.Now.AddSeconds(29);
+        clock.Now = clock.Now.AddSeconds(9);
         upcoming.ProcessPending();
         Assert.Empty(preparation.Invocations);
         clock.Now = clock.Now.AddSeconds(1);
         if (report) AssertQueueOk(await client.GetStringAsync(playbackUrl +
-            $"&mediaId={QueueSongA}&state=playing&positionMs=30000&ignoreScrobble=true"), format);
+            $"&mediaId={QueueSongA}&state=playing&positionMs=10000&ignoreScrobble=true"), format);
         upcoming.ProcessPending();
         var context = await prepared.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(context.IsPreparation);

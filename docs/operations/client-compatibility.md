@@ -137,7 +137,7 @@ Service mixes replace each service song with a library copy the listener can pla
 
 ## Upcoming songs
 
-Allstarr always prepares the next song in an app's queue; there's no setting for it. After 30 seconds of the current song, it looks up the next song's lyrics if it comes from a service, and, for an Apple Music song, fills its audio into the song cache. Audio is prepared only when **Cache played songs** is on and there is room. Nothing is prepared while playback is paused, at the **Data saver** quality, or when the app has already opened the next song. At most two listeners' songs are prepared at a time. If playback starts during preparation, it takes over the same transfer without opening another download. Preparation never changes what plays.
+Allstarr always prepares the next song in an app's queue; there's no setting for it. After 10 seconds of the current song, it looks up the next song's lyrics if it comes from a service, and, for an Apple Music song, fills its audio into the song cache. Audio is prepared only when **Cache played songs** is on and there is room. Nothing is prepared while playback is paused, at the **Data saver** quality, or when the app has already opened the next song. At most two listeners' songs are prepared at a time. If playback starts during preparation, it takes over the same transfer without opening another download. Preparation never changes what plays.
 
 ## Playback diagnostics
 
