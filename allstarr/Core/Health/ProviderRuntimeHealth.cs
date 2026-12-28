@@ -101,6 +101,8 @@ public sealed record ProviderHealthObservation(
     internal ProviderHealthState? HealthBeforeProbe { get; init; }
     internal ProviderHealthState? TryHealth { get; init; }
     internal bool IsRecordedCheck { get; init; }
+    // Marked as not working by requests somebody made, not by a check.
+    internal bool FailedInUse { get; init; }
     // Failures of catalog reads somebody waited for. Matching and other background work asks for far more songs than
     // listeners do, so its failures pause the source for that work only.
     internal int ListenerFailures { get; init; }
@@ -137,6 +139,7 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
     private readonly ProviderHealthOptions _options;
     private readonly IPlatformClock _clock;
     private readonly DateTimeOffset _createdAt;
+    private readonly ILogger? _logger;
 
     private AppleDownloadEndpointSnapshot? _appleDownloadSnapshot;
     private DateTimeOffset? _appleDownloadObservedAt;
@@ -156,8 +159,9 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
     public DateTimeOffset? AppleDownloadObservedAt { get { lock (_sync) return _appleDownloadObservedAt; } }
 
     public ProviderRuntimeHealth(ProviderHealthOptions? options = null, IPlatformClock? clock = null,
-        SidecarHealthOptions? sidecars = null)
+        SidecarHealthOptions? sidecars = null, ILogger<ProviderRuntimeHealth>? logger = null)
     {
+        _logger = logger;
         _options = options ?? new ProviderHealthOptions();
         _options.Validate();
         _clock = clock ?? new SystemPlatformClock();
@@ -525,6 +529,7 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
                     ListenerFailures = listenerFailures,
                     PausedForBackgroundOnly = backgroundOnly,
                     IsRecordedCheck = observedAt.HasValue,
+                    FailedInUse = passive && health == ProviderHealthState.Degraded,
                     TryHealth = recordAttempt ? success ? ProviderHealthState.Healthy : ProviderHealthState.Degraded : null,
                     ReauthenticationRequired = signInCheckedAt.HasValue ? signInExpired :
                         !success && (loginExpired || comparable && previous!.ReauthenticationRequired),
@@ -534,6 +539,9 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
                     PausedAt = opens ? comparable && IsCircuitOpen(previous!) ? previous!.PausedAt ?? now : now : null,
                     OpenCount = openCount
                 };
+                if (passive && health == ProviderHealthState.Degraded && priorHealth != ProviderHealthState.Degraded)
+                    _logger?.LogInformation("{Provider}/{Capability} counts as not working after {Failures} failed requests in use ({ReasonCode})",
+                        key.Provider, key.Capability, failures, SafeReason(reason) ?? "unknown");
                 if (key.Capability == ProviderCapabilities.Lyrics && success && previous != null &&
                     (previous.ConsecutiveFailures > 0 || previous.HealthBeforeProbe == ProviderHealthState.Degraded || previous.Health == ProviderHealthState.Degraded))
                     LyricsRecovered?.Invoke(key.Provider, key.ProviderAccountId);

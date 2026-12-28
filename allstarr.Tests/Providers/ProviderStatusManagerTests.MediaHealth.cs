@@ -282,6 +282,46 @@ public sealed partial class ProviderStatusManagerTests
         Assert.Equal(ProviderHealthState.Healthy, health.Get(key)!.Health);
     }
 
+    [Theory]
+    [InlineData("healthy", ProviderErrorKind.TransientFailure, ProviderHealthState.Healthy)]
+    [InlineData("failed", ProviderErrorKind.TransientFailure, ProviderHealthState.Degraded)]
+    [InlineData("none", ProviderErrorKind.TransientFailure, ProviderHealthState.Unknown)]
+    // A sign-in that ran out doesn't come back by waiting.
+    [InlineData("healthy", ProviderErrorKind.Unauthorized, ProviderHealthState.Degraded)]
+    public void PlaylistRequestsThatFailedAWhileAgoGiveWayToTheLastCheck(string check, ProviderErrorKind error, ProviderHealthState later)
+    {
+        var clock = new FakeClock(DateTimeOffset.Parse("2026-12-28T12:00:00Z"));
+        var health = new ProviderRuntimeHealth(clock: clock);
+        var manager = CreateManager(new Dictionary<string, string?>(), clock: clock, health: health);
+        var account = new ProviderAccountContext(Guid.NewGuid(), "deezer", ProviderAccountScope.Shared, 7);
+        var context = new ProviderExecutionContext(
+            new(ProviderActorKind.Administrator, Guid.NewGuid(), new("jellyfin", "fixture", "admin")), "deezer", account,
+            new(new(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true), ProviderExplicitContentPolicy.Allow,
+                true, true, true, ["deezer"]), "playlists", "playlist-health-test", clock.UtcNow.AddHours(1), default);
+        ProviderRuntimeStatus Display() => manager.GetManagedStatus("deezer", "playlist", account.AccountId,
+            new Dictionary<string, string> { ["arl"] = "fixture-cookie" }, account.Revision);
+        var checkedAt = clock.UtcNow;
+        if (check != "none")
+            manager.RestoreCheckResult(ProviderRuntimeStatusKey.CreateManaged("deezer", "playlist", account.AccountId), account.Revision,
+                Display() with
+                {
+                    Health = check == "healthy" ? ProviderHealthState.Healthy : ProviderHealthState.Degraded,
+                    ReasonCode = check == "healthy" ? null : "unreachable",
+                    TestedAt = checkedAt
+                });
+
+        for (var request = 0; request < 3; request++)
+        {
+            clock.UtcNow = clock.UtcNow.AddSeconds(10);
+            health.Observe(context, ProviderCapabilityKind.Playlist, new(error), TimeSpan.FromSeconds(1));
+        }
+        Assert.Equal(ProviderHealthState.Degraded, Display().Health);
+
+        clock.UtcNow = clock.UtcNow.AddMinutes(6);
+        Assert.Equal(later, Display().Health);
+        if (error == ProviderErrorKind.TransientFailure) Assert.Equal(check == "none" ? null : checkedAt, Display().TestedAt);
+    }
+
     private sealed class AdvancingMediaClock : IPlatformClock
     {
         private DateTimeOffset now = DateTimeOffset.UtcNow;

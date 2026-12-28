@@ -478,6 +478,12 @@ public class ProviderStatusManager
         if (!baseline.IsSupported) return baseline;
         // Display the newest evidence, with explicit checks winning completed ties; routing TTL cannot revive older checks.
         var observation = _health.GetForDisplay(key, accountRevision);
+        // Requests that failed in use describe the service while they are fresh. After that the last check stands again,
+        // as it does for routing; a sign-in that ran out stays until somebody renews it.
+        if (observation is { FailedInUse: true, ReauthenticationRequired: false } &&
+            key.Capability is not (ProviderCapabilities.Streaming or ProviderCapabilities.Download) &&
+            _health.Get(key, accountRevision) == null)
+            observation = null;
         var tryHealth = includeTryResult ? observation?.TryHealth : null;
         var runtime = GetCurrentRuntimeEvidence(key, accountRevision, baseline);
         if (_recordedChecks.TryGetValue(key, out var recorded) && recorded.Revision == accountRevision &&
