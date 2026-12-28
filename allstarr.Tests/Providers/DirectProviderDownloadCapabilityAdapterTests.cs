@@ -192,6 +192,23 @@ public sealed class DirectProviderDownloadCapabilityAdapterTests : IDisposable
         Assert.Equal(useAlternative ? "alternative-token" : "track-token", Assert.Single(handler.MediaTokens));
     }
 
+    [Theory]
+    [InlineData("FLAC", "FLAC", true)]
+    [InlineData("FLAC", "MP3_320", false)]
+    [InlineData("MP3_320", "MP3_320", true)]
+    public async Task DeezerStream_ProvesDownloadsOnlyInTheFormatADownloadInsistsOn(string configured, string delivered, bool proves)
+    {
+        var client = new HttpClient(new DeezerHandler(EncryptDeezer(new byte[4096], "42"), failFirstMediaRequest: false, format: delivered));
+        var adapter = new DeezerStreamingCapabilityAdapter(client,
+            new RawSecretAccessor("""{"arl":"selected-arl","arlFallback":null}"""), DeezerService(client), configured);
+        var (context, _, _) = await SetupAsync(Resolver(new MemoryStore()), DeezerDownloadCapabilityAdapter.StableProviderId);
+
+        var lease = (await adapter.GetStreamLeaseAsync(context, new(new(DeezerDownloadCapabilityAdapter.StableProviderId,
+            ProviderResourceKind.Track, "42"), ProviderAudioQuality.HighResolution))).RequireValue();
+
+        Assert.Equal(proves, lease.ProvesDownload);
+    }
+
     [Fact]
     public async Task QobuzStream_PreservesARealUpstreamByteRange()
     {
@@ -228,6 +245,7 @@ public sealed class DirectProviderDownloadCapabilityAdapterTests : IDisposable
 
         Assert.True(lease.SupportsByteRanges);
         Assert.True(lease.SupportsSeeking);
+        Assert.True(lease.ProvesDownload);
         Assert.Equal(ProviderStreamRetryBehavior.RefreshLease, lease.RetryBehavior);
         Assert.Equal(HttpStatusCode.PartialContent, response.StatusCode);
         Assert.Equal("bytes 10-19/64", response.Content.Headers.ContentRange?.ToString());
@@ -375,7 +393,8 @@ public sealed class DirectProviderDownloadCapabilityAdapterTests : IDisposable
         byte[] encrypted,
         bool failFirstMediaRequest = true,
         bool invalidFirstMediaResponse = false,
-        bool useAlternative = false) : HttpMessageHandler
+        bool useAlternative = false,
+        string format = "FLAC") : HttpMessageHandler
     {
         public List<RequestSnapshot> Requests { get; } = [];
         public List<string> MediaTokens { get; } = [];
@@ -411,8 +430,8 @@ public sealed class DirectProviderDownloadCapabilityAdapterTests : IDisposable
                 using var body = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
                 MediaTokens.Add(body.RootElement.GetProperty("track_tokens")[0].GetString()!);
                 response = Json("""
-                    {"data":[{"media":[{"format":"FLAC","sources":[{"url":"https://cdn.deezer.test/audio/42"}]}]}]}
-                    """);
+                    {"data":[{"media":[{"format":"FORMAT","sources":[{"url":"https://cdn.deezer.test/audio/42"}]}]}]}
+                    """.Replace("FORMAT", format, StringComparison.Ordinal));
             }
             else if (uri.Host == "cdn.deezer.test")
             {

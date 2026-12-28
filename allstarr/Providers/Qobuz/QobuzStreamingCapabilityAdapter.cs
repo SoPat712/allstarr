@@ -70,7 +70,8 @@ public sealed class QobuzStreamingCapabilityAdapter : IProviderStreamingCapabili
                 resolved.Value.Media,
                 ProviderStreamRetryBehavior.RefreshLease,
                 (outbound, token) => OpenAsync(
-                    outbound, resolved.Value.Media, token)));
+                    outbound, resolved.Value.Media, token))
+            { ProvesDownload = resolved.Value.FullQuality });
         }
         catch (OperationCanceledException)
         {
@@ -132,7 +133,7 @@ public sealed class QobuzStreamingCapabilityAdapter : IProviderStreamingCapabili
         }
     }
 
-    private async Task<(Uri Source, ProviderMediaFormat Media)?> ResolveAsync(
+    private async Task<(Uri Source, ProviderMediaFormat Media, bool FullQuality)?> ResolveAsync(
         ProviderExecutionContext context,
         ProviderStreamLeaseRequest request)
     {
@@ -148,7 +149,8 @@ public sealed class QobuzStreamingCapabilityAdapter : IProviderStreamingCapabili
             !QobuzDownloadCapabilityAdapter.TryMedia(prepared, out var media, out _) ||
             !QobuzDownloadCapabilityAdapter.TryProviderUri(prepared.Url, out var source))
             throw new InvalidDataException("The Qobuz stream response is incompatible.");
-        return (source, media!);
+        // A download refuses what an account was stepped down to; playback takes it.
+        return (source, media!, prepared.AccountDowngrade == null);
     }
 
     private async Task<HttpResponseMessage> OpenAsync(

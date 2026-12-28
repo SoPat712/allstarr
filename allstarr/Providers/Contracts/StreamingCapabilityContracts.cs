@@ -108,6 +108,12 @@ public sealed class ProviderStreamLease
 
     public string? QualityDowngradeReason { get; }
 
+    /// <summary>
+    /// Whether a download of this song would fetch the very same file: the source plays and downloads the same way, and
+    /// the account delivered the quality a download insists on. Hearing it then proves downloads too.
+    /// </summary>
+    public bool ProvesDownload { get; init; }
+
     internal ProviderStreamResponseFactory? ProtectedResponseFactory { get; }
 
     public override string ToString() =>

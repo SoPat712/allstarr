@@ -437,7 +437,7 @@ public sealed class ProviderCtsDiagnosticRunner(
                 // The recorded result keeps the start the memory learned, so a restart can learn it back.
                 success.PlaybackStart = new(execution.ProviderId, execution.Account?.AccountId, execution.Account?.Revision,
                     quality, success.MeasuredAt, firstByteMilliseconds.Value, facts?.Media ?? lease.Media);
-                success.DownloadVerified = streaming is IProviderDownloadStreamingCapability;
+                success.DownloadVerified = streaming is IProviderDownloadStreamingCapability || lease.ProvesDownload;
                 if (automatic) _diagnosticSamples.Remember($"{providerId}:{providerAccountId}:cts",
                     new("Last working recording", "Source", null, 200, trackId));
                 return success;

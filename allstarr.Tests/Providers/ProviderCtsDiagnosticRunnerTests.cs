@@ -259,15 +259,19 @@ public sealed class ProviderCtsDiagnosticRunnerTests
     }
 
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public async Task Measure_RecordsDownloadProofOnlyAfterSuccessfulDownloadBackedMedia(bool downloadBacked, bool succeeds)
+    [InlineData(true, false, true)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(false, true, false)]
+    public async Task Measure_RecordsDownloadProofOnlyAfterSuccessfulDownloadBackedMedia(bool downloads, bool sameFile, bool succeeds)
     {
+        // A built-in source plays the file a download would fetch; an extension downloads what it plays.
+        var downloadBacked = downloads || sameFile;
         await using var database = await SqliteTestDatabase.CreateAsync();
         var factory = new Factory(database.Options);
         var streaming = new Mock<IProviderStreamingCapability>();
-        if (downloadBacked) streaming.As<IProviderDownloadStreamingCapability>();
+        if (downloads) streaming.As<IProviderDownloadStreamingCapability>();
         streaming.SetupGet(item => item.ProviderId).Returns("fixture");
         streaming.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Streaming);
         var download = new Mock<IProviderDownloadCapability>();
@@ -277,7 +281,8 @@ public sealed class ProviderCtsDiagnosticRunnerTests
             DateTimeOffset.UtcNow.AddMinutes(1), false, false, new("audio/flac", "flac", "flac"),
             ProviderStreamRetryBehavior.DoNotRetry, (_, _) => Task.FromResult(new HttpResponseMessage(
                 succeeds ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable)
-            { Content = new ByteArrayContent([102, 76, 97, 67]) }));
+            { Content = new ByteArrayContent([102, 76, 97, 67]) }))
+        { ProvesDownload = sameFile };
         streaming.Setup(item => item.GetStreamLeaseAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderStreamLeaseRequest>()))
             .ReturnsAsync(ProviderOutcome<ProviderStreamLease>.Success(lease));
         var descriptor = new ProviderDescriptor("fixture", "Fixture", "Fixture", ProviderOrigin.Extension, "1", "1",
