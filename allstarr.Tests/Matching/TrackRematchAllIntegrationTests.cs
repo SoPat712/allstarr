@@ -540,10 +540,13 @@ public sealed partial class TrackRematchAllIntegrationTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    // The whole library was removed from the media server, so the listener can't open it either.
+    [InlineData(false, true)]
+    [InlineData(true, true)]
     [Trait("Category", "Sqlite")]
-    public async Task A_song_whose_file_was_deleted_moves_to_the_copy_that_is_left(bool libraryAway)
+    public async Task A_song_whose_file_was_deleted_moves_to_the_copy_that_is_left(bool libraryAway, bool libraryRemoved)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         var factory = new DbFactory(database.Options);
@@ -554,7 +557,9 @@ public sealed partial class TrackRematchAllIntegrationTests
         await SeedUnavailableLibraryAsync(factory, Queue(factory, clock), access, userId, snapshotId, "", now);
         await using (var db = await factory.CreateDbContextAsync())
         {
-            (await db.LibraryTracks.SingleAsync()).IndexedAt = LibraryTrackRecord.Gone;
+            var deleted = await db.LibraryTracks.SingleAsync();
+            deleted.IndexedAt = LibraryTrackRecord.Gone;
+            if (libraryRemoved) deleted.BackendLibraryId = "removed";
             db.LibraryTracks.Add(Local(keptId, userId, "Missing", libraryAway ? now.AddMinutes(-61) : now));
             await db.SaveChangesAsync();
         }

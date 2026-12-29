@@ -15,7 +15,8 @@ public sealed class LibraryGoneTracks(IDbContextFactory<AllstarrDbContext> facto
     IBackendLibraryAccessResolver libraryAccess, IPlatformClock clock, ILogger<LibraryGoneTracks>? logger = null)
 {
     /// <summary>After an index pass that started at <paramref name="started"/>: the songs of the libraries it listed that it
-    /// did not see are asked about, a batch at a time.</summary>
+    /// did not see are asked about, a batch at a time. A library nobody listed is asked about itself: when it was removed
+    /// from the media server, no pass ever lists it again, and its songs went with it.</summary>
     public async Task<int> SweepAsync(ProtocolExecutionContext context, DateTimeOffset started, CancellationToken token)
     {
         await using var db = await factory.CreateDbContextAsync(token);
@@ -30,7 +31,25 @@ public sealed class LibraryGoneTracks(IDbContextFactory<AllstarrDbContext> facto
                 library.Select(item => item.BackendItemId).ToArray(), token);
             marked += await MarkAsync(library.Where(item => gone.Contains(item.BackendItemId)).Select(item => item.Id).ToArray(), started, token);
         }
+        marked += await SweepLibrariesAsync(db, context, started, token);
         if (marked > 0) logger?.LogInformation("{Count} library songs the media server no longer has are no longer counted as in the library", marked);
+        return marked;
+    }
+
+    private async Task<int> SweepLibrariesAsync(AllstarrDbContext db, ProtocolExecutionContext context, DateTimeOffset started, CancellationToken token)
+    {
+        var protocol = context.Protocol.ToString().ToLowerInvariant();
+        var tracks = db.LibraryTracks.AsNoTracking().Where(item => item.Protocol == protocol &&
+            item.BackendInstanceId == context.BackendInstanceId && item.IndexedAt != LibraryTrackRecord.Gone);
+        var libraries = await tracks.GroupBy(item => item.BackendLibraryId)
+            .Select(group => new { Id = group.Key, ListedAt = group.Max(item => item.IndexedAt) }).ToArrayAsync(token);
+        if (libraries.All(item => item.ListedAt >= started)) return 0;
+        var gone = await scanners.Resolve(context.Protocol).GoneLibrariesAsync(context, libraries.Select(item => item.Id).ToArray(), token);
+        var removed = libraries.Where(item => item.ListedAt < started && gone.Contains(item.Id)).Select(item => item.Id).ToArray();
+        if (removed.Length == 0) return 0;
+        var marked = 0;
+        foreach (var batch in (await tracks.Where(item => removed.Contains(item.BackendLibraryId)).Select(item => item.Id).ToArrayAsync(token)).Chunk(500))
+            marked += await MarkAsync(batch, started, token);
         return marked;
     }
 

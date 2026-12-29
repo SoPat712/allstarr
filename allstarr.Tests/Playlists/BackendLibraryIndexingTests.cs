@@ -52,6 +52,28 @@ public sealed class BackendLibraryIndexingTests
     }
 
     [Theory]
+    [InlineData("[{\"ItemId\":\"11111111-1111-1111-1111-111111111111\"},{\"ItemId\":\"unknown\"}]", "removed")]
+    // A list that knows none of these libraries, or leaves out an id, isn't one to forget songs by.
+    [InlineData("[{\"ItemId\":\"unknown\"}]", null)]
+    [InlineData("[{\"ItemId\":\"11111111111111111111111111111111\"},{\"Name\":\"Music\"}]", null)]
+    [InlineData("[]", null)]
+    [InlineData("{}", null)]
+    public async Task JellyfinScanner_NamesOnlyTheLibrariesTheServerNoLongerHas(string answer, string? gone)
+    {
+        var handler = new RecordingHandler(answer);
+        var scanner = CreateScanner(ProtocolKind.Jellyfin, handler, new RecordingIndex());
+
+        var result = await scanner.GoneLibrariesAsync(Context(ProtocolKind.Jellyfin), ["11111111111111111111111111111111", "removed"], default);
+
+        Assert.Equal(gone == null ? [] : new[] { gone }, result.ToArray());
+        Assert.EndsWith("/Library/VirtualFolders", Assert.Single(handler.Requests).Uri.AbsolutePath, StringComparison.Ordinal);
+        // Navidrome only names the folders this listener may open, so it isn't asked.
+        Assert.Empty(await CreateScanner(ProtocolKind.Subsonic, handler, new RecordingIndex())
+            .GoneLibrariesAsync(Context(ProtocolKind.Subsonic), ["removed"], default));
+        Assert.Single(handler.Requests);
+    }
+
+    [Theory]
     [MemberData(nameof(BothProtocols))]
     public async Task Scanner_NoExplicitTargetIndexesEveryDiscoveredLibrary(ProtocolKind protocol)
     {

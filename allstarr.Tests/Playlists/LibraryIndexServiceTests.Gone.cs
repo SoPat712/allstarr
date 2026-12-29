@@ -1,5 +1,6 @@
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
+using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Tests;
@@ -67,12 +68,44 @@ public sealed partial class LibraryIndexServiceTests
         Assert.Empty(await _service.FindKnownRecordingTracksAsync(viewer, [DeletedSong]));
     }
 
+    [Theory]
+    [InlineData(true)]
+    // Another listener's library, or one the server can't say anything about: its songs stay.
+    [InlineData(false)]
+    public async Task ALibraryRemovedFromTheMediaServerTakesItsSongsWithIt(bool removed)
+    {
+        var viewer = Context(_userA, "principal-a");
+        await _service.UpsertAsync(viewer, Input());
+        await _service.UpsertAsync(viewer, Input() with { BackendItemId = "kept-item", FilePath = "/media/music/artist/kept.flac", Isrc = null });
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            (await db.LibraryTracks.SingleAsync(item => item.BackendItemId == "local-item")).BackendLibraryId = "other";
+            await db.SaveChangesAsync();
+        }
+        _clock.UtcNow = _clock.UtcNow.AddMinutes(15);
+        var started = _clock.UtcNow;
+        await _service.UpsertAsync(viewer, Input() with { BackendItemId = "kept-item", FilePath = "/media/music/artist/kept.flac", Isrc = null });
+        var server = new GoneScanner { GoneLibraries = removed ? ["other"] : [] };
+
+        Assert.Equal(removed ? 1 : 0, await GoneTracks(server).SweepAsync(viewer, started, default));
+
+        Assert.Equal(["music", "other"], Assert.Single(server.AskedLibraries).Order(StringComparer.Ordinal).ToArray());
+        await using var check = await _factory.CreateDbContextAsync();
+        Assert.Equal(removed ? ["local-item"] : [], await check.LibraryTracks.Where(item => item.IndexedAt == LibraryTrackRecord.Gone)
+            .Select(item => item.BackendItemId).ToArrayAsync());
+        // The next pass has nothing left to ask once the library is known to be gone.
+        await GoneTracks(server).SweepAsync(viewer, started, default);
+        Assert.Equal(removed ? 1 : 2, server.AskedLibraries.Count);
+    }
+
     private LibraryGoneTracks GoneTracks(GoneScanner server) =>
         new(_factory, new BackendLibraryCatalogScannerResolver([server]), _libraryAccess.Object, _clock);
 
     private sealed class GoneScanner(params string[] gone) : IBackendLibraryCatalogScanner
     {
         internal List<string[]> Asked { get; } = [];
+        internal List<string[]> AskedLibraries { get; } = [];
+        internal string[] GoneLibraries { get; init; } = [];
         internal Exception? Failure { get; init; }
         public ProtocolKind Protocol => ProtocolKind.Jellyfin;
         public Task<LibraryCatalogScanResult> ScanAsync(ProtocolExecutionContext context, LibraryCatalogScanRequest request, CancellationToken cancellationToken) =>
@@ -83,6 +116,12 @@ public sealed partial class LibraryIndexServiceTests
             Asked.Add(backendItemIds.ToArray());
             if (Failure != null) throw Failure;
             return Task.FromResult<IReadOnlySet<string>>(backendItemIds.Where(gone.Contains).ToHashSet(StringComparer.Ordinal));
+        }
+        public Task<IReadOnlySet<string>> GoneLibrariesAsync(ProtocolExecutionContext context,
+            IReadOnlyCollection<string> backendLibraryIds, CancellationToken cancellationToken)
+        {
+            AskedLibraries.Add(backendLibraryIds.ToArray());
+            return Task.FromResult<IReadOnlySet<string>>(backendLibraryIds.Where(GoneLibraries.Contains).ToHashSet(StringComparer.Ordinal));
         }
     }
 }

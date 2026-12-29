@@ -504,12 +504,16 @@ public sealed partial class TrackMatchCommandService
         if (access.Context == null || !access.Access.Succeeded) return false;
         // A song the media server itself says it no longer has isn't coming back: the library is there without it, and the
         // song is matched again. Its own index time is only that mark, so the library's other songs tell how fresh it is.
+        // It counts whether or not the listener can open its library, which may have been removed along with it.
+        var protocol = snapshot.Protocol.ToLowerInvariant();
         var existing = candidates.FirstOrDefault(item => item.Id == existingLocalId) ??
-            await LibraryTrackAccess.Query(db, access, includeGone: true)
-                .FirstOrDefaultAsync(item => item.Id == existingLocalId && item.IndexedAt == LibraryTrackRecord.Gone, cancellationToken);
+            await db.LibraryTracks.AsNoTracking().FirstOrDefaultAsync(item => item.Id == existingLocalId &&
+                item.IndexedAt == LibraryTrackRecord.Gone && item.Protocol == protocol &&
+                item.BackendInstanceId == snapshot.BackendInstanceId, cancellationToken);
         if (existing == null) return false;
-        var lastIndexedAt = candidates.Where(item =>
-                item.BackendLibraryId == existing.BackendLibraryId)
+        var library = candidates.Where(item => item.BackendLibraryId == existing.BackendLibraryId).ToArray();
+        // A removed library has no songs left to tell, so the listener's others do.
+        var lastIndexedAt = (library.Length == 0 && LibraryTrackRecord.IsGone(existing.IndexedAt) ? candidates : library)
             .Max(item => (DateTimeOffset?)item.IndexedAt);
         if (lastIndexedAt == null || clock.UtcNow - lastIndexedAt >= LocalLibraryAvailability.MaximumIndexAge) return false;
         var failures = await db.Jobs.AsNoTracking()

@@ -44,6 +44,14 @@ public interface IBackendLibraryCatalogScanner
     Task<IReadOnlySet<string>> GoneAsync(ProtocolExecutionContext context, string backendLibraryId,
         IReadOnlyCollection<string> backendItemIds, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlySet<string>>(new HashSet<string>());
+
+    /// <summary>
+    /// The libraries among these that the media server no longer has for anybody. One that only this listener can't open
+    /// is not among them, and a server that cannot say, or that knows none of these, names none.
+    /// </summary>
+    Task<IReadOnlySet<string>> GoneLibrariesAsync(ProtocolExecutionContext context,
+        IReadOnlyCollection<string> backendLibraryIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlySet<string>>(new HashSet<string>());
 }
 
 public sealed class BackendLibraryCatalogScannerResolver(IEnumerable<IBackendLibraryCatalogScanner> scanners)
@@ -295,6 +303,26 @@ public sealed class JellyfinLibraryCatalogScanner : JsonLibraryCatalogScanner, I
             gone.UnionWith(batch.Where(id => !found.Contains(ItemKey(id))));
         }
         return gone;
+    }
+
+    public async Task<IReadOnlySet<string>> GoneLibrariesAsync(ProtocolExecutionContext context,
+        IReadOnlyCollection<string> backendLibraryIds, CancellationToken cancellationToken)
+    {
+        var none = new HashSet<string>(StringComparer.Ordinal);
+        if (backendLibraryIds.Count == 0 || context.Protocol != ProtocolKind.Jellyfin ||
+            string.IsNullOrWhiteSpace(_settings.ApiKey) || string.IsNullOrWhiteSpace(_settings.Url)) return none;
+        using var message = new HttpRequestMessage(HttpMethod.Get, new Uri(new Uri(_settings.Url.TrimEnd('/') + "/"), "Library/VirtualFolders"));
+        message.Headers.TryAddWithoutValidation("Authorization", AuthHeaderHelper.CreateAuthHeader(_settings.ApiKey, "Allstarr", "Server", "allstarr-server", AppVersion.Version));
+        using var response = await _http.SendAsync(message, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        using var document = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(cancellationToken));
+        if (document.RootElement.ValueKind != JsonValueKind.Array) return none;
+        var ids = document.RootElement.EnumerateArray().Select(item => Text(item, "ItemId")).ToArray();
+        // A list with a library that has no id, or without any library known here, isn't one to forget songs by.
+        if (ids.Any(string.IsNullOrWhiteSpace)) return none;
+        var there = ids.Select(ItemKey).ToHashSet(StringComparer.Ordinal);
+        return backendLibraryIds.Any(id => there.Contains(ItemKey(id)))
+            ? backendLibraryIds.Where(id => !there.Contains(ItemKey(id))).ToHashSet(StringComparer.Ordinal) : none;
     }
 
     // Jellyfin writes one id with or without dashes.
