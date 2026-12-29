@@ -256,17 +256,20 @@ public sealed partial class ProtocolProviderGateway
     // A service that is only used when somebody picks its song, such as ArtistGrid, names a recording with that song. Asked
     // for by the recording, the song is still that pick: the other services don't have it, and looking for its name there
     // finds the released version. One the household set to be used only by hand names recordings the others have too.
+    // So the others are asked first, and that service, named with byHouseholdRule, only once none of them has the song.
     private async Task<ProviderExternalResourceId?> PickedSongAsync(ProtocolExecutionContext protocol, string providerId,
-        string recording, EffectiveProviderPolicySnapshot? policy)
+        string recording, EffectiveProviderPolicySnapshot? policy, bool byHouseholdRule = false)
     {
-        if (providerId != "allstarr" || identities == null || registry.Providers.All(provider => provider.DefaultUseMode != ProviderUseMode.ManualOnly))
+        if (providerId != "allstarr" || identities == null ||
+            !byHouseholdRule && registry.Providers.All(provider => provider.DefaultUseMode != ProviderUseMode.ManualOnly))
             return null;
         var known = await identities.ResolveRecordingAsync(protocol.Actor ?? new ProviderActorContext(ProviderActorKind.PublicRead, null),
             $"ext-allstarr-song-{recording}", protocol.CancellationToken);
         if (LocalLibraryService.ParseExternalResource(known?.PublicId ?? "") is not { type: "song", provider: { } named, externalId: { } song })
             return null;
         named = NormalizeProvider(named);
-        return registry.TryGet(named, out var source) && source!.DefaultUseMode == ProviderUseMode.ManualOnly &&
+        return registry.TryGet(named, out var source) &&
+            (byHouseholdRule ? !RecordingOnlySongs.IsRecordingOnly(registry, named) : source!.DefaultUseMode == ProviderUseMode.ManualOnly) &&
             !IsAutomaticProvider(named, policy) && policy?.IsEnabled(named) != false ? new(named, ProviderResourceKind.Track, song) : null;
     }
 

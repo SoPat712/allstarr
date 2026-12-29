@@ -1972,6 +1972,9 @@ public sealed partial class ProtocolProviderGateway(
             await ResolveAvailabilityAsync(afterFailure: true);
             await NotePausedSourcesAsync();
         }
+        if (plan.Candidates.Count == 0 &&
+            await PickedSongAsync(protocol, providerId, externalId, effectivePolicy, byHouseholdRule: true) is { } handPicked)
+            return await OpenSourceAsync(asked.Protocol, handPicked.ProviderId, handPicked.Value, asked.Quality, rangeHeader, headOnly, standsIn);
         if (plan.Candidates.Count == 0)
         {
             if (plan.Decision.Candidates.Any(item =>

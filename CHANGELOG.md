@@ -14,6 +14,7 @@
 - A song that a music service never answers for is looked up again the next day. Allstarr used to start over every half hour and searched all your services for it each time.
 - Adding a song to your library is done sooner. Once a lossless copy is there, Allstarr no longer tries services that only have lossy audio, like YouTube Music. One of those kept a song waiting for three minutes.
 - The page of a song you stream has its release date, genre and track number from the start. A song you had only found in a search came with little more than its length until somebody played it.
+- A song from a service you only use by hand, like a SoundCloud remix, can be played and downloaded again after its first play when no other service has it.
 - Settings for adding songs can be copied between your own profile and the household default with one button. The folder and the file names stay as they are.
 - **Where added songs go** no longer offers the folder of a library you removed from Jellyfin, and **Sound quality** points to the separate setting for songs you add.
 - Songs you added to a playlist on your media server show their cover, and every song in a playlist or in Matches that plays from your library has a play button on its cover. It plays 30 seconds of your own file, so you hear which version you have, and it doesn't count as a play.
