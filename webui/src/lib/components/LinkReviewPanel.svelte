@@ -127,7 +127,7 @@
                     >
                       Not the same
                     </Button>
-                  {:else if section.id === "songs"}
+                  {:else if section.id !== "decisions"}
                     <Button
                       variant="outline"
                       size="sm"

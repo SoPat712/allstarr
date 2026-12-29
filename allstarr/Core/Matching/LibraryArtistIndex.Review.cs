@@ -27,7 +27,11 @@ public sealed record LibraryArtistEvidence(string ProviderId, string ArtistId, s
 }
 
 public sealed record LibraryArtistReviewParts(IReadOnlyList<LibraryArtistLink> Songs, IReadOnlyList<LibraryArtistFix> Fixes,
-    IReadOnlyList<LibraryArtistEvidence> Candidates, IReadOnlyList<LibraryArtistEvidence> Evidence, DateTimeOffset? CheckedAt);
+    IReadOnlyList<LibraryArtistEvidence> Candidates, IReadOnlyList<LibraryArtistEvidence> Evidence, DateTimeOffset? CheckedAt)
+{
+    /// <summary>Those of <see cref="Songs"/> that stand only because MusicBrainz lists them as the artist's pages.</summary>
+    public IReadOnlyList<LibraryArtistLink> MusicBrainz { get; init; } = [];
+}
 
 /// <summary>
 /// A library artist as a person compares it with same-named artists elsewhere: the proof that links service artists,
@@ -224,7 +228,8 @@ public sealed partial class LibraryArtistIndex
                 var candidates = candidatesByKey.GetValueOrDefault(keysByName[name]) ?? [];
                 var evidence = new List<LibraryArtistEvidence>();
                 var decisions = fixes.GetValueOrDefault(name) ?? [];
-                var songs = Proof(detail ? await ComputedAsync(db, owner, access, name, token, evidence) : saved!.GetValueOrDefault(name) ?? [], decisions).Songs;
+                var proof = Proof(detail ? await ComputedAsync(db, owner, access, name, token, evidence) : saved!.GetValueOrDefault(name) ?? [], decisions);
+                var songs = proof.Songs;
                 var settled = songs.Select(link => ServiceCatalog.Key(link.ProviderId, link.ArtistId))
                     .Concat(decisions.Select(fix => ServiceCatalog.Key(fix.ProviderId, fix.ArtistId))).ToHashSet(StringComparer.Ordinal);
                 result[name] = new(songs, decisions, candidates.Where(candidate =>
@@ -232,7 +237,8 @@ public sealed partial class LibraryArtistIndex
                     {
                         ExternalProvider = candidate.ProviderId,
                         ExternalId = candidate.ArtistId
-                    }) != true).ToArray(), evidence, clock.UtcNow);
+                    }) != true).ToArray(), evidence, clock.UtcNow)
+                { MusicBrainz = proof.MusicBrainz };
             }
         }
         finally { if (detail) Gate.Release(); }

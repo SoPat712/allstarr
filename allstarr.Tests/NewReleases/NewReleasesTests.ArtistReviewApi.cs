@@ -196,7 +196,7 @@ public sealed partial class NewReleasesTests
             JellyfinAccessToken = "",
             ExpiresAtUtc = _clock.UtcNow.UtcDateTime.AddHours(1)
         };
-        return new(review, index, null!, new(_factory, _clock), registry) { ControllerContext = new() { HttpContext = http } };
+        return new(review, new LibraryArtistLinks(index, _queue, _clock), null!, new(_factory, _clock), registry) { ControllerContext = new() { HttpContext = http } };
     }
 
     private sealed class ArtistReviewHttp(int? total = null, bool noCounts = false) : HttpMessageHandler

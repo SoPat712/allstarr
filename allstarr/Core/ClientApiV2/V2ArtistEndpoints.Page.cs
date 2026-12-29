@@ -33,9 +33,13 @@ public sealed partial class V2ArtistEndpoints
         var requested = LocalLibraryService.ParseExternalResource(source);
         var links = new List<ArtistServiceLink>();
         if (service != null) links.Add(new(requested.provider!, requested.externalId!, library == null ? "id" : provenBy ?? "songs"));
+        var due = library != null;
         if (library != null && libraryArtists != null)
-            foreach (var link in await libraryArtists.ServiceArtistsAsync(execution, library.Name, library.MusicBrainz, providers))
+        {
+            (var tied, due) = await libraryArtists.ServiceArtistsAsync(execution, library.Name, library.MusicBrainz, providers);
+            foreach (var link in tied)
                 if (!links.Any(known => ServiceCatalog.Same(known.Provider, known.ArtistId, link.Provider, link.ArtistId))) links.Add(link);
+        }
 
         // A service artist that is the library artist by its MusicBrainz id is noted as answering to the library artist's
         // name, which is how the page finds it again when it is opened by the library artist's id. Noting it links nothing.
@@ -83,7 +87,7 @@ public sealed partial class V2ArtistEndpoints
                 ["sortOrder"] = "Descending,Ascending",
                 ["limit"] = TrackLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)
             });
-            if (links.Count == 0 && artistLinks != null && !execution.IsReadOnly && execution.Actor?.EffectiveUserId is { } owner)
+            if ((links.Count == 0 || due) && artistLinks != null && !execution.IsReadOnly && execution.Actor?.EffectiveUserId is { } owner)
                 // Songs are matched in the background, so a later visit can show what the services have.
                 try { await artistLinks.RequestAsync(owner, library.Name, execution.CancellationToken); }
                 catch (Exception error) when (error is not OperationCanceledException || !execution.CancellationToken.IsCancellationRequested) { }

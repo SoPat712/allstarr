@@ -18,7 +18,7 @@ public sealed record V2ArtistLink(
     [property: JsonPropertyName("aliases"), Description("The same artist's older id, as search and artist pages use it today.")] IReadOnlyList<string> Aliases,
     [property: JsonPropertyName("source")] string Source,
     [property: JsonPropertyName("sourceName")] string SourceName,
-    [property: JsonPropertyName("by"), Description("`songs` when they share songs (the same ISRC in the library and on the service, or the same songs on `album`), `fix` when a person said so.")] string By,
+    [property: JsonPropertyName("by"), Description("`songs` when they share songs (the same ISRC in the library and on the service, or the same songs on `album`), `musicbrainz` when MusicBrainz lists it as the artist's page on that service, `fix` when a person said so.")] string By,
     [property: JsonPropertyName("scope"), Description("For a fix: `household` when an administrator set it for everyone, `you` when it is this listener's own.")] string? Scope)
 {
     [JsonPropertyName("album"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
@@ -65,9 +65,13 @@ public sealed record V2ArtistLinksResponse(
     [property: JsonPropertyName("links"), Description("Service artists shown as this library artist.")] IReadOnlyList<V2ArtistLink> Links,
     [property: JsonPropertyName("notSame"), Description("Service artists someone said are a different act; search keeps them apart.")] IReadOnlyList<V2ArtistLink> NotSame)
 {
-    [JsonPropertyName("candidates"), Description("Service artists with the same name that nothing ties to this artist: no shared song, no album with the same songs and no answer. " +
+    [JsonPropertyName("candidates"), Description("Service artists with the same name that nothing ties to this artist: no shared song, no album with the same songs, no page MusicBrainz lists and no answer. " +
         "They could be the same artist; a person decides with the link routes.")]
     public IReadOnlyList<V2ArtistCandidate> Candidates { get; init; } = [];
+
+    [JsonPropertyName("checking"), Description("`true` while Allstarr is still comparing the artist with the services, which usually takes less than a minute. " +
+        "Some candidates can turn into links on their own, so read again shortly before asking a person.")]
+    public bool Checking { get; init; }
 }
 
 public sealed record V2ArtistLinkRequest
@@ -125,7 +129,7 @@ public sealed class V2ArtistLinkEndpoints(ILibraryArtistLinks index, JellyfinPro
         {
             var legacy = ProtocolProviderGateway.ProtocolItemId(new(provider, ProviderResourceKind.Artist, artistId));
             var album = fix != null ? null : proof.Albums.FirstOrDefault(album => ServiceCatalog.Same(album.ProviderId, album.ArtistId, provider, artistId));
-            return new(V2Ids.Artist(legacy), [legacy], provider, SourceName(provider), fix != null ? "fix" : "songs",
+            return new(V2Ids.Artist(legacy), [legacy], provider, SourceName(provider), fix != null ? "fix" : proof.By(provider, artistId) ?? "songs",
                 fix == null ? null : fix.Household ? "household" : "you")
             {
                 Album = album?.Title,
@@ -169,7 +173,10 @@ public sealed class V2ArtistLinkEndpoints(ILibraryArtistLinks index, JellyfinPro
                     (linked!.ProviderId, SourceName(linked.ProviderId), linkedAlbums))
             };
         }).ToArray();
-        return new(links, notSame) { Candidates = candidates };
+        // Where anyone can upload, nothing but a person's answer settles it, so there is nothing to wait for.
+        var checking = (offered.Length == 0 || offered.Any(candidate => !ServiceCatalog.TakesUploads(candidate.ProviderId))) &&
+            await index.IsCheckingAsync(owner, name, token);
+        return new(links, notSame) { Candidates = candidates, Checking = checking };
     }
 
     /// <summary>

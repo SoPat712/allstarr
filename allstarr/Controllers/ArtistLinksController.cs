@@ -11,7 +11,7 @@ namespace allstarr.Controllers;
 [ApiController]
 [Route("api/admin/artist-links")]
 [ServiceFilter(typeof(AdminPortFilter))]
-public sealed class ArtistLinksController(LibraryArtistReview review, LibraryArtistIndex index, LibraryArtistReviewJob jobs,
+public sealed class ArtistLinksController(LibraryArtistReview review, ILibraryArtistLinks links, LibraryArtistReviewJob jobs,
     AdminProtocolExecutionContextFactory contexts, IProviderRegistry registry) : ControllerBase
 {
     public sealed record FixRequest
@@ -75,7 +75,7 @@ public sealed class ArtistLinksController(LibraryArtistReview review, LibraryArt
             var context = await contexts.CreateAsync(session!, "artist-review", token);
             var artist = await review.DetailAsync(context, libraryArtistId, token);
             if (artist == null) return NotFound();
-            if (!await index.SetFixAsync(session!.AllstarrUserId!.Value, artist.Name, provider, artistId, same, scope == "household", token))
+            if (!await links.SetFixAsync(session!.AllstarrUserId!.Value, artist.Name, provider, artistId, same, scope == "household", token))
                 return BadRequest();
             return Ok(await review.DetailAsync(context, libraryArtistId, token));
         }

@@ -145,7 +145,7 @@ Open a song to compare it with what actually plays, then:
 
 Choose **Select** to act on several songs at once. **Rematch songs** (administrators only) re-runs automatic matching for every song, and your own choices and rejections stay. Saved choices survive playlist refreshes and restarts.
 
-Administrators can switch the same page to **Artists** and, with Jellyfin, **Albums**. These say which artist or album on a service is the one in your library, so apps show them as one instead of two. Most link on their own: artists because they share songs with yours, albums because most of their songs match yours by title, version and length. Allstarr looks at new albums when you open **Albums**, a few seconds each, and **Check all albums again** looks once more at the ones it couldn't find.
+Administrators can switch the same page to **Artists** and, with Jellyfin, **Albums**. These say which artist or album on a service is the one in your library, so apps show them as one instead of two. Most link on their own: artists because they share songs with yours or MusicBrainz lists them as the same artist, albums because most of their songs match yours by title, version and length. Allstarr looks at new albums when you open **Albums**, a few seconds each, and **Check all albums again** looks once more at the ones it couldn't find.
 
 What's left under **Needs a look** needs a person. Open an album to see what each side has that the other doesn't, then pick **Same album** or **Not the same**, for **Only you** or **Everyone in the household**. **Undo** takes an answer back.
 

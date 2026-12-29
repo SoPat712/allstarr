@@ -50,6 +50,7 @@ function artists(): Artist[] {
         }),
         service("deezer", "Deezer", "Addison Rae", "songs", { sharedSongs: 5, sharedSongTitles: ["Diet Pepsi"] }),
         service("spotify", "Spotify", "Addison Rae", "candidate", { reason: "same name, no shared songs" }),
+        service("tidal", "Tidal", "Addison Rae", "musicbrainz"),
       ],
     },
     {
@@ -95,7 +96,7 @@ const statusFor = (services: Service[]) => {
       ? "decided"
       : states.has("not-same")
         ? "apart"
-        : states.has("songs")
+        : states.has("songs") || states.has("musicbrainz")
           ? "linked"
           : "library-only";
 };
@@ -221,6 +222,7 @@ for (const width of [390, 1280])
       await expect(page).toHaveURL(/#\/library\/matches\?view=artists$/);
       const status = page.getByRole("region", { name: "Artist links", exact: true });
       await expect(status).toContainText("5 library artists");
+      await expect(status).toContainText("1 linked by shared songs or MusicBrainz");
       await expect(status).toContainText("1 needs a look");
       await expect(page.getByRole("radio", { name: "Needs a look 1", exact: true })).toHaveAttribute(
         "aria-checked",
@@ -242,8 +244,11 @@ for (const width of [390, 1280])
       await expect(panel.getByRole("region", { name: "Linked by shared songs" })).toContainText(
         "7 songs match yours: Diet Pepsi, Aquamarine, Headphones On",
       );
+      const listed = panel.getByRole("region", { name: "Linked by MusicBrainz" });
+      await expect(listed).toContainText("MusicBrainz lists this as the artist's page");
+      await expect(listed.getByRole("button", { name: "Not the same", exact: true })).toBeVisible();
       await expect(panel).toContainText(
-        'One "Addison Rae" with library, Apple Music and Deezer songs; Spotify shows as a separate artist',
+        'One "Addison Rae" with library, Apple Music, Deezer and Tidal songs; Spotify shows as a separate artist',
       );
       await page.screenshot({ path: `test-results/artists/panel-${width}-${theme}.png` });
 

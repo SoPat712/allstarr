@@ -201,7 +201,7 @@
         label={kind === "artists" ? "Artist links" : "Album links"}
         items={[
           { label: countLabel(counts.all, `library ${words.one}`), emphasis: true },
-          { label: `${formatCount(counts.linked)} linked by ${words.linkedBy}` },
+          { label: `${formatCount(counts.linked)} linked by ${words.linkedByAny ?? words.linkedBy}` },
           {
             label: `${formatCount(counts.needsLook)} ${counts.needsLook === 1 ? "needs" : "need"} a look`,
             tone: counts.needsLook ? "warn" : "neutral",

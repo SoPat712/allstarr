@@ -83,7 +83,7 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
 
     /// <summary>
     /// For a service artist: the library artist it is proven to be, or the same-named library artist it could be. Only
-    /// shared songs, the same MusicBrainz artist id on both or a person's answer prove it, and reading the page never
+    /// shared songs, MusicBrainz (the same artist id on both, or its list of the artist's pages) or a person's answer prove it, and reading the page never
     /// saves a link; a person's "not the same" leaves both empty, and so do two different MusicBrainz artist ids. A
     /// library artist it could be comes with what a person compares the two by; the service artist's albums are
     /// compared only when the page loaded them (<paramref name="serviceAlbums"/>).
@@ -105,7 +105,7 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
             var proof = comparison.Proof;
             fix = proof.Fixes.FirstOrDefault(item => ServiceCatalog.Same(item.ProviderId, item.ArtistId, provider, artistId));
             if (fix is { Same: false }) return (null, null);
-            by = fix != null ? "fix" : proof.Songs.Any(link => ServiceCatalog.Same(link.ProviderId, link.ArtistId, provider, artistId)) ? "songs" : null;
+            by = proof.By(provider, artistId);
         }
         // Without the saved ties, say nothing rather than suggest one a person refused.
         catch (Exception error) when (error is not OperationCanceledException || !execution.CancellationToken.IsCancellationRequested)
@@ -141,14 +141,15 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
 
     /// <summary>
     /// The service artists proven to be a library artist, each with why: a person's answer (<c>fix</c>), songs with the
-    /// same ISRC or an album with the same songs on both sides (<c>songs</c>), or a same-named service artist carrying the library artist's MusicBrainz
-    /// artist id (<c>musicbrainz</c>). A service artist a person refused, or one whose MusicBrainz artist id differs
-    /// from the library's, is left out even when songs tie it.
+    /// same ISRC or an album with the same songs on both sides (<c>songs</c>), or a page MusicBrainz lists for the artist or a
+    /// same-named service artist carrying the library artist's MusicBrainz artist id (<c>musicbrainz</c>). A service artist a
+    /// person refused, or one whose MusicBrainz artist id differs from the library's, is left out even when songs tie it.
+    /// Also whether the artist was never compared with the services, or so long ago that it is worth doing again.
     /// </summary>
-    internal async Task<IReadOnlyList<ArtistServiceLink>> ServiceArtistsAsync(ProtocolExecutionContext execution, string name, Guid? musicBrainz,
+    internal async Task<(IReadOnlyList<ArtistServiceLink> Links, bool Due)> ServiceArtistsAsync(ProtocolExecutionContext execution, string name, Guid? musicBrainz,
         IProtocolProviderGateway providers)
     {
-        if (links == null || execution.Actor?.EffectiveUserId is not { } owner) return [];
+        if (links == null || execution.Actor?.EffectiveUserId is not { } owner) return ([], false);
         var token = execution.CancellationToken;
         LibraryArtistProof proof;
         IReadOnlyList<LibraryArtistEvidence> candidates = [];
@@ -159,7 +160,7 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
                 candidates = (await links.ReadReviewAsync(owner, [name], token)).GetValueOrDefault(name)?.Candidates ?? [];
         }
         // Without the saved ties the page shows the library alone rather than a link someone may have refused.
-        catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested) { return []; }
+        catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested) { return ([], false); }
         var settled = proof.Fixes.Select(fix => ServiceCatalog.Key(fix.ProviderId, fix.ArtistId)).ToHashSet(StringComparer.Ordinal);
         var found = proof.Fixes.Where(fix => fix.Same).Select(fix => new ArtistServiceLink(fix.ProviderId, fix.ArtistId, "fix")).ToList();
         async Task<bool?> SameActAsync(string provider, string artistId)
@@ -173,14 +174,20 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
             catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested) { return null; }
         }
         foreach (var link in proof.Songs)
-            if (settled.Add(ServiceCatalog.Key(link.ProviderId, link.ArtistId)) && await SameActAsync(link.ProviderId, link.ArtistId) != false)
-                found.Add(new(link.ProviderId, link.ArtistId, "songs"));
+        {
+            var by = proof.By(link.ProviderId, link.ArtistId) ?? "songs";
+            // A page MusicBrainz lists is the same act already, so the service isn't asked for its id.
+            if (settled.Add(ServiceCatalog.Key(link.ProviderId, link.ArtistId)) &&
+                (by == "musicbrainz" || await SameActAsync(link.ProviderId, link.ArtistId) != false))
+                found.Add(new(link.ProviderId, link.ArtistId, by));
+        }
         foreach (var candidate in candidates.Take(MusicBrainzCandidates))
             if (!settled.Contains(ServiceCatalog.Key(candidate.ProviderId, candidate.ArtistId)) &&
                 await SameActAsync(candidate.ProviderId, candidate.ArtistId) == true &&
                 settled.Add(ServiceCatalog.Key(candidate.ProviderId, candidate.ArtistId)))
                 found.Add(new(candidate.ProviderId, candidate.ArtistId, "musicbrainz"));
-        return await ListenerArtistSources.OwnAsync(providers, execution, found);
+        return (await ListenerArtistSources.OwnAsync(providers, execution, found),
+            proof.Songs.Count == 0 && found.Count == 0 || !(DateTimeOffset.UtcNow - proof.MusicBrainzAskedAt < LibraryArtistIndex.PagesFor));
     }
 
     private const int MusicBrainzCandidates = 8;

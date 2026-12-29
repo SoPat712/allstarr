@@ -240,6 +240,36 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
+    public async Task ClientApiV2_ArtistLinksNameMusicBrainzAndSayWhileTheyAreStillCompared()
+    {
+        var checking = true;
+        LibraryArtistEvidence[] open = [];
+        var links = new Mock<ILibraryArtistLinks>();
+        links.Setup(item => item.ReadComparisonAsync(It.IsAny<Guid>(), "Say Now", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LibraryArtistComparison(new([new("deezer", "1"), new("tidal", "9"), new("qobuz", "4")], [new("qobuz", "4", true, true)])
+            {
+                MusicBrainz = [new("tidal", "9"), new("qobuz", "4")]
+            }, [], 12, []));
+        links.Setup(item => item.ReadCandidatesAsync(It.IsAny<Guid>(), "Say Now", It.IsAny<CancellationToken>())).ReturnsAsync(() => open);
+        links.Setup(item => item.IsCheckingAsync(It.IsAny<Guid>(), "Say Now", It.IsAny<CancellationToken>())).ReturnsAsync(() => checking);
+        using var client = ArtistLinksClient(links.Object, out var factory);
+        using (factory)
+        {
+            var first = JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/artists/artist1/links"))!;
+            Assert.Equal(new Dictionary<string, string> { ["deezer"] = "songs", ["tidal"] = "musicbrainz", ["qobuz"] = "fix" },
+                first["links"]!.AsArray().ToDictionary(link => link!["source"]!.GetValue<string>(), link => link!["by"]!.GetValue<string>()));
+            Assert.True(first["checking"]!.GetValue<bool>());
+            // Only a person can settle a service where anyone uploads, so nobody waits for that.
+            open = [new("spotiflac-soundcloud", "77", "Say Now", 0, [], true)];
+            Assert.False(JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/artists/artist1/links"))!["checking"]!.GetValue<bool>());
+            open = [.. open, new("spotify", "5", "Say Now", 0, [], true)];
+            Assert.True(JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/artists/artist1/links"))!["checking"]!.GetValue<bool>());
+            checking = false;
+            Assert.False(JsonNode.Parse(await client.GetStringAsync("/allstarr/v1/artists/artist1/links"))!["checking"]!.GetValue<bool>());
+        }
+    }
+
+    [Fact]
     public async Task ClientApiV2_SameNamedArtistsComeWithWhatAPersonComparesThemByAndStillLinkNothing()
     {
         var access = new Mock<IBackendLibraryAccessResolver>();

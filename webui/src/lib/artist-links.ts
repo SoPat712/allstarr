@@ -38,7 +38,11 @@ export function artistSummary(row: ArtistLinkRow) {
   if (row.status === "decided" && same)
     return `${songs} · ${same.providerName} marked as the same artist ${scopeText(same.scope)}`;
   if (row.status === "apart" && apart) return `${songs} · ${apart.providerName} kept apart ${scopeText(apart.scope)}`;
-  if (row.status === "linked") return `${songs} · linked by shared songs`;
+  if (row.status === "linked")
+    return `${songs} · linked by ${listNames([
+      ...of("songs").map(() => "shared songs"),
+      ...of("musicbrainz").map(() => "MusicBrainz"),
+    ])}`;
   return `${songs} · no service artist found`;
 }
 
@@ -51,12 +55,13 @@ export function serviceDetail(service: ArtistLinkService) {
     if (!count) return "Linked by shared songs";
     return `${countLabel(count, "song")} ${count === 1 ? "matches" : "match"} yours${titles.length ? `: ${titles.join(", ")}${count > titles.length ? "…" : ""}` : ""}`;
   }
+  if (service.state === "musicbrainz") return "MusicBrainz lists this as the artist's page";
   return `${sentence(service.reason ?? "same name, no shared songs")}. Apps show it as a separate entry for now.`;
 }
 
 // What a listening app shows for this artist right now.
 export function inAppsNow(row: ArtistLinkRow) {
-  const joined = row.services.filter(service => service.state === "songs" || service.state === "same");
+  const joined = row.services.filter(service => service.state !== "candidate" && service.state !== "not-same");
   const separate = row.services.filter(service => service.state === "candidate" || service.state === "not-same");
   const one = joined.length
     ? `One "${row.name}" with ${listNames(["library", ...joined.map(service => service.providerName)])} songs`
@@ -70,15 +75,17 @@ const words = {
   one: "artist",
   many: "artists",
   linkedBy: "shared songs",
+  linkedByAny: "shared songs or MusicBrainz",
   ask: "Not linked yet",
   same: "Same artist",
-  how: "When a service artist shares songs with your library artist, Allstarr treats them as one artist: apps show one entry with every song from both. Without shared songs it keeps them apart, so a different person with the same name never gets mixed in.",
+  how: "When a service artist shares songs with your library artist, or MusicBrainz lists it as that artist's page, Allstarr treats them as one artist: apps show one entry with every song from both. Without either it keeps them apart, so a different person with the same name never gets mixed in.",
   none: "No service has an artist by this name yet. Allstarr looks again when it next checks your artists.",
-  quiet: "Artists that share songs link on their own. Allstarr asks here only about same-named artists that don't.",
+  quiet:
+    "Artists that share songs or that MusicBrainz knows link on their own. Allstarr asks here only about the other same-named ones.",
   first: "",
   checking: "Checking every library artist on your services. This runs in the background.",
   nowSame: (service: string, name: string, row: string) => `${service}'s ${name} now joins your ${row}.`,
-  undone: "Decision undone. Shared songs decide again.",
+  undone: "Decision undone. Allstarr decides again.",
 };
 export const artistSections = (row: ArtistLinkRow) => linkSections(row.services, words);
 

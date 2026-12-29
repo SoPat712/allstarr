@@ -7,6 +7,7 @@ using allstarr.Core.Releases;
 using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
+using allstarr.Services.MusicBrainz;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -543,7 +544,8 @@ public sealed partial class NewReleasesTests
     }
 
     private LibraryArtistIndex ArtistIndex(IProtocolProviderGateway? gateway = null, ITrackIdentityService? identities = null, string[]? libraries = null,
-        Guid? administrator = null, allstarr.Core.Music.EmptyServiceArtists? empty = null, IDbContextFactory<AllstarrDbContext>? factory = null)
+        Guid? administrator = null, allstarr.Core.Music.EmptyServiceArtists? empty = null, IDbContextFactory<AllstarrDbContext>? factory = null,
+        IProviderRegistry? registry = null, IMusicBrainzCatalogClient? musicBrainz = null)
     {
         var access = new Mock<IBackendLibraryAccessResolver>();
         access.Setup(value => value.ResolveUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
@@ -553,7 +555,7 @@ public sealed partial class NewReleasesTests
         gateway ??= Mock.Of<IProtocolProviderGateway>();
         return new(factory ?? _factory, access.Object, _clock,
             new TrackMatchPlayableSearch(gateway, new(), NullLogger<TrackMatchPlayableSearch>.Instance),
-            gateway, identities ?? Mock.Of<ITrackIdentityService>(), emptyArtists: empty);
+            gateway, identities ?? Mock.Of<ITrackIdentityService>(), registry, empty, musicBrainz: musicBrainz);
     }
 
     // Stands for "a fresh ISRC of the song's own" in the song helpers below; pass null for a song without one.

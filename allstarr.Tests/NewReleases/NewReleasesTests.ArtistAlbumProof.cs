@@ -1,3 +1,4 @@
+using allstarr.Core.Capabilities;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
@@ -349,16 +350,26 @@ public sealed partial class NewReleasesTests
         public Mock<IProtocolProviderGateway> Gateway { get; } = new();
         public List<Artist> Artists { get; } = [];
         public string? Down { get; set; }
+        // Set, every read of an artist's albums waits for it; Reading says that one got there.
+        public TaskCompletionSource? Hold { get; set; }
+        public TaskCompletionSource Reading { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Reads { get; private set; }
         public int AlbumLists(string artist) => _lists.Count(item => item == artist);
 
         public ProofService()
         {
+            // No service plays the library's songs themselves, so only albums and pages can prove anything.
+            Gateway.Setup(item => item.GetProviderOrder(It.IsAny<ProviderCapabilityKind>())).Returns([]);
             Gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Artist", 0, 0, 20, null))
                 .ReturnsAsync(() => new SearchResult { Artists = [.. Artists] });
             Gateway.Setup(item => item.GetArtistAlbumsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>()))
-                .ReturnsAsync((ProtocolExecutionContext _, string provider, string artist, int _) =>
+                .Returns(async (ProtocolExecutionContext _, string provider, string artist, int _) =>
                 {
+                    if (Hold is { } hold)
+                    {
+                        Reading.TrySetResult();
+                        await hold.Task;
+                    }
                     Read(provider);
                     _lists.Add(artist);
                     return [.. _artists[artist].Select(album => new Album

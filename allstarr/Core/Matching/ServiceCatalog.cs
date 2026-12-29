@@ -39,7 +39,7 @@ internal static class ServiceCatalog
     // these, so a guess at another source's spelling never becomes a request.
     private static readonly HashSet<string> PrefixedSources = new(StringComparer.Ordinal)
     {
-        "spotiflac-deezer", "spotiflac-tidal-web", "spotiflac-qobuz-web"
+        "spotiflac-deezer", "spotiflac-tidal-web", "spotiflac-qobuz-web", "spotiflac-beatport"
     };
 
     /// <summary>

@@ -33,9 +33,49 @@ public sealed class MusicBrainzServiceTests
         var service = Create(new RecordingFactory(handler), providerPolicies: policies.Object);
 
         Assert.Empty(await service.LookupPlatformLinksAsync("USABC1234567", null, null));
+        Assert.Null(await service.LookupArtistAddressesAsync("31e68c1d-31f9-432c-a3a4-13aef4a53833"));
+        Assert.Null(await service.LookupAddressArtistsAsync(["https://tidal.com/artist/3"]));
         Assert.Equal(0, handler.Calls);
         Assert.Null(await service.LookupByIsrcAsync("USABC1234567"));
         Assert.Equal(expectedReads, handler.Calls);
+    }
+
+    [Fact]
+    public async Task ArtistAddresses_LeaveOutTheEndedOnesAndSayWhoElseAPageIsListedFor()
+    {
+        const string artist = "31e68c1d-31f9-432c-a3a4-13aef4a53833", other = "41e68c1d-31f9-432c-a3a4-13aef4a53833";
+        const string deezer = "https://www.deezer.com/artist/1", tidal = "https://tidal.com/artist/3";
+        var handler = new QueueHandler(
+            _ => Json($$$"""
+                {"id":"{{{artist}}}","name":"Artist","relations":[
+                {"type":"free streaming","ended":false,"url":{"resource":"{{{deezer}}}"}},{"type":"streaming","ended":false,"url":{"resource":"{{{tidal}}}"}},
+                {"type":"purchase for download","ended":false,"url":{"resource":"{{{tidal}}}"}},{"type":"streaming","ended":true,"url":{"resource":"https://tidal.com/artist/4"}}]}
+                """),
+            _ => Json($$$"""
+                {"url-count":2,"url-offset":0,"urls":[
+                {"resource":"{{{deezer}}}","relations":[{"ended":false,"artist":{"id":"{{{artist}}}","name":"Artist"}},{"ended":true,"artist":{"id":"{{{other}}}","name":"Old"}}]},
+                {"resource":"{{{tidal}}}","relations":[{"ended":false,"artist":{"id":"{{{artist}}}","name":"Artist"}},{"ended":false,"artist":{"id":"{{{other}}}","name":"Other"}}]}]}
+                """),
+            // One address alone is answered as itself, not as a list.
+            _ => Json($$$"""{"id":"51e68c1d-31f9-432c-a3a4-13aef4a53833","resource":"{{{deezer}}}","relations":[{"ended":false,"artist":{"id":"{{{artist}}}","name":"Artist"}}]}"""),
+            _ => new(HttpStatusCode.NotFound));
+        var service = Create(new RecordingFactory(handler));
+
+        var listed = await service.LookupArtistAddressesAsync(artist);
+        Assert.Equal((artist, 2), (listed!.ArtistId, listed.Addresses.Count));
+        Assert.Equal([deezer, tidal], listed.Addresses);
+        var artists = (await service.LookupAddressArtistsAsync([tidal, deezer]))!;
+        Assert.Equal([artist], artists[deezer]);
+        Assert.Equal([artist, other], artists[tidal]);
+        Assert.Equal([artist], (await service.LookupAddressArtistsAsync([deezer]))![deezer]);
+        Assert.Empty((await service.LookupAddressArtistsAsync(["https://www.deezer.com/artist/999"]))!);
+        Assert.Equal(4, handler.Calls);
+        // Asked again in any order, the answers are the saved ones.
+        await service.LookupArtistAddressesAsync(artist);
+        await service.LookupAddressArtistsAsync([deezer, tidal]);
+        Assert.Equal(4, handler.Calls);
+        Assert.Equal("?fmt=json&inc=artist-rels&resource=https%3A%2F%2Ftidal.com%2Fartist%2F3&resource=https%3A%2F%2Fwww.deezer.com%2Fartist%2F1",
+            handler.RequestUris.ElementAt(1).Query);
     }
 
     [Theory]

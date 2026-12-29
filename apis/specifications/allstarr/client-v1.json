@@ -12286,7 +12286,7 @@
           },
           "by": {
             "type": "string",
-            "description": "\u0060songs\u0060 when they share songs (the same ISRC in the library and on the service, or the same songs on \u0060album\u0060), \u0060fix\u0060 when a person said so."
+            "description": "\u0060songs\u0060 when they share songs (the same ISRC in the library and on the service, or the same songs on \u0060album\u0060), \u0060musicbrainz\u0060 when MusicBrainz lists it as the artist\u0027s page on that service, \u0060fix\u0060 when a person said so."
           },
           "scope": {
             "type": [
@@ -12349,7 +12349,11 @@
             "items": {
               "$ref": "#/components/schemas/V2ArtistCandidate"
             },
-            "description": "Service artists with the same name that nothing ties to this artist: no shared song, no album with the same songs and no answer. They could be the same artist; a person decides with the link routes."
+            "description": "Service artists with the same name that nothing ties to this artist: no shared song, no album with the same songs, no page MusicBrainz lists and no answer. They could be the same artist; a person decides with the link routes."
+          },
+          "checking": {
+            "type": "boolean",
+            "description": "\u0060true\u0060 while Allstarr is still comparing the artist with the services, which usually takes less than a minute. Some candidates can turn into links on their own, so read again shortly before asking a person."
           }
         }
       },

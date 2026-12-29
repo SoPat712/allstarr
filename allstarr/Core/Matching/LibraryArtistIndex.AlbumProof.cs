@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using allstarr.Core.Intelligence;
@@ -33,6 +34,7 @@ public sealed partial class LibraryArtistIndex
     // An artist whose albums proved nothing is compared again after this, or sooner when the library's songs change.
     private static readonly TimeSpan ComparedFor = TimeSpan.FromDays(7);
     private static readonly TimeSpan ProofTime = TimeSpan.FromMinutes(5);
+    private readonly ConcurrentDictionary<string, byte> comparing = new(StringComparer.Ordinal);
 
     /// <summary>
     /// One entry of a saved row. Without <see cref="ComparedAt"/> it is a link that ISRCs prove. With it, the service artist's
@@ -55,6 +57,12 @@ public sealed partial class LibraryArtistIndex
         public string? Via { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public int Rule { get; init; }
+        // Compared while no service artist was tied yet, so the first tie is reason enough to compare it again.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Alone { get; init; }
+        // The MusicBrainz artist whose page this is. With Via, MusicBrainz named the artist by that tied service artist.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? MusicBrainz { get; init; }
 
         [JsonIgnore]
         public string Service => ServiceCatalog.Of(ProviderId);
@@ -70,6 +78,8 @@ public sealed partial class LibraryArtistIndex
     /// The links a saved row proves, given people's answers. A service artist proven by an album counts only when it is
     /// the one artist of its service that is: two artists of one name who both have the album are for a person to tell
     /// apart. An answer decides that too, whichever way it went, and taking it back leaves the saved proof to decide again.
+    /// A page MusicBrainz lists needs no album, as long as it is the only one there: of several on one service, one is often
+    /// a namesake's, so each needs shared songs too, and all that have them count.
     /// </summary>
     private static LibraryArtistProof Proof(IReadOnlyList<SavedLink> saved, IReadOnlyList<LibraryArtistFix> fixes)
     {
@@ -77,22 +87,40 @@ public sealed partial class LibraryArtistIndex
         var refused = fixes.Where(fix => !fix.Same).Select(fix => ServiceCatalog.Key(fix.ProviderId, fix.ArtistId)).ToHashSet(StringComparer.Ordinal);
         var chosen = fixes.Where(fix => fix.Same).ToLookup(fix => ServiceCatalog.Of(fix.ProviderId),
             fix => ServiceCatalog.Key(fix.ProviderId, fix.ArtistId), StringComparer.Ordinal);
+        var pages = saved.Where(link => link.MusicBrainz != null).ToArray();
+        var own = Keys(pages.Where(link => link.Via == null));
         var proven = saved.Where(link => link is { Album: not null, ComparedAt: not null, Disputed: false } && !refused.Contains(link.Key) &&
             (!chosen.Contains(link.Service) || chosen[link.Service].Contains(link.Key))).ToArray();
-        // An album of another service's artist counts while that artist is tied by itself: one such proof never carries the next.
-        var tied = songs.Concat(OnePerService(proven.Where(link => link.Via == null))).Where(link => !refused.Contains(link.Key))
+        // An album of another service's artist counts while that artist is tied by itself, and so do the pages MusicBrainz
+        // named by it: one such proof never carries the next.
+        var tied = songs.Concat(OnePerService(proven.Where(link => link.Via == null), own)).Concat(Alone(pages.Where(link => link.Via == null)))
+            .Where(link => !refused.Contains(link.Key))
             .Select(link => (link.Key, link.ProviderId))
             .Concat(fixes.Where(fix => fix.Same).Select(fix => (Key: ServiceCatalog.Key(fix.ProviderId, fix.ArtistId), fix.ProviderId)))
             .DistinctBy(link => link.Key, StringComparer.Ordinal).ToDictionary(link => link.Key, link => link.ProviderId, StringComparer.Ordinal);
-        var albums = OnePerService(proven.Where(link => link.Via == null || tied.ContainsKey(link.Via)));
-        return new(songs.Concat(albums).Select(link => new LibraryArtistLink(link.ProviderId, link.ArtistId)).ToArray(), fixes)
+        pages = [.. pages.Where(link => link.Via == null || tied.ContainsKey(link.Via))];
+        var albums = OnePerService(proven.Where(link => link.Via == null || tied.ContainsKey(link.Via)), Keys(pages));
+        // Shared songs say more to a person than a list does, so what both show is told as shared songs.
+        var shared = songs.Concat(albums).Select(link => link.Key).Concat(chosen.SelectMany(service => service)).ToHashSet(StringComparer.Ordinal);
+        var listed = Alone(pages).Where(link => !shared.Contains(link.Key) && !refused.Contains(link.Key)).DistinctBy(link => link.Key, StringComparer.Ordinal)
+            .Select(link => new LibraryArtistLink(link.ProviderId, link.ArtistId)).ToArray();
+        return new(songs.Concat(albums).Select(link => new LibraryArtistLink(link.ProviderId, link.ArtistId)).Concat(listed).ToArray(), fixes)
         {
+            Firsthand = tied.Keys.ToHashSet(StringComparer.Ordinal),
+            MusicBrainz = listed,
+            MusicBrainzAskedAt = saved.Where(IsAsked).Select(link => link.ComparedAt).Max(),
             Albums = albums.Select(link => new LibraryArtistAlbum(link.ProviderId, link.ArtistId, link.Album!)
             { Via = link.Via == null ? null : tied[link.Via] }).ToArray()
         };
 
-        static SavedLink[] OnePerService(IEnumerable<SavedLink> links) => links.GroupBy(link => link.Service, StringComparer.Ordinal)
-            .Where(service => service.Select(link => link.Key).Distinct(StringComparer.Ordinal).Count() == 1).Select(service => service.First()).ToArray();
+        static HashSet<string> Keys(IEnumerable<SavedLink> links) => links.Select(link => link.Key).ToHashSet(StringComparer.Ordinal);
+
+        static IEnumerable<SavedLink> Alone(IEnumerable<SavedLink> links) => links.GroupBy(link => link.Service, StringComparer.Ordinal)
+            .Where(service => Keys(service).Count == 1).SelectMany(service => service);
+
+        static SavedLink[] OnePerService(IEnumerable<SavedLink> links, HashSet<string> named) => links.GroupBy(link => link.Service, StringComparer.Ordinal)
+            .SelectMany(service => Keys(service).Count == 1 ? service : service.Where(link => named.Contains(link.Key)))
+            .DistinctBy(link => link.Key, StringComparer.Ordinal).ToArray();
     }
 
     // The library albums the artist leads that have enough songs to prove anything, each song once.
@@ -133,27 +161,27 @@ public sealed partial class LibraryArtistIndex
     /// <summary>
     /// Compares the albums of the same-named artists on the services no ISRC has tied yet with the library's, then with
     /// those of the service artists already tied, and saves which of them an album proves. It asks the listener's own
-    /// services, so it belongs in a background job.
+    /// services, so it belongs in a background job. False when another job is comparing some of them right now, so there
+    /// can be more to compare once that one is done.
     /// </summary>
-    public async Task ProveByAlbumsAsync(Guid owner, string name, CancellationToken token)
+    public async Task<bool> ProveByAlbumsAsync(Guid owner, string name, CancellationToken token)
     {
-        if (!ValidName(name)) return;
+        if (!ValidName(name)) return true;
         var access = await libraryAccess.ResolveUserAsync(owner, token);
-        if (access.Context == null || !access.Access.Succeeded) return;
+        if (access.Context == null || !access.Access.Succeeded) return true;
         await using var db = await factory.CreateDbContextAsync(token);
         var tracks = await TracksAsync(db, access, name, token);
         var own = OwnAlbums(tracks, name);
         var fixes = (await FixesAsync(db, owner, access.Context, [name], token)).GetValueOrDefault(name) ?? [];
         var evidence = new List<LibraryArtistEvidence>();
         var saved = (await ComputedAsync(db, owner, access, name, token, evidence, savedOnly: false, saveInTurn: true, known: tracks))!;
-        if (own.Length == 0 && Apply(Proof(saved, fixes).Songs, fixes).Count == 0) return;
+        if (own.Length == 0 && Apply(Proof(saved, fixes).Songs, fixes).Count == 0) return true;
         await DiscoverAsync(owner, name, token);
         var songLinks = saved.Where(link => link.ComparedAt == null).ToArray();
-        var tied = songLinks.Select(link => link.Service).ToHashSet(StringComparer.Ordinal);
-        var household = HouseholdKey(access.Context, name);
-        var candidates = ReadCandidates(await db.ExternalMetadataSnapshots.AsNoTracking()
-            .Where(row => row.ProviderId == "allstarr" && row.ResourceKind == CandidateKind && row.ExternalIdHash == household)
-            .OrderByDescending(row => row.SnapshotVersion).Select(row => row.PayloadJson).FirstOrDefaultAsync(token));
+        var known = Proof(saved, fixes);
+        var tied = TiedServices(known);
+        var anyTie = AnyTie(known);
+        var candidates = await CandidatesAsync(db, access.Context, name, token);
         var now = clock.UtcNow;
         var deadline = now + ProofTime;
         var context = new ProtocolExecutionContext(access.Context.Protocol, access.Context.BackendInstanceId,
@@ -164,40 +192,45 @@ public sealed partial class LibraryArtistIndex
         var lists = new Dictionary<string, Album[]?>(StringComparer.Ordinal);
         var songs = new Dictionary<string, Album?>(StringComparer.Ordinal);
         var asked = new List<IGrouping<string, LibraryArtistEvidence>>();
+        var all = true;
+        using var claims = new Claims(comparing);
         foreach (var service in candidates.Where(candidate => CanProve(candidate.ProviderId) && !tied.Contains(ServiceCatalog.Of(candidate.ProviderId)))
                      .GroupBy(candidate => ServiceCatalog.Of(candidate.ProviderId), StringComparer.Ordinal))
             // The ones with the most albums first, else in the order the service named them; the next run takes the rest.
             asked.AddRange(service.GroupBy(candidate => ServiceCatalog.Key(candidate.ProviderId, candidate.ArtistId), StringComparer.Ordinal)
-                .Where(artist => !saved.Any(link => link.Key == artist.Key && Fresh(link, now)))
-                .OrderByDescending(artist => artist.Max(source => source.AlbumCount ?? 0)).Take(ProofArtistsPerService));
+                .Where(artist => !saved.Any(link => link.Key == artist.Key && Fresh(link, now, anyTie)))
+                .OrderByDescending(artist => artist.Max(source => source.AlbumCount ?? 0)).Take(ProofArtistsPerService)
+                // A second job for the same artist can overlap with the first; what one is comparing the other leaves alone.
+                .Where(artist => claims.Take($"{owner:N}|{artistKey}|{artist.Key}") || (all = false)));
         // What an artist's albums showed: a proof, nothing, or null when its service didn't say enough to tell.
         var answers = new Dictionary<string, SavedLink?>(StringComparer.Ordinal);
         if (own.Length > 0)
             foreach (var artist in asked) await AskAsync(artist, CompareWithLibraryAsync);
         // The library's own albums come first, so an artist they tie on one service can speak for the others right away.
         var standing = Proof([.. songLinks, .. saved.Where(link => link.ComparedAt != null && !answers.ContainsKey(link.Key)), .. answers.Values.OfType<SavedLink>()], fixes);
-        var secondhand = standing.Albums.Where(album => album.Via != null).Select(album => ServiceCatalog.Key(album.ProviderId, album.ArtistId)).ToHashSet(StringComparer.Ordinal);
-        var tiedArtists = Apply(standing.Songs, fixes).Where(link => CanProve(link.ProviderId) && !secondhand.Contains(ServiceCatalog.Key(link.ProviderId, link.ArtistId)))
+        var tiedArtists = Apply(standing.Songs, fixes).Where(link => CanProve(link.ProviderId) && standing.Firsthand.Contains(ServiceCatalog.Key(link.ProviderId, link.ArtistId)))
             .OrderByDescending(link => evidence.Where(item => ServiceCatalog.Same(item.ProviderId, item.ArtistId, link.ProviderId, link.ArtistId))
                 .Select(item => item.SharedSongs).DefaultIfEmpty().Max()).ToArray();
         var settled = tiedArtists.Select(link => ServiceCatalog.Of(link.ProviderId)).ToHashSet(StringComparer.Ordinal);
         if (tiedArtists.Length > 0)
             foreach (var artist in asked.Where(artist => answers.GetValueOrDefault(artist.Key)?.Album == null && !settled.Contains(ServiceCatalog.Of(artist.First().ProviderId))))
                 await AskAsync(artist, CompareWithTiedAsync);
-        var compared = answers.Values.OfType<SavedLink>().ToArray();
-        if (compared.Length == 0) return;
+        var compared = answers.Values.OfType<SavedLink>().Select(link => tiedArtists.Length == 0 && link.Album == null ? link with { Alone = true } : link).ToArray();
+        if (compared.Length == 0) return all;
         await Gate.WaitAsync(token);
         try
         {
             var key = Key(access.Context, name);
             var latest = await LatestAsync(db, owner, IndexKind, key, token);
-            if (latest?.ProviderRevision.StartsWith(SongRuleRevision, StringComparison.Ordinal) != true) return;
+            if (latest?.ProviderRevision.StartsWith(SongRuleRevision, StringComparison.Ordinal) != true) return all;
             var answered = compared.Select(link => link.Key).ToHashSet(StringComparer.Ordinal);
             await SaveAsync(db, access.Context, IndexKind, key,
-                ParseLinks(latest.PayloadJson).Where(link => link.ComparedAt == null || !answered.Contains(link.Key)).Concat(compared).ToArray(),
+                ParseLinks(latest.PayloadJson).Where(link => link.ComparedAt == null || link.MusicBrainz != null || !answered.Contains(link.Key))
+                    .Concat(compared).ToArray(),
                 latest.ProviderRevision, latest, token);
         }
         finally { Gate.Release(); }
+        return all;
 
         async Task AskAsync(IGrouping<string, LibraryArtistEvidence> artist, Func<LibraryArtistEvidence, Task<SavedLink?>> compare)
         {
@@ -320,33 +353,77 @@ public sealed partial class LibraryArtistIndex
     // made them, not whose account it is.
     private static bool CanProve(string provider) => !ServiceCatalog.TakesUploads(provider);
 
-    private static bool Fresh(SavedLink link, DateTimeOffset now) => link.ComparedAt is { } at &&
-        (link.Album != null && link.Via == null || link.Rule == AlbumRule && now - at < ComparedFor);
+    private static bool Fresh(SavedLink link, DateTimeOffset now, bool anyTie) => link is { ComparedAt: { } at, MusicBrainz: null } &&
+        (link.Album != null && link.Via == null || link.Rule == AlbumRule && now - at < ComparedFor && !(link.Alone && anyTie && link.Album == null));
 
     /// <summary>
     /// Which of the names have a same-named artist among these on a service nothing ties yet and whose albums were not
-    /// compared lately, so a background job is worth queueing. It reads only what is saved.
+    /// compared lately, so a background job is worth queueing. It reads only what is saved. Each name comes with a mark of
+    /// everything it has left to compare, which stays the same until something is compared or found.
     /// </summary>
-    internal async Task<IReadOnlyList<string>> UncomparedAsync(Guid owner, IReadOnlyCollection<string> names, IReadOnlyCollection<Artist> artists,
+    internal async Task<IReadOnlyDictionary<string, string>> UncomparedAsync(Guid owner, IReadOnlyCollection<string> names, IReadOnlyCollection<Artist> artists,
         CancellationToken token)
     {
         var found = artists.Where(artist => !string.IsNullOrWhiteSpace(artist.ExternalProvider) && !string.IsNullOrWhiteSpace(artist.ExternalId) &&
                 Usable(artist.ExternalId) && CanProve(artist.ExternalProvider))
             .ToLookup(artist => FuzzyMatcher.NormalizeForMatching(artist.Name), StringComparer.Ordinal);
         var valid = names.Where(name => ValidName(name) && found.Contains(FuzzyMatcher.NormalizeForMatching(name))).Distinct(StringComparer.Ordinal).ToArray();
-        if (valid.Length == 0) return [];
+        if (valid.Length == 0) return new Dictionary<string, string>();
         var access = await libraryAccess.ResolveUserAsync(owner, token);
-        if (access.Context == null || !access.Access.Succeeded) return [];
+        if (access.Context == null || !access.Access.Succeeded) return new Dictionary<string, string>();
         await using var db = await factory.CreateDbContextAsync(token);
         var saved = await ReadSavedAsync(db, owner, access.Context, valid, token);
         var fixes = await FixesAsync(db, owner, access.Context, valid, token);
         var now = clock.UtcNow;
-        return valid.Where(name =>
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var name in valid)
         {
             var links = saved.GetValueOrDefault(name) ?? [];
-            var tied = Proof(links, fixes.GetValueOrDefault(name) ?? []).Songs.Select(link => ServiceCatalog.Of(link.ProviderId)).ToHashSet(StringComparer.Ordinal);
-            return found[FuzzyMatcher.NormalizeForMatching(name)].Any(artist => !tied.Contains(ServiceCatalog.Of(artist.ExternalProvider!)) &&
-                !links.Any(link => link.Key == ServiceCatalog.Key(artist.ExternalProvider!, artist.ExternalId!) && Fresh(link, now)));
-        }).ToArray();
+            var answers = fixes.GetValueOrDefault(name) ?? [];
+            var proof = Proof(links, answers);
+            var tied = TiedServices(proof);
+            var anyTie = AnyTie(proof);
+            bool Open(string provider, string artistId) => CanProve(provider) && !tied.Contains(ServiceCatalog.Of(provider)) &&
+                !answers.Any(fix => ServiceCatalog.Same(fix.ProviderId, fix.ArtistId, provider, artistId)) &&
+                !links.Any(link => link.Key == ServiceCatalog.Key(provider, artistId) && Fresh(link, now, anyTie));
+            if (!found[FuzzyMatcher.NormalizeForMatching(name)].Any(artist => Open(artist.ExternalProvider!, artist.ExternalId!))) continue;
+            var left = (await CandidatesAsync(db, access.Context, name, token)).Where(item => Open(item.ProviderId, item.ArtistId))
+                .Select(item => ServiceCatalog.Key(item.ProviderId, item.ArtistId)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+            result[name] = CanonicalCatalogKeys.Hash(string.Join('\n', left.Prepend(anyTie ? "tied" : "alone")))[..16];
+        }
+        return result;
+    }
+
+    // Services somebody or something already named the artist on; the rest of their same-named artists need no comparing.
+    private static HashSet<string> TiedServices(LibraryArtistProof proof) => Apply(proof.Songs, proof.Fixes)
+        .Select(link => ServiceCatalog.Of(link.ProviderId)).ToHashSet(StringComparer.Ordinal);
+
+    private static bool AnyTie(LibraryArtistProof proof) => Apply(proof.Songs, proof.Fixes).Any(link => CanProve(link.ProviderId));
+
+    private static async Task<IReadOnlyList<LibraryArtistEvidence>> CandidatesAsync(AllstarrDbContext db, ProtocolExecutionContext context,
+        string name, CancellationToken token)
+    {
+        var household = HouseholdKey(context, name);
+        return ReadCandidates(await db.ExternalMetadataSnapshots.AsNoTracking()
+            .Where(row => row.ProviderId == "allstarr" && row.ResourceKind == CandidateKind && row.ExternalIdHash == household)
+            .OrderByDescending(row => row.SnapshotVersion).Select(row => row.PayloadJson).FirstOrDefaultAsync(token));
+    }
+
+    // The service artists one job is comparing right now, given back when it ends.
+    private sealed class Claims(ConcurrentDictionary<string, byte> taken) : IDisposable
+    {
+        private readonly List<string> mine = [];
+
+        public bool Take(string key)
+        {
+            if (!taken.TryAdd(key, 0)) return false;
+            mine.Add(key);
+            return true;
+        }
+
+        public void Dispose()
+        {
+            foreach (var key in mine) taken.TryRemove(key, out _);
+        }
     }
 }

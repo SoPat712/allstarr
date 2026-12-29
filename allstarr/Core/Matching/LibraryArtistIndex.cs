@@ -9,18 +9,38 @@ using allstarr.Core.Providers.AppleMusicKit;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
+using allstarr.Services.MusicBrainz;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Matching;
 
 public sealed record LibraryArtistLink(string ProviderId, string ArtistId);
 
-/// <summary>Why service artists count as a library artist: shared songs or a person's answer. Songs are shared by the
-/// same ISRC on both sides, or by an album with the same songs on it that both have, or that a service artist tied like this has.</summary>
+/// <summary>Why service artists count as a library artist: shared songs, MusicBrainz or a person's answer. Songs are shared by
+/// the same ISRC on both sides, or by an album with the same songs on it that both have, or that a service artist tied like this has.
+/// <paramref name="Songs"/> are all links that need no person's answer.</summary>
 public sealed record LibraryArtistProof(IReadOnlyList<LibraryArtistLink> Songs, IReadOnlyList<LibraryArtistFix> Fixes)
 {
     /// <summary>Those of <see cref="Songs"/> that stand by an album's songs, with that album. The others stand by ISRCs.</summary>
     public IReadOnlyList<LibraryArtistAlbum> Albums { get; init; } = [];
+
+    /// <summary>Those of <see cref="Songs"/> that stand only because MusicBrainz lists them as the artist's pages.</summary>
+    public IReadOnlyList<LibraryArtistLink> MusicBrainz { get; init; } = [];
+
+    /// <summary>The service artists that something else than another service artist ties, so they can speak for others.</summary>
+    internal IReadOnlySet<string> Firsthand { get; init; } = new HashSet<string>();
+
+    /// <summary>When MusicBrainz was last asked for the artist's pages; null when it has not answered yet.</summary>
+    public DateTimeOffset? MusicBrainzAskedAt { get; init; }
+
+    /// <summary>Why this service artist is linked, as apps are told: <c>fix</c>, <c>musicbrainz</c> or <c>songs</c>; null when it is not.</summary>
+    internal string? By(string providerId, string artistId)
+    {
+        bool Is(string provider, string artist) => ServiceCatalog.Same(provider, artist, providerId, artistId);
+        return Fixes.FirstOrDefault(fix => Is(fix.ProviderId, fix.ArtistId)) is { } answer ? answer.Same ? "fix" : null :
+            MusicBrainz.Any(link => Is(link.ProviderId, link.ArtistId)) ? "musicbrainz" :
+            Songs.Any(link => Is(link.ProviderId, link.ArtistId)) ? "songs" : null;
+    }
 }
 
 /// <summary>The album whose songs show that a service artist is the library artist, titled as the library has it.</summary>
@@ -36,10 +56,10 @@ public sealed record LibraryArtistFix(string ProviderId, string ArtistId, bool S
 public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbContext> factory,
     IBackendLibraryAccessResolver libraryAccess, IPlatformClock clock, TrackMatchPlayableSearch search,
     IProtocolProviderGateway providers, ITrackIdentityService identities, IProviderRegistry? registry = null,
-    EmptyServiceArtists? emptyArtists = null, ILogger<LibraryArtistIndex>? logger = null)
+    EmptyServiceArtists? emptyArtists = null, ILogger<LibraryArtistIndex>? logger = null, IMusicBrainzCatalogClient? musicBrainz = null)
 {
-    // Songs the library and a service both identify by the same ISRC, an album with the same songs on both sides, or a
-    // person's answer join two artists. Ties that earlier versions saved for a shared album title (kind
+    // Songs the library and a service both identify by the same ISRC, an album with the same songs on both sides, a page
+    // MusicBrainz lists for the artist, or a person's answer join two artists. Ties that earlier versions saved for a shared album title (kind
     // "library-artist-album-link") stay in the database but are no longer read: many acts share a title, so the title
     // alone is a hint and never proof.
     private const string IndexKind = "library-artist-index", BackfillKind = "library-artist-backfill", FixKind = "library-artist-fix";
@@ -315,9 +335,10 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
         }
         evidence?.AddRange(found);
         // Albums that proved an artist keep doing so while the library still has their songs; the services are not asked
-        // again here. The rest of what was compared is compared anew, now that the songs have changed.
+        // again here, and neither is MusicBrainz. The rest of what was compared is compared anew, now that the songs have changed.
         SavedLink[] WithAlbums(ExternalMetadataSnapshotRecord? saved) => saved?.ProviderRevision.StartsWith(SongRuleRevision, StringComparison.Ordinal) == true
-            ? [.. result, .. Standing(ParseLinks(saved.PayloadJson), tracks, name, result, found)] : [.. result];
+            ? [.. result, .. Standing(ParseLinks(saved.PayloadJson), tracks, name, result, found), .. StandingPages(ParseLinks(saved.PayloadJson), tracks, name)]
+            : [.. result];
         if (evidenceMemo.Count >= KeptEvidence && !evidenceMemo.ContainsKey(remembered))
             evidenceMemo.TryRemove(evidenceMemo.Keys.First(), out _);
         evidenceMemo[remembered] = (fingerprint, found.ToArray());

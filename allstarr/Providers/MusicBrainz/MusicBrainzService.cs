@@ -1,6 +1,7 @@
 using allstarr.Core.Caching;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -50,6 +51,20 @@ public interface IMusicBrainzCatalogClient
     /// <summary>A work's recordings, each marked when it is a cover.</summary>
     Task<MusicBrainzRelations?> LookupWorkRecordingsAsync(string mbid, CancellationToken cancellationToken = default) =>
         Task.FromResult<MusicBrainzRelations?>(null);
+
+    /// <summary>
+    /// The web addresses listed for an artist, such as its page on each streaming service, without those marked as ended; none
+    /// for an unknown artist. Null when MusicBrainz isn't used in the background.
+    /// </summary>
+    Task<MusicBrainzArtistAddresses?> LookupArtistAddressesAsync(string mbid, CancellationToken cancellationToken = default) =>
+        Task.FromResult<MusicBrainzArtistAddresses?>(null);
+
+    /// <summary>
+    /// The ids of the artists each of these addresses is listed for; an address nobody listed is absent. Null when
+    /// MusicBrainz isn't used in the background.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, IReadOnlyList<string>>?> LookupAddressArtistsAsync(IReadOnlyCollection<string> addresses,
+        CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<string>>?>(null);
 
     /// <summary>The recordings a search by title and artist finds, each with the releases it is on.</summary>
     Task<IReadOnlyList<MusicBrainzRecording>> SearchRecordingsAsync(string title, string artist, int limit = 10,
@@ -355,6 +370,42 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
         var key = CacheKeyBuilder.BuildMusicBrainzResourceKey(_sourceId, "work-recordings", normalized);
         return await GetCachedAsync(key, token => GetJsonAsync<MusicBrainzRelations>(
             $"work/{normalized}?fmt=json&inc=recording-rels", token, RelationsTimeout), cancellationToken);
+    }
+
+    public async Task<MusicBrainzArtistAddresses?> LookupArtistAddressesAsync(string mbid, CancellationToken cancellationToken = default)
+    {
+        var normalized = NormalizeMbid(mbid) ??
+            throw new ArgumentException("MusicBrainz artist ID must be a non-empty UUID.", nameof(mbid));
+        if (!await SourceAvailableAsync(true, cancellationToken)) return null;
+        var key = CacheKeyBuilder.BuildMusicBrainzResourceKey(_sourceId, "artist-addresses", normalized);
+        var artist = await GetCachedAsync(key, token => GetJsonAsync<MusicBrainzUrlRelations>(
+            $"artist/{normalized}?fmt=json&inc=url-rels", token, RelationsTimeout), cancellationToken);
+        return new(NormalizeMbid(artist?.Id) ?? normalized, (artist?.Relations ?? [])
+            .Where(relation => !relation.Ended).Select(relation => relation.Url?.Resource).OfType<string>()
+            .Distinct(StringComparer.Ordinal).ToArray());
+    }
+
+    /// <summary>How many addresses one request asks about; MusicBrainz takes up to a hundred.</summary>
+    public const int AddressesPerLookup = 60;
+
+    public async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>?> LookupAddressArtistsAsync(IReadOnlyCollection<string> addresses,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await SourceAvailableAsync(true, cancellationToken)) return null;
+        var found = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        var asked = addresses.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(AddressesPerLookup).ToArray();
+        if (asked.Length == 0) return found;
+        var key = CacheKeyBuilder.BuildMusicBrainzResourceKey(_sourceId, "address-artists",
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', asked)))));
+        var answer = await GetCachedAsync(key, token => GetJsonAsync<MusicBrainzUrls>(
+            $"url?fmt=json&inc=artist-rels&{string.Join('&', asked.Select(address => "resource=" + Uri.EscapeDataString(address)))}",
+            token, RelationsTimeout), cancellationToken);
+        // Several addresses are answered as a list, and a single one as itself.
+        foreach (var url in answer?.Urls ?? (answer?.Resource == null ? [] : [new() { Resource = answer.Resource, Relations = answer.Relations }]))
+            if (url.Resource is { } resource)
+                found[resource] = (url.Relations ?? []).Where(relation => !relation.Ended)
+                    .Select(relation => NormalizeMbid(relation.Artist?.Id)).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+        return found;
     }
 
     public async Task<IReadOnlyList<string>> LookupPlatformLinksAsync(string? isrc, string? title, string? artist,
@@ -1083,6 +1134,30 @@ internal sealed class MusicBrainzUrlRelation
 {
     [JsonPropertyName("url")]
     public MusicBrainzUrlResource? Url { get; set; }
+    [JsonPropertyName("artist")]
+    public MusicBrainzArtist? Artist { get; set; }
+    [JsonPropertyName("ended")]
+    public bool Ended { get; set; }
+}
+
+/// <summary>The web addresses listed for an artist; <paramref name="ArtistId"/> is its id today, also when it was asked for by an older one.</summary>
+public sealed record MusicBrainzArtistAddresses(string ArtistId, IReadOnlyList<string> Addresses);
+
+/// <summary>An artist with the addresses listed for it, or an address with the artists it is listed for.</summary>
+internal class MusicBrainzUrlRelations
+{
+    [JsonPropertyName("id")]
+    public string? Id { get; set; }
+    [JsonPropertyName("resource")]
+    public string? Resource { get; set; }
+    [JsonPropertyName("relations")]
+    public List<MusicBrainzUrlRelation>? Relations { get; set; }
+}
+
+internal sealed class MusicBrainzUrls : MusicBrainzUrlRelations
+{
+    [JsonPropertyName("urls")]
+    public List<MusicBrainzUrlRelations>? Urls { get; set; }
 }
 
 internal sealed class MusicBrainzUrlResource

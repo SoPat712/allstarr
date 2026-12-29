@@ -4,7 +4,7 @@ import { scopeLabel } from "./components/patterns/helpers";
 // Matches asks the same question about artists and albums: is this one on a service the one in the library? One page
 // (LinkReviewView) lists either, and a LinkReview says how its rows read and what the page calls things.
 
-export type LinkState = "songs" | "same" | "not-same" | "candidate";
+export type LinkState = "songs" | "musicbrainz" | "same" | "not-same" | "candidate";
 export type LinkScope = "household" | "you";
 export type LinkStatus = "needs-look" | "linked" | "decided" | "apart" | "library-only";
 export type LinkFilter = "needs-look" | "linked" | "decided" | "apart" | "all";
@@ -38,7 +38,7 @@ export type LinkPage<R> = {
   checking?: boolean;
   problem?: string | null;
 };
-export type LinkSection<S> = { id: "ask" | "songs" | "decisions"; label: string; services: S[] };
+export type LinkSection<S> = { id: "ask" | "songs" | "musicbrainz" | "decisions"; label: string; services: S[] };
 
 export type LinkReview<R extends LinkRow<S>, S extends LinkService> = {
   kind: "artists" | "albums";
@@ -62,6 +62,8 @@ export type LinkWords = {
   one: string;
   many: string;
   linkedBy: string;
+  // For the count above the list, when songs aren't the only thing that links on its own.
+  linkedByAny?: string;
   ask: string;
   same: string;
   how: string;
@@ -131,6 +133,7 @@ export function linkSections<S extends LinkService>(
     [
       { id: "ask", label: words.ask, services: of("candidate") },
       { id: "songs", label: `Linked by ${words.linkedBy}`, services: of("songs") },
+      { id: "musicbrainz", label: "Linked by MusicBrainz", services: of("musicbrainz") },
       { id: "decisions", label: "Your decisions", services: of("same", "not-same") },
     ] satisfies LinkSection<S>[]
   ).filter(section => section.services.length);

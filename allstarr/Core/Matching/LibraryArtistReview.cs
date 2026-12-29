@@ -32,7 +32,7 @@ public sealed record ArtistReviewRow(
     {
         var all = states.ToHashSet(StringComparer.Ordinal);
         return all.Contains("candidate") ? "needs-look" : all.Contains("same") ? "decided" :
-            all.Contains("not-same") ? "apart" : all.Contains("songs") ? "linked" : "library-only";
+            all.Contains("not-same") ? "apart" : all.Contains("songs") || all.Contains("musicbrainz") ? "linked" : "library-only";
     }
 }
 public sealed record ArtistReviewCounts(
@@ -106,7 +106,8 @@ public sealed class LibraryArtistReview(LibraryArtistIndex index, IProviderRegis
             var fix = parts.Fixes.FirstOrDefault(fix => fix.ProviderId == key.ProviderId && fix.ArtistId == key.ArtistId);
             var songs = parts.Songs.Any(link => link.ProviderId == key.ProviderId && link.ArtistId == key.ArtistId);
             var evidence = parts.Evidence.Concat(parts.Candidates).FirstOrDefault(item => item.ProviderId == key.ProviderId && item.ArtistId == key.ArtistId);
-            var state = fix != null ? fix.Same ? "same" : "not-same" : songs ? "songs" : "candidate";
+            var state = fix != null ? fix.Same ? "same" : "not-same" :
+                parts.MusicBrainz.Any(link => link.ProviderId == key.ProviderId && link.ArtistId == key.ArtistId) ? "musicbrainz" : songs ? "songs" : "candidate";
             return new ArtistReviewService(key.ProviderId, registry.TryGet(key.ProviderId, out var provider) ? provider!.DisplayName : key.ProviderId,
                 key.ArtistId, evidence?.Name ?? artist.Name, state, fix == null ? null : fix.Household ? "household" : "you",
                 evidence?.SharedSongs ?? (songs ? null : 0), detail && songs ? evidence?.SongTitles ?? [] : null,

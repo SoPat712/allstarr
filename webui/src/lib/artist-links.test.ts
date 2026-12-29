@@ -50,6 +50,12 @@ describe("artist link rows", () => {
       "1 song · SoundCloud kept apart just for you",
     );
     expect(artistSummary(row("linked", [service("Qobuz", "songs")]))).toBe("47 songs · linked by shared songs");
+    expect(artistSummary(row("linked", [service("Qobuz", "musicbrainz")]))).toBe("47 songs · linked by MusicBrainz");
+    expect(
+      artistSummary(
+        row("linked", [service("Tidal", "musicbrainz"), service("Qobuz", "songs"), service("Deezer", "songs")]),
+      ),
+    ).toBe("47 songs · linked by shared songs and MusicBrainz");
     expect(artistSummary(row("library-only", []))).toBe("47 songs · no service artist found");
   });
   it("labels each status", () => {
@@ -64,6 +70,7 @@ describe("artist link panel", () => {
     service("Deezer", "songs", { sharedSongs: 5 }),
     service("Spotify", "candidate", { sharedSongs: 0, reason: "same name, no shared songs" }),
     service("SoundCloud", "not-same", { scope: "you" }),
+    service("Tidal", "musicbrainz"),
   ]);
   it("puts questions first, then automatic links, then decisions", () => {
     expect(
@@ -71,6 +78,7 @@ describe("artist link panel", () => {
     ).toEqual([
       ["Not linked yet", ["Spotify"]],
       ["Linked by shared songs", ["Apple Music", "Deezer"]],
+      ["Linked by MusicBrainz", ["Tidal"]],
       ["Your decisions", ["SoundCloud"]],
     ]);
     expect(artistSections(row("library-only", []))).toEqual([]);
@@ -81,6 +89,7 @@ describe("artist link panel", () => {
       "5 songs match yours",
       "Same name, no shared songs. Apps show it as a separate entry for now.",
       "You said not the same, just for you",
+      "MusicBrainz lists this as the artist's page",
     ]);
     expect(serviceDetail(service("Deezer", "songs", { sharedSongs: 1, sharedSongTitles: ["Headphones On"] }))).toBe(
       "1 song matches yours: Headphones On",
@@ -91,7 +100,7 @@ describe("artist link panel", () => {
   });
   it("describes what listening apps show now", () => {
     expect(inAppsNow(addison)).toBe(
-      'One "Addison Rae" with library, Apple Music and Deezer songs; Spotify and SoundCloud show as separate artists',
+      'One "Addison Rae" with library, Apple Music, Deezer and Tidal songs; Spotify and SoundCloud show as separate artists',
     );
     expect(inAppsNow(row("needs-look", [service("Spotify", "candidate")]))).toBe(
       `"Addison Rae" with your library's songs; Spotify shows as a separate artist`,
