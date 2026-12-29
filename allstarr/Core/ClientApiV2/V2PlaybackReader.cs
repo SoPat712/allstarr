@@ -104,7 +104,7 @@ public sealed class V2PlaybackReader(V2TrackReader tracks, ProviderStreamOpener 
         var lowered = tier != request.Tier || LimitChanged(source, step, request.Tier)
             ? !parsed.isExternal || step != household.AudioQuality ? "listener" : "household" : null;
         var reason = routed?.SelectionReason ?? "library";
-        if (request.Tier == "lossless" && !Lossless(source.Codec)) reason += "; no lossless source available; using best available";
+        if (request.Tier == "lossless" && !Lossless(source.Codec) && !Unknown(source)) reason += "; no lossless source available; using best available";
         if (tier == "lossless" && Lossless(source.Codec) && !Lossless(delivered.Codec)) reason += "; client codecs require lossy audio";
         if (lowered != null) reason += $"; quality limited by {lowered}";
         if (request.Purpose == "prefetch" && parsed.isExternal)
@@ -271,11 +271,14 @@ public sealed class V2PlaybackReader(V2TrackReader tracks, ProviderStreamOpener 
             string.Equals(codec, "alac", StringComparison.OrdinalIgnoreCase)).ToArray() ?? ["flac", "alac"];
         var keep = tier == "original" || tier == "lossless" && !Lossless(source.Codec) &&
             (client == null || client.Codecs.Contains(source.Codec, StringComparer.OrdinalIgnoreCase));
-        var target = tier == "lossless" && !keep && (!Lossless(source.Codec) || lossless.Length == 0) ? "high" : tier;
+        // Nobody knows yet what this song is. It goes out as it is if the app plays that, and is judged when it opens.
+        var open = tier == "lossless" && !keep && Unknown(source) && client!.Codecs.Length > 0;
+        var target = tier == "lossless" && !keep && !open && (!Lossless(source.Codec) || lossless.Length == 0) ? "high" : tier;
         return new()
         {
-            Formats = keep ? null : [new([], target == "lossless" ? lossless : [codec], ["http"])],
-            PreferredCodec = target == "lossless" ? "flac" : codec,
+            Formats = keep ? null : [new([], open ? client!.Codecs : target == "lossless" ? lossless : [codec], ["http"])],
+            PreferredCodec = target == "lossless" && !open ? "flac" : codec,
+            LosslessCodec = open ? lossless.FirstOrDefault()?.ToLowerInvariant() : null,
             EnableTranscoding = tier != "original",
             MaxBitrate = target switch { "high" => 256000, "normal" => 160000, "low" => 96000, "lowest" => 64000, _ => null },
             MaxSampleRate = tier == "original" ? null : Minimum(client?.MaxSampleRate, step switch { "CdLossless" => 44100, "HiResLossless" => 96000, _ => null }),

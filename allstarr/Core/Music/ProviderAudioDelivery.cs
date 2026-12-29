@@ -28,6 +28,8 @@ public sealed record ProviderAudioDeliveryRequest
     public bool EnableDirectStream { get; init; } = true;
     public bool EnableTranscoding { get; init; } = true;
     public string PreferredCodec { get; init; } = "aac";
+    /// <summary>What a lossless source is converted to if its own codec can't be sent; <see cref="PreferredCodec"/> when null.</summary>
+    public string? LosslessCodec { get; init; }
     public bool RequireHls { get; init; }
     public bool AllowHls { get; init; }
     public string? Error { get; init; }

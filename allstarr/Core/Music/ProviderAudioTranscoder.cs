@@ -20,7 +20,7 @@ public static class ProviderAudioTranscoder
         if (request.RequestError != null || !request.EnableTranscoding || request.Evaluate(source).Supported) return null;
         var preserveLossless = IsLossless(source.Codec) &&
             (!request.MaxBitrate.HasValue || (source.SampleRate ?? 44100) * (long)(source.Channels ?? 2) * (source.BitDepth ?? 24) * 1.1 <= request.MaxBitrate);
-        var codecs = new[] { !request.MaxBitrate.HasValue || preserveLossless ? source.Codec : request.PreferredCodec, request.PreferredCodec, "aac", "mp3", "opus", "flac", "alac", "pcm_s16le", "pcm_s24le", "pcm_u8", "vorbis" }.Distinct(StringComparer.Ordinal);
+        var codecs = new[] { !request.MaxBitrate.HasValue || preserveLossless ? source.Codec : request.PreferredCodec, IsLossless(source.Codec) ? request.LosslessCodec ?? request.PreferredCodec : request.PreferredCodec, request.PreferredCodec, "aac", "mp3", "opus", "flac", "alac", "pcm_s16le", "pcm_s24le", "pcm_u8", "vorbis" }.Distinct(StringComparer.Ordinal);
         foreach (var hls in request.RequireHls ? new[] { true } : request.AllowHls ? new[] { false, true } : new[] { false })
             foreach (var codec in codecs)
             {

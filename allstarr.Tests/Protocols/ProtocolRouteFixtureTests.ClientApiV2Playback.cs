@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApiV2;
+using allstarr.Core.Music;
 using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
@@ -346,9 +347,10 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Theory]
-    [InlineData("original")]
-    [InlineData("lossless")]
-    public async Task ClientApiV2_AServiceSongWhoseFormatIsNotKnownYetStillPlays(string tier)
+    [InlineData("original", null)]
+    [InlineData("lossless", null)]
+    [InlineData("lossless", "flac,aac")]
+    public async Task ClientApiV2_AServiceSongWhoseFormatIsNotKnownYetStillPlays(string tier, string? codecs)
     {
         // Some services only learn a song's format by fetching it: resolve sees none, the open sees the real one.
         var opened = 0;
@@ -356,12 +358,33 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         await SeedV2DetailsAsync(factory, "listener", "known", personal: true);
-        var body = await ResolveV2Playback(client, "ext-deezer-song-known", tier, diagnostics: factory);
+        var body = await ResolveV2Playback(client, "ext-deezer-song-known", tier, codecs, diagnostics: factory);
         Assert.Equal("unknown", body["delivered"]!["codec"]!.GetValue<string>());
+        Assert.False(body["transcoded"]!.GetValue<bool>());
+        Assert.DoesNotContain("no lossless source", body["routeReason"]!.GetValue<string>(), StringComparison.Ordinal);
         client.DefaultRequestHeaders.Authorization = null;
         using var response = await client.GetAsync(body["url"]!.GetValue<string>());
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(10, (await response.Content.ReadAsByteArrayAsync()).Length);
+    }
+
+    // A lossless request for a song whose format shows only when it opens: the app gets it as it is if it plays that,
+    // lossless stays lossless where the app can, and only the rest is converted to a lossy codec.
+    [Theory]
+    [InlineData("flac,aac", "flac", null)]
+    [InlineData("flac,aac", "alac", "flac")]
+    [InlineData("ALAC,aac", "flac", "alac")]
+    [InlineData("flac,mp3", "mp3", null)]
+    [InlineData("flac,aac", "opus", "aac")]
+    [InlineData("aac,mp3", "flac", "aac")]
+    public void ClientApiV2_ALosslessRequestIsJudgedByTheFormatTheSongTurnsOutToHave(string codecs, string arrives, string? converted)
+    {
+        var delivery = V2PlaybackReader.Delivery("lossless", new() { Codecs = codecs.Split(',') },
+            new("application/octet-stream", "unknown", "unknown"), "HiResLossless");
+        var container = arrives switch { "alac" => "mp4", "opus" => "ogg", _ => arrives };
+        var media = new ProviderMediaFormat("audio/" + container, container, arrives, sampleRate: 48000, channels: 2);
+        Assert.Equal(converted, ProviderAudioTranscoder.Plan(delivery, media)?.Media.Codec);
+        Assert.True(delivery.Decide(media).Supported);
     }
 
     [Fact]
