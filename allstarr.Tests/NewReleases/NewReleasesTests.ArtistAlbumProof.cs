@@ -89,18 +89,49 @@ public sealed partial class NewReleasesTests
     }
 
     [Fact]
-    public async Task ArtistAlbumProof_ASingleOrAShortEpIsTooLittleAndAsksNoService()
+    public async Task ArtistAlbumProof_ASingleIsEnoughWhenItsSongIsJustAsLong()
     {
-        await LibraryAlbumAsync("Kelp", "Kelp");
-        await LibraryAlbumAsync("Tide EP", "Undertow", "Salt Lamp", "Harbor Wall");
+        // All the library has of the artist: one single, without a recording code.
+        await LibraryAlbumAsync("Slack Tide", "Slack Tide");
         var service = new ProofService();
-        service.Artist("deezer", "real", ("Kelp", ["Kelp"]), ("Tide EP", ["Undertow", "Salt Lamp", "Harbor Wall"]));
+        service.Artist("deezer", "real", ("Lanterns Over Kelp", ProofTitles), ("Slack Tide", ["Slack Tide"]));
+        service.Artist("qobuz", "real-too", ("Slack Tide", ["Slack Tide", "Slack Tide (Instrumental)"]));
+        service.Artist("tidal", "longer", ("Slack Tide", ["Slack Tide"]), 184);
+        service.Artist("spotify", "on-another-release", ("Lanterns Over Kelp", ProofTitles));
+        service.Artist("beatport", "another-version", ("Slack Tide", ["Slack Tide (Live)"]));
+        service.Artist("amazon-music", "one", ("Slack Tide", ["Slack Tide"]));
+        service.Artist("amazon-music", "two", ("Slack Tide", ["Slack Tide"]));
+        var index = ArtistIndex(service.Gateway.Object);
+
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+
+        Assert.Equal(["real", "real-too"], (await index.ReadAsync(_first, "Artist")).Select(link => link.ArtistId).Order());
+        Assert.Equal(["another-version", "longer", "on-another-release", "one", "two"],
+            (await index.ReadReviewAsync(_first, ["Artist"]))["Artist"].Candidates.Select(candidate => candidate.ArtistId).Order());
+        var reads = service.Reads;
+        await index.ProveByAlbumsAsync(_first, "Artist", default);
+        Assert.Equal(reads, service.Reads);
+
+        await using (var db = _factory.CreateDbContext())
+            await db.LibraryTracks.Where(track => track.Title == "Slack Tide").ExecuteDeleteAsync();
+        await ArtistSongAsync("Something New", null);
+        Assert.Empty(await index.ReadAsync(_first, "Artist"));
+    }
+
+    [Theory]
+    [InlineData("Home", "Home")]
+    [InlineData("Artist", "Undertow")]
+    [InlineData("Tide EP", "Undertow", "Salt Lamp", "Harbor Wall")]
+    public async Task ArtistAlbumProof_AFewSongsProveNothingUnderATitleManyActsUseOrWhenOneIsMissing(string album, params string[] titles)
+    {
+        await LibraryAlbumAsync(album, titles);
+        var service = new ProofService();
+        service.Artist("deezer", "unsure", (album, titles.Length == 1 ? titles : [.. titles[1..], "Kelp"]));
         var index = ArtistIndex(service.Gateway.Object);
 
         await index.ProveByAlbumsAsync(_first, "Artist", default);
 
         Assert.Empty(await index.ReadAsync(_first, "Artist"));
-        service.Gateway.VerifyNoOtherCalls();
     }
 
     [Fact]

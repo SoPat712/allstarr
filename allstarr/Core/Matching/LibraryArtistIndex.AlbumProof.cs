@@ -21,6 +21,10 @@ public sealed partial class LibraryArtistIndex
     // single, and two acts of one name can both have a "Home" with a "Home" and a "Home (Instrumental)" on it; four songs
     // that agree in title, version and length under one album title are not a coincidence.
     private const int ProofSongs = 4;
+    // A library often has just the one single of an artist few people know. Such a release proves it as well when all the
+    // library has of it is there under the same title and as long to within this many seconds, which leaves room for
+    // rounding and not for another act's song.
+    private const int ExactSeconds = 2;
     // What one artist may cost the services in one job: at most this many same-named artists per service, one read of an
     // artist's albums, this many of those albums' songs, and this many reads in all.
     private const int ProofArtistsPerService = 3, ProofAlbumsPerArtist = 2, ProofReads = 30, ProofAlbumsListed = 200;
@@ -30,7 +34,7 @@ public sealed partial class LibraryArtistIndex
     // artists are asked.
     private const int SharedReleases = 3, TiedArtists = 2;
     /// <summary>What albums can prove. Artists compared under an earlier rule without a result are compared again.</summary>
-    internal const int AlbumRule = 2;
+    internal const int AlbumRule = 3;
     // An artist whose albums proved nothing is compared again after this, or sooner when the library's songs change.
     private static readonly TimeSpan ComparedFor = TimeSpan.FromDays(7);
     private static readonly TimeSpan ProofTime = TimeSpan.FromMinutes(5);
@@ -123,7 +127,7 @@ public sealed partial class LibraryArtistIndex
             .DistinctBy(link => link.Key, StringComparer.Ordinal).ToArray();
     }
 
-    // The library albums the artist leads that have enough songs to prove anything, each song once.
+    // The library albums the artist leads, each song once. One with only a few songs needs a title of its own.
     private static OwnAlbum[] OwnAlbums(LibraryTrackRecord[] tracks, string name)
     {
         var artistKey = FuzzyMatcher.NormalizeForMatching(name);
@@ -132,7 +136,7 @@ public sealed partial class LibraryArtistIndex
             .GroupBy(track => FuzzyMatcher.AlbumTitleKey(track.Album), StringComparer.Ordinal)
             .Select(album => new OwnAlbum(album.First().Album!, album.DistinctBy(track => FuzzyMatcher.NormalizeForMatching(track.Title), StringComparer.Ordinal)
                 .Select(track => new AlbumSongs.LibrarySong(track.Title, track.Artist, track.DurationMilliseconds)).ToArray()))
-            .Where(album => album.Songs.Count >= ProofSongs).ToArray();
+            .Where(album => album.Songs.Count >= ProofSongs || Telling(album.Title, artistKey)).ToArray();
     }
 
     private static string Print(OwnAlbum album, AlbumSongs.LibrarySong song) => CanonicalCatalogKeys.Hash(string.Join('\n',
@@ -148,7 +152,8 @@ public sealed partial class LibraryArtistIndex
         var proven = saved.Where(link => link is { ComparedAt: not null, Album: not null }).ToArray();
         if (proven.Length == 0) return [];
         var prints = OwnAlbums(tracks, name).SelectMany(album => album.Songs.Select(song => Print(album, song))).ToHashSet(StringComparer.Ordinal);
-        return proven.Where(link => link.Via != null || link.Songs?.Count(prints.Contains) >= ProofSongs).Select(link => Weighed(link, songLinks, evidence));
+        return proven.Where(link => link.Via != null || link.Songs is { Length: > 0 } proof && proof.Count(prints.Contains) >= Math.Min(proof.Length, ProofSongs))
+            .Select(link => Weighed(link, songLinks, evidence));
     }
 
     private static SavedLink Weighed(SavedLink link, IEnumerable<SavedLink> songLinks, IEnumerable<LibraryArtistEvidence> evidence) => link with
@@ -251,17 +256,19 @@ public sealed partial class LibraryArtistIndex
         async Task<SavedLink?> CompareWithLibraryAsync(LibraryArtistEvidence artist)
         {
             if (await AlbumsAsync(artist.ProviderId, artist.ArtistId) is not { } albums) return null;
-            var alike = albums.Where(album => album.SongCount is not (> 0 and < ProofSongs))
+            var alike = albums
                 .Select(album => (Album: album, Own: own.Where(mine => MusicCatalogMerge.IsSameAlbum(album.Title, mine.Title)).MaxBy(mine => mine.Songs.Count)))
-                .Where(pair => pair.Own != null)
-                // The edition closest to the library's first, then the album with the most songs to go by.
-                .OrderBy(pair => Math.Abs((pair.Album.SongCount ?? pair.Own!.Songs.Count) - pair.Own!.Songs.Count))
-                .ThenByDescending(pair => pair.Own!.Songs.Count).Take(ProofAlbumsPerArtist).ToArray();
+                .Where(pair => pair.Own != null && (pair.Album.SongCount is not > 0 || pair.Album.SongCount >= Math.Min(pair.Own.Songs.Count, ProofSongs)))
+                // Albums before releases with a few songs, each kind with reads of its own. The edition closest to the
+                // library's first, then the album with the most songs to go by.
+                .GroupBy(pair => pair.Own!.Songs.Count < ProofSongs).OrderBy(kind => kind.Key)
+                .SelectMany(kind => kind.OrderBy(pair => Math.Abs((pair.Album.SongCount ?? pair.Own!.Songs.Count) - pair.Own!.Songs.Count))
+                    .ThenByDescending(pair => pair.Own!.Songs.Count).Take(ProofAlbumsPerArtist)).ToArray();
             var unread = false;
             foreach (var (album, mine) in alike)
             {
                 if (await SongsAsync(album, artist.ProviderId, artist.ArtistId) is not { } full) unread = true;
-                else if (Agreed(mine!.Songs, mine.Title, full) is { Count: > 0 } shared)
+                else if ((mine!.Songs.Count < ProofSongs ? Exact(mine, full) : Agreed(mine.Songs, mine.Title, full)) is { Count: > 0 } shared)
                     return Compared(artist, now) with { Album = mine.Title, Songs = [.. shared.Take(ProofPrints).Select(pair => Print(mine, pair.Own))] };
             }
             return unread ? null : Compared(artist, now);
@@ -302,6 +309,14 @@ public sealed partial class LibraryArtistIndex
         {
             var shared = AlbumSongs.Shared(mine, title, full.Songs.Where(song => song.Duration is > 0), full.Title);
             return shared.Count >= ProofSongs && AlbumSongs.Prove(shared.Count, mine.Count, full) ? shared : [];
+        }
+
+        // All the library has of a release, when it is too little for the rule above.
+        static IReadOnlyList<(AlbumSongs.LibrarySong Own, Song Song)> Exact(OwnAlbum mine, Album full)
+        {
+            var shared = AlbumSongs.Shared(mine.Songs, mine.Title, full.Songs.Where(song => song.Duration is > 0), full.Title);
+            return shared.Count == mine.Songs.Count &&
+                shared.All(pair => Math.Abs(pair.Own.Milliseconds!.Value - pair.Song.Duration!.Value * 1000L) <= ExactSeconds * 1000L) ? shared : [];
         }
 
         // An artist's own albums on its service, each read once however many artists are compared with it. Kept by source,
