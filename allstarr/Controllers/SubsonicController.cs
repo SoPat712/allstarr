@@ -698,7 +698,9 @@ public partial class SubsonicController : ControllerBase
             return _relayProtocolAdapter.CreateResult(result, $"application/{format}");
         }
 
-        var song = await GetProviderSongAsync(provider!, externalId!);
+        var song = _providerGateway is ProtocolProviderGateway gateway
+            ? await gateway.GetSongPageAsync(CurrentProtocolContext, provider!, externalId!)
+            : await GetProviderSongAsync(provider!, externalId!);
 
         if (song == null)
         {

@@ -36,6 +36,7 @@ public sealed partial class ProtocolProviderGateway
     private static readonly TimeSpan MetadataFreshFor = TimeSpan.FromHours(24);
     private static readonly TimeSpan PartialAlbumFreshFor = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan MetadataRetention = TimeSpan.FromDays(7);
+    private static readonly TimeSpan SongPageWait = TimeSpan.FromSeconds(3);
 
     private async Task<T?> FullMetadataAsync<T>(ProviderExecutionContext source, ProviderResourceKind kind,
         string externalId, Func<ProviderExecutionContext, Task<T?>> fetch, bool prefetch = false) where T : class
@@ -118,22 +119,66 @@ public sealed partial class ProtocolProviderGateway
                 JsonSerializer.Serialize(new { Actor = actor, AccountId = (Guid?)account.Id, AccountRevision = (long?)account.Revision }), "Track:detail", externalId);
         var stamp = await applicationCache.GetStringAsync(key + ":fetched");
         if (!DateTimeOffset.TryParse(stamp, out var at) || (timeProvider ?? TimeProvider.System).GetUtcNow() - at < MetadataFreshFor) return;
-        _ = Task.Run(async () =>
+        _ = ReadSongDetailAsync(protocol, provider, externalId);
+    }
+
+    /// <summary>
+    /// A song for a page about it. A search keeps only what it listed, without the date, the genre or the place on the
+    /// album, so a song nobody has opened or played yet is read from its service first. When that takes too long the page
+    /// shows it as listed, and the read goes on for the next one.
+    /// </summary>
+    public async Task<Song?> GetSongPageAsync(ProtocolExecutionContext protocol, string providerId, string externalId)
+    {
+        var song = await GetSongAsync(protocol, providerId, externalId);
+        if (song is not { IsLocal: false, ExternalId: { Length: > 0 } sourceId } || applicationCache?.IsEnabled != true) return song;
+        var source = NormalizeProvider(song.ExternalProvider);
+        if (source is "" or "allstarr") return song;
+        var actor = protocol.Actor ?? new ProviderActorContext(ProviderActorKind.PublicRead, null);
+        var page = await ReadCachedMetadataAsync<Song>(actor, source, ProviderResourceKind.Track, sourceId, true) ??
+            await ReadAccountMetadataAsync<Song>(protocol, actor, source, ProviderResourceKind.Track, sourceId, true);
+        if (page == null)
         {
             try
             {
-                var background = BackgroundMetadataContext(protocol);
-                var routed = await PlanExactAsync<IProviderMetadataCapability>(background, provider, ProviderCapabilityKind.Metadata, "protocol-metadata-get-track");
-                if (routed.Candidate is not { } candidate) return;
-                await FullMetadataAsync<Song>(candidate.Context, ProviderResourceKind.Track, externalId, async execution =>
-                {
-                    var outcome = await candidate.Implementation.GetTrackAsync(execution, new(new(provider, ProviderResourceKind.Track, externalId)));
-                    return outcome.IsSuccess ? await EnrichRelationshipsAsync(candidate with { Context = execution }, outcome.RequireValue()) : null;
-                });
+                page = await ReadSongDetailAsync(protocol, source, sourceId)
+                    .WaitAsync(SongPageWait, timeProvider ?? TimeProvider.System, protocol.CancellationToken);
             }
-            catch (Exception error) { logger?.LogDebug("Song refresh was unavailable ({ErrorType})", error.GetType().Name); }
-        });
+            catch (TimeoutException) { }
+        }
+        if (page == null || string.IsNullOrWhiteSpace(page.AlbumId) && !string.IsNullOrWhiteSpace(song.AlbumId)) return song;
+        // What is known about the file came from playing it, not from the service's page.
+        page.Size ??= song.Size;
+        page.Container ??= song.Container;
+        page.Codec ??= song.Codec;
+        page.Bitrate ??= song.Bitrate;
+        page.SampleRate ??= song.SampleRate;
+        page.BitDepth ??= song.BitDepth;
+        page.Channels ??= song.Channels;
+        ApplyDisplaySource(song, page);
+        NormalizeDisplaySource(song);
+        return await ShownAsync(song, NormalizeProvider(providerId), externalId);
     }
+
+    // Reads a song's own page from its service, on a time limit of its own, and keeps it.
+    private Task<Song?> ReadSongDetailAsync(ProtocolExecutionContext protocol, string provider, string externalId) => Task.Run(async () =>
+    {
+        try
+        {
+            var background = BackgroundMetadataContext(protocol);
+            var routed = await PlanExactAsync<IProviderMetadataCapability>(background, provider, ProviderCapabilityKind.Metadata, "protocol-metadata-get-track");
+            if (routed.Candidate is not { } candidate) return null;
+            return await FullMetadataAsync<Song>(candidate.Context, ProviderResourceKind.Track, externalId, async execution =>
+            {
+                var outcome = await candidate.Implementation.GetTrackAsync(execution, new(new(provider, ProviderResourceKind.Track, externalId)));
+                return outcome.IsSuccess ? await EnrichRelationshipsAsync(candidate with { Context = execution }, outcome.RequireValue()) : null;
+            });
+        }
+        catch (Exception error)
+        {
+            logger?.LogDebug("Song refresh was unavailable ({ErrorType})", error.GetType().Name);
+            return null;
+        }
+    });
 
     internal async Task<ProtocolCachedSongFacts?> ReadCachedSongFactsAsync(ProviderActorContext actor, string providerId,
         string externalId, ProviderAccountContext? account = null)

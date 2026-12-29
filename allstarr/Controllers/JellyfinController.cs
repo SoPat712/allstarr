@@ -150,6 +150,12 @@ public partial class JellyfinController : ControllerBase
         CancellationToken cancellationToken = default) =>
         _providerGateway.GetSongAsync(HttpContext.RequireProtocolExecutionContext(), provider, externalId);
 
+    // A page about a song shows what its service says about it, which a search's line doesn't have.
+    private Task<Song?> GetProviderSongPageAsync(string provider, string externalId) =>
+        _providerGateway is ProtocolProviderGateway gateway
+            ? gateway.GetSongPageAsync(HttpContext.RequireProtocolExecutionContext(), provider, externalId)
+            : GetProviderSongAsync(provider, externalId);
+
     // A source that is cooling down, failing or slow gives way to the saved album or another source's copy quickly.
     // Every album item and song list is read here, so they all count the songs this listener's list shows.
     private async Task<Album?> GetProviderAlbumAsync(
@@ -333,7 +339,7 @@ public partial class JellyfinController : ControllerBase
         switch (type)
         {
             case "song":
-                var song = await GetProviderSongAsync(provider, externalId, cancellationToken);
+                var song = await GetProviderSongPageAsync(provider, externalId);
                 if (song == null) return _itemProtocolAdapter.ShapeNotFound("Song");
                 return _itemProtocolAdapter.ShapeSong(song);
 
@@ -361,7 +367,7 @@ public partial class JellyfinController : ControllerBase
                 return _itemProtocolAdapter.ShapeArtist(artist, albums);
 
             default:
-                var s = await GetProviderSongAsync(provider, externalId, cancellationToken);
+                var s = await GetProviderSongPageAsync(provider, externalId);
                 if (s != null) return _itemProtocolAdapter.ShapeSong(s);
 
                 var alb = await GetProviderAlbumAsync(provider, externalId, cancellationToken);

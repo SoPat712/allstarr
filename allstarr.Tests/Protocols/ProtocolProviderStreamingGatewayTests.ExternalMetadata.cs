@@ -234,6 +234,57 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ExternalSongPage_ASongOnlyASearchHasListedIsReadFromItsService(bool slow)
+    {
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!slow) release.SetResult();
+        var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        var capability = SearchRankingCapability("deezer");
+        Mock.Get(capability).Setup(value => value.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
+            .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("deezer",
+                [new(new("deezer", ProviderResourceKind.Track, "1"), "Song", [new("Artist", new("deezer", ProviderResourceKind.Artist, "2"))],
+                    albumTitle: "Album", albumId: new("deezer", ProviderResourceKind.Album, "7"))])));
+        Mock.Get(capability).Setup(value => value.GetTrackAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderTrackLookupRequest>()))
+            .Returns(async () =>
+            {
+                asked.TrySetResult();
+                await release.Task;
+                return ProviderOutcome<ProviderTrackMetadata>.Success(new(new("deezer", ProviderResourceKind.Track, "1"), "Song",
+                    [new("Artist", new("deezer", ProviderResourceKind.Artist, "2"))], albumTitle: "Album",
+                    albumId: new("deezer", ProviderResourceKind.Album, "7"), year: 2026, releaseDate: "2026-01-02", trackNumber: 4));
+            });
+        var registry = MetadataRegistry(capability);
+        var router = new Mock<IProviderRouter>(MockBehavior.Strict);
+        router.Setup(value => value.PlanAsync<IProviderMetadataCapability>(It.IsAny<ProviderRouteRequest>()))
+            .ReturnsAsync((ProviderRouteRequest request) => MetadataPlan(request, registry, capability));
+        router.Setup(value => value.PlanAsync<IProviderStreamingCapability>(It.IsAny<ProviderRouteRequest>()))
+            .ReturnsAsync((ProviderRouteRequest request) => Plan(request, registry,
+                registry.GetRequiredCapability<IProviderStreamingCapability>("deezer", ProviderCapabilityKind.Streaming)));
+        using var cache = new MemoryApplicationCache(new SystemPlatformClock());
+        var gateway = new ProtocolProviderGateway(router.Object, registry, new HttpClientFactory(), applicationCache: cache, timeProvider: clock);
+        var context = Context();
+        await gateway.SearchAsync(context, "Song", 5, 0, 0);
+        var listed = await gateway.GetSongAsync(context, "deezer", "1");
+        Assert.Equal((null, null), (listed!.Year, listed.Track));
+
+        var read = gateway.GetSongPageAsync(context, "deezer", "1");
+        if (slow)
+        {
+            await asked.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            while (!read.IsCompleted) { clock.Advance(TimeSpan.FromSeconds(1)); await Task.Delay(10); }
+            Assert.Equal((null, "Album"), ((await read)!.Year, (await read)!.Album));
+            release.SetResult();
+            for (var turn = 0; turn < 200 && (await gateway.GetSongAsync(context, "deezer", "1"))!.Year == null; turn++) await Task.Delay(10);
+        }
+        else Assert.Equal((2026, "2026-01-02", 4), ((await read)!.Year, (await read)!.ReleaseDate, (await read)!.Track));
+        Assert.Equal((2026, listed.Id), ((await gateway.GetSongAsync(context, "deezer", "1"))!.Year, (await gateway.GetSongPageAsync(context, "deezer", "1"))!.Id));
+        Mock.Get(capability).Verify(value => value.GetTrackAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderTrackLookupRequest>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ExternalAlbumMetadata_SongAndArtistReadsReuseFullMetadataAndIsolateListeners(bool artist)
     {
         var capability = SearchRankingCapability("deezer");
