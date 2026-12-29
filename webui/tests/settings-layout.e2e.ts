@@ -331,6 +331,11 @@ test("Audio quality labels choose a step and the track follows", async ({ page }
   await page.locator(".audio-quality-steps button", { hasText: "CD lossless" }).click();
   await expect(slider).toHaveAttribute("aria-valuetext", /CD lossless/);
   await expect(page.locator(".audio-quality-steps .active")).toHaveText("CD lossless");
+  // Songs that are added to the library have a quality of their own.
+  await expect(page.getByRole("link", { name: /Quality of added songs/ })).toHaveAttribute(
+    "href",
+    "#/settings/adding-to-library",
+  );
   await expect(page.locator(".quality-slider")).toHaveAttribute("style", /--position:\s*0\.5/);
 });
 

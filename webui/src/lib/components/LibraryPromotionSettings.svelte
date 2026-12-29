@@ -29,7 +29,8 @@
   } from "$lib/promotion-profile-api";
   import { createNamingPreview } from "$lib/promotion-preview";
   import { createProfileSave, type ProfileScope } from "$lib/promotion-profile-save";
-  import { loadPromotionSettings } from "$lib/promotion-settings";
+  import { copyProfileSettings, loadPromotionSettings } from "$lib/promotion-settings";
+  import { toast } from "$lib/toasts";
   import { mediaServerName } from "$lib/playlists";
   import { Button } from "$lib/components/ui/button";
   import { Switch } from "$lib/components/ui/switch";
@@ -176,14 +177,15 @@
       previewError = message(cause);
     },
   });
-  function scheduleSave() {
-    if (!profile || !household || !validScripts.has(profile.namingScript)) return;
-    statuses[scope] = "Saving…";
-    saveErrors[scope] = "";
-    saves.change(scope, {
-      values: structuredClone($state.snapshot(profile)),
+  function scheduleSave(target: ProfileScope = scope) {
+    const values = target === "me" ? mine?.values : household?.values;
+    if (!values || !household || !validScripts.has(values.namingScript)) return;
+    statuses[target] = "Saving…";
+    saveErrors[target] = "";
+    saves.change(target, {
+      values: structuredClone($state.snapshot(values)),
       addWithoutApproval: household.addWithoutApproval,
-      ...(scope === "household" && household.allowance
+      ...(target === "household" && household.allowance
         ? { allowance: structuredClone($state.snapshot(household.allowance)) }
         : {}),
     });
@@ -218,6 +220,41 @@
       statuses[scope] = "Checking naming script…";
       requestPreview();
     } else if (validScripts.has(next.namingScript)) scheduleSave();
+  }
+  // What the button beside the profile switch does: copy these settings to the other profile. A listener, who can't change
+  // the household's, copies those to their own instead.
+  const copy = $derived.by<{ to: ProfileScope; label: string; values: PromotionProfile } | null>(() => {
+    if (!mine || !household || mine.usesHouseholdDefault) return null;
+    const own = $state.snapshot(mine.values),
+      shared = $state.snapshot(household.values);
+    const to: ProfileScope = administrator && scope === "me" ? "household" : "me";
+    const values = to === "me" ? copyProfileSettings(shared, own) : copyProfileSettings(own, shared);
+    if (!values) return null;
+    return {
+      to,
+      values,
+      label: !administrator
+        ? "Copy from the household"
+        : to === "me"
+          ? "Copy to your profile"
+          : "Copy to household default",
+    };
+  });
+  function writeValues(target: ProfileScope, values: PromotionProfile) {
+    if (target === "me" && mine) mine = { ...mine, values };
+    else if (target === "household" && household) household = { ...household, values };
+    dirty.add(target);
+    scheduleSave(target);
+  }
+  function copySettings() {
+    if (!copy || !mine || !household) return;
+    const { to, values } = copy;
+    const previous = $state.snapshot(to === "me" ? mine.values : household.values);
+    writeValues(to, values);
+    toast.success(to === "me" ? "Copied to your profile." : "Copied to the household default.", {
+      label: "Undo",
+      run: () => writeValues(to, previous),
+    });
   }
   function chooseScope(next: string) {
     if (!administrator || next === scope) return;
@@ -272,6 +309,13 @@
     tone: "ok" | "warn" | "neutral";
     action: "choose" | "link" | "map" | null;
   };
+  // A folder that was found through Jellyfin and that Jellyfin no longer reads: songs added there would never show up.
+  const leftOver = (root: PromotionRoot) =>
+    Boolean(
+      root.backendPath &&
+      discovery?.available &&
+      !discovery.folders.some(item => item.backendPath === root.backendPath),
+    );
   // One list of every folder Jellyfin reads, plus any folder set up by hand, so choosing and linking happen in the same place.
   const folderRows = $derived.by<FolderRow[]>(() => {
     const listed = (discovery?.folders ?? []).map(folder => {
@@ -307,7 +351,7 @@
       } satisfies FolderRow;
     });
     const extra = roots
-      .filter(root => !listed.some(row => row.rootId === root.id))
+      .filter(root => !listed.some(row => row.rootId === root.id) && (!leftOver(root) || root.id === chosenRootId))
       .map(root => {
         const chosen = root.id === chosenRootId;
         return {
@@ -320,8 +364,8 @@
           rootId: root.id,
           folder: null,
           chosen,
-          state: chosen ? "Adds go here" : "Available",
-          tone: chosen ? "ok" : "neutral",
+          state: leftOver(root) ? "Not in Jellyfin" : chosen ? "Adds go here" : "Available",
+          tone: leftOver(root) ? "warn" : chosen ? "ok" : "neutral",
           action: chosen ? null : "choose",
         } satisfies FolderRow;
       });
@@ -527,7 +571,9 @@
     <div class="settings-toolbar profile-toolbar">
       <p class="profile-context">
         {scope === "household"
-          ? "Applies to listeners without their own profile."
+          ? mine.usesHouseholdDefault
+            ? "Applies to listeners without their own profile. You don't have one, so that includes you."
+            : "Applies to listeners without their own profile. You have one, so the songs you add follow that."
           : mine.usesHouseholdDefault
             ? "Using the household default. Changes create your own profile."
             : "Your own process. Saved as you go."}
@@ -544,10 +590,20 @@
           />
         </div>{/if}
     </div>
-    <div class="save-status" role="status" aria-live="polite">{statuses[scope]}</div>
+    <div class="status-row">
+      <div class="save-status" role="status" aria-live="polite">{statuses[scope]}</div>
+      {#if copy}<Button
+          variant="text"
+          size="sm"
+          title="Everything on this page except the folder and the file names"
+          onclick={copySettings}
+        >
+          {copy.label}
+        </Button>{/if}
+    </div>
     {#if saveErrors[scope]}<Notice tone="error" urgent>
         {saveErrors[scope]}
-        {#snippet action()}<Button variant="outline" onclick={scheduleSave}>Retry saving</Button>{/snippet}
+        {#snippet action()}<Button variant="outline" onclick={() => scheduleSave()}>Retry saving</Button>{/snippet}
       </Notice>{/if}
     <section class="settings-card" aria-labelledby="promotion-where">
       <PageHeader
@@ -567,7 +623,10 @@
           </EmptyState>
         </div>{/if}
       {#if folderRows.length || administrator}<div class="folder-setup">
-          {#if !chosenRootId && folderRows.some(row => row.action === "choose" || row.action === "link")}<Notice
+          {#if scope === "household" && !chosenRootId}<p class="muted">
+              Songs go to the library each listener can open. Someone who can open several picks one in their own
+              profile. Choose a folder here to send everyone's songs to the same one.
+            </p>{:else if !chosenRootId && folderRows.some(row => row.action === "choose" || row.action === "link")}<Notice
               tone="warn"
               title="No destination selected."
             >
@@ -851,6 +910,12 @@
     <div class="promotion-columns">
       <section class="settings-card" aria-labelledby="promotion-quality">
         <PageHeader level={3} id="promotion-quality" title="Quality of added songs" />
+        <p class="muted quality-scope">
+          For songs you add to the library. What services send when you play a song is set under
+          <a href={administrator ? "#/settings/quality" : "#/settings/listening"}>
+            {administrator ? "Sound quality" : "Listening"}
+          </a>.
+        </p>
         <div class="settings-row">
           <div><strong>Lowest quality to add</strong> <small>Copies below this are never added</small></div>
           <SelectField label="Lowest quality to add" value={floorValue} options={floorOptions} onchange={chooseFloor} />
@@ -1056,6 +1121,17 @@
   .profile-choice {
     min-width: 0;
     max-width: 100%;
+  }
+  /* As high as the button, so nothing moves when it comes or goes. */
+  .status-row {
+    display: flex;
+    min-height: 40px;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+  .quality-scope {
+    padding: 0 var(--space-4) var(--space-2);
   }
   .save-status {
     min-height: 1.2em;

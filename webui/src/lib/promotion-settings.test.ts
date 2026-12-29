@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { HouseholdPromotionProfile, PromotionProfile } from "./promotion-profile-api";
-import { loadPromotionSettings } from "./promotion-settings";
+import { copyProfileSettings, loadPromotionSettings } from "./promotion-settings";
 
 const values: PromotionProfile = {
   namingScript: "%artist%/%title%.%_extension%",
@@ -69,4 +69,26 @@ it("loads administrator setup alongside personal and household profiles", async 
   expect(shared).toEqual(household);
   expect(setup).toMatchObject({ ready: true, allowedBaseConfigured: true });
   expect(discovery).toEqual({ available: true, reason: null, folders: [] });
+});
+
+it("copies a profile's settings but leaves the other's folder and file names", () => {
+  const own: PromotionProfile = {
+    ...values,
+    hiResCeiling: { maxBitDepth: 16, maxSampleRate: 44100 },
+    embeddedCoverSize: 1000,
+  };
+  const shared: PromotionProfile = {
+    ...values,
+    namingScript: "%title%.%_extension%",
+    namingConfirmed: false,
+    libraryRootId: null,
+  };
+  expect(copyProfileSettings(own, shared)).toEqual({
+    ...own,
+    namingScript: "%title%.%_extension%",
+    namingConfirmed: false,
+    libraryRootId: null,
+  });
+  // Only the folder and the names differ, so there is nothing to copy.
+  expect(copyProfileSettings(values, shared)).toBeNull();
 });

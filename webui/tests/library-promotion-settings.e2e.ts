@@ -451,6 +451,76 @@ test("Only admins see household settings and only that profile edits approval ro
   await expect(page.getByRole("button", { name: "Who adds without approval", exact: true })).toHaveCount(0);
 });
 
+test("Copies settings between the two profiles, without the folder and the file names", async ({ page }) => {
+  const state = await fixture(page);
+  // Both agree but for the file names, so there is nothing to copy.
+  await expect(page.getByRole("button", { name: /^Copy to/ })).toHaveCount(0);
+
+  await page.getByRole("radio", { name: "Household default", exact: true }).click();
+  await expect(page.getByText("You have one, so the songs you add follow that.")).toBeVisible();
+  await select(page, "Keep hi-res up to", "16-bit / 44.1 kHz");
+  await page.getByRole("button", { name: "Copy to your profile" }).click();
+  await expect.poll(() => state.writes.filter(item => item.scope === "me").length).toBe(1);
+  const mine = state.writes.find(item => item.scope === "me")!.body;
+  expect(mine.hiResCeiling).toEqual({ maxBitDepth: 16, maxSampleRate: 44100 });
+  expect(mine.namingScript).toBe(initialScript);
+  await expect(page.getByRole("button", { name: /^Copy to/ })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect
+    .poll(() => state.writes.filter(item => item.scope === "me").at(-1)?.body.hiResCeiling.maxBitDepth)
+    .toBe(24);
+  await page.getByRole("radio", { name: "Your profile", exact: true }).click();
+  await page.getByRole("button", { name: "Copy to household default" }).click();
+  await expect
+    .poll(() => state.writes.filter(item => item.scope === "household").at(-1)?.body.values)
+    .toMatchObject({
+      hiResCeiling: { maxBitDepth: 24, maxSampleRate: 96000 },
+      namingScript: "%album%/%title%.%_extension%",
+    });
+});
+
+test("A folder of a removed library is only shown while songs still go there", async ({ page }) => {
+  const state = await fixture(page);
+  const root = (id: number, name: string) => ({
+    id: `00000000-0000-0000-0000-00000000000${id}`,
+    name,
+    path: `/music/${name}`,
+    backendPath: `/music/${name}`,
+  });
+  const roots = [root(1, "Songs"), root(2, "Old")];
+  await page.route("**/api/admin/library-promotions/roots", route => route.fulfill({ json: roots }));
+  await page.route("**/api/admin/library-promotions/folders", route =>
+    route.fulfill({
+      json: {
+        available: true,
+        reason: null,
+        folders: [
+          {
+            name: "Songs",
+            backendPath: "/music/Songs",
+            path: "/music/Songs",
+            mapped: false,
+            reachable: true,
+            writable: true,
+            status: "writable",
+            rootId: roots[0].id,
+          },
+        ],
+      },
+    }),
+  );
+  await page.reload();
+  const folders = page.getByRole("list", { name: "Library folders" }).getByRole("listitem");
+  await expect(folders).toHaveCount(1);
+  await expect(folders).toContainText("Adds go here");
+
+  state.personal.libraryRootId = roots[1].id;
+  await page.reload();
+  await expect(folders).toHaveCount(2);
+  await expect(folders.nth(1)).toContainText("Not in Jellyfin");
+});
+
 test("Listeners can open their own settings and never request the household endpoint", async ({ page }) => {
   const state = await fixture(page, false);
   await expect(page.getByRole("radio", { name: "Household default", exact: true })).toHaveCount(0);

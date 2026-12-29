@@ -380,7 +380,7 @@ Settings save as you change them. Settings marked **Restarts Allstarr** restart 
 
 ![Settings → Sound quality: the household quality slider set to CD lossless, and What each source sends](images/guide-settings-sound-quality.webp)
 
-- **Audio quality** is the household ceiling for what services send. Songs in your own library play and download as they are, and a music app's own quality setting is always followed. **What each source sends** shows what each service is asked for and what it actually delivered.
+- **Audio quality** is the household ceiling for what services send. Songs in your own library play and download as they are, and a music app's own quality setting is always followed. **What each source sends** shows what each service is asked for and what it actually delivered. Songs you add to your library have a setting of their own, **Quality of added songs** in **Settings → Library**.
 - **Playback start for everyone** is the default listeners start from.
 
 **Music sources**
@@ -466,7 +466,7 @@ If the container can't reach the folder, mount it once, for example `- /path/to/
 
 `Promotion__AllowedBase` is optional. When it's set, approved folders must sit below that absolute directory inside the container. Paths that climb out of it, and symbolic links, are rejected. Allstarr only writes songs inside approved folders.
 
-The rest of the page is a profile: the **Household default**, which listeners follow, or **Your profile**.
+The rest of the page is a profile: the **Household default**, which listeners follow, or **Your profile**. If you have your own, the songs you add follow that one. When the two differ, a button copies one to the other, except for the folder and the file names.
 
 - **Default unit**: **Just the song** (the default) or **Whole album**. **Remove kept copy** releases the kept copy once Jellyfin has the song; it's on unless you turn it off.
 - **Who adds without approval**: **Admins and trusted listeners**, or **Admins**. Everyone else sends a request, which shows up in **To library** for you to **Approve and add** or **Decline…**.

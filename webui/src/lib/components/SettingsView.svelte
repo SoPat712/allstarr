@@ -96,7 +96,7 @@
       icon: Headphones,
       scope: "everyone",
       description:
-        "How good everything sounds, and how fast songs start. Listeners can choose less for themselves, never more.",
+        "How good songs sound when they play, and how fast they start. Listeners can choose less for themselves, never more.",
     },
     sources: {
       label: "Music sources",
@@ -578,6 +578,13 @@
   </a>
 {/snippet}
 
+{#snippet addedQuality()}{@render linkRow(
+    "Quality of added songs",
+    "Songs you add to your library have a setting of their own.",
+    "Library",
+    "#/settings/adding-to-library",
+  )}{/snippet}
+
 <SettingsRestartNotice />
 <!-- The setup guide is a page of its own: it takes the full width, with a way back to the settings list. -->
 <section
@@ -671,6 +678,7 @@
               {config}
               onChanged={refresh}
               sourceQuality={item.id === "audio-quality" ? qualitySends : undefined}
+              footer={item.id === "audio-quality" && backend.toLowerCase() === "jellyfin" ? addedQuality : undefined}
             />{/each}
         {:else if active === "sources"}
           {#await import("./RoutingView.svelte")}<RowsSkeleton />{:then { default: Routing }}<Routing
