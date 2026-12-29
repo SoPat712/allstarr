@@ -990,6 +990,8 @@ public sealed partial class ProtocolProviderGateway(
         if (stored != null && (NormalizeProvider(stored.ExternalProvider) == "allstarr" ||
             string.IsNullOrWhiteSpace(stored.Album) || !string.IsNullOrWhiteSpace(stored.AlbumId)))
             return stored;
+        if (await PickedSongAsync(protocol, routedProviderId, externalId, policy) is { } picked)
+            return stored ?? await ReadSongAsync(protocol, picked.ProviderId, picked.Value);
         if ((routedProviderId == "allstarr" || IsAutomaticProvider(routedProviderId, policy)) &&
             identities != null && await identities.ResolveRecordingAsync(
                 protocol.Actor ?? new ProviderActorContext(ProviderActorKind.PublicRead, null),
@@ -1653,6 +1655,8 @@ public sealed partial class ProtocolProviderGateway(
                 kept.Response.Dispose();
             }
         }
+        if (await PickedSongAsync(protocol, providerId, externalId, effectivePolicy) is { } picked)
+            (providerId, externalId, trackId) = (picked.ProviderId, picked.Value, picked);
         var exactRouteMissKey = CacheKeyBuilder.BuildPlaybackRouteNegativeKey(
             actor.EffectiveUserId,
             providerId,

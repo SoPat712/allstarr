@@ -43,6 +43,9 @@ public sealed partial class ProtocolProviderGateway
             if (!string.IsNullOrWhiteSpace(recent.AlbumId) || string.IsNullOrWhiteSpace(source.AlbumId))
                 songs[index] = recent;
         }
+        if (!songs.Any(song => song.ExternalProvider == "allstarr" && song.Size is > 0) &&
+            await PickedSongAsync(protocol, providerId, externalId, policy) is { } picked)
+            return await GetStoredSongAsync(protocol, picked.ProviderId, picked.Value);
         if (songs.Count == 0) return null;
         var allowed = songs.Where(song => (NormalizeProvider(song.ExternalProvider) == "allstarr" ||
             IsAutomaticProvider(NormalizeProvider(song.ExternalProvider), policy)) &&
@@ -249,6 +252,23 @@ public sealed partial class ProtocolProviderGateway
     // The same listener and settings, with a time limit of its own in place of the request's.
     private ProtocolExecutionContext Detached(ProtocolExecutionContext protocol, TimeSpan time, CancellationToken cancellationToken) =>
         protocol.Detached((timeProvider ?? TimeProvider.System).GetUtcNow() + time, cancellationToken);
+
+    // A service that is only used when somebody picks its song, such as ArtistGrid, names a recording with that song. Asked
+    // for by the recording, the song is still that pick: the other services don't have it, and looking for its name there
+    // finds the released version. One the household set to be used only by hand names recordings the others have too.
+    private async Task<ProviderExternalResourceId?> PickedSongAsync(ProtocolExecutionContext protocol, string providerId,
+        string recording, EffectiveProviderPolicySnapshot? policy)
+    {
+        if (providerId != "allstarr" || identities == null || registry.Providers.All(provider => provider.DefaultUseMode != ProviderUseMode.ManualOnly))
+            return null;
+        var known = await identities.ResolveRecordingAsync(protocol.Actor ?? new ProviderActorContext(ProviderActorKind.PublicRead, null),
+            $"ext-allstarr-song-{recording}", protocol.CancellationToken);
+        if (LocalLibraryService.ParseExternalResource(known?.PublicId ?? "") is not { type: "song", provider: { } named, externalId: { } song })
+            return null;
+        named = NormalizeProvider(named);
+        return registry.TryGet(named, out var source) && source!.DefaultUseMode == ProviderUseMode.ManualOnly &&
+            !IsAutomaticProvider(named, policy) && policy?.IsEnabled(named) != false ? new(named, ProviderResourceKind.Track, song) : null;
+    }
 
     // A song from a service that can't play it plays and is added as its recording. One only shown so far, on an artist
     // page or in search, has no recording yet, so its own service is read once to name one by its ISRC.
