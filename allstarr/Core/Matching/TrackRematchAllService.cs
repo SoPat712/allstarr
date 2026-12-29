@@ -47,6 +47,10 @@ public sealed class TrackRematchAllService(
     internal const string ForcePolicyVersion = "bulk-rematch-v1";
     internal const string RolloutPolicyVersion = "algorithm-rollout-v1";
     internal const string RolloutFallbackPolicyVersion = "algorithm-rollout-final-v1";
+    // A song some music service never answered for, not even on a run's last try. It keeps its match and waits a day:
+    // starting over at once would search every service for it again, all day long.
+    internal const string UnansweredOutcome = "skipped_unanswered";
+    private static readonly TimeSpan UnansweredWait = TimeSpan.FromDays(1);
 
     public async Task<TrackRematchAllPreview> PreviewAsync(
         TrackMatchActor actor,
@@ -119,7 +123,7 @@ public sealed class TrackRematchAllService(
                     item.Decision.MatcherVersion != TrackMatchDecisionEngine.AlgorithmVersion)
                 .ToArray();
             // A song this version could not decide, because that takes a person, is not tried again every ten minutes.
-            if (targets.Length > 0 && await ReadSettledRowsAsync(db, ownerUserId, cancellationToken) is { Count: > 0 } settled)
+            if (targets.Length > 0 && await ReadSettledRowsAsync(db, ownerUserId, cutoff - UnansweredWait, cancellationToken) is { Count: > 0 } settled)
                 targets = targets.Where(item => !settled.Contains(RowHash(item.Snapshot.Id))).ToArray();
             if (targets.Length == 0) continue;
             var requestKey =
@@ -317,10 +321,12 @@ public sealed class TrackRematchAllService(
         return RowHashes(details, _ => true);
     }
 
-    private static async Task<HashSet<string>> ReadSettledRowsAsync(AllstarrDbContext db, Guid ownerUserId, CancellationToken cancellationToken)
+    private static async Task<HashSet<string>> ReadSettledRowsAsync(AllstarrDbContext db, Guid ownerUserId, DateTimeOffset unansweredSince,
+        CancellationToken cancellationToken)
     {
         var details = await db.AuditEvents.AsNoTracking()
             .Where(item => item.Category == "track-rematch" && item.ActorUserId == ownerUserId && item.Outcome.StartsWith("skipped_") &&
+                (item.Outcome != UnansweredOutcome || item.CreatedAt >= unansweredSince) &&
                 item.DetailsJson.Contains(TrackMatchDecisionEngine.AlgorithmVersion))
             .Select(item => item.DetailsJson)
             .ToArrayAsync(cancellationToken);
@@ -444,7 +450,8 @@ public sealed class TrackRematchAllJobHandler(
     TrackRematchAllService rematches,
     ITrackMatchRepository trackMatches,
     IPlatformClock clock,
-    PlaylistMatchPublication? publications = null)
+    PlaylistMatchPublication? publications = null,
+    ILogger<TrackRematchAllJobHandler>? logger = null)
 {
     private const int BatchSize = 25;
 
@@ -500,6 +507,7 @@ public sealed class TrackRematchAllJobHandler(
         var total = Math.Max(payload.ApprovedCount, completed + work.Pending.Count);
         var started = Stopwatch.GetTimestamp();
         var transientFailures = 0;
+        var errors = new List<Exception>();
         var audits = new List<AuditEventRecord>(batch.Length);
         await SaveRolloutActivityAsync(context, payload, completed, total,
             await LibraryPrimaryCountAsync(work.OperationCorrelation, cancellationToken), cancellationToken);
@@ -539,12 +547,14 @@ public sealed class TrackRematchAllJobHandler(
                 // A lasting conflict waits for a person, so retrying it every minute only fails the whole run.
                 var permanent = result.Failure is TrackMatchCommandFailure.Invalid or
                     TrackMatchCommandFailure.NotFound or TrackMatchCommandFailure.Forbidden || result.Lasting;
+                var unanswered = exhausted && result.Failure == TrackMatchCommandFailure.ServicesUnavailable;
                 if (!result.Succeeded)
                     audits.Add(Audit(
                         context,
                         item,
                         permanent
                             ? $"skipped_{result.Failure.ToString().ToLowerInvariant()}"
+                            : unanswered ? TrackRematchAllService.UnansweredOutcome
                             : result.Failure switch
                             {
                                 TrackMatchCommandFailure.LocalLibraryUnavailable => "retry_local_library_unavailable",
@@ -552,15 +562,26 @@ public sealed class TrackRematchAllJobHandler(
                                 _ => "retry_conflict"
                             },
                         null));
-                if (result.Succeeded || permanent) completed++;
+                if (result.Succeeded || permanent || unanswered) completed++;
                 else transientFailures++;
             }
-            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            catch (ProtocolProviderUnavailableException) when (!cancellationToken.IsCancellationRequested)
+            {
+                audits.Add(Audit(context, item, exhausted ? TrackRematchAllService.UnansweredOutcome : "retry_services_unavailable", null));
+                if (exhausted) completed++;
+                else transientFailures++;
+            }
+            catch (Exception error) when (!cancellationToken.IsCancellationRequested)
             {
                 audits.Add(Audit(context, item, "retry_exception", null));
+                errors.Add(error.GetBaseException());
                 transientFailures++;
             }
         }
+        // One line a run, without the message: it can hold a song's name.
+        if (errors.Count > 0)
+            logger?.LogWarning("{Count} songs could not be matched again and are tried later; the first failed with {ErrorType} in {Where}",
+                errors.Count, errors[0].GetType().Name, $"{errors[0].TargetSite?.DeclaringType?.Name}.{errors[0].TargetSite?.Name}");
 
         await SaveAuditsAsync(audits, cancellationToken);
         if (publications != null) await publications.QueueAsync(cancellationToken);

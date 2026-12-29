@@ -82,6 +82,62 @@ public sealed partial class TrackRematchAllIntegrationTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "Sqlite")]
+    public async Task ASongAServiceNeverAnswersForKeepsItsMatchAndWaitsADay(bool lastTry)
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new DbFactory(database.Options);
+        var now = DateTimeOffset.UtcNow;
+        var clock = new Clock(now);
+        var (owner, account, snapshot) = (Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid());
+        await using (var setup = factory.CreateDbContext())
+        {
+            setup.Users.Add(User(owner, "Owner", now));
+            setup.ProviderAccounts.Add(Account(account, owner, now));
+            setup.ExternalMetadataSnapshots.Add(Snapshot(snapshot, account, owner, "Track", Hash(1002), now));
+            setup.TrackMatches.Add(Decision(snapshot, owner, null, null, TrackMatchState.Ambiguous, now));
+            await setup.SaveChangesAsync();
+        }
+        var rematches = new TrackRematchAllService(factory, Queue(factory, clock), clock);
+        Assert.Equal(1, await rematches.QueueAlgorithmUpgradesAsync());
+        DurableJobRecord job;
+        await using (var queued = factory.CreateDbContext())
+        {
+            job = await queued.Jobs.SingleAsync();
+            job.FailureCount = lastTry ? job.MaxAttempts - 1 : 0;
+            await queued.SaveChangesAsync();
+        }
+        var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
+        gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Streaming)).Returns(["apple-download", "deezer"]);
+        gateway.Setup(item => item.SearchMatchingSongsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), 15))
+            .ReturnsAsync(new MatchingSongSearchResult([], ["deezer"]));
+        var commands = new TrackMatchCommandService(factory, new(), new ProviderAccountResolver(factory), clock,
+            new TestBackendLibraryAccess(factory, "music"),
+            new TrackMatchPlayableSearch(gateway.Object, new(), NullLogger<TrackMatchPlayableSearch>.Instance));
+        var claim = new DurableJobClaim(job.Id, 1, job.Type, JsonDocument.Parse(job.PayloadJson).RootElement.Clone(),
+            owner, null, null, JsonSerializer.SerializeToElement(new { }), job.CorrelationId);
+
+        var completion = await new TrackRematchAllJobHandler(factory, rematches, commands, clock).ExecuteAsync(new(claim, EmptyServices.Instance), default);
+
+        Assert.Equal(lastTry ? DurableJobCompletionKind.Succeeded : DurableJobCompletionKind.Retry, completion.Kind);
+        await using (var saved = factory.CreateDbContext())
+        {
+            Assert.Equal(TrackMatchState.Ambiguous, Assert.Single(await saved.TrackMatches.ToArrayAsync()).State);
+            Assert.Equal(lastTry ? "skipped_unanswered" : "retry_services_unavailable",
+                Assert.Single(await saved.AuditEvents.Where(item => item.Category == "track-rematch").ToArrayAsync()).Outcome);
+            (await saved.Jobs.SingleAsync()).State = lastTry ? DurableJobState.Succeeded : DurableJobState.Failed;
+            await saved.SaveChangesAsync();
+        }
+        if (!lastTry) return;
+        clock.UtcNow = now.AddHours(23);
+        Assert.Equal(0, await rematches.QueueAlgorithmUpgradesAsync());
+        clock.UtcNow = now.AddHours(25);
+        Assert.Equal(1, await rematches.QueueAlgorithmUpgradesAsync());
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
