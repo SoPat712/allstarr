@@ -160,6 +160,26 @@ public sealed class PromotionSourceOrderTests
         Assert.Equal(new[] { "deezer", "apple-musickit" }, tried);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AServiceWithOnlyLossyAudioIsAskedLastAndNotOnceALosslessFileIsThere(bool lossless)
+    {
+        var sources = new[] { "apple-musickit", "spotiflac-ytmusic", "qobuz" }
+            .Select(provider => new PromotionDownloadSource(provider, "id", null, null, null, null, Recording: true)).ToArray();
+        var tried = new List<string>();
+        var completion = await PromotionDownloadJobHandler.RunAsync(new(Guid.NewGuid(), Guid.NewGuid(), sources, Profile), source =>
+        {
+            tried.Add(source.ProviderId);
+            return Task.FromResult(lossless && source.ProviderId == "apple-musickit"
+                ? ManagedTrackDownloadResult.Success(Artifact("apple-musickit", "flac", 24, 44100))
+                : ManagedTrackDownloadResult.Failure("managed_download_route_exhausted", "No copy."));
+        }, provider => provider == "spotiflac-ytmusic");
+
+        Assert.Equal(lossless ? DurableJobCompletionKind.Succeeded : DurableJobCompletionKind.Failed, completion.Kind);
+        Assert.Equal(lossless ? ["apple-musickit", "qobuz"] : new[] { "apple-musickit", "qobuz", "spotiflac-ytmusic" }, tried);
+    }
+
     [Fact]
     public async Task ASourceThatFailedForAnEarlierSongIsTriedForTheNext()
     {

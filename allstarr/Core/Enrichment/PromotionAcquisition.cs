@@ -135,7 +135,7 @@ public sealed class PromotionDownloadJobHandler(IDbContextFactory<AllstarrDbCont
                     durableJobId: execution.Claim.JobId, actingForUserId: owner), execution.Claim.CorrelationId, token)
             };
         return await RunAsync(payload, source => downloads.ExecuteAsync(Command(payload, source, owner, execution.Claim.JobId,
-            execution.Claim.CorrelationId, execution.Claim.AttemptNumber), token));
+            execution.Claim.CorrelationId, execution.Claim.AttemptNumber), token), registry == null ? null : registry.HasOnlyLossy);
     }
 
     // The router only knows the services a song is linked to, and a song added with its album was often never played, so it
@@ -184,14 +184,16 @@ public sealed class PromotionDownloadJobHandler(IDbContextFactory<AllstarrDbCont
 
     // Each source is tried in turn: one whose file falls below the floor, or that fails, passes the add to the next, and
     // the add gives up only once every source was tried. A source that may answer later makes the job wait and try again.
+    // A service that only has lossy audio comes last, and isn't asked at all once a lossless file is in hand.
     internal static async Task<DurableJobCompletion> RunAsync(PromotionDownloadPayload payload,
-        Func<PromotionDownloadSource, Task<ManagedTrackDownloadResult>> download)
+        Func<PromotionDownloadSource, Task<ManagedTrackDownloadResult>> download, Func<string, bool>? onlyLossy = null)
     {
         ManagedTrackDownloadResult? temporaryFailure = null;
         ManagedTrackDownloadResult? held = null;
         VerifiedProviderDownloadArtifact? best = null;
-        foreach (var source in payload.Sources)
+        foreach (var (source, lossy) in payload.Sources.Select(item => (item, lossy: onlyLossy?.Invoke(item.ProviderId) == true)).OrderBy(item => item.lossy))
         {
+            if (lossy && PromotionQuality.IsLossless(best?.Codec)) continue;
             if (best != null && !PromotionQuality.CanImprove(payload.Profile, source.ToSong(), best.Codec, best.BitDepth, best.SampleRate, best.Bitrate)) continue;
             var result = await download(source);
             if (result.WaitUntil is { } until)

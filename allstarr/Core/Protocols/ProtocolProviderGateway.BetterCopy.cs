@@ -19,11 +19,6 @@ public sealed partial class ProtocolProviderGateway
     private static bool IsBelow(ProviderAudioQuality asked, ProviderMediaFormat? media) => media != null &&
         !PlaybackStartPolicy.IsLossless(media) && asked is not (ProviderAudioQuality.Lossy or ProviderAudioQuality.DataSaver);
 
-    // A service that says it only has lossy audio has nothing better.
-    private bool MayBeBetter(string provider) =>
-        !registry.TryGetCapability<IProviderStreamingCapability>(provider, ProviderCapabilityKind.Streaming, out var streaming) ||
-        !IsBelow(ProviderAudioQuality.Lossless, (streaming as IProviderAudioFormatSource)?.PreferredFormat(ProviderAudioQuality.Lossless));
-
     /// <summary>
     /// The services worth asking for a better copy of a song: those that have been delivering, aren't among its sources and
     /// don't say they only have lossy audio. None when one of its sources is known to deliver it lossless.
@@ -36,7 +31,7 @@ public sealed partial class ProtocolProviderGateway
                 PlaybackStartPolicy.IsLossless(outcomes.GetPlaybackStart(source.Context, quality)?.Media))) return [];
         var known = sources.Select(source => source.Provider.Id).ToHashSet(StringComparer.Ordinal);
         var proven = outcomes.ProvenPlaybackProviders();
-        return order.Where(provider => proven.Contains(provider) && !known.Contains(provider) && MayBeBetter(provider)).ToArray();
+        return order.Where(provider => proven.Contains(provider) && !known.Contains(provider) && !registry.HasOnlyLossy(provider)).ToArray();
     }
 
     /// <summary>

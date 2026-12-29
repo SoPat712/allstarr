@@ -11,6 +11,11 @@ public interface IProviderAudioFormatSource
 
 public static class ProviderDeclaredAudio
 {
+    /// <summary>Whether a service says that all it has is lossy audio. One that says nothing may have lossless.</summary>
+    public static bool HasOnlyLossy(this IProviderRegistry registry, string providerId) =>
+        registry.TryGetCapability<IProviderStreamingCapability>(providerId, ProviderCapabilityKind.Streaming, out var streaming) &&
+        (streaming as IProviderAudioFormatSource)?.PreferredFormat(ProviderAudioQuality.Lossless) is { } best && !PlaybackStartPolicy.IsLossless(best);
+
     public static ProviderMediaFormat? Parse(string declaration, string? kind = null)
     {
         var text = declaration.ToLowerInvariant();
