@@ -40,7 +40,9 @@ public sealed class PromotionRoots(IDurableRuntimeSettings settings, IDbContextF
                     (string.IsNullOrWhiteSpace(root.BackendPath) || discoveredBackendPaths?.Contains(root.BackendPath) != true) &&
                     !approved.Any(item => SameLocation(item, root)))
                     throw new ArgumentException("Choose a discovered music folder before approving its local path.");
-                Validate(root);
+                // One already on the list isn't checked again: RequireAsync does that before every use, and a disk that is away
+                // must not keep another folder from being approved.
+                if (!approved.Any(item => SameLocation(item, root) && item.Name == root.Name)) Validate(root);
             }
             var normalized = roots.Select(root => root with { Path = System.IO.Path.GetFullPath(root.Path) }).ToArray();
             await settings.ApplyBatchAsync([new(Key, JsonSerializer.Serialize(normalized))], "promotion", actor, token);
@@ -48,25 +50,41 @@ public sealed class PromotionRoots(IDurableRuntimeSettings settings, IDbContextF
         finally { gate.Release(); }
     }
 
-    internal async Task<PromotionRoot[]> LinkDiscoveredAsync(PromotionRoot[] discovered, CancellationToken token)
+    // listed holds every folder the media server reads, or null when it didn't say.
+    internal async Task<PromotionRoot[]> LinkDiscoveredAsync(PromotionRoot[] discovered, CancellationToken token,
+        IReadOnlySet<string>? listed = null)
     {
         await gate.WaitAsync(token);
         try
         {
             var approved = (await ReadAsync(token)).ToList();
-            var count = approved.Count;
+            var changed = await DropLeftOversAsync(approved, listed, token);
             foreach (var root in discovered)
             {
                 if (approved.Any(item => PromotionLibraryFolders.WithoutTrailingSeparator(item.BackendPath ?? item.Path) == root.BackendPath ||
                     item.Path == root.Path)) continue;
                 Validate(root);
                 approved.Add(root);
+                changed = true;
             }
-            if (approved.Count != count)
+            if (changed)
                 await settings.ApplyBatchAsync([new(Key, JsonSerializer.Serialize(approved))], "promotion", null, token);
             return approved.ToArray();
         }
         finally { gate.Release(); }
+    }
+
+    // A folder of a library that was removed was offered for good. It goes once the media server no longer reads it, it is
+    // gone from the disk as well, and nobody adds songs to it.
+    private async Task<bool> DropLeftOversAsync(List<PromotionRoot> approved, IReadOnlySet<string>? listed, CancellationToken token)
+    {
+        var gone = listed == null ? [] : approved.Where(root => root.BackendPath is { Length: > 0 } path &&
+            !listed.Contains(PromotionLibraryFolders.WithoutTrailingSeparator(path)) && !Directory.Exists(root.Path)).ToArray();
+        if (gone.Length == 0) return false;
+        await using var db = await factory.CreateDbContextAsync(token);
+        var profiles = await db.PromotionProfiles.AsNoTracking().Select(item => item.PayloadJson).ToArrayAsync(token);
+        return approved.RemoveAll(root => gone.Contains(root) &&
+            !profiles.Any(profile => profile.Contains(root.Id.ToString("D"), StringComparison.OrdinalIgnoreCase))) > 0;
     }
 
     internal static bool SameLocation(PromotionRoot left, PromotionRoot right) =>

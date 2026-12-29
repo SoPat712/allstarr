@@ -120,7 +120,8 @@ public sealed class PromotionLibraryFolders(JellyfinProxyService jellyfin, Promo
         }).ToArray();
         var linked = await roots.LinkDiscoveredAsync(folders.Where(folder => folder.Writable && folder.RootId == null)
             .Select(folder => new PromotionRoot(Guid.NewGuid(), folder.Name[..Math.Min(folder.Name.Length, 100)], folder.Path, folder.BackendPath,
-                discovery.Folders.First(source => source.BackendPath == folder.BackendPath).BackendLibraryId)).ToArray(), token);
+                discovery.Folders.First(source => source.BackendPath == folder.BackendPath).BackendLibraryId)).ToArray(), token,
+            discovery.Available ? discovery.Folders.Select(source => source.BackendPath).ToHashSet(StringComparer.Ordinal) : null);
         folders = folders.Select(folder => folder with
         {
             RootId = linked.FirstOrDefault(root => WithoutTrailingSeparator(root.BackendPath ?? root.Path) == folder.BackendPath ||

@@ -251,6 +251,39 @@ public sealed partial class LibraryPromotionTests
         Assert.DoesNotContain(saved, root => root.Path == denied);
     }
 
+    [Fact]
+    public async Task PromotionFolders_AFolderOfARemovedLibraryIsNoLongerOffered()
+    {
+        await SetPromotionRoleAsync(true, false);
+        string Folder(string name) => Path.Combine(directory, name);
+        Directory.CreateDirectory(Folder("kept"));
+        Directory.CreateDirectory(Folder("unread"));
+        PromotionRoot Root(string name) => new(Guid.NewGuid(), name, Folder(name), "/jellyfin/" + name, name);
+        var (kept, away, unread, removed, chosen) = (Root("kept"), Root("away"), Root("unread"), Root("removed"), Root("chosen"));
+        var byHand = new PromotionRoot(Guid.NewGuid(), "By hand", Folder("by-hand"));
+        var configured = FolderRoots([kept, away, unread, removed, chosen, byHand]);
+        await new PromotionProfiles(factory, configured, new TestBackendLibraryAccess(factory, "music"))
+            .SaveMineAsync(Context, new() { LibraryRootId = chosen.Id });
+
+        // A media server that doesn't answer says nothing about its folders.
+        using (var silent = new HttpClient(new FolderResponseHandler("{}")))
+            await FolderDiscovery(configured, silent).ReadAsync(FolderSession(true));
+        Assert.Equal(6, (await configured.ReadAsync()).Length);
+
+        // "away" is still read by the media server, so its disk may only be unplugged.
+        using var client = new HttpClient(new FolderResponseHandler(JsonSerializer.Serialize(new[]
+            { new { ItemId = "kept", Name = "Kept", CollectionType = "music", Locations = new[] { "/jellyfin/kept", "/jellyfin/away/" } } })));
+        await FolderDiscovery(configured, client).ReadAsync(FolderSession(true));
+        Assert.Equal([kept, away, unread, chosen, byHand], await configured.ReadAsync());
+
+        // The folders that are away don't keep another one from being approved.
+        var added = Root("added");
+        Directory.CreateDirectory(added.Path);
+        await configured.SaveAsync(owner, [kept, away, unread, chosen, byHand, added], default,
+            new HashSet<string>(StringComparer.Ordinal) { added.BackendPath! });
+        Assert.Equal(6, (await configured.ReadAsync()).Length);
+    }
+
     [Theory]
     [InlineData("music", true)]
     [InlineData("music,private", false)]
