@@ -66,8 +66,8 @@ public sealed class CrossProviderLinkResolver(
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (timeout.IsCancellationRequested) break;
-            if (MetadataSource(providerId) is not var (descriptor, metadata) ||
-                descriptor.AccountRequirement == ProviderAccountRequirement.Required && accounts == null) continue;
+            if (MetadataSource(providerId, need => need != ProviderAccountRequirement.Required || accounts != null) is not var (descriptor, metadata))
+                continue;
             try
             {
                 results.AddRange(await FindAsync(lookup, providerId, descriptor, metadata));
@@ -96,11 +96,12 @@ public sealed class CrossProviderLinkResolver(
         public IReadOnlyDictionary<string, string>? OptionalLinks { get; set; }
     }
 
-    private (ProviderCapabilityDescriptor Descriptor, IProviderMetadataCapability Metadata)? MetadataSource(string providerId)
+    private (ProviderCapabilityDescriptor Descriptor, IProviderMetadataCapability Metadata)? MetadataSource(string providerId,
+        Func<ProviderAccountRequirement, bool> usable)
     {
         var descriptor = registry.Providers.FirstOrDefault(item => item.Id == providerId)?.Capabilities
             .FirstOrDefault(item => item.Capability == ProviderCapabilityKind.Metadata);
-        return descriptor is { HasUsableImplementation: true } &&
+        return descriptor is { HasUsableImplementation: true } && usable(descriptor.AccountRequirement) &&
             registry.TryGetCapability<IProviderMetadataCapability>(providerId, ProviderCapabilityKind.Metadata, out var metadata) && metadata != null
             ? (descriptor, metadata) : null;
     }
@@ -252,8 +253,7 @@ public sealed class CrossProviderLinkResolver(
         foreach (var identity in identities.Take(3))
         {
             var providerId = AppleMusicClient.NormalizeProviderId(identity.ProviderId);
-            if (MetadataSource(providerId) is not var (descriptor, metadata) || descriptor.AccountRequirement != ProviderAccountRequirement.None)
-                continue;
+            if (MetadataSource(providerId, need => need == ProviderAccountRequirement.None) is not var (_, metadata)) continue;
             try
             {
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
