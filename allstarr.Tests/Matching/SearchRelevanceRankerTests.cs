@@ -623,6 +623,44 @@ public sealed class SearchRelevanceRankerTests
         Assert.Equal(Score("Communicate [V2]"), Score("Communicate [V3] [OG File]"));
     }
 
+    /// <summary>"You for me" is a name. A longer title with those words somewhere in it isn't what was typed.</summary>
+    [Theory]
+    [InlineData("You Never Do a Thing for Me")]
+    [InlineData("Don't Hate Me for Loving You")]
+    [InlineData("What You Came For, Tell Me")]
+    public void LittleWordsScatteredOverATitleComeAfterTheSongOfThatName(string other)
+    {
+        var named = SearchRelevanceRanker.Score("you for me", "You For Me [V1]", "Charli XCX");
+        Assert.True(named > SearchRelevanceRanker.Score("you for me", other, "Somebody"));
+        Assert.True(named > SearchRelevanceRanker.ScoreSong("you for me",
+            new allstarr.Models.Domain.Song { Title = "Something Else", Artist = "Somebody", AlternateTitles = [other] }));
+    }
+
+    /// <summary>A title half remembered is still found by the words that say something, and "and" or "the" may be left out.</summary>
+    [Theory]
+    [InlineData("thinking loud", "Thinking Out Loud")]
+    [InlineData("somebody used to know", "Somebody That I Used to Know")]
+    [InlineData("way make me feel", "The Way You Make Me Feel")]
+    [InlineData("사랑 노래", "사랑 그리고 노래")]
+    public void WordsLeftOutOfATitleCostNothing(string query, string title) =>
+        Assert.True(SearchRelevanceRanker.Score(query, title, "Somebody") >= 90);
+
+    [Theory]
+    [InlineData("you me", "You & Me")]
+    [InlineData("me and you", "Me & You")]
+    [InlineData("let it be", "Let It Be")]
+    [InlineData("it let be", "Let It Be")]
+    [InlineData("all of me", "All of Me (Love Song)")]
+    [InlineData("you me", "You and Me Forever")]
+    public void LittleWordsThatStandTogetherAreTheTitle(string query, string title) =>
+        Assert.True(SearchRelevanceRanker.Score(query, title, "Somebody") >= 90);
+
+    [Fact]
+    public void ASongThatIsOnlyAlsoCalledThatComesAfterTheLeaksOfThatName() =>
+        Assert.True(SearchRelevanceRanker.Score("communicate", "Communicate [V2]", "Ariana Grande") >=
+            SearchRelevanceRanker.ScoreSong("communicate", new allstarr.Models.Domain.Song
+            { Title = "Diva Shit [V1]", Artist = "Ariana Grande", AlternateTitles = ["So Crazy", "Communicate"] }));
+
     [Fact]
     public void ASongThatIsCalledLikeAVersionIsStillFoundByItsArtist() =>
         Assert.Equal(130, SearchRelevanceRanker.Score("night uploads live", "Live", "Night Uploads"));

@@ -9,6 +9,9 @@ public static partial class SearchRelevanceRanker
     [System.Text.RegularExpressions.GeneratedRegex(@"\b(edit|demo|outtake|og file|snippet|flip|bootleg|mash-?up|v\d+(?:\.\d+)?)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex OtherVersionRegex();
 
+    [System.Text.RegularExpressions.GeneratedRegex(@"\[(?:v\d+(?:\.\d+)?|og file)\]", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex LeakLabelsRegex();
+
     [System.Text.RegularExpressions.GeneratedRegex(@"[\(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s+(?<who>[^\)\]]+)[\)\]]|\s(?:feat\.?|ft\.?|featuring)\s+(?<who>[^\(\)\[\]]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex GuestsInTitleRegex();
 
@@ -37,12 +40,14 @@ public static partial class SearchRelevanceRanker
         if (queryTokens.Count == 0 || Tokens(name).Count == 0) return 0;
         var guests = Guests(name, artist, otherCredits);
         var typedBesideCredits = TypedBesideCredits(queryTokens, artist, albumArtist, guests);
-        var fit = TitleFit(query, name, artist, guests, typedBesideCredits, queryTokens, cancellationToken);
+        var littleWords = LittleWords(query);
+        // The label of a leak costs points below, so it doesn't also count as more words in the title.
+        var fit = Fit(LeakLabelsRegex().Replace(name, " ") is var unlabelled && Tokens(unlabelled).Count > 0 ? unlabelled : name);
         foreach (var alias in (alternateTitles ?? []).Take(8).Where(value =>
                      !string.IsNullOrWhiteSpace(value) && value.Length <= 500 && value == value.Trim() && !value.Any(char.IsControl)))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var candidate = TitleFit(query, alias, artist, guests, typedBesideCredits, queryTokens, cancellationToken);
+            var candidate = Fit(alias);
             if (candidate.Score > fit.Score || candidate.Score == fit.Score && candidate.MatchesMainArtist)
                 fit = candidate;
         }
@@ -77,7 +82,36 @@ public static partial class SearchRelevanceRanker
 
         // Small scoring differences are comparable; stable merges and provider priority resolve them.
         return Math.Round(score / 5, MidpointRounding.AwayFromZero) * 5;
+
+        (double Score, bool MatchesMainArtist) Fit(string title)
+        {
+            var found = TitleFit(query, title, artist, guests, typedBesideCredits, queryTokens, cancellationToken);
+            return IsScatteredOver(title, littleWords) ? (Math.Max(0, found.Score - Scattered), found.MatchesMainArtist) : found;
+        }
     }
+
+    // What a title that only has the typed words somewhere in it loses, a step more than the label of a leak.
+    private const double Scattered = 20;
+
+    /// <summary>
+    /// The words of a search that is all little words, or none. "You for me" is what a song is called; in "You Never Do a
+    /// Thing for Me" the words only happen to be there. "Thinking loud" still says which song is meant, and so do short
+    /// words in scripts that need few letters.
+    /// </summary>
+    private static string[] LittleWords(string query) =>
+        WordsInOrder(query) is { Length: > 1 } words && words.All(word => word.Length <= 3 && System.Text.Ascii.IsValid(word)) ? words : [];
+
+    private static bool IsScatteredOver(string title, string[] typed)
+    {
+        if (typed.Length == 0) return false;
+        var words = WordsInOrder(title);
+        return typed.All(words.Contains) && !words.All(typed.Contains) &&
+            !$" {string.Join(' ', words)} ".Contains($" {string.Join(' ', typed)} ", StringComparison.Ordinal);
+    }
+
+    // "You me" is typed for "You & Me" too.
+    private static string[] WordsInOrder(string text) => FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.StripDecorators(text))
+        .Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(word => word is not ("and" or "the" or "a")).ToArray();
 
     private static (double Score, bool MatchesMainArtist) TitleFit(string query, string name, string? artist,
         IReadOnlyCollection<HashSet<string>> guests, IReadOnlyList<TypedTitle> typedBesideCredits, IReadOnlySet<string> queryTokens,

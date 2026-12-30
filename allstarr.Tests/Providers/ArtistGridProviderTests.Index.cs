@@ -1,12 +1,19 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Core.Capabilities;
+using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
+using allstarr.Core.Matching;
+using allstarr.Core.Music;
 using allstarr.Core.Operations;
+using allstarr.Core.Protocols;
 using allstarr.Core.Providers.ArtistGrid;
+using allstarr.Core.Routing;
+using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Antiforgery;
@@ -246,6 +253,45 @@ public sealed partial class ArtistGridProviderTests(ITestOutputHelper output) : 
 
         Assert.Equal(["Row For Me [V2] [OG File]", "Edda Holt - Row For Me [V1]", "Harbor Song", "Please Row For Me Again", "Low Tide"],
             found.Select(track => track.Title));
+    }
+
+    /// <summary>What an app gets, and what the client API gives: the services' answers are put in order once more there.</summary>
+    [Fact]
+    public async Task WholeSearch_KeepsTheSongWithThatTitleFirst()
+    {
+        var site = new Site(("Anna Reed", "anna"), ("Bo Lind", "bo"), ("Cara Moss", "cara"), ("Dana Voss", "dana"));
+        site.Songs["anna"] = ["✨ Low Tide\n(You Never Row The Boat For Me)"];
+        site.Songs["bo"] = ["Row Until It's Over For Me"];
+        site.Songs["cara"] = ["Harbor Song [V1]\n(Row For Me)"];
+        site.Songs["dana"] = ["Row For Me [V1]", "Row For Me [V2] [OG File]"];
+        await BuildAsync(site, Store());
+        using var client = site.Client();
+        var catalog = new ArtistGridCatalog(client, stored: Store());
+        var registry = new ProviderRegistry([ArtistGridProviderRegistration.CreateRegistration(
+            new ArtistGridMetadataCapabilityAdapter(catalog), new ArtistGridStreamingCapabilityAdapter(catalog, client))]);
+        var user = Guid.CreateVersion7();
+        var policies = new Mock<IEffectiveProviderPolicyResolver>();
+        policies.Setup(item => item.ResolveForUserAsync(user, It.IsAny<CancellationToken>())).ReturnsAsync(new EffectiveProviderPolicySnapshot(
+            ImmutableDictionary<ProviderCapabilityKind, ImmutableArray<string>>.Empty, ImmutableHashSet<string>.Empty, "High", 0.07)
+        { ProviderModes = ImmutableDictionary<string, ProviderUseMode>.Empty.Add("artistgrid", ProviderUseMode.ManualOnly) });
+        var health = new Mock<IProviderRouteHealthSource>();
+        health.Setup(item => item.Get(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<ProviderCapabilityKind>()))
+            .Returns(new ProviderRouteHealthSnapshot(ProviderRouteHealthState.Healthy, false));
+        var gateway = new ProtocolProviderGateway(new ProviderRouter(registry, Mock.Of<IProviderRouteAccountResolver>(), health.Object,
+                Mock.Of<IProviderRouteSidecarSource>(), Mock.Of<ITrackIdentityService>(), effectivePolicies: policies.Object),
+            registry, Mock.Of<IHttpClientFactory>(), effectivePolicies: policies.Object, audioVerifier: FixtureAudioVerifier.Instance);
+        var context = new ProtocolExecutionContext(ProtocolKind.Jellyfin, "fixture", "listener",
+            new AllstarrPrincipal(user, "jellyfin", "fixture", "listener", "Listener", false), "search", DateTimeOffset.UtcNow.AddMinutes(1), default);
+        var native = new Mock<INativeMusicSearch<string>>();
+        native.Setup(item => item.SearchAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
+
+        var app = await gateway.SearchAsync(context, "row for me", 20, 0, 0);
+        var api = await new MusicSearchService(gateway).SearchAsync(context,
+            new("row for me", new(20), new(0), new(0), new(0)), native.Object);
+
+        string[] expected = ["Row For Me [V1]", "Row For Me [V2] [OG File]", "Harbor Song [V1]", "Low Tide", "Row Until It's Over For Me"];
+        Assert.Equal(expected, app.Songs.Select(song => song.Title));
+        Assert.Equal(expected, api.Songs.Select(row => row.Song!.Title));
     }
 
     [Theory]
