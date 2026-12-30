@@ -12,9 +12,8 @@ using System.Collections.Concurrent;
 namespace allstarr.Core.ClientApiV2;
 
 /// <summary>
-/// Names service artists and albums by their service, and points a streamed song's artist at the listener's library
-/// artist of the same name, so Go to Artist opens the library page. A service artist the listener marked as someone
-/// else keeps its own page.
+/// Names service artists and albums by their service, and points a streamed song's artist at the library artist of the same
+/// name, unless the listener said that is someone else.
 /// </summary>
 public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderRegistry registry, LibraryArtistIndex? links = null)
 {
@@ -82,12 +81,10 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
     internal const string SameNameReason = "Same name. No shared songs yet.";
 
     /// <summary>
-    /// For a service artist: the library artist it is proven to be, or the same-named library artist it could be. Only
-    /// shared songs, MusicBrainz (the same artist id on both, or its list of the artist's pages) or a person's answer prove it, and reading the page never
-    /// saves a link; a person's "not the same" leaves both empty, and so do two different MusicBrainz artist ids. A
-    /// library artist it could be comes with what a person compares the two by; the service artist's albums are
-    /// compared only when the page loaded them (<paramref name="serviceAlbums"/>).
+    /// For a service artist: the library artist it is proven to be, or those of the same name it could be. Only shared songs,
+    /// MusicBrainz or a person's answer prove it; different MusicBrainz ids or "not the same" rule it out. Nothing is saved.
     /// </summary>
+    /// <param name="serviceAlbums">The service artist's albums, compared only when the page loaded them.</param>
     /// <param name="musicBrainz">The MusicBrainz artist id the service gives its artist, when it gives one.</param>
     internal async Task<(V2LibraryArtistRef? Library, IReadOnlyList<V2LibraryArtistRef>? CouldBe)> IdentifyAsync(HttpContext http,
         ProtocolExecutionContext execution, string provider, string artistId, string name, V2AlbumEndpoints? albums = null,
@@ -140,11 +137,8 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
     }
 
     /// <summary>
-    /// The service artists proven to be a library artist, each with why: a person's answer (<c>fix</c>), songs with the
-    /// same ISRC or an album with the same songs on both sides (<c>songs</c>), or a page MusicBrainz lists for the artist or a
-    /// same-named service artist carrying the library artist's MusicBrainz artist id (<c>musicbrainz</c>). A service artist a
-    /// person refused, or one whose MusicBrainz artist id differs from the library's, is left out even when songs tie it.
-    /// Also whether the artist was never compared with the services, or so long ago that it is worth doing again.
+    /// The service artists proven to be a library artist, each with why: <c>fix</c> (a person said so), <c>songs</c> or
+    /// <c>musicbrainz</c>. <c>Due</c> says it is time to compare the artist with the services, for the first time or again.
     /// </summary>
     internal async Task<(IReadOnlyList<ArtistServiceLink> Links, bool Due)> ServiceArtistsAsync(ProtocolExecutionContext execution, string name, Guid? musicBrainz,
         IProtocolProviderGateway providers)
@@ -268,7 +262,7 @@ public sealed class V2LibraryArtists(JellyfinProxyService jellyfin, IProviderReg
                     {
                         var id = item.TryGetProperty("Id", out var idValue) ? idValue.GetString() : null;
                         var name = item.TryGetProperty("Name", out var nameValue) ? FuzzyMatcher.NormalizeForMatching(nameValue.GetString() ?? "") : "";
-                        if (id == null || name.Length == 0 || id.StartsWith("ext-", StringComparison.Ordinal) || !V2Ids.IsValidSource(id, V2IdKind.Artist)) continue;
+                        if (id == null || name.Length == 0 || V2Ids.IsExternal(id) || !V2Ids.IsValidSource(id, V2IdKind.Artist)) continue;
                         named[name] = named.ContainsKey(name) ? null : id;
                     }
             }

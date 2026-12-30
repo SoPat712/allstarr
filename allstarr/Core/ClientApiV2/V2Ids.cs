@@ -61,12 +61,12 @@ public static class V2Ids
     /// <summary>The media server id inside a v2 id of this kind, or null when it names a service item or nothing.</summary>
     public static string? LibrarySource(string? value, V2IdKind kind) =>
         TryDecode(value, kind, out var id) && id.Recording == null && id.Source is { } source &&
-        !source.StartsWith("ext-", StringComparison.Ordinal) ? source : null;
+        !IsExternal(source) ? source : null;
 
     /// <summary>The older service id inside a v2 artist or album id, such as ext-deezer-artist-1, or null for library items.</summary>
     public static string? ServiceSource(string? value, V2IdKind kind) =>
         TryDecode(value, kind, out var id) && id.Recording == null && id.Source is { } source &&
-        source.StartsWith("ext-", StringComparison.Ordinal) ? source : null;
+        IsExternal(source) ? source : null;
 
     /// <summary>Decodes a v2 id of the expected kind, or accepts an older library or service id; returns false for anything else.</summary>
     public static bool TryDecode(string? value, V2IdKind expected, out V2IdRef id)
@@ -103,11 +103,14 @@ public static class V2Ids
         return true;
     }
 
+    /// <summary>Whether an older id names a service's item or a recording rather than something in the library.</summary>
+    internal static bool IsExternal(string source) => source.StartsWith("ext-", StringComparison.Ordinal);
+
     /// <summary>Accepts library ids (letters, digits, '-' and '_') and service ids of the matching kind.</summary>
     internal static bool IsValidSource(string source, V2IdKind kind)
     {
         if (source.Length is 0 or > MaximumSourceLength) return false;
-        if (source.StartsWith("ext-", StringComparison.Ordinal))
+        if (IsExternal(source))
         {
             if (source.Any(character => char.IsControl(character) || char.IsWhiteSpace(character) ||
                 character is '/' or '\\' or '?' or '#' or '%' or ',')) return false;

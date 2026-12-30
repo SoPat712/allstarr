@@ -21,11 +21,10 @@ public sealed class V2TrackResources(ItemLyricsReader lyrics, ItemMatchReader ma
     public Task<V2Result> ResetLyricsAsync(HttpContext http, ProtocolExecutionContext execution, string id, ClearClientLyricsSourceRequest request) =>
         WithSourceAsync(execution, id, async source => await lyrics.ClearAsync(http, execution, await ReadFromAsync(execution, source), request));
 
-    // A track read reads a service song or recording the listener has in the library from the library copy, and so do its
-    // lyrics views; lyrics and appearances do the same, so lyrics answer from what is stored for that copy instead of
-    // asking services, and appearances skip finding the copy again.
+    // Lyrics and appearances are read from the library copy of a service song, as its track is, so they answer from what is stored
+    // for that copy.
     private async Task<string> ReadFromAsync(ProtocolExecutionContext execution, string source) =>
-        rowIds == null || !V2RowIds.IsExternal(source) ? source
+        rowIds == null || !V2Ids.IsExternal(source) ? source
             : (await rowIds.ResolveAsync(execution, [source])).GetValueOrDefault(source)?.LibraryItemId ?? source;
 
     /// <param name="search">Asks the listener's services for other copies. A batch can hold dozens of songs, so there only what is known is read.</param>
@@ -71,7 +70,7 @@ public sealed class V2TrackResources(ItemLyricsReader lyrics, ItemMatchReader ma
         if (!V2Ids.TryDecode(id, V2IdKind.Track, out var decoded)) return new(400, null);
         var source = decoded.Recording is { } recording ? CanonicalRecordingRecord.DefaultPublicId(recording) : decoded.Source!;
         // A library song in a library closed to the listener answers as missing, like an id that names nothing.
-        if (libraryAccess != null && !V2RowIds.IsExternal(source) && !await libraryAccess.ReadableSongAsync(execution, source))
+        if (libraryAccess != null && !V2Ids.IsExternal(source) && !await libraryAccess.ReadableSongAsync(execution, source))
             return new(404, null);
         return await ReadAsync(() => read(source));
     }

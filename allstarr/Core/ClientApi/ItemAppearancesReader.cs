@@ -33,7 +33,7 @@ public sealed class ItemAppearancesReader(PersonalMixService mixes, IDbContextFa
         await Task.WhenAll(itemSongs, mixRead);
         var songs = await itemSongs;
         var recordings = songs.Select(song => song.CanonicalRecordingId).OfType<Guid>().ToHashSet();
-        var locals = songs.Where(song => song.LocalId != null).Select(song => Native(song.LocalId!)).ToHashSet(StringComparer.Ordinal);
+        var locals = songs.Where(song => song.LocalId != null).Select(song => LibraryItemAccess.Key(song.LocalId!)).ToHashSet(StringComparer.Ordinal);
         var externals = songs.Where(song => song.Provider != null).Select(song => External(song.Provider!, song.ExternalId!))
             .ToHashSet(StringComparer.Ordinal);
         var mixMemberships = await mixRead;
@@ -210,7 +210,7 @@ public sealed class ItemAppearancesReader(PersonalMixService mixes, IDbContextFa
                     var ids = group.Select(row => row.Recording).Distinct().Take(2).ToArray();
                     if (ids.Length != 1) continue;
                     local[group.Key] = ids[0];
-                    local.TryAdd(Native(group.Key), ids[0]);
+                    local.TryAdd(LibraryItemAccess.Key(group.Key), ids[0]);
                 }
             }
         }
@@ -221,7 +221,7 @@ public sealed class ItemAppearancesReader(PersonalMixService mixes, IDbContextFa
             if (song.Provider != null && song.ExternalId != null &&
                 external.TryGetValue(ClientCatalogIds.Resource(song.Provider, ProviderResourceKind.Track, song.ExternalId), out var recording))
                 return song with { CanonicalRecordingId = recording };
-            if (song.LocalId != null && (local.TryGetValue(song.LocalId, out var native) || local.TryGetValue(Native(song.LocalId), out native)))
+            if (song.LocalId != null && (local.TryGetValue(song.LocalId, out var native) || local.TryGetValue(LibraryItemAccess.Key(song.LocalId), out native)))
                 return song with { CanonicalRecordingId = native };
             return song;
         }).ToArray();
@@ -250,10 +250,8 @@ public sealed class ItemAppearancesReader(PersonalMixService mixes, IDbContextFa
     {
         if (song.CanonicalRecordingId is { } recording && recordings.Contains(recording)) return true;
         if (song.Provider != null && song.ExternalId != null && externals.Contains(External(song.Provider, song.ExternalId))) return true;
-        return song.LocalId != null && locals.Contains(Native(song.LocalId));
+        return song.LocalId != null && locals.Contains(LibraryItemAccess.Key(song.LocalId));
     }
-
-    private static string Native(string id) => Guid.TryParse(id, out var guid) ? guid.ToString("N") : id;
 
     // Collected playlist songs carry the hash of the source's id, so both forms compare as the hash.
     private static string External(string provider, string externalId) =>

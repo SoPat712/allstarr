@@ -18,10 +18,8 @@ public static class LibraryItemAccessExtensions
 }
 
 /// <summary>
-/// Which library songs a listener may read through the client API. The media server answers a read by id for an item
-/// in any library, also one the caller cannot open, so every client read of library songs by id is checked here against
-/// the listener's own libraries. A song the library index does not know counts as missing, the same as an id that names
-/// nothing.
+/// Which library songs a listener may read through the client API. The media server answers a read by id for any library,
+/// also one the caller cannot open, so every such read is checked here. A song the index does not know counts as missing.
 /// </summary>
 public sealed class LibraryItemAccess(IDbContextFactory<AllstarrDbContext> factory, IBackendLibraryAccessResolver libraryAccess) : ILibraryItemAccess
 {
@@ -45,8 +43,12 @@ public sealed class LibraryItemAccess(IDbContextFactory<AllstarrDbContext> facto
     }
 
     // The index keeps the media server's own spelling; clients may send the same GUID with or without dashes.
-    private static IEnumerable<string> Spellings(string id) =>
+    internal static IEnumerable<string> Spellings(string id) =>
         Guid.TryParse(id, out var parsed) ? [id, parsed.ToString("N"), parsed.ToString("D")] : [id];
 
-    private static string Key(string id) => Guid.TryParse(id, out var parsed) ? parsed.ToString("N") : id;
+    internal static string Key(string id) => Guid.TryParse(id, out var parsed) ? parsed.ToString("N") : id;
+
+    /// <summary>Whether two ids name the same library item, however each is written.</summary>
+    internal static bool Same(string? first, string second) => first == second ||
+        Guid.TryParse(first, out var firstId) && Guid.TryParse(second, out var secondId) && firstId == secondId;
 }

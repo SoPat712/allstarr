@@ -81,9 +81,8 @@ public sealed record V2ArtistLinkRequest
 }
 
 /// <summary>
-/// "Same artist" and "Not the same": a person's answer when matched songs could not tie a library artist to a service
-/// artist, or tied the wrong one. An administrator's answer covers the whole household and a listener's covers only
-/// them; a listener's own answer wins over the household's for that listener.
+/// A person's answer to whether a library artist and a service artist are one. An administrator's answer covers the household;
+/// a listener's own answer covers only them and goes before the household's.
 /// </summary>
 public sealed class V2ArtistLinkEndpoints(ILibraryArtistLinks index, JellyfinProxyService jellyfin, IProviderRegistry registry,
     IBackendLibraryAccessResolver libraryAccess, IProtocolProviderGateway providers)
@@ -179,11 +178,7 @@ public sealed class V2ArtistLinkEndpoints(ILibraryArtistLinks index, JellyfinPro
         return new(links, notSame) { Candidates = candidates, Checking = checking };
     }
 
-    /// <summary>
-    /// Each offered artist's albums on its service, read side by side for a person comparing it with the library artist.
-    /// An artist whose albums are not back within the wait is offered without them; the service's answer is still kept
-    /// by the provider gateway's metadata cache for the next read. An empty list says nothing, so it counts as unread.
-    /// </summary>
+    /// <summary>Each offered artist's albums on its service, or null when they are not back within the wait or the list is empty.</summary>
     private async Task<List<Album>?[]> AlbumsAsync(ProtocolExecutionContext execution, IReadOnlyList<LibraryArtistEvidence> offered,
         CancellationToken token)
     {
@@ -220,7 +215,7 @@ public sealed class V2ArtistLinkEndpoints(ILibraryArtistLinks index, JellyfinPro
     private async Task<string?> LibraryArtistNameAsync(HttpContext http, ProtocolExecutionContext execution, string libraryArtistId)
     {
         if (!V2Ids.TryDecode(libraryArtistId, V2IdKind.Artist, out var id) || id.Source is not { } source ||
-            source.StartsWith("ext-", StringComparison.Ordinal)) return null;
+            V2Ids.IsExternal(source)) return null;
         var (body, status) = await jellyfin.GetJsonAsync(
             JellyfinItemRoutes.Item(execution.VerifiedBackendPrincipalId, source),
             null, http.Request.Headers, http.RequestAborted);

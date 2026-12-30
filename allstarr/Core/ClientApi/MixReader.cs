@@ -306,7 +306,7 @@ public sealed class MixReader(PersonalMixService mixes, IDbContextFactory<Allsta
             foreach (var item in items.EnumerateArray())
             {
                 if (!item.TryGetProperty("Id", out var id) || !item.TryGetProperty("Type", out var type) || type.GetString() != "Audio") continue;
-                foreach (var requested in batch.Where(requested => SameNativeId(id.GetString(), requested)))
+                foreach (var requested in batch.Where(requested => LibraryItemAccess.Same(id.GetString(), requested)))
                     result[requested] = item.Clone();
             }
         }
@@ -329,9 +329,6 @@ public sealed class MixReader(PersonalMixService mixes, IDbContextFactory<Allsta
     internal static bool IsInApps(PersonalMix mix, bool publish) =>
         mix.Added && mix.AppsUnavailableReason == null && (mix.Kind == "external" || mix.Generation > 0) &&
         (mix.Source is ProviderIds.Spotify or ProviderIds.AppleMusicKit || publish);
-
-    private static bool SameNativeId(string? first, string second) => first == second ||
-        Guid.TryParse(first, out var firstId) && Guid.TryParse(second, out var secondId) && firstId == secondId;
 
     private static ClientMixState State(PersonalMix mix)
     {

@@ -115,7 +115,7 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
     {
         // The media server answers an id it cannot read with its first albums, so only the album asked for counts.
         if ((await LibraryAlbumsAsync(http, execution, new() { ["ids"] = source }))
-            .FirstOrDefault(item => SameItem(V2Ids.LibrarySource(item.Id, V2IdKind.Album), source)) is not { } album) return null;
+            .FirstOrDefault(item => LibraryItemAccess.Same(V2Ids.LibrarySource(item.Id, V2IdKind.Album), source)) is not { } album) return null;
         // The media server reads an album of any library by id, so the album counts only when the listener may read
         // its songs: an album of a library closed to them answers as missing.
         var ids = new List<string>();
@@ -191,7 +191,7 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
         try
         {
             return (await LibraryAlbumsAsync(http, execution, new() { ["ids"] = libraryId }))
-                .FirstOrDefault(item => SameItem(V2Ids.LibrarySource(item.Id, V2IdKind.Album), libraryId));
+                .FirstOrDefault(item => LibraryItemAccess.Same(V2Ids.LibrarySource(item.Id, V2IdKind.Album), libraryId));
         }
         catch (Exception error) when (error is JsonException || ServiceAlbumReads.IsTrouble(error, execution)) { return null; }
     }
@@ -213,9 +213,6 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
         return [.. (services ?? []).Prepend(first)
             .Select(version => version with { Current = version.Id == current, Available = version.Available ?? true })];
     }
-
-    private static bool SameItem(string? left, string right) => left != null &&
-        (Guid.TryParse(left, out var first) && Guid.TryParse(right, out var second) ? first == second : string.Equals(left, right, StringComparison.Ordinal));
 
     internal static string[] SongIds(ProtocolExecutionContext execution, Album album) =>
         album.Songs.Where(song => execution.Policy?.Includes(song) != false).Select(song => song.Id).ToArray();

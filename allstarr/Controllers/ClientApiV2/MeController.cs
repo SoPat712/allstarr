@@ -140,7 +140,7 @@ public sealed class MeController(V2MeEndpoints me, RecapArtworkReader artwork, J
         string? source = null;
         if (libraryArtistId != null)
         {
-            if (!V2Ids.TryDecode(libraryArtistId, V2IdKind.Artist, out var decoded) || decoded.Source!.StartsWith("ext-", StringComparison.Ordinal))
+            if (!V2Ids.TryDecode(libraryArtistId, V2IdKind.Artist, out var decoded) || V2Ids.IsExternal(decoded.Source!))
                 return Respond(new(400, null));
             source = decoded.Source;
             var (document, status) = await jellyfin.GetJsonAsync(JellyfinItemRoutes.Item(Execution.VerifiedBackendPrincipalId, source!),

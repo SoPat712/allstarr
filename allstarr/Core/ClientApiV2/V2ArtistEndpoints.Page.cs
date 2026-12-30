@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Text.Json;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
+using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
@@ -11,9 +13,8 @@ using static allstarr.Core.ClientApiV2.V2TrackReader;
 namespace allstarr.Core.ClientApiV2;
 
 /// <summary>
-/// One artist as a single page across the library and the listener's services. The library side is read from the
-/// media server on every visit; the services' side is gathered once and kept (<see cref="ArtistServicePages"/>), so a
-/// page never waits long on a service.
+/// One artist as a single page across the library, read on every visit, and the services, gathered once and kept in
+/// <see cref="ArtistServicePages"/> so a page never waits long for them.
 /// </summary>
 public sealed partial class V2ArtistEndpoints
 {
@@ -41,22 +42,8 @@ public sealed partial class V2ArtistEndpoints
                 if (!links.Any(known => ServiceCatalog.Same(known.Provider, known.ArtistId, link.Provider, link.ArtistId))) links.Add(link);
         }
 
-        // A service artist that is the library artist by its MusicBrainz id is noted as answering to the library artist's
-        // name, which is how the page finds it again when it is opened by the library artist's id. Noting it links nothing.
-        if (service != null && library != null && provenBy == "musicbrainz" && artistLinks != null && !execution.IsReadOnly &&
-            execution.Actor?.EffectiveUserId is { } listener)
-            try
-            {
-                await artistLinks.RecordCandidatesAsync(listener, [library.Name], [new Artist
-                {
-                    Name = service.Name,
-                    ExternalProvider = requested.provider,
-                    ExternalId = requested.externalId,
-                    Genres = service.Genres,
-                    AlbumCount = service.AlbumCount
-                }], execution.CancellationToken);
-            }
-            catch (Exception error) when (error is not OperationCanceledException || !execution.CancellationToken.IsCancellationRequested) { }
+        if (service != null && library != null && provenBy == "musicbrainz")
+            await NoteServiceArtistAsync(execution, library.Name, service, requested.provider, requested.externalId);
 
         // The library's side and the services' side are read side by side.
         var servicesRead = servicePages == null
@@ -74,7 +61,7 @@ public sealed partial class V2ArtistEndpoints
                 ["fields"] = "ChildCount",
                 ["sortBy"] = "ProductionYear,SortName",
                 ["sortOrder"] = "Descending,Ascending",
-                ["limit"] = limit.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                ["limit"] = limit.ToString(CultureInfo.InvariantCulture)
             };
             ownedRead = albums.LibraryAsync(http, execution, Albums("albumArtistIds", LibraryAlbumLimit));
             appearsRead = albums.LibraryAsync(http, execution, Albums("contributingArtistIds", AppearsOnLimit));
@@ -85,7 +72,7 @@ public sealed partial class V2ArtistEndpoints
                 ["recursive"] = "true",
                 ["sortBy"] = "PlayCount,SortName",
                 ["sortOrder"] = "Descending,Ascending",
-                ["limit"] = TrackLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                ["limit"] = TrackLimit.ToString(CultureInfo.InvariantCulture)
             });
             if ((links.Count == 0 || due) && artistLinks != null && !execution.IsReadOnly && execution.Actor?.EffectiveUserId is { } owner)
                 // Songs are matched in the background, so a later visit can show what the services have.
@@ -98,7 +85,7 @@ public sealed partial class V2ArtistEndpoints
         var (catalogue, complete) = await servicesRead;
         var following = await followingRead;
 
-        var merging = allstarr.Core.Operations.RequestTiming.Current?.Stage("merge");
+        var merging = RequestTiming.Current?.Stage("merge");
         var shown = catalogue?.Links ?? links;
         // The artist's own names: a service can spell the same act another way.
         var names = new[] { name }.Concat(shown.Select(link => catalogue?.Artists.GetValueOrDefault(link)?.Name).OfType<string>())
@@ -120,30 +107,15 @@ public sealed partial class V2ArtistEndpoints
         var ledIds = led.Select(album => album.Id).ToHashSet(StringComparer.Ordinal);
         var appearsOn = Releases(guest.Concat(serviceAlbums[false]), summaries).Where(album => !ledIds.Contains(album.Id)).Take(AppearsOnLimit).ToArray();
 
-        var libraryIds = new List<string>();
-        var titles = new List<string>();
-        foreach (var item in V2AlbumEndpoints.Items(songsDocument))
-            if (String(item, "Id") is { } id)
-            {
-                libraryIds.Add(id);
-                titles.Add(String(item, "Name") ?? "");
-            }
         var serviceSongs = (catalogue?.Songs ?? []).Where(song => execution.Policy?.Includes(song) != false).ToArray();
-        var songIds = libraryIds.ToList();
-        if (library == null) songIds.AddRange(serviceSongs.Select(song => song.Id));
-        else
-            foreach (var key in names)
-            {
-                var added = MusicTopSongs.Extend(key, titles, serviceSongs, TrackLimit - songIds.Count);
-                songIds.AddRange(added.Select(song => song.Id));
-                titles.AddRange(added.Select(song => song.Title));
-            }
+        var songIds = library == null ? serviceSongs.Select(song => song.Id) : TopSongIds(songsDocument, serviceSongs, names);
+        var topIds = songIds.Distinct(StringComparer.Ordinal).Take(TrackLimit).ToArray();
         merging?.Dispose();
-        var topSongs = (await tracks.ReadAsync(http, execution, songIds.Distinct(StringComparer.Ordinal).Take(TrackLimit).ToArray(), false))
+        var topSongs = (await tracks.ReadAsync(http, execution, topIds, false))
             .Tracks.DistinctBy(track => track.Id).ToArray();
 
         string ServiceId(ArtistServiceLink link) => catalogue?.Artists.GetValueOrDefault(link)?.Id is { Length: > 0 } id &&
-            V2Ids.IsValidSource(id, V2IdKind.Artist) && id.StartsWith("ext-", StringComparison.Ordinal) ? id : $"ext-{link.Provider}-artist-{link.ArtistId}";
+            V2Ids.IsValidSource(id, V2IdKind.Artist) && V2Ids.IsExternal(id) ? id : $"ext-{link.Provider}-artist-{link.ArtistId}";
         var services = shown.Where(link => V2Ids.IsValidSource(ServiceId(link), V2IdKind.Artist)).Select(link => new V2ArtistService(
             V2Ids.Artist(ServiceId(link)), catalogue?.Artists.GetValueOrDefault(link)?.Name ?? name,
             libraryArtists?.ServiceProvider(V2Ids.Artist(ServiceId(link)), V2IdKind.Artist), link.By)).DistinctBy(item => item.Id).ToArray();
@@ -170,6 +142,45 @@ public sealed partial class V2ArtistEndpoints
             Bio = new[] { library?.Overview }.Concat(found.Select(item => item.Biography))
                 .FirstOrDefault(text => !string.IsNullOrWhiteSpace(text))?.Trim()
         };
+    }
+
+    // The library's most played songs, then the services' that it doesn't have, by any of the artist's names.
+    private static List<string> TopSongIds(JsonDocument? librarySongs, Song[] serviceSongs, string[] names)
+    {
+        var ids = new List<string>();
+        var titles = new List<string>();
+        foreach (var item in V2AlbumEndpoints.Items(librarySongs))
+            if (String(item, "Id") is { } id)
+            {
+                ids.Add(id);
+                titles.Add(String(item, "Name") ?? "");
+            }
+        foreach (var name in names)
+        {
+            var added = MusicTopSongs.Extend(name, titles, serviceSongs, TrackLimit - ids.Count);
+            ids.AddRange(added.Select(song => song.Id));
+            titles.AddRange(added.Select(song => song.Title));
+        }
+        return ids;
+    }
+
+    // Notes that a service artist with the library artist's MusicBrainz id answers to its name, which is how the page finds it again when
+    // it is opened by the library artist's id. Noting it links nothing.
+    private async Task NoteServiceArtistAsync(ProtocolExecutionContext execution, string libraryName, Artist service, string? provider, string? externalId)
+    {
+        if (artistLinks == null || execution.IsReadOnly || execution.Actor?.EffectiveUserId is not { } listener) return;
+        try
+        {
+            await artistLinks.RecordCandidatesAsync(listener, [libraryName], [new Artist
+            {
+                Name = service.Name,
+                ExternalProvider = provider,
+                ExternalId = externalId,
+                Genres = service.Genres,
+                AlbumCount = service.AlbumCount
+            }], execution.CancellationToken);
+        }
+        catch (Exception error) when (error is not OperationCanceledException || !execution.CancellationToken.IsCancellationRequested) { }
     }
 
     private async Task<LibrarySide?> LibrarySideAsync(HttpContext http, ProtocolExecutionContext execution, string id)
