@@ -168,8 +168,8 @@ public sealed class ProviderRegistryTests
     {
         var services = new ServiceCollection();
         services.AddProviderCapabilities();
-        services.AddProviderRegistration(Registration("z-provider"));
-        services.AddProviderRegistration(Registration("a-provider"));
+        services.AddSingleton(Registration("z-provider"));
+        services.AddSingleton(Registration("a-provider"));
 
         using var provider = services.BuildServiceProvider();
         var registry = provider.GetRequiredService<IProviderRegistry>();

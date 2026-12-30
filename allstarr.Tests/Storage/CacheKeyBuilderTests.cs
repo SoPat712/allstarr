@@ -35,7 +35,6 @@ public class CacheKeyBuilderTests
     public void LyricsAndMetadataKeys_ShouldMatchExpectedFormats()
     {
         Assert.StartsWith("lyrics:v2:", CacheKeyBuilder.BuildLyricsKey("Artist", "Title", "Album", 240));
-        Assert.Equal("lyrics:id:v2:42", CacheKeyBuilder.BuildLyricsByIdKey(42));
         Assert.Equal(
             ApplicationCacheCategory.Artwork,
             ApplicationCachePolicyRegistry.Classify(
@@ -125,7 +124,7 @@ public class CacheKeyBuilderTests
             CacheKeyBuilder.BuildMusicBrainzMbidKey(id), CacheKeyBuilder.BuildMusicBrainzResourceKey("musicbrainz", "release-group", id),
             CacheKeyBuilder.BuildMusicBrainzNegativeKey(CacheKeyBuilder.BuildMusicBrainzMbidKey(id)),
             CacheKeyBuilder.BuildOdesliTranslationKey("https://music.example.test/1", "spotify"),
-            CacheKeyBuilder.BuildLyricsKey("Artist", "Title", "Album", 200), CacheKeyBuilder.BuildLyricsByIdKey(1),
+            CacheKeyBuilder.BuildLyricsKey("Artist", "Title", "Album", 200),
             CacheKeyBuilder.BuildJellyfinItemTypeKey("1"), CacheKeyBuilder.BuildPublicUserPlaylistDiscoveryKey("spotify", "someone"),
             CacheKeyBuilder.BuildMatchChoicesKey(Guid.Parse(id), "spotify", "hash", "song", "All", "deezer,qobuz")
         ];
