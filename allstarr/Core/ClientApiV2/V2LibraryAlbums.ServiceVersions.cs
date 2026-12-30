@@ -1,8 +1,6 @@
 using allstarr.Core.Caching;
-using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
-using allstarr.Core.Providers.AppleMusicKit;
 using allstarr.Models.Domain;
 using allstarr.Services.Common;
 using allstarr.Services.Local;
@@ -21,12 +19,8 @@ public sealed partial class V2LibraryAlbums
 
     /// <summary>
     /// A service album the library doesn't have, as every service has it: one release per service proven to be the album
-    /// (<see cref="AlbumSongs.AreOneRelease"/>), in the listener's search order, with the album read as its own service's.
-    /// Null while no other service is known to have it.
-    /// <para>
-    /// The album's page never waits for this. The services are searched and compared behind the first read, which says
-    /// so with <c>Pending</c>, and what was found is remembered for the listener.
-    /// </para>
+    /// (<see cref="AlbumSongs.AreOneRelease"/>), in the listener's search order; null while no other service is known to have
+    /// it. The album's page never waits: the services are compared behind the read, which says so with <c>Pending</c>.
     /// </summary>
     internal async Task<(IReadOnlyList<V2AlbumTwinRef>? Versions, bool Pending)> ServiceVersionsAsync(ProtocolExecutionContext execution, string id, Album album)
     {
@@ -37,27 +31,24 @@ public sealed partial class V2LibraryAlbums
         var running = !(known?.Again > DateTimeOffset.UtcNow) && CompareInBackground(store, execution, key, id, album, known?.Releases ?? []);
         if (known == null) return (null, running);
 
-        var sources = await catalog.AlbumTwinSourcesAsync(execution);
-        int Rank(string service) => sources.Select((source, index) => (source, index)).Where(item => ServiceCatalog.Of(item.source.ProviderId) == service)
-            .Select(item => item.index).DefaultIfEmpty(int.MaxValue).First();
-        bool Available(string service) => sources.Any(source => source.Available && ServiceCatalog.Of(source.ProviderId) == service);
+        var sources = new SourceOrder(await catalog.AlbumTwinSourcesAsync(execution));
         var opened = ServiceOf(id);
         var cleanOnly = execution.Policy?.Preferences.ExplicitFilter == "CleanOnly";
         var versions = known.Releases.GroupBy(release => ServiceOf(release.AlbumId), StringComparer.Ordinal)
-            .Where(group => group.Key != opened && Rank(group.Key) != int.MaxValue).OrderBy(group => Rank(group.Key))
-            .Select(group => (Rank: Rank(group.Key), Version: Remembered(Closest(group.Select(release => new Holding(release, null)), album.Title, Count(album), cleanOnly).Known) with
+            .Where(group => group.Key != opened && sources.Uses(group.Key)).OrderBy(group => sources.ServiceRank(group.Key))
+            .Select(group => (Rank: sources.ServiceRank(group.Key), Version: Remembered(Closest(group.Select(release => new Holding(release, null)), album.Title, Count(album), cleanOnly).Known) with
             {
                 Current = false,
-                Available = Available(group.Key)
+                Available = sources.Available(group.Key)
             })).ToList();
         if (versions.Count == 0) return (null, false);
-        var place = Rank(opened);
+        var place = sources.ServiceRank(opened);
         versions.Insert(versions.Count(item => item.Rank < place), (place, ShapeRelease(execution, id, album) with
         {
             SongCount = album.Songs.Count > 0 ? V2AlbumEndpoints.Listed(execution, album) : album.SongCount,
             Current = true,
             // A service not used automatically still opened this album.
-            Available = place == int.MaxValue || Available(opened)
+            Available = !sources.Uses(opened) || sources.Available(opened)
         }));
         return ([.. versions.Select(item => item.Version)], false);
     }
@@ -106,15 +97,12 @@ public sealed partial class V2LibraryAlbums
         var recalling = Read(known.Select(release => release.AlbumId));
         // An album's line in a search or on an artist's page comes without its songs.
         var opened = album.Songs.Count > 0 && !ServiceAlbumReads.IsPartial(album) ? album : (await Read([id])).FirstOrDefault() ?? album;
-        var sources = await catalog.AlbumTwinSourcesAsync(execution);
-        int Rank(string albumId) => sources.Select((source, index) => (source, index))
-            .Where(item => item.source.ProviderId == AppleMusicClient.NormalizeProviderId(ProviderOf(albumId)))
-            .Select(item => item.index).DefaultIfEmpty(int.MaxValue).First();
+        var sources = new SourceOrder(await catalog.AlbumTwinSourcesAsync(execution));
         var candidates = (await searching).Concat(await recalling)
             .Where(item => V2Ids.IsValidSource(item.Id, V2IdKind.Album) && LocalLibraryService.ParseExternalResource(item.Id).isExternal && ServiceOf(item.Id) != service)
             .GroupBy(item => CatalogKey(item.Id), StringComparer.Ordinal)
-            .Select(group => (Id: group.Select(item => item.Id).MinBy(Rank)!, Album: group.OrderBy(ServiceAlbumReads.IsPartial).ThenBy(item => Rank(item.Id)).First()))
-            .OrderBy(item => Rank(item.Id)).ToArray();
+            .Select(group => (Id: group.Select(item => item.Id).MinBy(sources.Rank)!, Album: group.OrderBy(ServiceAlbumReads.IsPartial).ThenBy(item => sources.Rank(item.Id)).First()))
+            .OrderBy(item => sources.Rank(item.Id)).ToArray();
         if (opened.Songs.Count == 0) return (known, false);
 
         var proven = new List<Album>();
@@ -134,7 +122,7 @@ public sealed partial class V2LibraryAlbums
         }
         // One that couldn't be read this time is still the album.
         releases.AddRange(known.Where(release => !candidates.Any(item => SameRelease(item.Id, release.AlbumId))));
-        // The releases' songs are one another's copies, so a song played from one is known on all of them.
+        // A song played from one release is then known on all of them.
         if (proven.Count > 0) catalog.RememberAlbumCopies(execution, AlbumSongs.Copies(proven.Prepend(opened)));
         return (releases, report.Complete);
     }
