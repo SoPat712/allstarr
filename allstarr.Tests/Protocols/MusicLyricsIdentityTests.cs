@@ -24,6 +24,10 @@ public sealed class MusicLyricsIdentityTests
     [InlineData("[offset:invalid]\n[00:01.234]Words", 1234)]
     [InlineData("[offset:9999999999999999999999]\n[00:01.234]Words", 1234)]
     [InlineData("[1000:01.234]Words", 60001234)]
+    [InlineData("[00:01]Words", 1000)]
+    [InlineData("[00:01.5]Words", 1500)]
+    [InlineData("[00:01.05]Words", 1050)]
+    [InlineData("[00:01.005]Words", 1005)]
     public void SharedLrcProjectionAppliesGlobalOffsetOnceAndRetainsLongDurations(string lrc, long expected)
     {
         var line = Assert.Single(MusicLyrics.ParseSyncedLines(lrc));

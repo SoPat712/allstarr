@@ -137,10 +137,10 @@ public static partial class MusicLyrics
 
     private static long ReadTimestamp(System.Text.RegularExpressions.Match match)
     {
-        var minutes = int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-        var seconds = int.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
-        var milliseconds = match.Groups[3].Success
-            ? int.Parse(match.Groups[3].Value.PadRight(3, '0')[..3], System.Globalization.CultureInfo.InvariantCulture)
+        var minutes = int.Parse(match.Groups[1].ValueSpan, System.Globalization.CultureInfo.InvariantCulture);
+        var seconds = int.Parse(match.Groups[2].ValueSpan, System.Globalization.CultureInfo.InvariantCulture);
+        var milliseconds = match.Groups[3] is { Success: true, ValueSpan: var fraction }
+            ? int.Parse(fraction, System.Globalization.CultureInfo.InvariantCulture) * (fraction.Length switch { 1 => 100, 2 => 10, _ => 1 })
             : 0;
         return (((long)minutes * 60) + seconds) * 1000 + milliseconds;
     }

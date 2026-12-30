@@ -16,18 +16,18 @@ internal static class LyricsQuality
     // Stored lyric checks remember this score by payload and song length, so read nothing else from the song.
     internal static LyricsScore? Evaluate(LyricsInfo? lyrics, Song song, long? recordingDurationMs = null)
     {
-        var rich = RichLyricsMapper.Map(lyrics);
         if (lyrics == null || lyrics.SyncedLyrics == null && lyrics.PlainLyrics == null && !lyrics.Instrumental) return null;
+        var clean = LyricsCleanup.Clean(lyrics);
+        var rich = RichLyricsMapper.MapClean(clean);
         if (rich == null && !lyrics.Instrumental && !string.IsNullOrWhiteSpace(lyrics.SyncedLyrics) &&
             !LyricsCleanup.IsInstrumental(lyrics.SyncedLyrics) &&
             LyricsTiming.ReadLines(lyrics) is not { Count: > 0 } && MusicLyrics.ParseSyncedLines(lyrics.SyncedLyrics).Count == 0) return null;
         var lines = rich?.Lines.Where(line => !string.IsNullOrWhiteSpace(line.Text)).ToArray() ?? [];
         if (lines.Length == 0 || lines.All(line => LyricsCleanup.IsInstrumental(line.Text)))
             return new(0, ["instrumental", "non_empty_lines"], lines.Length);
-        lyrics = LyricsCleanup.Clean(lyrics);
         var wordTimed = rich!.Lines.Any(line => !LyricsCleanup.IsInstrumental(line.Text) && line.Words.Where(word => !string.IsNullOrWhiteSpace(word.Text))
             .Select(word => word.StartMs).Distinct().Skip(1).Any()) ||
-            (lyrics!.TimedLines ?? []).SelectMany(line => line.VocalParts ?? [line]).Any(line => !LyricsCleanup.IsInstrumental(line.Text) &&
+            (clean.TimedLines ?? []).SelectMany(line => line.VocalParts ?? [line]).Any(line => !LyricsCleanup.IsInstrumental(line.Text) &&
                 line.Segments is { Count: 1 } && line.Segments.Any(segment =>
                     !string.IsNullOrWhiteSpace(segment.Text) && !segment.Text.Any(char.IsWhiteSpace) &&
                     segment.Duration is { } wordDuration && wordDuration > TimeSpan.Zero));
@@ -37,7 +37,7 @@ internal static class LyricsQuality
         if (format != "plain" && Duration(song, recordingDurationMs) is { } duration)
         {
             // Mapper end times can be inferred from song length; only body timestamps measure coverage.
-            var last = LastTimestamp(lyrics!);
+            var last = LastTimestamp(clean);
             var fits = last >= duration * 0.6 && last <= duration + Math.Max(2000, duration * 0.02);
             score += fits ? 0.1 : -0.25;
             reasons.Add(fits ? "duration_fits" : "duration_mismatch");

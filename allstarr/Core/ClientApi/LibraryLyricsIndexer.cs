@@ -306,7 +306,7 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
         }
         await index.RemoveLibrarySourceAsync(context.BackendInstanceId, song.Id, token);
         if (rich != null) await index.StoreAsync(context, song, track.CanonicalRecordingId, rich, sharedLibrary: true);
-        await ReadStoredAsync(context, song, track.CanonicalRecordingId, token);
+        await ReadStoredAsync(context, song, track.CanonicalRecordingId, token, sweeping: storedOnly);
         await index.MarkLibraryAsync(id, LibraryRevision(track), token);
     }
 
@@ -448,8 +448,8 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
             var observedSong = MusicLyrics.ForLookup(song);
             observedSong.CanonicalRecordingId = recording;
             var info = storedInfo.Where(info => info.Source != null && policy.IsAutomatic(LyricsVersions.ProviderId(info.Source)))
-                .OrderByDescending(info => LyricsQuality.Evaluate(info, song, recordingDuration)?.Score ?? -1)
-                .ThenByDescending(info => LyricsQuality.Evaluate(info, song, recordingDuration)?.LineCount ?? 0).FirstOrDefault();
+                .Select(info => (Info: info, Quality: LyricsQuality.Evaluate(info, song, recordingDuration)))
+                .OrderByDescending(item => item.Quality?.Score ?? -1).ThenByDescending(item => item.Quality?.LineCount ?? 0).FirstOrDefault().Info;
             if (info != null)
             {
                 var account = selectedAccounts.FirstOrDefault(account => account.ProviderId == LyricsVersions.ProviderId(info.Source!));

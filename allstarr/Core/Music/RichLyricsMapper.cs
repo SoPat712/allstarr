@@ -5,10 +5,11 @@ namespace allstarr.Core.Music;
 
 public static class RichLyricsMapper
 {
-    public static RichLyrics? Map(LyricsInfo? lyrics)
+    public static RichLyrics? Map(LyricsInfo? lyrics) => lyrics == null ? null : MapClean(LyricsCleanup.Clean(lyrics));
+
+    /// <summary>For lyrics that <see cref="LyricsCleanup.Clean"/> already went over.</summary>
+    internal static RichLyrics? MapClean(LyricsInfo lyrics)
     {
-        if (lyrics == null) return null;
-        lyrics = LyricsCleanup.Clean(lyrics);
         var sourceId = lyrics.Source ?? "unknown";
         var source = new RichLyricsSource(sourceId, SourceName(sourceId));
         if (string.IsNullOrWhiteSpace(lyrics.SyncedLyrics))
