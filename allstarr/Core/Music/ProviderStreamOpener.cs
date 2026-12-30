@@ -120,170 +120,189 @@ public sealed class ProviderStreamOpener(
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(context);
         var itemId = context.RequestedItemId ?? $"ext-{providerId}-song-{externalId}";
-        void Interrupted(ProtocolProviderStream? stream = null)
+        var wanted = context.IsOriginalDownload ? null : delivery ?? context.AudioDelivery;
+        var play = new Play(http, context with { AudioDelivery = wanted }, itemId, providerId, externalId,
+            context.IsOriginalDownload ? ProviderAudioQuality.Any : quality, wanted, preserveSourceBytes);
+        using var place = new StreamPlace(admission?.TryEnter(context));
+        if (admission != null && place.Lease == null)
         {
-            if (HttpMethods.IsHead(http.Request.Method) || http.RequestAborted.IsCancellationRequested) return;
-            activity?.StreamInterrupted(context, itemId, stream);
-            // A source that stopped part way through the song is named in the play's record.
-            if (stream != null)
-                PlaybackStartTimings.Current?.Attempt(stream.ServingProviderId, PlaybackAttemptOutcome.Interrupted, null);
-        }
-        IDisposable? capacity = admission?.TryEnter(context);
-        if (admission != null && capacity == null)
-        {
-            Interrupted();
+            Interrupted(play);
             LocalCapacityException.MarkResponse(http.Response);
             throw new LocalCapacityException("provider-stream");
         }
-        try
-        {
-            var timing = PlaybackStartTimings.Current;
-            var timed = timing != null && timings != null && !HttpMethods.IsHead(http.Request.Method);
-            if (timed)
-            {
-                timing!.Enable();
-                timing.FromStart(PlaybackStartPhase.Request);
-                timing.Asked(http.Request.Headers.Range.ToString());
-            }
-            using var openingTiming = timed ? timing!.Measure(PlaybackStartPhase.Opening) : null;
-            if (timed)
-            {
-                await BeginPlayAsync(timing!, http, context, itemId, providerId, externalId);
-            }
-            if (context.IsOriginalDownload)
-            {
-                delivery = null;
-                quality = ProviderAudioQuality.Any;
-                context = context with { AudioDelivery = null };
-            }
-            else delivery ??= context.AudioDelivery;
-            if (delivery?.InvalidTimeOffset == true || delivery?.StartTimeTicks < 0)
-                throw new ProviderAudioOffsetException("Invalid audio time offset.", System.Net.HttpStatusCode.BadRequest);
-            if (delivery?.RequestError is { } invalid) throw new ProviderAudioProfileException(invalid);
-            if (delivery != null) context = context with { AudioDelivery = delivery };
-            var timeSeek = delivery?.StartTimeTicks > 0;
-            var headOnly = HttpMethods.IsHead(http.Request.Method);
-            openingTiming?.Dispose();
-            var routed = await providers.OpenStreamAsync(
-                context,
-                providerId,
-                externalId,
-                quality,
-                !timeSeek && http.Request.Headers.Range.ToString() is { Length: > 0 } range ? range : null,
-                headOnly && !timeSeek);
-            timing?.Recovered();
-            if (routed == null)
-            {
-                Interrupted();
-                return await NoSourceAsync(http, context, providerId, externalId);
-            }
-            if (!routed.Response.IsSuccessStatusCode)
-            {
-                Interrupted();
-                var status = (int)routed.Response.StatusCode;
-                routed.Response.Dispose();
-                return new StatusCodeResult(status);
-            }
-
-            if (traces != null && timing?.Enabled == true) await TraceRouteAsync(timing, context, providerId, externalId, routed);
-            using var deliveryTiming = timing?.Measure(PlaybackStartPhase.Delivery);
-            var sourceMedia = routed.FileFacts.Media ?? routed.Lease.Media;
-            var conversion = delivery == null ? null : ProviderAudioTranscoder.Plan(delivery, sourceMedia);
-            if (conversion != null && routed.Response.StatusCode == HttpStatusCode.PartialContent && !headOnly)
-            {
-                var previous = routed;
-                try
-                {
-                    routed = cache == null && previous.OpenOriginalResponseAsync != null
-                        ? previous with { Response = await previous.OpenOriginalResponseAsync(http.RequestAborted) }
-                        : await providers.OpenStreamAsync(context, providerId, externalId, quality, null, false);
-                }
-                finally { previous.Response.Dispose(); }
-                if (routed == null || !routed.Response.IsSuccessStatusCode)
-                {
-                    Interrupted();
-                    routed?.Response.Dispose();
-                    return new StatusCodeResult(StatusCodes.Status503ServiceUnavailable);
-                }
-                sourceMedia = PrefetchedStream.Facts(routed.Response.Content)?.Media ?? routed.FileFacts.Media ?? routed.Lease.Media;
-                conversion = ProviderAudioTranscoder.Plan(delivery!, sourceMedia);
-            }
-            if (delivery?.Decide(sourceMedia) is { Supported: false } rejected)
-            {
-                routed.Response.Dispose();
-                throw new ProviderAudioProfileException(rejected.Error!);
-            }
-
-            var servingId = routed.ServingExternalId ?? externalId;
-            Task<allstarr.Models.Domain.Song?>? metadataTask = null;
-            Task<allstarr.Models.Domain.Song?> Metadata() => metadataTask ??= providers.GetSongAsync(
-                context.IsOriginalDownload ? context with { IsReadOnly = true } : context, routed.ServingProviderId, servingId);
-            try
-            {
-                void Selected(string rung) => activity?.SeekRungSelected(context, itemId, routed.EffectiveQuality, routed, rung);
-                if (!context.IsOriginalDownload && !preserveSourceBytes && (!headOnly || timeSeek)) StreamDurationGuidance.Attach(routed, Metadata, Selected);
-                if (cache != null)
-                    await cache.WrapAsync(routed, context, routed.ServingProviderId, servingId, headOnly && !timeSeek, Metadata, http.RequestAborted);
-                if (!headOnly && (conversion != null || timeSeek))
-                {
-                    await ManagedTrackCacheService.PrepareForConversionAsync(routed.Response.Content, http.RequestAborted, useDownloadCompletion: false);
-                    sourceMedia = routed.FileFacts.Media ?? PrefetchedStream.Facts(routed.Response.Content)?.Media ?? routed.Lease.Media;
-                    conversion = ProviderAudioTranscoder.Plan(delivery!, sourceMedia);
-                    if (delivery!.Decide(sourceMedia) is { Supported: false } incompatible)
-                        throw new ProviderAudioProfileException(incompatible.Error!);
-                }
-                var cacheRung = ManagedTrackCacheService.SeekRung(routed.Response.Content);
-                if (!context.IsOriginalDownload && !headOnly && cacheRung != null) Selected(cacheRung);
-                timing?.ObserveMedia(() => routed.FileFacts.Measured);
-                timing?.Receive(routed.FileFacts.Measured ?? new(sourceMedia));
-                timing?.Deliver(delivery, conversion);
-                if (conversion != null)
-                {
-                    var duration = Duration(routed);
-                    if (headOnly) ProviderAudioTranscoder.ApplyHead(routed.Response, http.Response, conversion, delivery!.StartTimeTicks, duration);
-                    else await ProviderAudioTranscoder.ApplyAsync(routed.Response, http.Response, conversion, conversions, http.RequestAborted, delivery!.StartTimeTicks, duration);
-                    Selected("transcoded");
-                }
-                else if (timeSeek)
-                {
-                    await ProviderAudioTimeSeek.ApplyAsync(routed.Response, http.Response, delivery!.StartTimeTicks, conversions, http.RequestAborted,
-                        routed.FileFacts.Media ?? routed.Lease.Media, routed.FileFacts.Measured?.DurationSeconds);
-                    Selected("time-seek");
-                }
-                var result = await responses.CreateAsync(http, routed.Response, http.RequestAborted,
-                    enableRangeProcessing: conversion == null && (timeSeek || routed.IsCached || cacheRung != null), providerStream: true, responseLease: capacity,
-                    interrupted: () => Interrupted(routed));
-                capacity = null;
-                deliveryTiming?.Dispose();
-                timing?.Sending();
-                if (!headOnly) serving?.Invoke(conversion?.Media ?? sourceMedia, routed.ServingProviderId);
-                return result;
-            }
-            catch
-            {
-                routed.Response.Dispose();
-                throw;
-            }
-        }
+        try { return await OpenAdmittedAsync(play, context, place, serving); }
         catch (Exception error) when (error is ProviderAudioProfileException or ProviderAudioOffsetException)
         {
-            Refused(context, itemId, delivery, error);
+            Refused(play.Context, itemId, wanted, error);
             throw;
         }
         catch (LocalCapacityException)
         {
             PlaybackStartTimings.Current?.Refuse(LocalCapacityException.Code);
-            Interrupted();
+            Interrupted(play);
             LocalCapacityException.MarkResponse(http.Response);
             throw;
         }
         catch (Exception error)
         {
             if (LocalCapacityException.IsLocal(error)) PlaybackStartTimings.Current?.Refuse(LocalCapacityException.Code);
-            Interrupted();
+            Interrupted(play);
             throw;
         }
-        finally { capacity?.Dispose(); }
+    }
+
+    // What an app asked to hear, and how it wants it delivered.
+    private sealed record Play(HttpContext Http, ProtocolExecutionContext Context, string ItemId, string ProviderId, string ExternalId,
+        ProviderAudioQuality Quality, ProviderAudioDeliveryRequest? Delivery, bool PreserveSourceBytes)
+    {
+        public bool HeadOnly => HttpMethods.IsHead(Http.Request.Method);
+        public bool TimeSeek => Delivery?.StartTimeTicks > 0;
+    }
+
+    // The play's place among the running streams. Once there is an answer, the answer gives it back when it ends.
+    private sealed class StreamPlace(IDisposable? lease) : IDisposable
+    {
+        public IDisposable? Lease { get; private set; } = lease;
+        public void HandOver() => Lease = null;
+        public void Dispose() => Lease?.Dispose();
+    }
+
+    private void Interrupted(Play play, ProtocolProviderStream? stream = null)
+    {
+        if (play.HeadOnly || play.Http.RequestAborted.IsCancellationRequested) return;
+        activity?.StreamInterrupted(play.Context, play.ItemId, stream);
+        // A source that stopped part way through the song is named in the play's record.
+        if (stream != null)
+            PlaybackStartTimings.Current?.Attempt(stream.ServingProviderId, PlaybackAttemptOutcome.Interrupted, null);
+    }
+
+    private async Task<IActionResult> OpenAdmittedAsync(Play play, ProtocolExecutionContext asked, StreamPlace place,
+        Action<ProviderMediaFormat, string>? serving)
+    {
+        var (http, context, delivery) = (play.Http, play.Context, play.Delivery);
+        var timing = PlaybackStartTimings.Current;
+        var timed = timing != null && timings != null && !play.HeadOnly;
+        if (timed)
+        {
+            timing!.Enable();
+            timing.FromStart(PlaybackStartPhase.Request);
+            timing.Asked(http.Request.Headers.Range.ToString());
+        }
+        using var openingTiming = timed ? timing!.Measure(PlaybackStartPhase.Opening) : null;
+        if (timed) await BeginPlayAsync(timing!, http, asked, play.ItemId, play.ProviderId, play.ExternalId);
+        if (delivery?.InvalidTimeOffset == true || delivery?.StartTimeTicks < 0)
+            throw new ProviderAudioOffsetException("Invalid audio time offset.", HttpStatusCode.BadRequest);
+        if (delivery?.RequestError is { } invalid) throw new ProviderAudioProfileException(invalid);
+        openingTiming?.Dispose();
+        var routed = await providers.OpenStreamAsync(
+            context,
+            play.ProviderId,
+            play.ExternalId,
+            play.Quality,
+            !play.TimeSeek && http.Request.Headers.Range.ToString() is { Length: > 0 } range ? range : null,
+            play.HeadOnly && !play.TimeSeek);
+        timing?.Recovered();
+        if (routed == null)
+        {
+            Interrupted(play);
+            return await NoSourceAsync(http, context, play.ProviderId, play.ExternalId);
+        }
+        if (!routed.Response.IsSuccessStatusCode)
+        {
+            Interrupted(play);
+            var status = (int)routed.Response.StatusCode;
+            routed.Response.Dispose();
+            return new StatusCodeResult(status);
+        }
+
+        if (traces != null && timing?.Enabled == true) await TraceRouteAsync(timing, context, play.ProviderId, play.ExternalId, routed);
+        using var deliveryTiming = timing?.Measure(PlaybackStartPhase.Delivery);
+        var sourceMedia = routed.FileFacts.Media ?? routed.Lease.Media;
+        if (delivery != null && ProviderAudioTranscoder.Plan(delivery, sourceMedia) != null &&
+            routed.Response.StatusCode == HttpStatusCode.PartialContent && !play.HeadOnly)
+        {
+            routed = await ReopenWholeAsync(play, routed);
+            if (routed == null) return new StatusCodeResult(StatusCodes.Status503ServiceUnavailable);
+            sourceMedia = PrefetchedStream.Facts(routed.Response.Content)?.Media ?? routed.FileFacts.Media ?? routed.Lease.Media;
+        }
+        if (delivery?.Decide(sourceMedia) is { Supported: false } rejected)
+        {
+            routed.Response.Dispose();
+            throw new ProviderAudioProfileException(rejected.Error!);
+        }
+        try { return await DeliverAsync(play, routed, sourceMedia, timing, deliveryTiming, place, serving); }
+        catch
+        {
+            routed.Response.Dispose();
+            throw;
+        }
+    }
+
+    // A conversion needs the song from its start, not the part the app asked for. Null when it can't be opened again.
+    private async Task<ProtocolProviderStream?> ReopenWholeAsync(Play play, ProtocolProviderStream part)
+    {
+        ProtocolProviderStream? whole;
+        try
+        {
+            whole = cache == null && part.OpenOriginalResponseAsync != null
+                ? part with { Response = await part.OpenOriginalResponseAsync(play.Http.RequestAborted) }
+                : await providers.OpenStreamAsync(play.Context, play.ProviderId, play.ExternalId, play.Quality, null, false);
+        }
+        finally { part.Response.Dispose(); }
+        if (whole?.Response.IsSuccessStatusCode == true) return whole;
+        Interrupted(play);
+        whole?.Response.Dispose();
+        return null;
+    }
+
+    private async Task<IActionResult> DeliverAsync(Play play, ProtocolProviderStream routed, ProviderMediaFormat sourceMedia,
+        PlaybackStartTimings? timing, IDisposable? deliveryTiming, StreamPlace place, Action<ProviderMediaFormat, string>? serving)
+    {
+        var (http, context, delivery) = (play.Http, play.Context, play.Delivery);
+        var (headOnly, timeSeek) = (play.HeadOnly, play.TimeSeek);
+        var conversion = delivery == null ? null : ProviderAudioTranscoder.Plan(delivery, sourceMedia);
+        var servingId = routed.ServingExternalId ?? play.ExternalId;
+        Task<allstarr.Models.Domain.Song?>? metadataTask = null;
+        Task<allstarr.Models.Domain.Song?> Metadata() => metadataTask ??= providers.GetSongAsync(
+            context.IsOriginalDownload ? context with { IsReadOnly = true } : context, routed.ServingProviderId, servingId);
+        void Selected(string rung) => activity?.SeekRungSelected(context, play.ItemId, routed.EffectiveQuality, routed, rung);
+        if (!context.IsOriginalDownload && !play.PreserveSourceBytes && (!headOnly || timeSeek)) StreamDurationGuidance.Attach(routed, Metadata, Selected);
+        if (cache != null)
+            await cache.WrapAsync(routed, context, routed.ServingProviderId, servingId, headOnly && !timeSeek, Metadata, http.RequestAborted);
+        if (!headOnly && (conversion != null || timeSeek))
+        {
+            await ManagedTrackCacheService.PrepareForConversionAsync(routed.Response.Content, http.RequestAborted, useDownloadCompletion: false);
+            sourceMedia = routed.FileFacts.Media ?? PrefetchedStream.Facts(routed.Response.Content)?.Media ?? routed.Lease.Media;
+            conversion = ProviderAudioTranscoder.Plan(delivery!, sourceMedia);
+            if (delivery!.Decide(sourceMedia) is { Supported: false } incompatible)
+                throw new ProviderAudioProfileException(incompatible.Error!);
+        }
+        var cacheRung = ManagedTrackCacheService.SeekRung(routed.Response.Content);
+        if (!context.IsOriginalDownload && !headOnly && cacheRung != null) Selected(cacheRung);
+        timing?.ObserveMedia(() => routed.FileFacts.Measured);
+        timing?.Receive(routed.FileFacts.Measured ?? new(sourceMedia));
+        timing?.Deliver(delivery, conversion);
+        if (conversion != null)
+        {
+            var duration = Duration(routed);
+            if (headOnly) ProviderAudioTranscoder.ApplyHead(routed.Response, http.Response, conversion, delivery!.StartTimeTicks, duration);
+            else await ProviderAudioTranscoder.ApplyAsync(routed.Response, http.Response, conversion, conversions, http.RequestAborted, delivery!.StartTimeTicks, duration);
+            Selected("transcoded");
+        }
+        else if (timeSeek)
+        {
+            await ProviderAudioTimeSeek.ApplyAsync(routed.Response, http.Response, delivery!.StartTimeTicks, conversions, http.RequestAborted,
+                routed.FileFacts.Media ?? routed.Lease.Media, routed.FileFacts.Measured?.DurationSeconds);
+            Selected("time-seek");
+        }
+        var result = await responses.CreateAsync(http, routed.Response, http.RequestAborted,
+            enableRangeProcessing: conversion == null && (timeSeek || routed.IsCached || cacheRung != null), providerStream: true, responseLease: place.Lease,
+            interrupted: () => Interrupted(play, routed));
+        place.HandOver();
+        deliveryTiming?.Dispose();
+        timing?.Sending();
+        if (!headOnly) serving?.Invoke(conversion?.Media ?? sourceMedia, routed.ServingProviderId);
+        return result;
     }
 
     private async Task BeginPlayAsync(PlaybackStartTimings timing, HttpContext http, ProtocolExecutionContext context,
