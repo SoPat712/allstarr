@@ -69,7 +69,8 @@ public sealed class ExtensionRetryTests : IAsyncLifetime
         var reviews = await _service.ListPermissionReviewsAsync(package.Id);
         Assert.Equal(originalReviews.Select(r => (r.Id, r.Decision, r.Revision)), reviews.Select(r => (r.Id, r.Decision, r.Revision)));
         Assert.Equal("opaque-session-fixture", await File.ReadAllTextAsync(session));
-        Assert.Contains(await _service.ListLogsAsync(package.Id), item => item.EventCode == "package.retry-staged");
+        await using (var db = _factory.CreateDbContext())
+            Assert.True(await db.ExtensionLogs.AnyAsync(item => item.ExtensionPackageId == package.Id && item.EventCode == "package.retry-staged"));
         var registry = new ProviderRegistry([]);
         var workspace = new ProviderDownloadWorkspaceOptions { RootPath = Path.Combine(_root, "downloads") };
         var runtime = new ExtensionRuntimeCoordinator(_factory, _service, registry, registry, _clients,

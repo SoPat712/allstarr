@@ -177,35 +177,6 @@ public sealed partial class ExtensionControlPlaneService
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<ExtensionLogRecord>> ListLogsAsync(
-        Guid? packageId = null,
-        string? extensionId = null,
-        int limit = 100,
-        CancellationToken cancellationToken = default)
-    {
-        if (limit is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(limit), "Limit must be between 1 and 500.");
-        await using var db = await _factory.CreateDbContextAsync(cancellationToken);
-        var query = db.ExtensionLogs.AsNoTracking();
-        if (packageId.HasValue) query = query.Where(item => item.ExtensionPackageId == packageId.Value);
-        if (!string.IsNullOrWhiteSpace(extensionId))
-            query = query.Where(item => item.ExtensionId == extensionId.Trim().ToLowerInvariant());
-        var logs = await query.OrderByDescending(item => item.CreatedAt)
-            .ThenByDescending(item => item.Id)
-            .Take(limit)
-            .ToListAsync(cancellationToken);
-        return logs.Select(item => new ExtensionLogRecord
-        {
-            Id = item.Id,
-            ExtensionPackageId = item.ExtensionPackageId,
-            ExtensionId = item.ExtensionId,
-            Level = item.Level,
-            EventCode = item.EventCode,
-            Message = SanitizeExtensionDiagnostic(item.Message),
-            CorrelationId = item.CorrelationId,
-            CreatedAt = item.CreatedAt
-        }).ToList();
-    }
-
     public async Task<ExtensionPackageRecord> StageAsync(
         VerifiedExtensionPackage verified,
         Guid? registryId = null,

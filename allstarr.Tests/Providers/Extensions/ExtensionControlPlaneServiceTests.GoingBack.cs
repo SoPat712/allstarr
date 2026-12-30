@@ -55,7 +55,7 @@ public sealed partial class ExtensionControlPlaneServiceTests
         Assert.False(Directory.Exists(first.PackagePath));
         Assert.False(Directory.Exists(second.PackagePath));
         Assert.True(Directory.Exists(back.PackagePath));
-        Assert.Contains(await _service.ListLogsAsync(back.Id), item => item.EventCode == "package.went-back" &&
+        Assert.Contains(await LogsAsync(back.Id), item => item.EventCode == "package.went-back" &&
             item.Message.Contains("2.0.0", StringComparison.Ordinal) && item.Message.Contains("1.0.0", StringComparison.Ordinal));
         await using var db = await _factory.CreateDbContextAsync();
         var kept = await db.ProviderAccounts.AsNoTracking().SingleAsync(item => item.Id == account.Id);

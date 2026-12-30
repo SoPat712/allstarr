@@ -5,7 +5,6 @@ using allstarr.Filters;
 using allstarr.Core.Storage;
 using allstarr.Services.Admin;
 using Microsoft.EntityFrameworkCore;
-using System.Text.RegularExpressions;
 
 namespace allstarr.Controllers;
 
@@ -347,33 +346,6 @@ public sealed class ExtensionController(
             packageId, request.ExpectedRevision, cancellationToken))));
     }
 
-    [HttpGet("logs")]
-    public async Task<IActionResult> ListLogs(
-        [FromQuery] Guid? packageId,
-        [FromQuery] string? extensionId,
-        [FromQuery] int limit = 100,
-        CancellationToken cancellationToken = default)
-    {
-        if (RequireAdministrator() is { } error) return error;
-        return await ControlPlaneAsync(async () =>
-        {
-            var logs = await _controlPlane.ListLogsAsync(packageId, extensionId, limit, cancellationToken);
-            return Ok(logs.Select(item => new
-            {
-                item.Id,
-                item.ExtensionPackageId,
-                item.ExtensionId,
-                item.Level,
-                item.EventCode,
-                item.Message,
-                summary = ExtensionLogSummary(item.EventCode, item.Message),
-                category = "extension",
-                item.CorrelationId,
-                item.CreatedAt
-            }));
-        });
-    }
-
     [HttpGet("store")]
     public async Task<IActionResult> GetStoreExtensions(CancellationToken cancellationToken)
     {
@@ -578,63 +550,6 @@ public sealed class ExtensionController(
             item.DisabledAt,
             item.Revision
         };
-    }
-
-    private static string ExtensionLogSummary(string? eventCode, string? message)
-    {
-        var code = eventCode?.Trim().ToLowerInvariant();
-        if (code == "runtime.log" && !string.IsNullOrWhiteSpace(message))
-            return RuntimeLogSummary(message);
-
-        return code switch
-        {
-            "package.staged" => "Extension package staged",
-            "package.reviewed" => "Extension permissions reviewed",
-            "package.activated" => "Extension activated",
-            "package.retry-staged" => "Extension retry prepared",
-            "package.disabled" => "Extension disabled",
-            "package.uninstalled" => "Extension uninstalled",
-            "package.superseded" => "Previous extension version uninstalled",
-            "package.kept" => "Previous extension version kept to go back to",
-            "package.went-back" => "Extension went back to its previous version",
-            "update.started" => "Extension update started",
-            "update.switched-on" => "Extension updates itself",
-            "update.switched-off" => "Extension no longer updates itself",
-            "package.contents-removed" => "Previous extension version files removed",
-            "package.cleanup-pending" => "Extension files await cleanup",
-            "package.rollback" or "package.rolled_back" => "Extension rolled back",
-            "session.started" => "Extension sign-in started",
-            "session.granted" => "Extension sign-in completed",
-            "session.cleared" => "Extension sign-in cleared",
-            "session.failed" => "Extension sign-in failed",
-            "runtime.started" => "Extension runtime started",
-            "runtime.stopped" => "Extension runtime stopped",
-            "runtime.failed" => "Extension runtime failed",
-            null or "" => "Extension event",
-            _ => string.Join(' ', code.Split('.', StringSplitOptions.RemoveEmptyEntries)
-                .Select(part => char.ToUpperInvariant(part[0]) + part[1..]))
-        };
-    }
-
-    private static string RuntimeLogSummary(string message)
-    {
-        var value = message.Trim();
-        var badResponse = Regex.Match(value,
-            "^(?<operation>[A-Za-z][A-Za-z0-9]*) bad response (?<status>[1-5][0-9]{2})$",
-            RegexOptions.CultureInvariant);
-        if (!badResponse.Success) return value;
-
-        var operation = badResponse.Groups["operation"].Value switch
-        {
-            "performSearchSync" => "Provider search",
-            "performGetTrackSync" => "Track lookup",
-            "performGetAlbumSync" => "Album lookup",
-            "performGetArtistSync" => "Artist lookup",
-            "performLyricsSync" => "Lyrics lookup",
-            "performDownloadSync" => "Download",
-            _ => "Extension request"
-        };
-        return $"{operation} failed ({badResponse.Groups["status"].Value})";
     }
 }
 

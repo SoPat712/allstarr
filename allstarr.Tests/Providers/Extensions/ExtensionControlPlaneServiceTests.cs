@@ -120,8 +120,6 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
 
         var message = Assert.Single(messages);
         AssertSafeDiagnostic(message);
-        var persisted = Assert.Single(await _service.ListLogsAsync(package.Id), item => item.EventCode == "runtime.log");
-        AssertSafeDiagnostic(persisted.Message);
         await using var db = await _factory.CreateDbContextAsync();
         AssertSafeDiagnostic((await db.ExtensionLogs.SingleAsync(item => item.EventCode == "runtime.log")).Message);
     }
@@ -138,33 +136,10 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         AssertSafeDiagnostic((await db.ExtensionLogs.SingleAsync(item => item.EventCode == "runtime.direct")).Message);
     }
 
-    [Fact]
-    public async Task ListLogs_RedactsLegacyMessagesWithoutRewritingStorage()
+    private async Task<List<ExtensionLogRecord>> LogsAsync(Guid packageId)
     {
-        var package = await _service.StageAsync(Package("2.0.0", "legacy-log-redaction"));
-        const string rawMessage =
-            "Provider failed status=403 reason=network operation=searchTracks for https://fixture-user:fixture-password@provider.invalid/media?opaque=fixture-query&signature=fixture-signature#fixture-fragment response=upstream_failure";
-        var logId = Guid.CreateVersion7();
-        await using (var db = await _factory.CreateDbContextAsync())
-        {
-            db.ExtensionLogs.Add(new ExtensionLogRecord
-            {
-                Id = logId,
-                ExtensionPackageId = package.Id,
-                ExtensionId = package.ExtensionId,
-                Level = "error",
-                EventCode = "runtime.log",
-                Message = rawMessage,
-                CorrelationId = "legacy",
-                CreatedAt = DateTimeOffset.UtcNow
-            });
-            await db.SaveChangesAsync();
-        }
-
-        var returned = Assert.Single(await _service.ListLogsAsync(package.Id), item => item.Id == logId);
-        AssertSafeDiagnostic(returned.Message);
-        await using var check = await _factory.CreateDbContextAsync();
-        Assert.Equal(rawMessage, (await check.ExtensionLogs.SingleAsync(item => item.Id == logId)).Message);
+        await using var db = await _factory.CreateDbContextAsync();
+        return await db.ExtensionLogs.AsNoTracking().Where(item => item.ExtensionPackageId == packageId).ToListAsync();
     }
 
     private static void AssertSafeDiagnostic(string message)
@@ -859,8 +834,8 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         Assert.Equal(2, await db.ProviderAccounts.CountAsync());
         Assert.Equal(account.SettingsJson, (await db.ProviderAccounts.SingleAsync(item => item.Id == account.Id)).SettingsJson);
         Assert.True(await db.ProviderAccounts.AnyAsync(item => item.Id == signedIn.AccountId));
-        Assert.Contains(await _service.ListLogsAsync(first.Id), item => item.EventCode == "session.granted");
-        Assert.Contains(await _service.ListLogsAsync(first.Id), item => item.EventCode == "package.superseded");
+        Assert.Contains(await LogsAsync(first.Id), item => item.EventCode == "session.granted");
+        Assert.Contains(await LogsAsync(first.Id), item => item.EventCode == "package.superseded");
     }
 
     [Theory]
@@ -894,7 +869,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         Assert.True(Directory.Exists(second.PackagePath));
         Assert.Equal(protectedSession, File.ReadAllBytes(sessionPath));
         Assert.Equal(1, handler.Calls);
-        var logs = await _service.ListLogsAsync(first.Id);
+        var logs = await LogsAsync(first.Id);
         Assert.Single(logs, item => item.EventCode == "package.superseded");
         Assert.Single(logs, item => item.EventCode == "package.contents-removed");
         Assert.Contains(logs, item => item.EventCode == "session.granted");
@@ -903,7 +878,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         await coordinator.StartAsync(default);
         await coordinator.Restored;
         Assert.Equal(retired.Revision, (await _service.ListPackagesAsync()).Single(item => item.Id == first.Id).Revision);
-        Assert.Equal(logs.Count, (await _service.ListLogsAsync(first.Id)).Count);
+        Assert.Equal(logs.Count, (await LogsAsync(first.Id)).Count);
         await using var check = await _factory.CreateDbContextAsync();
         Assert.Equal(account.SettingsJson, (await check.ProviderAccounts.SingleAsync(item => item.Id == account.Id)).SettingsJson);
     }
@@ -966,7 +941,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         await _service.ReconcileSupersededPackagesAsync(default);
         Assert.Equal("fixture", File.ReadAllText(marker));
         Assert.True(File.Exists(Path.Combine(current.PackagePath, "index.js")));
-        Assert.Contains(await _service.ListLogsAsync(old.Id), item => item.EventCode == "package.cleanup-pending");
+        Assert.Contains(await LogsAsync(old.Id), item => item.EventCode == "package.cleanup-pending");
         await using (var db = await _factory.CreateDbContextAsync())
         {
             (await db.ExtensionPackages.SingleAsync(item => item.Id == old.Id)).PackagePath = old.PackagePath;
@@ -975,7 +950,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         await _service.ReconcileSupersededPackagesAsync(default);
         Assert.False(Directory.Exists(old.PackagePath));
         Assert.True(File.Exists(marker));
-        Assert.Single((await _service.ListLogsAsync(old.Id)), item => item.EventCode == "package.superseded");
+        Assert.Single((await LogsAsync(old.Id)), item => item.EventCode == "package.superseded");
     }
 
     [Theory]

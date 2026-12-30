@@ -306,14 +306,6 @@ public sealed class ExtensionControllerControlPlaneTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task LogEndpoint_RejectsUnboundedRequests()
-    {
-        var administrator = Controller(Session(administrator: true));
-        var result = await administrator.ListLogs(null, null, 501, default);
-        Assert.IsType<BadRequestObjectResult>(result);
-    }
-
-    [Fact]
     public async Task StagingEndpoints_DoNotBypassAdministratorAuthentication()
     {
         var controller = Controller();
