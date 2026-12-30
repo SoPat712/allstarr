@@ -212,12 +212,9 @@ public sealed partial class ProtocolProviderGateway
             policy = await gateway.ResolveEffectivePolicyAsync(Protocol);
             if (providerId != "allstarr" && policy?.IsEnabled(providerId) == false)
                 throw new UnauthorizedAccessException("That source is disabled for this listener.");
-            if (policy != null)
-            {
-                if (!Protocol.IsOriginalDownload && quality == ProviderAudioQuality.Any) quality = AudioQualityPolicy.RequestedQuality(policy.AudioQuality);
-                // The configured quality is a ceiling for every route, including original file requests.
-                quality = AudioQualityPolicy.Limit(quality, policy.AudioQuality);
-            }
+            // The configured quality is a ceiling for every route, including original file requests.
+            if (policy != null) quality = Protocol.IsOriginalDownload ? AudioQualityPolicy.Limit(quality, policy.AudioQuality)
+                : AudioQualityPolicy.ForPlay(quality, policy.AudioQuality);
             Quality = quality;
             if (Protocol.IsPreparation && (gateway.managedTrackCache?.CanPrepare(Protocol) != true ||
                 quality == ProviderAudioQuality.DataSaver || policy?.AudioQuality == "DataSaver")) return false;

@@ -45,14 +45,9 @@ public sealed partial class ManagedTrackCacheService
                     if (stream == null) return;
                     using var response = stream.Response;
                     if (!response.IsSuccessStatusCode || PlaybackStartPolicy.CompareQuality(stream.FileFacts.Media ?? stream.Lease.Media, previous) <= 0) return;
-                    var background = UpgradeContext(context, token);
-                    await WrapAsync(stream, background, stream.ServingProviderId, stream.ServingExternalId!, false,
-                        () => metadata(stream, token), token, previous);
-                    await PrepareForConversionAsync(response.Content, token);
-                    await response.Content.CopyToAsync(Stream.Null, token);
+                    await SaveAsync(stream, UpgradeContext(context, token), metadata, previous);
                     var source = new ProviderExternalResourceId(stream.ServingProviderId, ProviderResourceKind.Track, stream.ServingExternalId!);
-                    var sourceScope = ScopeFor(background, stream.ServingAccountId, stream.EffectiveQuality, stream.ServingAccountRevision);
-                    await TransferCompletionAsync(source, sourceScope, stream.ServingAccountRevision).WaitAsync(token);
+                    var sourceScope = ScopeFor(context, stream.ServingAccountId, stream.EffectiveQuality, stream.ServingAccountRevision);
                     var replacement = await localLibrary.GetLocalPathForExternalSongAsync(sourceScope, source.ProviderId, source.Value);
                     if (replacement == null || replacement == oldPath || !File.Exists(replacement) ||
                         PlaybackStartPolicy.CompareQuality(await ReadCachedMediaAsync(source, sourceScope, token, stream.ServingAccountRevision), previous) <= 0) return;
@@ -64,6 +59,70 @@ public sealed partial class ManagedTrackCacheService
                 }
             });
         }
+    }
+
+    private const int SavesAtOnce = 2;
+    private readonly Dictionary<Guid, Task> saves = [];
+
+    /// <summary>
+    /// Saves a song that nobody is hearing, so its next play finds it here. A listener gets one at a time: trying several
+    /// slow songs in a row would otherwise take every place their service has.
+    /// </summary>
+    internal Task SaveForNextPlay(ProtocolExecutionContext context,
+        Func<ProtocolExecutionContext, Task<ProtocolProviderStream?>> open,
+        Func<ProtocolProviderStream, CancellationToken, Task<Song?>> metadata)
+    {
+        if (context.Actor?.EffectiveUserId is not { } listener || !CanPrepare(context) ||
+            context.IsReadOnly || context.IsPreparation || context.IsOriginalDownload) return Task.CompletedTask;
+        lock (lifecycle)
+        {
+            if (disposed || shutdown.IsCancellationRequested || saves.Count >= SavesAtOnce || saves.ContainsKey(listener))
+                return Task.CompletedTask;
+            // Nothing of the request travels with it: the play it began in has long moved on.
+            using (ExecutionContext.SuppressFlow())
+                return saves[listener] = Task.Run(async () =>
+                {
+                    try { await OpenAndSaveAsync(context, open, metadata); }
+                    finally { lock (lifecycle) saves.Remove(listener); }
+                });
+        }
+    }
+
+    private async Task OpenAndSaveAsync(ProtocolExecutionContext context,
+        Func<ProtocolExecutionContext, Task<ProtocolProviderStream?>> open,
+        Func<ProtocolProviderStream, CancellationToken, Task<Song?>> metadata)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5), clock);
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token, timeout.Token);
+        try
+        {
+            if (!await HasPreparationSpaceAsync(stopping.Token)) return;
+            var background = UpgradeContext(context, stopping.Token);
+            var stream = await open(background);
+            if (stream == null) return;
+            using var response = stream.Response;
+            if (!response.IsSuccessStatusCode) return;
+            await SaveAsync(stream, background, metadata);
+            logger.LogInformation("A song from {Provider} that started too slowly is saved for its next play", stream.ServingProviderId);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            logger.LogInformation("A song that started too slowly could not be saved for its next play ({ErrorType})", error.GetType().Name);
+        }
+    }
+
+    // Reads a song to its end for the cache alone, and waits until its file is in place.
+    private async Task SaveAsync(ProtocolProviderStream stream, ProtocolExecutionContext background,
+        Func<ProtocolProviderStream, CancellationToken, Task<Song?>> metadata, ProviderMediaFormat? upgradeFrom = null)
+    {
+        var token = background.CancellationToken;
+        await WrapAsync(stream, background, stream.ServingProviderId, stream.ServingExternalId!, false,
+            () => metadata(stream, token), token, upgradeFrom);
+        await PrepareForConversionAsync(stream.Response.Content, token);
+        await stream.Response.Content.CopyToAsync(Stream.Null, token);
+        await TransferCompletionAsync(new(stream.ServingProviderId, ProviderResourceKind.Track, stream.ServingExternalId!),
+            ScopeFor(background, stream.ServingAccountId, stream.EffectiveQuality, stream.ServingAccountRevision),
+            stream.ServingAccountRevision).WaitAsync(token);
     }
 
     private async Task RetireReplacedFileAsync(string path, ManagedFileSystemIdentity? identity,

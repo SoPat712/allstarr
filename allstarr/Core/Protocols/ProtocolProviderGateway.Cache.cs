@@ -3,6 +3,7 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Downloads;
 using allstarr.Core.Music;
 using allstarr.Core.Routing;
+using allstarr.Core.Settings;
 
 namespace allstarr.Core.Protocols;
 
@@ -59,6 +60,28 @@ public sealed partial class ProtocolProviderGateway
                 { FileFacts = new() { Measured = PrefetchedStream.Facts(opened.Response.Content), Media = opened.Lease.Media } };
             }
             return null;
+        }, (stream, token) => GetSongAsync(ManagedTrackCacheService.UpgradeContext(protocol, token), stream.ServingProviderId, stream.ServingExternalId!));
+    }
+
+    /// <summary>A copy somebody chose goes on loading after its start took too long, so the song's next play has it.</summary>
+    private void SaveChosenCopy(ProtocolExecutionContext protocol, ProviderExternalResourceId copy, ProviderAudioQuality quality,
+        EffectiveProviderPolicySnapshot? policy)
+    {
+        if (managedTrackCache == null || protocol.Actor is not { } actor) return;
+        if (policy != null) quality = AudioQualityPolicy.ForPlay(quality, policy.AudioQuality);
+        _ = managedTrackCache.SaveForNextPlay(protocol, async background =>
+        {
+            var plan = await router.PlanAsync<IProviderStreamingCapability>(Request(background, actor, ProviderCapabilityKind.Streaming,
+                "protocol-stream-open", [copy.ProviderId], copy, quality, allowFallback: true, allowManagedDownloads: true));
+            if (plan.Candidates.FirstOrDefault() is not { } candidate) return null;
+            var track = candidate.TrackId ?? copy;
+            var execution = Until(candidate.Context, background.Deadline, background.CancellationToken) with { NobodyWaits = true };
+            if (!await AllowsCleanPlaybackAsync(background, track, execution)) return null;
+            var audio = new SourceAudio(this, candidate, execution, track, quality, quality);
+            var opened = await audio.OpenAsync(null, await ExpectedPlaybackDurationAsync(execution, track), null, background.CancellationToken);
+            if (!opened.IsSuccess) ThrowRouteFailure(opened.Error!);
+            var (response, lease) = opened.RequireValue();
+            return audio.ToStream(response, lease, "chosen-copy");
         }, (stream, token) => GetSongAsync(ManagedTrackCacheService.UpgradeContext(protocol, token), stream.ServingProviderId, stream.ServingExternalId!));
     }
 

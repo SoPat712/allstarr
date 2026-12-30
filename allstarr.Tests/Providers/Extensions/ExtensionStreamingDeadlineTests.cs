@@ -24,6 +24,7 @@ public sealed class ExtensionStreamingDeadlineTests : IAsyncLifetime
     private readonly ManualTimeProvider clock = new(DateTimeOffset.UtcNow);
     private readonly WaitingHandler handler = new();
     private ExtensionDownloadStreamingCapabilityAdapter? downloadAdapter;
+    private ProviderAccountContext? signedIn;
 
     [Theory]
     [InlineData(31, null, false)]
@@ -105,6 +106,31 @@ public sealed class ExtensionStreamingDeadlineTests : IAsyncLifetime
         Assert.IsNotType<TimeoutException>(error);
         await downloadAdapter!.DisposeAsync();
         Assert.Empty(Directory.GetDirectories(options.RootPath));
+    }
+
+    [Fact]
+    public async Task DownloadNobodyWaitsForOutlastsAStartAndAPlayJoinsIt()
+    {
+        var (_, protocol, provider, options) = await GatewayAsync();
+        var policy = new ProviderExecutionPolicy(new(ProviderAudioQuality.Any, ProviderAudioQuality.Any, true),
+            ProviderExplicitContentPolicy.Allow, true, true, true, [provider]);
+        Task<ProviderOutcome<ProviderStreamLease>> LeaseAsync(bool nobodyWaits)
+        {
+            var context = new ProviderExecutionContext(protocol.RequireActor(), provider, signedIn, policy, "protocol-stream-open",
+                "patient", clock.GetUtcNow().AddMinutes(5), default);
+            return downloadAdapter!.GetStreamLeaseAsync(context with { NobodyWaits = nobodyWaits },
+                new(new(provider, ProviderResourceKind.Track, "track"), ProviderAudioQuality.Any));
+        }
+        var background = LeaseAsync(nobodyWaits: true);
+        await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        clock.Advance(TimeSpan.FromSeconds(60));
+        var play = LeaseAsync(nobodyWaits: false);
+        handler.Release.TrySetResult();
+
+        Assert.True((await background.WaitAsync(TimeSpan.FromSeconds(10))).IsSuccess);
+        Assert.True((await play.WaitAsync(TimeSpan.FromSeconds(10))).IsSuccess);
+        Assert.False(handler.Canceled.Task.IsCompleted);
+        Assert.Single(Directory.GetDirectories(options.RootPath));
     }
 
     [Theory]
@@ -235,6 +261,7 @@ public sealed class ExtensionStreamingDeadlineTests : IAsyncLifetime
             new EphemeralDataProtectionProvider().CreateProtector("test"), hookTimeout: TimeSpan.FromMinutes(1), timeProvider: clock,
             executionOptions: new ExtensionExecutionOptions { StreamResolutionSeconds = resolutionSeconds });
         var account = new ProviderAccountContext(Guid.CreateVersion7(), manifest.Id, ProviderAccountScope.Shared, 1);
+        signedIn = account;
         sandbox.BindSignedSessionAccounts(account.AccountId, (_, _) => Task.FromResult(true));
         using (sandbox.OpenSignedSessionAccount(account.AccountId))
             Assert.Equal(ExtensionSessionStates.SignedIn, (await sandbox.CompleteSignedSessionGrantAsync("fixture-grant")).State);

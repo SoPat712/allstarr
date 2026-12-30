@@ -23,11 +23,13 @@ public sealed partial class TrackIdentityServiceTests
         public bool? PageExplicit, OtherExplicit;
         public int PageReads;
         public TimeSpan Deadline = TimeSpan.FromMinutes(1);
+        public readonly TaskCompletionSource ChosenArrives = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     // One listing service ("spotify"; "tidal" when it also has audio, which then fails) and one source that plays ("qobuz").
     private async Task<(ProtocolProviderGateway Gateway, Func<ProtocolExecutionContext> Context)> ServiceAwayAsync(ServiceAwayState state,
-        string? payload, string service, string filter = "All", Guid? listener = null, PlaybackDeliveryActivityStore? activity = null)
+        string? payload, string service, string filter = "All", Guid? listener = null, PlaybackDeliveryActivityStore? activity = null,
+        ManagedTrackCacheService? cache = null)
     {
         var account = await SeedUserAccount(service, _userA);
         var user = listener ?? _userA;
@@ -77,7 +79,8 @@ public sealed partial class TrackIdentityServiceTests
         streaming.Setup(item => item.GetStreamLeaseAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderStreamLeaseRequest>()))
             .Returns(async (ProviderExecutionContext execution, ProviderStreamLeaseRequest request) =>
             {
-                if (state.ChosenHangs && request.TrackId.Value == "chosen") await Task.Delay(Timeout.Infinite, execution.CancellationToken);
+                if (state.ChosenHangs && request.TrackId.Value == "chosen")
+                    await (execution.NobodyWaits ? state.ChosenArrives.Task : Task.Delay(Timeout.Infinite, execution.CancellationToken));
                 return Playing();
             });
         var found = new ProviderTrackMetadata(new("qobuz", ProviderResourceKind.Track, "found"), "The Black Dog", [new("Taylor Swift")],
@@ -142,7 +145,7 @@ public sealed partial class TrackIdentityServiceTests
         var router = new ProviderRouter(registry, accounts.Object, health.Object, Mock.Of<IProviderRouteSidecarSource>(), _service);
         var gateway = new ProtocolProviderGateway(router, registry, Mock.Of<IHttpClientFactory>(),
             new ConfigurationBuilder().AddInMemoryCollection([new("ProtocolExecution:SourceStartTimeoutSeconds", state.ChosenHangs ? "4" : "15")]).Build(),
-            identities: _service, audioVerifier: FixtureAudioVerifier.Instance, playbackActivity: activity);
+            identities: _service, audioVerifier: FixtureAudioVerifier.Instance, playbackActivity: activity, managedTrackCache: cache);
         var order = ImmutableDictionary<ProviderCapabilityKind, ImmutableArray<string>>.Empty
             .Add(ProviderCapabilityKind.Streaming, [service, .. others.Select(other => other.Id)])
             .Add(ProviderCapabilityKind.Metadata, [service, .. others.Select(other => other.Id)]);

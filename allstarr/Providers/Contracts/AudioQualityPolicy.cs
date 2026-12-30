@@ -25,6 +25,10 @@ public static class AudioQualityPolicy
         return requested == ProviderAudioQuality.Any || requested > ceiling ? ceiling : requested;
     }
 
+    /// <summary>What a play asks for: the configured step when the app names no quality, and never more than it.</summary>
+    public static ProviderAudioQuality ForPlay(ProviderAudioQuality requested, string step) =>
+        Limit(requested == ProviderAudioQuality.Any ? RequestedQuality(step) : requested, step);
+
     /// <summary>A listener can choose less than the household limit, never more.</summary>
     public static string Lower(string household, string? personal)
     {

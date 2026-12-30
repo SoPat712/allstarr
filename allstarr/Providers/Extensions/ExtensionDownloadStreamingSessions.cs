@@ -16,7 +16,7 @@ public sealed partial class ExtensionDownloadStreamingCapabilityAdapter
     private Task? disposal;
 
     private sealed record SessionKey(ProviderActorContext Actor, ProviderAccountContext? Account, string Policy,
-        string Track, ProviderAudioQuality Quality);
+        string Track, ProviderAudioQuality Quality, bool Patient);
 
     public async Task<ProviderOutcome<ProviderStreamLease>> GetStreamLeaseAsync(
         ProviderExecutionContext context, ProviderStreamLeaseRequest request)
@@ -29,7 +29,8 @@ public sealed partial class ExtensionDownloadStreamingCapabilityAdapter
         if (context.IsExpired(clock.GetUtcNow())) return Failure<ProviderStreamLease>(ProviderErrorKind.CapabilityUnavailable);
         var sessionPolicy = new ProviderExecutionPolicy(context.Policy.Quality, context.Policy.ExplicitContent,
             context.Policy.AllowFallback, context.Policy.AllowSharedAccount, context.Policy.AllowManagedDownloads, [ProviderId]);
-        var key = new SessionKey(context.Actor, context.Account, System.Text.Json.JsonSerializer.Serialize(sessionPolicy), request.TrackId.Value, request.RequestedQuality);
+        var key = Shared(new SessionKey(context.Actor, context.Account, System.Text.Json.JsonSerializer.Serialize(sessionPolicy),
+            request.TrackId.Value, request.RequestedQuality, context.NobodyWaits));
         DownloadSession session;
         Listener listener;
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, context.PlaybackAbandonment);
@@ -41,7 +42,7 @@ public sealed partial class ExtensionDownloadStreamingCapabilityAdapter
             if (!sessions.TryGetValue(key, out session!))
             {
                 session = new DownloadSession(new ExtensionProgressiveTransfer(clock, allowsProgressive, deezerSpeculation, allowsImmutableFlac),
-                    context.Deadline, context.PlaybackTransferDeadline, clock, resolutionTimeout);
+                    context.Deadline, context.PlaybackTransferDeadline, clock, key.Patient ? null : resolutionTimeout);
                 var created = session;
                 session.IdleTimer = clock.CreateTimer(_ => Abandon(key, created), null,
                     Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -118,6 +119,13 @@ public sealed partial class ExtensionDownloadStreamingCapabilityAdapter
             listener.Dispose();
             return Failure<ProviderStreamLease>(ProviderErrorKind.TransientFailure);
         }
+    }
+
+    // A play joins the download that nobody waited for, since that one has a head start.
+    private SessionKey Shared(SessionKey key)
+    {
+        var patient = key with { Patient = true };
+        lock (sessionsGate) return sessions.ContainsKey(patient) ? patient : key;
     }
 
     private async Task<ProviderOutcome<ProviderStreamLease>> RunSessionAsync(
@@ -238,13 +246,12 @@ public sealed partial class ExtensionDownloadStreamingCapabilityAdapter
     private sealed class DownloadSession
     {
         public DownloadSession(ExtensionProgressiveTransfer transfer, DateTimeOffset originalDeadline,
-            DateTimeOffset? transferDeadline, TimeProvider clock, TimeSpan resolutionTimeout)
+            DateTimeOffset? transferDeadline, TimeProvider clock, TimeSpan? resolutionTimeout)
         {
             Transfer = transfer;
             var now = clock.GetUtcNow();
             var remaining = originalDeadline > now ? originalDeadline - now : TimeSpan.Zero;
-            var cappedDeadline = now.Add(resolutionTimeout);
-            ResolutionDeadline = originalDeadline < cappedDeadline ? originalDeadline : cappedDeadline;
+            ResolutionDeadline = now.Add(resolutionTimeout is { } limit && limit < remaining ? limit : remaining);
             if (transferDeadline is { } fullDeadline && fullDeadline - clock.GetUtcNow() > remaining)
             {
                 Deadline = fullDeadline;

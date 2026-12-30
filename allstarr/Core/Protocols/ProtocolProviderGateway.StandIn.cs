@@ -2,6 +2,7 @@ using System.Runtime.ExceptionServices;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
+using allstarr.Core.Settings;
 
 namespace allstarr.Core.Protocols;
 
@@ -49,9 +50,10 @@ public sealed partial class ProtocolProviderGateway
     {
         if (identities is not IChosenCopies choices || protocol.Actor?.EffectiveUserId == null) return null;
         var asked = new ProviderExternalResourceId(NormalizeProvider(providerId), ProviderResourceKind.Track, externalId);
+        EffectiveProviderPolicySnapshot? policy = null;
         return await WhenItPlaysAsync(async () =>
         {
-            var policy = await ResolveEffectivePolicyAsync(protocol);
+            policy = await ResolveEffectivePolicyAsync(protocol);
             // A song of a source that is off for this listener stays refused.
             if (asked.ProviderId != "allstarr" && policy?.IsEnabled(asked.ProviderId) == false) return null;
             if (await choices.FindChosenCopyAsync(protocol.Actor, asked, protocol.CancellationToken) is not { } copy ||
@@ -88,10 +90,12 @@ public sealed partial class ProtocolProviderGateway
             TooSlow();
             return null;
 
-            // The listener asked for this source by name, so the play says why another one is heard.
+            // The listener asked for this source by name, so the play says why another one is heard, and the next play has it.
             void TooSlow()
             {
-                if (itsServiceOnly) NoteAttempt(protocol, NormalizeProvider(copy.ProviderId), new(ProviderErrorKind.TransientFailure), timedOut: true, elapsed: share);
+                if (!itsServiceOnly) return;
+                NoteAttempt(protocol, NormalizeProvider(copy.ProviderId), new(ProviderErrorKind.TransientFailure), timedOut: true, elapsed: share);
+                if (!headOnly) SaveChosenCopy(protocol, copy, quality, policy);
             }
         }
 

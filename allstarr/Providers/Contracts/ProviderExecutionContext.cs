@@ -342,6 +342,9 @@ public sealed record ProviderExecutionContext
 
     public DateTimeOffset? PlaybackTransferDeadline { get; init; }
 
+    /// <summary>Nobody waits to hear this song, so its source gets all the time until the deadline to come up with it.</summary>
+    public bool NobodyWaits { get; init; }
+
     public string? IdempotencyKey { get; }
 
     public bool IsReadOnly { get; init; }

@@ -448,6 +448,9 @@ public sealed partial class ManagedTrackCacheService : IAsyncDisposable
     {
         await shutdown.CancelAsync();
         await upgradeWork;
+        Task[] saving;
+        lock (lifecycle) saving = [.. saves.Values];
+        await Task.WhenAll(saving);
         await Task.WhenAll(transfers.Select(transfer => transfer.Work));
         DropAllStreamed();
         shutdown.Dispose();

@@ -1,8 +1,16 @@
 using allstarr.Core.Capabilities;
+using allstarr.Core.Downloads;
 using allstarr.Core.Matching;
 using allstarr.Core.Playback;
 using allstarr.Core.Storage;
+using allstarr.Models.Domain;
+using allstarr.Models.Settings;
+using allstarr.Services.Local;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Moq;
 
 namespace allstarr.Tests;
 
@@ -61,6 +69,39 @@ public sealed partial class TrackIdentityServiceTests
         Assert.Equal([("qobuz", PlaybackAttemptOutcome.TimedOut)], timing.Attempts.Select(attempt => (attempt.Provider, attempt.Outcome)));
         Assert.Equal(4, (await opened.Response.Content.ReadAsByteArrayAsync()).Length);
         opened.Response.Dispose();
+    }
+
+    // Another copy is heard meanwhile, and the picked one goes on loading.
+    [Fact]
+    public async Task ChosenCopy_ThatStartsTooLateIsThereForTheNextPlay()
+    {
+        var root = Directory.CreateTempSubdirectory("allstarr-chosen-copy").FullName;
+        var saved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var local = new Mock<ILocalLibraryService>();
+        local.Setup(item => item.GetLocalPathForExternalSongAsync(It.IsAny<DownloadedSongMappingScope>(), "qobuz", "chosen"))
+            .ReturnsAsync(() => saved.Task.IsCompletedSuccessfully ? saved.Task.Result : null);
+        local.Setup(item => item.RegisterDownloadedSongAsync(It.IsAny<DownloadedSongMappingScope>(), It.IsAny<Song>(), It.IsAny<string>()))
+            .Callback<DownloadedSongMappingScope, Song, string>((_, song, path) => { if (song.ExternalId == "chosen") saved.TrySetResult(path); })
+            .Returns(Task.CompletedTask);
+        try
+        {
+            await using var cache = new ManagedTrackCacheService(new ConfigurationBuilder().AddInMemoryCollection([new("Library:DownloadPath", root)]).Build(),
+                Options.Create(new SubsonicSettings()), local.Object, NullLogger<ManagedTrackCacheService>.Instance, audioVerifier: FixtureAudioVerifier.Instance);
+            var state = new ServiceAwayState { AudioSource = true, OwnAudioPlays = true, ChosenHangs = true };
+            var (gateway, context) = await ServiceAwayAsync(state, ListedSong, "tidal", cache: cache);
+            await ChooseCopyAsync("qobuz", "chosen", _userA);
+
+            var first = await gateway.OpenStreamAsync(context(), "tidal", "shown", ProviderAudioQuality.Any, null);
+            Assert.Equal("shown", first!.ServingExternalId);
+            first.Response.Dispose();
+            state.ChosenArrives.SetResult();
+            await saved.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            var next = await gateway.OpenStreamAsync(context(), "tidal", "shown", ProviderAudioQuality.Any, null);
+
+            Assert.Equal(("chosen", true), (next!.ServingExternalId, next.IsCached));
+            next.Response.Dispose();
+        }
+        finally { Directory.Delete(root, true); }
     }
 
     // Every service's copy is the same recording here, and the song's own source, which can play it, comes first.
