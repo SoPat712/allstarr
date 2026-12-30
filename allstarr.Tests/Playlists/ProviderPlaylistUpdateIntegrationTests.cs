@@ -1,4 +1,5 @@
 using System.Text.Json;
+using allstarr.Controllers;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Jobs;
 using allstarr.Core.Playlists;
@@ -6,6 +7,8 @@ using allstarr.Core.Playlists.Sources;
 using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Routing;
 using allstarr.Core.Storage;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Tests;
@@ -158,6 +161,44 @@ public sealed class ProviderPlaylistUpdateIntegrationTests : IAsyncLifetime
         Assert.True(result.Applied);
         Assert.Equal(2, _provider.MutationCalls);
         Assert.Equal(_account, _router.Account.AccountId);
+    }
+
+    [Fact]
+    public async Task Applying_a_reviewed_update_queues_one_job_and_a_stale_review_queues_none()
+    {
+        await using (var db = await _factory.CreateDbContextAsync())
+        {
+            (await db.Users.SingleAsync(user => user.Id == _owner)).IsAdmin = true;
+            await db.SaveChangesAsync();
+        }
+        var options = new DurableJobOptions();
+        var controller = new PlaylistLinksController(_factory, null!, null!, null!, null!,
+            new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), _clock), _service, null!, null!, null!, null!,
+            null!, _clock, null!, new(_factory, _clock), null!, null!, null!, null!)
+        { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
+        controller.HttpContext.SignIn(_owner, administrator: true, userId: "principal", backendType: "jellyfin", instance: "backend");
+        async Task<ApplyProviderPlaylistUpdateRequest> ReviewAsync()
+        {
+            var preview = JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(await controller.PreviewSourceUpdate(_link, default)).Value);
+            Assert.True(preview.GetProperty("canApply").GetBoolean());
+            return new(preview.GetProperty("expectedRevision").GetInt64(), preview.GetProperty("confirmationId").GetString()!);
+        }
+        async Task<int> JobsAsync()
+        {
+            await using var db = await _factory.CreateDbContextAsync();
+            return await db.Jobs.CountAsync(job => job.Type == "playlist.provider-source-update");
+        }
+
+        var stale = await ReviewAsync();
+        _provider.Revision = "source-r2";
+        Assert.IsType<ConflictObjectResult>(await controller.ApplySourceUpdate(_link, stale, default));
+        Assert.Equal(0, await JobsAsync());
+
+        var reviewed = await ReviewAsync();
+        Assert.IsType<AcceptedResult>(await controller.ApplySourceUpdate(_link, reviewed, default));
+        Assert.IsType<AcceptedResult>(await controller.ApplySourceUpdate(_link, reviewed, default));
+        Assert.Equal(1, await JobsAsync());
+        Assert.Equal(0, _provider.MutationCalls);
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using System.Text.Json;
 using allstarr.Core.Caching;
 using allstarr.Core.Downloads;
 using allstarr.Core.Enrichment;
+using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;
 using Microsoft.EntityFrameworkCore;
@@ -153,21 +154,34 @@ public sealed class FinishedDownloadCleanupTests : IAsyncLifetime
         finally { Directory.Delete(outside, true); }
     }
 
-    // With the song cache off, the cleanup has no cached songs to look at; finished downloads are there all the same.
-    [Fact]
-    public async Task TheHourlyCleanupRemovesFinishedDownloadsWithTheSongCacheOff()
+    // Cached songs age only while the song cache is on; finished downloads are removed either way.
+    [Theory]
+    [InlineData(StorageMode.Cache)]
+    [InlineData(StorageMode.Permanent)]
+    public async Task TheHourlyCleanupRemovesFinishedDownloadsAndCachedSongsPastTheirHours(StorageMode mode)
     {
         await EndAsync(DurableJobState.Succeeded, LongAgo);
+        await using var audio = await ManagedAudioCapacityTests.AudioFixture.CreateAsync(24);
+        var expired = await audio.PublishAsync("expired", 8);
+        audio.Clock.Advance(TimeSpan.FromHours(2));
+        var fresh = await audio.PublishAsync("fresh", 8);
+        audio.Clock.Advance(TimeSpan.FromHours(2));
+        Assert.StartsWith(Path.Combine(audio.Root, "cache"), expired.LocalPath, StringComparison.Ordinal);
+        var activity = new BackgroundTaskActivity(fixture.Factory, TimeProvider.System, NullLogger<BackgroundTaskActivity>.Instance);
         var additions = new LibraryPromotionService(null!, null!, null!, new ProviderDownloadWorkspaceOptions { RootPath = fixture.Root },
             null!, null!, null!, null!, null!, null!);
-        using var service = new CacheCleanupService(null!, fixture.Resolver, additions, Options.Create(new SubsonicSettings { StorageMode = StorageMode.Permanent }),
-            NullLogger<CacheCleanupService>.Instance);
+        using var service = new CacheCleanupService(audio.Service, fixture.Resolver, additions,
+            Options.Create(new SubsonicSettings { StorageMode = mode, CacheDurationHours = 3 }), NullLogger<CacheCleanupService>.Instance, activity);
+        async Task<string?> StateAsync() => (await activity.ReadAsync(default)).SingleOrDefault()?.State;
 
         await service.StartAsync(CancellationToken.None);
-        for (var wait = 0; wait < 200 && Directory.Exists(folder); wait++) await Task.Delay(50);
+        for (var wait = 0; wait < 200 && await StateAsync() is null or "Waiting" or "Running"; wait++) await Task.Delay(50);
         await service.StopAsync(CancellationToken.None);
 
+        Assert.Equal("Scheduled", await StateAsync());
         Assert.False(Directory.Exists(folder));
+        Assert.Equal(mode == StorageMode.Permanent, File.Exists(expired.LocalPath));
+        Assert.True(File.Exists(fresh.LocalPath));
     }
 
     private async Task AssertKeptAsync()

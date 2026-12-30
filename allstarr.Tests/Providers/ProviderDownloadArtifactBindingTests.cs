@@ -149,7 +149,7 @@ public sealed class ProviderDownloadArtifactBindingTests
 
         private const string Provider = "spotify";
         public string ProviderId => Provider;
-        private TestDbContextFactory Factory { get; }
+        public TestDbContextFactory Factory { get; }
         public ProviderDownloadArtifactResolver Resolver { get; }
         public string Root { get; }
         public Guid UserId { get; }

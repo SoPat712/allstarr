@@ -939,6 +939,9 @@ public sealed partial class ProviderAccountsControllerTests : IAsyncLifetime
         Assert.Equal("Shared", row.GetProperty("scope").GetString());
         Assert.False(row.GetProperty("canManage").GetBoolean());
         Assert.False(row.GetProperty("canChangeAudience").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("creatorDisplayName").ValueKind);
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("createdByUserId").ValueKind);
+        Assert.DoesNotContain("User one", row.GetProperty("sourceDisplayName").GetString(), StringComparison.Ordinal);
         Assert.Empty(row.GetProperty("configuration").EnumerateObject());
         Assert.DoesNotContain("encrypted", row.GetRawText(), StringComparison.Ordinal);
         using var secret = JsonDocument.Parse("""{"token":"forbidden"}""");

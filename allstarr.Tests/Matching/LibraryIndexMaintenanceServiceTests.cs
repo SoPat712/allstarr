@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -36,6 +37,11 @@ public sealed class LibraryIndexMaintenanceServiceTests : IAsyncLifetime
     }
 
     // A listener's songs count as available only while the index is this young, so one missed refresh must not hide them.
+    [Fact]
+    public void LibraryIndexingKeepsTheIndexUpToDateInTheBackground() =>
+        Assert.Contains(new ServiceCollection().AddBackendLibraryIndexing(), item =>
+            item.ServiceType == typeof(IHostedService) && item.ImplementationType == typeof(LibraryIndexMaintenanceService));
+
     [Fact]
     public void AnIndexStaysUsableWhileARefreshIsMissed() =>
         Assert.True(LocalLibraryAvailability.MaximumIndexAge >= 3 * LocalLibraryAvailability.RefreshInterval);

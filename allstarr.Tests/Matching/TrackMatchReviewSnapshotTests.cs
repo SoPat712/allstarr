@@ -1,3 +1,5 @@
+using System.Net;
+using allstarr.Core.Artwork;
 using allstarr.Core.Caching;
 using System.Security.Cryptography;
 using System.Text;
@@ -15,6 +17,7 @@ using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace allstarr.Tests;
@@ -329,6 +332,59 @@ public sealed class TrackMatchReviewSnapshotTests
     }
 
     [Fact]
+    public async Task CoversOfAMatchAreReadThroughAllstarrAndOnlyByTheirListener()
+    {
+        await using var fixture = await Fixture.CreateAsync(Song("https://i.scdn.co/image/cover"));
+        static string Song(string cover) => JsonSerializer.Serialize(new { Title = "Retained title", Artist = "Retained artist", ArtworkUrl = cover });
+        var local = new LibraryTrackRecord
+        {
+            Id = Guid.CreateVersion7(),
+            OwnerUserId = fixture.Owner,
+            Protocol = "jellyfin",
+            BackendInstanceId = "fixture",
+            BackendLibraryId = "music",
+            BackendItemId = "local-song",
+            FilePath = "/music/local-song.flac",
+            Title = "Retained title",
+            Artist = "Retained artist",
+            CoverArtReference = "cover-tag"
+        };
+        ExternalMetadataSnapshotRecord[] refused = [fixture.Snapshot("track", "elsewhere", Song("https://images.example.test/cover")),
+            fixture.Snapshot("track", "unencrypted", Song("http://i.scdn.co/image/cover"))];
+        await using (var db = fixture.Factory.CreateDbContext())
+        {
+            db.LibraryTracks.Add(local);
+            db.ExternalMetadataSnapshots.AddRange(refused);
+            var pin = await db.ManualTrackOverrides.SingleAsync();
+            (pin.LibraryTrackId, pin.TargetProviderId, pin.TargetExternalId) = (local.Id, null, null);
+            await db.SaveChangesAsync();
+        }
+        var asked = new List<string>();
+        using var covers = new StubHttpHandler(request =>
+        {
+            asked.Add(request.RequestUri!.AbsoluteUri);
+            return new(HttpStatusCode.OK)
+            { RequestMessage = request, Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("image/png") } } };
+        });
+        TrackMatchesController Signed(Guid user) => fixture.Controller(user: user, http: new TestHttpClientFactory(covers));
+
+        var row = Assert.Single(Json(await Signed(fixture.Owner).List(externalSnapshotId: fixture.TrackId)).GetProperty("matches").EnumerateArray());
+        Assert.Equal($"/api/admin/track-matches/{fixture.TrackId}/artwork", row.GetProperty("sourceArtworkUrl").GetString());
+        Assert.Equal("/api/admin/downloads/artwork/local-song", row.GetProperty("candidateArtworkUrl").GetString());
+        Assert.DoesNotContain("scdn.co", row.GetRawText(), StringComparison.Ordinal);
+
+        Assert.IsType<NotFoundResult>(await Signed(Guid.CreateVersion7()).SourceArtwork(fixture.TrackId, default));
+        Assert.Empty(asked);
+        var cover = Assert.IsType<FileContentResult>(await Signed(fixture.Owner).SourceArtwork(fixture.TrackId, default));
+        Assert.Equal([1, 2, 3], cover.FileContents);
+        Assert.Equal(["https://i.scdn.co/image/cover"], asked);
+
+        foreach (var song in refused)
+            Assert.IsType<NotFoundResult>(await Signed(fixture.Owner).SourceArtwork(song.Id, default));
+        Assert.Single(asked);
+    }
+
+    [Fact]
     [Trait("Category", "Sqlite")]
     public async Task ItemDetailsShareTheLibraryUntilASongOrTheListenersAccessChanges()
     {
@@ -496,12 +552,12 @@ public sealed class TrackMatchReviewSnapshotTests
             new AllstarrPrincipal(Owner, "jellyfin", "fixture", "listener", "Listener", false), "review",
             DateTimeOffset.UtcNow.AddMinutes(1), default);
 
-        public static async Task<Fixture> CreateAsync()
+        public static async Task<Fixture> CreateAsync(string sourceSong = """{"Title":"Retained title","Artist":"Retained artist"}""")
         {
             var fixture = new Fixture(await SqliteTestDatabase.CreateAsync());
             await using var db = fixture.Factory.CreateDbContext();
             db.Users.Add(TestRows.User(fixture.Owner, "listener", "Listener", instance: "fixture"));
-            var track = fixture.Snapshot("track", "source", "{\"Title\":\"Retained title\",\"Artist\":\"Retained artist\"}", at: Now);
+            var track = fixture.Snapshot("track", "source", sourceSong, at: Now);
             fixture.TrackId = track.Id;
             var media = fixture.Snapshot("track-media", "source", "{\"Title\":\"diagnostic\",\"Artist\":\"diagnostic\",\"DurationSeconds\":244.22,\"Media\":{\"MimeType\":\"audio/flac\",\"Container\":\"flac\",\"Codec\":\"flac\"}}");
             fixture.MediaId = media.Id;
@@ -585,15 +641,16 @@ public sealed class TrackMatchReviewSnapshotTests
             RetrievedAt = at ?? Now.AddMinutes(1)
         };
 
-        public TrackMatchesController Controller(IApplicationCache? cache = null)
+        public TrackMatchesController Controller(IApplicationCache? cache = null, Guid? user = null, IHttpClientFactory? http = null)
         {
             var gateway = new Mock<IProtocolProviderGateway>();
             gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>())).ReturnsAsync(new[] { "qobuz" });
-            var http = new DefaultHttpContext();
-            http.SignIn(Owner, backendType: "jellyfin", instance: "fixture");
+            var context = new DefaultHttpContext();
+            context.SignIn(user ?? Owner, backendType: "jellyfin", instance: "fixture");
             return new(Service, gateway.Object, new AdminProtocolExecutionContextFactory(Factory, new SystemPlatformClock()),
-                Factory, null!, null!, new TrackMatchDecisionEngine(), null!, applicationCache: cache)
-            { ControllerContext = new() { HttpContext = http } };
+                Factory, http!, new MediaAssetResolver(new TestMemoryApplicationCache(), NullLogger<MediaAssetResolver>.Instance),
+                new TrackMatchDecisionEngine(), null!, applicationCache: cache)
+            { ControllerContext = new() { HttpContext = context } };
         }
 
         public ValueTask DisposeAsync() => database.DisposeAsync();

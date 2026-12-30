@@ -1,3 +1,4 @@
+using allstarr.Core.Artwork;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Routing;
 using allstarr.Core.Providers.Spotify;
@@ -15,6 +16,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using System.Reflection;
 
@@ -457,12 +459,14 @@ public sealed partial class PlaylistLinksControllerContractTests
         AdminProtocolExecutionContextFactory? protocolContexts = null,
         IProviderRegistry? registry = null, IProviderRouter? router = null,
         DurablePlaylistProjectionReader? projections = null, allstarr.Core.Jobs.DurableJobQueue? jobs = null,
-        IBackendPlaylistTargetResolver? targets = null)
+        IBackendPlaylistTargetResolver? targets = null, IConfiguration? configuration = null)
     {
+        var cache = new TestMemoryApplicationCache();
         var controller = new PlaylistLinksController(
-            contextFactory!, playlists!, projections!, null!, null!, jobs!, null!, registry!, router!, targets!, null!,
-            new TestMemoryApplicationCache(), clock!, null!, protocolContexts!, null!, null!,
-            new ConfigurationBuilder().Build(), new(new()), null!);
+            contextFactory!, playlists!, projections!, null!, null!, jobs!, null!, registry!, router!, targets!,
+            new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance),
+            cache, clock!, null!, protocolContexts!, null!, null!,
+            configuration ?? new ConfigurationBuilder().Build(), new(new()), null!);
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         return controller;
     }

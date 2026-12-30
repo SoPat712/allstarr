@@ -5,6 +5,7 @@ using allstarr.Controllers;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
 using allstarr.Core.Settings;
+using allstarr.Core.Storage;
 using allstarr.Models.Admin;
 using allstarr.Models.Settings;
 using allstarr.Services.Admin;
@@ -24,7 +25,11 @@ public sealed class AdminUiSourceSettingsTests
     public async Task SpicySchemaHasRequiredMaskedAccountKeyAndOfficialLogo()
     {
         using var http = new HttpClient(new SpicyLyricsTestHandler("unused"));
-        var registry = new ProviderRegistry([allstarr.Core.Providers.Lyrics.SpicyLyricsCapabilityAdapter.CreateRegistration(new(http, new SpicyLyricsTestSecrets()))]);
+        var extension = new ProviderDescriptor("radio", "Radio", "Radio", ProviderOrigin.Extension, "1", "1", [new(ProviderCapabilityKind.Metadata,
+            ProviderCapabilitySupportState.ConfiguredOnly, ProviderAccountRequirement.Required, "1", [], [ProviderAccountScope.Personal])],
+            new(), entryPoint: "index.js");
+        var registry = new ProviderRegistry([new(extension),
+            allstarr.Core.Providers.Lyrics.SpicyLyricsCapabilityAdapter.CreateRegistration(new(http, new SpicyLyricsTestSecrets()))]);
         var configuration = new ConfigurationBuilder().Build();
         using var services = new ServiceCollection().AddSingleton<IProviderRegistry>(registry).BuildServiceProvider();
         var manager = new ProviderStatusManager(configuration, Mock.Of<IHttpClientFactory>(), NullLogger<ProviderStatusManager>.Instance,
@@ -38,6 +43,7 @@ public sealed class AdminUiSourceSettingsTests
         var source = Assert.Single(schema.Providers, item => item.Id == "spicylyrics");
         Assert.Equal("/images/providers/spicylyrics.ico", source.LogoUrl);
         Assert.Equal("builtin:spicylyrics", source.RouteId);
+        Assert.Equal("extension:radio", Assert.Single(schema.Providers, item => item.Id == "radio").RouteId);
         var field = Assert.Single(source.AccountSettings);
         Assert.True(field.Sensitive);
         Assert.True(field.Required);

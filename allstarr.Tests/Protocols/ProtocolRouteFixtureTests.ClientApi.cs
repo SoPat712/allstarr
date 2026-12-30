@@ -12,6 +12,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
@@ -48,37 +50,24 @@ public sealed partial class ProtocolRouteFixtureTests
         using var anonymous = CreateClientApiClient(factory, enabled: false);
         using var client = CreateClientApiClient(factory, enabled: false);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        await Assert.AllAsync(new (string Method, string Path)[]
-        {
-            ("GET", "mixes"),
-            ("GET", "mixes/11111111-1111-4111-8111-111111111111/tracks"),
-            ("GET", "mixes/11111111-1111-4111-8111-111111111111/rows"),
-            ("GET", "mixes/11111111-1111-4111-8111-111111111111/cover"),
-            ("GET", "releases"),
-            ("GET", "releases/missing/cover"),
-            ("PUT", "artists/ext-deezer-artist-one/follow"),
-            ("DELETE", "artists/ext-deezer-artist-one/follow"),
-            ("GET", "tracks/native/lyrics"),
-            ("GET", "tracks/native/lyrics?sourceId=lrclib:101"),
-            ("GET", "tracks/native/lyrics/sources"),
-            ("PUT", "tracks/native/lyrics/source"),
-            ("DELETE", "tracks/native/lyrics/source"),
-            ("GET", "tracks/native/match"),
-            ("PUT", "tracks/native/match"),
-            ("POST", "tracks/native/match/reject"),
-            ("DELETE", "tracks/native/match"),
-            ("POST", "reports"),
-            ("GET", "playback/00000000000000000000000000000001"),
-            ("GET", "stream/fixture-token"),
-            ("GET", "providers/deezer/icon")
-        }, async item =>
+        var routes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(item => item.RoutePattern.RawText?.TrimStart('/').StartsWith("allstarr/v1/", StringComparison.Ordinal) == true)
+            .SelectMany(item => (item.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["GET"]).Select(method => (Method: method,
+                Path: "/" + string.Join('/', item.RoutePattern.PathSegments.Select(segment =>
+                    string.Concat(segment.Parts.Select(part => part is RoutePatternLiteralPart literal ? literal.Content : "one")))))))
+            // Covers are answered before routing.
+            .Append((Method: "GET", Path: "/allstarr/v1/artwork/one")).Distinct().ToArray();
+        Assert.Subset(routes.Select(item => item.Path.Split('/')[3]).ToHashSet(),
+            new HashSet<string> { "me", "search", "batch", "events", "mixes", "tracks", "stream" });
+        await Assert.AllAsync(routes, async item =>
         {
             foreach (var caller in new[] { anonymous, client })
             {
-                using var request = new HttpRequestMessage(new(item.Method), "/allstarr/v1/" + item.Path);
-                if (item.Method != "GET") request.Content = JsonContent.Create(new { });
+                using var request = new HttpRequestMessage(new(item.Method), item.Path);
+                if (item.Method is not ("GET" or "HEAD")) request.Content = JsonContent.Create(new { });
                 using var response = await caller.SendAsync(request);
-                await AssertClientApiError(response, 404, "not_found");
+                if (item.Method == "HEAD") Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+                else await AssertClientApiError(response, 404, "not_found");
             }
         });
     }

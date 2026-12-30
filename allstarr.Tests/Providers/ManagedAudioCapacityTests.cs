@@ -372,7 +372,7 @@ public sealed class ManagedAudioCapacityTests
             ValueTask.FromException<int>(cancel ? new OperationCanceledException() : new IOException("fixture failure"));
     }
 
-    private sealed class AudioFixture : IAsyncDisposable
+    internal sealed class AudioFixture : IAsyncDisposable
     {
         private readonly SqliteTestDatabase database;
         private readonly TestDbContextFactory factory;
