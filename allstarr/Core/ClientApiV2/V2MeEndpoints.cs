@@ -168,10 +168,8 @@ public sealed class V2MeEndpoints(ClientListeningHistory history, ListeningHisto
         return songs;
     }
 
-    // Each song's track ids and refs as a track read gives them, without reading the tracks. Library songs take their
-    // artists, album and picture from one media-server read; only the few service songs need a whole track read. Songs
-    // repeat from read to read, so each song's refs are kept for a while. A song neither read returns is left out; a
-    // remembered read also remembers that for a while, so a recap does not ask for it on every open.
+    // Each song's track id and refs as a track read gives them, mostly without reading the tracks, and kept for a while. A song
+    // that can't be read is left out and remembered too, so a recap doesn't ask for it on every open.
     private async Task<Dictionary<string, (V2RowId Id, V2RowRefs.Entry Refs)>> RowsAsync(HttpContext http, ProtocolExecutionContext execution,
         IEnumerable<string?> itemIds, bool remembered = false)
     {

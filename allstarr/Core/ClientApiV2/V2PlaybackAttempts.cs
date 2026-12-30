@@ -4,11 +4,7 @@ using allstarr.Core.Playback;
 
 namespace allstarr.Core.ClientApiV2;
 
-/// <summary>
-/// What a media-server play tried, as apps read it: from the playback status, and in the body of a stream that no
-/// source could serve. Each source carries its stable id, the name apps show and a fixed outcome word, never a
-/// service's own text.
-/// </summary>
+/// <summary>What a media-server play tried, as apps read it: a fixed outcome word per source, never a service's own text.</summary>
 public static class V2PlaybackAttempts
 {
     public const string Played = "played";
@@ -20,10 +16,8 @@ public static class V2PlaybackAttempts
             attempt.Outcome, attempt.RetryAfterSeconds, attempt.At)).ToArray();
 
     /// <summary>
-    /// The body for a media-server stream answered with <paramref name="status"/>. A server error on a play gets the
-    /// play's status object with the error added, the X-Allstarr-Playback-Request id to read it again, and Retry-After
-    /// set to the soonest wait when every source tried said when (or <paramref name="fallbackRetryAfter"/>).
-    /// Anything else keeps the plain error body.
+    /// The body for a media-server stream answered with <paramref name="status"/>. A server error on a play gets the play's status
+    /// object, the id to read it again, and Retry-After when every source tried said when. Anything else keeps the plain body.
     /// </summary>
     public static object ErrorBody(HttpContext http, int status, string error, string? code = null, int? fallbackRetryAfter = null)
     {

@@ -1,9 +1,8 @@
 namespace allstarr.Core.ClientApiV2;
 
 /// <summary>
-/// The last step of building a track: whatever a service, a stored snapshot or the media server left out, every field
-/// the contract promises is present with its type. Lists are never null, every named reference has a name, nested
-/// objects are complete or absent, and a song with no title at all is not a track.
+/// Fills in what a service, a stored snapshot or the media server left out, so every field the contract promises is present
+/// with its type. A song with no title at all is not a track.
 /// </summary>
 internal static class V2TrackShape
 {

@@ -101,11 +101,7 @@ public sealed class PlaybackReader(
         { Outcome = outcome, Attempts = sample.Attempts };
     }
 
-    /// <summary>
-    /// The service a play is said to come from: the one that delivered it. A kept copy is served by Allstarr itself
-    /// (its source is "allstarr", its id the recording), so it names the service the copy was downloaded from; a
-    /// service that cannot deliver audio is never named.
-    /// </summary>
+    /// <summary>The service that delivered a play. A kept copy names the service it was downloaded from, not Allstarr.</summary>
     private async Task<ItemDetailsProvider?> ProviderAsync(HttpContext http, ProtocolExecutionContext execution, string? provider, string? itemId,
         Guid? keptRecording)
     {

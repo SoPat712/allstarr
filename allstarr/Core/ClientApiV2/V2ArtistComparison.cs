@@ -19,11 +19,7 @@ internal static class V2ArtistComparison
         albums.Where(album => !string.IsNullOrWhiteSpace(album.Title)).OrderBy(album => album.Year == null)
             .ThenByDescending(album => album.Year).Take(AlbumsShown).ToArray();
 
-    /// <summary>
-    /// A service artist's albums: those it leads first, newest first, then features and compilations it only appears on,
-    /// which a service lists among its albums but say little about which act it is. An album without an artist counts as
-    /// its own.
-    /// </summary>
+    /// <summary>A service artist's albums, newest first, those it only appears on last. An album without an artist counts as its own.</summary>
     internal static IReadOnlyList<V2AlbumPreview> Newest(string name, IEnumerable<Album> albums)
     {
         var artist = FuzzyMatcher.NormalizeForMatching(name);
@@ -43,11 +39,7 @@ internal static class V2ArtistComparison
     internal static int? SongCount(IReadOnlyCollection<Album>? albums) =>
         albums is { Count: > 0 } && albums.All(album => album.SongCount is > 0) ? albums.Sum(album => album.SongCount!.Value) : null;
 
-    /// <summary>
-    /// What the two share: album titles when both sides' albums are known, and songs with the same ISRC when the songs
-    /// were compared, and the releases the service artist has in common with one already linked to the library artist.
-    /// Null when nothing could be compared.
-    /// </summary>
+    /// <summary>The album titles, songs (by ISRC) and releases the two share; null when nothing could be compared.</summary>
     internal static V2ArtistInCommon? InCommon(string name, IReadOnlyList<string>? libraryAlbums, IReadOnlyCollection<Album>? serviceAlbums,
         int? sharedSongs, IReadOnlyList<LibraryGuestAlbum>? guestAlbums = null, (string Source, string SourceName, IReadOnlyCollection<Album> Albums)? linked = null)
     {

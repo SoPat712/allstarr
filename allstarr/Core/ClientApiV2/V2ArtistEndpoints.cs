@@ -54,9 +54,7 @@ public sealed partial class V2ArtistEndpoints(V2TrackReader tracks, IProtocolPro
                     artistAlbums = found.Where(item => V2Ids.IsValidSource(item.Id, V2IdKind.Album)).Select(item => V2AlbumEndpoints.Summary(item.Id, item))
                         .DistinctBy(item => item.Id).Take(AlbumLimit).ToArray();
                 }
-                // The listener's own artist of this name: the same one when shared songs, the same MusicBrainz artist id
-                // or a person say so. The albums this page loaded are compared with the library artist's only as a hint
-                // for a person; they link nothing.
+                // The listener's own artist of this name. The albums this page loaded are only a hint for a person comparing the two.
                 if (libraryArtists != null)
                     (libraryArtist, couldBe) = await libraryArtists.IdentifyAsync(http, execution, parsed.provider!, parsed.externalId!, metadata.Name,
                         albums, found, ArtistMusicBrainzIds.Of(metadata.ProviderIds));

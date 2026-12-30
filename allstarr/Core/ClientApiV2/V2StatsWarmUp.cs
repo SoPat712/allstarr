@@ -3,9 +3,8 @@ using allstarr.Core.Protocols;
 namespace allstarr.Core.ClientApiV2;
 
 /// <summary>
-/// Reads a listener's recaps the way their app's first open does, so the song ids and refs behind each recap's top
-/// songs are already known when the app asks. It runs from the warm-up, with the server's own media-server credentials
-/// in place of a listener's request.
+/// Reads a listener's recaps as their app's first open does, with the server's own media-server credentials, so the ids and refs
+/// behind each recap's top songs are known when the app asks.
 /// </summary>
 public sealed class V2StatsWarmUp(V2MeEndpoints me, IBackendLibraryPermissionSource permissions, IServiceProvider services)
 {

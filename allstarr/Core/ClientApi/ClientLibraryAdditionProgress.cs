@@ -5,10 +5,7 @@ using allstarr.Core.Storage;
 
 namespace allstarr.Core.ClientApi;
 
-/// <summary>
-/// What an addition is doing, in the steps a listener would name, read from the run's stored plan. An app shows it as
-/// a notice, so the words say what happened to the song and what can be done, not which part of the server stopped.
-/// </summary>
+/// <summary>What an addition is doing, in the steps and words of a listener: apps show it as a notice.</summary>
 internal static class ClientLibraryAdditionProgress
 {
     // The order a song goes through them. The scan is the media server's, so it ends when the item shows up there.

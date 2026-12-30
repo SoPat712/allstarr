@@ -55,9 +55,8 @@ public sealed record AlbumReviewPage(
     [property: JsonPropertyName("problem"), Description("Why the last check stopped before it was done.")] string? Problem = null);
 
 /// <summary>
-/// The library's albums beside the service albums they are, for the dashboard: which were linked by their songs, which
-/// a person decided, and which nothing settles. What a check found is saved per album, so the list asks no service; the
-/// answers themselves stay with <see cref="LibraryAlbumLinks"/>, which apps read too.
+/// The library's albums beside the service albums they are, for the dashboard. What a check found is saved per album, so the
+/// list asks no service; people's answers stay with <see cref="LibraryAlbumLinks"/>.
 /// </summary>
 public sealed class LibraryAlbumReview(IDbContextFactory<AllstarrDbContext> factory, V2LibraryAlbums versions, V2AlbumEndpoints albums,
     V2TrackReader tracks, LibraryAlbumLinks links, IBackendLibraryAccessResolver access, IBackendLibraryPermissionSource permissions,
@@ -117,11 +116,7 @@ public sealed class LibraryAlbumReview(IDbContextFactory<AllstarrDbContext> fact
         return Shape(album, saved, (await links.ReadAsync(context, [album.Id], token)).GetValueOrDefault(album.Id));
     }
 
-    /// <summary>
-    /// The albums a check that began at <paramref name="since"/> still has to look at: those never checked or not wholly,
-    /// and, unless it is only for new ones, those without a service album and those linked long ago. <c>Done</c> counts
-    /// what it has looked at already.
-    /// </summary>
+    /// <summary>The albums a check that began at <paramref name="since"/> still has to look at, and in <c>Done</c> how many it has looked at.</summary>
     internal async Task<(IReadOnlyList<string> Left, int Done)> DueAsync(ProtocolExecutionContext context, DateTimeOffset since, bool newOnly, CancellationToken token)
     {
         var library = await ReadLibraryAsync(context, token);

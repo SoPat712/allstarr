@@ -20,9 +20,8 @@ public sealed record V2AlbumLinkRequest
 }
 
 /// <summary>
-/// "Same album" and "Not the same": a person's answer when the songs could not tie a library album to a service album,
-/// or tied the wrong one. An administrator's answer covers the whole household and a listener's covers only them; a
-/// listener's own answer wins over the household's for that listener.
+/// A person's answer to whether a library album and a service album are one. An administrator's answer covers the household; a
+/// listener's own answer covers only them and goes before the household's.
 /// </summary>
 public sealed class V2AlbumLinkEndpoints(LibraryAlbumLinks links, V2LibraryAlbums libraryAlbums, V2AlbumEndpoints albums, V2TrackReader tracks,
     IBackendLibraryAccessResolver libraryAccess)

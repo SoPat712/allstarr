@@ -6,9 +6,8 @@ using allstarr.Core.Protocols;
 namespace allstarr.Core.ClientApiV2;
 
 /// <summary>
-/// Reads a playback by the id resolve returned, or by the X-Allstarr-Playback-Request id a media-server stream
-/// (/Audio/{id}/stream) answered with. The second is kept with the playback start, so it still answers after the
-/// stream closes, as it does when an app has already pulled the whole file.
+/// Reads a playback by the id resolve returned, or by the X-Allstarr-Playback-Request id of a media-server stream, which still
+/// answers after the stream has closed.
 /// </summary>
 public sealed class V2PlaybackStatusReader(V2ServingStreams serving, PlaybackReader started, IProviderRegistry registry,
     TimeProvider clock)

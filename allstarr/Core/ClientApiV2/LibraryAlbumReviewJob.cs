@@ -12,9 +12,8 @@ namespace allstarr.Core.ClientApiV2;
 public sealed record LibraryAlbumReviewPayload(Guid UserId, bool NewOnly = false);
 
 /// <summary>
-/// Looks for the library's albums on the services, one at a time with a pause between them, so the dashboard can show
-/// which are linked and ask about the rest. What each check saves is its progress: after a restart the next album is
-/// the next one without a result.
+/// Looks for the library's albums on the services, one at a time with a pause between them. What each check saves is its
+/// progress: after a restart it goes on with the next album without a result.
 /// </summary>
 public sealed class LibraryAlbumReviewJob(IDbContextFactory<AllstarrDbContext> factory, DurableJobQueue jobs, IBackendLibraryAccessResolver libraryAccess) : IDurableJobHandler
 {

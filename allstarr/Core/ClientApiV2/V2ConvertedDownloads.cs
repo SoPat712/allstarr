@@ -4,10 +4,8 @@ using allstarr.Core.Playback;
 namespace allstarr.Core.ClientApiV2;
 
 /// <summary>
-/// Converted copies kept as files, for downloads. A converted stream has no length and cannot resume, and a download
-/// over a poor connection has to. So a download's conversion is made once into a file, and that file is served with a
-/// length and byte ranges. A copy belongs to no listener: it is reached only through a stream link, which resolve gives
-/// to listeners allowed the song.
+/// Converted copies kept as files, for downloads: a converted stream has no length and can't resume, and a file can. A copy
+/// belongs to no listener; it is reached only through a stream link, which resolve gives to listeners allowed the song.
 /// </summary>
 public sealed class V2ConvertedDownloads
 {
