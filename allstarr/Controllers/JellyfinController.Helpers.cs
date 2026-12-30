@@ -84,66 +84,6 @@ public partial class JellyfinController
             : null;
     }
 
-    internal static string? ExtractImageTag(JsonElement item, string imageType)
-    {
-        if (item.TryGetProperty("ImageTags", out var imageTags) &&
-            imageTags.ValueKind == JsonValueKind.Object)
-        {
-            foreach (var imageTag in imageTags.EnumerateObject())
-            {
-                if (string.Equals(imageTag.Name, imageType, StringComparison.OrdinalIgnoreCase))
-                {
-                    return imageTag.Value.GetString();
-                }
-            }
-        }
-
-        if (string.Equals(imageType, "Primary", StringComparison.OrdinalIgnoreCase) &&
-            item.TryGetProperty("PrimaryImageTag", out var primaryImageTag))
-        {
-            return primaryImageTag.GetString();
-        }
-
-        return null;
-    }
-
-    // Finer requests unrelated item lists through this path; mutate playlist payloads only.
-    private bool ShouldProcessSpotifyPlaylistCounts(JsonDocument response, string? includeItemTypes)
-    {
-        if (!_spotifySettings.Enabled)
-        {
-            return false;
-        }
-
-        if (response.RootElement.ValueKind != JsonValueKind.Object ||
-            !response.RootElement.TryGetProperty("Items", out var items) ||
-            items.ValueKind != JsonValueKind.Array)
-        {
-            return false;
-        }
-
-        var requestedTypes = ParseItemTypes(includeItemTypes);
-        if (requestedTypes != null && requestedTypes.Length > 0)
-        {
-            return requestedTypes.Contains("Playlist", StringComparer.OrdinalIgnoreCase);
-        }
-
-        foreach (var item in items.EnumerateArray())
-        {
-            if (!item.TryGetProperty("Type", out var typeProp))
-            {
-                continue;
-            }
-
-            if (string.Equals(typeProp.GetString(), "Playlist", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     // Some clients leave '&' unescaped inside SearchTerm, defeating model binding.
     internal static string? RecoverSearchTermFromRawQuery(string? rawQueryString)
     {

@@ -1,5 +1,6 @@
 using System.Net;
 using allstarr.Core.Capabilities;
+using allstarr.Core.Protocols;
 using allstarr.Filters;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
@@ -17,12 +18,10 @@ public partial class SubsonicController
         var id = parameters.GetValueOrDefault("id", "");
         var format = parameters.GetValueOrDefault("f", "xml");
         if (string.IsNullOrWhiteSpace(id))
-            return DownloadError(format, 10, "Missing id parameter", StatusCodes.Status400BadRequest);
+            return ErrorWithStatus(format, 10, "Missing id parameter", StatusCodes.Status400BadRequest);
 
         var (isExternal, provider, externalId) = _localLibraryService.ParseSongId(id);
-        if (isExternal && _libraryIndex != null &&
-            await _libraryIndex.ResolveKnownTrackAsync(CurrentProtocolContext, id, HttpContext.RequestAborted) is { } nativeId &&
-            await HttpContext.RequestServices.GetRequiredService<allstarr.Core.Protocols.CleanOnlyProtocolContent>().AllowsAsync(HttpContext, nativeId))
+        if (isExternal && await LibraryCopyAsync(id) is { } nativeId)
         {
             id = nativeId;
             parameters = parameters.SetValue("id", nativeId);
@@ -30,8 +29,8 @@ public partial class SubsonicController
         }
         if (!isExternal)
         {
-            if (!await HttpContext.RequestServices.GetRequiredService<allstarr.Core.Protocols.CleanOnlyProtocolContent>().AllowsAsync(HttpContext, id))
-                return StatusCode(403, new { error = allstarr.Core.Protocols.CleanOnlyProtocolContent.UnavailableMessage });
+            if (!await HttpContext.RequestServices.GetRequiredService<CleanOnlyProtocolContent>().AllowsAsync(HttpContext, id))
+                return StatusCode(403, new { error = CleanOnlyProtocolContent.UnavailableMessage });
             var endpoint = Request.Path.Value?.TrimStart('/') ?? "rest/download";
             return await _proxyService.RelayMediaAsync(endpoint, parameters, HttpContext.RequestAborted, Request.Headers);
         }
@@ -44,22 +43,14 @@ public partial class SubsonicController
             if (result is IStatusCodeActionResult { StatusCode: >= 400 } failure)
             {
                 var error = SubsonicExceptionFilter.Map(new HttpRequestException(null, null, (HttpStatusCode)failure.StatusCode.Value));
-                return DownloadError(format, error.Code, error.Message, failure.StatusCode.Value);
+                return ErrorWithStatus(format, error.Code, error.Message, failure.StatusCode.Value);
             }
             return result;
         }
         catch (Exception exception)
         {
             var error = SubsonicExceptionFilter.Map(exception, HttpContext.RequestAborted.IsCancellationRequested);
-            return DownloadError(format, error.Code, error.Message, error.StatusCode);
+            return ErrorWithStatus(format, error.Code, error.Message, error.StatusCode);
         }
-    }
-
-    private IActionResult DownloadError(string format, int code, string message, int statusCode)
-    {
-        var result = _responseBuilder.CreateError(format, code, message);
-        if (result is JsonResult json) json.StatusCode = statusCode;
-        if (result is ContentResult content) content.StatusCode = statusCode;
-        return result;
     }
 }

@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using allstarr.Models.Domain;
 using allstarr.Models.Settings;
 using allstarr.Services.Local;
@@ -22,7 +21,6 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Favorites;
 using allstarr.Core.Playback;
 using allstarr.Core.Matching;
-using SkiaSharp;
 using allstarr.Core.Music;
 
 namespace allstarr.Controllers;
@@ -37,8 +35,6 @@ namespace allstarr.Controllers;
 [ServiceFilter(typeof(CleanOnlyProtocolFilter), Order = int.MinValue + 2)]
 public partial class JellyfinController : ControllerBase
 {
-    private const int MaximumArtworkBytes = 10 * 1024 * 1024;
-
     private readonly JellyfinSettings _settings;
     private readonly SpotifyImportSettings _spotifySettings;
     private readonly ScrobblingSettings _scrobblingSettings;
@@ -144,10 +140,7 @@ public partial class JellyfinController : ControllerBase
         }
     }
 
-    private Task<Song?> GetProviderSongAsync(
-        string provider,
-        string externalId,
-        CancellationToken cancellationToken = default) =>
+    private Task<Song?> GetProviderSongAsync(string provider, string externalId) =>
         _providerGateway.GetSongAsync(HttpContext.RequireProtocolExecutionContext(), provider, externalId);
 
     // A page about a song shows what its service says about it, which a search's line doesn't have.
@@ -173,87 +166,28 @@ public partial class JellyfinController : ControllerBase
             ? await reader.AlbumAsync(protocol, albumId, cancellationToken)
             : null;
 
-    private Task<Artist?> GetProviderArtistAsync(
-        string provider,
-        string externalId,
-        CancellationToken cancellationToken = default) =>
+    private Task<Artist?> GetProviderArtistAsync(string provider, string externalId) =>
         _providerGateway.GetArtistAsync(HttpContext.RequireProtocolExecutionContext(), provider, externalId);
 
     // A service artist's page also lists the same artist's albums from other services.
-    private async Task<List<Album>> GetProviderArtistAlbumsAsync(
-        string provider,
-        string externalId,
-        CancellationToken cancellationToken = default,
-        Task<Artist?>? artist = null) =>
+    private async Task<List<Album>> GetProviderArtistAlbumsAsync(string provider, string externalId, Task<Artist?>? artist = null) =>
         artist != null && HttpContext.RequestServices.GetService<StreamingArtistCatalog>() is { } catalog
             ? await catalog.AlbumsAsync(HttpContext.RequireProtocolExecutionContext(), provider, externalId, artist)
             : MusicAlbumReleases.Collapse(await _providerGateway.GetArtistAlbumsAsync(HttpContext.RequireProtocolExecutionContext(), provider, externalId));
 
-    private Task<List<Song>> GetProviderArtistTracksAsync(
-        string provider,
-        string externalId,
-        CancellationToken cancellationToken = default) =>
-        _providerGateway.GetArtistTracksAsync(HttpContext.RequireProtocolExecutionContext(), provider, externalId);
-
-    // An album whose source has no art shows the cover of one of its saved songs.
-    private async Task<string?> SavedSongCoverAsync(string albumId, CancellationToken cancellationToken)
+    private async Task<(Artist Artist, List<Album> Albums)?> GetProviderArtistPageAsync(string provider, string externalId)
     {
-        foreach (var songId in (await SavedAlbumAsync(albumId, cancellationToken))?.Songs.Take(3).Select(item => item.Id) ?? [])
+        var artist = await GetProviderArtistAsync(provider, externalId);
+        if (artist == null) return null;
+        var albums = await GetProviderArtistAlbumsAsync(provider, externalId, Task.FromResult<Artist?>(artist));
+        foreach (var album in albums)
         {
-            var song = _localLibraryService.ParseExternalId(songId);
-            if (!song.isExternal || song.type != "song") continue;
-            var cover = await GetProviderImageUrlAsync(song.provider!, "song", song.externalId!, cancellationToken);
-            if (!ProviderArtworkFallback.IsFallback(song.provider, cover, "song")) return cover;
+            if (string.IsNullOrEmpty(album.Artist)) album.Artist = artist.Name;
+            if (string.IsNullOrEmpty(album.ArtistId)) album.ArtistId = artist.Id;
         }
-        return null;
-    }
-
-    private async Task<string?> GetProviderImageUrlAsync(
-        string provider,
-        string resourceKind,
-        string externalId,
-        CancellationToken cancellationToken)
-    {
-        using var resolving = allstarr.Core.Operations.RequestTiming.Current?.Stage("resolve");
-        var kind = resourceKind switch
-        {
-            "song" => ProviderResourceKind.Track,
-            "album" => ProviderResourceKind.Album,
-            "artist" => ProviderResourceKind.Artist,
-            "playlist" => ProviderResourceKind.Playlist,
-            _ => (ProviderResourceKind?)null
-        };
-        var protocol = ImageContext(cancellationToken);
-        if (protocol?.Actor == null)
-        {
-            return kind.HasValue
-                ? (await _providerGateway.GetPublicArtworkUriAsync(
-                    provider, kind.Value, externalId, cancellationToken, storedRecordingOnly: provider == "allstarr"))?.AbsoluteUri
-                : null;
-        }
-
-        var cover = resourceKind switch
-        {
-            "song" => await _providerGateway.GetStoredSongArtworkAsync(protocol, provider, externalId) ??
-                (await _providerGateway.GetSongAsync(protocol, provider, externalId))?.CoverArtUrl,
-            "album" => await _providerGateway.GetStoredAlbumArtworkAsync(protocol, provider, externalId) ??
-                (await _providerGateway.GetAlbumAsync(protocol, provider, externalId))?.CoverArtUrl,
-            "artist" => (await _providerGateway.GetArtistAsync(protocol, provider, externalId))?.ImageUrl,
-            "playlist" => (await _providerGateway.GetPlaylistAsync(protocol, provider, externalId))?.CoverUrl,
-            _ => null
-        };
-        // A source that only reads playlists has no song details of its own; the artwork saved with the song still shows.
-        if (resourceKind is not ("song" or "album") || !ProviderArtworkFallback.IsFallback(provider, cover, resourceKind) || !kind.HasValue)
-            return cover;
-        try
-        {
-            return (await _providerGateway.GetPublicArtworkUriAsync(provider, kind.Value, externalId, cancellationToken))?.AbsoluteUri ?? cover;
-        }
-        catch (Exception error) when (error is not OperationCanceledException)
-        {
-            _logger.LogDebug(error, "Stored artwork unavailable for {Provider}/{ExternalId}", provider, externalId);
-            return cover;
-        }
+        if (_providerGateway is ProtocolProviderGateway gateway)
+            gateway.QueueAlbumPrefetch(HttpContext.RequireProtocolExecutionContext(), albums.Select(album => album.Id));
+        return (artist, albums);
     }
 
     #region Items
@@ -352,19 +286,8 @@ public partial class JellyfinController : ControllerBase
                 }
 
             case "artist":
-                var artist = await GetProviderArtistAsync(provider, externalId, cancellationToken);
-                if (artist == null) return _itemProtocolAdapter.ShapeNotFound("Artist");
-                var albums = await GetProviderArtistAlbumsAsync(provider, externalId, cancellationToken, Task.FromResult<Artist?>(artist));
-
-                foreach (var a in albums)
-                {
-                    if (string.IsNullOrEmpty(a.Artist)) a.Artist = artist.Name;
-                    if (string.IsNullOrEmpty(a.ArtistId)) a.ArtistId = artist.Id;
-                }
-
-                if (_providerGateway is ProtocolProviderGateway gateway)
-                    gateway.QueueAlbumPrefetch(HttpContext.RequireProtocolExecutionContext(), albums.Select(album => album.Id));
-                return _itemProtocolAdapter.ShapeArtist(artist, albums);
+                return await GetProviderArtistPageAsync(provider, externalId) is { } page
+                    ? _itemProtocolAdapter.ShapeArtist(page.Artist, page.Albums) : _itemProtocolAdapter.ShapeNotFound("Artist");
 
             default:
                 var s = await GetProviderSongPageAsync(provider, externalId);
@@ -393,7 +316,7 @@ public partial class JellyfinController : ControllerBase
         string? selectedArtistId = null,
         ExternalArtistRelation artistRelation = ExternalArtistRelation.All)
     {
-        using var merging = type == "album" ? allstarr.Core.Operations.RequestTiming.Current?.Stage("merge") : null;
+        using var merging = type == "album" ? RequestTiming.Current?.Stage("merge") : null;
         var items = await ReadExternalChildRowsAsync(provider, type, externalId, includeItemTypes,
             cancellationToken, selectedArtistId, artistRelation);
         if (items != null && type == "album") items = await WithLibraryCopiesAsync(items, cancellationToken);
@@ -463,596 +386,12 @@ public partial class JellyfinController : ControllerBase
         var (isExternal, provider, externalId) = _localLibraryService.ParseSongId(artistIdOrName);
 
         if (isExternal)
-        {
-            var artist = await GetProviderArtistAsync(provider!, externalId!);
-            if (artist == null)
-            {
-                return _responseBuilder.CreateError(404, "Artist not found");
-            }
-
-            var albums = await GetProviderArtistAlbumsAsync(provider!, externalId!, artist: Task.FromResult<Artist?>(artist));
-            foreach (var a in albums)
-            {
-                if (string.IsNullOrEmpty(a.Artist)) a.Artist = artist.Name;
-                if (string.IsNullOrEmpty(a.ArtistId)) a.ArtistId = artist.Id;
-            }
-
-            if (_providerGateway is ProtocolProviderGateway gateway)
-                gateway.QueueAlbumPrefetch(HttpContext.RequireProtocolExecutionContext(), albums.Select(album => album.Id));
-            return _responseBuilder.CreateArtistResponse(artist, albums);
-        }
+            return await GetProviderArtistPageAsync(provider!, externalId!) is { } page
+                ? _responseBuilder.CreateArtistResponse(page.Artist, page.Albums)
+                : _responseBuilder.CreateError(404, "Artist not found");
 
         var (jellyfinArtist, statusCode) = await _proxyService.GetArtistAsync(artistIdOrName, Request.Headers);
-        if (jellyfinArtist == null)
-        {
-            return HandleProxyResponse(null, statusCode);
-        }
         return HandleProxyResponse(jellyfinArtist, statusCode);
-    }
-
-    #endregion
-
-    #region Images
-
-    [HttpGet("Items/{itemId}/Images/{imageType}")]
-    [HttpGet("Items/{itemId}/Images/{imageType}/{imageIndex}")]
-    [HttpHead("Items/{itemId}/Images/{imageType}")]
-    [HttpHead("Items/{itemId}/Images/{imageType}/{imageIndex}")]
-    public async Task<IActionResult> GetImage(
-        string itemId,
-        string imageType,
-        int imageIndex = 0,
-        [FromQuery] int? maxWidth = null,
-        [FromQuery] int? maxHeight = null,
-        [FromQuery(Name = "tag")] string? tag = null,
-        [FromQuery(Name = "format")] string? requestedFormat = null,
-        [FromQuery] int? fillWidth = null,
-        [FromQuery] int? fillHeight = null,
-        [FromQuery] int? width = null,
-        [FromQuery] int? height = null)
-    {
-        maxWidth = new[] { maxWidth, fillWidth, width }.Where(value => value > 0).Min();
-        maxHeight = new[] { maxHeight, fillHeight, height }.Where(value => value > 0).Min();
-        if (string.IsNullOrWhiteSpace(itemId))
-        {
-            return NotFound();
-        }
-
-        var imageKey = _virtualPlaylistProtocolAdapter.IsVirtualPlaylistId(itemId) || itemId.StartsWith("ext-", StringComparison.OrdinalIgnoreCase)
-            ? CacheKeyBuilder.BuildImageVariantKey(itemId, imageType, imageIndex, tag, maxWidth, maxHeight,
-                Request.Query["quality"], requestedFormat, HttpContext.GetProtocolExecutionContext()?.Actor?.EffectiveUserId)
-            : null;
-        if (_virtualPlaylistProtocolAdapter.IsVirtualPlaylistId(itemId) || PlaylistIdHelper.IsExternalPlaylist(itemId))
-        {
-            var found = await _virtualPlaylistProtocolAdapter.GetMixCoverAsync(
-                HttpContext.GetProtocolExecutionContext(), itemId, HttpContext.RequestAborted);
-            if (found is { } cover)
-                return imageType.Equals("Primary", StringComparison.OrdinalIgnoreCase) && imageIndex == 0
-                    ? await _mixCoverImages.CreateResponseAsync(cover.Input, HttpContext, owner: cover.Owner, cacheVariant: imageKey) : MissingExternalImage();
-        }
-
-        if (_virtualPlaylistProtocolAdapter.IsVirtualPlaylistId(itemId))
-        {
-            var sourceId = await _virtualPlaylistProtocolAdapter.GetImageSourceIdAsync(
-                HttpContext.GetProtocolExecutionContext(), itemId, HttpContext.RequestAborted);
-            if (sourceId == null) return MissingExternalImage();
-            return PlaylistIdHelper.IsExternalPlaylist(sourceId)
-                ? await GetPlaylistImage(sourceId, maxWidth, maxHeight, requestedFormat, imageKey, tag)
-                : await RelayCurrentRequestToPlaylistTargetAsync(
-                    Request.Path.Value!, itemId, sourceId);
-        }
-
-        if (PlaylistIdHelper.IsExternalPlaylist(itemId))
-        {
-            return await GetPlaylistImage(itemId, maxWidth, maxHeight, requestedFormat, imageKey, tag);
-        }
-
-        var (isExternal, provider, type, externalId) = _localLibraryService.ParseExternalId(itemId);
-
-        if (!isExternal)
-        {
-            return await RelayCurrentRequestAsync(Request.Path.Value!.TrimStart('/'));
-        }
-
-        if (type == "artist")
-        {
-            var url = await ResolveArtistImageUrlAsync(provider!, externalId!, HttpContext.RequestAborted);
-            if (url == null) return MissingExternalImage();
-            imageKey += ":artist-v1:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(url)));
-        }
-
-        // An app that draws its own placeholder for a cover that does not exist is answered "no picture" where other
-        // apps get the service's mark, and its pictures are remembered apart from theirs. Every address of the native
-        // API asks that way; on this route an app says so with standin=0.
-        var native = HttpContext.Items.ContainsKey(allstarr.Core.ClientApiV2.V2ArtworkUrls.RequestMark) || Request.Query["standin"] == "0";
-        if (native) imageKey += ":native";
-        return await CachedImageAsync(imageKey!, provider!, maxWidth ?? maxHeight, requestedFormat, ReadAsync, artist: type == "artist" || native,
-            tryAgain: native);
-
-        async Task<ResolvedMediaAsset?> ReadAsync(CancellationToken token)
-        {
-            try
-            {
-                var asset = await ResolveExternalImageAsync(provider!, type!, externalId!, retryTransientFailures: true,
-                    maxWidth, maxHeight, imageRevision: tag, cancellationToken: token, standIn: !native);
-                if (asset != null) return asset;
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-            catch (Exception ex) { _logger.LogWarning(ex, "Failed to fetch cover art for {Provider}/{ExternalId}", provider, externalId); }
-
-            if (type == "artist")
-                return await ResolveExternalImageAsync(provider!, type, externalId!, width: maxWidth, height: maxHeight,
-                    imageRevision: tag, cancellationToken: token, standIn: !native);
-
-            (bool isExternal, string? provider, string? type, string? externalId) album = default;
-            if (type == "song" && HttpContext.GetProtocolExecutionContext() is { } protocol)
-            {
-                try
-                {
-                    var song = await _providerGateway.GetStoredSongAsync(ImageContext(token)!, provider!, externalId!);
-                    album = _localLibraryService.ParseExternalId(song?.AlbumId ?? "");
-                    if (album.isExternal && album.type == "album" &&
-                        await ResolveExternalImageAsync(album.provider!, "album", album.externalId!, width: maxWidth, height: maxHeight,
-                            storedOnly: true, imageRevision: tag, cancellationToken: token, standIn: !native) is { } albumCover)
-                        return albumCover;
-                }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-                catch (Exception ex) { _logger.LogDebug(ex, "Stored album artwork unavailable for {ItemId}", itemId); }
-            }
-            if (type != "song") return null;
-            if (await ResolveExternalImageAsync(provider!, type, externalId!, width: maxWidth, height: maxHeight,
-                    imageRevision: tag, cancellationToken: token, standIn: !native, fromFile: true) is { } own) return own;
-            // Nothing is left but to ask for the album's cover, which may load where the song's didn't.
-            return album is { isExternal: true, type: "album" }
-                ? await ResolveExternalImageAsync(album.provider!, "album", album.externalId!, width: maxWidth, height: maxHeight,
-                    imageRevision: tag, cancellationToken: token, standIn: false)
-                : null;
-        }
-    }
-
-    [HttpGet("Items/{itemId}/Images/{imageType}/{imageIndex}/{tag}/{format}/{maxWidth}/{maxHeight}/{percentPlayed}/{unplayedCount}")]
-    [HttpHead("Items/{itemId}/Images/{imageType}/{imageIndex}/{tag}/{format}/{maxWidth}/{maxHeight}/{percentPlayed}/{unplayedCount}")]
-    public Task<IActionResult> GetImageByPath(
-        string itemId,
-        string imageType,
-        int imageIndex,
-        string tag,
-        string format,
-        int maxWidth,
-        int maxHeight,
-        double percentPlayed,
-        int unplayedCount,
-        [FromQuery] int? fillWidth = null,
-        [FromQuery] int? fillHeight = null,
-        [FromQuery] int? width = null,
-        [FromQuery] int? height = null) =>
-        GetImage(itemId, imageType, imageIndex, maxWidth, maxHeight, tag, format, fillWidth, fillHeight, width, height);
-
-    private async Task<ResolvedMediaAsset?> ResolveExternalImageAsync(
-        string provider,
-        string resourceKind,
-        string resourceId,
-        bool retryTransientFailures = false,
-        int? width = null,
-        int? height = null,
-        bool storedOnly = false,
-        string? imageRevision = null,
-        CancellationToken? cancellationToken = null,
-        bool standIn = true,
-        bool fromFile = false)
-    {
-        var requestToken = cancellationToken ?? HttpContext.RequestAborted;
-        var actor = HttpContext.GetProtocolExecutionContext()?.Actor;
-        // Separate revisions keep shared source artwork from reusing a listener-scoped saved-song fallback.
-        var revision = resourceKind switch
-        {
-            "album" => JellyfinItemArtwork.AlbumArtRevision + ":source",
-            "song" => JellyfinItemArtwork.AlbumArtRevision,
-            _ => null
-        };
-        var sourceRevision = revision;
-        string? artistImage = null;
-        if (resourceKind == "artist")
-        {
-            artistImage = await ResolveArtistImageUrlAsync(provider, resourceId, requestToken);
-            if (artistImage == null) return null;
-            revision = "artist-v1:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(artistImage)));
-        }
-        if (imageRevision != null) revision += ":" + imageRevision;
-        // A request that wants no stand-in keeps its pictures apart: a picture is remembered resized, and a resized mark
-        // can no longer be told from a cover.
-        if (!standIn)
-        {
-            revision += ":no-stand-in";
-            sourceRevision += ":no-stand-in";
-        }
-        var identity = new MediaAssetIdentity(
-            resourceKind is "song" or "album" or "artist" ? null : actor?.EffectiveUserId,
-            null,
-            provider,
-            resourceKind,
-            resourceId,
-            Revision: revision,
-            Width: width > 0 ? width : null,
-            Height: height > 0 ? height : null);
-        var albumFallback = false;
-
-        // A song whose source names no cover, or one that can't be loaded, may carry one in its own file. That is a request
-        // to the source, so it comes last, after every picture that is stored and before a stand-in. Many apps ask for
-        // pictures without a sign-in: like a cover's address, the file is then read only for an id that names the source.
-        async Task<MediaAssetSource?> FileCoverAsync(CancellationToken token) => resourceKind == "song" && (actor != null || provider != "allstarr") &&
-            await _providerGateway.ReadSongFileCoverAsync(provider, resourceId, MaximumArtworkBytes, token) is { } cover
-                ? new(cover.Bytes, cover.ContentType) : null;
-        if (fromFile) return await _mediaAssets.ResolveAsync(identity, FileCoverAsync, MaximumArtworkBytes, requestToken);
-
-        async Task<MediaAssetSource?> FetchAsync(CancellationToken token, bool useListenerFallback)
-        {
-            async Task<MediaAssetSource?> Fetch()
-            {
-                if (resourceKind == "playlist" &&
-                    ImageContext(token) is { Actor: not null } protocol)
-                {
-                    var artwork = await _providerGateway.ResolvePlaylistArtworkAsync(
-                        protocol, provider, resourceId, MaximumArtworkBytes);
-                    if (artwork != null)
-                        return new MediaAssetSource(artwork.Bytes, artwork.ContentType);
-                }
-
-                string? coverUrl;
-                if (storedOnly)
-                {
-                    using var resolving = allstarr.Core.Operations.RequestTiming.Current?.Stage("resolve");
-                    coverUrl = (await _providerGateway.GetStoredAlbumAsync(ImageContext(token)!, provider, resourceId))?.CoverArtUrl;
-                }
-                else coverUrl = artistImage ?? await GetProviderImageUrlAsync(provider, resourceKind, resourceId, token);
-                if ((storedOnly || actor == null) && string.IsNullOrWhiteSpace(coverUrl)) return null;
-                if (resourceKind == "artist" && coverUrl?.StartsWith("/Items/", StringComparison.Ordinal) == true)
-                {
-                    var path = coverUrl.Split('?', 2);
-                    var libraryId = Uri.UnescapeDataString(path[0].Split('/')[2]);
-                    var image = await _proxyService.GetImageAsync(libraryId, maxWidth: width, maxHeight: height,
-                        imageTag: path.Length == 2 ? Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(path[1])["tag"].ToString() : null,
-                        clientHeaders: Request.Headers).WaitAsync(token);
-                    return image.Body != null && image.ContentType != null ? new(image.Body, image.ContentType) : null;
-                }
-                if (resourceKind == "artist" && await ArtistArtworkCache.IsPlaceholderAsync(_cache, provider, coverUrl)) return null;
-                if (resourceKind == "album" && ProviderArtworkFallback.IsFallback(provider, coverUrl, resourceKind))
-                {
-                    if (storedOnly || actor?.EffectiveUserId == null) return null;
-                    if (!useListenerFallback) { albumFallback = true; return null; }
-                    if (await SavedSongCoverAsync($"ext-{provider}-album-{resourceId}", token) is { } songCover)
-                        coverUrl = songCover;
-                }
-                if (ProviderArtworkFallback.IsFallback(provider, coverUrl, resourceKind))
-                    return standIn ? await FileCoverAsync(token) ?? await ProviderArtworkFallback.ReadCoverAsync(HttpContext.RequestServices, provider,
-                        width.HasValue && height.HasValue ? Math.Max(width.Value, height.Value) : width ?? height, token, coverUrl) : null;
-                if (!OutboundRequestGuard.TryCreateSafeHttpUri(
-                        coverUrl, out var coverUri, out var validationReason) ||
-                    coverUri == null)
-                {
-                    _logger.LogDebug(
-                        "No usable external image URL for {Type} {Provider}/{ExternalId}: {Reason}",
-                        resourceKind,
-                        provider,
-                        resourceId,
-                        validationReason);
-                    return null;
-                }
-
-                var originalCoverUri = coverUri;
-                coverUri = SelectExternalArtworkVariant(
-                    coverUri, provider, width, height);
-                using var fetching = allstarr.Core.Operations.RequestTiming.Current?.Stage("fetch");
-                HttpResponseMessage response;
-                var external = ExternalArtworkClient();
-                try { response = await external.GetAsync(coverUri, token); }
-                catch (OperationCanceledException) when (!token.IsCancellationRequested)
-                {
-                    // A transport timeout is transient; a disconnected listener is not retried.
-                    response = await external.GetAsync(coverUri, token);
-                }
-                using var responseLifetime = response;
-                if (response.StatusCode is System.Net.HttpStatusCode.TooManyRequests or
-                    System.Net.HttpStatusCode.ServiceUnavailable)
-                    throw new HttpRequestException(
-                        $"Transient error: {response.StatusCode}", null, response.StatusCode);
-                var declared = response.Content.Headers.ContentType?.MediaType;
-                if (!response.IsSuccessStatusCode ||
-                    response.Content.Headers.ContentLength > MaximumArtworkBytes ||
-                    declared != null && ImageContent.ContentType(declared, default) == null)
-                    return null;
-                await response.Content.LoadIntoBufferAsync(MaximumArtworkBytes, token);
-                var bytes = await response.Content.ReadAsByteArrayAsync(token);
-                // Without a declared type the bytes must be a picture; anything else an address answered stays here.
-                if (ImageContent.ContentType(declared, bytes) is not { } contentType) return null;
-                if (resourceKind == "artist" &&
-                    !await ArtistArtworkCache.ObserveAsync(_cache, provider, resourceId, coverUrl!, bytes)) return null;
-                return new MediaAssetSource(
-                    bytes,
-                    contentType,
-                    response.Headers.ETag?.Tag,
-                    response.Content.Headers.LastModified,
-                    IsSizeSpecific: coverUri != originalCoverUri);
-            }
-
-            return retryTransientFailures
-                ? await RetryHelper.RetryWithBackoffAsync(
-                    Fetch,
-                    _logger,
-                    maxRetries: 3,
-                    initialDelayMs: 500,
-                    cancellationToken: requestToken)
-                : await Fetch();
-        }
-
-        var shared = await _mediaAssets.ResolveAsync(identity, token => FetchAsync(token, false),
-            MaximumArtworkBytes, requestToken);
-        if (shared == null && imageRevision != null && resourceKind != "artist")
-            shared = await _mediaAssets.ResolveAsync(identity with { Revision = sourceRevision },
-                _ => Task.FromResult<MediaAssetSource?>(null), MaximumArtworkBytes, requestToken);
-        if (shared != null || !albumFallback || actor?.EffectiveUserId is not { } listener) return shared;
-        return await _mediaAssets.ResolveAsync(
-            identity with { UserId = listener, Revision = JellyfinItemArtwork.AlbumArtRevision + ":saved" + (imageRevision == null ? "" : ":" + imageRevision) + (standIn ? "" : ":no-stand-in") },
-            token => FetchAsync(token, true), MaximumArtworkBytes, requestToken);
-    }
-
-    internal static Uri SelectExternalArtworkVariant(
-        Uri coverUri,
-        string provider,
-        int? width,
-        int? height)
-    {
-        var size = width > 0 && height > 0
-            ? Math.Min(width.Value, height.Value)
-            : width > 0
-                ? width.Value
-                : height > 0
-                    ? height.Value
-                    : 0;
-        // Spotify keeps each cover at 64, 300 and 640 px and its original size; ask for at least twice a small request.
-        if (coverUri.Host.Equals("i.scdn.co", StringComparison.OrdinalIgnoreCase))
-        {
-            var spotify = Regex.Match(coverUri.AbsolutePath, "^/image/ab67616d(?:00004851|00001e02|0000b273|000082c1)([0-9a-f]+)$",
-                RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
-            return spotify.Success
-                ? new UriBuilder(coverUri) { Path = $"/image/ab67616d{(size is > 0 and <= 300 ? "0000b273" : "000082c1")}{spotify.Groups[1].Value}" }.Uri
-                : coverUri;
-        }
-        // Deezer draws a cover at any square size up to 1000 px.
-        if (coverUri.Host.EndsWith(".dzcdn.net", StringComparison.OrdinalIgnoreCase))
-        {
-            var deezerSize = size > 0 ? Math.Clamp(size * 2, 500, 1000) : 1000;
-            var deezerPath = Regex.Replace(coverUri.AbsolutePath, @"/\d+x\d+-(?=[^/]+$)", $"/{deezerSize}x{deezerSize}-",
-                RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
-            return deezerPath == coverUri.AbsolutePath ? coverUri : new UriBuilder(coverUri) { Path = deezerPath }.Uri;
-        }
-        if (size == 0 ||
-            !provider.StartsWith("apple", StringComparison.OrdinalIgnoreCase) ||
-            !coverUri.Host.EndsWith(".mzstatic.com", StringComparison.OrdinalIgnoreCase))
-            return coverUri;
-
-        size = Math.Min(size, 3000);
-        var path = Regex.Replace(
-            coverUri.AbsolutePath,
-            @"/\d+x\d+bb(?=\.[^/]+$)",
-            $"/{size}x{size}bb",
-            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
-            TimeSpan.FromMilliseconds(50));
-        return path == coverUri.AbsolutePath
-            ? coverUri
-            : new UriBuilder(coverUri) { Path = path }.Uri;
-    }
-
-    private async Task<string?> ResolveArtistImageUrlAsync(string provider, string id, CancellationToken token)
-    {
-        if (await ArtistArtworkCache.ReadResourceAsync(_cache, provider, id) is { } stored)
-        {
-            var resolved = await ArtistArtworkCache.ResolveAsync(_cache, ImageContext(token), stored);
-            if (resolved != null) return resolved;
-            var lookupResult = await LookupArtistReleasesAsync(ImageContext(token), provider, id, token);
-            if (lookupResult != null)
-            {
-                await ArtistArtworkCache.PrepareSearchAsync(_cache, ImageContext(token)!, [], [stored], lookupResult.Value.Albums, lookupResult.Value.Tracks);
-                return await ArtistArtworkCache.ResolveAsync(_cache, ImageContext(token), stored);
-            }
-            return null;
-        }
-        string? url;
-        try { url = await GetProviderImageUrlAsync(provider, "artist", id, token); }
-        catch (ProtocolProviderUnavailableException error)
-        {
-            // A source that cannot describe the artist now (not signed in, not ready, no artist pages at all) leaves the
-            // picture missing: apps show their own placeholder at once instead of retrying an optional image.
-            _logger.LogDebug("Artist picture unavailable from {Provider}: {Reason}", provider, error.Message);
-            return null;
-        }
-        var created = await ArtistArtworkCache.ReadResourceAsync(_cache, provider, id) ?? new Artist
-        { Id = $"ext-{provider}-artist-{id}", ExternalProvider = provider, ExternalId = id, ImageUrl = url };
-        var lookup = await LookupArtistReleasesAsync(ImageContext(token), provider, id, token);
-        if (lookup != null)
-            await ArtistArtworkCache.PrepareSearchAsync(_cache, ImageContext(token)!, [], [created], lookup.Value.Albums, lookup.Value.Tracks);
-        else
-            await ArtistArtworkCache.RememberAsync(_cache, ImageContext(token), created);
-        return await ArtistArtworkCache.ResolveResourceAsync(_cache, ImageContext(token), provider, id, url);
-    }
-
-    private async Task<(List<Album> Albums, List<Song> Tracks)?> LookupArtistReleasesAsync(
-        ProtocolExecutionContext? protocol, string provider, string externalId, CancellationToken token)
-    {
-        if (protocol == null) return null;
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
-        try
-        {
-            var albumsTask = _providerGateway.GetArtistAlbumsAsync(protocol, provider, externalId, 10);
-            var tracksTask = _providerGateway.GetArtistTracksAsync(protocol, provider, externalId, 10);
-            await Task.WhenAll(albumsTask, tracksTask).WaitAsync(linked.Token);
-            return (await albumsTask, await tracksTask);
-        }
-        catch (Exception error) when (error is not OperationCanceledException || timeout.IsCancellationRequested)
-        {
-            _logger.LogDebug("Artist release lookup was unavailable for {Provider}/{Id} ({Error})", provider, externalId, error.GetType().Name);
-            return null;
-        }
-    }
-
-    private ProtocolExecutionContext? ImageContext(CancellationToken token)
-    {
-        var source = HttpContext.GetProtocolExecutionContext();
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
-        return source == null ? null : new(source.Protocol, source.BackendInstanceId, source.VerifiedBackendPrincipalId,
-            source.Principal, source.CorrelationId, source.Deadline < deadline ? source.Deadline : deadline, token, source.Client)
-        {
-            Policy = source.Policy,
-            IsReadOnly = source.IsReadOnly,
-            RequestedItemId = source.RequestedItemId,
-            UseStoredBackendCredentials = source.UseStoredBackendCredentials,
-            BackendCredentialReferenceId = source.BackendCredentialReferenceId
-        };
-    }
-
-    private sealed record CachedArtwork(MediaAssetSource? Image, bool Retry = false, bool IsStandIn = false);
-
-    private async Task<IActionResult> CachedImageAsync(string key, string provider, int? size, string? requestedFormat,
-        Func<CancellationToken, Task<ResolvedMediaAsset?>> read, bool artist = false, bool tryAgain = false)
-    {
-        var entry = await _cache.GetAsync<CachedArtwork>(key);
-        entry ??= await _imageRequests.RunAsync(key, async () =>
-        {
-            if (await _cache.GetAsync<CachedArtwork>(key) is { } cached) return cached;
-            // A disconnected image loader must not cancel the fetch shared by other listeners.
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            CachedArtwork result;
-            try
-            {
-                var asset = await read(timeout.Token).WaitAsync(timeout.Token);
-                result = new(asset == null ? null : FormatImage(asset, requestedFormat), IsStandIn: asset?.IsStandIn == true);
-            }
-            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
-            {
-                result = new(artist ? null : await ProviderArtworkFallback.ReadAsync(HttpContext.RequestServices, provider, size,
-                    CancellationToken.None), true);
-            }
-            if (result.Image != null) await _cache.SetAsync(key, result, result.Retry ? TimeSpan.FromSeconds(60)
-                : result.IsStandIn ? MediaAssetResolver.StandInFreshFor : null);
-            return result;
-        }, CancellationToken.None);
-        if (entry.Image == null) return entry.Retry && tryAgain ? ImageNotReady() : MissingExternalImage();
-        if (!entry.Retry)
-        {
-            var image = CreateConditionalImageResponse(entry.Image.Bytes, entry.Image.ContentType);
-            if (entry.IsStandIn) Response.Headers.CacheControl = $"private, max-age={(int)MediaAssetResolver.StandInFreshFor.TotalSeconds}";
-            return image;
-        }
-        Response.Headers.CacheControl = "private, max-age=60";
-        return File(entry.Image.Bytes, entry.Image.ContentType);
-    }
-
-    private IActionResult CreateFormattedImageResponse(ResolvedMediaAsset asset, string? requestedFormat)
-    {
-        var image = FormatImage(asset, requestedFormat);
-        return image == null ? MissingExternalImage() : CreateConditionalImageResponse(image.Bytes, image.ContentType);
-    }
-
-    private MediaAssetSource? FormatImage(
-        ResolvedMediaAsset asset,
-        string? requestedFormat)
-    {
-        using var rendering = allstarr.Core.Operations.RequestTiming.Current?.Stage("render");
-        var format = requestedFormat?.ToLowerInvariant() switch
-        {
-            "jpg" or "jpeg" => SKEncodedImageFormat.Jpeg,
-            "png" => SKEncodedImageFormat.Png,
-            "webp" => SKEncodedImageFormat.Webp,
-            _ => (SKEncodedImageFormat?)null
-        };
-        if (format == null)
-            return new(asset.Bytes, asset.ContentType);
-        var contentType = format == SKEncodedImageFormat.Jpeg
-            ? "image/jpeg"
-            : format == SKEncodedImageFormat.Png
-                ? "image/png"
-                : "image/webp";
-        if (HasEncodedImageSignature(asset.Bytes, format.Value))
-            return new(asset.Bytes, contentType);
-
-        try
-        {
-            using var data = SKData.CreateCopy(asset.Bytes);
-            using var codec = SKCodec.Create(data);
-            var info = codec?.Info;
-            if (info is not { Width: > 0, Height: > 0 })
-                return null;
-            if ((long)info.Value.Width * info.Value.Height > MediaAssetResolver.MaximumDecodedPixels)
-                return null;
-            using var bitmap = SKBitmap.Decode(codec);
-            using var image = bitmap == null ? null : SKImage.FromBitmap(bitmap);
-            using var encoded = image?.Encode(format.Value, 90);
-            var bytes = encoded?.ToArray();
-            if (bytes is { Length: > 0 } && bytes.Length <= MaximumArtworkBytes)
-            {
-                return new(bytes, contentType);
-            }
-        }
-        catch (Exception exception)
-        {
-            _logger.LogDebug(exception, "Unable to encode requested Jellyfin image format {Format}", requestedFormat);
-        }
-
-        return null;
-    }
-
-    private static bool HasEncodedImageSignature(
-        ReadOnlySpan<byte> bytes,
-        SKEncodedImageFormat format) =>
-        format switch
-        {
-            SKEncodedImageFormat.Jpeg => bytes.Length >= 3 &&
-                                         bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF,
-            SKEncodedImageFormat.Png => bytes.Length >= 8 &&
-                                        bytes[..8].SequenceEqual(
-                                            new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }),
-            SKEncodedImageFormat.Webp => bytes.Length >= 12 &&
-                                         bytes[..4].SequenceEqual("RIFF"u8) &&
-                                         bytes.Slice(8, 4).SequenceEqual("WEBP"u8),
-            _ => false
-        };
-
-    // Cover addresses come from provider and extension metadata, so they are fetched only from public addresses.
-    private HttpClient ExternalArtworkClient() =>
-        HttpContext?.RequestServices?.GetService<IHttpClientFactory>()?.CreateClient(OutboundRequestGuard.MetadataHttpClientName) ??
-        _proxyService.HttpClient;
-
-    private IActionResult MissingExternalImage()
-    {
-        Response.Headers.CacheControl = "no-store";
-        return new ContentResult { StatusCode = StatusCodes.Status404NotFound };
-    }
-
-    // The lookup ran out of time, which says nothing about whether a picture exists: an app that asked for no stand-in
-    // is told to ask again instead of being told there is none.
-    private IActionResult ImageNotReady()
-    {
-        Response.Headers.CacheControl = "no-store";
-        Response.Headers.RetryAfter = "5";
-        return new ContentResult { StatusCode = StatusCodes.Status503ServiceUnavailable };
-    }
-
-    private IActionResult CreateConditionalImageResponse(byte[] imageBytes, string contentType)
-    {
-        var response = _imageProtocolAdapter.Shape(
-            imageBytes,
-            contentType,
-            Request.Headers);
-        Response.Headers.ETag = response.ETag;
-        Response.Headers.CacheControl = "private, max-age=86400";
-
-        if (response.StatusCode == StatusCodes.Status304NotModified)
-        {
-            return StatusCode(response.StatusCode);
-        }
-
-        return File(response.Body!, response.ContentType);
     }
 
     #endregion
@@ -1063,12 +402,7 @@ public partial class JellyfinController : ControllerBase
     [HttpPost("UserFavoriteItems/{itemId}")]
     public async Task<IActionResult> MarkFavorite(string itemId, string? userId = null)
     {
-        if (LocalLibraryService.ParseExternalResource(itemId).type == "song" && await ResolveKnownNativeTrackAsync(itemId) is { } native)
-            itemId = native;
-        if (string.IsNullOrEmpty(userId))
-        {
-            userId = Request.Query["userId"].ToString();
-        }
+        (itemId, userId) = await FavoriteTargetAsync(itemId, userId);
 
         _logger.LogDebug("MarkFavorite called: userId={UserId}, itemId={ItemId}, route={Route}",
             userId, itemId, Request.Path);
@@ -1083,12 +417,7 @@ public partial class JellyfinController : ControllerBase
             return CreateProtocolResponse(_interactionProtocolAdapter.ShapeFavorite(itemId, true));
         }
 
-        var endpoint = $"UserFavoriteItems/{itemId}";
-        if (!string.IsNullOrEmpty(userId))
-        {
-            endpoint = $"{endpoint}?userId={userId}";
-        }
-
+        var endpoint = FavoriteEndpoint(itemId, userId);
         _logger.LogDebug("Proxying favorite request to Jellyfin: {Endpoint}", endpoint);
 
         var (result, statusCode) = await _proxyService.PostJsonAsync(endpoint, "{}", Request.Headers);
@@ -1106,12 +435,7 @@ public partial class JellyfinController : ControllerBase
     [HttpDelete("UserFavoriteItems/{itemId}")]
     public async Task<IActionResult> UnmarkFavorite(string itemId, string? userId = null)
     {
-        if (LocalLibraryService.ParseExternalResource(itemId).type == "song" && await ResolveKnownNativeTrackAsync(itemId) is { } native)
-            itemId = native;
-        if (string.IsNullOrEmpty(userId))
-        {
-            userId = Request.Query["userId"].ToString();
-        }
+        (itemId, userId) = await FavoriteTargetAsync(itemId, userId);
 
         _logger.LogDebug("UnmarkFavorite called: userId={UserId}, itemId={ItemId}, route={Route}",
             userId, itemId, Request.Path);
@@ -1129,12 +453,7 @@ public partial class JellyfinController : ControllerBase
             return CreateProtocolResponse(_interactionProtocolAdapter.ShapeFavorite(itemId, false));
         }
 
-        var endpoint = $"UserFavoriteItems/{itemId}";
-        if (!string.IsNullOrEmpty(userId))
-        {
-            endpoint = $"{endpoint}?userId={userId}";
-        }
-
+        var endpoint = FavoriteEndpoint(itemId, userId);
         _logger.LogDebug("Proxying unfavorite request to Jellyfin: {Endpoint}", endpoint);
 
         var (result, statusCode) = await _proxyService.DeleteAsync(endpoint, Request.Headers);
@@ -1147,6 +466,17 @@ public partial class JellyfinController : ControllerBase
 
         return HandleProxyResponse(result, statusCode);
     }
+
+    // A service's song the library has is a heart on the library's own copy.
+    private async Task<(string ItemId, string UserId)> FavoriteTargetAsync(string itemId, string? userId)
+    {
+        if (LocalLibraryService.ParseExternalResource(itemId).type == "song" && await ResolveKnownNativeTrackAsync(itemId) is { } native)
+            itemId = native;
+        return (itemId, string.IsNullOrEmpty(userId) ? Request.Query["userId"].ToString() : userId);
+    }
+
+    private static string FavoriteEndpoint(string itemId, string userId) =>
+        userId.Length == 0 ? $"UserFavoriteItems/{itemId}" : $"UserFavoriteItems/{itemId}?userId={userId}";
 
     private void NoteFavoriteChange(string itemId, bool favorite)
     {
@@ -1237,22 +567,12 @@ public partial class JellyfinController : ControllerBase
                         .Select(_responseBuilder.ConvertArtistToJellyfinItem)
                         .ToList();
 
-                    return _responseBuilder.CreateJsonResponse(new
-                    {
-                        Items = similarArtists,
-                        TotalRecordCount = similarArtists.Count,
-                        StartIndex = 0
-                    });
+                    return SimilarItems(similarArtists);
                 }
                 catch (Exception ex)
                 {
                     _logger.LogError(ex, "Failed to get similar artists for external artist {ItemId}", itemId);
-                    return _responseBuilder.CreateJsonResponse(new
-                    {
-                        Items = Array.Empty<object>(),
-                        TotalRecordCount = 0,
-                        StartIndex = 0
-                    });
+                    return SimilarItems([]);
                 }
             }
 
@@ -1261,22 +581,12 @@ public partial class JellyfinController : ControllerBase
                 var similarSongs = await ProjectMixSongsAsync(await _musicMix.SimilarSongsAsync(
                         HttpContext.RequireProtocolExecutionContext(), provider!, externalId!, itemId, limit));
 
-                return _responseBuilder.CreateJsonResponse(new
-                {
-                    Items = similarSongs,
-                    TotalRecordCount = similarSongs.Count,
-                    StartIndex = 0
-                });
+                return SimilarItems(similarSongs);
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed to get similar items for external song {ItemId}", itemId);
-                return _responseBuilder.CreateJsonResponse(new
-                {
-                    Items = Array.Empty<object>(),
-                    TotalRecordCount = 0,
-                    StartIndex = 0
-                });
+                return SimilarItems([]);
             }
         }
 
@@ -1296,6 +606,9 @@ public partial class JellyfinController : ControllerBase
 
         return HandleProxyResponse(result, statusCode);
     }
+
+    private IActionResult SimilarItems(List<Dictionary<string, object?>> items) =>
+        _responseBuilder.CreateJsonResponse(new { Items = items, TotalRecordCount = items.Count, StartIndex = 0 });
 
     private JellyfinNativeMusicSearch MixNativeSearch()
     {
@@ -1545,24 +858,7 @@ public partial class JellyfinController : ControllerBase
             _logger.LogDebug("ProxyRequest: {Method} /{Path}", Request.Method, path);
         }
 
-        var blockedPrefixes = new[]
-        {
-            "system/restart",
-            "system/shutdown",
-            "system/configuration",
-            "system/logs",
-            "system/activitylog",
-            "plugins/",
-            "scheduledtasks/",
-            "startup/",
-            "users/new",
-            "library/refresh",
-            "library/virtualfolders",
-            "notifications/admin"
-        };
-
-        if (blockedPrefixes.Any(prefix =>
-            path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+        if (BlockedPathPrefixes.Any(prefix => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
         {
             _logger.LogWarning("BLOCKED: Access denied to admin endpoint: {Path} from {IP}",
                 path,
@@ -1574,48 +870,11 @@ public partial class JellyfinController : ControllerBase
             });
         }
 
-        var playlistFork = await TryEditPlaylistForkAsync(path);
-        if (playlistFork != null) return playlistFork;
-        var deletedPlaylist = await TryDeleteWritablePlaylistAsync(path);
-        if (deletedPlaylist != null) return deletedPlaylist;
-        var writablePlaylist = await TryWritablePlaylistAsync(path);
-        if (writablePlaylist != null) return writablePlaylist;
-
-        var playlistItemsRequestId = GetExactPlaylistItemsRequestId(path);
-        if (HttpMethods.IsGet(Request.Method) && !string.IsNullOrEmpty(playlistItemsRequestId))
-        {
-            if (_virtualPlaylistProtocolAdapter.IsVirtualPlaylistId(playlistItemsRequestId))
-            {
-                return await GetPlaylistTracks(playlistItemsRequestId);
-            }
-
-            if (PlaylistIdHelper.IsExternalPlaylist(playlistItemsRequestId))
-            {
-                return await GetPlaylistTracks(playlistItemsRequestId);
-            }
-
-            // A playlist still named in the SpotifyImport:Playlists setting reads through its durable playlist link.
-            if (_spotifySettings.Enabled && _spotifySettings.IsSpotifyPlaylist(playlistItemsRequestId))
-            {
-                _logger.LogDebug("Reading configured Spotify playlist {PlaylistId} through its playlist link", playlistItemsRequestId);
-                return await GetPlaylistTracks(playlistItemsRequestId);
-            }
-
-            var durable = await _virtualPlaylistProtocolAdapter.ReadItemsAsync(
-                HttpContext.RequireProtocolExecutionContext(), playlistItemsRequestId,
-                Request.Headers, Request.Query, HttpContext.RequestAborted);
-            if (durable != null) return durable;
-
-            var playlistItemsPath = path;
-            if (Request.QueryString.HasValue)
-            {
-                playlistItemsPath = $"{playlistItemsPath}{Request.QueryString.Value}";
-            }
-
-            _logger.LogDebug("Using transparent Jellyfin passthrough for non-injected playlist {PlaylistId}",
-                playlistItemsRequestId);
-            return await ProxyMusicItemsResponseAsync(playlistItemsPath);
-        }
+        if (await TryEditPlaylistForkAsync(path) is { } playlistFork) return playlistFork;
+        if (await TryDeleteWritablePlaylistAsync(path) is { } deletedPlaylist) return deletedPlaylist;
+        if (await TryWritablePlaylistAsync(path) is { } writablePlaylist) return writablePlaylist;
+        if (HttpMethods.IsGet(Request.Method) && GetExactPlaylistItemsRequestId(path) is { Length: > 0 } playlistId)
+            return await ReadPlaylistItemsAsync(path, playlistId);
 
         var playlistRequestId = GetPlaylistRequestId(path);
         if (!string.IsNullOrEmpty(playlistRequestId) &&
@@ -1627,137 +886,102 @@ public partial class JellyfinController : ControllerBase
 
         // Relay non-JSON assets without forcing them through JSON parsing.
         if (path.Contains("/Images/", StringComparison.OrdinalIgnoreCase) ||
-            path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ||
-            path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) ||
-            path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) ||
-            path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase) ||
-            path.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
-            path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase) ||
-            path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) ||
-            path.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase) ||
-            path.EndsWith(".m3u", StringComparison.OrdinalIgnoreCase) ||
-            path.EndsWith(".ts", StringComparison.OrdinalIgnoreCase))
-        {
+            AssetSuffixes.Any(suffix => path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)))
             return await RelayCurrentRequestAsync(path);
-        }
 
         // Search requests must reach the merge handlers before transparent fallback.
-        var searchTerm = Request.Query["SearchTerm"].ToString();
+        return await TrySearchAsync(path) ?? await RelayOrExplainAsync(path);
+    }
 
-        if (!string.IsNullOrWhiteSpace(searchTerm))
+    private static readonly string[] BlockedPathPrefixes =
+    [
+        "system/restart", "system/shutdown", "system/configuration", "system/logs", "system/activitylog", "plugins/",
+        "scheduledtasks/", "startup/", "users/new", "library/refresh", "library/virtualfolders", "notifications/admin"
+    ];
+
+    private static readonly string[] AssetSuffixes =
+        [".txt", ".xml", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".m3u8", ".m3u", ".ts"];
+
+    private async Task<IActionResult> ReadPlaylistItemsAsync(string path, string playlistId)
+    {
+        if (_virtualPlaylistProtocolAdapter.IsVirtualPlaylistId(playlistId) || PlaylistIdHelper.IsExternalPlaylist(playlistId))
+            return await GetPlaylistTracks(playlistId);
+
+        // A playlist still named in the SpotifyImport:Playlists setting reads through its durable playlist link.
+        if (_spotifySettings.Enabled && _spotifySettings.IsSpotifyPlaylist(playlistId))
         {
-            _logger.LogDebug("ProxyRequest intercepting search request: Path={Path}, SearchTerm={SearchTerm}", path, searchTerm);
-
-            if (path.EndsWith("/items", StringComparison.OrdinalIgnoreCase) || path.Equals("items", StringComparison.OrdinalIgnoreCase))
-            {
-                _logger.LogDebug("Redirecting to SearchItems");
-                return await SearchItems(
-                    searchTerm: searchTerm,
-                    includeItemTypes: Request.Query["IncludeItemTypes"],
-                    limit: int.TryParse(Request.Query["Limit"], out var limit) ? limit : 100,
-                    startIndex: int.TryParse(Request.Query["StartIndex"], out var start) ? start : 0,
-                    parentId: Request.Query["ParentId"],
-                    sortBy: Request.Query["SortBy"],
-                    recursive: Request.Query["Recursive"].ToString().Equals("true", StringComparison.OrdinalIgnoreCase),
-                    userId: path.Contains("/users/", StringComparison.OrdinalIgnoreCase) && path.Split('/').Length > 2 ? path.Split('/')[2] : null);
-            }
-
-            if (path.Contains("/artists", StringComparison.OrdinalIgnoreCase))
-            {
-                _logger.LogInformation("Redirecting to GetArtists");
-                return await GetArtists(
-                    searchTerm: searchTerm,
-                    limit: int.TryParse(Request.Query["Limit"], out var limit) ? limit : 50,
-                    startIndex: int.TryParse(Request.Query["StartIndex"], out var start) ? start : 0);
-            }
+            _logger.LogDebug("Reading configured Spotify playlist {PlaylistId} through its playlist link", playlistId);
+            return await GetPlaylistTracks(playlistId);
         }
 
+        var durable = await _virtualPlaylistProtocolAdapter.ReadItemsAsync(
+            HttpContext.RequireProtocolExecutionContext(), playlistId,
+            Request.Headers, Request.Query, HttpContext.RequestAborted);
+        if (durable != null) return durable;
+
+        _logger.LogDebug("Using transparent Jellyfin passthrough for non-injected playlist {PlaylistId}", playlistId);
+        return await ProxyMusicItemsResponseAsync(path + Request.QueryString.Value);
+    }
+
+    private async Task<IActionResult?> TrySearchAsync(string path)
+    {
+        var searchTerm = Request.Query["SearchTerm"].ToString();
+        if (string.IsNullOrWhiteSpace(searchTerm)) return null;
+        _logger.LogDebug("ProxyRequest intercepting search request: Path={Path}, SearchTerm={SearchTerm}", path, searchTerm);
+
+        if (path.EndsWith("/items", StringComparison.OrdinalIgnoreCase) || path.Equals("items", StringComparison.OrdinalIgnoreCase))
+        {
+            _logger.LogDebug("Redirecting to SearchItems");
+            return await SearchItems(
+                searchTerm: searchTerm,
+                includeItemTypes: Request.Query["IncludeItemTypes"],
+                limit: int.TryParse(Request.Query["Limit"], out var limit) ? limit : 100,
+                startIndex: int.TryParse(Request.Query["StartIndex"], out var start) ? start : 0,
+                parentId: Request.Query["ParentId"],
+                sortBy: Request.Query["SortBy"],
+                recursive: Request.Query["Recursive"].ToString().Equals("true", StringComparison.OrdinalIgnoreCase),
+                userId: path.Contains("/users/", StringComparison.OrdinalIgnoreCase) && path.Split('/').Length > 2 ? path.Split('/')[2] : null);
+        }
+
+        if (path.Contains("/artists", StringComparison.OrdinalIgnoreCase))
+        {
+            _logger.LogInformation("Redirecting to GetArtists");
+            return await GetArtists(
+                searchTerm: searchTerm,
+                limit: int.TryParse(Request.Query["Limit"], out var limit) ? limit : 50,
+                startIndex: int.TryParse(Request.Query["StartIndex"], out var start) ? start : 0);
+        }
+        return null;
+    }
+
+    // Passes the request on as it is and says which kind of failure kept it from an answer.
+    private async Task<IActionResult> RelayOrExplainAsync(string path)
+    {
         try
         {
-            var needsPlaylistCountRewrite = HttpMethods.IsGet(Request.Method) &&
+            var listsPlaylists = HttpMethods.IsGet(Request.Method) &&
                 _spotifySettings.Enabled &&
                 Request.Query["IncludeItemTypes"].ToString()
                     .Contains("Playlist", StringComparison.OrdinalIgnoreCase);
-            if (!needsPlaylistCountRewrite)
-            {
-                return await RelayCurrentRequestAsync(path);
-            }
+            if (!listsPlaylists) return await RelayCurrentRequestAsync(path);
 
-            var fullPath = path;
-            var safePathForLogs = path;
-            if (Request.QueryString.HasValue)
-            {
-                fullPath = $"{path}{Request.QueryString.Value}";
-                safePathForLogs = $"{path}{MaskSensitiveQueryString(Request.QueryString.Value)}";
-            }
-
-            JsonDocument? result;
-            int statusCode;
-
-            if (HttpContext.Request.Method == HttpMethod.Post.Method)
-            {
-                Request.EnableBuffering();
-
-                _logger.LogDebug("POST request to {Path}: Method={Method}, ContentType={ContentType}, ContentLength={ContentLength}",
-                    safePathForLogs, Request.Method, Request.ContentType, Request.ContentLength);
-
-                string body;
-                using (var reader = new StreamReader(Request.Body, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true))
-                {
-                    body = await reader.ReadToEndAsync();
-                }
-
-                Request.Body.Position = 0;
-
-                if (string.IsNullOrWhiteSpace(body))
-                {
-                    _logger.LogWarning("Empty POST body received from client for {Path}, ContentLength={ContentLength}, ContentType={ContentType}",
-                        safePathForLogs, Request.ContentLength, Request.ContentType);
-                    _logger.LogWarning("Empty POST body metadata: HeaderCount={HeaderCount}", Request.Headers.Count);
-                }
-                else
-                {
-                    _logger.LogDebug("POST body received from client for {Path}: {BodyLength} bytes, ContentType={ContentType}",
-                        safePathForLogs, body.Length, Request.ContentType);
-                }
-
-                (result, statusCode) = await _proxyService.PostJsonAsync(fullPath, body, Request.Headers);
-            }
-            else
-            {
-                (result, statusCode) = await _proxyService.GetJsonAsync(fullPath, null, Request.Headers);
-            }
-
+            var (result, statusCode) = await _proxyService.GetJsonAsync(path + Request.QueryString.Value, null, Request.Headers);
             // The media server's own refusal or failure is the answer; anything else without a body has no content.
             if (result == null)
                 return statusCode >= StatusCodes.Status400BadRequest ? StatusCode(statusCode) : NoContent();
-
-            if (ShouldProcessSpotifyPlaylistCounts(result, Request.Query["IncludeItemTypes"].ToString()))
-            {
-                _logger.LogDebug("Response has Items property, checking for Spotify playlists to update counts");
-            }
-
             // Cloning preserves scalar and array payloads that object deserialization can distort.
             return new JsonResult(result.RootElement.Clone()) { StatusCode = statusCode };
         }
         catch (HttpRequestException httpEx)
         {
             var statusCode = httpEx.StatusCode.HasValue ? (int)httpEx.StatusCode.Value : 502;
-
             _logger.LogError(httpEx, "HTTP error proxying request to Jellyfin for {Path}: {StatusCode}", path, statusCode);
-
-            if (statusCode == 404)
+            return statusCode switch
             {
-                return NotFound();
-            }
-            else if (statusCode >= 400 && statusCode < 500)
-            {
-                return StatusCode(statusCode, new { error = $"Jellyfin returned {statusCode}" });
-            }
-            else
-            {
-                return StatusCode(502, new { error = "Failed to connect to Jellyfin server" });
-            }
+                404 => NotFound(),
+                >= 400 and < 500 => StatusCode(statusCode, new { error = $"Jellyfin returned {statusCode}" }),
+                _ => StatusCode(502, new { error = "Failed to connect to Jellyfin server" })
+            };
         }
         catch (TaskCanceledException)
         {
@@ -1812,6 +1036,4 @@ public partial class JellyfinController : ControllerBase
 
         return (deviceId, client, device, version);
     }
-
-    // Stable synthetic UUIDs keep external playback identity consistent across reports.
 }

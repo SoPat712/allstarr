@@ -163,7 +163,7 @@ public partial class JellyfinController
             return NotFound(new { error = "The external item is not a playable track." });
         }
 
-        var song = await GetProviderSongAsync(provider, externalId, HttpContext.RequestAborted);
+        var song = await GetProviderSongAsync(provider, externalId);
         if (song == null) return NotFound(new { error = "Track metadata was not found." });
 
         // Preserve a new alias until playback records it; known recordings keep their saved ID.

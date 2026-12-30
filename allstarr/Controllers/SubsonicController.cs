@@ -265,17 +265,10 @@ public partial class SubsonicController : ControllerBase
         var format = parameters.GetValueOrDefault("f", "xml");
 
         if (string.IsNullOrWhiteSpace(id))
-        {
-            var result = _responseBuilder.CreateError(format, 10, "Missing id parameter");
-            if (result is JsonResult json) json.StatusCode = StatusCodes.Status400BadRequest;
-            if (result is ContentResult content) content.StatusCode = StatusCodes.Status400BadRequest;
-            return result;
-        }
+            return ErrorWithStatus(format, 10, "Missing id parameter", StatusCodes.Status400BadRequest);
 
         var (isExternal, provider, externalId) = _localLibraryService.ParseSongId(id);
-        if (isExternal && _libraryIndex != null &&
-            await _libraryIndex.ResolveKnownTrackAsync(CurrentProtocolContext, id, HttpContext.RequestAborted) is { } nativeId &&
-            await HttpContext.RequestServices.GetRequiredService<allstarr.Core.Protocols.CleanOnlyProtocolContent>().AllowsAsync(HttpContext, nativeId))
+        if (isExternal && await LibraryCopyAsync(id) is { } nativeId)
         {
             id = nativeId;
             parameters = parameters.SetValue("id", nativeId);
@@ -284,8 +277,8 @@ public partial class SubsonicController : ControllerBase
 
         if (!isExternal)
         {
-            if (!await HttpContext.RequestServices.GetRequiredService<allstarr.Core.Protocols.CleanOnlyProtocolContent>().AllowsAsync(HttpContext, id))
-                return StatusCode(403, new { error = allstarr.Core.Protocols.CleanOnlyProtocolContent.UnavailableMessage });
+            if (!await HttpContext.RequestServices.GetRequiredService<CleanOnlyProtocolContent>().AllowsAsync(HttpContext, id))
+                return StatusCode(403, new { error = CleanOnlyProtocolContent.UnavailableMessage });
             return await _proxyService.RelayStreamAsync(parameters, HttpContext.RequestAborted);
         }
 
@@ -297,9 +290,7 @@ public partial class SubsonicController : ControllerBase
     {
         var id = parameters.GetValueOrDefault("mediaId", "");
         var (isExternal, provider, externalId) = _localLibraryService.ParseSongId(id);
-        if (isExternal && _libraryIndex != null &&
-            await _libraryIndex.ResolveKnownTrackAsync(CurrentProtocolContext, id, HttpContext.RequestAborted) is { } nativeId &&
-            await HttpContext.RequestServices.GetRequiredService<allstarr.Core.Protocols.CleanOnlyProtocolContent>().AllowsAsync(HttpContext, nativeId))
+        if (isExternal && await LibraryCopyAsync(id) is { } nativeId)
         {
             parameters = parameters.SetValue("mediaId", nativeId);
             isExternal = false;
@@ -642,7 +633,7 @@ public partial class SubsonicController : ControllerBase
         var (isExternal, provider, externalId) = _localLibraryService.ParseSongId(mediaId);
         if (isExternal && _libraryIndex != null &&
             await _libraryIndex.ResolveKnownTrackAsync(CurrentProtocolContext, mediaId, HttpContext.RequestAborted) is { } nativeId &&
-            await HttpContext.RequestServices.GetRequiredService<allstarr.Core.Protocols.CleanOnlyProtocolContent>().AllowsAsync(HttpContext, nativeId))
+            await HttpContext.RequestServices.GetRequiredService<CleanOnlyProtocolContent>().AllowsAsync(HttpContext, nativeId))
         {
             parameters = parameters.SetValue("mediaId", nativeId);
             isExternal = false;
@@ -679,9 +670,7 @@ public partial class SubsonicController : ControllerBase
         }
 
         var (isExternal, provider, externalId) = _localLibraryService.ParseSongId(id);
-        if (isExternal && _libraryIndex != null &&
-            await _libraryIndex.ResolveKnownTrackAsync(CurrentProtocolContext, id, HttpContext.RequestAborted) is { } nativeId &&
-            await HttpContext.RequestServices.GetRequiredService<allstarr.Core.Protocols.CleanOnlyProtocolContent>().AllowsAsync(HttpContext, nativeId))
+        if (isExternal && await LibraryCopyAsync(id) is { } nativeId)
         {
             parameters = parameters.SetValue("id", nativeId);
             isExternal = false;
@@ -1028,12 +1017,7 @@ public partial class SubsonicController : ControllerBase
         var format = parameters.GetValueOrDefault("f", "xml");
 
         if (string.IsNullOrWhiteSpace(id))
-        {
-            var result = _responseBuilder.CreateError(format, 10, "Missing id parameter");
-            if (result is JsonResult json) json.StatusCode = StatusCodes.Status400BadRequest;
-            if (result is ContentResult content) content.StatusCode = StatusCodes.Status400BadRequest;
-            return result;
-        }
+            return ErrorWithStatus(format, 10, "Missing id parameter", StatusCodes.Status400BadRequest);
 
         var mixCoverId = _virtualPlaylistProtocolAdapter.TryParseMixCoverId(id, out var mixPlaylistId);
         if (mixCoverId || _virtualPlaylistProtocolAdapter.IsVirtualPlaylistId(id) || PlaylistIdHelper.IsExternalPlaylist(id))
@@ -1093,52 +1077,7 @@ public partial class SubsonicController : ControllerBase
             }
         }
 
-        string? coverUrl = null;
-
-        switch (type)
-        {
-            case "artist":
-                var artist = await GetProviderArtistAsync(coverProvider!, coverExternalId!);
-                if (artist != null)
-                {
-                    await ArtistArtworkCache.PrepareSearchAsync(_cache, CurrentProtocolContext, [], [artist]);
-                    if (artist.ImageUrl == null && !string.IsNullOrWhiteSpace(artist.ExternalProvider) && !string.IsNullOrWhiteSpace(artist.ExternalId))
-                    {
-                        var lookup = await LookupArtistReleasesAsync(CurrentProtocolContext, artist.ExternalProvider, artist.ExternalId, HttpContext.RequestAborted);
-                        if (lookup != null)
-                            await ArtistArtworkCache.PrepareSearchAsync(_cache, CurrentProtocolContext, [], [artist], lookup.Value.Albums, lookup.Value.Tracks);
-                    }
-                }
-                if (artist?.ImageUrl != null)
-                {
-                    coverUrl = artist.ImageUrl;
-                }
-                break;
-
-            case "album":
-                coverUrl = await _providerGateway.GetStoredAlbumArtworkAsync(CurrentProtocolContext, coverProvider!, coverExternalId!) ??
-                    (await _providerGateway.GetAlbumAsync(CurrentProtocolContext, coverProvider!, coverExternalId!))?.CoverArtUrl;
-                break;
-
-            case "song":
-            default:
-                var song = await GetProviderSongAsync(coverProvider!, coverExternalId!);
-                if (song?.CoverArtUrl != null)
-                {
-                    coverUrl = song.CoverArtUrl;
-                }
-                else
-                {
-                    // Legacy cover IDs may refer to an album with the same external ID.
-                    var albumFallback = await _providerGateway.GetAlbumAsync(CurrentProtocolContext, coverProvider!, coverExternalId!);
-                    if (albumFallback?.CoverArtUrl != null)
-                    {
-                        coverUrl = albumFallback.CoverArtUrl;
-                    }
-                }
-                break;
-        }
-
+        var coverUrl = await ProviderCoverUrlAsync(coverProvider!, type, coverExternalId!);
         if (coverUrl != null || ProviderArtworkFallback.IsFallback(coverProvider, coverUrl, type ?? "song"))
         {
             int? size = int.TryParse(parameters.GetValueOrDefault("size"), out var requestedSize) && requestedSize > 0 ? requestedSize : null;
@@ -1155,6 +1094,26 @@ public partial class SubsonicController : ControllerBase
         }
 
         return NotFound();
+    }
+
+    private async Task<string?> ProviderCoverUrlAsync(string provider, string? type, string externalId)
+    {
+        if (type == "album")
+            return await _providerGateway.GetStoredAlbumArtworkAsync(CurrentProtocolContext, provider, externalId) ??
+                (await _providerGateway.GetAlbumAsync(CurrentProtocolContext, provider, externalId))?.CoverArtUrl;
+        if (type != "artist")
+            // Legacy cover IDs may refer to an album with the same external ID.
+            return (await GetProviderSongAsync(provider, externalId))?.CoverArtUrl ??
+                (await _providerGateway.GetAlbumAsync(CurrentProtocolContext, provider, externalId))?.CoverArtUrl;
+
+        var artist = await GetProviderArtistAsync(provider, externalId);
+        if (artist == null) return null;
+        await ArtistArtworkCache.PrepareSearchAsync(_cache, CurrentProtocolContext, [], [artist]);
+        if (artist.ImageUrl == null && !string.IsNullOrWhiteSpace(artist.ExternalProvider) && !string.IsNullOrWhiteSpace(artist.ExternalId) &&
+            await ArtistReleaseLookup.ReadAsync(_providerGateway, CurrentProtocolContext, artist.ExternalProvider, artist.ExternalId, _logger,
+                HttpContext.RequestAborted) is { } releases)
+            await ArtistArtworkCache.PrepareSearchAsync(_cache, CurrentProtocolContext, [], [artist], releases.Albums, releases.Tracks);
+        return artist.ImageUrl;
     }
 
     private async Task<ResolvedMediaAsset?> ResolveExternalImageAsync(
@@ -1228,25 +1187,20 @@ public partial class SubsonicController : ControllerBase
             HttpContext.RequestAborted);
     }
 
-    private async Task<(List<Album> Albums, List<Song> Tracks)?> LookupArtistReleasesAsync(
-        ProtocolExecutionContext? protocol, string provider, string externalId, CancellationToken token)
+    private IActionResult ErrorWithStatus(string format, int code, string message, int statusCode)
     {
-        if (protocol == null) return null;
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
-        try
-        {
-            var albumsTask = _providerGateway.GetArtistAlbumsAsync(protocol, provider, externalId, 10);
-            var tracksTask = _providerGateway.GetArtistTracksAsync(protocol, provider, externalId, 10);
-            await Task.WhenAll(albumsTask, tracksTask).WaitAsync(linked.Token);
-            return (await albumsTask, await tracksTask);
-        }
-        catch (Exception error) when (error is not OperationCanceledException || timeout.IsCancellationRequested)
-        {
-            _logger.LogDebug("Artist release lookup was unavailable for {Provider}/{Id} ({Error})", provider, externalId, error.GetType().Name);
-            return null;
-        }
+        var result = _responseBuilder.CreateError(format, code, message);
+        if (result is JsonResult json) json.StatusCode = statusCode;
+        if (result is ContentResult content) content.StatusCode = statusCode;
+        return result;
     }
+
+    // The library's own copy of a service's song, when this listener may hear it.
+    private async Task<string?> LibraryCopyAsync(string id) =>
+        _libraryIndex != null &&
+        await _libraryIndex.ResolveKnownTrackAsync(CurrentProtocolContext, id, HttpContext.RequestAborted) is { } nativeId &&
+        await HttpContext.RequestServices.GetRequiredService<CleanOnlyProtocolContent>().AllowsAsync(HttpContext, nativeId)
+            ? nativeId : null;
 
     #region Helper Methods
 

@@ -15,12 +15,12 @@ public partial class JellyfinController
         var requested = ids.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         if (requested.Length == 0) return CreateEmptyItemsResponse(startIndex);
 
+        var execution = HttpContext.RequireProtocolExecutionContext();
         var items = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
         var nativeIds = new List<string>();
         var synthesizedIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var itemId in requested.Distinct(StringComparer.Ordinal))
         {
-            var execution = HttpContext.RequireProtocolExecutionContext();
             var fork = await WritablePlaylists.ReadForkAsync(execution, itemId, HttpContext.RequestAborted);
             if (fork != null)
             {
@@ -46,23 +46,16 @@ public partial class JellyfinController
                 continue;
             }
 
-            Dictionary<string, object?>? item = null;
-            var protocol = HttpContext.RequireProtocolExecutionContext();
-            switch (type)
+            var item = type switch
             {
-                case "song":
-                    var song = await _providerGateway.GetSongAsync(protocol, provider!, externalId!);
-                    if (song != null) item = _responseBuilder.ConvertSongToJellyfinItem(song);
-                    break;
-                case "album":
-                    var album = await GetProviderAlbumAsync(provider!, externalId!, HttpContext.RequestAborted);
-                    if (album != null) item = _responseBuilder.ConvertAlbumToJellyfinItem(album);
-                    break;
-                case "artist":
-                    var artist = await _providerGateway.GetArtistAsync(protocol, provider!, externalId!);
-                    if (artist != null) item = _responseBuilder.ConvertArtistToJellyfinItem(artist);
-                    break;
-            }
+                "song" => await _providerGateway.GetSongAsync(execution, provider!, externalId!) is { } song
+                    ? _responseBuilder.ConvertSongToJellyfinItem(song) : null,
+                "album" => await GetProviderAlbumAsync(provider!, externalId!, HttpContext.RequestAborted) is { } album
+                    ? _responseBuilder.ConvertAlbumToJellyfinItem(album) : null,
+                "artist" => await _providerGateway.GetArtistAsync(execution, provider!, externalId!) is { } artist
+                    ? _responseBuilder.ConvertArtistToJellyfinItem(artist) : null,
+                _ => null
+            };
             if (item != null) items[itemId] = JsonSerializer.SerializeToNode(item)!.AsObject();
         }
 
@@ -71,17 +64,11 @@ public partial class JellyfinController
         var playlistRequest = playlistsOnly || JellyfinProviderQuery.Values(Request.Query["IncludeItemTypes"].ToString())
             .Contains("Playlist", StringComparer.OrdinalIgnoreCase);
         var musicPlaylistParent = nativeIds.Count > 0 && playlistRequest && parentId.Length > 0 &&
-            await _virtualPlaylistProtocolAdapter.IsMusicLibraryAsync(
-                HttpContext.RequireProtocolExecutionContext(), parentId, HttpContext.RequestAborted);
+            await _virtualPlaylistProtocolAdapter.IsMusicLibraryAsync(execution, parentId, HttpContext.RequestAborted);
         JsonObject envelope = new();
         if (nativeIds.Count > 0)
         {
-            var query = Request.Query.ToDictionary(
-                pair => pair.Key, pair => (string?)pair.Value.ToString(), StringComparer.OrdinalIgnoreCase);
-            query["Ids"] = string.Join(',', nativeIds);
-            query["StartIndex"] = "0";
-            query["Limit"] = nativeIds.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            if (!string.IsNullOrWhiteSpace(userId)) query["userId"] = userId;
+            var query = LibraryItemsQuery(nativeIds, userId);
             var (result, statusCode) = await _proxyService.GetJsonAsync(
                 QueryHelpers.AddQueryString("Items", query), null, Request.Headers);
             if (statusCode != StatusCodes.Status200OK || result == null)
@@ -102,16 +89,11 @@ public partial class JellyfinController
 
         if (musicPlaylistParent && nativeIds.Any(id => !items.ContainsKey(id)))
         {
-            var query = Request.Query.ToDictionary(
-                pair => pair.Key, pair => (string?)pair.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+            var query = LibraryItemsQuery(nativeIds.Where(id => !items.ContainsKey(id)).ToArray(), userId);
             query.Remove("ParentId");
             query["IncludeItemTypes"] = "Playlist";
             query["Fields"] = string.Join(',', new[] { query.GetValueOrDefault("Fields"), "DateCreated,Etag,ParentId,Path,SortName,ProviderIds,ChildCount,Overview" }
                 .Where(value => !string.IsNullOrEmpty(value)));
-            query["Ids"] = string.Join(',', nativeIds.Where(id => !items.ContainsKey(id)));
-            query["StartIndex"] = "0";
-            query["Limit"] = nativeIds.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            if (!string.IsNullOrWhiteSpace(userId)) query["userId"] = userId;
             var (result, statusCode) = await _proxyService.GetJsonAsync(
                 QueryHelpers.AddQueryString("Items", query), null, Request.Headers);
             using (result)
@@ -133,11 +115,10 @@ public partial class JellyfinController
         var playlistRows = items.Values.Where(item => item["Type"]?.ToString() == "Playlist").ToArray();
         if (playlistRows.Length > 0)
         {
-            var context = HttpContext.RequireProtocolExecutionContext();
             var visibleTargetIds = playlistRows.Select(item => item["Id"]?.ToString() ?? "")
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var summaries = await _virtualPlaylistProtocolAdapter.ListAsync(context, HttpContext.RequestAborted, visibleTargetIds);
-            await OverlayPlaylistSummariesAsync(playlistRows, summaries, context);
+            var summaries = await _virtualPlaylistProtocolAdapter.ListAsync(execution, HttpContext.RequestAborted, visibleTargetIds);
+            await OverlayPlaylistSummariesAsync(playlistRows, summaries, execution);
         }
 
         var filter = new JellyfinProviderQuery(Request.Query);
@@ -148,8 +129,7 @@ public partial class JellyfinController
             .ToArray();
         var musicParent = musicPlaylistParent || parentId.Length > 0 && candidates.Any(id => synthesizedIds.Contains(id) &&
             !parentId.Equals(items[id]["ParentId"]?.ToString(), StringComparison.OrdinalIgnoreCase)) &&
-            await _virtualPlaylistProtocolAdapter.IsMusicLibraryAsync(
-                HttpContext.RequireProtocolExecutionContext(), parentId, HttpContext.RequestAborted);
+            await _virtualPlaylistProtocolAdapter.IsMusicLibraryAsync(execution, parentId, HttpContext.RequestAborted);
         var ordered = candidates.Where(id => !synthesizedIds.Contains(id) || parentId.Length == 0 || musicParent ||
                 parentId.Equals(items[id]["ParentId"]?.ToString(), StringComparison.OrdinalIgnoreCase))
             .Select(id => items[id]).ToArray();
@@ -158,5 +138,17 @@ public partial class JellyfinController
         envelope["TotalRecordCount"] = ordered.Length;
         envelope["StartIndex"] = startIndex;
         return new JsonResult(envelope);
+    }
+
+    // The app's own request, asking for these items only.
+    private Dictionary<string, string?> LibraryItemsQuery(IReadOnlyCollection<string> ids, string? userId)
+    {
+        var query = Request.Query.ToDictionary(
+            pair => pair.Key, pair => (string?)pair.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+        query["Ids"] = string.Join(',', ids);
+        query["StartIndex"] = "0";
+        query["Limit"] = ids.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (!string.IsNullOrWhiteSpace(userId)) query["userId"] = userId;
+        return query;
     }
 }

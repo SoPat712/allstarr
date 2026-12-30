@@ -5,6 +5,7 @@ public sealed class MediaCacheKeyNamespaceContractTests
     private static readonly string[] ProductionConsumers =
     [
         Path.Combine("allstarr", "Controllers", "JellyfinController.cs"),
+        Path.Combine("allstarr", "Controllers", "JellyfinController.Images.cs"),
         Path.Combine("allstarr", "Controllers", "JellyfinController.PlaylistHandler.cs"),
         Path.Combine("allstarr", "Controllers", "SubsonicController.cs"),
         Path.Combine("allstarr", "Services", "Jellyfin", "JellyfinProxyService.cs")

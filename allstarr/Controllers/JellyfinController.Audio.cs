@@ -95,11 +95,7 @@ public partial class JellyfinController
         return await StreamExternalContent(provider!, externalId!, itemId, delivery: delivery);
     }
 
-    /// <summary>
-    /// Notes each audio request once it has ended: what the app asked for and how much of it went out. On a poor
-    /// connection the questions are what quality the app was pulling, whether it came back for the rest, and whether it
-    /// left early; nothing else records that for a song played through these routes.
-    /// </summary>
+    // Logs what the app asked for and how much of it went out; nothing else records that for a song played through these routes.
     private void NoteAudioRequest(string itemId, string shape)
     {
         var query = Request.Query;

@@ -145,6 +145,27 @@ public partial class JellyfinController
         }
     }
 
+    // The songs a change names, from its body or its address, or what is wrong with it.
+    private async Task<(JsonObject? Body, string[] Ids, string? Mistake)> ReadPlaylistChangeAsync(bool readsBody)
+    {
+        JsonObject? dto = null;
+        if (readsBody)
+        {
+            Request.EnableBuffering();
+            using var reader = new StreamReader(Request.Body, leaveOpen: true);
+            var body = await reader.ReadToEndAsync(HttpContext.RequestAborted);
+            Request.Body.Position = 0;
+            // A body that is not JSON, or nests past the reader's depth, is the client's mistake, as the media server says too.
+            try { if (!string.IsNullOrWhiteSpace(body)) dto = JsonNode.Parse(body) as JsonObject; }
+            catch (JsonException) { return (null, [], "The playlist body is not valid JSON."); }
+        }
+        if (dto?["Ids"] is not JsonArray array)
+            return (dto, Request.Query["Ids"].SelectMany(value => (value ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)).ToArray(), null);
+        return array.Any(item => item is not JsonValue value || value.GetValueKind() != JsonValueKind.String)
+            ? (dto, [], "Every playlist item id must be a string.")
+            : (dto, array.Select(item => item!.GetValue<string>()).ToArray(), null);
+    }
+
     private async Task<IActionResult?> TryWritablePlaylistAsync(string path)
     {
         var segments = path.Trim('/').Split('/');
@@ -181,25 +202,8 @@ public partial class JellyfinController
         var saved = id == null ? null : await WritablePlaylists.ReadAsync(protocol, id, HttpContext.RequestAborted);
         if (isRead)
             return saved == null ? null : await ReadWritablePlaylistItemsAsync(id!, saved);
-        JsonObject? dto = null;
-        if (create || replace)
-        {
-            Request.EnableBuffering();
-            using var reader = new StreamReader(Request.Body, leaveOpen: true);
-            var body = await reader.ReadToEndAsync(HttpContext.RequestAborted);
-            Request.Body.Position = 0;
-            // A body that is not JSON, or nests past the reader's depth, is the client's mistake, as the media server says too.
-            try { if (!string.IsNullOrWhiteSpace(body)) dto = JsonNode.Parse(body) as JsonObject; }
-            catch (JsonException) { return BadRequest(new { error = "The playlist body is not valid JSON." }); }
-        }
-        string[] ids;
-        if (dto?["Ids"] is JsonArray array)
-        {
-            if (array.Any(item => item is not JsonValue value || value.GetValueKind() != JsonValueKind.String))
-                return BadRequest(new { error = "Every playlist item id must be a string." });
-            ids = array.Select(item => item!.GetValue<string>()).ToArray();
-        }
-        else ids = Request.Query["Ids"].SelectMany(value => (value ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)).ToArray();
+        var (dto, ids, mistake) = await ReadPlaylistChangeAsync(readsBody: create || replace);
+        if (mistake != null) return BadRequest(new { error = mistake });
         if (saved == null && !WritablePlaylistMembership.HasProviderIds(ids))
             return id != originalId ? await RelayCurrentRequestAsync(path) : null;
         if (protocol.Actor == null) return StatusCode(StatusCodes.Status403Forbidden);

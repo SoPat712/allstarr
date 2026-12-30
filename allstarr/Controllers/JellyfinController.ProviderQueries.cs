@@ -284,10 +284,10 @@ public partial class JellyfinController
                 JellyfinProviderQuery.Values(Request.Query["ContributingArtistIds"].ToString())
                     .Contains(selectedArtistId, JellyfinItemIdComparer.Instance);
             var tracksTask = includeTracks || contributes
-                ? GetProviderArtistTracksAsync(provider, externalId, cancellationToken) : Task.FromResult(new List<Song>());
-            var artistTask = includeAlbums ? GetProviderArtistAsync(provider, externalId, cancellationToken) : Task.FromResult<Artist?>(null);
+                ? _providerGateway.GetArtistTracksAsync(HttpContext.RequireProtocolExecutionContext(), provider, externalId) : Task.FromResult(new List<Song>());
+            var artistTask = includeAlbums ? GetProviderArtistAsync(provider, externalId) : Task.FromResult<Artist?>(null);
             // An artist's own album list also shows the same artist's albums from other services; guest appearances don't.
-            var albumsTask = GetProviderArtistAlbumsAsync(provider, externalId, cancellationToken,
+            var albumsTask = GetProviderArtistAlbumsAsync(provider, externalId,
                 includeAlbums && artistRelation != ExternalArtistRelation.ContributingArtist ? artistTask : null);
             await Task.WhenAll(tracksTask, albumsTask, artistTask);
             var allTracks = await tracksTask;
