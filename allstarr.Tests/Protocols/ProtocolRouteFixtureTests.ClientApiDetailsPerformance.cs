@@ -98,7 +98,7 @@ public sealed partial class ProtocolRouteFixtureTests
         memo = new TrackMatchLibraryMemo();
         reads.Count = 0;
         timer.Restart();
-        await reader.PrepareSummariesAsync(afterHttp, execution, recordings, memo);
+        ItemMatchReader.UseSummaries(afterHttp, await reader.LoadSummariesAsync(execution, recordings, memo));
         var actual = new List<ClientItemMatch?>();
         foreach (var id in recordings.Keys) actual.Add(await reader.ReadSummaryAsync(afterHttp, execution, id, memo));
         var afterMs = timer.ElapsedMilliseconds;
