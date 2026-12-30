@@ -288,7 +288,7 @@ public sealed partial class PersonalMixServiceTests
             .OrderBy(item => item.SnapshotVersion).ToArrayAsync();
         Assert.Equal(3, rows.Length);
         var saved = JsonNode.Parse(rows[^1].PayloadJson)!;
-        Assert.Equal(3, saved["AppsOptInVersion"]!.GetValue<int>());
+        Assert.Equal(PersonalMixDocument.CurrentAppsOptInVersion, saved["AppsOptInVersion"]!.GetValue<int>());
         Assert.Null(saved["ExternalShowInApps"]);
         await service.SetInAppsAsync(owner, restored.Id, false, default);
         Assert.False((await NewService().ListAsync(owner)).Single(item => item.Id == restored.Id).Added);

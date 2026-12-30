@@ -47,6 +47,8 @@ public sealed record PersonalMix(Guid Id, string Kind, string Name, string Descr
 public sealed record MixFeedback(string SongId, string Kind, bool TodayOnly = false);
 internal sealed class PersonalMixDocument
 {
+    // From 4 on a listener's apps start with a few mixes.
+    public const int CurrentAppsOptInVersion = 4;
     public int AppsOptInVersion { get; set; }
     public string TimeZoneId { get; set; } = TimeZoneInfo.Local.Id;
     public Dictionary<string, PersonalMix> Mixes { get; set; } = [];
@@ -128,7 +130,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         ExternalMetadataSnapshotRecord? saved = null, PersonalMixDocument? document = null)
     {
         var row = saved ?? await RowAsync(db, user, token);
-        document ??= row == null ? new() { AppsOptInVersion = 3 } : JsonSerializer.Deserialize<PersonalMixDocument>(row.PayloadJson)!;
+        document ??= row == null ? new() { AppsOptInVersion = PersonalMixDocument.CurrentAppsOptInVersion } : JsonSerializer.Deserialize<PersonalMixDocument>(row.PayloadJson)!;
         if (document.AppsOptInVersion < 3)
         {
             var payload = JsonNode.Parse(row!.PayloadJson)!;
@@ -142,8 +144,15 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
                 foreach (var choice in choices.Where(item => item.Value?.GetValue<bool>() == true))
                     if (Guid.TryParse(choice.Key, out var id)) await SetExternalInAppsAsync(user, id, true, token, payload["TimeZoneId"]?.GetValue<string>() ?? TimeZoneInfo.Local.Id);
             payload.AsObject().Remove("ExternalShowInApps");
-            payload["AppsOptInVersion"] = 3;
             document = payload.Deserialize<PersonalMixDocument>()!;
+        }
+        if (document.AppsOptInVersion < PersonalMixDocument.CurrentAppsOptInVersion)
+        {
+            document.AppsOptInVersion = PersonalMixDocument.CurrentAppsOptInVersion;
+            // A listener who already picked mixes for their apps keeps exactly those.
+            if (!document.Mixes.Any(item => PersonalMixRules.Kinds.Contains(item.Key) && item.Value.Added))
+                foreach (var kind in PersonalMixRules.InAppsFromStart)
+                    if (document.Mixes.TryGetValue(kind, out var mix)) document.Mixes[kind] = mix with { Added = true };
             await SaveAsync(db, user, document, token);
         }
         foreach (var kind in PersonalMixRules.Kinds.Where(kind => !kind.StartsWith("daily-", StringComparison.Ordinal)))
@@ -172,7 +181,8 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
             document.Mixes[kind] = new(Id(user, kind), kind, PersonalMixRules.Name(kind),
                 PersonalMixDescriptions.Tagline(kind), 0, null,
                 new(false, PersonalMixRules.IsTogether(kind) ? "Made once you both agree to share it."
-                    : "Refresh this mix to look for songs from your music and services."), false, []);
+                    : "Refresh this mix to look for songs from your music and services."),
+                Added: row == null && PersonalMixRules.InAppsFromStart.Contains(kind), []);
         return document;
     }
 
@@ -379,7 +389,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         if (timeZoneId != null) DurableScheduleEngine.Validate("0 4 * * *", timeZoneId);
         var saved = row == null ? null : JsonSerializer.Deserialize<PersonalMixDocument>(row.PayloadJson)!;
         PersonalMixDocument document;
-        if (saved != null && (saved.AppsOptInVersion < 3 || timeZoneId != null && saved.TimeZoneId != timeZoneId.Trim()) ||
+        if (saved != null && (saved.AppsOptInVersion < PersonalMixDocument.CurrentAppsOptInVersion || timeZoneId != null && saved.TimeZoneId != timeZoneId.Trim()) ||
             saved == null && timeZoneId != null)
             document = (await SnapshotAsync(owner, token, timeZoneId)).Document;
         else
@@ -396,7 +406,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         var user = await UserAsync(db, owner, token);
         var row = await RowAsync(db, user, token);
         var saved = row == null ? null : JsonSerializer.Deserialize<PersonalMixDocument>(row.PayloadJson)!;
-        var document = saved is { AppsOptInVersion: < 3 } ? (await SnapshotAsync(owner, token)).Document
+        var document = saved is { AppsOptInVersion: < PersonalMixDocument.CurrentAppsOptInVersion } ? (await SnapshotAsync(owner, token)).Document
             : await LoadAsync(db, user, token, saved: row, document: saved);
         var selected = document.Mixes.SingleOrDefault(item => item.Value.Id == id);
         if (selected.Key != null)
@@ -899,11 +909,12 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         var row = await RowAsync(db, user, token);
         if (row == null) return 0;
         using var document = JsonDocument.Parse(row.PayloadJson);
-        if (!document.RootElement.TryGetProperty("AppsOptInVersion", out var version) || version.GetInt32() < 3)
+        if (!document.RootElement.TryGetProperty("AppsOptInVersion", out var version) || version.GetInt32() < PersonalMixDocument.CurrentAppsOptInVersion)
             return (await PublishedAsync(context, token, summariesOnly: true)).Count;
         return document.RootElement.TryGetProperty("Mixes", out var stored) ? stored.EnumerateObject().Count(item =>
             item.Value.TryGetProperty("Added", out var added) && added.GetBoolean() &&
-            item.Value.TryGetProperty("Generation", out var generation) && generation.GetInt32() > 0) : 0;
+            item.Value.TryGetProperty("Generation", out var generation) && generation.GetInt32() > 0 &&
+            item.Value.TryGetProperty("Songs", out var songs) && songs.GetArrayLength() > 0) : 0;
     }
 
     public async Task<IReadOnlyList<VirtualPlaylistReadModel>> PublishedAsync(ProtocolExecutionContext context, CancellationToken token,
@@ -926,7 +937,8 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         var localIds = visible.SelectMany(mix => mix.Songs).Where(item => item.Song.IsLocal).Select(item => item.Song.Id).ToArray();
         var allowed = summariesOnly || localIds.Length == 0 ? [] : await LibraryTrackAccess.Query(db, context, await libraryAccess.ResolveAsync(context, token))
             .Where(item => localIds.Contains(item.BackendItemId)).Select(item => item.BackendItemId).ToArrayAsync(token);
-        return visible.Where(mix => mix.Generation > 0 && mix.Added).Select(mix =>
+        // An app that still holds a mix can open it after its last song went; only the lists leave it out.
+        return visible.Where(mix => playlistId == null ? PersonalMixRules.ListedInApps(mix) : mix is { Added: true, Generation: > 0 }).Select(mix =>
             new VirtualPlaylistReadModel(PlaylistVirtualizationService.CreateProtocolId(mix.Id), mix.Id, mix.Id, mix.Name, mix.Description,
                 null, "allstarr", mix.Kind, mix.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture), PlaylistLinkMode.Virtual,
                 summariesOnly ? [] : mix.Songs.Where(item => !item.Song.IsLocal || allowed.Contains(item.Song.Id)).Select((item, index) => new VirtualPlaylistTrack(index, item.Song.Id, item.Song.Title, item.Song.Artist,

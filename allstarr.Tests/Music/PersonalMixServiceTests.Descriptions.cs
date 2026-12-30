@@ -101,7 +101,8 @@ public sealed partial class PersonalMixServiceTests
         }
         Assert.All(mixes.Where(mix => mix.Kind.StartsWith("daily-", StringComparison.Ordinal)), mix => Assert.Equal("Rock you play most", mix.Description));
         var published = await NewService().PublishedAsync(Context(owner), default);
-        Assert.Equal(mixes.Select(mix => mix.Description), published.Select(mix => mix.Description));
+        Assert.NotEmpty(published);
+        Assert.Equal(mixes.Where(mix => mix.Songs.Count > 0).Select(mix => mix.Description), published.Select(mix => mix.Description));
         Assert.Equal(count, await db.ExternalMetadataSnapshots.CountAsync());
         Assert.Empty(gateway.Invocations);
     }

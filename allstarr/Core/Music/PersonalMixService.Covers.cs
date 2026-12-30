@@ -55,7 +55,7 @@ public sealed partial class PersonalMixService
         await using var db = await factory.CreateDbContextAsync(token);
         var user = await UserAsync(db, owner, token);
         var row = await RowAsync(db, user, token);
-        var document = row == null ? new PersonalMixDocument { AppsOptInVersion = 3 }
+        var document = row == null ? new PersonalMixDocument { AppsOptInVersion = PersonalMixDocument.CurrentAppsOptInVersion }
             : JsonSerializer.Deserialize<PersonalMixDocument>(row.PayloadJson)!;
         document = await LoadAsync(db, user, token, publishedOnly: true, saved: row, document: document);
         var selected = document.Mixes.SingleOrDefault(item => item.Value.Id == id);

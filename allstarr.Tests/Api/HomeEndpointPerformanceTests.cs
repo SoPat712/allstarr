@@ -92,7 +92,7 @@ public sealed class HomeEndpointPerformanceTests(ITestOutputHelper output) : IAs
             ResourceKind = "personal-mixes",
             ExternalIdHash = Hash($"{owner}:jellyfin:fixture:listener"),
             SnapshotVersion = 1,
-            PayloadJson = JsonSerializer.Serialize(new { AppsOptInVersion = 3, TimeZoneId = "America/New_York", Mixes = mixes }),
+            PayloadJson = JsonSerializer.Serialize(new { AppsOptInVersion = 4, TimeZoneId = "America/New_York", Mixes = mixes }),
             PayloadSha256 = Hash("mixes"),
             RetrievedAt = clock.UtcNow
         });

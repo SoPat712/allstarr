@@ -327,7 +327,7 @@ public sealed class MixReader(PersonalMixService mixes, IDbContextFactory<Allsta
     private static bool Listed(PersonalMix mix) => mix.Kind != "external" || mix.Added;
 
     internal static bool IsInApps(PersonalMix mix, bool publish) =>
-        mix.Added && mix.AppsUnavailableReason == null && (mix.Kind == "external" || mix.Generation > 0) &&
+        mix.Added && mix.AppsUnavailableReason == null && (mix.Kind == "external" || PersonalMixRules.ListedInApps(mix)) &&
         (mix.Source is ProviderIds.Spotify or ProviderIds.AppleMusicKit || publish);
 
     private static ClientMixState State(PersonalMix mix)

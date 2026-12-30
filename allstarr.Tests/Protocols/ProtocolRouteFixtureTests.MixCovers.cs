@@ -168,7 +168,7 @@ public sealed partial class ProtocolRouteFixtureTests
         ProviderRevision = version.ToString(),
         PayloadSha256 = new('b', 64),
         CorrelationId = "cover-fixture",
-        PayloadJson = JsonSerializer.Serialize(new { AppsOptInVersion = 3, Mixes = new Dictionary<string, PersonalMix> { [mix.Kind] = mix } })
+        PayloadJson = JsonSerializer.Serialize(new { AppsOptInVersion = 4, Mixes = new Dictionary<string, PersonalMix> { [mix.Kind] = mix } })
     };
 
     [Theory]

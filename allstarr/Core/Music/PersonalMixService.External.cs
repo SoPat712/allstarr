@@ -330,7 +330,8 @@ public sealed partial class PersonalMixService
             return hidden;
         }
         var row = await RowAsync(db, user, token);
-        if (row != null && System.Text.Json.JsonSerializer.Deserialize<PersonalMixDocument>(row.PayloadJson)!.AppsOptInVersion < 3)
+        if (row != null && System.Text.Json.JsonSerializer.Deserialize<PersonalMixDocument>(row.PayloadJson)!.AppsOptInVersion <
+            PersonalMixDocument.CurrentAppsOptInVersion)
             await SnapshotAsync(user.Id, token);
         var ids = owned.Select(link => link.Id).ToArray();
         var enabled = (await db.PlaylistLinks.AsNoTracking().Where(item => ids.Contains(item.Id) && item.Enabled)

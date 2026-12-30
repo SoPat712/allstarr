@@ -24,9 +24,13 @@ internal static class PersonalMixRules
     internal const string TimeOfDay = "time-of-day", OnThisDay = "on-this-day", YourYear = "your-year", TogetherPrefix = "together-";
     internal static readonly string[] Kinds = ["on-repeat", "rewind", "release-radar", "discover-weekly", "daily-1", "daily-2", "daily-3", "daily-4",
         TimeOfDay, OnThisDay, YourYear, .. PersonalMixMoods.Kinds];
+    /// <summary>What every listener's apps show until the listener chooses for themselves.</summary>
+    internal static readonly string[] InAppsFromStart = ["daily-1", "daily-2", "discover-weekly", "release-radar"];
     /// <summary>Mixes built from when the listener played: the hour, this week in an earlier year, or the year so far.</summary>
     internal static readonly string[] TimeKinds = [TimeOfDay, OnThisDay, YourYear];
     internal static bool IsTogether(string kind) => kind.StartsWith(TogetherPrefix, StringComparison.Ordinal);
+    /// <summary>Whether apps list the mix as a playlist. One that found no songs yet would only be an empty playlist.</summary>
+    internal static bool ListedInApps(PersonalMix mix) => mix is { Added: true, Generation: > 0, Songs.Count: > 0 };
     internal static string Together(Guid partner) => TogetherPrefix + partner.ToString("N");
     internal static string Name(string kind, string? style = null)
     {

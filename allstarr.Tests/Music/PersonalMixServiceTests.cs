@@ -1,5 +1,6 @@
 using allstarr.Providers.Contracts;
 using System.Collections.Immutable;
+using allstarr.Core.ClientApi;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Jobs;
 using allstarr.Core.Music;
@@ -195,9 +196,9 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
         await using var db = factory.CreateDbContext();
         Assert.Empty(await db.PlaylistLinks.ToArrayAsync());
         publish = true;
-        Assert.Empty(await service.PublishedAsync(Context(owner), default));
+        Assert.DoesNotContain(await service.PublishedAsync(Context(owner), default), item => item.LinkId == repeat.Id);
         await service.SetInAppsAsync(owner, repeat.Id, true, default);
-        Assert.Single(await service.PublishedAsync(Context(owner), default));
+        Assert.Contains(await service.PublishedAsync(Context(owner), default), item => item.LinkId == repeat.Id);
     }
 
     [Fact]
@@ -242,18 +243,57 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task NewMixes_DefaultToHiddenAndRefreshPreservesListenerChoices()
+    public async Task ANewListenersAppsStartWithAFewMixesAndKeepWhatTheListenerChanges()
     {
-        Assert.All(await service.ListAsync(owner), mix => Assert.False(mix.Added));
+        string[] AddedKinds(IEnumerable<PersonalMix> mixes) => mixes.Where(mix => mix.Added).Select(mix => mix.Kind).Order().ToArray();
+        string[] start = ["daily-1", "daily-2", "discover-weekly", "release-radar"];
+        Assert.Equal(start, AddedKinds(await service.ListAsync(owner)));
         await Seed();
         var generated = await service.GenerateAsync(owner);
-        Assert.All(generated, mix => Assert.False(mix.Added));
-        var repeat = generated.Single(mix => mix.Kind == "on-repeat");
-        await service.SetInAppsAsync(owner, repeat.Id, true, default);
+        Assert.Equal(start, AddedKinds(generated));
+        await service.SetInAppsAsync(owner, generated.Single(mix => mix.Kind == "on-repeat").Id, true, default);
+        await service.SetInAppsAsync(owner, generated.Single(mix => mix.Kind == "daily-1").Id, false, default);
         clock.UtcNow += TimeSpan.FromMinutes(16);
-        var refreshed = await NewService().GenerateAsync(owner);
-        Assert.True(refreshed.Single(mix => mix.Id == repeat.Id).Added);
-        Assert.All(refreshed.Where(mix => mix.Id != repeat.Id), mix => Assert.False(mix.Added));
+        Assert.Equal(["daily-2", "discover-weekly", "on-repeat", "release-radar"], AddedKinds(await NewService().GenerateAsync(owner)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnEarlierListenersAppsGetTheFirstMixesOnceUnlessTheyChoseTheirOwn(bool chose)
+    {
+        await Seed();
+        await service.GenerateAsync(owner);
+        await using (var db = factory.CreateDbContext())
+        {
+            var row = await db.ExternalMetadataSnapshots.AsNoTracking().SingleAsync(item => item.ResourceKind == "personal-mixes");
+            var document = JsonNode.Parse(row.PayloadJson)!;
+            document["AppsOptInVersion"] = 3;
+            foreach (var mix in document["Mixes"]!.AsObject()) mix.Value!["Added"] = chose && mix.Key == "on-repeat";
+            (row.Id, row.SnapshotVersion, row.PayloadJson) = (Guid.NewGuid(), row.SnapshotVersion + 1, document.ToJsonString());
+            db.ExternalMetadataSnapshots.Add(row);
+            await db.SaveChangesAsync();
+        }
+        var added = (await NewService().ListAsync(owner)).Where(mix => mix.Added).ToArray();
+        Assert.Equal(chose ? ["on-repeat"] : ["daily-1", "daily-2", "discover-weekly", "release-radar"], added.Select(mix => mix.Kind).Order());
+        foreach (var mix in added) await service.SetInAppsAsync(owner, mix.Id, false, default);
+        Assert.DoesNotContain(await NewService().ListAsync(owner), mix => mix.Added);
+    }
+
+    [Fact]
+    public async Task AMixThatFoundNoSongsIsNotListedAsAPlaylist()
+    {
+        publish = true;
+        await Seed();
+        var empty = (await service.GenerateAsync(owner)).Single(mix => mix.Kind == "release-radar");
+        Assert.True(empty is { Added: true, Generation: > 0, Songs.Count: 0 });
+        var listed = await service.PublishedAsync(Context(owner), default, summariesOnly: true);
+        Assert.NotEmpty(listed);
+        Assert.DoesNotContain(listed, playlist => playlist.LinkId == empty.Id);
+        Assert.Equal(listed.Count, await service.PublishedCountAsync(Context(owner), default));
+        Assert.False(MixReader.IsInApps(empty, publish: true));
+        // An app that still holds it can open it.
+        Assert.Single(await service.PublishedAsync(Context(owner), default, empty.Id));
     }
 
     [Fact]
@@ -316,7 +356,7 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
             var rows = await db.ExternalMetadataSnapshots.Where(item => item.ResourceKind == "personal-mixes").OrderBy(item => item.SnapshotVersion).ToArrayAsync();
             Assert.Equal(3, rows.Length);
             var saved = JsonNode.Parse(rows[^1].PayloadJson)!;
-            Assert.Equal(3, saved["AppsOptInVersion"]!.GetValue<int>());
+            Assert.Equal(PersonalMixDocument.CurrentAppsOptInVersion, saved["AppsOptInVersion"]!.GetValue<int>());
             Assert.True(saved["Mixes"]!["on-repeat"]!["Added"]!.GetValue<bool>());
             Assert.Null(saved["Mixes"]!["on-repeat"]!["ShowInApps"]);
         }
@@ -342,7 +382,9 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
         Assert.All(cards.EnumerateArray(), card => Assert.Equal(allowed, card.GetProperty("appsAllowed").GetBoolean()));
         var get = Assert.IsType<OkObjectResult>(await controller.Get(repeat.Id, default));
         Assert.Equal(allowed, JsonSerializer.SerializeToElement(get.Value).GetProperty("mix").GetProperty("appsAllowed").GetBoolean());
-        Assert.Equal(allowed ? 1 : 0, (await service.PublishedAsync(Context(other), default)).Count);
+        var published = await service.PublishedAsync(Context(other), default);
+        Assert.Equal(allowed, published.Any(item => item.LinkId == repeat.Id));
+        if (!allowed) Assert.Empty(published);
     }
 
     [Theory]
@@ -423,7 +465,7 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
         var after = (await service.ListAsync(owner)).Single(item => item.Kind == "on-repeat");
         Assert.Equal(before.Generation, after.Generation);
         Assert.Equal(before.Songs.Select(item => item.Song.Id), after.Songs.Select(item => item.Song.Id));
-        Assert.Single(await service.PublishedAsync(Context(owner), default));
+        Assert.Contains(await service.PublishedAsync(Context(owner), default), item => item.LinkId == before.Id);
     }
 
     private async Task NewPicks(int count = 100)
@@ -656,7 +698,7 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
         await service.SetInAppsAsync(owner, repeat.Id, true, default);
         await taste.PutNudgeAsync(owner, new("artist", repeat.Songs[0].Song.Artist, "never"));
         var blocked = repeat.Songs[0].Song.Id;
-        var visible = Assert.Single(await service.PublishedAsync(Context(owner), default));
+        var visible = Assert.Single(await service.PublishedAsync(Context(owner), default), item => item.LinkId == repeat.Id);
         Assert.DoesNotContain(visible.Tracks, item => item.BackendItemId == blocked);
         Assert.DoesNotContain((await service.ListAsync(owner)).Single(item => item.Id == repeat.Id).Songs, item => item.Song.Id == blocked);
     }

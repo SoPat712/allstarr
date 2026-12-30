@@ -497,7 +497,7 @@ public sealed partial class PersonalMixServiceTests
         var mix = (await service.GenerateAsync(owner, id)).Single(x => x.Id == id);
         publish = true;
         await service.SetInAppsAsync(owner, id, true, default);
-        var playlist = Assert.Single(await service.PublishedAsync(Context(owner), default));
+        var playlist = Assert.Single(await service.PublishedAsync(Context(owner), default), item => item.LinkId == id);
         Assert.Equal("Mix", playlist.PlaylistKind);
         Assert.Equal(new allstarr.Core.Playlists.MixDetails("chill", "moods", null, mix.UpdatedAt), playlist.Mix);
         Assert.NotEmpty(playlist.Tracks);
@@ -510,9 +510,9 @@ public sealed partial class PersonalMixServiceTests
         Assert.True(mix.Added);
         Assert.Equal(id, mix.Id);
         Assert.Equal(0, mix.Evidence!.ProviderReads);
-        var published = Assert.Single(await service.PublishedAsync(Context(owner), default));
-        Assert.Equal(id, published.LinkId);
-        Assert.Empty(published.Tracks);
+        // Without songs it leaves the list; an app that still has it can open it.
+        Assert.DoesNotContain(await service.PublishedAsync(Context(owner), default), item => item.LinkId == id);
+        Assert.Empty(Assert.Single(await service.PublishedAsync(Context(owner), default, id)).Tracks);
     }
 
     [Fact]

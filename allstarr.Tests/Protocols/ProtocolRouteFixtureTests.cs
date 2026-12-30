@@ -4681,7 +4681,7 @@ public sealed partial class ProtocolRouteFixtureTests
             ExternalIdHash = scope,
             SnapshotVersion = 1,
             ProviderRevision = "1",
-            PayloadJson = JsonSerializer.Serialize(new { AppsOptInVersion = 3, TimeZoneId = "UTC", Mixes = new Dictionary<string, PersonalMix> { [mix.Kind] = mix } }),
+            PayloadJson = JsonSerializer.Serialize(new { AppsOptInVersion = 4, TimeZoneId = "UTC", Mixes = new Dictionary<string, PersonalMix> { [mix.Kind] = mix } }),
             PayloadSha256 = scope,
             RetrievedAt = DateTimeOffset.UtcNow
         });

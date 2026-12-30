@@ -39,7 +39,7 @@ public sealed partial class PersonalMixService
         {
             var mix = document.Mixes.Values.SingleOrDefault(item => item.Id == card.Id);
             // Virtual playlists read the saved mix directly, so saving publishes its current songs atomically.
-            var published = enabled && mix is { Added: true, Generation: > 0 };
+            var published = enabled && mix != null && PersonalMixRules.ListedInApps(mix);
             var publishedAt = published ? row?.RetrievedAt : null;
             var relevant = refreshes.Where(item => item.Request is { } request && (request.MixId == card.Id || card.Kind != "custom" &&
                 (request.MixId == Guid.Empty || card.Kind.StartsWith("daily-", StringComparison.Ordinal) &&
