@@ -81,7 +81,7 @@ internal sealed partial class RedactingConsoleLogger(
         Exception? exception,
         Func<TState, Exception?, string> formatter)
     {
-        logLevel = ExpectedLevel(category, logLevel, state);
+        logLevel = ExpectedLevel(category, logLevel, state, exception);
         if (!IsEnabled(logLevel))
         {
             return;
@@ -135,10 +135,11 @@ internal sealed partial class RedactingConsoleLogger(
 
     internal const string Antiforgery = "Microsoft.AspNetCore.Antiforgery.DefaultAntiforgery";
 
-    // Two framework messages about something expected are logged at a lower level: the warning that the cookie keys are kept
+    // Some framework messages about something expected are logged at a lower level: the warning that the cookie keys are kept
     // unencrypted in the data folder (Program explains it once), and antiforgery's error for a form cookie from before those
     // keys changed, which it replaces in the same answer.
-    internal static LogLevel ExpectedLevel<TState>(string category, LogLevel level, TState state) =>
+    internal static LogLevel ExpectedLevel<TState>(string category, LogLevel level, TState state, Exception? exception) =>
+        IsRepeatedDatabaseError(category, level, state, exception) ||
         level == LogLevel.Warning && category == DataProtectionKeyManager &&
         Format(state)?.StartsWith("No XML encryptor configured", StringComparison.Ordinal) == true
             ? LogLevel.Debug
@@ -146,6 +147,13 @@ internal sealed partial class RedactingConsoleLogger(
               Format(state)?.StartsWith("An exception was thrown while deserializing the token", StringComparison.Ordinal) == true
                 ? LogLevel.Information
                 : level;
+
+    // A failed command is logged without its number, and without its SQL here; the save, the query or the code that asked
+    // gets the error itself. A row that is already there is how two writers settle who was first, and the saving code handles it.
+    private static bool IsRepeatedDatabaseError<TState>(string category, LogLevel level, TState state, Exception? exception) =>
+        level == LogLevel.Error && (category == "Microsoft.EntityFrameworkCore.Database.Command" &&
+                Format(state)?.StartsWith("Failed executing DbCommand", StringComparison.Ordinal) == true ||
+            category == "Microsoft.EntityFrameworkCore.Update" && exception != null && DbErrors.IsUniqueViolation(exception));
 
     private static string? Format<TState>(TState state) =>
         state is IEnumerable<KeyValuePair<string, object?>> values

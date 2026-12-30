@@ -1,8 +1,10 @@
 using allstarr.Core.Operations;
+using allstarr.Core.Storage;
 using allstarr.Middleware;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -161,6 +163,35 @@ public sealed class OperationalObservabilityTests
         Assert.Contains("\"sqliteCode\":261", lines[0], StringComparison.Ordinal);
         Assert.DoesNotContain("private-value", lines[0], StringComparison.Ordinal);
         Assert.DoesNotContain("sqliteCode", lines[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RuntimeLogger_ARowThatIsAlreadyThereIsNoError_WhileOtherFailedSavesAndQueriesAre()
+    {
+        var error = new StringWriter();
+        using var provider = new RedactingConsoleLoggerProvider(new ConfigurationBuilder().Build(), TextWriter.Null, error);
+        using var loggers = LoggerFactory.Create(builder => builder.AddProvider(provider));
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        await using var db = new AllstarrDbContext(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
+            .UseLoggerFactory(loggers).Options);
+        AuditEventRecord Row(Guid id) => new() { Id = id, Category = "fixture", Action = "fixture", Outcome = "fixture", CorrelationId = "fixture", CreatedAt = DateTimeOffset.UtcNow };
+        var id = Guid.CreateVersion7();
+        db.AuditEvents.Add(Row(id));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        db.AuditEvents.Add(Row(id));
+        await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        Assert.Equal("", error.ToString());
+        db.ChangeTracker.Clear();
+
+        db.ProviderAccounts.Add(new ProviderAccountRecord { Id = Guid.CreateVersion7(), OwnerUserId = Guid.CreateVersion7() });
+        await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        Assert.Contains("\"sqliteCode\":787", Assert.Single(error.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)), StringComparison.Ordinal);
+
+        error.GetStringBuilder().Clear();
+        await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() => db.Users.FromSqlRaw("SELECT * FROM nowhere").ToArrayAsync());
+        Assert.Contains("\"sqliteCode\":1", Assert.Single(error.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)), StringComparison.Ordinal);
     }
 
     [Fact]
