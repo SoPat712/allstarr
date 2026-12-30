@@ -279,8 +279,6 @@ public sealed partial class ProtocolProviderGateway(
             sourceTrackId: null,
             purpose: ProviderRoutePurpose.ManualSelection));
 
-        var routed = new SearchResult();
-        var trackLookups = new List<(Song Song, TrackIdentityLookup Lookup)>();
         var settings = SearchSettings;
         var searchStarted = clock.GetTimestamp();
         var searchBudget = settings.SearchBudget;
@@ -328,33 +326,10 @@ public sealed partial class ProtocolProviderGateway(
             (long)clock.GetElapsedTime(searchStarted).TotalMilliseconds, answered.Count(done => done), searchTasks.Length,
             string.Join(", ", plan.Candidates.Where((_, index) => !answered[index]).Select(candidate => candidate.Provider.Id)));
 
-        var searchSongs = new List<Song>();
-        var reader = new SearchReader(query);
-        for (var index = 0; index < searchTasks.Length; index++)
-        {
-            if (!answered[index]) continue;
-            var outcome = searchTasks[index].Result;
-            if (outcome.CompletedAfter > searchBudget) continue;
-            var snapshot = outcome.Snapshot;
-            if (snapshot == null) continue;
-            var result = snapshot.Result;
-            var candidate = plan.Candidates[index];
-            reader.Add(candidate.Provider.Id, SearchListing.Of(result));
-            if (playableProviders.Contains(NormalizeProvider(candidate.Provider.Id)))
-            {
-                for (var songIndex = 0; songIndex < result.Songs.Count; songIndex++)
-                {
-                    var song = result.Songs[songIndex];
-                    if (unplayableSongs?.Contains(song) == true) continue;
-                    routed.Songs.Add(song);
-                    trackLookups.Add((song, new TrackIdentityLookup(candidate.Context, snapshot.TrackIds[songIndex])));
-                }
-            }
-            routed.Albums.AddRange(result.Albums);
-            routed.Artists.AddRange(result.Artists);
-            searchSongs.AddRange(result.Songs);
-        }
-
+        var answers = plan.Candidates.Select((candidate, index) => (candidate, searchTasks[index]))
+            .Where((_, index) => answered[index] && searchTasks[index].Result.CompletedAfter <= searchBudget)
+            .Select(item => (item.candidate, item.Item2.Result.Snapshot)).ToArray();
+        var (routed, trackLookups, searchSongs, reader) = Gather(query, answers, playableProviders);
         await ArtistArtworkCache.PrepareSearchAsync(applicationCache, protocol, [], routed.Artists,
             routed.Albums, searchSongs);
 
@@ -386,6 +361,37 @@ public sealed partial class ProtocolProviderGateway(
             Artists = order.Artists(routed.Artists.DistinctBy(artist => Key(artist.ExternalProvider, artist.ExternalId, artist.Id), StringComparer.Ordinal),
                 (artist, index) => Place(artist.ExternalProvider, index)).Take(artistLimit).ToList()
         };
+    }
+
+    // Every service's rows in source order. Songs come only from services that can play them; Seen holds all of them.
+    private (SearchResult Rows, List<(Song Song, TrackIdentityLookup Lookup)> Tracks, List<Song> Seen, SearchReader Reader) Gather(string query,
+        IEnumerable<(ProviderRouteCandidate<IProviderMetadataCapability> Candidate, SearchSnapshot? Snapshot)> answers,
+        HashSet<string> playableProviders)
+    {
+        var rows = new SearchResult();
+        var tracks = new List<(Song Song, TrackIdentityLookup Lookup)>();
+        var seen = new List<Song>();
+        var reader = new SearchReader(query);
+        foreach (var (candidate, snapshot) in answers)
+        {
+            if (snapshot == null) continue;
+            var result = snapshot.Result;
+            reader.Add(candidate.Provider.Id, SearchListing.Of(result));
+            if (playableProviders.Contains(NormalizeProvider(candidate.Provider.Id)))
+            {
+                for (var index = 0; index < result.Songs.Count; index++)
+                {
+                    var song = result.Songs[index];
+                    if (unplayableSongs?.Contains(song) == true) continue;
+                    rows.Songs.Add(song);
+                    tracks.Add((song, new TrackIdentityLookup(candidate.Context, snapshot.TrackIds[index])));
+                }
+            }
+            rows.Albums.AddRange(result.Albums);
+            rows.Artists.AddRange(result.Artists);
+            seen.AddRange(result.Songs);
+        }
+        return (rows, tracks, seen, reader);
     }
 
     // Once every automatic source has answered, one still at work (a manual-only source answering from its cache, say) gets
