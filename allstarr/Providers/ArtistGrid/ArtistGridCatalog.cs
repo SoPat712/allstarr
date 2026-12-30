@@ -215,6 +215,22 @@ public sealed class ArtistGridCatalog
     {
         var artists = await Task.Run(() => index.Find(queryWords, ArtistGridConstants.MaximumStoredSearchLists), cancellationToken)
             .ConfigureAwait(false);
+        return await ReadStoredAsync(artists, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The stored lists of artists the query names in part, each with the words left for the song's title. Never asks ArtistGrid.</summary>
+    internal async Task<IReadOnlyList<(ArtistGridArtist Artist, ArtistGridTracker Tracker, IReadOnlyList<string> Title)>>
+        FindStoredByPartOfNameAsync(ArtistGridTitleIndex index, IReadOnlyList<string> queryWords, CancellationToken cancellationToken)
+    {
+        var found = await Task.Run(() => index.FindByPartOfName(queryWords, ArtistGridConstants.MaximumStoredSearchLists), cancellationToken)
+            .ConfigureAwait(false);
+        var lists = await ReadStoredAsync(found.Select(item => item.Artist).ToArray(), cancellationToken).ConfigureAwait(false);
+        return lists.Select(list => (list.Artist, list.Tracker, found.First(item => item.Artist == list.Artist).Title)).ToArray();
+    }
+
+    private async Task<IReadOnlyList<(ArtistGridArtist Artist, ArtistGridTracker Tracker)>> ReadStoredAsync(
+        IReadOnlyList<ArtistGridArtist> artists, CancellationToken cancellationToken)
+    {
         var lists = await Task.WhenAll(artists.Select(artist =>
             Task.Run(() => _stored!.ReadListAsync(artist.Tracker, cancellationToken), cancellationToken))).ConfigureAwait(false);
         // Without the stored version tag: the list has often changed since, and a lookup that insists on the version it

@@ -247,6 +247,33 @@ public sealed partial class ArtistGridProviderTests(ITestOutputHelper output) : 
     }
 
     [Fact]
+    public async Task TitleSearch_FindsASongByPartOfItsArtistsName()
+    {
+        var site = new Site(("Mira Vane", "mira"), ("The Otto Larks", "otto"), ("Harbor", "harbor"));
+        site.Songs["mira"] = ["Glass Harbor", "Paper Moons"];
+        site.Songs["otto"] = ["Glass Harbor", "Mira"];
+        site.Songs["harbor"] = ["Copper Rain"];
+        await BuildAsync(site, Store());
+        using var client = site.Client();
+        var metadata = new ArtistGridMetadataCapabilityAdapter(new ArtistGridCatalog(client, stored: Store()));
+        async Task<(string Title, string Artist)[]> Find(string query) =>
+            (await metadata.SearchTracksAsync(Context(), new(query, new(20)))).RequireValue().Items
+                .Select(track => (track.Title, track.Artists[0].Name)).ToArray();
+
+        site.Requests.Clear();
+        Assert.Equal([("Paper Moons", "Mira Vane")], await Find("paper moons mira"));
+        Assert.Equal([("Paper Moons", "Mira Vane")], await Find("vane paper moons"));
+        Assert.Empty(site.Requests);
+        // "Harbor" is an artist too, but has no such song.
+        Assert.Equal([("Glass Harbor", "Mira Vane")], await Find("glass harbor mira"));
+        // A title as a whole comes before a part of a name, and "the" is none.
+        Assert.Equal([("Mira", "The Otto Larks")], await Find("mira"));
+        Assert.Empty(await Find("paper moons otto"));
+        Assert.Empty(await Find("the paper moons"));
+        Assert.Empty(await Find("the mira"));
+    }
+
+    [Fact]
     public async Task TitleSearch_FindsASongWhoseTitleHoldsAnotherArtistsName()
     {
         var site = new Site(("Mira Vane", "mira"), ("Otto Lark", "otto"));

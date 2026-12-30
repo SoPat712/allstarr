@@ -29,14 +29,19 @@ public sealed class ArtistGridMetadataCapabilityAdapter : IProviderMetadataCapab
             return Failure<ProviderPage<ProviderTrackMetadata>>(ProviderErrorKind.PermanentFailure);
 
         var titles = await _catalog.GetTitleIndexAsync().ConfigureAwait(false);
-        var stored = titles != null && FindArtists(titles.Artists, tokens).Count == 0
-            ? await _catalog.FindStoredTrackersAsync(titles, tokens, context.CancellationToken).ConfigureAwait(false)
+        var unnamed = titles != null && FindArtists(titles.Artists, tokens).Count == 0;
+        var stored = unnamed
+            ? await _catalog.FindStoredTrackersAsync(titles!, tokens, context.CancellationToken).ConfigureAwait(false)
+            : [];
+        // Words that are no title as a whole may be one with a part of its artist's name: "glass harbor mira".
+        var partlyNamed = unnamed && stored.Count == 0
+            ? await _catalog.FindStoredByPartOfNameAsync(titles!, tokens, context.CancellationToken).ConfigureAwait(false)
             : [];
         var candidates = stored.ToList();
         var failures = new List<ProviderError>();
         // Songs found in the stored copy need nothing from ArtistGrid. Otherwise the query may name an artist: one the
         // copy knows, or one added since it was built.
-        var indexResult = stored.Count > 0
+        var indexResult = stored.Count > 0 || partlyNamed.Count > 0
             ? ProviderOutcome<ArtistGridArtistIndex>.Success(titles!.Artists)
             : await GetArtistIndexAsync(titles, context.CancellationToken).ConfigureAwait(false);
         if (!indexResult.IsSuccess && titles != null)
@@ -97,9 +102,15 @@ public sealed class ArtistGridMetadataCapabilityAdapter : IProviderMetadataCapab
         var tracks = new List<(ProviderTrackMetadata Metadata, int LengthRank, bool BestVersion)>();
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
         AddMatches(candidates, queryTitleTokens);
+        foreach (var (artist, tracker, title) in partlyNamed) AddMatches([(artist, tracker)], title);
         // The name may be part of another artist's song title instead ("Future ..."), so the whole query is tried as one.
         if (tracks.Count == 0 && matches.Count > 0 && titles != null)
+        {
             AddMatches(await _catalog.FindStoredTrackersAsync(titles, tokens, context.CancellationToken).ConfigureAwait(false), tokens);
+            if (tracks.Count == 0)
+                foreach (var (artist, tracker, title) in await _catalog.FindStoredByPartOfNameAsync(titles, tokens, context.CancellationToken).ConfigureAwait(false))
+                    AddMatches([(artist, tracker)], title);
+        }
 
         void AddMatches(IEnumerable<(ArtistGridArtist Artist, ArtistGridTracker Tracker)> lists, IReadOnlyList<string> titleTokens)
         {

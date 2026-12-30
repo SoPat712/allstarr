@@ -86,6 +86,37 @@ internal sealed class ArtistGridTitleIndex
             .Take(maximum).Select(list => list.Artist).ToArray();
     }
 
+    /// <summary>
+    /// The artists with a part of their name at the start or end of the query and a song with every other word of it,
+    /// which are its title: "glass harbor mira" is Mira Vane's "Glass Harbor".
+    /// </summary>
+    public IReadOnlyList<(ArtistGridArtist Artist, IReadOnlyList<string> Title)> FindByPartOfName(
+        IReadOnlyList<string> queryWords, int maximum)
+    {
+        if (queryWords.Count < 2) return [];
+        var found = new List<(ArtistGridArtist Artist, string[] Title, bool Best, string SortName, bool Exact, int Songs)>();
+        foreach (var (artist, best, sortName, titles) in _lists)
+        {
+            if (!sortName.Contains(queryWords[0], StringComparison.Ordinal) &&
+                !sortName.Contains(queryWords[^1], StringComparison.Ordinal)) continue;
+            var name = ArtistGridMetadataCapabilityAdapter.Tokens(artist.Name).ToHashSet(StringComparer.Ordinal);
+            var first = queryWords.TakeWhile(name.Contains).ToArray();
+            var last = queryWords.Reverse().TakeWhile(name.Contains).ToArray();
+            var (part, title) = last.Length >= first.Length
+                ? (last, queryWords.SkipLast(last.Length).ToArray())
+                : (first, queryWords.Skip(first.Length).ToArray());
+            // "the" or a single letter names nobody.
+            if (title.Length == 0 || !part.Any(word => word.Length > 2 && word != "the")) continue;
+            var (exact, songs) = Count(titles, title.Distinct(StringComparer.Ordinal).OrderByDescending(word => word.Length)
+                .Select(word => Phrase([word])).ToArray(), Phrase(title));
+            if (songs > 0) found.Add((artist, title, best, sortName, exact, songs));
+        }
+        return found.OrderByDescending(list => list.Exact).ThenBy(list => list.Title.Length)
+            .ThenByDescending(list => list.Songs).ThenByDescending(list => list.Best)
+            .ThenBy(list => list.SortName, StringComparer.Ordinal).ThenBy(list => list.Artist.Tracker, StringComparer.Ordinal)
+            .Take(maximum).Select(list => (list.Artist, (IReadOnlyList<string>)list.Title)).ToArray();
+    }
+
     private static (bool Exact, int Songs) Count(ReadOnlySpan<char> titles, string[] words, string whole)
     {
         var exact = false;

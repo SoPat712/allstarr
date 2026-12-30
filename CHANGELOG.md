@@ -21,6 +21,7 @@
 - Songs you added to a playlist on your media server show their cover, and every song in a playlist or in Matches that plays from your library has a play button on its cover. It plays 30 seconds of your own file, so you hear which version you have, and it doesn't count as a play.
 - Mixes change more. The daily mix is drawn anew every day from what you play, heart and ask more of, songs you just heard get a rest, and Uncharted leaves a song alone for two months as long as it has others. What you play today counts little by little, so a few quick skips don't turn a mix around. Mixes from an artist nobody opened before, or from a song by two artists, aren't empty any more.
 - ArtistGrid songs can be found by their title. An administrator has to ask for it: **Build the title index** in ArtistGrid's panel under **Sources** fetches every list once, which takes about twenty minutes and 10 MB. It never starts by itself.
+- With the title index, ArtistGrid also finds a song when you type its title and only part of the artist's name, like "charli" for Charli XCX.
 - ArtistGrid songs play every time you pick them. The first play worked, and after that the same song could answer "unavailable" in some apps.
 - Songs you add to your library carry the usual explicit or clean mark in their file, if the service says which one it is.
 - A linked playlist opens fast however long it is, its songs keep their names next to a narrow panel, and **Set the playlist's cover** gives a Jellyfin playlist the cover from its source. The playlist's menu is sorted into groups, too.
