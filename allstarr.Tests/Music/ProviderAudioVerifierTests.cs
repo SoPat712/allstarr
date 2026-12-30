@@ -65,6 +65,42 @@ public sealed class ProviderAudioVerifierTests
         finally { Directory.Delete(directory, true); }
     }
 
+    [MediaToolsTheory]
+    [InlineData(2_000)]
+    [InlineData(725_000)]
+    [InlineData(2_500_000)]
+    public async Task AnMp3IsVerifiedPastTheCoverPictureInItsTag(int tag)
+    {
+        var directory = Directory.CreateTempSubdirectory("allstarr-tag-check-").FullName;
+        try
+        {
+            var wave = PlaybackAudioFixtures.Wave(24);
+            System.Security.Cryptography.RandomNumberGenerator.Fill(wave.AsSpan(44));
+            var input = Path.Combine(directory, "input.wav");
+            var path = Path.Combine(directory, "song.mp3");
+            await File.WriteAllBytesAsync(input, wave);
+            var start = new System.Diagnostics.ProcessStartInfo("ffmpeg") { RedirectStandardError = true, UseShellExecute = false };
+            foreach (var argument in new[] { "-v", "error", "-nostdin", "-i", input, "-c:a", "libmp3lame", "-b:a", "320k", "-id3v2_version", "0", path })
+                start.ArgumentList.Add(argument);
+            using (var process = System.Diagnostics.Process.Start(start)!)
+            {
+                var errors = process.StandardError.ReadToEndAsync();
+                await process.WaitForExitAsync();
+                Assert.True(process.ExitCode == 0, await errors);
+            }
+            byte[] header = [.. "ID3"u8, 3, 0, 0, (byte)(tag >> 21 & 127), (byte)(tag >> 14 & 127), (byte)(tag >> 7 & 127), (byte)(tag & 127)];
+            byte[] bytes = [.. header, .. new byte[tag], .. await File.ReadAllBytesAsync(path)];
+            using var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+
+            var verified = await new ProviderAudioVerifier().VerifyPrefixAsync(response, new("audio/mpeg", "mp3", "mp3"), 24, default);
+
+            Assert.True(verified.IsSuccess);
+            Assert.Equal("mp3", verified.RequireValue().Media.Codec);
+            Assert.Equal(bytes, await response.Content.ReadAsByteArrayAsync());
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
     [MediaToolsFact]
     public async Task CompleteVerificationWaitsForConversionCapacityWithoutRejectingTheOriginal()
     {

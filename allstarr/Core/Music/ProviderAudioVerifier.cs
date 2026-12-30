@@ -57,7 +57,11 @@ public sealed class ProviderAudioVerifier(MediaConversionGate? conversions = nul
             {
                 var required = VerificationPrefixBytes(bytes.AsSpan(0, count), total);
                 var available = (int)Math.Min(required, content.Headers.ContentLength ?? required);
-                if (available > bytes.Length) Array.Resize(ref bytes, available);
+                if (available > bytes.Length)
+                {
+                    Array.Resize(ref bytes, available);
+                    budget.CancelAfter(TimeSpan.FromSeconds(3));
+                }
             }
         }
         var buffered = new BufferedPrefix(input, content, bytes, count, pending);
@@ -115,6 +119,10 @@ public sealed class ProviderAudioVerifier(MediaConversionGate? conversions = nul
 
     private static int VerificationPrefixBytes(ReadOnlySpan<byte> bytes, long? total)
     {
+        // The cover picture in an MP3's tag can be larger than the whole prefix, and the music only starts after it.
+        if (bytes.Length >= 10 && bytes[..3].SequenceEqual("ID3"u8) && (bytes[6] | bytes[7] | bytes[8] | bytes[9]) < 0x80)
+            return (int)Math.Min(total ?? MaximumPrefixBytes, Math.Min(MaximumPrefixBytes, Math.Max(PrefixBytes,
+                10L + (bytes[6] << 21 | bytes[7] << 14 | bytes[8] << 7 | bytes[9]) + PrefixBytes / 2)));
         if (bytes.Length < 4 || !bytes[..4].SequenceEqual("fLaC"u8)) return MoviePrefixBytes(bytes, total);
         var offset = 4;
         while (offset <= bytes.Length - 4)
