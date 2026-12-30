@@ -3,10 +3,9 @@ using allstarr.Core.Operations;
 
 namespace allstarr.Core.Matching;
 
-// The Matches page lists every reviewed song: building those rows reads thousands of snapshots, decisions and library
-// songs and takes a second or more on a large household. Paging, sorting and switching filters all reuse the same rows,
-// so they are kept while the revision of everything they read is unchanged. A few minutes' limit covers anything a
-// revision can't see. Requests that arrive together (the page and the next page fetched ahead) share one build.
+// Building the rows of the Matches page takes a second or more on a large household, so paging, sorting and filters reuse
+// them while nothing they read has changed. The time limit covers what a revision can't see. Requests that arrive together
+// share one build.
 public sealed class TrackMatchReviewMemo(IPlatformClock clock) : IQuietMemoryHolder
 {
     internal static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);

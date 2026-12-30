@@ -7,9 +7,8 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Matching;
 
 /// <summary>
-/// Fills in the recording codes (ISRC) of library songs from their own files. Jellyfin reads the tag but passes it on in
-/// none of its answers, so without this nothing proves that a library song and a service's song are one recording. Only
-/// files in a music folder Allstarr has are read, each once and again when it changed, and they are never written to.
+/// Reads the ISRC of library songs from their own files, since Jellyfin leaves it out of its answers and nothing else proves
+/// that a library song and a service's are one recording. Each file is read once, and again when it changed.
 /// </summary>
 public sealed class LibraryFileCodes(IDbContextFactory<AllstarrDbContext> factory, LibraryFileLyrics folders,
     ITrackIdentityService identities, IPlatformClock clock, ILogger<LibraryFileCodes>? logger = null)

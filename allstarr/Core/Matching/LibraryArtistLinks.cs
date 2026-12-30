@@ -7,8 +7,7 @@ using allstarr.Services.MusicBrainz;
 namespace allstarr.Core.Matching;
 
 /// <summary>
-/// Which service artists are the same as a library artist, proven by songs with the same ISRC in the library and on
-/// the service, by an album with the same songs on both, by MusicBrainz listing them as the artist's pages, or by a
+/// Which service artists are a library artist, proven by shared ISRCs, an album with the same songs, MusicBrainz or a
 /// person's answer; never by names or album titles alone.
 /// </summary>
 public interface ILibraryArtistLinks
@@ -61,9 +60,8 @@ public interface ILibraryArtistLinks
         Task.FromResult<IReadOnlyList<LibraryArtistEvidence>>([]);
 
     /// <summary>
-    /// Looks the name up on the listener's services and records who answers to it, for a person to decide; at most once
-    /// every few hours. Meanwhile MusicBrainz is asked for the artist's own pages. Those whose albums were not compared yet
-    /// are compared in the background.
+    /// Looks the name up on the listener's services and MusicBrainz, at most once every few hours, and records who answers
+    /// to it for a person to decide. Albums are compared in the background.
     /// </summary>
     Task DiscoverAsync(Guid owner, string name, CancellationToken token) => Task.CompletedTask;
 }

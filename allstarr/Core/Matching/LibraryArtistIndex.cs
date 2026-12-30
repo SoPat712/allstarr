@@ -58,10 +58,8 @@ public sealed partial class LibraryArtistIndex(IDbContextFactory<AllstarrDbConte
     IProtocolProviderGateway providers, ITrackIdentityService identities, IProviderRegistry? registry = null,
     EmptyServiceArtists? emptyArtists = null, ILogger<LibraryArtistIndex>? logger = null, IMusicBrainzCatalogClient? musicBrainz = null)
 {
-    // Songs the library and a service both identify by the same ISRC, an album with the same songs on both sides, a page
-    // MusicBrainz lists for the artist, or a person's answer join two artists. Ties that earlier versions saved for a shared album title (kind
-    // "library-artist-album-link") stay in the database but are no longer read: many acts share a title, so the title
-    // alone is a hint and never proof.
+    // Older versions also saved ties for a shared album title (kind "library-artist-album-link"). They stay in the database
+    // unread: many acts share a title, so it proves nothing.
     private const string IndexKind = "library-artist-index", BackfillKind = "library-artist-backfill", FixKind = "library-artist-fix";
     // Saved song links carry the rule they were worked out under. One saved under an earlier rule is not trusted, even
     // by reads that skip rechecking the songs, until it has been worked out again.

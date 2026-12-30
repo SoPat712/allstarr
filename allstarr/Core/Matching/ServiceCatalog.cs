@@ -43,9 +43,9 @@ internal static class ServiceCatalog
     };
 
     /// <summary>
-    /// The id <paramref name="toProvider"/> knows a song by when <paramref name="fromProvider"/> calls it
-    /// <paramref name="id"/> and both read the same service's catalogue (the built-in Deezer's 123 is the Deezer
-    /// extension's deezer:123); null when the two read different services or the spelling isn't known.
+    /// The id <paramref name="toProvider"/> has for <paramref name="fromProvider"/>'s song <paramref name="id"/> when both
+    /// read the same catalogue (Deezer's 123 is the Deezer extension's deezer:123); null when they don't or the form isn't
+    /// known.
     /// </summary>
     internal static string? SongIdFor(string fromProvider, string id, string toProvider)
     {

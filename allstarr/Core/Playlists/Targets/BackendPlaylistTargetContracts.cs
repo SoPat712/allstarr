@@ -207,9 +207,8 @@ public sealed record BackendPlaylistWriteRequest
     public string? RecoveryPlaylistId { get; }
 
     /// <summary>
-    /// The playlist this write asks for, given what it holds now: the requested songs in order, then everything else in
-    /// its current order. A requested song uses its first entry; a sync-owned song being removed loses one entry. Any other
-    /// copy of a song stays, since the sync only ever adds a song once and the rest were put there by the listener.
+    /// The playlist this write asks for: the requested songs in order, then everything else in its current order. A song
+    /// being removed loses one entry; any other copy of it was put there by the listener and stays.
     /// </summary>
     public IReadOnlyList<string> FinalOrder(IEnumerable<string> currentItemIds)
     {

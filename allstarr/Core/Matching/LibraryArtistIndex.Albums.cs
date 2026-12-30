@@ -42,12 +42,8 @@ public sealed partial class LibraryArtistIndex
     }
 
     /// <summary>
-    /// The library albums a same-named service artist also has, credited to the artist on both sides, each with a title
-    /// of its own: not the artist's name, and not one many acts use. At most <paramref name="limit"/>, named as the
-    /// library names them. They hint that the two could be one act; they never prove it, since different acts release
-    /// albums with the same title. An album somebody else leads counts too when both sides credit the artist on it: the
-    /// service names another of its artists as well, or one side has the guest in the title ("des fleurs x stromae"). A
-    /// service may name the guest only in the album's artist list, beside a line with the main artist.
+    /// At most <paramref name="limit"/> library albums the same-named service artist also has, credited to them on both
+    /// sides. Titles many acts use, or the artist's own name, don't count. A hint for a person, never proof.
     /// </summary>
     internal static IReadOnlyList<string> SharedAlbums(string artistName, IEnumerable<string> libraryAlbums, IEnumerable<Album> serviceAlbums,
         int limit = 5, IEnumerable<LibraryGuestAlbum>? guestAlbums = null)

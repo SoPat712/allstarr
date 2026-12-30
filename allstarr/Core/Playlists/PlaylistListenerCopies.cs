@@ -4,11 +4,8 @@ using allstarr.Core.Storage;
 namespace allstarr.Core.Playlists;
 
 /// <summary>
-/// Songs the listener put in a linked playlist themselves count for the source entries they belong to, so a song isn't
-/// listed twice or left unmatched while it sits at the end. An entry matched to one library copy takes another copy of
-/// the same song the listener added, and so does one that would stream; an entry the matcher only proposed a song for takes that song when the listener
-/// added it. The entry stays the listener's: it is put in source order and never recorded as the sync's, so the choice
-/// is made again on every sync and ends when the listener takes the song out.
+/// Songs the listener added to a linked playlist count for the source entries they belong to, so none is listed twice. They
+/// are put in source order but stay the listener's, so the choice is made again on every sync.
 /// </summary>
 internal static class PlaylistListenerCopies
 {

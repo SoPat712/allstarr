@@ -356,11 +356,8 @@ public sealed partial class TrackMatchCommandService : IQuietMemoryHolder
         return new(snapshots, decisions, overrides, library, identities) { MediaSnapshots = mediaBySnapshot };
     }
 
-    // Reading and indexing the library takes up to a second, so batches of item details share one copy while the
-    // tracks table is unchanged. Library writes change its count, revisions, update times, accepted decisions or how
-    // many songs are gone, which take a few milliseconds to read; the copy is also dropped after a few minutes in case
-    // some write changed none of them. When each song was last indexed is left out: every index pass stamps every
-    // song, so after a restart or a library scan each read would load the whole library again for nothing.
+    // Reading the library takes up to a second, so batches share one copy until the tracks table changes, or a few minutes
+    // pass. The last index time is no change: every pass stamps every song, and the library would be read again for nothing.
     private static readonly TimeSpan SharedLibraryLifetime = TimeSpan.FromMinutes(5);
     private readonly ConcurrentDictionary<string, SharedLibrary> _sharedLibraries = new(StringComparer.Ordinal);
     private sealed record SharedLibrary(string Fingerprint, DateTimeOffset LoadedAt, TrackMatchLibrarySnapshot Snapshot);

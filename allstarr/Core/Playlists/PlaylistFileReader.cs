@@ -28,9 +28,8 @@ public sealed record PlaylistFileRead(string Format, string? Name, IReadOnlyList
     IReadOnlyList<PlaylistFileRow> Rows, IReadOnlyList<string> Unreadable);
 
 /// <summary>
-/// Reads a playlist file into songs: CSV, TSV and text exports (Exportify's Spotify CSV and other headed tables, or
-/// plain "Artist - Title" lines), M3U and M3U8 (Navidrome, Plex and other players) and JSON (Allstarr's own export or a
-/// list of songs). The content decides the format, not the name. Lines that name no song are kept aside, not guessed.
+/// Reads a playlist file into songs: CSV, TSV, text, M3U, M3U8 and JSON. The content decides the format, not the name. Lines
+/// that name no song are kept aside, not guessed.
 /// </summary>
 public static class PlaylistFileReader
 {

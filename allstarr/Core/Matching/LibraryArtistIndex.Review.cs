@@ -34,10 +34,8 @@ public sealed record LibraryArtistReviewParts(IReadOnlyList<LibraryArtistLink> S
 }
 
 /// <summary>
-/// A library artist as a person compares it with same-named artists elsewhere: the proof that links service artists,
-/// the titles of the albums the artist leads in the library, how many of its songs the library has, and for each
-/// service artist how many library songs share an ISRC with it. Everything beyond the proof is a hint and links
-/// nothing. A part that could not be read is null.
+/// A library artist as a person compares it with same-named artists elsewhere. Everything beyond the proof is a hint and
+/// links nothing. A part that could not be read is null.
 /// </summary>
 public sealed record LibraryArtistComparison(LibraryArtistProof Proof, IReadOnlyList<string>? AlbumTitles, int? SongCount,
     IReadOnlyList<LibraryArtistEvidence>? Evidence)

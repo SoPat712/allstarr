@@ -4,11 +4,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Matching;
 
-// What keeps a file Allstarr placed (its addition, a heart, a better copy) is an active reference, and the database
-// refuses to mark a file removed while it has one. Holding a file therefore hands its references to the copy that stays
-// in the library, when Allstarr placed that one too, or lets them go; putting it back takes them back. The hold's own
-// time marks both sides, so a restore finds exactly what to undo without anything else saved: the held file's
-// references released at that moment, and the ones added to another copy at that moment.
+// The database refuses to remove a file that is still used (its addition, a heart), so holding one hands its uses to the
+// copy that stays, or lets them go. Both sides get the time of the hold, which is how a restore finds what to undo.
 public sealed partial class LibraryDuplicates
 {
     // Inside the hold's transaction. Adds before it releases, so the copy that stays is never left unkept.

@@ -375,8 +375,7 @@ public sealed partial class SmartPlaylistService(IDbContextFactory<AllstarrDbCon
 
     /// <summary>
     /// A fingerprint of everything a playlist's songs depend on: its definition, the day, the listener's plays and hearts,
-    /// the library and any playlist its rules name. The shared parts are a few indexed aggregate queries, read once for
-    /// all of a listener's playlists.
+    /// the library and any playlist its rules name.
     /// </summary>
     private async Task<string> InputStampAsync(AllstarrDbContext db, UserRecord user, SmartPlaylist playlist, IReadOnlyList<SmartPlaylist> all, CancellationToken token) =>
         InputStamp(playlist, all, await SharedInputsAsync(db, user, token));

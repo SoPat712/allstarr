@@ -20,11 +20,8 @@ public sealed record LibraryDuplicateGroup(string Key, string Title, string Arti
 }
 
 /// <summary>
-/// Finds songs the media server's library holds more than once: by ISRC, MusicBrainz recording, identical audio, or
-/// title, artist and length. Another part, a live take, a remix or edit, another disc or track of the same album, and one
-/// file seen twice (one item, the same file on disk, or one folder mounted in two libraries) are never duplicates. The
-/// copy to keep is the one a playlist uses, then one a person chose, then the best format, then the album over a
-/// single. Library files are read-only inputs, so only copies Allstarr placed itself can be moved aside.
+/// Finds songs the library holds more than once: same ISRC, MusicBrainz recording or audio, or same title, artist and
+/// length. Another take, remix or disc is no duplicate. Only copies Allstarr placed itself can be moved aside.
 /// </summary>
 public sealed partial class LibraryDuplicates
 {

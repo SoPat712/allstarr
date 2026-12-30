@@ -86,10 +86,9 @@ public sealed partial class TrackIdentityService
                     var libraryIds = preparedPlans.SelectMany(item => item.Selected).Select(item => item.Id).Distinct().ToArray();
                     db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.TrackAll;
                     await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-                    // The pairs are read again under the writer lock, which is what makes the change safe. Waiting for a
-                    // moment when nothing else has written is only a courtesy to keep the lock short: on a server that
-                    // is always writing (someone listening, jobs running) that moment may never come, and each try reads
-                    // the library again, so after a few tries the lock is taken as it is.
+                    // The pairs are read again under the writer lock, which makes the change safe. Waiting for a quiet
+                    // moment only keeps the lock short, and on a busy server it may never come, so after a few tries the
+                    // lock is taken anyway.
                     if (version == await ReadLibraryLinkDataVersionAsync(db, cancellationToken) || ++retries > LibraryLinkQuietRetries)
                     {
                         // Only the prepared pairs are reloaded under the writer lock; changed snapshots retry outside it.
@@ -156,10 +155,8 @@ public sealed partial class TrackIdentityService
             var focusMbid = LibraryMbid(focusTrack.MusicBrainzRecordingId);
             var titleWord = LibraryLinkTitle(focusTrack.Title, focusTrack.Artist).Split(' ').FirstOrDefault() ?? "";
             var escapedWord = JsonEncodedText.Encode(titleWord).ToString().ToLowerInvariant();
-            // The sources whose saved metadata mentions the song's first title word are found first, in one pass over
-            // the listener's snapshots. Asked the other way round, per source, the database read every unattached
-            // snapshot once for each source: minutes of work for each song new to the library, a third of it spent
-            // holding the lock every other write waits for.
+            // The sources that mention the song's first title word are found first, in one pass. Asked per source, the
+            // database read every unattached snapshot once for each: minutes per song, much of it holding the write lock.
             var mentioned = titleWord == "" ? [] : await db.ExternalMetadataSnapshots.AsNoTracking().Where(snapshot => snapshot.OwnerUserId == user &&
                     (snapshot.ResourceKind == "track" || snapshot.ResourceKind == "playback-metadata") &&
                     (snapshot.PayloadJson.ToLower().Contains(titleWord) || snapshot.PayloadJson.ToLower().Contains(escapedWord)))

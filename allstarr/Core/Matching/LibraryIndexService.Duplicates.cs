@@ -84,9 +84,8 @@ public sealed partial class LibraryIndexService
     }
 
     /// <summary>
-    /// A library song that was deleted and added again comes back as a new item. Whatever pointed at the copy that is
-    /// gone (matches, choices, playlist entries, plays) now points at the one that replaced it, and the old row is
-    /// forgotten. Nothing is changed when that cannot be done in full.
+    /// A library song that was deleted and added again is a new item. Whatever pointed at the old one now points at the new
+    /// one, and the old row goes. Nothing is changed when that cannot be done in full.
     /// </summary>
     internal async Task<bool> ReplaceGoneAsync(Guid replacementId, IReadOnlyCollection<Guid> goneIds, string correlationId,
         CancellationToken cancellationToken = default)

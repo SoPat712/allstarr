@@ -58,11 +58,8 @@ public sealed partial class WritablePlaylistMembership(
     }
 
     /// <summary>
-    /// What to add to the media server's own count and length for each listed playlist that holds streamed songs, in one
-    /// read for the whole list. <see cref="Reconcile"/> keeps every native row and every streamed one, so native plus
-    /// streamed is the size the opened playlist has, without reading its rows. A streamed song the library has since gained
-    /// still counts once: opening the playlist adds the copy to the media server and drops the streamed row. Only when that
-    /// step was interrupted can the count run short, by the copies the media server did not take, until the playlist is opened.
+    /// What streamed songs add to the media server's own count and length of each listed playlist. A streamed song the
+    /// library has since gained still counts once: opening the playlist swaps the streamed row for the copy.
     /// </summary>
     public async Task<IReadOnlyDictionary<string, StreamedPlaylistTotals>> ReadStreamedTotalsAsync(
         ProtocolExecutionContext context, IReadOnlyCollection<string> playlistIds, CancellationToken cancellationToken)

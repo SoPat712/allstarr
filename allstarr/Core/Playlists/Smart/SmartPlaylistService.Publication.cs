@@ -23,9 +23,8 @@ public sealed partial class SmartPlaylistService
     }
 
     /// <summary>
-    /// The listener's smart playlists shown in their apps, as read-only playlists. Library songs the listener can no
-    /// longer read and service songs their listening policy now leaves out are skipped. Reading them also notices when
-    /// plays, hearts or the library changed since the last refresh and queues one.
+    /// The listener's smart playlists as their apps see them, without songs they can no longer play. Reading them also
+    /// queues a refresh when plays, hearts or the library changed since the last one.
     /// </summary>
     public async Task<IReadOnlyList<VirtualPlaylistReadModel>> PublishedAsync(ProtocolExecutionContext context, CancellationToken token,
         Guid? id = null, bool summariesOnly = false)

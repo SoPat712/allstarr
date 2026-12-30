@@ -26,10 +26,8 @@ public sealed record LibraryAlbumName(string Title, string Artist);
 public sealed record LibraryRecordingFacts(string Title, string Artist, string? Album, double? DurationSeconds);
 
 /// <summary>
-/// The library's songs by the words of their titles and artists, compared the way the matcher compares names: case, accents,
-/// dashes, quotes, other punctuation and spaces set aside, so "shh don't say it" finds "SHH…DON’T SAY IT" and "vertigo griff"
-/// finds Griff's "Vertigo". It is built with the library's ownership candidates, once per library revision, and a search
-/// reads it without asking the database.
+/// The library's songs by the words of their titles and artists, without case, accents or punctuation. Built once per
+/// library revision, so a search reads it without asking the database.
 /// </summary>
 internal sealed class LibraryTrackWords
 {

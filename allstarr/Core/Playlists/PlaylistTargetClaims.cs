@@ -17,10 +17,8 @@ internal sealed record PlaylistTargetClaims(IReadOnlySet<string> Replaced, IRead
 }
 
 /// <summary>
-/// Once a media-server playlist is linked, the sync owns the order of every entry that is one of the source's songs,
-/// however that entry got there. Each source entry claims at most one entry already in the playlist: its exact library
-/// copy first; otherwise the copy the sync wrote before, another file of the same song, or the library copy of a song that
-/// now streams. A second copy of the same song, and every entry that is none of the source's songs, stays the listener's.
+/// In a linked playlist the sync owns the order of every entry that is one of the source's songs, however it got there. Each
+/// source entry claims at most one; a second copy, and any other song, stays the listener's.
 /// </summary>
 internal static class PlaylistTargetClaim
 {

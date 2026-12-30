@@ -79,11 +79,8 @@ public sealed partial class LibraryArtistIndex
     private static SavedLink[] ParseLinks(string payload) => JsonSerializer.Deserialize<SavedLink[]>(payload) ?? [];
 
     /// <summary>
-    /// The links a saved row proves, given people's answers. A service artist proven by an album counts only when it is
-    /// the one artist of its service that is: two artists of one name who both have the album are for a person to tell
-    /// apart. An answer decides that too, whichever way it went, and taking it back leaves the saved proof to decide again.
-    /// A page MusicBrainz lists needs no album, as long as it is the only one there: of several on one service, one is often
-    /// a namesake's, so each needs shared songs too, and all that have them count.
+    /// The links a saved row proves, given people's answers. Two artists of one service who both have the album, or several
+    /// pages MusicBrainz lists on one service, are often namesakes: those need a person or shared songs to tell them apart.
     /// </summary>
     private static LibraryArtistProof Proof(IReadOnlyList<SavedLink> saved, IReadOnlyList<LibraryArtistFix> fixes)
     {
@@ -164,10 +161,8 @@ public sealed partial class LibraryArtistIndex
     };
 
     /// <summary>
-    /// Compares the albums of the same-named artists on the services no ISRC has tied yet with the library's, then with
-    /// those of the service artists already tied, and saves which of them an album proves. It asks the listener's own
-    /// services, so it belongs in a background job. False when another job is comparing some of them right now, so there
-    /// can be more to compare once that one is done.
+    /// Compares same-named service artists' albums with the library's and saves which artists an album proves. Asks the
+    /// listener's own services, so only a background job calls it. False when another job is comparing some of them now.
     /// </summary>
     public async Task<bool> ProveByAlbumsAsync(Guid owner, string name, CancellationToken token)
     {
@@ -384,9 +379,8 @@ public sealed partial class LibraryArtistIndex
         (link.Album != null && link.Via == null || link.Rule == AlbumRule && now - at < ComparedFor && !(link.Alone && anyTie && link.Album == null));
 
     /// <summary>
-    /// Which of the names have a same-named artist among these on a service nothing ties yet and whose albums were not
-    /// compared lately, so a background job is worth queueing. It reads only what is saved. Each name comes with a mark of
-    /// everything it has left to compare, which stays the same until something is compared or found.
+    /// The names that still have a same-named service artist to compare, from what is saved. Each comes with a mark of what
+    /// is left, which stays the same until something is compared or found.
     /// </summary>
     internal async Task<IReadOnlyDictionary<string, string>> UncomparedAsync(Guid owner, IReadOnlyCollection<string> names, IReadOnlyCollection<Artist> artists,
         CancellationToken token)

@@ -836,10 +836,8 @@ public sealed class TrackMatchDecisionEngine
     private const int SameSongSeconds = 12;
 
     /// <summary>
-    /// Two library copies of one song: the same title, artists, version and explicitness, and about the same length.
-    /// When they tie there is nothing left that could choose between them, so neither is a rival and the first in the
-    /// listener's own order is taken. Copies whose lengths are far apart stay rivals, as one is another cut of the song,
-    /// and so do copies whose own codes say they are different recordings.
+    /// Two library copies of one song: same title, artists, version and explicitness, about the same length, and no codes
+    /// that say otherwise. Nothing is left to choose between them, so the first in the listener's own order is taken.
     /// </summary>
     internal static bool SameSongInLibrary(LocalTrackMatchCandidate left, LocalTrackMatchCandidate right) =>
         left.IsLocal && right.IsLocal &&

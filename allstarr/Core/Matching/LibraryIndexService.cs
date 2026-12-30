@@ -81,10 +81,8 @@ public interface ILibraryIndexService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The library copy each of these service songs reads as, keyed by <see cref="LibraryRecordingLookup.PublicId"/>:
-    /// the copy its recording names, as <see cref="ResolveKnownTrackAsync"/> finds it for one song, else the library song
-    /// its ISRC names, as native track reads take one not played or saved yet. A lookup's own recording is ignored; the
-    /// song's id names it.
+    /// The library copy each of these service songs reads as, keyed by <see cref="LibraryRecordingLookup.PublicId"/>: the
+    /// one its recording names, else the one its ISRC names. A lookup's own recording is ignored; the song's id names it.
     /// </summary>
     async Task<IReadOnlyDictionary<string, string>> ResolveKnownTracksAsync(ProtocolExecutionContext context,
         IReadOnlyList<LibraryRecordingLookup> songs, CancellationToken cancellationToken = default)
@@ -96,9 +94,8 @@ public interface ILibraryIndexService
     }
 
     /// <summary>
-    /// The recording of each of these library songs that the listener also has in another library file, such as a single
-    /// and the deluxe album that carries it. Such a song's track id is its recording's, so a read names the one copy that
-    /// recording resolves to through <see cref="FindKnownRecordingTracksAsync"/>, never whichever file it was asked by.
+    /// The recording of each of these library songs that the listener also has in another file, such as a single and its
+    /// album. Such a song's id is its recording's, so a read names one copy, whichever file it was asked by.
     /// </summary>
     Task<IReadOnlyDictionary<string, Guid>> FindSharedRecordingsAsync(ProtocolExecutionContext context,
         IReadOnlyCollection<string> backendItemIds, CancellationToken cancellationToken = default) =>

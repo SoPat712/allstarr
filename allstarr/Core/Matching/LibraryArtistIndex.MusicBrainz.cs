@@ -26,9 +26,8 @@ public sealed partial class LibraryArtistIndex
     private static bool IsAsked(SavedLink link) => link is { ProviderId: MusicBrainzId, ComparedAt: not null };
 
     /// <summary>
-    /// Saves which service artists MusicBrainz lists as the library artist's pages. A page it lists for another artist too
-    /// joins nothing. With <paramref name="onlyDue"/> it asks only when no artist was found yet or the answer is old.
-    /// False when MusicBrainz could not answer, so it is worth asking again soon.
+    /// Saves which service artists MusicBrainz lists as the library artist's pages. With <paramref name="onlyDue"/> it asks
+    /// only when none was found yet or the answer is old. False when MusicBrainz could not answer.
     /// </summary>
     public async Task<bool> ProveByMusicBrainzAsync(Guid owner, string name, CancellationToken token, bool onlyDue = false)
     {
@@ -158,9 +157,8 @@ public sealed partial class LibraryArtistIndex
     }
 
     /// <summary>
-    /// Whether a job that compares this artist has yet to start or, for <paramref name="now"/>, is under way or was asked for
-    /// within the last minute: behind a long queue nobody should wait for it. One that waits to ask MusicBrainz again has
-    /// done the rest and doesn't count.
+    /// Whether a job comparing this artist is waiting to start or, for <paramref name="now"/>, is running or was queued in
+    /// the last minute. One that only waits to ask MusicBrainz again doesn't count.
     /// </summary>
     internal async Task<bool> HasJobAsync(Guid owner, string keyPrefix, bool now, CancellationToken token)
     {

@@ -12,10 +12,8 @@ namespace allstarr.Core.Matching;
 
 public sealed partial class LibraryRecordingLinkJobHandler
 {
-    // A song that was deleted from the library and has now been added again: the index still holds the copy that is
-    // gone, and everything that pointed at it. The scan just made did not see that copy; once the media server confirms
-    // it is gone, the file this add placed (or another copy still there) takes over what pointed at it. False while
-    // the new copy has not reached the media server.
+    // A song deleted from the library and now added again: once the media server confirms the old copy is gone, the file
+    // this add placed takes over what pointed at it. False while the new copy has not reached the media server.
     private async Task<bool> ReplaceGoneCopiesAsync(IQueryable<LibraryTrackRecord> accessible, ProtocolExecutionContext viewer,
         string libraryId, Guid recordingId, string? placed, DateTimeOffset scanned, string correlationId, CancellationToken token)
     {
@@ -72,10 +70,8 @@ public sealed partial class LibraryRecordingLinkJobHandler
     // The song after the claim, the library row found for the file (if any) and, while that row is not the song's, why.
     private sealed record LibraryFileClaim(CanonicalRecordingIdentity Recording, Guid? Row, string? Reason);
 
-    // The file this add placed is the song that was added, and so is the copy the add found the library to hold already.
-    // The library's own pairing goes by tags and names, and may have put the file under another identity of the same
-    // song, one that came from a different playlist or service and was never known to be the same. The file settles
-    // it: the two are one song.
+    // The file this add placed is the song that was added. The library pairs by tags and names and may have put it under
+    // another identity of the same song; the file settles that the two are one.
     private async Task<LibraryFileClaim> ClaimLibraryFileAsync(IQueryable<LibraryTrackRecord> accessible,
         ProtocolExecutionContext viewer, string libraryId, string? placed, string? known, DateTimeOffset scanned,
         CanonicalRecordingIdentity recording, ProviderActorContext actor, string correlationId, CancellationToken token)

@@ -11,9 +11,8 @@ namespace allstarr.Core.Matching;
 public sealed record RecordingOdesliPayload(Guid SourceIdentityId);
 
 /// <summary>
-/// Gives every matched song one cross-service lookup, so songs matched before the lookups ran for everyone (they once
-/// needed the optional link service) still gain their other services' copies. It tops the queue up only while it is
-/// short, so a listener's own lookups never wait behind thousands, and each song's backfill key is used once, ever.
+/// Gives every matched song one cross-service lookup, ever. It adds to the queue only while that is short, so a listener's
+/// own lookups never wait behind thousands.
 /// </summary>
 public sealed class RecordingCrossLinkBackfillService(
     IDbContextFactory<AllstarrDbContext> factory, RecordingOdesliEnrichmentQueue queue, DurableStorageState storageState,

@@ -16,9 +16,8 @@ public sealed partial class LibraryBetterCopies
     private sealed record Offer(Song Song, string ProviderId, int Order);
 
     /// <summary>
-    /// Looks at every song in the library for a better copy and brings the proposals up to date. It reads files only to
-    /// learn their format and never changes one. A proposal still open whose song no longer has a better copy is
-    /// dropped; a dismissed one comes back only for a better quality than the one turned down.
+    /// Looks at every library song for a better copy and brings the proposals up to date. A dismissed one comes back only
+    /// for a better quality than the one turned down.
     /// </summary>
     public async Task<LibraryBetterCopyScanResult> ScanAsync(Guid actor, Guid jobId, CancellationToken token,
         Func<int, int, Task>? progress = null)

@@ -23,10 +23,8 @@ public sealed partial class LibraryIndexService
     }
 
     /// <summary>
-    /// Library songs whose title and artist hold every word of a search, read from the ownership candidates kept in memory
-    /// for the library's current revision; songs the media server no longer has are not among them. Search is typed live,
-    /// so this never waits for those candidates: until warm-up or a search's own-copy check has built them for the current
-    /// revision, it finds nothing.
+    /// Library songs whose title and artist hold every word of a search. Search runs as somebody types, so this never waits:
+    /// until the library's candidates are in memory for its current revision, it finds nothing.
     /// </summary>
     public async Task<LibraryWordMatch[]> FindByWordsAsync(ProtocolExecutionContext context, string query, int limit,
         CancellationToken cancellationToken = default) =>

@@ -18,11 +18,9 @@ namespace allstarr.Core.Matching;
 public sealed record LibraryCatalogScanRequest(string? BackendLibraryId, Guid? CredentialReferenceId = null, int PageSize = 200,
     bool OnlyIfChanged = false);
 /// <summary>
-/// What one pass over the media server's listing did. <paramref name="SkippedPathless"/> songs have no file path the
-/// index can stand on; <paramref name="SkippedMalformed"/> songs lacked an id, a title or a date, or were refused by the
-/// index. <paramref name="IndexedWithoutArtist"/> songs were indexed although neither they nor their album name an
-/// artist. A listing is always read whole, so a skipped song is looked at again on the next one. A library that did
-/// not change counts as its last listing did, with no pages read.
+/// One pass over the media server's listing. <paramref name="SkippedPathless"/> songs have no file path;
+/// <paramref name="SkippedMalformed"/> songs lack an id, title or date, or the index refused them. An unchanged library
+/// reports its last pass, with no pages read.
 /// </summary>
 public sealed record LibraryCatalogScanResult(int Seen, int Indexed, int SkippedPathless, int SkippedMalformed, int Pages,
     int IndexedWithoutArtist = 0)
@@ -71,10 +69,9 @@ public abstract class JsonLibraryCatalogScanner(ILibraryIndexService index, IPla
 
     protected sealed record CompleteListing(DateTimeOffset StartedAt, DateTimeOffset ServerTime, LibraryCatalogScanResult Result);
 
-    // A library's complete listings, each under what its server said about it then (its state), and the state each
-    // listener last saw. Listeners who see the same state share a listing. Once a listener sees another state the
-    // library has changed, and no earlier listing is right any more: a song added and deleted again brings back the old
-    // number of songs, and that song was never in the listing made before it.
+    // A library's complete listings, each under the state its server reported then, and the state each listener last saw.
+    // Once a listener sees another state no earlier listing is right: a song added and deleted again brings back the old
+    // number of songs.
     private sealed class LibraryListings
     {
         private readonly Dictionary<string, CompleteListing> _byState = new(StringComparer.Ordinal);
@@ -699,9 +696,8 @@ public sealed class LibraryIndexMaintenanceService(
     }
 
     /// <summary>
-    /// How long a sign-in's refresh waits after the pass that began at <paramref name="started"/>. Until the first
-    /// songs are indexed there is no work to spread out: on a fresh Jellyfin installation the pass at start finds no
-    /// listener yet, and the administrator's first sign-in, usually seconds later, is indexed at once.
+    /// How long a sign-in's refresh waits after the pass that began at <paramref name="started"/>. While nothing is indexed
+    /// yet it doesn't wait, so a fresh installation is indexed at the administrator's first sign-in.
     /// </summary>
     internal async Task<TimeSpan> SignInWaitAsync(DateTimeOffset started, CancellationToken cancellationToken)
     {
@@ -860,9 +856,8 @@ public static class BackendLibraryIndexingRegistration
 }
 
 /// <summary>
-/// Asks the library index refresh to look again now instead of at its next quarter-hour, so a listener who has just
-/// signed in, the administrator right after setup among them, is indexed at once. Requests made while one is pending
-/// are merged, and the refresh still skips every library indexed within the quarter-hour.
+/// Asks the library index refresh to look again now, so a listener who just signed in is indexed at once. Requests made
+/// while one is pending are merged.
 /// </summary>
 public sealed class LibraryIndexRefreshSignal
 {

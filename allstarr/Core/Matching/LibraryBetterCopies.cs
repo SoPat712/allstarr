@@ -42,21 +42,14 @@ public sealed record LibraryBetterCopyScanStatus(DateTimeOffset? LastScanAt, str
 public sealed record LibraryBetterCopyScanResult(int Checked, int Proposed, int Reopened, int Removed);
 
 /// <summary>
-/// Better copies of the songs in the library: lossless where the file is lossy, or more bits or a higher sample rate
-/// where it is lossless, from a service the song's listener (or, for the media server's own songs, the household) can
-/// download from. The same recording is found through the recording's verified service identities, the matching the
-/// rest of Allstarr uses; a live take, remix or edit never stands in for the original, and the length must agree within
-/// a few seconds. Proposals change nothing. A song is swapped only after the listener who added it (an administrator
-/// for the media server's own songs) approves it, and only where Allstarr placed the file itself: the original goes to
-/// the library's holding folder, as Library → Duplicates moves copies, and can be put back.
+/// Better copies of library songs: lossless for lossy, or more bits or a higher sample rate. They change nothing until the
+/// listener who added the song approves one, and only files Allstarr placed itself are swapped.
 /// </summary>
 public sealed partial class LibraryBetterCopies
 {
     /// <summary>
-    /// Better copies are frozen for 3.0: the code stays, but the weekly scan is not scheduled, the admin routes answer
-    /// 404 and the dashboard has no Library → Better copies tab. Proposals and held originals already stored stay as
-    /// they are. To bring the feature back, set this to true together with <c>BETTER_COPIES_OFFERED</c> in
-    /// <c>webui/src/lib/library-better-copies.ts</c>.
+    /// Off in 3.0: no weekly scan, the admin routes answer 404 and the dashboard has no tab. To bring it back, set this and
+    /// <c>BETTER_COPIES_OFFERED</c> in <c>webui/src/lib/library-better-copies.ts</c> to true.
     /// </summary>
     public static readonly bool Offered = false;
 
@@ -133,9 +126,8 @@ public sealed partial class LibraryBetterCopies
     }
 
     /// <summary>
-    /// Approves each proposal: queues the job that downloads, checks and swaps in the better copy. Only the listener a
-    /// song belongs to approves it; an administrator approves the media server's own songs. A proposal Allstarr may not
-    /// swap, or one that is no longer open, is refused and says why.
+    /// Queues the swap of each proposal. The listener a song belongs to approves it; an administrator approves the media
+    /// server's own songs. One that can't be swapped any more is refused and says why.
     /// </summary>
     public async Task<IReadOnlyList<LibraryBetterCopyDecision>> ApproveAsync(LibraryBetterCopyViewer viewer, IReadOnlyCollection<Guid> ids,
         CancellationToken token)

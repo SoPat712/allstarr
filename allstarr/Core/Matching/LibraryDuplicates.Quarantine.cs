@@ -56,9 +56,8 @@ public sealed partial class LibraryDuplicates(IDbContextFactory<AllstarrDbContex
         (await FindAsync(protocol, backendInstanceId, token)).FirstOrDefault(group => group.Key == key);
 
     /// <summary>
-    /// Moves every copy of a group that Allstarr placed, other than the one kept, to the holding folder in its library
-    /// folder, and points what used them (playlists, matches, plays, hearts) at the kept copy. Copies the media server's
-    /// library had are listed with what to do, never touched. Null when the group has changed since it was shown.
+    /// Moves the copies Allstarr placed, other than the one kept, to the holding folder and points what used them at the
+    /// kept copy. The media server's own copies are only listed. Null when the group has changed since it was shown.
     /// </summary>
     public async Task<LibraryDuplicateAction?> QuarantineAsync(string protocol, string backendInstanceId, string key, Guid? actor,
         CancellationToken token)
@@ -100,10 +99,8 @@ public sealed partial class LibraryDuplicates(IDbContextFactory<AllstarrDbContex
     }
 
     /// <summary>
-    /// Moves one file Allstarr placed, with its lyrics sidecar, to the holding folder of its library folder, as a
-    /// duplicate is moved, and records it so it can be put back. Its references go to <paramref name="referencesTo"/>,
-    /// a placed file that stays, or are let go; putting it back takes them back. Null when the file is no longer exactly
-    /// as Allstarr placed it or could not be moved; nothing is changed then, references included.
+    /// Moves one file Allstarr placed, with its lyrics, to the holding folder so it can be put back. Its references go to
+    /// <paramref name="referencesTo"/> or are let go. Null, with nothing changed, when the file is not as Allstarr left it.
     /// </summary>
     internal async Task<LibraryQuarantineEntry?> HoldAsync(Guid managedFileId, LibraryHoldSubject subject, Guid? actor,
         string category, string action, CancellationToken token, Guid? referencesTo = null)

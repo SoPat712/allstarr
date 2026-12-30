@@ -6,10 +6,8 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Matching;
 
 /// <summary>
-/// Notices library songs the media server no longer has. An index pass only adds and updates what it lists, so a song
-/// deleted from the media server stayed in the index, kept counting as in the library and kept being chosen as the
-/// local copy. After each pass the songs it did not list are asked about, and a song that fails to play is asked about
-/// at once. Only the server's own word marks a song gone.
+/// Notices library songs the media server no longer has. An index pass only adds and updates what it lists, so the songs it
+/// didn't list, and one that fails to play, are asked about. Only the server's own word marks a song gone.
 /// </summary>
 public sealed class LibraryGoneTracks(IDbContextFactory<AllstarrDbContext> factory, BackendLibraryCatalogScannerResolver scanners,
     IBackendLibraryAccessResolver libraryAccess, IPlatformClock clock, ILogger<LibraryGoneTracks>? logger = null)

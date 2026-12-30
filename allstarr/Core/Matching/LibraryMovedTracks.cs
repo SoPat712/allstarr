@@ -32,10 +32,8 @@ public interface ILibraryListenerMarksBackend
 public sealed record LibraryMarksPass(int Moved, int Carried, int Listeners);
 
 /// <summary>
-/// Hearts live in the media server, which gives a moved, renamed or rescanned file a new item id and forgets what
-/// listeners had on the old one. Each index pass keeps a copy of every listener's hearts and plays; when an old id is
-/// gone and exactly one song still there is the same recording, each listener's heart (and, where the server allows,
-/// play count and last play) is set again on the new id. Nothing is ever hearted that the listener did not heart.
+/// The media server gives a moved or renamed file a new id and forgets its hearts and plays. Each index pass keeps a copy,
+/// and sets them again when exactly one song still there is the same recording.
 /// </summary>
 public sealed class LibraryMovedTracks(IDbContextFactory<AllstarrDbContext> factory, IEnumerable<ILibraryListenerMarksBackend> backends,
     IPlatformClock clock, ILogger<LibraryMovedTracks>? logger = null)
@@ -116,9 +114,8 @@ public sealed class LibraryMovedTracks(IDbContextFactory<AllstarrDbContext> fact
     }
 
     /// <summary>
-    /// Whether two library songs are one recording. Any disagreement in length, ISRC or MusicBrainz id, or a title that
-    /// differs (a live take, a remix, another part) keeps them apart; agreeing ids, the same recording, or the same title,
-    /// artist and file name bring them together.
+    /// Whether two library songs are one recording. A different length, ISRC, MusicBrainz id or title keeps them apart;
+    /// agreeing ids, the same recording, or the same title, artist and file name bring them together.
     /// </summary>
     internal static bool SameRecording(LibraryTrackRecord old, LibraryTrackRecord copy)
     {

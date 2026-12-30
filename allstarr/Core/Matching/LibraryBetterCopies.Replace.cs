@@ -11,10 +11,8 @@ namespace allstarr.Core.Matching;
 public sealed partial class LibraryBetterCopies
 {
     /// <summary>
-    /// Carries out one approved proposal: downloads the better copy, checks that it decodes, is the song's length and
-    /// is truly the better quality (not upsampled or padded), then swaps it in. The original goes to the library's
-    /// holding folder and the better copy takes its place in the same folder; a failed step before the swap leaves the
-    /// library exactly as it was, and a failed placement puts the original back.
+    /// Carries out one approved proposal: downloads the better copy, checks it is the song and truly better, then swaps it
+    /// in. The original goes to the holding folder. A step that fails leaves the library as it was.
     /// </summary>
     public async Task<DurableJobCompletion> ReplaceAsync(DurableJobExecutionContext execution, CancellationToken token)
     {
@@ -253,9 +251,8 @@ public sealed partial class LibraryBetterCopies
     private static string OwnReference(LibraryBetterCopyRecord row) => $"better-copy:{row.Id:N}";
 
     /// <summary>
-    /// Puts the original back after a swap: the better copy goes to the holding folder and the original returns to its
-    /// place. Only the person who may approve the proposal may do this. Refused, with nothing moved, when either file
-    /// changed or another file has the original's place.
+    /// Puts the original back after a swap, and the better copy in the holding folder. Refused, with nothing moved, when
+    /// either file changed or another file has the original's place.
     /// </summary>
     public async Task<LibraryBetterCopyDecision> RestoreAsync(LibraryBetterCopyViewer viewer, Guid id, CancellationToken token)
     {

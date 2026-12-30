@@ -8,10 +8,9 @@ namespace allstarr.Core.Matching;
 public sealed record SubsonicLibraryAccessAction(string Kind, string Href, string Method, string Route);
 
 /// <summary>
-/// Whether the library index can read the signed-in listener's Subsonic library. A Subsonic server answers only to a
-/// listener's own password, and version 2 and setup never stored one: Subsonic clients sent their own with every request.
-/// Allstarr keeps a password, encrypted, only when that listener allows it, so until then the index waits.
-/// <c>State</c> is "ready" or "waiting_for_subsonic_access"; <c>Reason</c> is "subsonic_access_not_granted" while waiting.
+/// Whether the index can read the listener's Subsonic library, which needs their password: it waits until they allow
+/// Allstarr to keep it. <c>State</c> is "ready" or "waiting_for_subsonic_access"; <c>Reason</c> is
+/// "subsonic_access_not_granted" while waiting.
 /// </summary>
 public sealed record SubsonicLibraryAccessStatus(
     string State,

@@ -60,10 +60,28 @@ public sealed record ManualOverrideInput(
     Guid ExternalSnapshotId, ManualOverrideDecision Decision,
     Guid? LibraryTrackId, string Reason, ManualAuthorityRevision? ExpectedAuthority = null);
 
-public sealed record PlaylistLinkInput(Guid? ProviderAccountId, string SourceProviderId, string SourcePlaylistId, string SourcePlaylistIdHash, string TargetProtocol, string TargetBackendInstanceId, PlaylistLinkMode Mode, PlaylistMaterializationMode MaterializationMode, string RuleVersion, string PolicyVersion, Guid? ScheduleId = null, string? TargetPlaylistId = null, Guid? TargetCredentialReferenceId = null, bool MirrorStaleEntries = false, bool PreserveManualEntries = true, bool SyncName = true, bool SyncDescription = true, bool SyncArtwork = true, PlaylistProjectionMode ProjectionMode = PlaylistProjectionMode.Resolved, PlaylistImportMode ImportMode = PlaylistImportMode.Linked, PlaylistTrackRetention TrackRetention = PlaylistTrackRetention.OnDemand, string? Name = null);
-public sealed record PlaylistLinkUpdate(long ExpectedRevision, PlaylistLinkMode Mode, PlaylistMaterializationMode MaterializationMode, string RuleVersion, string PolicyVersion, Guid? ScheduleId, string? TargetPlaylistId, bool MirrorStaleEntries, bool PreserveManualEntries, bool SyncName, bool SyncDescription, bool SyncArtwork, Guid? TargetCredentialReferenceId = null, PlaylistProjectionMode ProjectionMode = PlaylistProjectionMode.Resolved, PlaylistImportMode? ImportMode = null, PlaylistTrackRetention? TrackRetention = null);
-public sealed record PlaylistSourceEntryInput(int Position, Guid ExternalMetadataSnapshotId, string SourceEntryIdHash, DateTimeOffset? SourceAddedAt = null);
-public sealed record PlaylistSourceSnapshotInput(int SnapshotVersion, string ProviderRevision, string? ETag, string Name, string? Description, string? ArtworkReferenceKey, string PayloadSha256, IReadOnlyList<PlaylistSourceEntryInput> Entries, Guid? SourceJobId = null);
+public sealed record PlaylistLinkInput(
+    Guid? ProviderAccountId, string SourceProviderId, string SourcePlaylistId, string SourcePlaylistIdHash,
+    string TargetProtocol, string TargetBackendInstanceId, PlaylistLinkMode Mode,
+    PlaylistMaterializationMode MaterializationMode, string RuleVersion, string PolicyVersion,
+    Guid? ScheduleId = null, string? TargetPlaylistId = null, Guid? TargetCredentialReferenceId = null,
+    bool MirrorStaleEntries = false, bool PreserveManualEntries = true, bool SyncName = true,
+    bool SyncDescription = true, bool SyncArtwork = true,
+    PlaylistProjectionMode ProjectionMode = PlaylistProjectionMode.Resolved,
+    PlaylistImportMode ImportMode = PlaylistImportMode.Linked,
+    PlaylistTrackRetention TrackRetention = PlaylistTrackRetention.OnDemand, string? Name = null);
+public sealed record PlaylistLinkUpdate(
+    long ExpectedRevision, PlaylistLinkMode Mode, PlaylistMaterializationMode MaterializationMode, string RuleVersion,
+    string PolicyVersion, Guid? ScheduleId, string? TargetPlaylistId, bool MirrorStaleEntries,
+    bool PreserveManualEntries, bool SyncName, bool SyncDescription, bool SyncArtwork,
+    Guid? TargetCredentialReferenceId = null, PlaylistProjectionMode ProjectionMode = PlaylistProjectionMode.Resolved,
+    PlaylistImportMode? ImportMode = null, PlaylistTrackRetention? TrackRetention = null);
+public sealed record PlaylistSourceEntryInput(
+    int Position, Guid ExternalMetadataSnapshotId, string SourceEntryIdHash, DateTimeOffset? SourceAddedAt = null);
+public sealed record PlaylistSourceSnapshotInput(
+    int SnapshotVersion, string ProviderRevision, string? ETag, string Name, string? Description,
+    string? ArtworkReferenceKey, string PayloadSha256, IReadOnlyList<PlaylistSourceEntryInput> Entries,
+    Guid? SourceJobId = null);
 public sealed record PersistedPlaylistPreviewEntry(
     int Position,
     Guid ExternalSnapshotId,
@@ -135,14 +153,18 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
     public async Task<PlaylistLinkRecord> CreateLinkAsync(ProtocolExecutionContext context, PlaylistLinkInput input, CancellationToken cancellationToken = default)
     {
         var (principal, actor) = PersistenceGuard.Require(context);
-        PersistenceGuard.Required(input.RuleVersion, nameof(input.RuleVersion)); PersistenceGuard.Required(input.PolicyVersion, nameof(input.PolicyVersion)); PersistenceGuard.ValidateStableReference(input.TargetPlaylistId, nameof(input.TargetPlaylistId));
+        PersistenceGuard.Required(input.RuleVersion, nameof(input.RuleVersion));
+        PersistenceGuard.Required(input.PolicyVersion, nameof(input.PolicyVersion));
+        PersistenceGuard.ValidateStableReference(input.TargetPlaylistId, nameof(input.TargetPlaylistId));
         ValidateImportPolicy(input.ImportMode, input.TrackRetention, input.ScheduleId);
         if (input.SourcePlaylistIdHash.Length != 64) throw new ArgumentException("A source playlist hash is required.", nameof(input));
         var providerId = PersistenceGuard.Required(input.SourceProviderId, nameof(input.SourceProviderId)).ToLowerInvariant();
         if (providerId == "listenbrainz" && input.SourcePlaylistId.StartsWith("createdfor:", StringComparison.Ordinal))
         {
-            if (!input.ProviderAccountId.HasValue) throw new UnauthorizedAccessException("Follow newest requires your personal ListenBrainz account.");
-            if (input.ImportMode != PlaylistImportMode.Linked) throw new ArgumentException("Follow newest requires a linked playlist.", nameof(input));
+            if (!input.ProviderAccountId.HasValue)
+                throw new UnauthorizedAccessException("Follow newest requires your personal ListenBrainz account.");
+            if (input.ImportMode != PlaylistImportMode.Linked)
+                throw new ArgumentException("Follow newest requires a linked playlist.", nameof(input));
         }
         if (input.ProviderAccountId.HasValue)
             _ = await _accounts.ResolveAsync(new ProviderAccountResolutionRequest(principal, providerId, "playlist", input.ProviderAccountId,
@@ -155,7 +177,13 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
                 throw new UnauthorizedAccessException("Liked Songs requires a selected Spotify account.");
         }
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);
-        var existing = await db.PlaylistLinks.AsNoTracking().SingleOrDefaultAsync(item => item.OwnerUserId == actor.EffectiveUserId && item.ProviderAccountId == input.ProviderAccountId && item.SourceProviderId == providerId && item.SourcePlaylistIdHash == input.SourcePlaylistIdHash && item.TargetProtocol == input.TargetProtocol && item.TargetBackendInstanceId == input.TargetBackendInstanceId, cancellationToken);
+        var existing = await db.PlaylistLinks.AsNoTracking().SingleOrDefaultAsync(item =>
+            item.OwnerUserId == actor.EffectiveUserId &&
+            item.ProviderAccountId == input.ProviderAccountId &&
+            item.SourceProviderId == providerId &&
+            item.SourcePlaylistIdHash == input.SourcePlaylistIdHash &&
+            item.TargetProtocol == input.TargetProtocol &&
+            item.TargetBackendInstanceId == input.TargetBackendInstanceId, cancellationToken);
         if (PlaylistSourceKinds.Classify(providerId, input.SourcePlaylistId, null, null) == PlaylistSourceKinds.Feed &&
             (existing == null || existing.Mode == PlaylistLinkMode.Virtual && existing.TargetPlaylistId == null))
             input = input with
@@ -213,7 +241,8 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
         db.PlaylistLinks.Add(record);
         if (PlaylistFirstSync.NameMarker(record, input.Name, context.VerifiedBackendPrincipalId, context.CorrelationId, _clock.UtcNow) is { } name)
             db.ExternalMetadataSnapshots.Add(name);
-        await db.SaveChangesAsync(cancellationToken); return record;
+        await db.SaveChangesAsync(cancellationToken);
+        return record;
     }
 
     public async Task<IReadOnlyList<PlaylistLinkRecord>> ListLinksAsync(ProtocolExecutionContext context, CancellationToken cancellationToken = default)
@@ -229,14 +258,19 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
 
     public async Task<PlaylistLinkRecord> GetLinkAsync(ProtocolExecutionContext context, Guid linkId, CancellationToken cancellationToken = default)
     {
-        var actor = context.RequireActor(); await using var db = await _factory.CreateDbContextAsync(cancellationToken);
+        var actor = context.RequireActor();
+        await using var db = await _factory.CreateDbContextAsync(cancellationToken);
         var record = await db.PlaylistLinks.AsNoTracking().SingleOrDefaultAsync(item => item.Id == linkId, cancellationToken) ?? throw new KeyNotFoundException("Playlist link not found.");
-        PersistenceGuard.RequireOwner(actor, record.OwnerUserId); return record;
+        PersistenceGuard.RequireOwner(actor, record.OwnerUserId);
+        return record;
     }
 
     public async Task<PlaylistLinkRecord> UpdateLinkAsync(ProtocolExecutionContext context, Guid linkId, PlaylistLinkUpdate update, CancellationToken cancellationToken = default)
     {
-        var actor = context.RequireActor(); PersistenceGuard.Required(update.RuleVersion, nameof(update.RuleVersion)); PersistenceGuard.Required(update.PolicyVersion, nameof(update.PolicyVersion)); PersistenceGuard.ValidateStableReference(update.TargetPlaylistId, nameof(update.TargetPlaylistId));
+        var actor = context.RequireActor();
+        PersistenceGuard.Required(update.RuleVersion, nameof(update.RuleVersion));
+        PersistenceGuard.Required(update.PolicyVersion, nameof(update.PolicyVersion));
+        PersistenceGuard.ValidateStableReference(update.TargetPlaylistId, nameof(update.TargetPlaylistId));
         var access = _kept != null && update.TrackRetention == PlaylistTrackRetention.KeepAll
             ? await _libraryAccess.ResolveUserAsync(actor.EffectiveUserId!.Value, cancellationToken)
             : BackendLibraryAccessContext.Unavailable;
@@ -247,14 +281,31 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
             : null;
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var record = await db.PlaylistLinks.SingleOrDefaultAsync(item => item.Id == linkId, cancellationToken) ?? throw new KeyNotFoundException("Playlist link not found.");
-        PersistenceGuard.RequireOwner(actor, record.OwnerUserId); if (record.Revision != update.ExpectedRevision) throw new DbUpdateConcurrencyException("The playlist link changed before this update.");
+        PersistenceGuard.RequireOwner(actor, record.OwnerUserId);
+        if (record.Revision != update.ExpectedRevision)
+            throw new DbUpdateConcurrencyException("The playlist link changed before this update.");
         if (update.ImportMode.HasValue && update.ImportMode != record.ImportMode)
             throw new InvalidOperationException("Import behavior cannot be changed after playlist creation.");
         var trackRetention = update.TrackRetention ?? record.TrackRetention;
         var retentionChanged = trackRetention != record.TrackRetention;
         ValidateImportPolicy(record.ImportMode, trackRetention, update.ScheduleId);
         await PlaylistDestinationChange.ApplyAsync(db, record, update.TargetPlaylistId, _clock.UtcNow, cancellationToken);
-        record.Mode = update.Mode; record.ProjectionMode = update.ProjectionMode; record.MaterializationMode = update.MaterializationMode; record.TrackRetention = trackRetention; record.RuleVersion = update.RuleVersion.Trim(); record.PolicyVersion = update.PolicyVersion.Trim(); record.ScheduleId = update.ScheduleId; record.TargetPlaylistId = update.TargetPlaylistId; record.TargetCredentialReferenceId = update.TargetCredentialReferenceId; record.MirrorStaleEntries = update.MirrorStaleEntries; record.PreserveManualEntries = update.PreserveManualEntries; record.SyncName = update.SyncName; record.SyncDescription = update.SyncDescription; record.SyncArtwork = update.SyncArtwork; record.UpdatedAt = _clock.UtcNow; record.Revision++;
+        record.Mode = update.Mode;
+        record.ProjectionMode = update.ProjectionMode;
+        record.MaterializationMode = update.MaterializationMode;
+        record.TrackRetention = trackRetention;
+        record.RuleVersion = update.RuleVersion.Trim();
+        record.PolicyVersion = update.PolicyVersion.Trim();
+        record.ScheduleId = update.ScheduleId;
+        record.TargetPlaylistId = update.TargetPlaylistId;
+        record.TargetCredentialReferenceId = update.TargetCredentialReferenceId;
+        record.MirrorStaleEntries = update.MirrorStaleEntries;
+        record.PreserveManualEntries = update.PreserveManualEntries;
+        record.SyncName = update.SyncName;
+        record.SyncDescription = update.SyncDescription;
+        record.SyncArtwork = update.SyncArtwork;
+        record.UpdatedAt = _clock.UtcNow;
+        record.Revision++;
         await db.SaveChangesAsync(cancellationToken);
         if (retentionChanged && _kept != null)
         {
@@ -349,11 +400,18 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
 
     public async Task<PlaylistSourceSnapshotRecord> CaptureSourceSnapshotAsync(ProtocolExecutionContext context, Guid linkId, PlaylistSourceSnapshotInput input, CancellationToken cancellationToken = default)
     {
-        var actor = context.RequireActor(); if (input.SnapshotVersion <= 0 || input.Entries.Select((entry, index) => entry.Position == index).Any(valid => !valid)) throw new ArgumentException("Snapshot entries must use contiguous source order.", nameof(input));
-        if (input.Entries.Any(entry => entry.SourceEntryIdHash.Length != 64 || entry.SourceEntryIdHash.Any(character => !Uri.IsHexDigit(character)))) throw new ArgumentException("Every source entry requires a SHA-256 identity hash.", nameof(input));
-        PersistenceGuard.Required(input.ProviderRevision, nameof(input.ProviderRevision)); PersistenceGuard.Required(input.Name, nameof(input.Name)); PersistenceGuard.ValidateStableReference(input.ArtworkReferenceKey, nameof(input.ArtworkReferenceKey));
+        var actor = context.RequireActor();
+        if (input.SnapshotVersion <= 0 || input.Entries.Select((entry, index) => entry.Position == index).Any(valid => !valid))
+            throw new ArgumentException("Snapshot entries must use contiguous source order.", nameof(input));
+        if (input.Entries.Any(entry => entry.SourceEntryIdHash.Length != 64 || entry.SourceEntryIdHash.Any(character => !Uri.IsHexDigit(character))))
+            throw new ArgumentException("Every source entry requires a SHA-256 identity hash.", nameof(input));
+        PersistenceGuard.Required(input.ProviderRevision, nameof(input.ProviderRevision));
+        PersistenceGuard.Required(input.Name, nameof(input.Name));
+        PersistenceGuard.ValidateStableReference(input.ArtworkReferenceKey, nameof(input.ArtworkReferenceKey));
         if (input.PayloadSha256.Length != 64) throw new ArgumentException("A payload hash is required.", nameof(input));
-        await using var db = await _factory.CreateDbContextAsync(cancellationToken); var link = await db.PlaylistLinks.SingleOrDefaultAsync(item => item.Id == linkId, cancellationToken) ?? throw new KeyNotFoundException("Playlist link not found."); PersistenceGuard.RequireOwner(actor, link.OwnerUserId);
+        await using var db = await _factory.CreateDbContextAsync(cancellationToken);
+        var link = await db.PlaylistLinks.SingleOrDefaultAsync(item => item.Id == linkId, cancellationToken) ?? throw new KeyNotFoundException("Playlist link not found.");
+        PersistenceGuard.RequireOwner(actor, link.OwnerUserId);
         var existing = await db.PlaylistSourceSnapshots.AsNoTracking().SingleOrDefaultAsync(item =>
             item.OwnerUserId == link.OwnerUserId &&
             item.ProviderAccountId == link.ProviderAccountId &&
@@ -377,9 +435,36 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
             targetProtocols.Contains(item.Protocol), cancellationToken);
         if (owned != ids.Length)
             throw new UnauthorizedAccessException("A source entry snapshot is outside the playlist scope or account.");
-        var snapshot = new PlaylistSourceSnapshotRecord { Id = Guid.CreateVersion7(), OwnerUserId = link.OwnerUserId, PlaylistLinkId = link.Id, ProviderAccountId = link.ProviderAccountId, SourceJobId = input.SourceJobId, SnapshotVersion = input.SnapshotVersion, ProviderRevision = input.ProviderRevision.Trim(), ETag = input.ETag, Name = input.Name.Trim(), Description = input.Description?.Trim(), ArtworkReferenceKey = input.ArtworkReferenceKey, PayloadSha256 = input.PayloadSha256, CorrelationId = context.CorrelationId, RetrievedAt = _clock.UtcNow };
-        db.PlaylistSourceSnapshots.Add(snapshot); await db.SaveChangesAsync(cancellationToken);
-        db.PlaylistSourceEntries.AddRange(input.Entries.Select(entry => new PlaylistSourceEntryRecord { Id = Guid.CreateVersion7(), PlaylistSourceSnapshotId = snapshot.Id, ExternalMetadataSnapshotId = entry.ExternalMetadataSnapshotId, SourcePosition = entry.Position, SourceEntryIdHash = entry.SourceEntryIdHash, SourceAddedAt = entry.SourceAddedAt })); await db.SaveChangesAsync(cancellationToken); return snapshot;
+        var snapshot = new PlaylistSourceSnapshotRecord
+        {
+            Id = Guid.CreateVersion7(),
+            OwnerUserId = link.OwnerUserId,
+            PlaylistLinkId = link.Id,
+            ProviderAccountId = link.ProviderAccountId,
+            SourceJobId = input.SourceJobId,
+            SnapshotVersion = input.SnapshotVersion,
+            ProviderRevision = input.ProviderRevision.Trim(),
+            ETag = input.ETag,
+            Name = input.Name.Trim(),
+            Description = input.Description?.Trim(),
+            ArtworkReferenceKey = input.ArtworkReferenceKey,
+            PayloadSha256 = input.PayloadSha256,
+            CorrelationId = context.CorrelationId,
+            RetrievedAt = _clock.UtcNow
+        };
+        db.PlaylistSourceSnapshots.Add(snapshot);
+        await db.SaveChangesAsync(cancellationToken);
+        db.PlaylistSourceEntries.AddRange(input.Entries.Select(entry => new PlaylistSourceEntryRecord
+        {
+            Id = Guid.CreateVersion7(),
+            PlaylistSourceSnapshotId = snapshot.Id,
+            ExternalMetadataSnapshotId = entry.ExternalMetadataSnapshotId,
+            SourcePosition = entry.Position,
+            SourceEntryIdHash = entry.SourceEntryIdHash,
+            SourceAddedAt = entry.SourceAddedAt
+        }));
+        await db.SaveChangesAsync(cancellationToken);
+        return snapshot;
     }
 
     public Task<PlaylistPreview> ReadPreviewAsync(ProtocolExecutionContext context, Guid linkId, Guid snapshotId, CancellationToken cancellationToken = default) =>
@@ -660,18 +745,9 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
 
 internal static class PersistenceGuard
 {
-    // A property name is refused by the meaning of its words, not by any substring, so a harmless name such as
-    // audioQuality, hasAudio, nextPageToken or tokenCount is kept while a secret or a media payload is still refused.
-    // The name is split into lowercase words at camelCase, snake_case, kebab-case and dot boundaries, then:
-    //  - a name that holds one of these anywhere, even run together ("authpassword"), is always refused: they have no
-    //    harmless use in a stored match or playlist payload;
-    //  - a word that contains "token" is refused (access, refresh, auth, api, bearer, session, id and plain tokens),
-    //    except a pagination cursor (pageToken, nextPageToken, continuationToken, cursorToken, syncToken) or a count
-    //    of tokens (tokenCount), which carry no credential;
-    //  - "audio" or "media" is refused when it names the payload itself: a bare "audio", rawAudio/rawMedia, or either
-    //    followed by bytes, data, base64, blob, payload, buffer or content. A word that describes audio (audioQuality,
-    //    hasAudio) is kept, and so is a bare "Media", which stored track media facts use for codec and container.
-    // String values are checked separately, whatever their name: data: media URIs, signed URLs and long base64 runs.
+    // Stored JSON may hold no secret and no media. A name is judged by its words, so audioQuality, nextPageToken and
+    // tokenCount pass while accessToken and audioData are refused. A name with one of these anywhere in it is always
+    // refused.
     private static readonly string[] ForbiddenFragments =
     [
         "password", "passwd", "passphrase", "secret", "cookie", "credential", "authorization", "bearer", "base64",
@@ -771,20 +847,60 @@ internal static class PersistenceGuard
             throw new UnauthorizedAccessException("Playlist execution requires the playlist owner's context.");
     }
 
-    public static (AllstarrPrincipal Principal, ProviderActorContext Actor) Require(ProtocolExecutionContext context) { var actor = context.RequireActor(); var principal = context.Principal ?? throw new UnauthorizedAccessException("A linked actor is required."); if (!actor.EffectiveUserId.HasValue) throw new UnauthorizedAccessException("A user owner is required."); return (principal, actor); }
-    public static void RequireOwner(ProviderActorContext actor, Guid owner) { if (actor.Kind != ProviderActorKind.Administrator && actor.EffectiveUserId != owner) throw new UnauthorizedAccessException("The record belongs to another user."); }
-    public static string Required(string value, string name) { if (string.IsNullOrWhiteSpace(value)) throw new ArgumentException("A value is required.", name); return value.Trim(); }
-    public static void ValidateStableReference(string? value, string name) { if (value?.Contains("://", StringComparison.Ordinal) == true) throw new ArgumentException("Only stable provider/backend reference keys may be persisted.", name); }
+    public static (AllstarrPrincipal Principal, ProviderActorContext Actor) Require(ProtocolExecutionContext context)
+    {
+        var actor = context.RequireActor();
+        var principal = context.Principal ?? throw new UnauthorizedAccessException("A linked actor is required.");
+        if (!actor.EffectiveUserId.HasValue)
+            throw new UnauthorizedAccessException("A user owner is required.");
+        return (principal, actor);
+    }
+
+    public static void RequireOwner(ProviderActorContext actor, Guid owner)
+    {
+        if (actor.Kind != ProviderActorKind.Administrator && actor.EffectiveUserId != owner)
+            throw new UnauthorizedAccessException("The record belongs to another user.");
+    }
+
+    public static string Required(string value, string name)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            throw new ArgumentException("A value is required.", name);
+        return value.Trim();
+    }
+
+    public static void ValidateStableReference(string? value, string name)
+    {
+        if (value?.Contains("://", StringComparison.Ordinal) == true)
+            throw new ArgumentException("Only stable provider/backend reference keys may be persisted.", name);
+    }
+
     public static void ValidateSafeJson(string json, string name)
     {
         if (string.IsNullOrWhiteSpace(json) || json.Length > 1_048_576) throw new ArgumentException("A bounded JSON payload is required.", name);
-        using var document = JsonDocument.Parse(json); Walk(document.RootElement, name);
+        using var document = JsonDocument.Parse(json);
+        Walk(document.RootElement, name);
     }
+
     private static void Walk(JsonElement value, string name)
     {
-        if (value.ValueKind == JsonValueKind.Object) foreach (var property in value.EnumerateObject()) { if (IsForbiddenName(property.Name)) throw new ArgumentException("Credentials and media payloads may not be persisted.", name); Walk(property.Value, name); }
-        else if (value.ValueKind == JsonValueKind.Array) foreach (var item in value.EnumerateArray()) Walk(item, name);
-        else if (value.ValueKind == JsonValueKind.String) { var text = value.GetString(); if (text?.StartsWith("data:audio", StringComparison.OrdinalIgnoreCase) == true || SignedUrlMarkers.Any(marker => text?.Contains(marker, StringComparison.OrdinalIgnoreCase) == true) || IsEncodedBlob(text)) throw new ArgumentException("Signed URLs and media payloads may not be persisted.", name); }
+        if (value.ValueKind == JsonValueKind.Object)
+            foreach (var property in value.EnumerateObject())
+            {
+                if (IsForbiddenName(property.Name))
+                    throw new ArgumentException("Credentials and media payloads may not be persisted.", name);
+                Walk(property.Value, name);
+            }
+        else if (value.ValueKind == JsonValueKind.Array)
+            foreach (var item in value.EnumerateArray()) Walk(item, name);
+        else if (value.ValueKind == JsonValueKind.String)
+        {
+            var text = value.GetString();
+            if (text?.StartsWith("data:audio", StringComparison.OrdinalIgnoreCase) == true ||
+                SignedUrlMarkers.Any(marker => text?.Contains(marker, StringComparison.OrdinalIgnoreCase) == true) ||
+                IsEncodedBlob(text))
+                throw new ArgumentException("Signed URLs and media payloads may not be persisted.", name);
+        }
     }
 
     // A long unbroken run of base64 characters is an encoded file whatever its property is called.

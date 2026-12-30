@@ -13,9 +13,8 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Playlists.Smart;
 
 /// <summary>
-/// Reads every song a listener's rules may choose from, with the facts rules test, in a handful of SQLite queries over
-/// Allstarr's own library index, play history and hearts. The media server is never asked about single songs.
-/// Library songs come from the libraries the listener listens to; service songs are the ones they hearted or played.
+/// Reads every song a listener's rules may choose from, with the facts rules test, from Allstarr's own database: library
+/// songs, and the service songs they hearted or played.
 /// </summary>
 public sealed class SmartSongReader(IDbContextFactory<AllstarrDbContext> factory)
 {
