@@ -14,42 +14,6 @@ namespace allstarr.Tests;
 public partial class JellyfinSessionManagerTests
 {
     [Fact]
-    public async Task MarkSessionPotentiallyEnded_DoesNotAutoRemoveSession()
-    {
-        var handler = new DelegateHttpMessageHandler((_, _) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent)));
-
-        var settings = new JellyfinSettings
-        {
-            Url = "http://127.0.0.1:1",
-            ApiKey = "server-api-key",
-            ClientName = "Allstarr",
-            DeviceName = "Allstarr",
-            DeviceId = "allstarr",
-            ClientVersion = "1.0"
-        };
-
-        var proxyService = CreateProxyService(handler, settings);
-        using var manager = new JellyfinSessionManager(
-            proxyService,
-            Options.Create(settings),
-            NullLogger<JellyfinSessionManager>.Instance);
-
-        var headers = new HeaderDictionary
-        {
-            ["X-Emby-Authorization"] =
-                "MediaBrowser Client=\"Feishin\", Device=\"Desktop\", DeviceId=\"dev-123\", Version=\"1.0\", Token=\"abc\""
-        };
-
-        var ensured = await manager.EnsureSessionAsync(Key("dev-123"), "Feishin", "Desktop", "1.0", headers);
-        Assert.True(ensured);
-
-        manager.MarkSessionPotentiallyEnded(Key("dev-123"), TimeSpan.FromMilliseconds(25));
-
-        Assert.True(manager.HasSession(Key("dev-123")));
-    }
-
-    [Fact]
     public async Task RemoveSessionAsync_ReportsPlaybackStopButDoesNotLogoutUserSession()
     {
         var requestedPaths = new ConcurrentBag<string>();

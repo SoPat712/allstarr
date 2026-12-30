@@ -50,16 +50,13 @@ public partial class JellyfinSessionManager : IDisposable
         _logger.LogInformation("🔧 SESSION: JellyfinSessionManager initialized with 10-second keep-alive and WebSocket support");
     }
 
-    public async Task<bool> EnsureSessionAsync(JellyfinSessionKey key, string client, string device, string version, IHeaderDictionary headers)
-        => await EnsureSessionAsync(key, client, device, version, headers, null);
-
     public async Task<bool> EnsureSessionAsync(
         JellyfinSessionKey key,
         string client,
         string device,
         string version,
         IHeaderDictionary headers,
-        AllstarrPrincipal? principal)
+        AllstarrPrincipal? principal = null)
     {
         if (string.IsNullOrEmpty(key.DeviceId) || string.IsNullOrWhiteSpace(key.BackendInstanceId) ||
             string.IsNullOrWhiteSpace(key.BackendPrincipalId) || principal != null &&
@@ -124,10 +121,6 @@ public partial class JellyfinSessionManager : IDisposable
                     key);
             }
 
-            var clientIp = headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim()
-                          ?? headers["X-Real-IP"].FirstOrDefault()
-                          ?? "Unknown";
-
             _sessions[key] = new SessionInfo
             {
                 Key = key,
@@ -136,7 +129,6 @@ public partial class JellyfinSessionManager : IDisposable
                 Version = version,
                 LastActivity = DateTime.UtcNow,
                 Headers = CloneHeaders(headers),
-                ClientIp = clientIp,
                 HasProxiedWebSocket = hasProxiedWebSocket,
                 UserId = principal?.UserId,
                 BackendUserId = principal?.BackendPrincipalId ?? AuthHeaderHelper.ExtractUserId(headers),
@@ -145,7 +137,7 @@ public partial class JellyfinSessionManager : IDisposable
 
             if (!hasProxiedWebSocket)
             {
-                _ = Task.Run(() => MaintainWebSocketForSessionAsync(key, headers));
+                _ = Task.Run(() => MaintainWebSocketForSessionAsync(key));
             }
 
             return true;
@@ -296,10 +288,7 @@ public partial class JellyfinSessionManager : IDisposable
     private static bool CanApplyPlaybackReceipt(SessionInfo session, PlaybackReportReceipt receipt) =>
         receipt.Sequence >= session.PlaybackSequence && receipt.Sequence >= (session.HomeObservation?.Receipt.Sequence ?? 0);
 
-    public void UpdatePlayingItem(JellyfinSessionKey key, string? itemId, long? positionTicks) =>
-        UpdatePlayingItem(key, itemId, positionTicks, null);
-
-    internal void UpdatePlayingItem(JellyfinSessionKey key, string? itemId, long? positionTicks, PlaybackReportReceipt? receipt)
+    internal void UpdatePlayingItem(JellyfinSessionKey key, string? itemId, long? positionTicks, PlaybackReportReceipt? receipt = null)
     {
         if (_sessions.TryGetValue(key, out var session))
         {
@@ -327,9 +316,7 @@ public partial class JellyfinSessionManager : IDisposable
     }
 
     // Explicit stops suppress duplicate stops inferred from progress transitions.
-    public void MarkExplicitStop(JellyfinSessionKey key, string itemId) => MarkExplicitStop(key, itemId, null);
-
-    internal void MarkExplicitStop(JellyfinSessionKey key, string itemId, PlaybackReportReceipt? receipt)
+    internal void MarkExplicitStop(JellyfinSessionKey key, string itemId, PlaybackReportReceipt? receipt = null)
     {
         if (_sessions.TryGetValue(key, out var session))
         {
@@ -416,11 +403,11 @@ public partial class JellyfinSessionManager : IDisposable
         return (null, null);
     }
 
-    public IReadOnlyList<ActivePlaybackState> GetActivePlaybackStates(TimeSpan maxAge)
+    public IReadOnlyList<PlaybackActivityState> GetActivePlaybackStates(TimeSpan maxAge)
     {
         var cutoff = DateTime.UtcNow - maxAge;
 
-        var result = new List<ActivePlaybackState>();
+        var result = new List<PlaybackActivityState>();
         foreach (var session in _sessions.Values)
         {
             lock (session.SyncRoot)
@@ -440,18 +427,6 @@ public partial class JellyfinSessionManager : IDisposable
         return result;
     }
 
-    // Jellyfin, not local playback cleanup, owns the upstream session lifetime.
-    public void MarkSessionPotentiallyEnded(JellyfinSessionKey key, TimeSpan timeout)
-    {
-        if (_sessions.TryGetValue(key, out _))
-        {
-            _logger.LogDebug(
-                "⏰ SESSION: Playback stopped for {DeviceId}; leaving upstream session lifetime to Jellyfin (timeout hint {Seconds}s ignored)",
-                key,
-                timeout.TotalSeconds);
-        }
-    }
-
     public async Task RemoveSessionAsync(JellyfinSessionKey key)
     {
         _proxiedWebSocketConnections.TryRemove(key, out _);
@@ -460,11 +435,11 @@ public partial class JellyfinSessionManager : IDisposable
         {
             _logger.LogDebug("🗑️ SESSION: Removing session for device {DeviceId}", key);
 
-            if (session.WebSocket != null && session.WebSocket.State == WebSocketState.Open)
+            if (session.WebSocket is { State: WebSocketState.Open } webSocket)
             {
                 try
                 {
-                    await session.WebSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Session ended", CancellationToken.None);
+                    await webSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Session ended", CancellationToken.None);
                     _logger.LogDebug("🔌 WEBSOCKET: Closed WebSocket for device {DeviceId}", key);
                 }
                 catch (Exception ex)
@@ -473,7 +448,7 @@ public partial class JellyfinSessionManager : IDisposable
                 }
                 finally
                 {
-                    session.WebSocket?.Dispose();
+                    webSocket.Dispose();
                 }
             }
 
@@ -506,7 +481,7 @@ public partial class JellyfinSessionManager : IDisposable
         }
     }
 
-    private async Task MaintainWebSocketForSessionAsync(JellyfinSessionKey key, IHeaderDictionary headers)
+    private async Task MaintainWebSocketForSessionAsync(JellyfinSessionKey key)
     {
         if (!_sessions.TryGetValue(key, out var session))
         {
@@ -520,134 +495,12 @@ public partial class JellyfinSessionManager : IDisposable
             return;
         }
 
-        ClientWebSocket? webSocket = null;
-
+        using var webSocket = new ClientWebSocket();
+        session.WebSocket = webSocket;
         try
         {
-            var jellyfinUrl = _settings.Url?.TrimEnd('/') ?? "";
-            var wsScheme = jellyfinUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? "wss://" : "ws://";
-            var jellyfinHost = jellyfinUrl.Replace("https://", "").Replace("http://", "");
-            var jellyfinWsUrl = $"{wsScheme}{jellyfinHost}/socket";
-
-            // Server credentials here would attribute the session to the server/admin, not the client.
-
-            webSocket = new ClientWebSocket();
-            session.WebSocket = webSocket;
-
-            // The request-scoped header collection may already be disposed.
-            var sessionHeaders = session.Headers;
-
-            _logger.LogDebug("🔍 WEBSOCKET: Available headers for {DeviceId}: {Headers}",
-                key, string.Join(", ", sessionHeaders.Keys));
-
-            bool authFound = false;
-            if (AuthHeaderHelper.BuildForwardedAuthorization(
-                    sessionHeaders, key.DeviceId, session.Client, session.Device, session.Version) is { } authorization)
-            {
-                webSocket.Options.SetRequestHeader("Authorization", authorization);
-                _logger.LogDebug("🔑 WEBSOCKET: Using client authorization for {DeviceId}", key);
-                authFound = true;
-            }
-
-            if (!authFound)
-            {
-                if (!string.IsNullOrEmpty(_settings.ApiKey))
-                {
-                    jellyfinWsUrl += $"?ApiKey={Uri.EscapeDataString(_settings.ApiKey)}";
-                    _logger.LogWarning("WEBSOCKET: No client auth found in headers, falling back to server API key for {DeviceId}", key);
-                }
-                else
-                {
-                    _logger.LogWarning("❌ WEBSOCKET: No authentication available for {DeviceId} - WebSocket will fail", key);
-                }
-            }
-
-            _logger.LogDebug("🔗 WEBSOCKET: Connecting to Jellyfin for device {DeviceId}: {Url}", key,
-                jellyfinWsUrl.Split('?')[0]);
-
-            webSocket.Options.SetRequestHeader("User-Agent", $"Allstarr-Proxy/{session.Client}");
-
-            await webSocket.ConnectAsync(new Uri(jellyfinWsUrl), CancellationToken.None);
-            _logger.LogInformation("✓ WEBSOCKET: Connected to Jellyfin for device {DeviceId}", key);
-
-            // Jellyfin does not expose the connected session until ForceKeepAlive arrives.
-            var forceKeepAliveMessage = "{\"MessageType\":\"ForceKeepAlive\",\"Data\":100}";
-            var messageBytes = Encoding.UTF8.GetBytes(forceKeepAliveMessage);
-            await webSocket.SendAsync(new ArraySegment<byte>(messageBytes), WebSocketMessageType.Text, true, CancellationToken.None);
-            _logger.LogInformation("📤 WEBSOCKET: Sent ForceKeepAlive to initialize session for {DeviceId}", key);
-
-            var sessionsStartMessage = "{\"MessageType\":\"SessionsStart\",\"Data\":\"0,1500\"}";
-            messageBytes = Encoding.UTF8.GetBytes(sessionsStartMessage);
-            await webSocket.SendAsync(new ArraySegment<byte>(messageBytes), WebSocketMessageType.Text, true, CancellationToken.None);
-            _logger.LogDebug("📤 WEBSOCKET: Sent SessionsStart for {DeviceId}", key);
-
-            var buffer = new byte[1024 * 4];
-            var lastKeepAlive = DateTime.UtcNow;
-            using var cts = new CancellationTokenSource();
-
-            while (webSocket.State == WebSocketState.Open && _sessions.ContainsKey(key))
-            {
-                try
-                {
-                    if (HasProxiedWebSocket(key))
-                    {
-                        _logger.LogDebug("Stopping synthetic Jellyfin websocket because proxied client websocket is active for {DeviceId}",
-                            key);
-                        break;
-                    }
-
-                    // Bound the receive so an idle socket cannot starve outbound keep-alives.
-                    using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
-                    timeoutCts.CancelAfter(TimeSpan.FromSeconds(30));
-
-                    try
-                    {
-                        var result = await webSocket.ReceiveAsync(new ArraySegment<byte>(buffer), timeoutCts.Token);
-
-                        if (result.MessageType == WebSocketMessageType.Close)
-                        {
-                            _logger.LogDebug("🔌 WEBSOCKET: Jellyfin closed WebSocket for device {DeviceId}", key);
-                            break;
-                        }
-
-                        if (result.MessageType == WebSocketMessageType.Text)
-                        {
-                            var message = Encoding.UTF8.GetString(buffer, 0, result.Count);
-
-                            if (message.Contains("\"MessageType\":\"KeepAlive\""))
-                            {
-                                _logger.LogDebug("💓 WEBSOCKET: Received KeepAlive from Jellyfin for {DeviceId}", key);
-                            }
-                            else if (message.Contains("\"MessageType\":\"Sessions\""))
-                            {
-                                _logger.LogDebug("📥 WEBSOCKET: Session update for {DeviceId}", key);
-                            }
-                            else
-                            {
-                                _logger.LogTrace("📥 WEBSOCKET: {DeviceId}: {Message}",
-                                    key, message.Length > 100 ? message[..100] + "..." : message);
-                            }
-                        }
-                    }
-                    catch (OperationCanceledException) when (!cts.IsCancellationRequested)
-                    {
-                    }
-
-                    if (DateTime.UtcNow - lastKeepAlive > TimeSpan.FromSeconds(30))
-                    {
-                        var keepAliveMsg = "{\"MessageType\":\"KeepAlive\"}";
-                        var keepAliveBytes = Encoding.UTF8.GetBytes(keepAliveMsg);
-                        await webSocket.SendAsync(new ArraySegment<byte>(keepAliveBytes), WebSocketMessageType.Text, true, CancellationToken.None);
-                        _logger.LogDebug("💓 WEBSOCKET: Sent KeepAlive for {DeviceId}", key);
-                        lastKeepAlive = DateTime.UtcNow;
-                    }
-                }
-                catch (WebSocketException wsEx)
-                {
-                    _logger.LogDebug(wsEx, "WEBSOCKET: Connection closed for device {DeviceId}", key);
-                    break;
-                }
-            }
+            await ConnectWebSocketAsync(key, session, webSocket);
+            await KeepWebSocketOpenAsync(key, webSocket);
         }
         catch (Exception ex)
         {
@@ -655,26 +508,119 @@ public partial class JellyfinSessionManager : IDisposable
         }
         finally
         {
-            if (webSocket != null)
+            if (webSocket.State == WebSocketState.Open)
             {
-                if (webSocket.State == WebSocketState.Open)
+                try
                 {
-                    try
-                    {
-                        await webSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Session ended", CancellationToken.None);
-                    }
-                    catch { }
+                    await webSocket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Session ended", CancellationToken.None);
                 }
-                webSocket.Dispose();
-                _logger.LogDebug("🧹 WEBSOCKET: Cleaned up WebSocket for device {DeviceId}", key);
+                catch { }
+            }
+            _logger.LogDebug("🧹 WEBSOCKET: Cleaned up WebSocket for device {DeviceId}", key);
+
+            if (_sessions.TryGetValue(key, out var current)) current.WebSocket = null;
+        }
+    }
+
+    private async Task ConnectWebSocketAsync(JellyfinSessionKey key, SessionInfo session, ClientWebSocket webSocket)
+    {
+        var jellyfinUrl = _settings.Url?.TrimEnd('/') ?? "";
+        var scheme = jellyfinUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? "wss://" : "ws://";
+        var socketUrl = $"{scheme}{jellyfinUrl.Replace("https://", "").Replace("http://", "")}/socket";
+
+        _logger.LogDebug("🔍 WEBSOCKET: Available headers for {DeviceId}: {Headers}",
+            key, string.Join(", ", session.Headers.Keys));
+
+        // The app's own sign-in comes first: with the server's key the session would belong to the server, not the listener.
+        if (AuthHeaderHelper.BuildForwardedAuthorization(
+                session.Headers, key.DeviceId, session.Client, session.Device, session.Version) is { } authorization)
+        {
+            webSocket.Options.SetRequestHeader("Authorization", authorization);
+            _logger.LogDebug("🔑 WEBSOCKET: Using client authorization for {DeviceId}", key);
+        }
+        else if (!string.IsNullOrEmpty(_settings.ApiKey))
+        {
+            socketUrl += $"?ApiKey={Uri.EscapeDataString(_settings.ApiKey)}";
+            _logger.LogWarning("WEBSOCKET: No client auth found in headers, falling back to server API key for {DeviceId}", key);
+        }
+        else
+        {
+            _logger.LogWarning("❌ WEBSOCKET: No authentication available for {DeviceId} - WebSocket will fail", key);
+        }
+
+        _logger.LogDebug("🔗 WEBSOCKET: Connecting to Jellyfin for device {DeviceId}: {Url}", key, socketUrl.Split('?')[0]);
+        webSocket.Options.SetRequestHeader("User-Agent", $"Allstarr-Proxy/{session.Client}");
+        await webSocket.ConnectAsync(new Uri(socketUrl), CancellationToken.None);
+        _logger.LogInformation("✓ WEBSOCKET: Connected to Jellyfin for device {DeviceId}", key);
+
+        // Jellyfin does not expose the connected session until ForceKeepAlive arrives.
+        await SendTextAsync(webSocket, "{\"MessageType\":\"ForceKeepAlive\",\"Data\":100}");
+        _logger.LogInformation("📤 WEBSOCKET: Sent ForceKeepAlive to initialize session for {DeviceId}", key);
+        await SendTextAsync(webSocket, "{\"MessageType\":\"SessionsStart\",\"Data\":\"0,1500\"}");
+        _logger.LogDebug("📤 WEBSOCKET: Sent SessionsStart for {DeviceId}", key);
+    }
+
+    private async Task KeepWebSocketOpenAsync(JellyfinSessionKey key, ClientWebSocket webSocket)
+    {
+        var buffer = new byte[1024 * 4];
+        var lastKeepAlive = DateTime.UtcNow;
+        while (webSocket.State == WebSocketState.Open && _sessions.ContainsKey(key))
+        {
+            if (HasProxiedWebSocket(key))
+            {
+                _logger.LogDebug("Stopping synthetic Jellyfin websocket because proxied client websocket is active for {DeviceId}",
+                    key);
+                return;
             }
 
-            if (_sessions.TryGetValue(key, out var sess))
+            try
             {
-                sess.WebSocket = null;
+                // Bound the receive so an idle socket cannot starve outbound keep-alives.
+                using var idle = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                try
+                {
+                    var result = await webSocket.ReceiveAsync(new ArraySegment<byte>(buffer), idle.Token);
+                    if (result.MessageType == WebSocketMessageType.Close)
+                    {
+                        _logger.LogDebug("🔌 WEBSOCKET: Jellyfin closed WebSocket for device {DeviceId}", key);
+                        return;
+                    }
+
+                    if (result.MessageType == WebSocketMessageType.Text)
+                        LogSocketMessage(key, Encoding.UTF8.GetString(buffer, 0, result.Count));
+                }
+                catch (OperationCanceledException)
+                {
+                }
+
+                if (DateTime.UtcNow - lastKeepAlive > TimeSpan.FromSeconds(30))
+                {
+                    await SendTextAsync(webSocket, "{\"MessageType\":\"KeepAlive\"}");
+                    _logger.LogDebug("💓 WEBSOCKET: Sent KeepAlive for {DeviceId}", key);
+                    lastKeepAlive = DateTime.UtcNow;
+                }
+            }
+            catch (WebSocketException wsEx)
+            {
+                _logger.LogDebug(wsEx, "WEBSOCKET: Connection closed for device {DeviceId}", key);
+                return;
             }
         }
     }
+
+    private void LogSocketMessage(JellyfinSessionKey key, string message)
+    {
+        if (message.Contains("\"MessageType\":\"KeepAlive\""))
+            _logger.LogDebug("💓 WEBSOCKET: Received KeepAlive from Jellyfin for {DeviceId}", key);
+        else if (message.Contains("\"MessageType\":\"Sessions\""))
+            _logger.LogDebug("📥 WEBSOCKET: Session update for {DeviceId}", key);
+        else
+            _logger.LogTrace("📥 WEBSOCKET: {DeviceId}: {Message}",
+                key, message.Length > 100 ? message[..100] + "..." : message);
+    }
+
+    private static Task SendTextAsync(ClientWebSocket webSocket, string message) =>
+        webSocket.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(message)), WebSocketMessageType.Text, true, CancellationToken.None);
 
     // Capabilities are a fallback keep-alive; native or synthetic WebSockets are primary.
     private void KeepSessionsAlive(object? state) => _ = RunKeepAlivePassAsync();
@@ -778,13 +724,12 @@ public partial class JellyfinSessionManager : IDisposable
         public DateTime LastActivity { get; set; }
         public required IHeaderDictionary Headers { get; init; }
         public ClientWebSocket? WebSocket { get; set; }
-        public System.Text.Json.Nodes.JsonObject? ExternalReport { get; set; }
+        public JsonObject? ExternalReport { get; set; }
         public string? LastPlayingItemId { get; set; }
         public DateTimeOffset? PlaybackStartedAt { get; set; }
         public long? LastPlayingPositionTicks { get; set; }
         public long PlaybackSequence { get; set; }
         public HomePlaybackObservation? HomeObservation { get; set; }
-        public string? ClientIp { get; set; }
         public string? LastLocalPlayedSignalItemId { get; set; }
         public string? LastExplicitStopItemId { get; set; }
         public DateTime? LastExplicitStopAtUtc { get; set; }
@@ -792,22 +737,6 @@ public partial class JellyfinSessionManager : IDisposable
         public Guid? UserId { get; set; }
         public string? BackendUserId { get; set; }
         public string? UserName { get; set; }
-    }
-
-    public sealed record ActivePlaybackState(
-        string DeviceId,
-        string ItemId,
-        long? PositionTicks,
-        DateTime LastActivity,
-        Guid? UserId = null,
-        string? BackendUserId = null,
-        string? UserName = null,
-        string? Client = null,
-        string? Device = null)
-    {
-        public bool? IsPaused { get; init; }
-        public DateTimeOffset? PositionUpdatedAt { get; init; }
-        public DateTimeOffset? StartedAt { get; init; }
     }
 
     private sealed record HomePlaybackObservation(PlaybackReportReceipt Receipt, string ItemId, long? PositionTicks,
