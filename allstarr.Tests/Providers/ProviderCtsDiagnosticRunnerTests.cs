@@ -56,6 +56,32 @@ public sealed class ProviderCtsDiagnosticRunnerTests
     }
 
     [Fact]
+    public async Task Measure_AServiceThatSaysToWaitIsNotAskedForAnotherSong()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var attempts = 0;
+        var health = new ProviderRuntimeHealth();
+        var streaming = new Mock<IProviderStreamingCapability>();
+        streaming.Setup(item => item.GetStreamLeaseAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderStreamLeaseRequest>()))
+            .Returns(() =>
+            {
+                attempts++;
+                return Task.FromResult(ProviderOutcome<ProviderStreamLease>.Failure(new(ProviderErrorKind.RateLimited, TimeSpan.FromMinutes(5))));
+            });
+        var metadata = new Mock<IProviderMetadataCapability>();
+        metadata.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
+            .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("fixture", Enumerable.Range(1, 3)
+                .Select(i => new ProviderTrackMetadata(new("fixture", ProviderResourceKind.Track, $"song-{i}"), "Song", [new("Artist")])).ToArray())));
+        var registry = AccountFreeRegistry("fixture", streaming.Object, metadata.Object);
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
+        var runner = new ProviderCtsDiagnosticRunner(registry.Object, Mock.Of<IProviderRouteAccountResolver>(), selector, health);
+        var result = await runner.MeasureAsync(Actor(), "fixture", null, ProviderAudioQuality.Any, "asked-to-wait");
+        Assert.Equal(1, attempts);
+        Assert.Equal(nameof(ProviderErrorKind.RateLimited), result.ReasonCode);
+        Assert.True(health.GetRouteStatus("fixture", null, ProviderCapabilityKind.Streaming).CircuitOpen);
+    }
+
+    [Fact]
     public async Task Measure_OneFailedSampleCannotOpenACircuitThroughPassiveObservation()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
@@ -66,7 +92,7 @@ public sealed class ProviderCtsDiagnosticRunnerTests
         streaming.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Streaming);
         streaming.Setup(item => item.GetStreamLeaseAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderStreamLeaseRequest>()))
             .Returns(() => Task.FromResult(ProviderOutcome<ProviderStreamLease>.Failure(++attempts == 1
-                ? new(ProviderErrorKind.RateLimited, TimeSpan.FromMinutes(1)) : new(ProviderErrorKind.NotFound))));
+                ? new(ProviderErrorKind.TransientFailure) : new(ProviderErrorKind.NotFound))));
         var metadata = new Mock<IProviderMetadataCapability>();
         metadata.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
             .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("fixture", Enumerable.Range(1, 3)

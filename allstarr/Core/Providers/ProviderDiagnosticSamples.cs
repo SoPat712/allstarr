@@ -102,7 +102,8 @@ public sealed class ProviderDiagnosticSamples(TimeProvider? timeProvider = null,
             if (!result.SampleUnavailable)
             {
                 failure = result;
-                if (++failures >= SourceFailureThreshold) return result;
+                failures += FailureWeight(result.ReasonCode);
+                if (failures >= SourceFailureThreshold) return result;
             }
             return null;
         }
@@ -147,6 +148,9 @@ public sealed class ProviderDiagnosticSamples(TimeProvider? timeProvider = null,
     public static ProviderSampleCheck FromError(ProviderError error) =>
         error.Kind == ProviderErrorKind.NotFound || error.Kind == ProviderErrorKind.IncompatibleMedia && error.Code == "incompatible-media"
             ? ProviderSampleCheck.Missing : new(false, error.Code);
+
+    // One refusal for asking too much is enough: another song would ask a service that just said to wait, and can lengthen it.
+    public static int FailureWeight(string? reasonCode) => reasonCode == "rate-limited" ? SourceFailureThreshold : 1;
 
     public static ProviderExecutionContext WithCancellation(ProviderExecutionContext context, CancellationToken token) =>
         new(context.Actor, context.ProviderId, context.Account, context.Policy, context.OperationId, context.CorrelationId,

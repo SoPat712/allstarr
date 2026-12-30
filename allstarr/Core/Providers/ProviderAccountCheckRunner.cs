@@ -211,9 +211,10 @@ public sealed class ProviderAccountCheckRunner(
                     }
                 }
                 var result = await CheckOnceAsync();
-                // A healthy source that fails once for a passing reason is checked again before it shows as failing.
+                // A healthy source that fails once for a passing reason is checked again before it shows as failing. One that said
+                // to wait isn't: it would be asked again half a second later.
                 if (result.Status.Health == ProviderHealthState.Degraded && target.Status.Health == ProviderHealthState.Healthy &&
-                    result.Status.ReasonCode is "timeout" or "unreachable" or "service_unavailable" or "transient-failure" or "rate-limited" or
+                    result.Status.ReasonCode is "timeout" or "unreachable" or "service_unavailable" or "transient-failure" or
                         "lyrics-upstream-busy-or-timed-out")
                 {
                     await Task.Delay(pause, time, token);

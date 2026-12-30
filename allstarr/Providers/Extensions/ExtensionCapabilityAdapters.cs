@@ -753,7 +753,7 @@ public sealed class ExtensionHealthCapabilityAdapter : ExtensionCapabilityAdapte
         ProviderSampleCheck CountFailure(string reason, IEnumerable<string> ids)
         {
             failedSamples.UnionWith(ids);
-            return failedSamples.Count >= ProviderDiagnosticSamples.SourceFailureThreshold
+            return Math.Max(failedSamples.Count, ProviderDiagnosticSamples.FailureWeight(reason)) >= ProviderDiagnosticSamples.SourceFailureThreshold
                 ? new(false, reason, Stop: true) : ProviderSampleCheck.Missing;
         }
 

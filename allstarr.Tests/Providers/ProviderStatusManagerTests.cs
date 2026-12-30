@@ -624,8 +624,6 @@ public sealed partial class ProviderStatusManagerTests
     {
         var handler = new QueuedResponseHandler(
             Json(HttpStatusCode.OK, "{\"success\":true,\"data\":{\"lyrics\":\"Fixture\",\"format\":\"plain\"}}"),
-            Json(HttpStatusCode.TooManyRequests, "{}"),
-            Json(HttpStatusCode.TooManyRequests, "{}"),
             Json(HttpStatusCode.TooManyRequests, "{}"));
         var adapter = new allstarr.Core.Providers.Lyrics.UnisonCapabilityAdapter(new HttpClient(handler), new TestMemoryApplicationCache());
         var manager = CreateManager(new Dictionary<string, string?>(), httpClientFactory: new HandlerHttpClientFactory(handler),
@@ -634,7 +632,7 @@ public sealed partial class ProviderStatusManagerTests
         var second = await manager.TestAccountFreeProviderCapabilityAsync("unison", "lyrics");
         Assert.NotEqual(ProviderHealthState.Degraded, second.Health);
         Assert.Equal("rate-limited", second.ReasonCode);
-        Assert.Equal(4, handler.Requests.Count);
+        Assert.Equal(2, handler.Requests.Count);
     }
 
     [Fact]
@@ -670,7 +668,8 @@ public sealed partial class ProviderStatusManagerTests
             : await manager.TestManagedProviderCapabilityAsync(provider, "lyrics", Guid.NewGuid(),
                 new Dictionary<string, string> { ["userToken"] = "synthetic-desktop-token" });
         Assert.Equal(healthy, status.Health == ProviderHealthState.Healthy);
-        Assert.Equal(healthy ? 1 : 3, handler.Requests.Count);
+        // A refused sign-in is tried with three songs; a service that says to wait is asked once.
+        Assert.Equal(healthy || provider == "lyricsplus" ? 1 : 3, handler.Requests.Count);
         var request = handler.Requests[0];
         Assert.Equal(provider == "lyricsplus" ? "lyrics" : "apic-appmobile.musixmatch.com", request.Host);
         if (provider == "musixmatch")

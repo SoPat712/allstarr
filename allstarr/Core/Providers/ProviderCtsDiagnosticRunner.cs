@@ -262,7 +262,8 @@ public sealed class ProviderCtsDiagnosticRunner(
                     if (!ProviderDiagnosticSamples.FromError(found.Error!).SampleUnavailable)
                     {
                         progress.SelectionError = found.Error;
-                        if (++progress.SelectionFailureCount >= ProviderDiagnosticSamples.SourceFailureThreshold) return false;
+                        progress.SelectionFailureCount += ProviderDiagnosticSamples.FailureWeight(found.Error!.Code);
+                        if (progress.SelectionFailureCount >= ProviderDiagnosticSamples.SourceFailureThreshold) return false;
                     }
                     continue;
                 }
@@ -394,7 +395,8 @@ public sealed class ProviderCtsDiagnosticRunner(
                 if (!ProviderDiagnosticSamples.FromError(outcome.Error!).SampleUnavailable)
                 {
                     lastSourceError = outcome.Error;
-                    if (++progress.SourceFailureCount >= ProviderDiagnosticSamples.SourceFailureThreshold) return outcome;
+                    progress.SourceFailureCount += ProviderDiagnosticSamples.FailureWeight(outcome.Error!.Code);
+                    if (progress.SourceFailureCount >= ProviderDiagnosticSamples.SourceFailureThreshold) return outcome;
                 }
                 if (!await NextSampleAsync()) return outcome;
             }
@@ -423,7 +425,9 @@ public sealed class ProviderCtsDiagnosticRunner(
             if (automatic && error != "account_mismatch")
             {
                 var missing = response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone;
-                if (!missing) progress.SourceFailureCount++;
+                if (!missing)
+                    progress.SourceFailureCount += response.StatusCode == HttpStatusCode.TooManyRequests
+                        ? ProviderDiagnosticSamples.SourceFailureThreshold : 1;
                 if (missing || progress.SourceFailureCount < ProviderDiagnosticSamples.SourceFailureThreshold)
                     return await NextSampleAsync() ? null
                         : ProviderCtsDiagnosticResult.Failure(StatusCodes.Status409Conflict, providerId, providerAccountId,
@@ -546,7 +550,8 @@ public sealed class ProviderCtsDiagnosticRunner(
             }
             if (error.Kind == ProviderErrorKind.NotSupported) return false;
             progress.SelectionError = error;
-            return ++progress.SelectionFailureCount >= ProviderDiagnosticSamples.SourceFailureThreshold;
+            progress.SelectionFailureCount += ProviderDiagnosticSamples.FailureWeight(error.Code);
+            return progress.SelectionFailureCount >= ProviderDiagnosticSamples.SourceFailureThreshold;
         }
     }
 

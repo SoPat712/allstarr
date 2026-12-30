@@ -64,11 +64,21 @@ public sealed class ProviderDiagnosticSamplesTests
             (sample, _) =>
             {
                 tried.Add(sample.Title);
-                return Task.FromResult(new ProviderSampleCheck(false, "rate-limited"));
+                return Task.FromResult(new ProviderSampleCheck(false, "service_unavailable"));
             }, cancellationToken: default);
         Assert.False(result.Success);
-        Assert.Equal("rate-limited", result.ReasonCode);
+        Assert.Equal("service_unavailable", result.ReasonCode);
         Assert.Equal(3, tried.Count);
+    }
+
+    [Fact]
+    public async Task Check_AServiceThatSaysToWaitIsNotAskedForAnotherSong()
+    {
+        using var samples = new ProviderDiagnosticSamples();
+        var asked = 0;
+        var result = await samples.CheckAsync("catalog:test", ProviderDiagnosticSamples.Recordings("qobuz"),
+            (_, _) => { asked++; return Task.FromResult(new ProviderSampleCheck(false, "rate-limited")); }, DiscoverMany, default);
+        Assert.Equal(("rate-limited", false, 1), (result.ReasonCode, result.SampleUnavailable, asked));
     }
 
     [Fact]

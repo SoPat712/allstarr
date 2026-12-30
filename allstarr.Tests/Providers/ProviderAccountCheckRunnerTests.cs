@@ -689,15 +689,19 @@ public sealed class ProviderAccountCheckRunnerTests
     }
 
     [Fact]
-    public async Task ASourceAskingToWaitIsSaidOnceAtInformation_AndStillShowsOnTheSource()
+    public async Task ASourceAskingToWaitIsAskedOnceAndSaidOnceAtInformation_AndStillShowsOnTheSource()
     {
+        var asked = 0;
         await using var database = await SqliteTestDatabase.CreateAsync();
         var factory = new ProviderCheckServiceTests.Factory(database.Options);
         var metadata = new Mock<IProviderMetadataCapability>(MockBehavior.Strict);
         metadata.SetupGet(item => item.ProviderId).Returns("fixture-metadata");
         metadata.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Metadata);
         metadata.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
-            .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Failure(new(ProviderErrorKind.RateLimited, TimeSpan.FromSeconds(30))));
+            .ReturnsAsync(() => ++asked == 1
+                ? ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("fixture-metadata",
+                    [new(new("fixture-metadata", ProviderResourceKind.Track, "song"), "Song", [new("Artist")])]))
+                : ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Failure(new(ProviderErrorKind.RateLimited, TimeSpan.FromSeconds(30))));
         var registry = new ProviderRegistry([
             new(new ProviderDescriptor("fixture-metadata", "Metadata", "Metadata source", ProviderOrigin.Extension, "1", "1",
                 [new(ProviderCapabilityKind.Metadata, ProviderCapabilitySupportState.Supported, ProviderAccountRequirement.None,
@@ -711,12 +715,16 @@ public sealed class ProviderAccountCheckRunnerTests
         var logger = new LevelLogger();
         var runner = new ProviderAccountCheckRunner(factory, manager, history, config, time, logger);
 
+        Assert.True(await runner.SweepAsync(default));
+        time.Advance(TimeSpan.FromHours(1));
         for (var sweep = 0; sweep < 3; sweep++)
         {
             Assert.False(await runner.SweepAsync(default));
             time.Advance(TimeSpan.FromHours(1));
         }
 
+        // Once per check: not for another song, and not a second time because the source was healthy before.
+        Assert.Equal(4, asked);
         Assert.Equal("rate-limited", Assert.Single(await history.ReadLatestAsync(default)).Status.ReasonCode);
         var waits = logger.Entries.Where(entry => entry.Message.Contains("asked to wait", StringComparison.Ordinal)).ToArray();
         Assert.Equal([LogLevel.Information, LogLevel.Debug, LogLevel.Debug], waits.Select(entry => entry.Level));
