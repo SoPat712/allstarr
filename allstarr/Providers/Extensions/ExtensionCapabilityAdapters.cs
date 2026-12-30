@@ -175,6 +175,8 @@ public abstract class ExtensionCapabilityAdapterBase : IProviderUrlCapability, I
         catch { return Failure<T>(ProviderErrorKind.TransientFailure); }
     }
 
+    internal void LogFailure(Exception exception) => _sandbox.LogDownloadFailure(exception);
+
     private static ProviderError DownloadFailure(Exception exception)
     {
         var message = exception.Message;
@@ -568,8 +570,9 @@ public sealed partial class ExtensionDownloadStreamingCapabilityAdapter :
         {
             return Failure<ProviderStreamLease>(ProviderErrorKind.Canceled);
         }
-        catch
+        catch (Exception exception)
         {
+            download.LogFailure(exception);
             return Failure<ProviderStreamLease>(ProviderErrorKind.TransientFailure);
         }
     }
