@@ -6,8 +6,9 @@ with a Jellyfin backend. Subsonic deployments use the Subsonic compatibility
 surface instead.
 
 The client API is off by default. An administrator turns it on in the dashboard
-under Settings → Apps → **Apps built for Allstarr**. While it is off, client API
-requests return `404`.
+under Settings → Apps → **Apps built for Allstarr**, or in the last step of the
+setup guide. While it is off, client API requests return `404`, and Home tells
+administrators that an app couldn't connect.
 
 The [API guide](v1.md) describes every route under `/allstarr/v1`: a shared track
 shape, optional views, batched reads and signed playback links. [Worked examples](examples.md) walks

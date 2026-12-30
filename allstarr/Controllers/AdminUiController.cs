@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using allstarr.Core.Caching;
 using allstarr.Providers.Contracts;
+using allstarr.Core.ClientApi;
 using allstarr.Core.Downloads;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
@@ -406,6 +407,8 @@ public class AdminUiController : ControllerBase
         var activity = await activityRead;
         var newVersion = session.IsAdministrator && services.GetService<NewVersionCheck>() is { } versions
             ? await versions.StatusAsync(cancellationToken) : null;
+        var appsTurnedAway = session.IsAdministrator && services.GetService<ClientApiAvailability>() is { TurnedAway: true } clientApi &&
+            !await clientApi.IsEnabledAsync(HttpContext);
         services.GetService<ILogger<AdminUiController>>()?.LogInformation("Home timing: {Steps}", string.Join(", ", steps.Select(item =>
             $"{item.Step} {(int)item.Took.TotalMilliseconds} ms")));
 
@@ -446,7 +449,8 @@ public class AdminUiController : ControllerBase
             providerHealth,
             signInExpiredAccounts,
             activity,
-            newVersion
+            newVersion,
+            appsTurnedAway
         });
     }
 

@@ -1,0 +1,8 @@
+Credits for the pictures of Songbird in this folder
+
+The covers, song names and lyrics in them belong to their musicians. They are shown under Creative Commons
+Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/), one of them under CC0 1.0
+(https://creativecommons.org/publicdomain/zero/1.0/). The covers are only cropped and made smaller, and the Spanish
+lines in lyrics-translated.webp are a translation made for the picture.
+
+Every album with its musician, license and page: https://projects.joshpatra.me/songbird/credits/

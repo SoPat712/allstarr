@@ -76,7 +76,7 @@ Set **Settings → Apps → Music-client address** to the address listeners ente
 
 The address shows under **Connect a music app** in each listener's settings. It only changes what people copy; it doesn't change ports, proxy routing or the media-server connection. A version 2 `PUBLIC_LISTENER_URL` comes over through the legacy import.
 
-**Apps built for Allstarr** on the same page is off by default. Turn it on if you want apps such as Songbird use Allstarr's own features (song details, synced lyrics, mixes). See the [client API](../api/README.md).
+**Apps built for Allstarr** on the same page is off by default; the setup guide's last step has the switch too. Turn it on if you want apps such as Songbird to use Allstarr's own features (song details, synced lyrics, mixes). See the [client API](../api/README.md).
 
 ## Media server
 

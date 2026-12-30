@@ -38,6 +38,14 @@
       "url": "allstarr/wwwroot/images/providers/brands/NOTICE.md",
       "where": "Logos that show which service a song comes from. Each mark's source and terms are in its notice; trademarks are used only to name the service",
       "relative": true
+    },
+    {
+      "name": "Songbird screenshots",
+      "version": "-",
+      "license": "Covers CC-BY-4.0 and CC0-1.0",
+      "url": "allstarr/wwwroot/images/songbird/credits.txt",
+      "where": "The pictures of Songbird in the setup guide. The credits link to the list of every cover's musician, license and page",
+      "relative": true
     }
   ],
   "embedded": [

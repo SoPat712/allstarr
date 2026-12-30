@@ -20,6 +20,7 @@ export type HomeSnapshot = {
   stats?: HomeOverview["stats"];
   signInExpired?: SignInExpiredAccount[];
   newVersion?: HomeOverview["newVersion"];
+  appsTurnedAway?: boolean;
   failures: string[];
 };
 

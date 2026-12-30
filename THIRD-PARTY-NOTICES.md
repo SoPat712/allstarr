@@ -145,6 +145,7 @@ Vite, TypeScript and the test runners are not shipped and are not listed.
 | [Inter](https://github.com/rsms/inter) | 4.001 | OFL-1.1 | Letters drawn on the fallback cover of a source that has no artwork; `allstarr/wwwroot/fonts/inter-cover.ttf`, license in `allstarr/wwwroot/licenses/fonts/` |
 | [Lucide icons](https://lucide.dev) | from `@lucide/svelte` (Dashboard packages) | ISC | Every icon in the dashboard, bundled from `@lucide/svelte` |
 | [Service and source marks](allstarr/wwwroot/images/providers/brands/NOTICE.md) | - | Trademarks of their owners; some marks CC BY-SA 4.0, MIT, Apache-2.0 or AGPL-3.0 | Logos that show which service a song comes from. Each mark's source and terms are in its notice; trademarks are used only to name the service |
+| [Songbird screenshots](allstarr/wwwroot/images/songbird/credits.txt) | - | Covers CC-BY-4.0 and CC0-1.0 | The pictures of Songbird in the setup guide. The credits link to the list of every cover's musician, license and page |
 
 ## Embedded components
 

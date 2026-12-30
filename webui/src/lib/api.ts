@@ -367,6 +367,8 @@ export type HomeOverview = {
   signInExpiredAccounts?: SignInExpiredAccount[];
   // Administrators only.
   newVersion?: NewVersion | null;
+  /** An app built for Allstarr tried to connect while the setting for such apps is off. */
+  appsTurnedAway?: boolean;
 };
 
 export type SignInExpiredAccount = { providerId: string; accountId: string; accountName: string };

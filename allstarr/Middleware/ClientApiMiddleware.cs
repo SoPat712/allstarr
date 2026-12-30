@@ -26,6 +26,7 @@ public sealed class ClientApiMiddleware(RequestDelegate next, BackendSelectionAu
         {
             if (!await availability.IsEnabledAsync(context))
             {
+                availability.NoteTurnedAway();
                 await ClientApiError.WriteAsync(context, 404);
                 return;
             }

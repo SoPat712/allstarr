@@ -256,6 +256,23 @@ public class AdminStaticFilesMiddlewareTests
         }
     }
 
+    [Fact]
+    public async Task InvokeAsync_WebpPicture_IsServedAsAPicture()
+    {
+        var webRoot = CreateTempWebRoot();
+        await File.WriteAllBytesAsync(Path.Combine(webRoot, "picture.webp"), [1]);
+        try
+        {
+            var context = CreateContext(localPort: 5275, path: "/picture.webp");
+            await CreateMiddleware(webRoot, out _).InvokeAsync(context);
+            Assert.Equal("image/webp", context.Response.ContentType);
+        }
+        finally
+        {
+            DeleteTempWebRoot(webRoot);
+        }
+    }
+
     [Theory]
     [InlineData("/images/providers/brands/beatport/color.svg")]
     [InlineData("/images/providers/beatport.svg")]

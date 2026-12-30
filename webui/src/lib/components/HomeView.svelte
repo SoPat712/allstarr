@@ -322,6 +322,7 @@
         next.providers = overview.providerHealth.providers;
         next.signInExpired = overview.signInExpiredAccounts ?? [];
         next.newVersion = overview.newVersion;
+        next.appsTurnedAway = overview.appsTurnedAway;
       }
       if (label === "Now playing") {
         nextPlayback = result.value as Awaited<ReturnType<typeof readNowPlaying>>;
@@ -730,7 +731,9 @@
         </Notice>
       </section>
     {/if}
-    {#if administrator}<NewVersionNotice status={snapshot?.newVersion} /><HomeSetup
+    {#if administrator}<NewVersionNotice status={snapshot?.newVersion} />
+      {#if snapshot?.appsTurnedAway}{#await import("$lib/components/AppsTurnedAwayNotice.svelte") then { default: AppsTurnedAwayNotice }}<AppsTurnedAwayNotice
+          />{/await}{/if}<HomeSetup
         {snapshot}
         {audio}
         {matchStats}

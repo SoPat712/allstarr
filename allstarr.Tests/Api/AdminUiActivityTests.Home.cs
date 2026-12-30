@@ -105,7 +105,7 @@ public sealed partial class AdminUiActivityTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Home_TellsAdministratorsAboutANewVersionInTheSameAnswer(bool administrator)
+    public async Task Home_TellsAdministratorsAboutANewVersionAndAnAppTurnedAwayInTheSameAnswer(bool administrator)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         var factory = new TestDbContextFactory(database.Options);
@@ -121,8 +121,11 @@ public sealed partial class AdminUiActivityTests
         }).Build();
         var settings = new allstarr.Core.Settings.DurableRuntimeSettingsService(factory, configuration, new SystemPlatformClock(), new allstarr.Core.Settings.RuntimeSettingsChangeSignal());
         var matches = new TrackMatchCommandService(factory, new TrackMatchDecisionEngine(), new ProviderAccountResolver(factory), new SystemPlatformClock(), Mock.Of<IBackendLibraryAccessResolver>());
+        var clientApi = new allstarr.Core.ClientApi.ClientApiAvailability(settings);
+        clientApi.NoteTurnedAway();
         await using var services = new ServiceCollection().AddSingleton<Microsoft.EntityFrameworkCore.IDbContextFactory<AllstarrDbContext>>(factory)
             .AddSingleton(new DurablePlaylistProjectionReader(factory, null!))
+            .AddSingleton(clientApi)
             .AddSingleton(new NewVersionCheck(Mock.Of<IHttpClientFactory>(), settings, NullLogger<NewVersionCheck>.Instance) { RunningVersion = "3.0.0" })
             .BuildServiceProvider();
         var status = new ProviderStatusManager(configuration, null!, NullLogger<ProviderStatusManager>.Instance,
@@ -139,6 +142,7 @@ public sealed partial class AdminUiActivityTests
         var told = answer.RootElement.GetProperty("newVersion");
         if (administrator) Assert.Equal("3.0.0", told.GetProperty("Running").GetString());
         else Assert.Equal(JsonValueKind.Null, told.ValueKind);
+        Assert.Equal(administrator, answer.RootElement.GetProperty("appsTurnedAway").GetBoolean());
     }
 
     [Fact]

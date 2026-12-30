@@ -110,6 +110,24 @@ public sealed class ClientApiMiddlewareTests
         }
     }
 
+    [Theory]
+    [InlineData("/allstarr/v1/capabilities", BackendType.Jellyfin, true)]
+    [InlineData("/allstarr/v1/capabilities", BackendType.Subsonic, false)]
+    [InlineData("/Items", BackendType.Jellyfin, false)]
+    public async Task AnAppTurnedAwayWhileTheSettingIsOffIsRemembered(string path, BackendType backend, bool remembered)
+    {
+        var availability = new ClientApiAvailability(Mock.Of<IDurableRuntimeSettings>());
+        var middleware = new ClientApiMiddleware(_ => Task.CompletedTask,
+            new BackendSelectionAuthority(backend, backend.ToString(), "test", true, false, null), availability, new LevelLogger([]));
+        var context = Context();
+        context.Request.Path = path;
+        context.Items["allstarr.client-api-enabled"] = false;
+
+        await middleware.InvokeAsync(context);
+
+        Assert.Equal(remembered, availability.TurnedAway);
+    }
+
     private static DefaultHttpContext Context()
     {
         var context = new DefaultHttpContext();

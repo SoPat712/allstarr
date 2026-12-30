@@ -409,7 +409,8 @@ test("A new installation is asked for three things, and the apps step suggests t
     }),
   );
   const writes: Record<string, string>[] = [];
-  const address = () => writes.at(-1)?.PUBLIC_LISTENER_URL ?? "";
+  const address = () => writes.find(write => "PUBLIC_LISTENER_URL" in write)?.PUBLIC_LISTENER_URL ?? "";
+  const apps = () => writes.some(write => write.CLIENT_API_ENABLED === "true");
   await guideFixture(page, false, [
     guideSteps[0],
     {
@@ -430,7 +431,20 @@ test("A new installation is asked for three things, and the apps step suggests t
   await page.route("**/api/admin/ui/schema", route =>
     route.fulfill({
       json: {
+        activeBackend: "Jellyfin",
         configSections: [
+          {
+            id: "general",
+            label: "Defaults for everyone",
+            fields: [
+              {
+                key: "CLIENT_API_ENABLED",
+                label: "Apps built for Allstarr",
+                type: "toggle",
+                valuePath: "clientApi.enabled",
+              },
+            ],
+          },
           {
             id: "client-address",
             label: "Music-client address",
@@ -452,9 +466,11 @@ test("A new installation is asked for three things, and the apps step suggests t
   );
   await page.route("**/api/admin/config", route => {
     if (route.request().method() !== "POST")
-      return route.fulfill({ json: { operatorSettings: { "Gateway:PublicListenerUrl": address() } } });
+      return route.fulfill({
+        json: { clientApi: { enabled: apps() }, operatorSettings: { "Gateway:PublicListenerUrl": address() } },
+      });
     writes.push(route.request().postDataJSON().updates);
-    return route.fulfill({ json: { updatedKeys: ["PUBLIC_LISTENER_URL"], requiresRestart: false } });
+    return route.fulfill({ json: { updatedKeys: Object.keys(writes.at(-1)!), requiresRestart: false } });
   });
   await page.route("**/api/admin/ui/listener-context", route =>
     route.fulfill({
@@ -480,6 +496,34 @@ test("A new installation is asked for three things, and the apps step suggests t
     "http://192.0.2.10:5274",
   );
   await expect(page.getByRole("button", { name: "Use this address", exact: true })).toHaveCount(0);
+
+  // What the switch below is for: Songbird, with pictures that load.
+  const songbird = page.getByRole("region", { name: "Songbird", exact: true });
+  await expect(songbird.getByRole("link", { name: "See Songbird" })).toBeVisible();
+  await expect(songbird.getByRole("img")).toHaveCount(3);
+  for (const picture of await songbird.getByRole("img").all()) {
+    await picture.scrollIntoViewIfNeeded();
+    await expect.poll(() => picture.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(480);
+  }
+  for (const [width, scheme] of [
+    [1440, "light"],
+    [1024, "dark"],
+    [390, "light"],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: scheme });
+    await expect(songbird.getByRole("img")).toHaveCount(3);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await songbird.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`setup-songbird-${width}-${scheme}.png`), fullPage: true });
+  }
+
+  const builtForAllstarr = page.getByRole("switch", { name: "Apps built for Allstarr", exact: true });
+  await expect(builtForAllstarr).not.toBeChecked();
+  await builtForAllstarr.click();
+  await expect(builtForAllstarr).toBeChecked();
+  expect(writes.at(-1)).toEqual({ CLIENT_API_ENABLED: "true" });
+  await page.screenshot({ path: testInfo.outputPath("setup-apps-step-on.png"), fullPage: true });
 });
 
 test("Mounted import explains changes and queues originals only after review", async ({ page }) => {
