@@ -168,9 +168,9 @@ public sealed partial class TrackMatchCommandService : IQuietMemoryHolder
         var sourceKeys = sources.Select(item => (item.ProviderId, item.ExternalIdHash, item.Protocol, item.BackendInstanceId, item.BackendPrincipalId)).ToHashSet();
         if (sourceIds != null)
         {
-            var providers = sources.Select(item => item.ProviderId).Distinct().ToArray();
+            // The service is checked below: asked for here too, SQLite may search by service and read every song of it.
             var sourceHashes = sources.Select(item => item.ExternalIdHash).Distinct().ToArray();
-            snapshotsQuery = snapshotsQuery.Where(item => EF.Parameter(providers).Contains(item.ProviderId) && EF.Parameter(sourceHashes).Contains(item.ExternalIdHash));
+            snapshotsQuery = snapshotsQuery.Where(item => EF.Parameter(sourceHashes).Contains(item.ExternalIdHash));
         }
         if (externalSnapshotId.HasValue)
         {
