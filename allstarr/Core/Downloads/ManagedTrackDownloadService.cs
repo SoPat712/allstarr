@@ -141,36 +141,14 @@ public sealed class ManagedTrackDownloadService(
                 "No managed download provider is available.");
         }
 
-        var quality = Enum.GetValues<ProviderAudioQuality>();
         var requestedQuality = command.RequestedQuality ?? (effectivePolicy == null
             ? ProviderAudioQuality.Any
             : AudioQualityPolicy.RequestedQuality(effectivePolicy.AudioQuality));
         ProviderRoutePlan<IProviderDownloadCapability> plan;
         try
         {
-            plan = await router.PlanAsync<IProviderDownloadCapability>(new ProviderRouteRequest(
-                ProviderCapabilityKind.Download,
-                actor,
-                new ProviderExecutionPolicy(
-                    new ProviderQualityPolicy(
-                        ProviderAudioQuality.Any,
-                        requestedQuality == ProviderAudioQuality.Any
-                            ? ProviderAudioQuality.HighResolution
-                            : requestedQuality,
-                        allowTranscode: false),
-                    cleanOnly ? ProviderExplicitContentPolicy.CleanOnly : ProviderExplicitContentPolicy.Allow,
-                    allowFallback: true,
-                    allowSharedAccount: true,
-                    allowManagedDownloads: true),
-                command.RoutePurpose,
-                command.CorrelationId,
-                clock.UtcNow.AddMinutes(30),
-                priority,
-                priority.Select(id => new ProviderRouteProviderState(id, availableQualities: quality,
-                    isExplicit: cleanOnly && (recordingRoute || id == command.ProviderId) ? false : null)),
-                track,
-                command.IdempotencyKey,
-                cancellationToken));
+            plan = await router.PlanAsync<IProviderDownloadCapability>(
+                RouteRequest(command, actor, track, priority, requestedQuality, cleanOnly, cancellationToken));
         }
         catch (Exception exception) when (exception is UnauthorizedAccessException or TimeoutException)
         {
@@ -185,28 +163,7 @@ public sealed class ManagedTrackDownloadService(
             plan.Decision.SelectedProviderId ?? "none",
             plan.Decision.SelectedProviderAccountId.HasValue ? "account-scoped" : "none",
             "planned");
-        if (plan.Candidates.Count == 0)
-        {
-            LogOutcome(
-                sequence: 0,
-                stage: "planning",
-                providerId: null,
-                providerAccountId: null,
-                ProviderRouteOutcomeStatus.Stopped,
-                "no-authorized-candidate",
-                nextProviderId: null);
-            // A service paused after recent failures answers again once its pause ends, so the job waits for it.
-            // The wait spends the job's waiting budget, not its attempts, so a long outage in the middle of a batch
-            // leaves every song its retries and never marks one as unavailable.
-            var paused = plan.Decision.Candidates.Where(item => item.ReasonCode == "circuit-open").ToArray();
-            if (paused.Length > 0)
-                return ManagedTrackDownloadResult.Waiting(ProviderPausedCode,
-                    "The download service is paused after recent failures. The download will retry.",
-                    paused.Select(item => ReopensAt(item.ProviderId, item.ProviderAccountId, null)).Min(), planned: false);
-            return ManagedTrackDownloadResult.Failure(
-                "managed_download_route_unavailable",
-                "No authorized managed download route is available.");
-        }
+        if (plan.Candidates.Count == 0) return NoCandidate(plan);
 
         var run = new DownloadRun(command, actor, cleanOnly, recordingRoute, requestedQuality, plan, cancellationToken);
         for (var index = 0; index < plan.Candidates.Count; index++)
@@ -225,6 +182,57 @@ public sealed class ManagedTrackDownloadService(
         return ManagedTrackDownloadResult.Failure(
             "managed_download_route_exhausted",
             "Authorized download providers were exhausted.");
+    }
+
+    private ProviderRouteRequest RouteRequest(ManagedTrackDownloadCommand command, ProviderActorContext actor, ProviderExternalResourceId track,
+        IReadOnlyList<string> priority, ProviderAudioQuality requestedQuality, bool cleanOnly, CancellationToken cancellationToken)
+    {
+        var quality = Enum.GetValues<ProviderAudioQuality>();
+        return new(
+            ProviderCapabilityKind.Download,
+            actor,
+            new ProviderExecutionPolicy(
+                new ProviderQualityPolicy(
+                    ProviderAudioQuality.Any,
+                    requestedQuality == ProviderAudioQuality.Any
+                        ? ProviderAudioQuality.HighResolution
+                        : requestedQuality,
+                    allowTranscode: false),
+                cleanOnly ? ProviderExplicitContentPolicy.CleanOnly : ProviderExplicitContentPolicy.Allow,
+                allowFallback: true,
+                allowSharedAccount: true,
+                allowManagedDownloads: true),
+            command.RoutePurpose,
+            command.CorrelationId,
+            clock.UtcNow.AddMinutes(30),
+            priority,
+            priority.Select(id => new ProviderRouteProviderState(id, availableQualities: quality,
+                isExplicit: cleanOnly && (command.ProviderId == "allstarr" || id == command.ProviderId) ? false : null)),
+            track,
+            command.IdempotencyKey,
+            cancellationToken);
+    }
+
+    private ManagedTrackDownloadResult NoCandidate(ProviderRoutePlan<IProviderDownloadCapability> plan)
+    {
+        LogOutcome(
+            sequence: 0,
+            stage: "planning",
+            providerId: null,
+            providerAccountId: null,
+            ProviderRouteOutcomeStatus.Stopped,
+            "no-authorized-candidate",
+            nextProviderId: null);
+        // A service paused after recent failures answers again once its pause ends, so the job waits for it. The wait
+        // spends the job's waiting budget, not its attempts, so a long outage never marks a song as unavailable.
+        var paused = plan.Decision.Candidates.Where(item => item.ReasonCode == "circuit-open").ToArray();
+        if (paused.Length > 0)
+            return ManagedTrackDownloadResult.Waiting(ProviderPausedCode,
+                "The download service is paused after recent failures. The download will retry.",
+                paused.Select(item => ReopensAt(item.ProviderId, item.ProviderAccountId, null)).Min(), planned: false);
+        return ManagedTrackDownloadResult.Failure(
+            "managed_download_route_unavailable",
+            "No authorized managed download route is available.");
     }
 
     private sealed record DownloadRun(ManagedTrackDownloadCommand Command, ProviderActorContext Actor, bool CleanOnly, bool RecordingRoute,
