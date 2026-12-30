@@ -1148,7 +1148,7 @@ public partial class SubsonicController : ControllerBase
             {
                 var etag = ImageConditionalRequestHelper.ComputeStrongETag(asset.Bytes);
                 Response.Headers.ETag = etag;
-                Response.Headers.CacheControl = "private, max-age=86400";
+                Response.Headers.CacheControl = $"private, max-age={(asset.IsStandIn ? (int)MediaAssetResolver.StandInFreshFor.TotalSeconds : 86400)}";
                 return ImageConditionalRequestHelper.MatchesIfNoneMatch(Request.Headers, etag)
                     ? StatusCode(StatusCodes.Status304NotModified) : File(asset.Bytes, asset.ContentType);
             }
@@ -1185,7 +1185,7 @@ public partial class SubsonicController : ControllerBase
 
                 if (ProviderArtworkFallback.IsFallback(provider, coverUrl, resourceKind))
                     return await FileCoverAsync() ??
-                        await ProviderArtworkFallback.ReadAsync(HttpContext.RequestServices, provider, size, token, coverUrl);
+                        await ProviderArtworkFallback.ReadCoverAsync(HttpContext.RequestServices, provider, size, token, coverUrl);
                 if (resourceKind == "playlist")
                 {
                     var artwork = await _providerGateway.ResolvePlaylistArtworkAsync(

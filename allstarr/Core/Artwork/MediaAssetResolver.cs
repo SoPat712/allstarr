@@ -22,7 +22,8 @@ public sealed record MediaAssetSource(
     string ContentType,
     string? ETag = null,
     DateTimeOffset? LastModified = null,
-    bool IsSizeSpecific = false);
+    bool IsSizeSpecific = false,
+    bool IsStandIn = false);
 
 public sealed record ResolvedMediaAsset(
     byte[] Bytes,
@@ -30,7 +31,8 @@ public sealed record ResolvedMediaAsset(
     string Sha256,
     string? ETag,
     DateTimeOffset? LastModified,
-    bool FromCache);
+    bool FromCache,
+    bool IsStandIn = false);
 
 public interface IMediaAssetResolver
 {
@@ -52,6 +54,12 @@ public sealed class MediaAssetResolver(
     IDbContextFactory<AllstarrDbContext>? contextFactory = null) : IMediaAssetResolver
 {
     public const int MaximumDecodedPixels = 16_000_000;
+
+    /// <summary>
+    /// How long a stand-in is shown before the cover is looked for again: a source that couldn't be reached, or didn't know
+    /// the song yet, may have it by then.
+    /// </summary>
+    public static readonly TimeSpan StandInFreshFor = TimeSpan.FromHours(1);
 
     private readonly ApplicationCacheActivityMetrics _activity =
         activityMetrics ?? new ApplicationCacheActivityMetrics();
@@ -105,7 +113,7 @@ public sealed class MediaAssetResolver(
                 var sizeSpecific = existing != null && (identity.Width.HasValue || identity.Height.HasValue);
                 existing ??= await ReadAsync(CacheKeyBuilder.BuildMediaAssetDescriptorKey(original), maximumBytes);
                 if (existing == null) continue;
-                var source = new MediaAssetSource(existing.Bytes, existing.ContentType, existing.ETag, existing.LastModified, sizeSpecific);
+                var source = new MediaAssetSource(existing.Bytes, existing.ContentType, existing.ETag, existing.LastModified, sizeSpecific, existing.IsStandIn);
                 fetch = _ => Task.FromResult<MediaAssetSource?>(source);
                 break;
             }
@@ -145,11 +153,11 @@ public sealed class MediaAssetResolver(
         if (!payload.BlurHashComputed)
             blurHash = (await StorePayloadAsync(bytes,
                 ApplicationCachePolicyRegistry.Resolve(ApplicationCacheCategory.Artwork))).BlurHash;
-        if (blurHash is not null && descriptor.BlurHash != blurHash)
+        if (blurHash is not null && descriptor.BlurHash != blurHash && !descriptor.IsStandIn)
             await cache.SetAsync(descriptorKey, descriptor with { BlurHash = blurHash },
                 ApplicationCachePolicyRegistry.Resolve(ApplicationCacheCategory.Artwork).FreshFor);
         return new(bytes, descriptor.ContentType, descriptor.Sha256,
-            descriptor.ETag, descriptor.LastModified, true);
+            descriptor.ETag, descriptor.LastModified, true, descriptor.IsStandIn);
     }
 
     private async Task<ResolvedMediaAsset?> FetchAsync(
@@ -167,7 +175,8 @@ public sealed class MediaAssetResolver(
                 !source.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
                 return null;
             var policy = ApplicationCachePolicyRegistry.Resolve(ApplicationCacheCategory.Artwork);
-            var selected = CreateVariant(source, identity, maximumBytes);
+            var freshFor = source.IsStandIn ? StandInFreshFor : policy.FreshFor;
+            var selected = CreateVariant(source, identity, maximumBytes) with { IsStandIn = source.IsStandIn };
             var originalPayload = await StorePayloadAsync(bytes, policy);
             if (!originalPayload.Stored)
                 return Asset(selected, false);
@@ -187,8 +196,9 @@ public sealed class MediaAssetResolver(
                         bytes.Length,
                         source.ETag,
                         source.LastModified,
-                        originalPayload.BlurHash),
-                    policy.FreshFor);
+                        originalPayload.BlurHash,
+                        source.IsStandIn),
+                    freshFor);
             }
             var sha256 = Convert.ToHexStringLower(SHA256.HashData(selected.Bytes));
             var payloadKey = CacheKeyBuilder.BuildMediaAssetPayloadKey(sha256);
@@ -201,8 +211,8 @@ public sealed class MediaAssetResolver(
                 descriptorKey,
                 new MediaAssetDescriptor(
                     payloadKey, sha256, selected.ContentType, selected.Bytes.Length,
-                    source.ETag, source.LastModified, selectedPayload.BlurHash),
-                policy.FreshFor);
+                    source.ETag, source.LastModified, selectedPayload.BlurHash, source.IsStandIn),
+                freshFor);
             return Asset(selected, false);
         }
         catch (OperationCanceledException)
@@ -315,7 +325,8 @@ public sealed class MediaAssetResolver(
             Convert.ToHexStringLower(SHA256.HashData(source.Bytes)),
             source.ETag,
             source.LastModified,
-            fromCache);
+            fromCache,
+            source.IsStandIn);
 
     private static void Validate(MediaAssetIdentity identity, int maximumBytes)
     {
@@ -336,7 +347,8 @@ public sealed class MediaAssetResolver(
         int PayloadBytes,
         string? ETag,
         DateTimeOffset? LastModified,
-        string? BlurHash = null);
+        string? BlurHash = null,
+        bool IsStandIn = false);
 
     private sealed record MediaAssetPayload(byte[] Bytes, string? BlurHash = null, bool BlurHashComputed = false);
 

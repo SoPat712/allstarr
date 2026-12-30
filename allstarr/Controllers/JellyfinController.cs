@@ -719,7 +719,7 @@ public partial class JellyfinController : ControllerBase
                         coverUrl = songCover;
                 }
                 if (ProviderArtworkFallback.IsFallback(provider, coverUrl, resourceKind))
-                    return standIn ? await FileCoverAsync(token) ?? await ProviderArtworkFallback.ReadAsync(HttpContext.RequestServices, provider,
+                    return standIn ? await FileCoverAsync(token) ?? await ProviderArtworkFallback.ReadCoverAsync(HttpContext.RequestServices, provider,
                         width.HasValue && height.HasValue ? Math.Max(width.Value, height.Value) : width ?? height, token, coverUrl) : null;
                 if (!OutboundRequestGuard.TryCreateSafeHttpUri(
                         coverUrl, out var coverUri, out var validationReason) ||
@@ -906,7 +906,7 @@ public partial class JellyfinController : ControllerBase
         };
     }
 
-    private sealed record CachedArtwork(MediaAssetSource? Image, bool Retry = false);
+    private sealed record CachedArtwork(MediaAssetSource? Image, bool Retry = false, bool IsStandIn = false);
 
     private async Task<IActionResult> CachedImageAsync(string key, string provider, int? size, string? requestedFormat,
         Func<CancellationToken, Task<ResolvedMediaAsset?>> read, bool artist = false, bool tryAgain = false)
@@ -921,18 +921,24 @@ public partial class JellyfinController : ControllerBase
             try
             {
                 var asset = await read(timeout.Token).WaitAsync(timeout.Token);
-                result = new(asset == null ? null : FormatImage(asset, requestedFormat));
+                result = new(asset == null ? null : FormatImage(asset, requestedFormat), IsStandIn: asset?.IsStandIn == true);
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested)
             {
                 result = new(artist ? null : await ProviderArtworkFallback.ReadAsync(HttpContext.RequestServices, provider, size,
                     CancellationToken.None), true);
             }
-            if (result.Image != null) await _cache.SetAsync(key, result, result.Retry ? TimeSpan.FromSeconds(60) : null);
+            if (result.Image != null) await _cache.SetAsync(key, result, result.Retry ? TimeSpan.FromSeconds(60)
+                : result.IsStandIn ? MediaAssetResolver.StandInFreshFor : null);
             return result;
         }, CancellationToken.None);
         if (entry.Image == null) return entry.Retry && tryAgain ? ImageNotReady() : MissingExternalImage();
-        if (!entry.Retry) return CreateConditionalImageResponse(entry.Image.Bytes, entry.Image.ContentType);
+        if (!entry.Retry)
+        {
+            var image = CreateConditionalImageResponse(entry.Image.Bytes, entry.Image.ContentType);
+            if (entry.IsStandIn) Response.Headers.CacheControl = $"private, max-age={(int)MediaAssetResolver.StandInFreshFor.TotalSeconds}";
+            return image;
+        }
         Response.Headers.CacheControl = "private, max-age=60";
         return File(entry.Image.Bytes, entry.Image.ContentType);
     }

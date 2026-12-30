@@ -160,6 +160,35 @@ public sealed class MediaAssetResolverTests
         Assert.True(result.Bytes.Length < original.Length);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AStandInIsKeptForAnHourAtEverySizeAndACoverForLonger(bool standIn)
+    {
+        using var bitmap = new SKBitmap(600, 600);
+        bitmap.Erase(SKColors.Teal);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        var source = new MediaAssetSource(encoded.ToArray(), "image/png", IsStandIn: standIn);
+        var cache = new TestMemoryApplicationCache();
+        var resolver = new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance);
+        var song = new MediaAssetIdentity(null, null, "artistgrid", "song", "song-1", "art", Width: 96, Height: 96);
+        var fetches = 0;
+        Task<ResolvedMediaAsset?> Read(int size) => resolver.ResolveAsync(song with { Width = size, Height = size }, _ =>
+        {
+            fetches++;
+            return Task.FromResult<MediaAssetSource?>(source);
+        }, 1024 * 1024);
+
+        // The second read comes from the cache, and the other size is made from what the first one kept.
+        foreach (var size in new[] { 96, 96, 300 }) Assert.Equal(standIn, (await Read(size))!.IsStandIn);
+
+        Assert.Equal(1, fetches);
+        var kept = cache.GetKeysByPattern("*").Where(CacheKeyBuilder.IsMediaAssetDescriptorKey).Select(cache.KeptFor).ToArray();
+        Assert.Equal(3, kept.Length);
+        Assert.All(kept, time => Assert.Equal(standIn, time == TimeSpan.FromHours(1)));
+    }
+
     private static MediaAssetIdentity Identity(Guid userId) => new(
         userId,
         null,

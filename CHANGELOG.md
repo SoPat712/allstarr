@@ -25,6 +25,7 @@
 - ArtistGrid songs play every time you pick them. The first play worked, and after that the same song could answer "unavailable" in some apps.
 - An MP3 with a big cover picture inside plays. Allstarr checks the start of a song before it plays, and a picture over 256 KB was all it saw there, so many ArtistGrid songs were skipped.
 - ArtistGrid songs show their covers, in Songbird and in Jellyfin and Subsonic apps. When ArtistGrid has none, or it won't load, Allstarr uses the picture inside the song's file.
+- A service's logo no longer stays where a cover belongs. When a cover couldn't be loaded once, Jellyfin and Subsonic apps could show the logo for up to two weeks. Now Allstarr looks for the cover again after an hour.
 - Searching for an ArtistGrid song puts the one with that title first. Songs that only have the words scattered somewhere, sometimes in a second title you don't see, are left out unless nothing fits better. The ✨ and 🏆 the lists put in front of titles are gone too.
 - Pick another service's copy of a song under **Wrong song?**, and that copy plays. If another service's copy of the same recording was already stored, Allstarr kept playing that one.
 - **Wrong song?** lists a recording once per source. Apple Music could be in there twice for one song, as the single and from the album.

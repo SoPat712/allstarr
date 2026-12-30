@@ -35,7 +35,7 @@ internal sealed class TestMemoryApplicationCache : IApplicationCache
         // The real cache quietly keeps nothing under a key no category owns, so a test must not pass on one.
         if (!ApplicationCachePolicyRegistry.TryClassify(key, out _))
             throw new InvalidOperationException($"No cache category owns \"{key}\". Add it to ApplicationCachePolicyRegistry.");
-        _entries[key] = new(value, expiry.HasValue ? DateTimeOffset.UtcNow.Add(expiry.Value) : null);
+        _entries[key] = new(value, expiry.HasValue ? DateTimeOffset.UtcNow.Add(expiry.Value) : null, expiry);
         _writeObserver?.Written(key);
         return Task.FromResult(true);
     }
@@ -62,5 +62,7 @@ internal sealed class TestMemoryApplicationCache : IApplicationCache
 
     public Task<int> PurgeAllAsync() => DeleteByPatternAsync("*");
 
-    private sealed record Entry(string Value, DateTimeOffset? ExpiresAt);
+    public TimeSpan? KeptFor(string key) => _entries[key].KeptFor;
+
+    private sealed record Entry(string Value, DateTimeOffset? ExpiresAt, TimeSpan? KeptFor);
 }

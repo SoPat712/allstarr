@@ -27,6 +27,11 @@ internal static class ProviderArtworkFallback
         return null;
     }
 
+    /// <summary>The source's mark in place of a cover, marked so it isn't remembered like one.</summary>
+    internal static async Task<MediaAssetSource?> ReadCoverAsync(IServiceProvider services, string provider, int? size,
+        CancellationToken token, string? cover) =>
+        await ReadAsync(services, provider, size, token, cover) is { } mark ? mark with { IsStandIn = true } : null;
+
     internal static async Task<MediaAssetSource?> ReadAsync(IServiceProvider services, string provider, int? size,
         CancellationToken token, string? cover = null)
     {

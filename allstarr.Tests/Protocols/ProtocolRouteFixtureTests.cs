@@ -1230,6 +1230,8 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(HttpStatusCode.NotFound, optedOut.StatusCode);
         using var marked = await client.GetAsync("/Items/ext-deezer-song-no-art/Images/Primary?fillWidth=300&quality=90&api_key=fixture-key");
         Assert.Equal(HttpStatusCode.OK, marked.StatusCode);
+        // The source may have the cover next time, so an app doesn't hold on to the mark for a day.
+        Assert.Equal(TimeSpan.FromHours(1), marked.Headers.CacheControl?.MaxAge);
         gateway.VerifyAll();
     }
 
