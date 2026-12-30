@@ -744,11 +744,11 @@ public sealed partial class NewReleasesTests : IAsyncLifetime
             .Returns(Task.CompletedTask);
         var recordingIds = songs.ToDictionary(song => song.Id, _ => Guid.CreateVersion7());
         var identities = new Mock<ITrackIdentityService>();
-        identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<ProviderActorContext>(), It.IsAny<string>(),
+        identities.Setup(item => item.ResolveRecordingsAsync(It.IsAny<ProviderActorContext>(), It.IsAny<IReadOnlyCollection<string>>(),
                 It.IsAny<CancellationToken>()))
-            .Returns((ProviderActorContext _, string publicId, CancellationToken _) =>
-                Task.FromResult<CanonicalRecordingIdentity?>(recordingIds.TryGetValue(publicId, out var id)
-                    ? new(id, _first, null, null, 1) { PublicId = publicId }
+            .ReturnsAsync((ProviderActorContext _, IReadOnlyCollection<string> publicIds, CancellationToken _) =>
+                publicIds.ToDictionary(publicId => publicId, publicId => recordingIds.TryGetValue(publicId, out var id)
+                    ? new CanonicalRecordingIdentity(id, _first, null, null, 1) { PublicId = publicId }
                     : null));
         var workspace = new ProviderDownloadWorkspaceOptions
         { RootPath = Path.Combine(Path.GetTempPath(), "allstarr-release-keep", Guid.NewGuid().ToString("N")) };
