@@ -42,12 +42,12 @@ public sealed class PromotionProfilesController(PromotionProfiles profiles, Prom
     private HeaderDictionary BackendHeaders() => new()
     {
         ["Authorization"] = AuthHeaderHelper.CreateAuthHeader(
-            ((AdminAuthSession)HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey]!).JellyfinAccessToken)
+            (HttpContext.AdminSession()!).JellyfinAccessToken)
     };
 
     private async Task<IActionResult> ExecuteAsync<T>(CancellationToken token, Func<ProtocolExecutionContext, Task<T>> action, bool administrator = false)
     {
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session) return Unauthorized();
+        if (HttpContext.AdminSession() is not { } session) return Unauthorized();
         if (session.AllstarrUserId == null || administrator && !session.IsAdministrator)
             return StatusCode(403, new { error = "A linked user with the required permissions is required." });
         try

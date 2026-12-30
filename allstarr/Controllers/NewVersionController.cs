@@ -27,8 +27,7 @@ public sealed class NewVersionController(NewVersionCheck check) : ControllerBase
             : BadRequest(new { error = "That version isn't one Allstarr knows about." });
     }
 
-    private AdminAuthSession? Session() =>
-        HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] as AdminAuthSession;
+    private AdminAuthSession? Session() => HttpContext.AdminSession();
 
     private IActionResult? RequireAdministrator() => Session() switch
     {

@@ -14,7 +14,7 @@ public sealed class RecapArtworkController(AdminProtocolExecutionContextFactory 
     [HttpGet]
     public async Task<IActionResult> Get([FromQuery] string? artist, [FromQuery] string? title = null, [FromQuery] string? album = null, CancellationToken token = default, [FromQuery] string? libraryArtistId = null)
     {
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session) return Unauthorized();
+        if (HttpContext.AdminSession() is not { } session) return Unauthorized();
         if (string.IsNullOrWhiteSpace(artist) || artist.Length > 500 || title?.Length > 500 || album?.Length > 500) return BadRequest();
         var protocol = await contexts.CreateAsync(session, HttpContext.TraceIdentifier, token);
         if (libraryArtistId != null && (protocol.Protocol != ProtocolKind.Jellyfin || string.IsNullOrWhiteSpace(libraryArtistId) ||

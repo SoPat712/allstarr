@@ -215,7 +215,7 @@ public sealed class JobsController(IDbContextFactory<AllstarrDbContext> contextF
 
     private bool TryGetSession(out AdminAuthSession session)
     {
-        session = HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] as AdminAuthSession ?? null!;
+        session = HttpContext.AdminSession()!;
         return session != null;
     }
 }

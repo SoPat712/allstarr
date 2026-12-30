@@ -527,10 +527,7 @@ public class ConfigController : ControllerBase
         });
     }
 
-    private AdminAuthSession? GetAdminSession() =>
-        HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value)
-            ? value as AdminAuthSession
-            : null;
+    private AdminAuthSession? GetAdminSession() => HttpContext.AdminSession();
 
     private string? GetAuthenticatedUserId() =>
         GetAdminSession() is { } session && !string.IsNullOrWhiteSpace(session.UserId) ? session.UserId : null;

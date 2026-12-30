@@ -191,12 +191,11 @@ public sealed class StorageController(DurableStorageState storageState, DurableB
         }
     }
 
-    private AdminAuthSession Actor() => (AdminAuthSession)HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey]!;
+    private AdminAuthSession Actor() => HttpContext.AdminSession()!;
 
     private IActionResult? RequireAdministrator()
     {
-        if (!HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) ||
-            value is not AdminAuthSession session)
+        if (HttpContext.AdminSession() is not { } session)
             return Unauthorized(new { error = "admin_session_required" });
         return session.IsAdministrator ? null : StatusCode(StatusCodes.Status403Forbidden, new { error = "administrator_required" });
     }

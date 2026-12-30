@@ -181,7 +181,7 @@ public sealed partial class MixesController(PersonalMixService mixes, IDurableRu
     private async Task<IActionResult> ExecuteAsync(Func<UserRecord, Task<object>> action, CancellationToken token, bool administrator = false)
     {
         Response.Headers.CacheControl = "private, no-store";
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session ||
+        if (HttpContext.AdminSession() is not { } session ||
             session.ExpiresAtUtc <= clock.UtcNow.UtcDateTime) return Unauthorized();
         await using var db = await factory.CreateDbContextAsync(token);
         var backend = session.BackendType.ToLowerInvariant();

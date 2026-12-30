@@ -100,7 +100,7 @@ public sealed class TasteController(TasteService taste, IDbContextFactory<Allsta
 
     private async Task<IActionResult> ExecuteAsync(Func<Guid, Task<object>> action)
     {
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session) return Unauthorized();
+        if (HttpContext.AdminSession() is not { } session) return Unauthorized();
         if (session.AllstarrUserId is not { } user) return StatusCode(403, new { error = "A linked backend user is required." });
         try { return Ok(await action(user)); }
         catch (UnauthorizedAccessException) { return StatusCode(403, new { error = "This listener is unavailable." }); }

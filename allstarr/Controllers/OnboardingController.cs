@@ -163,8 +163,7 @@ public sealed partial class OnboardingController(
         session = null!;
         userId = Guid.Empty;
         error = null;
-        if (!HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) ||
-            value is not AdminAuthSession current)
+        if (HttpContext.AdminSession() is not { } current)
         {
             error = Unauthorized(new { error = "Authentication required" });
             return false;

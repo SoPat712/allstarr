@@ -63,7 +63,7 @@ public sealed class LibraryIndexController(
     private bool TrySession(out AdminAuthSession? session, out IActionResult? error)
     {
         session = null; error = null;
-        if (!HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) || value is not AdminAuthSession authenticated)
+        if (HttpContext.AdminSession() is not { } authenticated)
         { error = Unauthorized(new { error = "Authentication required" }); return false; }
         if (!authenticated.IsAdministrator)
         { error = StatusCode(403, new { error = "Administrator access required" }); return false; }

@@ -69,7 +69,7 @@ public sealed class ProblemAlertsController(ProblemAlertService alerts, Listener
     private async Task<IActionResult> ExecuteAsync(Func<AdminAuthSession, Task<IActionResult>> action)
     {
         Response.Headers.CacheControl = "private, no-store";
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session)
+        if (HttpContext.AdminSession() is not { } session)
             return Unauthorized(new { error = "Sign in again to continue." });
         try { return await action(session); }
         catch (UnauthorizedAccessException) { return StatusCode(403, new { error = "The alert settings are unavailable." }); }

@@ -32,7 +32,7 @@ public sealed partial class OnboardingController
         IEffectiveProviderPolicyResolver policies, Func<Guid, bool, Task<FirstVisitSnapshot>> action, CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "private, no-store";
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session)
+        if (HttpContext.AdminSession() is not { } session)
             return Unauthorized(new { error = "Authentication required" });
         if (session.IsAdministrator) return Ok(FirstVisitSnapshot.None);
         if (session.AllstarrUserId is not { } userId) return StatusCode(403, new { error = "A linked backend user is required." });

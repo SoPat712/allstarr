@@ -97,8 +97,7 @@ public sealed class DownloadPacingController(DownloadPacing pacing, IProviderReg
         return await Get(token);
     }
 
-    private AdminAuthSession? Session() =>
-        HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] as AdminAuthSession;
+    private AdminAuthSession? Session() => HttpContext.AdminSession();
 
     private IActionResult? RequireAdministrator() => Session() switch
     {

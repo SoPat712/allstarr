@@ -132,8 +132,7 @@ public sealed class ExtensionController(
     [ListenerAccess]
     public async Task<IActionResult> ProviderIcon(string extensionId, CancellationToken cancellationToken)
     {
-        if (!HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) ||
-            value is not AdminAuthSession)
+        if (HttpContext.AdminSession() is null)
             return Unauthorized(new { error = "Authentication required" });
         var icon = await ProviderArtworkResolver.ResolveExtensionIconAsync(_controlPlane, extensionId, cancellationToken);
         return icon == null ? NotFound() : PhysicalFile(icon.File.PhysicalPath!, icon.ContentType);
@@ -446,8 +445,7 @@ public sealed class ExtensionController(
     {
         session = null!;
         error = null;
-        if (!HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) ||
-            value is not AdminAuthSession current)
+        if (HttpContext.AdminSession() is not { } current)
         {
             error = Unauthorized(new { error = "Authentication required" });
             return false;

@@ -64,8 +64,7 @@ public partial class DownloadActivityController : ControllerBase
     [HttpGet("/api/admin/ui/now-playing")]
     public async Task<IActionResult> GetNowPlaying(CancellationToken cancellationToken)
     {
-        if (!HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) ||
-            value is not AdminAuthSession { AllstarrUserId: { } } session)
+        if (HttpContext.AdminSession() is not { AllstarrUserId: { } } session)
         {
             return StatusCode(StatusCodes.Status403Forbidden, new { error = "A linked Allstarr user is required" });
         }
@@ -208,10 +207,7 @@ public partial class DownloadActivityController : ControllerBase
         CancellationToken cancellationToken)
     {
         var normalizedItemId = NormalizeExternalItemId(itemId);
-        var session = HttpContext.Items.TryGetValue(
-            AdminAuthSessionService.HttpContextSessionItemKey, out var value)
-            ? value as AdminAuthSession
-            : null;
+        var session = HttpContext.AdminSession();
         if (session is not { AllstarrUserId: { } }) return NotFound();
         if (!await AllowsDisplayAsync(session, normalizedItemId, null, cancellationToken))
         {

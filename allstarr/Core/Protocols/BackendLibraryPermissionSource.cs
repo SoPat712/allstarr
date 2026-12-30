@@ -46,7 +46,7 @@ public sealed class BackendLibraryPermissionSource(
             }
             if (current != null) return null;
 
-            if (http.Items[AdminAuthSessionService.HttpContextSessionItemKey] is AdminAuthSession session &&
+            if (http.AdminSession() is { } session &&
                 session.AllstarrUserId == principal.UserId &&
                 session.BackendInstanceId == context.BackendInstanceId &&
                 session.UserId == context.VerifiedBackendPrincipalId &&

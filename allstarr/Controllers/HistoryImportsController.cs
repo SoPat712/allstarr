@@ -71,7 +71,7 @@ public sealed class HistoryImportsController(
     private async Task<IActionResult> ExecuteAsync(Func<IntelligenceScope, Task<IActionResult>> action, CancellationToken token)
     {
         Response.Headers.CacheControl = "private, no-store";
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session) return Unauthorized();
+        if (HttpContext.AdminSession() is not { } session) return Unauthorized();
         if (session.AllstarrUserId is not { } user || session.ExpiresAtUtc <= clock.UtcNow.UtcDateTime)
             return StatusCode(403, new { error = "A linked backend listener is required." });
         var protocol = session.BackendType.ToLowerInvariant();

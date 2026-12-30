@@ -27,7 +27,7 @@ public sealed class SupportBundleController(SupportBundleService bundle, IPlatfo
     private async Task<IActionResult> ExecuteAsync(Func<Task<IActionResult>> action)
     {
         Response.Headers.CacheControl = "private, no-store";
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session)
+        if (HttpContext.AdminSession() is not { } session)
             return Unauthorized(new { error = "Sign in again to continue." });
         if (!session.IsAdministrator)
             return StatusCode(403, new { error = "Only an administrator can build a support bundle." });

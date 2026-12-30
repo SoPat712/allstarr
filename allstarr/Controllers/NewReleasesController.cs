@@ -107,7 +107,7 @@ public sealed class NewReleasesController(NewReleasesService releases, AdminProt
     private async Task<BackendLibraryAccessContext?> LibraryAsync(CancellationToken cancellationToken)
     {
         if (protocolContexts == null || libraryAccess == null ||
-            HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session) return null;
+            HttpContext.AdminSession() is not { } session) return null;
         try
         {
             var execution = await protocolContexts.CreateAsync(session, HttpContext.TraceIdentifier, cancellationToken);
@@ -170,7 +170,7 @@ public sealed class NewReleasesController(NewReleasesService releases, AdminProt
     [HttpPost("{entryId}/keep")]
     public Task<IActionResult> KeepAlbum(string entryId, CancellationToken cancellationToken) => ExecuteAsync(async owner =>
     {
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession { IsAdministrator: true })
+        if (HttpContext.AdminSession() is not { IsAdministrator: true })
             return StatusCode(403, new { error = "Administrator access is required to keep albums." });
         if (kept == null) return StatusCode(503, new { error = "Keeping songs is unavailable." });
         var release = await ReleaseAlbumAsync(owner, entryId, cancellationToken);
@@ -204,7 +204,7 @@ public sealed class NewReleasesController(NewReleasesService releases, AdminProt
         var entry = inbox.Find(entryId);
         if (entry == null) return new(null, null, null, null, NotFound());
         if (protocolContexts == null || providers == null) return new(entry, null, null, null, StatusCode(503, new { error = "Track lists are unavailable." }));
-        var session = (AdminAuthSession)HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey]!;
+        var session = HttpContext.AdminSession()!;
         var execution = (await protocolContexts.CreateAsync(session, HttpContext.TraceIdentifier, cancellationToken)) with { IsReadOnly = false };
         var primary = ReleaseInboxProjection.PrimarySource(entry.Sources);
         foreach (var source in entry.Sources.OrderBy(item => item == primary ? 0 : 1))
@@ -267,7 +267,7 @@ public sealed class NewReleasesController(NewReleasesService releases, AdminProt
 
     private async Task<IActionResult> ExecuteAsync(Func<Guid, Task<IActionResult>> action)
     {
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session)
+        if (HttpContext.AdminSession() is not { } session)
             return Unauthorized();
         if (session.AllstarrUserId is not { } owner)
             return StatusCode(403, new { error = "A linked backend user is required." });

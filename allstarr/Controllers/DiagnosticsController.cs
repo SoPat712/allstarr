@@ -50,7 +50,7 @@ public class DiagnosticsController : ControllerBase
     [HttpGet("diagnostics/playback-starts")]
     public async Task<IActionResult> PlaybackStarts([FromQuery] int limit = 50, CancellationToken cancellationToken = default)
     {
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession { IsAdministrator: true })
+        if (HttpContext.AdminSession() is not { IsAdministrator: true })
             return StatusCode(StatusCodes.Status403Forbidden);
         var store = HttpContext.RequestServices.GetRequiredService<PlaybackStartTimingStore>();
         return Ok(new
@@ -65,7 +65,7 @@ public class DiagnosticsController : ControllerBase
     [HttpGet("diagnostics/storage-invariants")]
     public async Task<IActionResult> StorageInvariantReport(CancellationToken cancellationToken = default)
     {
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession { IsAdministrator: true })
+        if (HttpContext.AdminSession() is not { IsAdministrator: true })
             return StatusCode(StatusCodes.Status403Forbidden);
         var results = await HttpContext.RequestServices.GetRequiredService<StorageInvariantChecker>().RunAsync(cancellationToken);
         return Ok(new { passed = results.All(item => item.Passed), items = results });
@@ -112,7 +112,7 @@ public class DiagnosticsController : ControllerBase
 
     private async Task<IActionResult> ProbeSubsonicAsync(CancellationToken cancellationToken)
     {
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession { IsAdministrator: true } administrator)
+        if (HttpContext.AdminSession() is not { IsAdministrator: true } administrator)
             return StatusCode(StatusCodes.Status403Forbidden);
         var probed = await HttpContext.RequestServices.GetRequiredService<SubsonicMediaProbe>()
             .CheckAsync(administrator.BackendInstanceId, administrator.UserId, cancellationToken);
@@ -232,7 +232,7 @@ public class DiagnosticsController : ControllerBase
     private async Task<PlayerProbe?> ProbePlayerAsync(
         JellyfinProxyService proxy, string itemId, string? imageTag, CancellationToken cancellationToken)
     {
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session ||
+        if (HttpContext.AdminSession() is not { } session ||
             string.IsNullOrWhiteSpace(session.JellyfinAccessToken))
             return null;
         var headers = new HeaderDictionary { ["X-Emby-Token"] = session.JellyfinAccessToken };

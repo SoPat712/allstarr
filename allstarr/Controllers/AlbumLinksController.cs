@@ -72,7 +72,7 @@ public sealed class AlbumLinksController(LibraryAlbumReview review, LibraryAlbum
 
     private async Task<IActionResult> WithAsync(Func<ProtocolExecutionContext, Task<IActionResult>> act, CancellationToken token)
     {
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session)
+        if (HttpContext.AdminSession() is not { } session)
             return Unauthorized(new { error = "Authentication required" });
         if (!session.AllstarrUserId.HasValue || !session.IsAdministrator) return StatusCode(403);
         try

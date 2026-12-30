@@ -18,8 +18,7 @@ public sealed class ProviderTryMediaController(
     [HttpGet("{ticket}")]
     public async Task<IActionResult> Get(string ticket, [FromQuery] string? download = null)
     {
-        if (!HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) ||
-            value is not AdminAuthSession { IsAdministrator: true, AllstarrUserId: { } userId } || userId == Guid.Empty)
+        if (HttpContext.AdminSession() is not { IsAdministrator: true, AllstarrUserId: { } userId } || userId == Guid.Empty)
         {
             logger.LogWarning("Blocked protected provider media due to missing administrator identity");
             return StatusCode(StatusCodes.Status403Forbidden, new { error = "Administrator permissions required" });

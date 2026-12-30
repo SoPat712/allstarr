@@ -25,7 +25,7 @@ public sealed class SpotifyLikesController(SpotifyLikesImport imports, AdminProt
     private async Task<IActionResult> ExecuteAsync(Func<ProtocolExecutionContext, Task<IActionResult>> action, CancellationToken token)
     {
         Response.Headers.CacheControl = "private, no-store";
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session)
+        if (HttpContext.AdminSession() is not { } session)
             return Unauthorized(new { error = "Authentication required" });
         try { return await action(await contexts.CreateAsync(session, HttpContext.TraceIdentifier, token)); }
         catch (UnauthorizedAccessException) { return Forbid(); }

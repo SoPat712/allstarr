@@ -35,6 +35,5 @@ public sealed class HealthController(HealthSmokeService service) : ControllerBas
         catch (HealthSmokeConfigurationException exception) { return Conflict(new { code = exception.Code, error = exception.Message }); }
     }
 
-    private AdminAuthSession? Administrator() =>
-        HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is AdminAuthSession { IsAdministrator: true } session ? session : null;
+    private AdminAuthSession? Administrator() => HttpContext.AdminSession() is { IsAdministrator: true } session ? session : null;
 }

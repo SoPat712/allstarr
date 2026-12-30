@@ -253,9 +253,7 @@ public sealed class LegacyConfigurationController : ControllerBase
         public string? PreviewToken { get; set; }
     }
 
-    private AdminAuthSession? GetAdminSession() =>
-        HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value)
-            ? value as AdminAuthSession : null;
+    private AdminAuthSession? GetAdminSession() => HttpContext.AdminSession();
 
     private IActionResult? RequireAdministratorForSensitiveOperation(string operation) =>
         GetAdminSession()?.IsAdministrator == true ? null : StatusCode(403,

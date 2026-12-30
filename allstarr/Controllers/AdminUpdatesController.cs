@@ -17,8 +17,7 @@ public sealed class AdminUpdatesController(AdminUpdateFeed feed, AdminAuthSessio
     [HttpGet("stream")]
     public async Task Stream(CancellationToken cancellationToken, [FromQuery] string scope = "mine")
     {
-        if (!HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) ||
-            value is not AdminAuthSession { AllstarrUserId: not null } session ||
+        if (HttpContext.AdminSession() is not { AllstarrUserId: not null } session ||
             (!session.IsAdministrator && !session.AllstarrUserId.HasValue))
         {
             Response.StatusCode = StatusCodes.Status403Forbidden;

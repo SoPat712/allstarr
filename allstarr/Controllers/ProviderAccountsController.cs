@@ -545,8 +545,7 @@ public sealed partial class ProviderAccountsController : ControllerBase
     {
         session = null!;
         error = null;
-        if (HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) &&
-            value is AdminAuthSession current)
+        if (HttpContext.AdminSession() is { } current)
         {
             session = current;
             return true;

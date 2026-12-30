@@ -19,7 +19,7 @@ public sealed class ReleaseArtworkController(AdminProtocolExecutionContextFactor
     [HttpGet("{providerId}/{albumId}")]
     public async Task<IActionResult> Get(string providerId, string albumId, CancellationToken token)
     {
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session) return Unauthorized();
+        if (HttpContext.AdminSession() is not { } session) return Unauthorized();
         if (session.AllstarrUserId is not { } owner) return StatusCode(403, new { error = "A linked backend user is required." });
         if (!Valid(providerId, 100) || !Valid(albumId, 300)) return BadRequest();
         ProtocolExecutionContext protocol;

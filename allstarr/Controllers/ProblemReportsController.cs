@@ -52,7 +52,7 @@ public sealed class ProblemReportsController(ProblemReportService reports, IDura
     private async Task<IActionResult> ExecuteAsync(Func<AdminAuthSession, Task<IActionResult>> action)
     {
         Response.Headers.CacheControl = "private, no-store";
-        if (!HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) || value is not AdminAuthSession session)
+        if (HttpContext.AdminSession() is not { } session)
             return Unauthorized(new { code = "authentication_required", error = "Sign in again to continue." });
         try { return await action(session); }
         catch (ProblemReportException error) { return StatusCode(error.StatusCode, new { code = error.Code, error = error.Message }); }

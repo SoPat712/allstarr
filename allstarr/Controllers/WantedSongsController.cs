@@ -22,7 +22,7 @@ public sealed class WantedSongsController(WantedSongs wanted) : ControllerBase
 
     private async Task<IActionResult> ExecuteAsync(Guid? userId, Func<Guid, Task<IActionResult>> action)
     {
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session) return Unauthorized();
+        if (HttpContext.AdminSession() is not { } session) return Unauthorized();
         if (session.AllstarrUserId is not { } self) return StatusCode(403, new { error = "A linked user is required." });
         if (userId is { } other && other != self && !session.IsAdministrator)
             return StatusCode(403, new { error = "Only an administrator can see another listener's wanted songs." });

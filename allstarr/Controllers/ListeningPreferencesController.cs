@@ -25,7 +25,7 @@ public sealed class ListeningPreferencesController(IDurableRuntimeSettings setti
         CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "private, no-store";
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session) return Unauthorized();
+        if (HttpContext.AdminSession() is not { } session) return Unauthorized();
         if (contexts == null || libraries == null) return StatusCode(503, new { error = "Music libraries can't be read right now." });
         try
         {
@@ -56,7 +56,7 @@ public sealed class ListeningPreferencesController(IDurableRuntimeSettings setti
     private async Task<IActionResult> StartingArtistsAsync(Func<Guid, Task<StartingArtistsSetting>> action)
     {
         Response.Headers.CacheControl = "private, no-store";
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session) return Unauthorized();
+        if (HttpContext.AdminSession() is not { } session) return Unauthorized();
         if (session.AllstarrUserId is not { } userId) return StatusCode(403, new { error = "A linked backend user is required." });
         try
         {
@@ -99,7 +99,7 @@ public sealed class ListeningPreferencesController(IDurableRuntimeSettings setti
 
     private async Task<IActionResult> ExecuteAsync(Func<Guid, Task<PersonalListeningPreferences>> action, bool administrator = false)
     {
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session)
+        if (HttpContext.AdminSession() is not { } session)
             return Unauthorized();
         if (administrator && !session.IsAdministrator)
             return StatusCode(403, new { error = "Administrator permissions required." });

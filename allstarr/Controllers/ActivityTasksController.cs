@@ -21,7 +21,7 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken cancellationToken = default, [FromQuery] string scope = "mine")
     {
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session)
+        if (HttpContext.AdminSession() is not { } session)
             return Unauthorized(new { error = "Authentication required" });
         if (session.AllstarrUserId == null) return Forbid();
         if (scope is not ("mine" or "everyone")) return BadRequest(new { error = "Unknown activity scope" });
@@ -205,7 +205,7 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
     [HttpPost("lyrics/run")]
     public async Task<IActionResult> RunLyrics(CancellationToken cancellationToken = default)
     {
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session)
+        if (HttpContext.AdminSession() is not { } session)
             return Unauthorized(new { error = "Authentication required" });
         if (!session.IsAdministrator || session.AllstarrUserId == null) return Forbid();
         if (lyricsRefresh == null) return StatusCode(StatusCodes.Status503ServiceUnavailable,

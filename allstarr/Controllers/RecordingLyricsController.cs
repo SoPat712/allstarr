@@ -36,7 +36,7 @@ public sealed class RecordingLyricsController(
     private async Task<IActionResult> ExecuteAsync<T>(CancellationToken token,
         Func<AdminAuthSession, ProtocolExecutionContext, Task<T>> action)
     {
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session)
+        if (HttpContext.AdminSession() is not { } session)
             return Unauthorized();
         if (session.AllstarrUserId == null)
             return StatusCode(403, new { error = "A linked backend user is required." });

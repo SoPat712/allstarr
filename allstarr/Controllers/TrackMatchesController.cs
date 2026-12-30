@@ -1110,7 +1110,7 @@ public sealed class TrackMatchesController(
     private bool TrySession(out AdminAuthSession? session, out IActionResult? error)
     {
         session = null; error = null;
-        if (!HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) || value is not AdminAuthSession found)
+        if (HttpContext.AdminSession() is not { } found)
         { error = Unauthorized(new { error = "Authentication required" }); return false; }
         if (!found.AllstarrUserId.HasValue)
         { error = StatusCode(403, new { error = "The backend identity is not linked to an Allstarr user" }); return false; }

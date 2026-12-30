@@ -311,8 +311,7 @@ public sealed class ScrobblingAdminController : ControllerBase
     {
         try
         {
-            if (!HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) ||
-                value is not AdminAuthSession session || session.AllstarrUserId == null)
+            if (HttpContext.AdminSession() is not { } session || session.AllstarrUserId == null)
             {
                 return Unauthorized(new { error = "An authenticated user session is required." });
             }
@@ -466,8 +465,7 @@ public sealed class ScrobblingAdminController : ControllerBase
         CancellationToken cancellationToken)
     {
         if (_contextFactory == null || _accountSecrets == null ||
-            !HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) ||
-            value is not AdminAuthSession session ||
+            HttpContext.AdminSession() is not { } session ||
             session.AllstarrUserId is not { } user)
         {
             return null;
@@ -508,8 +506,7 @@ public sealed class ScrobblingAdminController : ControllerBase
         CancellationToken cancellationToken)
     {
         if (_contextFactory == null || _accountSecrets == null ||
-            !HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) ||
-            value is not AdminAuthSession session ||
+            HttpContext.AdminSession() is not { } session ||
             session.AllstarrUserId is not { } user)
         {
             return null;
@@ -573,7 +570,7 @@ public sealed class ScrobblingAdminController : ControllerBase
             account.SecretReferenceId = secret.Id;
             account.UpdatedAt = DateTimeOffset.UtcNow;
             account.Revision++;
-            var actor = HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] as AdminAuthSession;
+            var actor = HttpContext.AdminSession();
             db.AuditEvents.Add(new AuditEventRecord
             {
                 Id = Guid.CreateVersion7(),

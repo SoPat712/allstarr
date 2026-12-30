@@ -15,7 +15,7 @@ public sealed class RecordingTagsController(SharedTagStore tags, IDbContextFacto
     [HttpGet]
     public async Task<IActionResult> Get(Guid recordingId, CancellationToken token)
     {
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session)
+        if (HttpContext.AdminSession() is not { } session)
             return Unauthorized();
         await using var db = await factory.CreateDbContextAsync(token);
         var recording = await db.CanonicalRecordings.AsNoTracking().SingleOrDefaultAsync(item => item.Id == recordingId, token);

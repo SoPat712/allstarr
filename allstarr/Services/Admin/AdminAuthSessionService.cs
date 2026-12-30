@@ -79,6 +79,13 @@ public sealed class EfAdminAuthSessionStore(IDbContextFactory<AllstarrDbContext>
     }
 }
 
+internal static class AdminAuthSessionHttpContextExtensions
+{
+    /// <summary>The dashboard session this request signed in with, if any.</summary>
+    public static AdminAuthSession? AdminSession(this HttpContext context) =>
+        context.Items[AdminAuthSessionService.HttpContextSessionItemKey] as AdminAuthSession;
+}
+
 /// <summary>
 /// Stores only opaque session IDs in cookies and encrypted session payloads in SQLite.
 /// </summary>

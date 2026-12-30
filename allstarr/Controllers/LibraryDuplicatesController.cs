@@ -18,7 +18,7 @@ namespace allstarr.Controllers;
 public sealed class LibraryDuplicatesController(LibraryDuplicates duplicates, IDbContextFactory<AllstarrDbContext> factory,
     IAntiforgery antiforgery) : ControllerBase
 {
-    private AdminAuthSession? Actor => HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] as AdminAuthSession;
+    private AdminAuthSession? Actor => HttpContext.AdminSession();
 
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken token)

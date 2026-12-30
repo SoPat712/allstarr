@@ -15,8 +15,7 @@ namespace allstarr.Controllers;
 [ServiceFilter(typeof(AdminPortFilter))]
 public sealed class ArtistGridIndexController(ArtistGridIndexService index, IAntiforgery antiforgery) : ControllerBase
 {
-    private Guid? Administrator => HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey]
-        is AdminAuthSession { IsAdministrator: true, AllstarrUserId: { } userId } ? userId : null;
+    private Guid? Administrator => HttpContext.AdminSession() is { IsAdministrator: true, AllstarrUserId: { } userId } ? userId : null;
 
     [HttpGet]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)

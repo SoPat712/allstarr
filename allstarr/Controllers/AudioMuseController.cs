@@ -32,7 +32,7 @@ public sealed class AudioMuseController(AudioMuseDiscovery discovery, AudioMuseS
         CancellationToken token, bool administrator = false)
     {
         Response.Headers.CacheControl = "private, no-store";
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session) return Unauthorized();
+        if (HttpContext.AdminSession() is not { } session) return Unauthorized();
         if (administrator && !session.IsAdministrator) return Forbid();
         try { return await action(await contexts.CreateAsync(session, HttpContext.TraceIdentifier, token), session); }
         catch (UnauthorizedAccessException) { return Forbid(); }

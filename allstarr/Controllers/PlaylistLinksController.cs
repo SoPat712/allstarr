@@ -1157,7 +1157,7 @@ public sealed partial class PlaylistLinksController(
 
     private async Task<IActionResult> Execute(Func<AdminAuthSession, Task<IActionResult>> action)
     {
-        if (!HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) || value is not AdminAuthSession session)
+        if (HttpContext.AdminSession() is not { } session)
             return Unauthorized(new { error = "Authentication required" });
         if (!session.AllstarrUserId.HasValue)
             return StatusCode(403, new { error = "The backend identity is not linked to an Allstarr user" });

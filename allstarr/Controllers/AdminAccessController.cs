@@ -14,8 +14,7 @@ namespace allstarr.Controllers;
 public sealed class AdminAccessController(AdminOidcSettingsService oidc, BackendSetupService backend, IHostApplicationLifetime lifetime, IAntiforgery antiforgery,
     AdminPasswordSignInSettingsService? passwordSignIn = null) : ControllerBase
 {
-    private AdminAuthSession? Actor => HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value)
-        ? value as AdminAuthSession : null;
+    private AdminAuthSession? Actor => HttpContext.AdminSession();
 
     [HttpGet("backend")]
     public async Task<IActionResult> GetBackend(CancellationToken token)

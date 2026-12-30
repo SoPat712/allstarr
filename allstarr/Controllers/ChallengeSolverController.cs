@@ -16,8 +16,7 @@ public sealed class ChallengeSolverController(CloudflareChallengeSolver solver,
     [HttpPost("test")]
     public async Task<IActionResult> Test([FromBody] ChallengeSolverOptions request)
     {
-        if (!HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) ||
-            value is not AdminAuthSession { IsAdministrator: true, AllstarrUserId: not null } actor)
+        if (HttpContext.AdminSession() is not { IsAdministrator: true, AllstarrUserId: not null } actor)
             return StatusCode(403, new { error = "Administrator permissions required." });
         await using var db = await database.CreateDbContextAsync(HttpContext.RequestAborted);
         try { await AdminSettingsAccess.RequireActiveAsync(db, actor, HttpContext.RequestAborted); }

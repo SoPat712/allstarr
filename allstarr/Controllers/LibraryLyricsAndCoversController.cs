@@ -19,7 +19,7 @@ namespace allstarr.Controllers;
 public sealed class LibraryLyricsAndCoversController(LibraryMissingLyrics lyrics, LibraryMissingCovers covers,
     AdminProtocolExecutionContextFactory contexts, IAntiforgery antiforgery) : ControllerBase
 {
-    private AdminAuthSession? Actor => HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] as AdminAuthSession;
+    private AdminAuthSession? Actor => HttpContext.AdminSession();
 
     [HttpGet("songs")]
     public Task<IActionResult> Songs(CancellationToken token, [FromQuery] string? search = null, [FromQuery] int offset = 0, [FromQuery] int limit = 50) =>

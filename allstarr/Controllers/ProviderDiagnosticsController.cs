@@ -195,8 +195,7 @@ public sealed class ProviderDiagnosticsController(
     {
         session = null!;
         error = null;
-        if (!HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) ||
-            value is not AdminAuthSession current)
+        if (HttpContext.AdminSession() is not { } current)
         {
             error = Unauthorized(new { error = "Authentication required" });
             return false;

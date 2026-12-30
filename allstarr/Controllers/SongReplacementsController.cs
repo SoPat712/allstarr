@@ -98,7 +98,7 @@ public sealed class SongReplacementsController(SongReplacements replacements, Ad
     private async Task<IActionResult> ReadAsync(CancellationToken token, Func<ProtocolExecutionContext, Task<IActionResult>> action)
     {
         Response.Headers.CacheControl = "no-store";
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession { IsAdministrator: true, AllstarrUserId: not null } session)
+        if (HttpContext.AdminSession() is not { IsAdministrator: true, AllstarrUserId: not null } session)
             return Forbidden();
         try { return await action(await contexts.CreateAsync(session, HttpContext.TraceIdentifier, token)); }
         catch (SongReplacementException error) { return StatusCode(error.Status, new { error = error.Message }); }

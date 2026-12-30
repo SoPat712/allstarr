@@ -12,7 +12,7 @@ namespace allstarr.Controllers;
 [ServiceFilter(typeof(AdminPortFilter))]
 public sealed class ManagedStorageController(ManagedStorageRecovery recovery, IAntiforgery antiforgery) : ControllerBase
 {
-    private AdminAuthSession? Actor => HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] as AdminAuthSession;
+    private AdminAuthSession? Actor => HttpContext.AdminSession();
 
     [HttpGet]
     public async Task<IActionResult> Status(CancellationToken token)

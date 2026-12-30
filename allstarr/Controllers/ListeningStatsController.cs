@@ -14,7 +14,7 @@ public sealed class ListeningStatsController(ListeningStatsService stats) : Cont
     public async Task<IActionResult> Get([FromQuery] string? period = null, [FromQuery] int? year = null, CancellationToken token = default, [FromQuery] string? timeZoneId = null)
     {
         Response.Headers.CacheControl = "private, no-store";
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session)
+        if (HttpContext.AdminSession() is not { } session)
             return Unauthorized();
         try { return Ok(await stats.GetAsync(session, period, year, token, timeZoneId)); }
         catch (UnauthorizedAccessException) { return StatusCode(403, new { error = "A linked backend listener is required." }); }

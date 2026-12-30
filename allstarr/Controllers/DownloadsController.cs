@@ -66,8 +66,7 @@ public partial class DownloadsController : ControllerBase
     [HttpPost("downloads/{artifactId:guid}/quality-check")]
     public async Task<IActionResult> RecheckQuality(Guid artifactId, CancellationToken cancellationToken = default)
     {
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession
-            { IsAdministrator: true, AllstarrUserId: { } administrator })
+        if (HttpContext.AdminSession() is not { IsAdministrator: true, AllstarrUserId: { } administrator })
             return StatusCode(403, new { error = "Administrator permissions required." });
         if (_contextFactory == null) return StatusCode(503);
         await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken);
@@ -297,7 +296,7 @@ public partial class DownloadsController : ControllerBase
         {
             if (string.IsNullOrWhiteSpace(path) || !IsSafeRequestedPath("cache", path))
                 return BadRequest(new { error = string.IsNullOrWhiteSpace(path) ? "Path is required" : "Invalid path" });
-            if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession { IsAdministrator: true } session)
+            if (HttpContext.AdminSession() is not { IsAdministrator: true } session)
                 return Unauthorized(new { error = "Sign in with a linked media-server administrator to keep a track." });
             if (_protocolContexts == null || _contextFactory == null || _kept == null)
                 return StatusCode(503, new { error = "Keeping tracks is unavailable right now. Try again." });
@@ -659,8 +658,8 @@ public partial class DownloadsController : ControllerBase
                                      artifact.SourceExternalTrackId,
                                      artifact.State
                                  }).ToArrayAsync(cancellationToken);
-        var owner = (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] as AdminAuthSession)?.AllstarrUserId;
-        var session = HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] as AdminAuthSession;
+        var session = HttpContext.AdminSession();
+        var owner = session?.AllstarrUserId;
         var backendType = session?.BackendType.Trim().ToLowerInvariant();
         var administrator = session is { IsAdministrator: true } && owner != null && await db.Users.AsNoTracking().AnyAsync(item =>
             item.Id == owner && item.Enabled && item.IsAdmin && item.BackendType == backendType &&
@@ -700,7 +699,7 @@ public partial class DownloadsController : ControllerBase
     private async Task<bool> RequiresCleanAsync(CancellationToken token)
     {
         if (_policies != null)
-            return (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is AdminAuthSession { AllstarrUserId: { } owner }
+            return (HttpContext.AdminSession() is { AllstarrUserId: { } owner }
                 ? await _policies.ResolveForUserAsync(owner, token) : await _policies.ResolveAsync(token)).Preferences.ExplicitFilter == "CleanOnly";
         return HttpContext.GetProtocolExecutionContext()?.Policy?.Preferences.ExplicitFilter == "CleanOnly";
     }
@@ -814,7 +813,7 @@ public partial class DownloadsController : ControllerBase
     private async Task<ProtocolExecutionContext> RequireKeepContextAsync(CancellationToken cancellationToken)
     {
         if (_kept == null || _protocolContexts == null ||
-            HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession { IsAdministrator: true } session)
+            HttpContext.AdminSession() is not { IsAdministrator: true } session)
             throw new UnauthorizedAccessException();
         return await _protocolContexts.CreateAsync(session, HttpContext.TraceIdentifier, cancellationToken);
     }
@@ -846,7 +845,7 @@ public partial class DownloadsController : ControllerBase
         if (System.IO.File.Exists(sidecarPath) || _keptLyricsSidecarService == null) return sidecarPath;
         var protocol = HttpContext.Items[ProtocolExecutionContextFactory.HttpContextItemKey] as ProtocolExecutionContext;
         if (protocol == null && _protocolContexts != null &&
-            HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is AdminAuthSession session)
+            HttpContext.AdminSession() is { } session)
             protocol = await _protocolContexts.CreateAsync(session, HttpContext.TraceIdentifier, cancellationToken);
         var generatedSidecar = await _keptLyricsSidecarService.EnsureSidecarAsync(audioFilePath,
             cancellationToken: cancellationToken, protocol: protocol);

@@ -33,8 +33,7 @@ public static class SubsonicSessionAuthentication
             return HasAuthentication(parameters);
         }
 
-        if (!httpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var sessionValue) ||
-            sessionValue is not AdminAuthSession session ||
+        if (httpContext.AdminSession() is not { } session ||
             !IsSubsonicDialect(session.BackendType) ||
             !session.BackendInstanceId.Equals(backendInstanceId, StringComparison.Ordinal) ||
             !session.UserId.Equals(verifiedPrincipalId, StringComparison.Ordinal) ||

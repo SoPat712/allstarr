@@ -88,6 +88,5 @@ public sealed class ScrobbleDeliveriesController(IDbContextFactory<AllstarrDbCon
         catch (System.Text.Json.JsonException) { return null; }
     }
 
-    private AdminAuthSession? Session() => HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey,
-        out var session) ? session as AdminAuthSession : null;
+    private AdminAuthSession? Session() => HttpContext.AdminSession();
 }

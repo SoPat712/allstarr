@@ -10,7 +10,7 @@ public partial class DownloadActivityController
     [HttpGet("clip/{itemId}")]
     public async Task<IActionResult> Clip(string itemId, [FromServices] LibrarySongClips clips, CancellationToken cancellationToken)
     {
-        var session = HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) ? value as AdminAuthSession : null;
+        var session = HttpContext.AdminSession();
         if (session?.AllstarrUserId is not { } listener) return NotFound();
         // The same rule as the song's cover: a listener who hides explicit songs doesn't hear them here either.
         if (!await AllowsDisplayAsync(session, itemId, null, cancellationToken) &&

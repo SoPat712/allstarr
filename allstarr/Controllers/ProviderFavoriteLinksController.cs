@@ -39,7 +39,7 @@ public sealed class ProviderFavoriteLinksController(FavoriteLinkService service)
     private async Task<IActionResult> ExecuteAsync(Func<AdminAuthSession, Task<IActionResult>> action)
     {
         Response.Headers.CacheControl = "private, no-store";
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session)
+        if (HttpContext.AdminSession() is not { } session)
             return Unauthorized(new { code = "authentication_required", error = "Sign in again to continue." });
         try { await service.RequireAdministratorAsync(session, HttpContext.RequestAborted); return await action(session); }
         catch (FavoriteLinkException error) { return StatusCode(error.StatusCode, new { code = error.Code, error = error.Message }); }
@@ -51,7 +51,7 @@ public sealed class FavoriteLinkAuthorizationFilter(FavoriteLinkService service)
     public async Task OnResourceExecutionAsync(ResourceExecutingContext context, ResourceExecutionDelegate next)
     {
         context.HttpContext.Response.Headers.CacheControl = "private, no-store";
-        if (context.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session)
+        if (context.HttpContext.AdminSession() is not { } session)
         { context.Result = new UnauthorizedObjectResult(new { code = "authentication_required", error = "Sign in again to continue." }); return; }
         try { await service.RequireAdministratorAsync(session, context.HttpContext.RequestAborted); }
         catch (FavoriteLinkException error) { context.Result = new ObjectResult(new { code = error.Code, error = error.Message }) { StatusCode = error.StatusCode }; return; }

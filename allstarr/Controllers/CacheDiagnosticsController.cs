@@ -100,10 +100,7 @@ public sealed class CacheDiagnosticsController(
 
     private IActionResult? RequireAdministrator()
     {
-        if (!HttpContext.Items.TryGetValue(
-                AdminAuthSessionService.HttpContextSessionItemKey,
-                out var value) ||
-            value is not AdminAuthSession session)
+        if (HttpContext.AdminSession() is not { } session)
         {
             return Unauthorized(new { error = "admin_session_required" });
         }

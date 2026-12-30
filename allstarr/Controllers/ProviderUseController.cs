@@ -60,7 +60,7 @@ public sealed class ProviderUseController(
         catch (ArgumentException) { return BadRequest(new { error = "The source use mode is invalid." }); }
     }
 
-    private AdminAuthSession? Session() => HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] as AdminAuthSession;
+    private AdminAuthSession? Session() => HttpContext.AdminSession();
 }
 
 public sealed record UpdateProviderUseRequest(string? Mode, string Scope, string ExpectedRevision);

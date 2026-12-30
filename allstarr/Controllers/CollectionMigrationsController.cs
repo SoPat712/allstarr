@@ -74,7 +74,7 @@ public sealed class CollectionMigrationsController(CollectionMigrationService mi
     private async Task<IActionResult> ExecuteAsync(Func<ProtocolExecutionContext, Task<IActionResult>> action, Guid? targetUserId, CancellationToken token)
     {
         Response.Headers.CacheControl = "private, no-store";
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession session) return Unauthorized();
+        if (HttpContext.AdminSession() is not { } session) return Unauthorized();
         try
         {
             var execution = await contexts.CreateAsync(session, HttpContext.TraceIdentifier, token);

@@ -14,7 +14,7 @@ public sealed class ProviderArtworkController(IMediaAssetResolver assets) : Cont
     [HttpGet("{provider}/cover")]
     public async Task<IActionResult> Cover(string provider, [FromQuery] int? size = null)
     {
-        if (!HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var session) || session is not AdminAuthSession)
+        if (HttpContext.AdminSession() is null)
             return Unauthorized();
         try { provider = ProviderContractValidation.ProviderId(provider, nameof(provider)); }
         catch (ArgumentException) { return NotFound(); }

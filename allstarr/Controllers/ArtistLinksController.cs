@@ -98,7 +98,7 @@ public sealed class ArtistLinksController(LibraryArtistReview review, ILibraryAr
     private bool TrySession(out AdminAuthSession? session, out IActionResult? error)
     {
         session = null; error = null;
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession found)
+        if (HttpContext.AdminSession() is not { } found)
         { error = Unauthorized(new { error = "Authentication required" }); return false; }
         if (!found.AllstarrUserId.HasValue || !found.IsAdministrator)
         { error = StatusCode(403); return false; }

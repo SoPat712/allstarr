@@ -13,8 +13,7 @@ public partial class DownloadsController
     private async Task<ManagedDownloadFile[]> AddListenerFactsAsync(ManagedDownloadFile[] files, string storage, CancellationToken token)
     {
         if (_contextFactory == null || files.Length == 0 ||
-            HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession
-            { AllstarrUserId: { } viewerId } session || session.ExpiresAtUtc <= DateTime.UtcNow) return files;
+            HttpContext.AdminSession() is not { AllstarrUserId: { } viewerId } session || session.ExpiresAtUtc <= DateTime.UtcNow) return files;
         await using var db = await _contextFactory.CreateDbContextAsync(token);
         var backend = session.BackendType.Trim().ToLowerInvariant();
         var users = await db.Users.AsNoTracking().Where(item => item.Enabled && !item.IsSynthetic &&

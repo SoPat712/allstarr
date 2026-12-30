@@ -19,10 +19,7 @@ namespace allstarr.Controllers;
 [ServiceFilter(typeof(AdminPortFilter))]
 public sealed class ProviderConnectionController(ILogger<ProviderConnectionController> logger) : ControllerBase
 {
-    private AdminAuthSession? GetAdminSession() =>
-        HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value)
-            ? value as AdminAuthSession
-            : null;
+    private AdminAuthSession? GetAdminSession() => HttpContext.AdminSession();
 
     private IActionResult? RequireAdministratorForSensitiveOperation(string operationName)
     {

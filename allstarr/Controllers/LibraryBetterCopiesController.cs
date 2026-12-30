@@ -30,7 +30,7 @@ public sealed class LibraryBetterCopiesController(LibraryBetterCopies copies, ID
 
     public sealed record BatchRequest(Guid[]? Ids);
 
-    private AdminAuthSession? Actor => HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] as AdminAuthSession;
+    private AdminAuthSession? Actor => HttpContext.AdminSession();
 
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] bool all, CancellationToken token)

@@ -17,7 +17,7 @@ public sealed class SimilarSourcesController(SimilarSourceStatus status, IOption
     public IActionResult Get()
     {
         Response.Headers.CacheControl = "private, no-store";
-        if (HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] is not AdminAuthSession) return Unauthorized();
+        if (HttpContext.AdminSession() is null) return Unauthorized();
         var settings = playback.Value;
         return Ok(status.Snapshot().Select(source => new
         {

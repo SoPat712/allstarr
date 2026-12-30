@@ -17,8 +17,7 @@ namespace allstarr.Controllers;
 public sealed class ProviderTryController(IProviderRegistry providers, ProviderTryService service,
     IDbContextFactory<AllstarrDbContext> database, ILogger<ProviderTryController> logger) : ControllerBase
 {
-    private AdminAuthSession? Administrator => HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value)
-        && value is AdminAuthSession { IsAdministrator: true } session ? session : null;
+    private AdminAuthSession? Administrator => HttpContext.AdminSession() is { IsAdministrator: true } session ? session : null;
 
     [HttpGet("{provider}/try")]
     public Task<IActionResult> Describe(string provider, [FromQuery] Guid? accountId = null)

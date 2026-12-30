@@ -492,9 +492,7 @@ public class AdminUiController : ControllerBase
         return page;
     }
 
-    private AdminAuthSession? Session =>
-        ControllerContext.HttpContext?.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value) == true
-            ? value as AdminAuthSession : null;
+    private AdminAuthSession? Session => ControllerContext.HttpContext?.AdminSession();
 
     private static List<AdminUiRoute> BuildRoutes() =>
     [
