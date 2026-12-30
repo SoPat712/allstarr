@@ -230,32 +230,11 @@ public sealed class LyricsTranslation(IHttpClientFactory clients, IApplicationCa
         // A service that is given "la la la" may answer with one "la" more.
         if (before.ToHashSet(StringComparer.Ordinal).SetEquals(after)) return false;
         if (before.Length < 3 || before.Length != after.Length) return true;
-        var changed = -1;
-        for (var index = 0; index < before.Length; index++)
-        {
-            if (before[index] == after[index]) continue;
-            if (changed >= 0) return true;
-            changed = index;
-        }
-        if (changed < 0) return false;
-        var left = before[changed];
-        var right = after[changed];
-        var limit = Math.Min(left.Length, right.Length) / 4;
-        if (Math.Abs(left.Length - right.Length) > limit) return true;
-        var distances = Enumerable.Range(0, right.Length + 1).ToArray();
-        for (var row = 1; row <= left.Length; row++)
-        {
-            var diagonal = distances[0];
-            distances[0] = row;
-            for (var column = 1; column <= right.Length; column++)
-            {
-                var previous = distances[column];
-                distances[column] = Math.Min(Math.Min(distances[column] + 1, distances[column - 1] + 1),
-                    diagonal + (left[row - 1] == right[column - 1] ? 0 : 1));
-                diagonal = previous;
-            }
-        }
-        return distances[right.Length] > limit;
+        // One word in the line spelled a little differently is not a translation of it.
+        var changed = Enumerable.Range(0, before.Length).Where(index => before[index] != after[index]).ToArray();
+        if (changed.Length != 1) return true;
+        var (left, right) = (before[changed[0]], after[changed[0]]);
+        return FuzzyMatcher.EditDistance(left, right) > Math.Min(left.Length, right.Length) / 4;
     }
 
     private sealed record Translation(string Text, string? From);

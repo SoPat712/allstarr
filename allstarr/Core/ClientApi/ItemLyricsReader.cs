@@ -42,8 +42,7 @@ public sealed class ItemLyricsReader(
     }
 
     /// <summary>
-    /// Looks up a library song's lyrics before it plays. Nothing is asked of the lyrics sources when the library's own
-    /// lyrics already have word times, unless the listener chose another source for the song. The request reads the media
+    /// Looks up a library song's lyrics before it plays, unless the library's own already have word times. It reads the media
     /// server with the server's own key, so the listener's access to the song is checked first.
     /// </summary>
     public async Task PrepareLibrarySongAsync(HttpContext http, ProtocolExecutionContext execution, string itemId)

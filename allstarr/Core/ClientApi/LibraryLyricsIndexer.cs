@@ -17,6 +17,7 @@ using allstarr.Core.Settings;
 using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
+using allstarr.Models.Lyrics;
 using allstarr.Models.Settings;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -28,64 +29,65 @@ public sealed record LyricsSongChange(Guid UserId, string ItemId);
 
 public sealed class LyricsSearchChanges(TimeProvider? timeProvider = null) : IApplicationCacheWriteObserver
 {
+    private const int MostWaiting = 100_000, MostWatched = 500_000;
+    private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
     private readonly Channel<LyricsSearchChange> _changes = Channel.CreateBounded<LyricsSearchChange>(new BoundedChannelOptions(256)
     { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
-    private long _version;
-    public long Version => Interlocked.Read(ref _version);
-    public void LibraryChanged(Guid id)
-    {
-        Interlocked.Increment(ref _version);
-        _changes.Writer.TryWrite(new(id));
-    }
+    // When each is due to be read again.
     private readonly ConcurrentDictionary<(Guid User, Guid Recording), long> _recordings = new();
-    private int _refreshAll;
-    public void RecordingChanged(Guid user, Guid recording)
-    {
-        Interlocked.Increment(ref _version);
-        if (_recordings.Count < 100_000) _recordings[(user, recording)] = (timeProvider ?? TimeProvider.System).GetUtcNow().UtcTicks;
-        else Interlocked.Exchange(ref _refreshAll, 1);
-        _changes.Writer.TryWrite(new(default));
-    }
-    public void RetryRecording(Guid user, Guid recording)
-    {
-        var due = (timeProvider ?? TimeProvider.System).GetUtcNow().AddMinutes(1).UtcTicks;
-        if (_recordings.Count < 100_000) _recordings.AddOrUpdate((user, recording), due, (_, previous) => Math.Min(previous, due));
-        else Interlocked.Exchange(ref _refreshAll, 1);
-    }
-    public IReadOnlyList<LyricsSearchChange> TakeRecordings()
-    {
-        var result = new List<LyricsSearchChange>();
-        var now = (timeProvider ?? TimeProvider.System).GetUtcNow().UtcTicks;
-        foreach (var entry in _recordings.Where(entry => entry.Value <= now).Take(32))
-            if (_recordings.TryRemove(entry.Key, out _)) result.Add(new(default, entry.Key.User, entry.Key.Recording));
-        return result;
-    }
     private readonly ConcurrentDictionary<(Guid User, string Item), long> _songs = new();
     private readonly object _watchGate = new();
     // Hashes of the cache keys: with a few hundred thousand of them the keys themselves would take hundreds of megabytes.
     private readonly Dictionary<long, (Guid User, string Item)[]> _watched = [];
     private int _watchBindings;
-    public void SongChanged(Guid user, string item)
+    private long _version;
+    private int _refreshAll;
+
+    public long Version => Interlocked.Read(ref _version);
+    public ChannelReader<LyricsSearchChange> Reader => _changes.Reader;
+
+    public void LibraryChanged(Guid id)
     {
         Interlocked.Increment(ref _version);
-        if (_songs.Count < 100_000) _songs[(user, item)] = (timeProvider ?? TimeProvider.System).GetUtcNow().UtcTicks;
+        _changes.Writer.TryWrite(new(id));
+    }
+
+    public void RecordingChanged(Guid user, Guid recording) => Changed(_recordings, (user, recording));
+    public void SongChanged(Guid user, string item) => Changed(_songs, (user, item));
+    public void RetryRecording(Guid user, Guid recording) => Retry(_recordings, (user, recording));
+    public void RetrySong(Guid user, string item) => Retry(_songs, (user, item));
+
+    public IReadOnlyList<LyricsSearchChange> TakeRecordings() =>
+        Take(_recordings).Select(due => new LyricsSearchChange(default, due.User, due.Recording)).ToArray();
+
+    public IReadOnlyList<LyricsSongChange> TakeSongs() => Take(_songs).Select(due => new LyricsSongChange(due.User, due.Item)).ToArray();
+
+    public bool TakeRefreshAll() => Interlocked.Exchange(ref _refreshAll, 0) != 0;
+
+    private void Changed<T>(ConcurrentDictionary<T, long> waiting, T key) where T : notnull
+    {
+        Interlocked.Increment(ref _version);
+        if (waiting.Count < MostWaiting) waiting[key] = _clock.GetUtcNow().UtcTicks;
         else Interlocked.Exchange(ref _refreshAll, 1);
         _changes.Writer.TryWrite(new(default));
     }
-    public void RetrySong(Guid user, string item)
+
+    private void Retry<T>(ConcurrentDictionary<T, long> waiting, T key) where T : notnull
     {
-        var due = (timeProvider ?? TimeProvider.System).GetUtcNow().AddMinutes(1).UtcTicks;
-        if (_songs.Count < 100_000) _songs.AddOrUpdate((user, item), due, (_, previous) => Math.Min(previous, due));
+        var due = _clock.GetUtcNow().AddMinutes(1).UtcTicks;
+        if (waiting.Count < MostWaiting) waiting.AddOrUpdate(key, due, (_, previous) => Math.Min(previous, due));
         else Interlocked.Exchange(ref _refreshAll, 1);
     }
-    public IReadOnlyList<LyricsSongChange> TakeSongs()
+
+    private List<T> Take<T>(ConcurrentDictionary<T, long> waiting) where T : notnull
     {
-        var result = new List<LyricsSongChange>();
-        var now = (timeProvider ?? TimeProvider.System).GetUtcNow().UtcTicks;
-        foreach (var entry in _songs.Where(entry => entry.Value <= now).Take(32))
-            if (_songs.TryRemove(entry.Key, out _)) result.Add(new(entry.Key.User, entry.Key.Item));
-        return result;
+        var taken = new List<T>();
+        var now = _clock.GetUtcNow().UtcTicks;
+        foreach (var entry in waiting.Where(entry => entry.Value <= now).Take(32))
+            if (waiting.TryRemove(entry.Key, out _)) taken.Add(entry.Key);
+        return taken;
     }
+
     public void WatchCacheKey(string key, Guid user, string item)
     {
         var hash = WatchHash(key);
@@ -93,13 +95,11 @@ public sealed class LyricsSearchChanges(TimeProvider? timeProvider = null) : IAp
         {
             var targets = _watched.GetValueOrDefault(hash) ?? [];
             // A song past the limit is still read again by the regular sweep.
-            if (_watchBindings >= 500_000 || targets.Contains((user, item))) return;
+            if (_watchBindings >= MostWatched || targets.Contains((user, item))) return;
             _watched[hash] = [.. targets, (user, item)];
             _watchBindings++;
         }
     }
-
-    private static long WatchHash(string key) => BinaryPrimitives.ReadInt64LittleEndian(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
 
     public void Written(string key)
     {
@@ -108,8 +108,8 @@ public sealed class LyricsSearchChanges(TimeProvider? timeProvider = null) : IAp
         lock (_watchGate) targets = _watched.GetValueOrDefault(hash) ?? [];
         foreach (var target in targets) SongChanged(target.User, target.Item);
     }
-    public bool TakeRefreshAll() => Interlocked.Exchange(ref _refreshAll, 0) != 0;
-    public ChannelReader<LyricsSearchChange> Reader => _changes.Reader;
+
+    private static long WatchHash(string key) => BinaryPrimitives.ReadInt64LittleEndian(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
 }
 
 public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> factory, LyricsSearchIndex index,
@@ -181,9 +181,8 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
     }
 
     /// <summary>
-    /// Reads what the index doesn't have yet: library songs that are new or changed, then the songs known from services.
-    /// What was read is remembered across restarts, so a restart goes on from there; each song is read again after
-    /// <see cref="ReadAgainAfter"/>, or right away once so many changes came in that they weren't kept one by one.
+    /// Reads the songs that are new, changed or last read more than <see cref="ReadAgainAfter"/> ago: the library's, then those
+    /// known from services. What was read is remembered, so a restart goes on from there.
     /// </summary>
     public async Task SweepAsync(CancellationToken token)
     {
@@ -280,14 +279,13 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
             ProviderIds = JsonSerializer.Deserialize<Dictionary<string, string>>(track.ProviderIdsJson) ?? new()
         };
         song.SpotifyId = song.ProviderIds.GetValueOrDefault("spotify");
-        if (current && storedOnly)
+        await Task.Delay(Pace, token);
+        if (current)
         {
-            await Task.Delay(Pace, token);
             await ReadStoredAsync(context, song, track.CanonicalRecordingId, token, sweeping: true);
             await index.MarkLibraryAsync(id, LibraryRevision(track), token);
             return;
         }
-        await Task.Delay(Pace, token);
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(new Uri(settings.Value.Url.TrimEnd('/') + "/"),
             $"Audio/{Uri.EscapeDataString(track.BackendItemId)}/Lyrics?UserId={Uri.EscapeDataString(user.BackendPrincipalId)}"));
         request.Headers.TryAddWithoutValidation("Authorization", AuthHeaderHelper.CreateAuthHeader(settings.Value.ApiKey));
@@ -365,8 +363,7 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
         }
         song ??= (await identities.GetStoredSongsAsync(context.RequireActor(), itemId, token))
             .FirstOrDefault(candidate => LyricsSearchIndex.ItemKey(candidate) == itemId);
-        // A song nothing is stored about yet has nothing to index. Retrying it every minute only repeated the same miss;
-        // once its details are stored with a recording, the regular sweep indexes it.
+        // Nothing to index yet, and nothing to retry: once its details are stored with a recording, the regular sweep reads it.
         if (song == null)
         {
             logger.LogDebug("Lyrics search skipped a song with no stored details");
@@ -375,9 +372,8 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
         await ReadStoredAsync(context, song, recording ?? song.CanonicalRecordingId, token);
     }
 
-    // Who a listener's lyrics come from: their accounts, their settings and the account each service would use. A sweep
-    // reads thousands of songs for the same few listeners, so it looks this up once in a while; a single change always
-    // reads it afresh. An account replaced in between is caught when the lyrics are stored.
+    // Who a listener's lyrics come from: their accounts, their settings and the account each service would use. A sweep keeps the
+    // answer for a while; an account replaced in between is caught when the lyrics are stored.
     private async Task<ListenerSources> SourcesAsync(ProtocolExecutionContext context, bool sweeping, CancellationToken token)
     {
         var owner = context.Principal!.UserId;
@@ -419,7 +415,7 @@ public sealed class LibraryLyricsIndexer(IDbContextFactory<AllstarrDbContext> fa
         var recordingDuration = await db.CanonicalRecordings.AsNoTracking().Where(item => item.Id == recording)
             .Select(item => item.DurationMilliseconds).SingleOrDefaultAsync(token);
         var automatic = recording.HasValue && refreshStore != null ? await refreshStore.RetainedAsync(context, recording.Value) : null;
-        var storedInfo = new List<allstarr.Models.Lyrics.LyricsInfo>();
+        var storedInfo = new List<LyricsInfo>();
         await StoredItemLyrics.ReadAsync(observedCache, song, recording, null, null, policy, endpoint, context, selectedAccounts, links, token,
             stored.Add, recordingDuration, automatic, storedInfo.Add);
         var originalTimingRequired = false;

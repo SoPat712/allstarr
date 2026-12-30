@@ -9,9 +9,8 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.ClientApi;
 
 /// <summary>
-/// Orders lyric hits that match a line equally well. The listener's own copy, or a song they have played, comes first;
-/// then the copy their own services list highest when the song's title is searched, because services rank an original
-/// above its covers and karaoke versions. Every setup has at least one service, so this needs no keys or accounts.
+/// Orders lyric hits that match a line equally well: the listener's own copy or a song they have played first, then as their
+/// services order a search for the title, which puts an original above its covers.
 /// </summary>
 public sealed class LyricsSearchOrder(IProtocolProviderGateway providers, IApplicationCache cache,
     IDbContextFactory<AllstarrDbContext> factory, ILogger<LyricsSearchOrder> logger)
@@ -57,9 +56,7 @@ public sealed class LyricsSearchOrder(IProtocolProviderGateway providers, IAppli
         }
     }
 
-    // Asking for the hits' titles read every play the listener ever made (no index covers titles): about 180 ms on
-    // every search for 140,000 plays. Plays are counted once by title and artist and kept a while; an order among equal
-    // hits does not need the last few minutes' plays.
+    // No index covers the titles of plays, so they are counted once by title and artist (180 ms for 140,000 plays) and kept a while.
     private static readonly TimeSpan PlaysKept = TimeSpan.FromMinutes(10);
     private readonly ConcurrentDictionary<Guid, (DateTimeOffset At, Task<Dictionary<string, int>> Counts)> playCounts = new();
 

@@ -15,9 +15,8 @@ internal sealed record LyricsJudgment(IReadOnlyList<LyricsJudgedVersion> Version
 
 internal sealed record RetainedLyricsJudgment(LyricsScore? Score, LyricsJudgedRich? Rich);
 
-// Mapping and scoring a stored payload is the costly part of a lyric check, and its answer depends only on the
-// payload and the song's length. Entries are keyed by a hash of the payload's full content, so a changed payload
-// is a new entry and nothing here can go stale.
+// Remembers how stored lyrics were mapped and scored, the costly part of a lyrics check. An entry is keyed by the whole payload
+// and the song's length, all its answer depends on, so none goes stale.
 internal sealed class LyricsJudgments(int maximumEntries = 65_536, long maximumBytes = 32L * 1024 * 1024)
 {
     public static LyricsJudgments Shared { get; } = new();

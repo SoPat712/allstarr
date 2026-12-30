@@ -1,6 +1,8 @@
-using allstarr.Core.Caching;
-using System.Text.Json;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using allstarr.Core.Caching;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Downloads;
 using allstarr.Core.Matching;
@@ -25,33 +27,70 @@ internal static class StoredItemLyrics
     {
         if (song == null || policy.Preferences.ExplicitFilter == "CleanOnly" && !CleanRecordingPolicy.IsVerifiedClean(song))
             return new(false, null, null);
-        var best = new ItemDetailsLyrics(false, null, chosenSource);
-        LyricsScore? bestScore = null;
-        ItemDetailsLyrics? retainedChoice = null;
         // Observers need the parsed lyrics themselves, so only a plain availability check reuses earlier judgments.
         var judge = observe == null && observeInfo == null && (judgments ?? LyricsJudgments.Shared) is { Enabled: true } enabled ? enabled : null;
-        if (chosenSource == null && automaticLyrics != null && judge?.Retained(automaticLyrics, song, recordingDurationMs) is { } judgedRetained)
+        var pick = new Pick(song, recordingDurationMs, chosenSource, judge, observe, observeInfo);
+        if (chosenSource == null && automaticLyrics != null) pick.StartFrom(automaticLyrics, policy);
+        var lookup = MusicLyrics.ForLookup(song);
+        var providers = chosenSource != null ? [LyricsVersions.ProviderId(chosenSource)]
+            : ProviderOrderPolicyCatalog.NormalizeOrder(ProviderCapabilityKind.Lyrics, policy.GetProviderOrder(ProviderCapabilityKind.Lyrics));
+        foreach (var provider in providers.Where(provider => chosenSource == null ? policy.IsAutomatic(provider) : policy.IsEnabled(provider))
+            .Where(provider => policy.Preferences.ExplicitFilter != "CleanOnly" || provider is "backend" or "kept"))
         {
-            if (judgedRetained is { Score: { } judgedScore, Rich: { } judgedRich } && policy.IsAutomatic(LyricsVersions.ProviderId(judgedRich.SourceId)))
+            token.ThrowIfCancellationRequested();
+            var settled = provider switch
             {
-                best = new(true, judgedRich.Format, judgedRich.SourceId);
-                retainedChoice = best;
-                bestScore = judgedScore;
+                "kept" => audioPath != null && pick.Consider(await KeptLyricsReader.ReadStoredSidecarAsync(song, audioPath, token), provider),
+                "lrclib" => await ConsiderLrclibAsync(cache, lookup, pick),
+                "musixmatch" or "spicylyrics" or "spotify" => await ConsiderAccountsAsync(cache, provider, song, lookup, recordingId, execution,
+                    accounts, identities, observe != null, pick),
+                "lrcred" or "amll" or "zarzlrc" or "paxsenix" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lyricsplus" =>
+                    await ConsiderServiceAsync(cache, provider, song, lookup, recordingId, lyricsEndpoint, pick),
+                _ => false
+            };
+            if (settled) break;
+        }
+        return pick.Best;
+    }
+
+    // The best of a song's stored lyrics so far.
+    private sealed class Pick(Song song, long? durationMs, string? chosenSource, LyricsJudgments? judge, Action<RichLyrics>? observe,
+        Action<LyricsInfo>? observeInfo)
+    {
+        private LyricsScore? score;
+        private bool retained;
+
+        public ItemDetailsLyrics Best { get; private set; } = new(false, null, chosenSource);
+
+        // The lyrics last chosen automatically stand until better ones are found.
+        public void StartFrom(LyricsInfo lyrics, EffectiveProviderPolicySnapshot policy)
+        {
+            if (judge?.Retained(lyrics, song, durationMs) is { } judged)
+            {
+                if (judged is { Score: { } known, Rich: { } rich } && policy.IsAutomatic(LyricsVersions.ProviderId(rich.SourceId)))
+                    Retain(known, rich.Format, rich.SourceId);
+            }
+            else if (LyricsQuality.Evaluate(lyrics, song, durationMs) is { } evaluated && RichLyricsMapper.Map(lyrics) is { } mapped &&
+                policy.IsAutomatic(LyricsVersions.ProviderId(mapped.Source.Id)))
+            {
+                Retain(evaluated, mapped.Format, mapped.Source.Id);
+                observe?.Invoke(mapped);
+                observeInfo?.Invoke(lyrics);
             }
         }
-        else if (chosenSource == null && LyricsQuality.Evaluate(automaticLyrics, song, recordingDurationMs) is { } retainedScore &&
-            RichLyricsMapper.Map(automaticLyrics) is { } retained && policy.IsAutomatic(LyricsVersions.ProviderId(retained.Source.Id)))
+
+        private void Retain(LyricsScore known, string format, string source)
         {
-            best = new(true, retained.Format, retained.Source.Id);
-            retainedChoice = best;
-            bestScore = retainedScore;
-            observe?.Invoke(retained);
-            observeInfo?.Invoke(automaticLyrics!);
+            Best = new(true, format, source);
+            score = known;
+            retained = true;
         }
-        bool ConsiderProvider(LyricsInfo? info, string provider)
+
+        /// <returns>Whether these are the lyrics somebody chose, so no other source is read.</returns>
+        public bool Consider(LyricsInfo? info, string provider)
         {
             if (info == null) return false;
-            if (judge?.Versions(provider, info, song, recordingDurationMs) is { } judged) return Decide(judged, provider);
+            if (judge?.Versions(provider, info, song, durationMs) is { } judged) return Decide(judged, provider);
             info.Source = provider;
             var versions = LyricsVersions.Candidates(provider, info);
             foreach (var version in versions)
@@ -61,124 +100,132 @@ internal static class StoredItemLyrics
                 if (RichLyricsMapper.Map(version) is { } rich) observe?.Invoke(rich);
                 observeInfo?.Invoke(version);
             }
-            if (chosenSource != null && LyricsVersions.ProviderId(chosenSource) == provider)
+            if (IsChosen(provider))
             {
                 var pinned = versions.FirstOrDefault(version => version.Source == chosenSource) ??
                     (RichLyricsMapper.Map(info) != null ? info : versions.FirstOrDefault());
                 if (RichLyricsMapper.Map(pinned) is not { } rich) return false;
                 if (info.Versions != null && ReferenceEquals(pinned, info)) observe?.Invoke(rich);
-                best = new(true, rich.Format, rich.Source.Id);
+                Best = new(true, rich.Format, rich.Source.Id);
                 return true;
             }
             foreach (var version in versions)
             {
-                if (LyricsQuality.Evaluate(version, song, recordingDurationMs) is not { } score || !LyricsQuality.Better(score, bestScore)) continue;
-                if (retainedChoice != null && !score.Reasons.Contains("duration_fits") && !score.Reasons.Contains("plain_text")) continue;
-                bestScore = score;
-                best = new(true, RichLyricsMapper.Map(version)!.Format, version.Source);
+                var candidate = LyricsQuality.Evaluate(version, song, durationMs);
+                if (!Beats(candidate)) continue;
+                score = candidate;
+                Best = new(true, RichLyricsMapper.Map(version)!.Format, version.Source);
             }
             return false;
         }
-        // Makes the same choice as ConsiderProvider from a judgment of the same payload.
-        bool Decide(LyricsJudgment judged, string provider)
+
+        // Makes the same choice as Consider from a judgment of the same payload.
+        private bool Decide(LyricsJudgment judged, string provider)
         {
-            if (chosenSource != null && LyricsVersions.ProviderId(chosenSource) == provider)
+            if (IsChosen(provider))
             {
                 var pinned = judged.Versions.FirstOrDefault(version => version.Source == chosenSource);
                 if ((pinned != null ? pinned.Rich : judged.Rich ?? judged.Versions.FirstOrDefault()?.Rich) is not { } rich) return false;
-                best = new(true, rich.Format, rich.SourceId);
+                Best = new(true, rich.Format, rich.SourceId);
                 return true;
             }
-            foreach (var version in judged.Versions)
+            foreach (var version in judged.Versions.Where(version => Beats(version.Score)))
             {
-                if (version.Score is not { } score || !LyricsQuality.Better(score, bestScore)) continue;
-                if (retainedChoice != null && !score.Reasons.Contains("duration_fits") && !score.Reasons.Contains("plain_text")) continue;
-                bestScore = score;
-                best = new(true, version.Rich!.Format, version.Source);
+                score = version.Score;
+                Best = new(true, version.Rich!.Format, version.Source);
             }
             return false;
         }
-        var lookup = MusicLyrics.ForLookup(song);
-        var automatic = ProviderOrderPolicyCatalog.NormalizeOrder(ProviderCapabilityKind.Lyrics, policy.GetProviderOrder(ProviderCapabilityKind.Lyrics));
-        var providers = chosenSource == null ? automatic : [LyricsVersions.ProviderId(chosenSource)];
-        foreach (var provider in providers.Where(provider => chosenSource == null ? policy.IsAutomatic(provider) : policy.IsEnabled(provider))
-            .Where(provider => policy.Preferences.ExplicitFilter != "CleanOnly" || provider is "backend" or "kept"))
+
+        private bool IsChosen(string provider) => chosenSource != null && LyricsVersions.ProviderId(chosenSource) == provider;
+
+        // Timed lyrics take the place of retained ones only when they fit the recording's length.
+        private bool Beats(LyricsScore? candidate) => candidate != null && LyricsQuality.Better(candidate, score) &&
+            (!retained || candidate.Reasons.Contains("duration_fits") || candidate.Reasons.Contains("plain_text"));
+    }
+
+    private static async Task<bool> ConsiderLrclibAsync(IApplicationCache cache, Song lookup, Pick pick)
+    {
+        try
         {
-            token.ThrowIfCancellationRequested();
-            if (provider == "kept" && audioPath != null)
-            {
-                if (ConsiderProvider(await KeptLyricsReader.ReadStoredSidecarAsync(song, audioPath, token), provider)) return best;
-                continue;
-            }
-            if (provider is not ("lrclib" or "lrcred" or "amll" or "zarzlrc" or "paxsenix" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lyricsplus" or "musixmatch" or "spicylyrics" or "spotify")) continue;
-            if (provider == "lrclib")
-            {
-                try
-                {
-                    var artists = lookup.Artists.Count > 0 ? lookup.Artists : [lookup.Artist];
-                    var cached = await cache.GetStringAsync("lrclib:automatic:v2:" + CacheKeyBuilder.BuildLyricsKey(
-                        string.Join(", ", artists), lookup.Title, lookup.Album, lookup.Duration ?? 0));
-                    var info = cached == null ? null : JsonSerializer.Deserialize<LyricsInfo>(cached, ClientApiContract.JsonOptions);
-                    if (info != null) info.Duration = lookup.Duration ?? 0;
-                    if (ConsiderProvider(info, provider)) return best;
-                }
-                catch (Exception error) when (error is not OperationCanceledException) { }
-                continue;
-            }
-            var scope = provider == "genius" ? "html-decoded:v1:" :
-                provider is "neteaselyrics" or "qqlyrics" or "kugoulyrics" ? "native-words:v1:" : "";
-            var key = $"lyrics:v3:{provider}:" + scope + CanonicalCatalogKeys.Hash(JsonSerializer.Serialize(new
+            var cached = await cache.GetStringAsync("lrclib:automatic:v2:" + CacheKeyBuilder.BuildLyricsKey(
+                string.Join(", ", Artists(lookup)), lookup.Title, lookup.Album, lookup.Duration ?? 0));
+            var info = cached == null ? null : JsonSerializer.Deserialize<LyricsInfo>(cached, ClientApiContract.JsonOptions);
+            if (info != null) info.Duration = lookup.Duration ?? 0;
+            return pick.Consider(info, "lrclib");
+        }
+        catch (Exception error) when (error is not OperationCanceledException) { return false; }
+    }
+
+    private static async Task<bool> ConsiderAccountsAsync(IApplicationCache cache, string provider, Song song, Song lookup, Guid? recordingId,
+        ProtocolExecutionContext execution, IReadOnlyList<ProviderAccountRecord> accounts, IReadOnlyList<ProviderTrackIdentityRecord> identities,
+        bool selectedOnly, Pick pick)
+    {
+        try
+        {
+            var stored = await ReadAccountCacheAsync(cache, provider, Request(provider, song, lookup, recordingId), song, recordingId, execution,
+                accounts, identities, selectedOnly);
+            return stored is { Availability: ProviderLyricsAvailabilityState.Available } &&
+                pick.Consider(LyricsVersions.Map(stored, provider, lookup.Duration), provider);
+        }
+        // A song no lyrics can be asked for, such as one with a line break in its title, has none kept.
+        catch (ArgumentException) { return false; }
+    }
+
+    private static async Task<bool> ConsiderServiceAsync(IApplicationCache cache, string provider, Song song, Song lookup, Guid? recordingId,
+        string lyricsEndpoint, Pick pick)
+    {
+        string key;
+        if (provider == "lyricsplus")
+        {
+            try { key = LyricsPlusCapabilityAdapter.StoredCacheKey(lyricsEndpoint, Request(provider, song, lookup, recordingId)); }
+            catch (ArgumentException) { return false; }
+        }
+        else
+        {
+            var scope = provider == "genius" ? "html-decoded:v1:" : provider is "neteaselyrics" or "qqlyrics" or "kugoulyrics" ? "native-words:v1:" : "";
+            key = $"lyrics:v3:{provider}:" + scope + CanonicalCatalogKeys.Hash(JsonSerializer.Serialize(new
             {
                 lookup.Isrc,
-                TrackTitle = string.IsNullOrWhiteSpace(lookup.Title) ? null : lookup.Title.Trim(),
-                ArtistNames = (lookup.Artists.Count > 0 ? lookup.Artists : [lookup.Artist])
-                    .Where(artist => !string.IsNullOrWhiteSpace(artist)).Select(artist => artist.Trim()).ToArray(),
-                AlbumTitle = string.IsNullOrWhiteSpace(lookup.Album) ? null : lookup.Album.Trim(),
+                TrackTitle = Trimmed(lookup.Title),
+                ArtistNames = ArtistNames(lookup),
+                AlbumTitle = Trimmed(lookup.Album),
                 DurationSeconds = lookup.Duration
             }));
-            if (provider is "lyricsplus" or "musixmatch" or "spicylyrics" or "spotify")
-            {
-                var selector = CanonicalCatalogKeys.Hash(recordingId?.ToString("N") ?? song.Id);
-                var canonical = recordingId ?? new Guid(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(provider + "\n" + selector)).AsSpan(0, 16));
-                try
-                {
-                    var request = new ProviderLyricsRequest(canonical, new(provider, ProviderResourceKind.Track, selector), preferredFormat: ProviderLyricsFormat.LineTimed,
-                        trackTitle: string.IsNullOrWhiteSpace(lookup.Title) ? null : lookup.Title.Trim(),
-                        artistNames: (lookup.Artists.Count > 0 ? lookup.Artists : [lookup.Artist])
-                            .Where(artist => !string.IsNullOrWhiteSpace(artist)).Select(artist => artist.Trim()).ToArray(),
-                        albumTitle: string.IsNullOrWhiteSpace(lookup.Album) ? null : lookup.Album.Trim(), durationSeconds: lookup.Duration, isrc: lookup.Isrc);
-                    if (provider == "lyricsplus") key = LyricsPlusCapabilityAdapter.StoredCacheKey(lyricsEndpoint, request);
-                    else
-                    {
-                        var accountStored = await ReadAccountCacheAsync(cache, provider, request, song, recordingId, execution, accounts, identities, observe != null);
-                        if (accountStored is { Availability: ProviderLyricsAvailabilityState.Available } &&
-                            ConsiderProvider(LyricsVersions.Map(accountStored, provider, lookup.Duration), provider)) return best;
-                        continue;
-                    }
-                }
-                // A song no lyrics can be asked for, such as one with a line break in its title, has none kept.
-                catch (ArgumentException) { continue; }
-            }
-            token.ThrowIfCancellationRequested();
-            ProviderLyricsResult? stored;
-            try
-            {
-                stored = await cache.GetAsync<ProviderLyricsResult>(key);
-                if (stored == null && provider == "genius" &&
-                    await cache.GetAsync<ProviderLyricsResult>(key.Replace("html-decoded:v1:", "", StringComparison.Ordinal)) is
-                    { Availability: ProviderLyricsAvailabilityState.Available, Content: { } content } legacy)
-                {
-                    var decoded = WebUtility.HtmlDecode(content);
-                    stored = new(legacy.Availability, legacy.Source, legacy.Format, decoded, "sha256:" + CanonicalCatalogKeys.Hash(decoded));
-                    await cache.SetAsync(key, stored, TimeSpan.FromDays(7));
-                }
-            }
-            catch (Exception error) when (error is not OperationCanceledException) { continue; }
-            if (stored?.Availability != ProviderLyricsAvailabilityState.Available) continue;
-            if (ConsiderProvider(LyricsVersions.Map(stored, provider, lookup.Duration), provider)) return best;
         }
-        return best;
+        ProviderLyricsResult? stored;
+        try
+        {
+            stored = await cache.GetAsync<ProviderLyricsResult>(key);
+            if (stored == null && provider == "genius" &&
+                await cache.GetAsync<ProviderLyricsResult>(key.Replace("html-decoded:v1:", "", StringComparison.Ordinal)) is
+                { Availability: ProviderLyricsAvailabilityState.Available, Content: { } content } legacy)
+            {
+                var decoded = WebUtility.HtmlDecode(content);
+                stored = new(legacy.Availability, legacy.Source, legacy.Format, decoded, "sha256:" + CanonicalCatalogKeys.Hash(decoded));
+                await cache.SetAsync(key, stored, TimeSpan.FromDays(7));
+            }
+        }
+        catch (Exception error) when (error is not OperationCanceledException) { return false; }
+        return stored?.Availability == ProviderLyricsAvailabilityState.Available &&
+            pick.Consider(LyricsVersions.Map(stored, provider, lookup.Duration), provider);
     }
+
+    private static ProviderLyricsRequest Request(string provider, Song song, Song lookup, Guid? recordingId)
+    {
+        var selector = CanonicalCatalogKeys.Hash(recordingId?.ToString("N") ?? song.Id);
+        var canonical = recordingId ?? new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(provider + "\n" + selector)).AsSpan(0, 16));
+        return new(canonical, new(provider, ProviderResourceKind.Track, selector), preferredFormat: ProviderLyricsFormat.LineTimed,
+            trackTitle: Trimmed(lookup.Title), artistNames: ArtistNames(lookup), albumTitle: Trimmed(lookup.Album), durationSeconds: lookup.Duration,
+            isrc: lookup.Isrc);
+    }
+
+    private static string? Trimmed(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+    private static IReadOnlyList<string> Artists(Song song) => song.Artists.Count > 0 ? song.Artists : [song.Artist];
+
+    private static string[] ArtistNames(Song song) =>
+        Artists(song).Where(artist => !string.IsNullOrWhiteSpace(artist)).Select(artist => artist.Trim()).ToArray();
 
     private static async Task<ProviderLyricsResult?> ReadAccountCacheAsync(IApplicationCache cache, string provider,
         ProviderLyricsRequest request, Song song, Guid? recordingId, ProtocolExecutionContext execution,

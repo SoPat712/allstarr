@@ -134,11 +134,7 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
             var document = _documents.Values.Where(item => item.Backend == context.BackendInstanceId && item.ItemId == ItemKey(song) &&
                 item.Source == "backend" && (item.Owner == Guid.Empty || item.Owner == context.Principal?.UserId))
                 .OrderByDescending(item => item.UpdatedAt).FirstOrDefault();
-            if (document == null) return null;
-            using var read = Command("SELECT lyrics FROM documents WHERE id=$id", ("$id", document.Id));
-            using var payload = new MemoryStream((byte[])read.ExecuteScalar()!);
-            using var decompressed = new BrotliStream(payload, CompressionMode.Decompress);
-            return JsonSerializer.Deserialize<RichLyrics>(decompressed, ClientApiContract.JsonOptions);
+            return document == null ? null : ReadLyrics(document.Id);
         }
         finally { _gate.Release(); }
     }
@@ -157,41 +153,10 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
         if (normalized.Length == 0) return new([], false);
         var order = policy.ApplyProviderAvailability(ProviderCapabilityKind.Lyrics,
             visible.Select(document => LyricsVersions.ProviderId(document.Source)).Distinct(StringComparer.Ordinal));
-        var automatic = order.Where(policy.IsAutomatic).ToArray();
         var enabledSources = order.ToHashSet(StringComparer.Ordinal);
-        var automaticSources = automatic.ToHashSet(StringComparer.Ordinal);
-        var selected = visible.GroupBy(document => document.ItemId, StringComparer.Ordinal).Select(group =>
-        {
-            if (group.Count() == 1)
-            {
-                var single = group.First();
-                var singlePin = single.RecordingId is { } recording ? choices.GetValueOrDefault(recording) : null;
-                return enabledSources.Contains(LyricsVersions.ProviderId(single.Source)) &&
-                    (single.Source == singlePin || singlePin != null && single.Source == LyricsVersions.ProviderId(singlePin) ||
-                        !single.Source.Contains(':') && automaticSources.Contains(single.Source)) &&
-                    (policy.Preferences.ExplicitFilter != "CleanOnly" || CleanRecordingPolicy.IsVerifiedClean(single.Song) && single.Source is "backend" or "kept")
-                    ? single : null;
-            }
-            var candidates = group.Where(document => enabledSources.Contains(LyricsVersions.ProviderId(document.Source)) &&
-                (policy.Preferences.ExplicitFilter != "CleanOnly" || CleanRecordingPolicy.IsVerifiedClean(document.Song) && document.Source is "backend" or "kept"))
-                .GroupBy(document => (document.Source, document.Provenance))
-                .Select(source => source.OrderByDescending(document => document.UpdatedAt)
-                    .ThenByDescending(document => document.Owner == context.Principal?.UserId).First()).ToArray();
-            var pin = group.Select(document => document.RecordingId is { } recording ? choices.GetValueOrDefault(recording) : null).FirstOrDefault(source => source != null);
-            var chosen = candidates.Where(document => document.Source == pin).OrderByDescending(document => document.Owner == context.Principal?.UserId).FirstOrDefault() ??
-                candidates.Where(document => pin != null && document.Source == LyricsVersions.ProviderId(pin))
-                    .OrderByDescending(document => document.Owner == context.Principal?.UserId).FirstOrDefault() ??
-                candidates.Where(document => !document.Source.Contains(':') && automatic.Contains(document.Source, StringComparer.Ordinal))
-                    .OrderByDescending(document => LyricsQuality.Rank(document.Format)).ThenBy(document => Array.IndexOf(automatic, document.Source))
-                    .ThenByDescending(document => document.Owner == context.Principal?.UserId).FirstOrDefault();
-            var recordingId = group.Select(document => document.RecordingId).FirstOrDefault(recording => recording.HasValue);
-            if (chosen == null) return null;
-            return chosen.RecordingId == null && recordingId.HasValue ? chosen with { RecordingId = recordingId } : chosen;
-        }).OfType<IndexedLyricsDocument>()
-            .GroupBy(document => document.RecordingId?.ToString("N") ?? document.ItemId, StringComparer.Ordinal)
-            .Select(group => group.Count() == 1 ? group.First() : group.OrderByDescending(document => document.Song.IsLocal)
-                .ThenByDescending(document => document.Song.ExternalProvider == "allstarr").ThenBy(document => document.ItemId, StringComparer.Ordinal).First())
-            .ToDictionary(document => document.Id);
+        bool Allowed(IndexedLyricsDocument document) => enabledSources.Contains(LyricsVersions.ProviderId(document.Source)) &&
+            (policy.Preferences.ExplicitFilter != "CleanOnly" || CleanRecordingPolicy.IsVerifiedClean(document.Song) && document.Source is "backend" or "kept");
+        var selected = SelectDocuments(visible, Allowed, order.Where(policy.IsAutomatic).ToArray(), choices, context.Principal?.UserId);
         Timed("selection");
         if (selected.Count == 0) return new([], false);
         using (RequestTiming.Current?.Stage("lock")) await _gate.WaitAsync(context.CancellationToken);
@@ -255,14 +220,7 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
             }
             Timed("fts");
             var hydrated = new Dictionary<long, RichLyrics>();
-            RichLyrics Read(long id)
-            {
-                if (hydrated.TryGetValue(id, out var cached)) return cached;
-                using var read = Command("SELECT lyrics FROM documents WHERE id=$id", ("$id", id));
-                using var payload = new MemoryStream((byte[])read.ExecuteScalar()!);
-                using var decompressed = new BrotliStream(payload, CompressionMode.Decompress);
-                return hydrated[id] = JsonSerializer.Deserialize<RichLyrics>(decompressed, ClientApiContract.JsonOptions)!;
-            }
+            RichLyrics Read(long id) => hydrated.TryGetValue(id, out var known) ? known : hydrated[id] = ReadLyrics(id);
             var results = new List<LyricsSearchResult>();
             foreach (var match in matches.Take(limit))
             {
@@ -274,10 +232,8 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
                 if (line.StartMs == null)
                 {
                     var text = LyricsSearchMatcher.Normalize(line.Text);
-                    timing = visible.Where(candidate => candidate.Source != document.Source && candidate.Format is "line" or "word" &&
-                            enabledSources.Contains(LyricsVersions.ProviderId(candidate.Source)) &&
+                    timing = visible.Where(candidate => candidate.Source != document.Source && candidate.Format is "line" or "word" && Allowed(candidate) &&
                             (candidate.ItemId == document.ItemId || document.RecordingId.HasValue && candidate.RecordingId == document.RecordingId) &&
-                            (policy.Preferences.ExplicitFilter != "CleanOnly" || CleanRecordingPolicy.IsVerifiedClean(candidate.Song) && candidate.Source is "backend" or "kept") &&
                             _documents.TryGetValue(candidate.Id, out var current) && current.UpdatedAt == candidate.UpdatedAt)
                         .SelectMany(candidate => Read(candidate.Id).Lines.Select((value, ordinal) => new { Line = value, Ordinal = ordinal }))
                         .Where(candidate => candidate.Line.StartMs.HasValue && LyricsSearchMatcher.Normalize(candidate.Line.Text) == text)
@@ -299,6 +255,38 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
             return new(results, matches.Count > limit);
         }
         finally { _transaction = null; _gate.Release(); }
+    }
+
+    // One document per recording: of a song's sources the one chosen for it, else the best one used automatically.
+    private static Dictionary<long, IndexedLyricsDocument> SelectDocuments(IReadOnlyList<IndexedLyricsDocument> visible,
+        Func<IndexedLyricsDocument, bool> allowed, string[] automatic, IReadOnlyDictionary<Guid, string> choices, Guid? listener)
+    {
+        string? Choice(IndexedLyricsDocument document) => document.RecordingId is { } recording ? choices.GetValueOrDefault(recording) : null;
+        bool IsAutomatic(IndexedLyricsDocument document) => !document.Source.Contains(':') && Array.IndexOf(automatic, document.Source) >= 0;
+        IndexedLyricsDocument? Select(IGrouping<string, IndexedLyricsDocument> song)
+        {
+            // Most songs have one source, and an index can hold a hundred thousand of them.
+            if (song.Count() == 1)
+            {
+                var only = song.First();
+                var choice = Choice(only);
+                return allowed(only) && (only.Source == choice || choice != null && only.Source == LyricsVersions.ProviderId(choice) || IsAutomatic(only)) ? only : null;
+            }
+            var candidates = song.Where(allowed).GroupBy(document => (document.Source, document.Provenance))
+                .Select(source => source.OrderByDescending(document => document.UpdatedAt).ThenByDescending(document => document.Owner == listener).First()).ToArray();
+            var pin = song.Select(Choice).FirstOrDefault(source => source != null);
+            var chosen = candidates.Where(document => document.Source == pin).OrderByDescending(document => document.Owner == listener).FirstOrDefault() ??
+                candidates.Where(document => pin != null && document.Source == LyricsVersions.ProviderId(pin))
+                    .OrderByDescending(document => document.Owner == listener).FirstOrDefault() ??
+                candidates.Where(IsAutomatic).OrderByDescending(document => LyricsQuality.Rank(document.Format))
+                    .ThenBy(document => Array.IndexOf(automatic, document.Source)).ThenByDescending(document => document.Owner == listener).FirstOrDefault();
+            return chosen is { RecordingId: null } ? chosen with { RecordingId = song.Select(document => document.RecordingId).FirstOrDefault(recording => recording.HasValue) } : chosen;
+        }
+        return visible.GroupBy(document => document.ItemId, StringComparer.Ordinal).Select(Select).OfType<IndexedLyricsDocument>()
+            .GroupBy(document => document.RecordingId?.ToString("N") ?? document.ItemId, StringComparer.Ordinal)
+            .Select(recording => recording.Count() == 1 ? recording.First() : recording.OrderByDescending(document => document.Song.IsLocal)
+                .ThenByDescending(document => document.Song.ExternalProvider == "allstarr").ThenBy(document => document.ItemId, StringComparer.Ordinal).First())
+            .ToDictionary(document => document.Id);
     }
 
     public async Task ReconcileVersionsAsync(ProtocolExecutionContext context, Song song, string provider,
@@ -324,16 +312,7 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
                 (LyricsVersions.ProviderId(document.Source) is "kept" or "lrclib" or "lrcred" or "amll" or "zarzlrc" or "paxsenix" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lyricsplus" or "musixmatch" or "spicylyrics" or "spotify") &&
                 (unavailableSources == null || document.Source == "kept" || unavailableSources.Contains(LyricsVersions.ProviderId(document.Source))))
                 .Select(document => document.Id).ToArray();
-            using var transaction = _connection!.BeginTransaction();
-            _transaction = transaction;
-            foreach (var id in ids)
-            {
-                Execute("DELETE FROM lines WHERE doc=$id", ("$id", id));
-                Execute("DELETE FROM documents WHERE id=$id", ("$id", id));
-                _documents.Remove(id);
-            }
-            transaction.Commit();
-            if (ids.Length > 0) Interlocked.Increment(ref _revision);
+            DeleteDocuments(ids);
         }
         finally { _transaction = null; _gate.Release(); }
     }
@@ -347,17 +326,7 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
             Open();
             var ids = _documents.Values.Where(document => document.Backend == backend && document.ItemId == itemId && document.Source == "backend")
                 .Select(document => document.Id).ToArray();
-            using var transaction = _connection!.BeginTransaction();
-            _transaction = transaction;
-            foreach (var id in ids)
-            {
-                Execute("DELETE FROM lines WHERE doc=$id", ("$id", id));
-                Execute("DELETE FROM documents WHERE id=$id", ("$id", id));
-                _documents.Remove(id);
-            }
-            transaction.Commit();
-            if (ids.Length > 0) Interlocked.Increment(ref _revision);
-            _transaction = null;
+            DeleteDocuments(ids);
         }
         finally { _transaction = null; _gate.Release(); }
     }
@@ -436,12 +405,32 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
     internal static string AccountProvenance(ProviderAccountContext? account) => AccountProvenance(account?.AccountId, account?.Revision);
     internal static string AccountProvenance(Guid? account, long? revision) => account == null ? "public" : $"{account:N}:{revision}";
 
-    internal static ProviderRouteRequest SourceRequest(ProtocolExecutionContext context, string source) => SourceRequestCore(context, LyricsVersions.ProviderId(source));
-
-    private static ProviderRouteRequest SourceRequestCore(ProtocolExecutionContext context, string source) => new(ProviderCapabilityKind.Lyrics,
+    internal static ProviderRouteRequest SourceRequest(ProtocolExecutionContext context, string providerId) => new(ProviderCapabilityKind.Lyrics,
         context.RequireActor(), new(new(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true),
-            ProviderExplicitContentPolicy.Allow, false, true, false, [source]), "lyrics-search-sources", context.CorrelationId,
-        context.Deadline, [source], cancellationToken: context.CancellationToken, purpose: ProviderRoutePurpose.ManualSelection);
+            ProviderExplicitContentPolicy.Allow, false, true, false, [providerId]), "lyrics-search-sources", context.CorrelationId,
+        context.Deadline, [providerId], cancellationToken: context.CancellationToken, purpose: ProviderRoutePurpose.ManualSelection);
+
+    private void DeleteDocuments(long[] ids)
+    {
+        using var transaction = _connection!.BeginTransaction();
+        _transaction = transaction;
+        foreach (var id in ids)
+        {
+            Execute("DELETE FROM lines WHERE doc=$id", ("$id", id));
+            Execute("DELETE FROM documents WHERE id=$id", ("$id", id));
+            _documents.Remove(id);
+        }
+        transaction.Commit();
+        if (ids.Length > 0) Interlocked.Increment(ref _revision);
+    }
+
+    private RichLyrics ReadLyrics(long id)
+    {
+        using var read = Command("SELECT lyrics FROM documents WHERE id=$id", ("$id", id));
+        using var payload = new MemoryStream((byte[])read.ExecuteScalar()!);
+        using var decompressed = new BrotliStream(payload, CompressionMode.Decompress);
+        return JsonSerializer.Deserialize<RichLyrics>(decompressed, ClientApiContract.JsonOptions)!;
+    }
 
     private static byte[] Compress(string json)
     {
