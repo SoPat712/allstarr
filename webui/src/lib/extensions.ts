@@ -1,4 +1,4 @@
-import type { ExtensionPackage, ExtensionSession, ExtensionStoreItem } from "$lib/api";
+import type { ExtensionPackage, ExtensionPermission, ExtensionSession, ExtensionStoreItem } from "$lib/api";
 import { humanize } from "./activity";
 import { formatLocalDateTime } from "./dates";
 
@@ -125,6 +125,28 @@ export function permissionWording(kind: string, value: string) {
     title: value === "*" ? "Keep its own cache" : `Store “${value}” data in its own cache`,
     detail: "Uses a size-limited cache only this extension can see.",
   };
+}
+
+export const permissionKeys = (permissions: ExtensionPermission[]) =>
+  permissions.map(item => `${item.permissionKind}:${item.permissionValue}`);
+
+/** Each address an extension asks to reach, once; `approvedOnly` leaves out those it wasn't allowed. */
+export function requestedHosts(permissions: ExtensionPermission[], approvedOnly = false) {
+  const network = permissions.filter(
+    item =>
+      item.permissionKind.toLowerCase() === "network" && (!approvedOnly || item.decision.toLowerCase() === "approved"),
+  );
+  return [...new Set(network.map(item => permissionHost(item.permissionValue)))];
+}
+
+export function extensionStateLabel(item: ExtensionPackage) {
+  const state = item.state.toLowerCase();
+  if (item.active) return "Running";
+  if (item.permissionReviewRequired || state === "reviewrequired") return "Needs review";
+  if (state === "failed") return "Failed";
+  if (state === "staged") return "Ready to enable";
+  if (state === "disabled") return "Turned off";
+  return humanize(item.state);
 }
 
 function formatSessionTime(value: string, locale?: string) {
