@@ -1,4 +1,3 @@
-using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Extensions;
 using allstarr.Core.Secrets;
@@ -163,26 +162,10 @@ public sealed class ProviderAccountOverviewReader(
     // Credentials decide only whether a capability is configured; they never leave this method.
     private async Task<IReadOnlyDictionary<string, string>> ReadSecretsAsync(ProviderAccountRecord account, CancellationToken token)
     {
-        if (account.SecretReferenceId is not { } secretId || secrets == null) return new Dictionary<string, string>();
+        if (secrets == null) return new Dictionary<string, string>();
         try
         {
-            using var lease = await secrets.OpenAsync(secretId, new SecretAccessContext(account.OwnerUserId,
-                $"provider-account:{account.ProviderId}:{account.Id:N}", AllowShared: account.OwnerUserId == null), token);
-            using var document = JsonDocument.Parse(lease.Value);
-            if (document.RootElement.ValueKind != JsonValueKind.Object) return new Dictionary<string, string>();
-            var values = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var property in document.RootElement.EnumerateObject())
-            {
-                var name = new string(property.Name.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());
-                var value = property.Value.ValueKind switch
-                {
-                    JsonValueKind.String => property.Value.GetString(),
-                    JsonValueKind.Number => property.Value.GetRawText(),
-                    _ => null
-                };
-                if (name.Length > 0 && !string.IsNullOrWhiteSpace(value)) values[name] = value;
-            }
-            return values;
+            return await ProviderAccountSecretValues.OpenAsync(secrets, account, token);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

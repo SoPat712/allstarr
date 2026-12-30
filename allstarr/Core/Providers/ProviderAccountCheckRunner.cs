@@ -1,4 +1,3 @@
-using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Extensions;
 using allstarr.Core.Protocols;
@@ -313,13 +312,8 @@ public sealed class ProviderAccountCheckRunner(
 
     private async Task<IReadOnlyDictionary<string, string>> ReadSecretsAsync(ProviderAccountRecord? account, CancellationToken token)
     {
-        if (account?.SecretReferenceId is not { } secretId) return new Dictionary<string, string>();
+        if (account?.SecretReferenceId == null) return new Dictionary<string, string>();
         if (secrets == null) throw new InvalidOperationException("Provider credentials are unavailable.");
-        using var lease = await secrets.OpenAsync(secretId,
-            new SecretAccessContext(account.OwnerUserId, $"provider-account:{account.ProviderId}:{account.Id:N}", AllowShared: account.OwnerUserId == null), token);
-        using var document = JsonDocument.Parse(lease.Value);
-        return document.RootElement.EnumerateObject().Where(item => item.Value.ValueKind is JsonValueKind.String or JsonValueKind.Number)
-            .ToDictionary(item => new string(item.Name.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray()),
-                item => item.Value.ValueKind == JsonValueKind.String ? item.Value.GetString()! : item.Value.GetRawText());
+        return await ProviderAccountSecretValues.OpenAsync(secrets, account, token);
     }
 }

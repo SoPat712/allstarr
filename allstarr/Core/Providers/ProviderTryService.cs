@@ -3,7 +3,6 @@ using allstarr.Core.Playback;
 using allstarr.Core.Providers.Lyrics;
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Text.Json;
 using System.Net.Http.Headers;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Downloads;
@@ -213,17 +212,7 @@ public sealed class ProviderTryService(IProviderRegistry providers, ProviderDiag
         await using var db = await database.CreateDbContextAsync(token);
         var account = await db.ProviderAccounts.AsNoTracking().SingleOrDefaultAsync(item => item.Id == accountId && item.ProviderId == provider && item.Enabled, token);
         if (account == null) return new(404, null, "account_unavailable");
-        var values = new Dictionary<string, string>();
-        if (account.SecretReferenceId is { } secretId)
-        {
-            using var lease = await secrets.OpenAsync(secretId, new SecretAccessContext(account.OwnerUserId,
-                $"provider-account:{provider}:{account.Id:N}", AllowShared: account.OwnerUserId == null), token);
-            using var document = JsonDocument.Parse(lease.Value);
-            foreach (var item in document.RootElement.EnumerateObject())
-                if (item.Value.ValueKind is JsonValueKind.String or JsonValueKind.Number)
-                    values[new string(item.Name.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray())] =
-                        item.Value.ValueKind == JsonValueKind.String ? item.Value.GetString()! : item.Value.GetRawText();
-        }
+        var values = await ProviderAccountSecretValues.OpenAsync(secrets, account, token);
         var result = await status.TestManagedProviderCapabilityAsync(provider, ProviderCapabilities.Scrobbling, account.Id, values, token, account.Revision);
         return new(200, new() { Succeeded = result.Health == ProviderHealthState.Healthy, ReasonCode = result.ReasonCode }, result.ReasonCode)
         { AccountRevision = account.Revision };

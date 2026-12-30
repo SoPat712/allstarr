@@ -1,6 +1,5 @@
 using allstarr.Core.Operations;
 using allstarr.Core.Providers;
-using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Secrets;
 using allstarr.Core.Settings;
@@ -610,49 +609,9 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
         });
     }
 
-
-    private async Task<IReadOnlyDictionary<string, string>> ReadProviderAccountSecretsAsync(
+    private Task<IReadOnlyDictionary<string, string>> ReadProviderAccountSecretsAsync(
         ProviderAccountRecord account,
-        CancellationToken cancellationToken)
-    {
-        if (!account.SecretReferenceId.HasValue)
-        {
-            return new Dictionary<string, string>(StringComparer.Ordinal);
-        }
-
-        var secretStore = HttpContext.RequestServices.GetRequiredService<EncryptedSecretStore>();
-        using var lease = await secretStore.OpenAsync(
-            account.SecretReferenceId.Value,
-            new SecretAccessContext(
-                account.OwnerUserId,
-                $"provider-account:{account.ProviderId}:{account.Id:N}",
-                AllowShared: account.OwnerUserId == null),
-            cancellationToken);
-        using var document = JsonDocument.Parse(lease.Value);
-        if (document.RootElement.ValueKind != JsonValueKind.Object)
-        {
-            throw new InvalidOperationException("Provider account credentials must be a JSON object.");
-        }
-
-        var values = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var property in document.RootElement.EnumerateObject())
-        {
-            var normalizedName = new string(property.Name
-                .Where(char.IsLetterOrDigit)
-                .Select(char.ToLowerInvariant)
-                .ToArray());
-            var value = property.Value.ValueKind switch
-            {
-                JsonValueKind.String => property.Value.GetString(),
-                JsonValueKind.Number => property.Value.GetRawText(),
-                _ => null
-            };
-            if (!string.IsNullOrWhiteSpace(normalizedName) && !string.IsNullOrWhiteSpace(value))
-            {
-                values[normalizedName] = value;
-            }
-        }
-
-        return values;
-    }
+        CancellationToken cancellationToken) =>
+        ProviderAccountSecretValues.OpenAsync(
+            HttpContext.RequestServices.GetRequiredService<EncryptedSecretStore>(), account, cancellationToken);
 }

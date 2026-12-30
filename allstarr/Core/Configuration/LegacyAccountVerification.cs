@@ -1,6 +1,5 @@
 using allstarr.Core.Identity;
 using allstarr.Core.Providers;
-using System.Text.Json;
 
 namespace allstarr.Core.Configuration;
 
@@ -31,13 +30,8 @@ public sealed class LegacyAccountVerifier(ProviderStatusManager status) : ILegac
 {
     public async Task<LegacyAccountVerification> VerifyAsync(string providerId, Guid accountId, ReadOnlyMemory<byte> credential, CancellationToken token)
     {
-        using var document = JsonDocument.Parse(credential);
-        var fields = document.RootElement.EnumerateObject()
-            .Where(item => item.Value.ValueKind is JsonValueKind.String or JsonValueKind.Number)
-            .ToDictionary(item => new string(item.Name.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray()),
-                item => item.Value.ValueKind == JsonValueKind.String ? item.Value.GetString() ?? "" : item.Value.GetRawText(),
-                StringComparer.Ordinal);
-        var test = await status.TestManagedProviderConnectionDetailsAsync(providerId, accountId, fields, token, accountRevision: 0);
+        var test = await status.TestManagedProviderConnectionDetailsAsync(providerId, accountId,
+            ProviderAccountSecretValues.Parse(credential), token, accountRevision: 0);
         return Classify(test);
     }
 
