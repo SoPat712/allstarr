@@ -272,7 +272,7 @@ public sealed class DurablePlaylistProjectionReader(
             .FirstOrDefaultAsync(cancellationToken);
         if (snapshot == null) return null;
 
-        return await ProjectAsync(database, snapshot, viewerUserId ?? ownerUserId ?? snapshot.OwnerUserId, cancellationToken, includeHistory: includeHistory);
+        return await ProjectAsync(database, snapshot, viewerUserId ?? ownerUserId ?? snapshot.OwnerUserId, includeHistory, cancellationToken);
     }
 
     public async Task<IReadOnlyDictionary<Guid, DurablePlaylistProjection>> ReadByLinkIdsAsync(
@@ -591,22 +591,7 @@ public sealed class DurablePlaylistProjectionReader(
         if (requestedEntries.Count == 0)
             return new Dictionary<Guid, DurablePlaylistEntryProjection>();
 
-        if (publication?.Decisions is { } decisions)
-        {
-            if (decisions.Count != requestedEntries.Count || requestedEntries.Any(entry =>
-                    !decisions.TryGetValue(entry.Id, out var id) || id == null))
-                throw new InvalidOperationException("The publication requires one decision per source entry.");
-            foreach (var entry in requestedEntries) entry.PublishedTrackMatchId = decisions[entry.Id];
-        }
-        else if (publication?.RematchedExternalIds is { } rematched)
-        {
-            var latest = await LoadLatestRematchDecisionsAsync(database, ownerUserId, rematched, cancellationToken);
-            if (latest.Count != rematched.Distinct().Count() ||
-                requestedEntries.Select(entry => entry.ExternalMetadataSnapshotId).Intersect(rematched).Count() != latest.Count)
-                throw new InvalidOperationException("The rematched publication requires one decision per source entry.");
-            foreach (var entry in requestedEntries)
-                if (latest.TryGetValue(entry.ExternalMetadataSnapshotId, out var decision)) entry.PublishedTrackMatchId = decision.Id;
-        }
+        if (publication != null) await UsePublicationAsync(database, ownerUserId, publication, requestedEntries, cancellationToken);
 
         var externalIds = requestedEntries.Select(item => item.ExternalMetadataSnapshotId).Distinct().ToArray();
         var external = await database.ExternalMetadataSnapshots.AsNoTracking()
@@ -711,6 +696,28 @@ public sealed class DurablePlaylistProjectionReader(
                 new Dictionary<Guid, ManualTrackOverrideLayers> { [row.External.Id] = layers }, new TrackRouteLibrary(entryLibrary.Values), providerPolicy);
         }
         return projected;
+    }
+
+    // Reads the entries as they will be once the publication is saved.
+    private static async Task UsePublicationAsync(AllstarrDbContext database, Guid ownerUserId, PlaylistRetentionPublication publication,
+        List<PlaylistSourceEntryRecord> requestedEntries, CancellationToken cancellationToken)
+    {
+        if (publication.Decisions is { } decisions)
+        {
+            if (decisions.Count != requestedEntries.Count || requestedEntries.Any(entry =>
+                    !decisions.TryGetValue(entry.Id, out var id) || id == null))
+                throw new InvalidOperationException("The publication requires one decision per source entry.");
+            foreach (var entry in requestedEntries) entry.PublishedTrackMatchId = decisions[entry.Id];
+        }
+        else if (publication.RematchedExternalIds is { } rematched)
+        {
+            var latest = await LoadLatestRematchDecisionsAsync(database, ownerUserId, rematched, cancellationToken);
+            if (latest.Count != rematched.Distinct().Count() ||
+                requestedEntries.Select(entry => entry.ExternalMetadataSnapshotId).Intersect(rematched).Count() != latest.Count)
+                throw new InvalidOperationException("The rematched publication requires one decision per source entry.");
+            foreach (var entry in requestedEntries)
+                if (latest.TryGetValue(entry.ExternalMetadataSnapshotId, out var decision)) entry.PublishedTrackMatchId = decision.Id;
+        }
     }
 
     private static Task<PlaylistSourceSnapshotRecord?> RetentionSnapshotAsync(AllstarrDbContext database,
@@ -826,10 +833,8 @@ public sealed class DurablePlaylistProjectionReader(
         AllstarrDbContext database,
         PlaylistSourceSnapshotRecord snapshot,
         Guid viewerUserId,
-        CancellationToken cancellationToken,
-        BackendLibraryAccessContext? retainedAccess = null,
-        bool includeHistory = true,
-        IReadOnlyList<string>? retainedProviderOrder = null)
+        bool includeHistory,
+        CancellationToken cancellationToken)
     {
         var ownerUserId = snapshot.OwnerUserId;
         var link = await database.PlaylistLinks.AsNoTracking()
@@ -862,24 +867,14 @@ public sealed class DurablePlaylistProjectionReader(
                             externalHashes.Contains(item.ExternalIdHash)))
             .ToDictionaryAsync(item => item.Id, cancellationToken);
         var linkedSourceIdentities = external.Values
-            .Select(item =>
-            {
-                if (item.ProviderTrackIdentityId is not { } identityId ||
-                    !sourceIdentities.TryGetValue(identityId, out var identity) ||
-                    !TrackRouteProjector.MatchesSource(item, identity))
-                    return (item.Id, Identity: (ProviderTrackIdentityRecord?)null);
-                return (item.Id, Identity: identity);
-            })
-            .Where(item => item.Identity != null)
-            .ToDictionary(item => item.Id, item => item.Identity!);
+            .Where(item => item.ProviderTrackIdentityId is { } identityId &&
+                           sourceIdentities.TryGetValue(identityId, out var identity) &&
+                           TrackRouteProjector.MatchesSource(item, identity))
+            .ToDictionary(item => item.Id, item => sourceIdentities[item.ProviderTrackIdentityId!.Value]);
         var sourceIdentityIndex = BuildRetentionSourceIdentityIndex(sourceIdentities.Values);
         var scopedSourceIdentities = external.Values
-            .Select(item =>
-            {
-                if (linkedSourceIdentities.TryGetValue(item.Id, out var linked))
-                    return (item.Id, Identity: linked);
-                return (item.Id, Identity: SelectRetentionSourceIdentity(item, sourceIdentityIndex));
-            })
+            .Select(item => (item.Id, Identity: linkedSourceIdentities.GetValueOrDefault(item.Id) ??
+                SelectRetentionSourceIdentity(item, sourceIdentityIndex)))
             .Where(item => item.Identity != null)
             .ToDictionary(item => item.Id, item => item.Identity!);
         var canonicalIds = scopedSourceIdentities.Values
@@ -895,7 +890,7 @@ public sealed class DurablePlaylistProjectionReader(
         var overrideRecords = await ManualTrackOverrides.LoadAsync(
             database, viewerUserId, external.Values.ToArray(), cancellationToken);
         var overrides = ManualTrackOverrides.Index(external.Values, overrideRecords, viewerUserId);
-        var access = retainedAccess ?? await libraryAccess.ResolveUserAsync(viewerUserId, cancellationToken);
+        var access = await libraryAccess.ResolveUserAsync(viewerUserId, cancellationToken);
         var publishedMatchIds = entries
             .Where(item => item.PublishedTrackMatchId.HasValue)
             .Select(item => item.PublishedTrackMatchId!.Value)
@@ -920,7 +915,7 @@ public sealed class DurablePlaylistProjectionReader(
                 .ToListAsync(cancellationToken);
             identities = identities.Concat(matchedIdentities).ToList();
         }
-        var providerOrder = retainedProviderOrder ?? await ResolveProviderOrderAsync(
+        var providerOrder = await ResolveProviderOrderAsync(
             link.SourceProviderId, identities, overrides.Values, viewerUserId, access, cancellationToken);
         var providerPolicy = effectivePolicies == null ? null :
             await effectivePolicies.ResolveForUserAsync(viewerUserId, cancellationToken);
@@ -945,15 +940,29 @@ public sealed class DurablePlaylistProjectionReader(
             routes, providerPolicy, recordingDurations);
         var projectedEntries = await WithServiceRouteCandidatesAsync(database, entryMatches,
             Enumerable.Range(0, entries.Count).Select(Project).ToArray(), Project, cancellationToken);
-        if (!includeHistory)
-            return new(link.Id, snapshot.Id, snapshot.SnapshotVersion, snapshot.Name,
-                link.SourceProviderId, link.SourcePlaylistId, link.ProviderAccountId, link.TargetProtocol,
-                link.TargetPlaylistId, snapshot.ArtworkReferenceKey, snapshot.RetrievedAt, null, null, projectedEntries)
-            {
-                Description = snapshot.Description,
-                SourceEntries = entries.Select(entry => ProjectSourceEntry(entry,
-                    external[entry.ExternalMetadataSnapshotId], linkedSourceIdentities)).ToArray()
-            };
+        var projection = new DurablePlaylistProjection(link.Id, snapshot.Id, snapshot.SnapshotVersion, snapshot.Name,
+            link.SourceProviderId, link.SourcePlaylistId, link.ProviderAccountId, link.TargetProtocol,
+            link.TargetPlaylistId, snapshot.ArtworkReferenceKey, snapshot.RetrievedAt, null, null, projectedEntries)
+        {
+            Description = snapshot.Description,
+            SourceEntries = entries.Select(entry => ProjectSourceEntry(entry,
+                external[entry.ExternalMetadataSnapshotId], linkedSourceIdentities)).ToArray()
+        };
+        if (!includeHistory) return projection;
+        return await WithHistoryAsync(database, link, snapshot, entries, external, projection with
+        {
+            ProjectionMode = link.ProjectionMode,
+            LastMatchedAt = publishedMatches.Count == 0 ? null : publishedMatches.Values.Max(item => item.DecidedAt)
+        }, cancellationToken);
+    }
+
+    // Adds what the last sync did and what changed since the version of the source before this one.
+    private static async Task<DurablePlaylistProjection> WithHistoryAsync(
+        AllstarrDbContext database, PlaylistLinkRecord link, PlaylistSourceSnapshotRecord snapshot,
+        IReadOnlyList<PlaylistSourceEntryRecord> entries, IReadOnlyDictionary<Guid, ExternalMetadataSnapshotRecord> external,
+        DurablePlaylistProjection projection, CancellationToken cancellationToken)
+    {
+        var ownerUserId = snapshot.OwnerUserId;
         var run = await database.PlaylistSyncRuns.AsNoTracking()
             .Where(item => item.PlaylistLinkId == link.Id &&
                            item.OwnerUserId == ownerUserId &&
@@ -1010,52 +1019,23 @@ public sealed class DurablePlaylistProjectionReader(
                                item.ProviderAccountId == link.ProviderAccountId &&
                                item.BackendInstanceId == link.TargetBackendInstanceId)
                 .ToDictionaryAsync(item => item.Id, cancellationToken);
-        var sourceEntries = entries.Select(entry =>
-            ProjectSourceEntry(
-                entry,
-                external[entry.ExternalMetadataSnapshotId],
-                linkedSourceIdentities))
-            .ToArray();
-        return new(
-            link.Id,
-            snapshot.Id,
-            snapshot.SnapshotVersion,
-            snapshot.Name,
-            link.SourceProviderId,
-            link.SourcePlaylistId,
-            link.ProviderAccountId,
-            link.TargetProtocol,
-            link.TargetPlaylistId,
-            snapshot.ArtworkReferenceKey,
-            snapshot.RetrievedAt,
-            lastSuccessfulSyncAt,
-            run?.State,
-            projectedEntries,
-            run?.PlannedTargetTrackCount,
-            run?.PlannedTargetDurationMilliseconds,
-            run?.VerifiedTargetTrackCount,
-            run?.VerifiedTargetDurationMilliseconds,
-            run?.VerificationCode,
-            run?.VerifiedAt)
+        return projection with
         {
+            CompletedAt = lastSuccessfulSyncAt,
+            SyncState = run?.State,
+            PlannedTargetTrackCount = run?.PlannedTargetTrackCount,
+            PlannedTargetDurationMilliseconds = run?.PlannedTargetDurationMilliseconds,
+            VerifiedTargetTrackCount = run?.VerifiedTargetTrackCount,
+            VerifiedTargetDurationMilliseconds = run?.VerifiedTargetDurationMilliseconds,
+            VerificationCode = run?.VerificationCode,
+            VerifiedAt = run?.VerifiedAt,
             SyncFailureCode = run?.ConflictCode,
-            Description = snapshot.Description,
-            LastMatchedAt = publishedMatches.Count == 0
-                ? null
-                : publishedMatches.Values.Max(item => item.DecidedAt),
             RunId = run?.Id,
             Generation = run?.Generation,
             MaterializedCount = materializedCount,
-            ProjectionMode = link.ProjectionMode,
             LatestSourceSnapshotVersion = latestSourceSnapshotVersion,
-            SourceEntries = sourceEntries,
-            Reconciliation = BuildReconciliation(
-                entries,
-                external,
-                previousEntries,
-                previousExternal,
-                projectedEntries,
-                materializedCount)
+            Reconciliation = BuildReconciliation(entries, external, previousEntries, previousExternal,
+                projection.Entries, materializedCount)
         };
     }
 

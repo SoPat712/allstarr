@@ -681,7 +681,6 @@ public sealed partial class TrackMatchCommandService
         identity = new ProviderTrackIdentityRecord
         {
             Id = Guid.CreateVersion7(),
-
             CanonicalRecordingId = canonicalRecordingId,
             ProviderId = providerId,
             ResourceKind = ProviderResourceKind.Track,

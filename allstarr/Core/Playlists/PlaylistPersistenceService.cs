@@ -51,21 +51,10 @@ public sealed record MatchDecisionInput(
         int decisionVersion,
         int sourceSnapshotVersion,
         long libraryIndexRevision,
-        string policyVersion) => new(
-        externalSnapshotId,
-        null,
-        canonicalRecordingId,
-        Enum.Parse<TrackMatchState>(decision.State.ToString(), true),
-        decision.Confidence,
-        decision.AcceptThreshold,
-        decisionVersion,
-        sourceSnapshotVersion,
-        libraryIndexRevision,
-        TrackMatchDecisionEngine.AlgorithmVersion,
-        policyVersion,
-        JsonSerializer.Serialize(decision.Candidates),
-        JsonSerializer.Serialize(decision.Reasons),
-        JsonSerializer.Serialize(decision.Warnings));
+        string policyVersion) =>
+        FromDecision(externalSnapshotId, canonicalRecordingId, decision, decisionVersion, sourceSnapshotVersion,
+            libraryIndexRevision, policyVersion) with
+        { LibraryTrackId = null };
 }
 public sealed record ManualOverrideInput(
     Guid ExternalSnapshotId, ManualOverrideDecision Decision,
@@ -481,26 +470,8 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
             link.Id,
             snapshot.ProviderRevision,
             snapshot.Name,
-            entries.Select(entry =>
-            {
-                var external = snapshots.GetValueOrDefault(entry.ExternalMetadataSnapshotId);
-                var identity = external == null
-                    ? null
-                    : linkedSourceIdentityByExternalId.GetValueOrDefault(external.Id);
-                return new ImmutablePlaylistSourceEntry(
-                    entry.Id,
-                    entry.SourcePosition,
-                    entry.ExternalMetadataSnapshotId,
-                    external?.ExternalIdHash ?? entry.SourceEntryIdHash,
-                    external == null ? null : new PlaylistSourceIdentity(
-                        external.ProviderId,
-                        external.ProviderAccountId,
-                        external.ExternalIdHash,
-                        external.ProviderRevision,
-                        external.SnapshotVersion,
-                        identity?.ExternalId),
-                    external == null ? null : ReadSourceMetadata(external.PayloadJson));
-            }),
+            entries.Select(entry => SourceEntry(entry, snapshots.GetValueOrDefault(entry.ExternalMetadataSnapshotId),
+                linkedSourceIdentityByExternalId.GetValueOrDefault(entry.ExternalMetadataSnapshotId))),
             snapshot.Description,
             snapshot.ArtworkReferenceKey);
         var sourceEntriesById = source.Entries.ToDictionary(item => item.SourceEntryId);
@@ -523,44 +494,8 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
                                   identitiesByCanonical.TryGetValue(canonicalId.Value, out var canonicalIdentities)
                 ? canonicalIdentities
                 : [];
-            var projection = TrackRouteProjector.Project(external, match, manual, sourceIdentity,
-                libraryRoutes, routeIdentities, providerPriority, providerPolicy);
-            var classification = projection.Classification;
-            var library = projection.LibraryTrack;
-            var route = classification.RouteKind switch
-            {
-                TrackRouteKind.Local => new PlaylistResolvedRoute(
-                    TrackRouteKind.Local,
-                    classification.LibraryTrackId ?? match?.LibraryTrackId,
-                    library?.BackendItemId,
-                    library?.BackendInstanceId,
-                    library?.Protocol,
-                    library?.BackendLibraryId,
-                    CanonicalRecordingId: canonicalId),
-                TrackRouteKind.External when classification.PrimaryProviderRoute is { } selected => new PlaylistResolvedRoute(
-                    TrackRouteKind.External,
-                    ProviderId: selected.ProviderId,
-                    ExternalId: selected.ExternalId,
-                    CanonicalRecordingId: canonicalId),
-                _ => new PlaylistResolvedRoute(TrackRouteKind.Unresolved, CanonicalRecordingId: canonicalId)
-            };
-            decisions.Add(new(
-                entry.Id,
-                external.Id,
-                ToPlannerState(classification.ReviewState),
-                classification.LibraryTrackId,
-                library?.BackendItemId,
-                library?.BackendInstanceId,
-                // Verified routes can establish acceptance without a scored match.
-                classification.State == TrackMatchState.Unresolved &&
-                classification.ReviewState == TrackMatchState.Accepted
-                    ? 1
-                    : match?.Confidence ?? 0,
-                match?.Threshold ?? 1,
-                match?.DecisionVersion ?? 0,
-                ReadStringArray(match?.ReasonsJson),
-                ReadStringArray(match?.WarningsJson),
-                Route: route));
+            decisions.Add(Decision(entry, external, match, canonicalId, TrackRouteProjector.Project(external, match, manual, sourceIdentity,
+                libraryRoutes, routeIdentities, providerPriority, providerPolicy)));
         }
 
         var plan = _planner.Plan(
@@ -601,6 +536,65 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
             TargetProtocol = link.TargetProtocol,
             TargetBackendInstanceId = link.TargetBackendInstanceId
         };
+    }
+
+    private static ImmutablePlaylistSourceEntry SourceEntry(PlaylistSourceEntryRecord entry, ExternalMetadataSnapshotRecord? external,
+        ProviderTrackIdentityRecord? identity)
+    {
+        return new ImmutablePlaylistSourceEntry(
+            entry.Id,
+            entry.SourcePosition,
+            entry.ExternalMetadataSnapshotId,
+            external?.ExternalIdHash ?? entry.SourceEntryIdHash,
+            external == null ? null : new PlaylistSourceIdentity(
+                external.ProviderId,
+                external.ProviderAccountId,
+                external.ExternalIdHash,
+                external.ProviderRevision,
+                external.SnapshotVersion,
+                identity?.ExternalId),
+            external == null ? null : ReadSourceMetadata(external.PayloadJson));
+    }
+
+    private static PersistedPlaylistMatchDecision Decision(PlaylistSourceEntryRecord entry, ExternalMetadataSnapshotRecord external,
+        TrackMatchRecord? match, Guid? canonicalId, TrackRouteProjection projection)
+    {
+        var classification = projection.Classification;
+        var library = projection.LibraryTrack;
+        var route = classification.RouteKind switch
+        {
+            TrackRouteKind.Local => new PlaylistResolvedRoute(
+                TrackRouteKind.Local,
+                classification.LibraryTrackId ?? match?.LibraryTrackId,
+                library?.BackendItemId,
+                library?.BackendInstanceId,
+                library?.Protocol,
+                library?.BackendLibraryId,
+                CanonicalRecordingId: canonicalId),
+            TrackRouteKind.External when classification.PrimaryProviderRoute is { } selected => new PlaylistResolvedRoute(
+                TrackRouteKind.External,
+                ProviderId: selected.ProviderId,
+                ExternalId: selected.ExternalId,
+                CanonicalRecordingId: canonicalId),
+            _ => new PlaylistResolvedRoute(TrackRouteKind.Unresolved, CanonicalRecordingId: canonicalId)
+        };
+        return new(
+            entry.Id,
+            external.Id,
+            ToPlannerState(classification.ReviewState),
+            classification.LibraryTrackId,
+            library?.BackendItemId,
+            library?.BackendInstanceId,
+            // Verified routes can establish acceptance without a scored match.
+            classification.State == TrackMatchState.Unresolved &&
+            classification.ReviewState == TrackMatchState.Accepted
+                ? 1
+                : match?.Confidence ?? 0,
+            match?.Threshold ?? 1,
+            match?.DecisionVersion ?? 0,
+            ReadStringArray(match?.ReasonsJson),
+            ReadStringArray(match?.WarningsJson),
+            Route: route);
     }
 
     private static string[] TargetProtocols(string protocol) => protocol.Trim().ToLowerInvariant() switch

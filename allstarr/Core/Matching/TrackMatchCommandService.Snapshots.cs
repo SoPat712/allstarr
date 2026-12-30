@@ -69,12 +69,10 @@ public sealed partial class TrackMatchCommandService
         var record = new ExternalMetadataSnapshotRecord
         {
             Id = Guid.CreateVersion7(),
-
             OwnerUserId = actor.EffectiveUserId!.Value,
             ProviderAccountId = input.ProviderAccountId,
             ProviderTrackIdentityId = input.ProviderTrackIdentityId,
             SourceJobId = input.SourceJobId,
-
             BackendInstanceId = context.BackendInstanceId,
             BackendPrincipalId = context.VerifiedBackendPrincipalId,
             Protocol = context.Protocol.ToString().ToLowerInvariant(),

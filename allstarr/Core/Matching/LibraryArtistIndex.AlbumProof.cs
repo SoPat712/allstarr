@@ -192,17 +192,15 @@ public sealed partial class LibraryArtistIndex
         var context = new ProtocolExecutionContext(access.Context.Protocol, access.Context.BackendInstanceId,
             access.Context.VerifiedBackendPrincipalId, access.Context.Principal, "library-artist-link", deadline, token);
         using var traffic = new HistoryRequestBudget();
-        var reads = 0;
         var artistKey = FuzzyMatcher.NormalizeForMatching(name);
-        var lists = new Dictionary<string, Album[]?>(StringComparer.Ordinal);
-        var songs = new Dictionary<string, Album?>(StringComparer.Ordinal);
+        var service = new AlbumReader(providers, context, artistKey, logger, token);
         var asked = new List<IGrouping<string, LibraryArtistEvidence>>();
         var all = true;
         using var claims = new Claims(comparing);
-        foreach (var service in candidates.Where(candidate => CanProve(candidate.ProviderId) && !tied.Contains(ServiceCatalog.Of(candidate.ProviderId)))
+        foreach (var sources in candidates.Where(candidate => CanProve(candidate.ProviderId) && !tied.Contains(ServiceCatalog.Of(candidate.ProviderId)))
                      .GroupBy(candidate => ServiceCatalog.Of(candidate.ProviderId), StringComparer.Ordinal))
             // The ones with the most albums first, else in the order the service named them; the next run takes the rest.
-            asked.AddRange(service.GroupBy(candidate => ServiceCatalog.Key(candidate.ProviderId, candidate.ArtistId), StringComparer.Ordinal)
+            asked.AddRange(sources.GroupBy(candidate => ServiceCatalog.Key(candidate.ProviderId, candidate.ArtistId), StringComparer.Ordinal)
                 .Where(artist => !saved.Any(link => link.Key == artist.Key && Fresh(link, now, anyTie)))
                 .OrderByDescending(artist => artist.Max(source => source.AlbumCount ?? 0)).Take(ProofArtistsPerService)
                 // A second job for the same artist can overlap with the first; what one is comparing the other leaves alone.
@@ -242,7 +240,7 @@ public sealed partial class LibraryArtistIndex
             // Another source of the same service stands in for one that doesn't answer.
             foreach (var source in artist)
             {
-                if (reads >= ProofReads || clock.UtcNow >= deadline) break;
+                if (service.Spent || clock.UtcNow >= deadline) break;
                 if (await compare(source) is not { } answer) continue;
                 answers[artist.Key] = Weighed(answer, songLinks, evidence);
                 return;
@@ -255,7 +253,7 @@ public sealed partial class LibraryArtistIndex
 
         async Task<SavedLink?> CompareWithLibraryAsync(LibraryArtistEvidence artist)
         {
-            if (await AlbumsAsync(artist.ProviderId, artist.ArtistId) is not { } albums) return null;
+            if (await service.AlbumsAsync(artist.ProviderId, artist.ArtistId) is not { } albums) return null;
             var alike = albums
                 .Select(album => (Album: album, Own: own.Where(mine => MusicCatalogMerge.IsSameAlbum(album.Title, mine.Title)).MaxBy(mine => mine.Songs.Count)))
                 .Where(pair => pair.Own != null && (pair.Album.SongCount is not > 0 || pair.Album.SongCount >= Math.Min(pair.Own.Songs.Count, ProofSongs)))
@@ -267,7 +265,7 @@ public sealed partial class LibraryArtistIndex
             var unread = false;
             foreach (var (album, mine) in alike)
             {
-                if (await SongsAsync(album, artist.ProviderId, artist.ArtistId) is not { } full) unread = true;
+                if (await service.SongsAsync(album, artist.ProviderId, artist.ArtistId) is not { } full) unread = true;
                 else if ((mine!.Songs.Count < ProofSongs ? Exact(mine, full) : Agreed(mine.Songs, mine.Title, full)) is { Count: > 0 } shared)
                     return Compared(artist, now) with { Album = mine.Title, Songs = [.. shared.Take(ProofPrints).Select(pair => Print(mine, pair.Own))] };
             }
@@ -276,11 +274,11 @@ public sealed partial class LibraryArtistIndex
 
         async Task<SavedLink?> CompareWithTiedAsync(LibraryArtistEvidence artist)
         {
-            if (await AlbumsAsync(artist.ProviderId, artist.ArtistId) is not { } albums) return null;
+            if (await service.AlbumsAsync(artist.ProviderId, artist.ArtistId) is not { } albums) return null;
             var unread = false;
             foreach (var tie in tiedArtists.Take(TiedArtists))
             {
-                if (await AlbumsAsync(tie.ProviderId, tie.ArtistId) is not { } theirs)
+                if (await service.AlbumsAsync(tie.ProviderId, tie.ArtistId) is not { } theirs)
                 {
                     unread = true;
                     continue;
@@ -289,11 +287,11 @@ public sealed partial class LibraryArtistIndex
                 if (alike.Count < SharedReleases) continue;
                 foreach (var (first, second) in alike.Where(pair => pair.First.SongCount is not (> 0 and < ProofSongs) && pair.Second.SongCount is not (> 0 and < ProofSongs))
                              // One already read for another service costs nothing, then the closest editions and the most songs.
-                             .OrderByDescending(pair => songs.ContainsKey(AlbumKey(pair.First, tie.ProviderId)))
+                             .OrderByDescending(pair => service.HasSongs(pair.First, tie.ProviderId))
                              .ThenBy(pair => Math.Abs((pair.First.SongCount ?? 0) - (pair.Second.SongCount ?? pair.First.SongCount ?? 0)))
                              .ThenByDescending(pair => pair.First.SongCount ?? 0).Take(ProofAlbumsPerArtist).ToArray())
                 {
-                    if (await SongsAsync(first, tie.ProviderId, tie.ArtistId) is not { } known || await SongsAsync(second, artist.ProviderId, artist.ArtistId) is not { } full)
+                    if (await service.SongsAsync(first, tie.ProviderId, tie.ArtistId) is not { } known || await service.SongsAsync(second, artist.ProviderId, artist.ArtistId) is not { } full)
                         unread = true;
                     else if (Agreed([.. known.Songs.Where(song => song.Duration is > 0).Select(song => new AlbumSongs.LibrarySong(song.Title, song.Artist, song.Duration!.Value * 1000L))],
                                  known.Title, full).Count > 0)
@@ -319,33 +317,47 @@ public sealed partial class LibraryArtistIndex
                 shared.All(pair => Math.Abs(pair.Own.Milliseconds!.Value - pair.Song.Duration!.Value * 1000L) <= ExactSeconds * 1000L) ? shared : [];
         }
 
+    }
+
+    // What the services said during one comparison, within the reads it may cost them.
+    private sealed class AlbumReader(IProtocolProviderGateway providers, ProtocolExecutionContext context, string artistKey,
+        ILogger? logger, CancellationToken token)
+    {
+        private readonly Dictionary<string, Album[]?> _lists = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Album?> _songs = new(StringComparer.Ordinal);
+        private int _reads;
+
+        public bool Spent => _reads >= ProofReads;
+
+        public bool HasSongs(Album album, string provider) => _songs.ContainsKey(AlbumKey(album, provider));
+
         // An artist's own albums on its service, each read once however many artists are compared with it. Kept by source,
         // since another one of the same service may answer where the first one didn't.
-        async Task<Album[]?> AlbumsAsync(string provider, string artistId)
+        public async Task<Album[]?> AlbumsAsync(string provider, string artistId)
         {
             var key = $"{provider}\n{artistId}";
-            if (lists.TryGetValue(key, out var read)) return read;
-            if (reads >= ProofReads) return null;
-            reads++;
-            return lists[key] = await QuietlyAsync(async () => await providers.GetArtistAlbumsAsync(context, provider, artistId, ProofAlbumsListed)) is { Count: > 0 } albums
+            if (_lists.TryGetValue(key, out var read)) return read;
+            if (Spent) return null;
+            _reads++;
+            return _lists[key] = await QuietlyAsync(async () => await providers.GetArtistAlbumsAsync(context, provider, artistId, ProofAlbumsListed)) is { Count: > 0 } albums
                 ? albums.Where(album => !string.IsNullOrWhiteSpace(album.ExternalId) && IsBy(album, provider, artistId)).DistinctBy(album => album.ExternalId, StringComparer.Ordinal).ToArray()
                 : null;
         }
 
-        async Task<Album?> SongsAsync(Album album, string provider, string artistId)
+        public async Task<Album?> SongsAsync(Album album, string provider, string artistId)
         {
             var key = AlbumKey(album, provider);
-            if (songs.TryGetValue(key, out var read)) return read;
-            if (reads >= ProofReads) return null;
-            reads++;
-            return songs[key] = await QuietlyAsync(async () => await providers.GetAlbumAsync(context, album.ExternalProvider ?? provider, album.ExternalId!)) is { Songs.Count: > 0 } full
+            if (_songs.TryGetValue(key, out var read)) return read;
+            if (Spent) return null;
+            _reads++;
+            return _songs[key] = await QuietlyAsync(async () => await providers.GetAlbumAsync(context, album.ExternalProvider ?? provider, album.ExternalId!)) is { Songs.Count: > 0 } full
                 ? IsBy(full, provider, artistId) ? full : new Album { Title = full.Title } : null;
         }
 
-        static string AlbumKey(Album album, string provider) => $"{album.ExternalProvider ?? provider}\n{album.ExternalId}";
+        private static string AlbumKey(Album album, string provider) => $"{album.ExternalProvider ?? provider}\n{album.ExternalId}";
 
         // A service can list an album its artist only appears on, or one of a namesake.
-        bool IsBy(Album album, string provider, string artistId)
+        private bool IsBy(Album album, string provider, string artistId)
         {
             if (!string.IsNullOrWhiteSpace(album.Artist) && !MusicCatalogMerge.LeadArtistMatches(album.Artist, artistKey)) return false;
             var credited = album.Artists.Select(credit => credit.Id).Append(album.ArtistId ?? "").Select(LocalLibraryService.ParseExternalResource)
@@ -353,7 +365,7 @@ public sealed partial class LibraryArtistIndex
             return credited.Length == 0 || credited.Any(id => ServiceCatalog.Same(id.provider!, id.externalId!, provider, artistId));
         }
 
-        async Task<T?> QuietlyAsync<T>(Func<Task<T?>> read) where T : class
+        private async Task<T?> QuietlyAsync<T>(Func<Task<T?>> read) where T : class
         {
             try { return await read(); }
             catch (Exception error) when (error is not OperationCanceledException || !token.IsCancellationRequested)

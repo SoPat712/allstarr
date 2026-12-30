@@ -1,9 +1,8 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using allstarr.Core.ClientApi;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Jobs;
+using allstarr.Core.Matching;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
@@ -65,7 +64,7 @@ public sealed class PlaylistLibraryAdditions : IDurableJobHandler
 
     // One key per playlist and song, so asking again replays the earlier add instead of starting another.
     public static string RequestKey(Guid playlistLinkId, string itemId) =>
-        $"playlist-add:{playlistLinkId:N}:{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(itemId)))[..32]}";
+        $"playlist-add:{playlistLinkId:N}:{CanonicalCatalogKeys.Hash(itemId)[..32]}";
 
     public async Task<PlaylistLibraryQueueResult> QueueAsync(Guid owner, Guid playlistLinkId, PlaylistLibraryPlan plan,
         string? correlationId, CancellationToken token = default)
@@ -106,7 +105,7 @@ public sealed class PlaylistLibraryAdditions : IDurableJobHandler
         if (payload == null || payload.ItemIds == null || execution.Claim.OwnerUserId is not { } owner)
             return DurableJobCompletion.Failure("playlist_library_additions_invalid", "The saved playlist additions are invalid.");
         await using var db = await factory.CreateDbContextAsync(token);
-        var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(execution.Claim.JobId.ToString("N"))));
+        var key = CanonicalCatalogKeys.Hash(execution.Claim.JobId.ToString("N"));
         var previous = await db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.OwnerUserId == owner &&
                 item.ProviderId == "allstarr" && item.ResourceKind == CheckpointKind && item.ExternalIdHash == key)
             .OrderByDescending(item => item.SnapshotVersion).FirstOrDefaultAsync(token);
@@ -143,7 +142,7 @@ public sealed class PlaylistLibraryAdditions : IDurableJobHandler
             SnapshotVersion = (previous?.SnapshotVersion ?? 0) + 1,
             ProviderRevision = "checkpoint",
             PayloadJson = json,
-            PayloadSha256 = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json))),
+            PayloadSha256 = CanonicalCatalogKeys.Hash(json),
             CorrelationId = execution.Claim.CorrelationId,
             RetrievedAt = clock.UtcNow
         });

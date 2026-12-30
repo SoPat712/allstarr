@@ -70,150 +70,7 @@ public sealed partial class LibraryRecordingLinkJobHandler(ITrackIdentityService
             return DurableJobCompletion.Failure("library_recording_link_invalid", "The saved library linking request is invalid.");
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
         if (payload.RecordingIds is { Length: > 0 } recordings)
-        {
-            if (recordings.Length > 256 || string.IsNullOrWhiteSpace(payload.BackendLibraryId))
-                return DurableJobCompletion.Failure("library_recording_link_invalid", "The release linking request is invalid.");
-            // The replaced song's old file is back, or yet another one took its place: that swap brought its own request.
-            if (payload.Replaced is { } gone && !File.Exists(gone.Path)) return DurableJobCompletion.Success();
-            var promotionActor = new ProviderActorContext(ProviderActorKind.SystemJob, null,
-                durableJobId: execution.Claim.JobId, actingForUserId: user);
-            var listener = await db.Users.AsNoTracking().SingleAsync(item => item.Id == user && item.Enabled, cancellationToken);
-            var confirmBy = payload.ConfirmBy ?? (await db.Jobs.AsNoTracking().SingleAsync(
-                item => item.Id == execution.Claim.JobId, cancellationToken)).CreatedAt.AddMinutes(10);
-            var placedPaths = payload.Placed;
-            // Why each song still waits, for the log: the job's own message only says that something does.
-            var waiting = new Dictionary<Guid, string>();
-            void Wait(Guid id, string reason)
-            {
-                waiting[id] = reason;
-                logger?.LogInformation("Library add {JobId} is still waiting for recording {RecordingId}: {Reason}; placed file {PlacedPath}",
-                    execution.Claim.JobId, id, reason, placedPaths?.GetValueOrDefault(id));
-            }
-            DurableJobCompletion Pending(string reason)
-            {
-                if (clock.UtcNow < confirmBy) return DurableJobCompletion.Defer("library_recording_scan_pending", reason, TimeSpan.FromSeconds(30));
-                logger?.LogWarning("Library add {JobId} was not confirmed after ten minutes: {Reason} Still waiting: {Waiting}",
-                    execution.Claim.JobId, reason, waiting.Count == 0 ? "nothing else" : string.Join("; ", waiting.Select(item =>
-                        $"recording {item.Key:D}: {item.Value}" + (placedPaths?.GetValueOrDefault(item.Key) is { } path ? $" (placed file {path})" : ""))));
-                return DurableJobCompletion.Failure("library_recording_confirmation_expired",
-                    "The library song or its listener handover was not confirmed after ten minutes. Check the music folder, library scan and heart access in Jellyfin, then retry.");
-            }
-            DurableJobCompletion Unavailable()
-            {
-                logger?.LogInformation("Library add {JobId} is waiting for Jellyfin's refreshed music library", execution.Claim.JobId);
-                return Pending("Waiting for Jellyfin's refreshed music library to become available.");
-            }
-            ProtocolExecutionContext? viewer = null;
-            DateTimeOffset? scanned = null;
-            if (scanners != null)
-            {
-                try
-                {
-                    var started = clock.UtcNow;
-                    viewer = LibraryIndexExecution.Create(listener, null, execution.Claim.CorrelationId, clock, cancellationToken);
-                    await scanners.Resolve(ProtocolKind.Jellyfin).ScanAsync(viewer, new(payload.BackendLibraryId), cancellationToken);
-                    scanned = started;
-                }
-                catch (HttpRequestException) { return Unavailable(); }
-            }
-            var readable = libraryAccess == null ? null : await libraryAccess.ResolveUserAsync(user, cancellationToken);
-            var accessible = readable == null ? db.LibraryTracks.Where(item => item.OwnerUserId == user) : LibraryTrackAccess.Query(db, readable);
-            // The copies the media server no longer has are what an add hands over to the copy it placed.
-            var known = readable == null ? accessible : LibraryTrackAccess.Query(db, readable, includeGone: true);
-            var favorites = new Dictionary<Guid, Dictionary<string, Guid?>>();
-            foreach (var recordingId in recordings.Distinct())
-            {
-                var recording = await identities.ResolveRecordingAsync(promotionActor, recordingId.ToString("D"), cancellationToken);
-                if (recording == null) return DurableJobCompletion.Failure("library_recording_missing", "A promoted recording is no longer available.");
-                var placed = placedPaths?.GetValueOrDefault(recordingId);
-                var found = payload.Known?.GetValueOrDefault(recordingId);
-                if (scanned is { } at && viewer != null)
-                {
-                    try
-                    {
-                        if (!await ReplaceGoneCopiesAsync(known, viewer, payload.BackendLibraryId, recording.Id,
-                                placed, at, execution.Claim.CorrelationId, cancellationToken))
-                        {
-                            Wait(recordingId, placed == null ? "the deleted copy is not replaced yet" : "no library row at the placed path yet");
-                            continue;
-                        }
-                    }
-                    catch (HttpRequestException) { return Unavailable(); }
-                }
-                var conflicted = (await identities.LinkLibraryRecordingsAsync(promotionActor, execution.Claim.CorrelationId,
-                    recording.Id, cancellationToken: cancellationToken))?.Conflicts > 0;
-                recording = await identities.ResolveRecordingAsync(promotionActor, recordingId.ToString("D"), cancellationToken) ?? recording;
-                LibraryFileClaim? claim = null;
-                if (scanned is { } seen && (placed is not null || found is not null))
-                {
-                    claim = await ClaimLibraryFileAsync(accessible, viewer!, payload.BackendLibraryId, placed,
-                        found, seen, recording, promotionActor, execution.Claim.CorrelationId, cancellationToken);
-                    recording = claim.Recording;
-                }
-                var linked = await accessible.AsNoTracking().Where(item =>
-                    item.BackendInstanceId == listener.BackendInstanceId && item.BackendLibraryId == payload.BackendLibraryId &&
-                    item.CanonicalRecordingId == recording.Id).OrderBy(item => item.BackendItemId).Select(item => item.Id).FirstOrDefaultAsync(cancellationToken);
-                if (linked == Guid.Empty)
-                {
-                    var reason = claim?.Reason ?? (conflicted ? "link conflict" : claim?.Row != null ? "library row unpaired" : "no library row is paired with the recording yet");
-                    if (found == null || claim?.Row is not { } copy) { Wait(recordingId, reason); continue; }
-                    // The copy the library held already is the song that was added. It stays as it is, for someone to look
-                    // at, and the add does not wait on that.
-                    logger?.LogInformation("Library add {JobId} confirmed recording {RecordingId} by the library item it already held, which stays apart: {Reason}",
-                        execution.Claim.JobId, recordingId, reason);
-                    linked = copy;
-                }
-                var details = JsonSerializer.Serialize(new { RecordingId = recordingId, CanonicalRecordingId = recording.Id });
-                if (!await db.AuditEvents.AnyAsync(item => item.ActorUserId == user && item.Action == "promotion.library-linked" &&
-                        item.CorrelationId == execution.Claim.CorrelationId && item.DetailsJson == details, cancellationToken))
-                {
-                    db.AuditEvents.Add(new()
-                    {
-                        Id = Guid.CreateVersion7(),
-                        ActorUserId = user,
-                        Category = "library-promotion",
-                        Action = "promotion.library-linked",
-                        Outcome = "succeeded",
-                        DetailsJson = details,
-                        SubjectType = "library-track",
-                        SubjectId = linked.ToString("N"),
-                        CorrelationId = execution.Claim.CorrelationId,
-                        CreatedAt = clock.UtcNow
-                    });
-                    await db.SaveChangesAsync(cancellationToken);
-                    if (lyrics != null && await accessible.AsNoTracking().Where(item => item.Id == linked)
-                            .Select(item => new { item.BackendItemId, item.FilePath }).SingleOrDefaultAsync(cancellationToken) is { } song)
-                        await lyrics.HandOverAsync(song.BackendItemId, song.FilePath, cancellationToken);
-                    if (promotions != null) await promotions.PublishLinkedAdditionsAsync(user, recordingId, cancellationToken);
-                }
-                if (payload.Replaced is { } replaced && !await TakeOverAsync(db, replaced, claim?.Row ?? linked, cancellationToken))
-                {
-                    Wait(recordingId, "the playlists it was in are not updated yet");
-                    continue;
-                }
-                var hearts = await HandoverAsync(recording.Id, listener, payload.BackendLibraryId, execution, payload.RemoveKeptCopy, favorites, cancellationToken);
-                if (hearts > 0) { Wait(recordingId, $"hearts pending for {hearts} {(hearts == 1 ? "listener" : "listeners")}"); continue; }
-                if (!await db.AuditEvents.AnyAsync(item => item.ActorUserId == user && item.Action == "promotion.handover-confirmed" &&
-                        item.CorrelationId == execution.Claim.CorrelationId && item.DetailsJson == details, cancellationToken))
-                {
-                    db.AuditEvents.Add(new()
-                    {
-                        Id = Guid.CreateVersion7(),
-                        ActorUserId = user,
-                        Category = "library-promotion",
-                        Action = "promotion.handover-confirmed",
-                        Outcome = "succeeded",
-                        DetailsJson = details,
-                        SubjectType = "library-track",
-                        SubjectId = linked.ToString("N"),
-                        CorrelationId = execution.Claim.CorrelationId,
-                        CreatedAt = clock.UtcNow
-                    });
-                    await db.SaveChangesAsync(cancellationToken);
-                }
-            }
-            return waiting.Count > 0 ? Pending("Waiting for Jellyfin to confirm the library song and accept its listener handover.") : DurableJobCompletion.Success();
-        }
+            return await ConfirmAdditionsAsync(db, execution, payload, recordings, user, cancellationToken);
         if (await db.AuditEvents.AnyAsync(item => item.ActorUserId == user &&
                 item.Action == LibraryRecordingLinkQueue.CompletionAction, cancellationToken))
             return DurableJobCompletion.Success();
@@ -237,6 +94,145 @@ public sealed partial class LibraryRecordingLinkJobHandler(ITrackIdentityService
         });
         await db.SaveChangesAsync(cancellationToken);
         return DurableJobCompletion.Success();
+    }
+
+    // Songs just added to the library: done once Jellyfin lists each one and has taken over its hearts.
+    private async Task<DurableJobCompletion> ConfirmAdditionsAsync(AllstarrDbContext db, DurableJobExecutionContext execution,
+        LibraryRecordingLinkPayload payload, Guid[] recordings, Guid user, CancellationToken cancellationToken)
+    {
+        if (recordings.Length > 256 || string.IsNullOrWhiteSpace(payload.BackendLibraryId))
+            return DurableJobCompletion.Failure("library_recording_link_invalid", "The release linking request is invalid.");
+        // The replaced song's old file is back, or yet another one took its place: that swap brought its own request.
+        if (payload.Replaced is { } gone && !File.Exists(gone.Path)) return DurableJobCompletion.Success();
+        var promotionActor = new ProviderActorContext(ProviderActorKind.SystemJob, null,
+            durableJobId: execution.Claim.JobId, actingForUserId: user);
+        var listener = await db.Users.AsNoTracking().SingleAsync(item => item.Id == user && item.Enabled, cancellationToken);
+        var confirmBy = payload.ConfirmBy ?? (await db.Jobs.AsNoTracking().SingleAsync(
+            item => item.Id == execution.Claim.JobId, cancellationToken)).CreatedAt.AddMinutes(10);
+        var placedPaths = payload.Placed;
+        // Why each song still waits, for the log: the job's own message only says that something does.
+        var waiting = new Dictionary<Guid, string>();
+        void Wait(Guid id, string reason)
+        {
+            waiting[id] = reason;
+            logger?.LogInformation("Library add {JobId} is still waiting for recording {RecordingId}: {Reason}; placed file {PlacedPath}",
+                execution.Claim.JobId, id, reason, placedPaths?.GetValueOrDefault(id));
+        }
+        DurableJobCompletion Pending(string reason)
+        {
+            if (clock.UtcNow < confirmBy) return DurableJobCompletion.Defer("library_recording_scan_pending", reason, TimeSpan.FromSeconds(30));
+            logger?.LogWarning("Library add {JobId} was not confirmed after ten minutes: {Reason} Still waiting: {Waiting}",
+                execution.Claim.JobId, reason, waiting.Count == 0 ? "nothing else" : string.Join("; ", waiting.Select(item =>
+                    $"recording {item.Key:D}: {item.Value}" + (placedPaths?.GetValueOrDefault(item.Key) is { } path ? $" (placed file {path})" : ""))));
+            return DurableJobCompletion.Failure("library_recording_confirmation_expired",
+                "The library song or its listener handover was not confirmed after ten minutes. Check the music folder, library scan and heart access in Jellyfin, then retry.");
+        }
+        DurableJobCompletion Unavailable()
+        {
+            logger?.LogInformation("Library add {JobId} is waiting for Jellyfin's refreshed music library", execution.Claim.JobId);
+            return Pending("Waiting for Jellyfin's refreshed music library to become available.");
+        }
+        ProtocolExecutionContext? viewer = null;
+        DateTimeOffset? scanned = null;
+        if (scanners != null)
+        {
+            try
+            {
+                var started = clock.UtcNow;
+                viewer = LibraryIndexExecution.Create(listener, null, execution.Claim.CorrelationId, clock, cancellationToken);
+                await scanners.Resolve(ProtocolKind.Jellyfin).ScanAsync(viewer, new(payload.BackendLibraryId), cancellationToken);
+                scanned = started;
+            }
+            catch (HttpRequestException) { return Unavailable(); }
+        }
+        var readable = libraryAccess == null ? null : await libraryAccess.ResolveUserAsync(user, cancellationToken);
+        var accessible = readable == null ? db.LibraryTracks.Where(item => item.OwnerUserId == user) : LibraryTrackAccess.Query(db, readable);
+        // The copies the media server no longer has are what an add hands over to the copy it placed.
+        var known = readable == null ? accessible : LibraryTrackAccess.Query(db, readable, includeGone: true);
+        var favorites = new Dictionary<Guid, Dictionary<string, Guid?>>();
+        foreach (var recordingId in recordings.Distinct())
+        {
+            var recording = await identities.ResolveRecordingAsync(promotionActor, recordingId.ToString("D"), cancellationToken);
+            if (recording == null) return DurableJobCompletion.Failure("library_recording_missing", "A promoted recording is no longer available.");
+            var placed = placedPaths?.GetValueOrDefault(recordingId);
+            var found = payload.Known?.GetValueOrDefault(recordingId);
+            if (scanned is { } at && viewer != null)
+            {
+                try
+                {
+                    if (!await ReplaceGoneCopiesAsync(known, viewer, payload.BackendLibraryId, recording.Id,
+                            placed, at, execution.Claim.CorrelationId, cancellationToken))
+                    {
+                        Wait(recordingId, placed == null ? "the deleted copy is not replaced yet" : "no library row at the placed path yet");
+                        continue;
+                    }
+                }
+                catch (HttpRequestException) { return Unavailable(); }
+            }
+            var conflicted = (await identities.LinkLibraryRecordingsAsync(promotionActor, execution.Claim.CorrelationId,
+                recording.Id, cancellationToken: cancellationToken))?.Conflicts > 0;
+            recording = await identities.ResolveRecordingAsync(promotionActor, recordingId.ToString("D"), cancellationToken) ?? recording;
+            LibraryFileClaim? claim = null;
+            if (scanned is { } seen && (placed is not null || found is not null))
+            {
+                claim = await ClaimLibraryFileAsync(accessible, viewer!, payload.BackendLibraryId, placed,
+                    found, seen, recording, promotionActor, execution.Claim.CorrelationId, cancellationToken);
+                recording = claim.Recording;
+            }
+            var linked = await accessible.AsNoTracking().Where(item =>
+                item.BackendInstanceId == listener.BackendInstanceId && item.BackendLibraryId == payload.BackendLibraryId &&
+                item.CanonicalRecordingId == recording.Id).OrderBy(item => item.BackendItemId).Select(item => item.Id).FirstOrDefaultAsync(cancellationToken);
+            if (linked == Guid.Empty)
+            {
+                var reason = claim?.Reason ?? (conflicted ? "link conflict" : claim?.Row != null ? "library row unpaired" : "no library row is paired with the recording yet");
+                if (found == null || claim?.Row is not { } copy) { Wait(recordingId, reason); continue; }
+                // The copy the library held already is the song that was added. It stays as it is, for someone to look
+                // at, and the add does not wait on that.
+                logger?.LogInformation("Library add {JobId} confirmed recording {RecordingId} by the library item it already held, which stays apart: {Reason}",
+                    execution.Claim.JobId, recordingId, reason);
+                linked = copy;
+            }
+            var details = JsonSerializer.Serialize(new { RecordingId = recordingId, CanonicalRecordingId = recording.Id });
+            if (await RecordOnceAsync(db, user, "promotion.library-linked", details, linked, execution.Claim.CorrelationId, cancellationToken))
+            {
+                if (lyrics != null && await accessible.AsNoTracking().Where(item => item.Id == linked)
+                        .Select(item => new { item.BackendItemId, item.FilePath }).SingleOrDefaultAsync(cancellationToken) is { } song)
+                    await lyrics.HandOverAsync(song.BackendItemId, song.FilePath, cancellationToken);
+                if (promotions != null) await promotions.PublishLinkedAdditionsAsync(user, recordingId, cancellationToken);
+            }
+            if (payload.Replaced is { } replaced && !await TakeOverAsync(db, replaced, claim?.Row ?? linked, cancellationToken))
+            {
+                Wait(recordingId, "the playlists it was in are not updated yet");
+                continue;
+            }
+            var hearts = await HandoverAsync(recording.Id, listener, payload.BackendLibraryId, execution, payload.RemoveKeptCopy, favorites, cancellationToken);
+            if (hearts > 0) { Wait(recordingId, $"hearts pending for {hearts} {(hearts == 1 ? "listener" : "listeners")}"); continue; }
+            await RecordOnceAsync(db, user, "promotion.handover-confirmed", details, linked, execution.Claim.CorrelationId, cancellationToken);
+        }
+        return waiting.Count > 0 ? Pending("Waiting for Jellyfin to confirm the library song and accept its listener handover.") : DurableJobCompletion.Success();
+    }
+
+    // False when an earlier attempt of the job already recorded it.
+    private async Task<bool> RecordOnceAsync(AllstarrDbContext db, Guid user, string action, string details, Guid libraryTrackId,
+        string correlationId, CancellationToken cancellationToken)
+    {
+        if (await db.AuditEvents.AnyAsync(item => item.ActorUserId == user && item.Action == action &&
+                item.CorrelationId == correlationId && item.DetailsJson == details, cancellationToken)) return false;
+        db.AuditEvents.Add(new()
+        {
+            Id = Guid.CreateVersion7(),
+            ActorUserId = user,
+            Category = "library-promotion",
+            Action = action,
+            Outcome = "succeeded",
+            DetailsJson = details,
+            SubjectType = "library-track",
+            SubjectId = libraryTrackId.ToString("N"),
+            CorrelationId = correlationId,
+            CreatedAt = clock.UtcNow
+        });
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
     }
 }
 

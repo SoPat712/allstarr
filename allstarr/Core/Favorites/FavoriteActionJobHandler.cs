@@ -78,26 +78,8 @@ public sealed class FavoriteActionJobHandler(
                 actions = actions.Where(action => action.ActionType == FavoriteActionPipeline.VirtualLikedAction).ToList();
                 await SaveFencedAsync(database, context.Claim, cancellationToken);
             }
-
-            var retired = actions.Where(action => action.ActionType is
-                "match" or "place" or "enrich" or "refresh" or "lastfm").ToArray();
-            if (retired.Length > 0)
-            {
-                if (!await IsCurrentAsync(context.Claim, favoriteEvent.Id, cancellationToken))
-                    return DurableJobCompletion.Cancelled();
-
-                foreach (var action in retired)
-                {
-                    action.State = FavoriteActionState.Cancelled;
-                    action.LastErrorCode = "favorite_action_retired";
-                    action.LastErrorMessage = "This favorite action is no longer supported.";
-                    action.CompletedAt = clock.UtcNow;
-                    action.UpdatedAt = clock.UtcNow;
-                    action.Revision++;
-                }
-
-                await SaveFencedAsync(database, context.Claim, cancellationToken);
-            }
+            if (!await RetireOldActionsAsync(database, context.Claim, favoriteEvent, actions, cancellationToken))
+                return DurableJobCompletion.Cancelled();
 
             foreach (var action in actions.Where(action => action.State != FavoriteActionState.Cancelled))
             {
@@ -114,109 +96,14 @@ public sealed class FavoriteActionJobHandler(
                 action.Revision++;
                 await SaveFencedAsync(database, context.Claim, cancellationToken);
 
-                FavoriteActionExecutionResult result;
-                if (action.ActionType == FavoriteActionPipeline.VirtualLikedAction)
-                {
-                    if (!await IsCurrentAsync(context.Claim, favoriteEvent.Id, cancellationToken))
-                        return DurableJobCompletion.Cancelled();
-
-                    result = await ApplyVirtualLikedStateAsync(database, favoriteEvent, context.Claim, cancellationToken);
-                    if (result.ErrorCode == SupersededCode)
-                        return DurableJobCompletion.Cancelled();
-
-                    if (result.Succeeded && providerGateway != null &&
-                        favoriteEvent.Operation == FavoriteOperation.Favorite)
-                    {
-                        if (!await IsCurrentAsync(context.Claim, favoriteEvent.Id, cancellationToken))
-                            return DurableJobCompletion.Cancelled();
-
-                        var protocol = favoriteEvent.Protocol == "jellyfin"
-                            ? ProtocolKind.Jellyfin
-                            : ProtocolKind.Subsonic;
-                        var execution = new ProtocolExecutionContext(
-                            protocol,
-                            favoriteEvent.BackendInstanceId,
-                            favoriteEvent.BackendPrincipalId,
-                            new AllstarrPrincipal(
-                                favoriteEvent.OwnerUserId,
-                                favoriteEvent.Protocol,
-                                favoriteEvent.BackendInstanceId,
-                                favoriteEvent.BackendPrincipalId,
-                                "User",
-                                false),
-                            favoriteEvent.CorrelationId,
-                            clock.UtcNow.AddSeconds(30),
-                            cancellationToken);
-                        await providerGateway.RememberTrackAsync(execution, favoriteEvent.ItemId);
-
-                        if (!await IsCurrentAsync(context.Claim, favoriteEvent.Id, cancellationToken))
-                            return DurableJobCompletion.Cancelled();
-                    }
-                }
-                else if (action.ActionType is "download" or "add-to-library" &&
-                         _executors.TryGetValue(action.ActionType, out var executor))
-                {
-                    try
-                    {
-                        result = await executor.ExecuteAsync(favoriteEvent, action, context.Claim.AttemptNumber, cancellationToken);
-                    }
-                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                    {
-                        return await CancelAsync(context.Claim, favoriteEvent.Id);
-                    }
-                    catch
-                    {
-                        result = FavoriteActionExecutionResult.Retry(
-                            "favorite_action_exception", "The favorite action failed and can be retried.");
-                    }
-
-                    if (!await IsCurrentAsync(context.Claim, favoriteEvent.Id, cancellationToken))
-                        return DurableJobCompletion.Cancelled();
-                }
-                else
-                {
-                    result = FavoriteActionExecutionResult.Failure(
-                        "favorite_action_unsupported", "The configured favorite action is not available.");
-                }
-
+                if (await RunActionAsync(database, context.Claim, favoriteEvent, action, cancellationToken) is not { } result)
+                    return DurableJobCompletion.Cancelled();
                 if (!result.Succeeded)
                 {
                     if (result.ErrorCode == SupersededCode ||
                         !await IsCurrentAsync(context.Claim, favoriteEvent.Id, cancellationToken))
                         return DurableJobCompletion.Cancelled();
-
-                    var code = SafeOperationalText.Sanitize(result.ErrorCode, 100) ?? "favorite_action_failed";
-                    var message = SafeOperationalText.Sanitize(result.SafeMessage) ??
-                                  "The favorite action did not complete.";
-                    if (result.WaitUntil is { } until)
-                    {
-                        // A waiting download is still on its way: the keep shows as in progress, with its turn.
-                        action.State = FavoriteActionState.Pending;
-                        action.LastErrorCode = code;
-                        action.LastErrorMessage = message;
-                        action.WaitingUntil = until;
-                        action.UpdatedAt = clock.UtcNow;
-                        action.Revision++;
-                        favoriteEvent.State = FavoriteEventState.Pending;
-                        favoriteEvent.UpdatedAt = clock.UtcNow;
-                        favoriteEvent.Revision++;
-                        await SaveFencedAsync(database, context.Claim, cancellationToken);
-                        return DurableJobCompletion.WaitUntil(code, message, until, countsDeferral: !result.PlannedWait);
-                    }
-                    action.State = FavoriteActionState.Failed;
-                    action.LastErrorCode = code;
-                    action.LastErrorMessage = message;
-                    action.UpdatedAt = clock.UtcNow;
-                    action.Revision++;
-                    favoriteEvent.State = FavoriteEventState.Failed;
-                    favoriteEvent.LastErrorCode = code;
-                    favoriteEvent.LastErrorMessage = message;
-                    favoriteEvent.UpdatedAt = clock.UtcNow;
-                    favoriteEvent.Revision++;
-                    await SaveFencedAsync(database, context.Claim, cancellationToken);
-                    return result.Retryable
-                        ? DurableJobCompletion.Retry(code, message)
-                        : DurableJobCompletion.Failure(code, message);
+                    return await RecordFailureAsync(database, context.Claim, favoriteEvent, action, result, cancellationToken);
                 }
 
                 if (!await IsCurrentAsync(context.Claim, favoriteEvent.Id, cancellationToken))
@@ -231,16 +118,7 @@ public sealed class FavoriteActionJobHandler(
 
             if (!await IsCurrentAsync(context.Claim, favoriteEvent.Id, cancellationToken))
                 return DurableJobCompletion.Cancelled();
-            if (taste != null && tasteTracks != null && favoriteEvent.Operation == FavoriteOperation.Favorite &&
-                !favoriteEvent.PolicySnapshotJson.Contains("spotify-likes-import", StringComparison.Ordinal))
-            {
-                var track = await tasteTracks.ResolveAsync(new(new(favoriteEvent.OwnerUserId, favoriteEvent.Protocol, favoriteEvent.BackendInstanceId),
-                    PlaybackTransition.Submission, favoriteEvent.ItemId, null, null, null, favoriteEvent.CreatedAt, favoriteEvent.EventKey), cancellationToken);
-                if (track != null)
-                    await taste.ObserveHeartAsync(favoriteEvent.OwnerUserId, favoriteEvent.EventKey,
-                        new() { Id = favoriteEvent.ItemId, CanonicalRecordingId = track.CanonicalRecordingId, Artist = track.Artist },
-                        favoriteEvent.CreatedAt, cancellationToken);
-            }
+            await ObserveHeartAsync(favoriteEvent, cancellationToken);
             if (!await IsCurrentAsync(context.Claim, favoriteEvent.Id, cancellationToken))
                 return DurableJobCompletion.Cancelled();
 
@@ -258,6 +136,120 @@ public sealed class FavoriteActionJobHandler(
         catch (DbUpdateConcurrencyException)
         {
             return DurableJobCompletion.Cancelled();
+        }
+    }
+
+    // Actions older versions queued. False when the event was replaced meanwhile.
+    private async Task<bool> RetireOldActionsAsync(AllstarrDbContext database, DurableJobClaim claim,
+        FavoriteEventRecord favoriteEvent, IReadOnlyList<FavoriteActionRecord> actions, CancellationToken cancellationToken)
+    {
+        var retired = actions.Where(action => action.ActionType is
+            "match" or "place" or "enrich" or "refresh" or "lastfm").ToArray();
+        if (retired.Length == 0) return true;
+        if (!await IsCurrentAsync(claim, favoriteEvent.Id, cancellationToken)) return false;
+        foreach (var action in retired)
+        {
+            action.State = FavoriteActionState.Cancelled;
+            action.LastErrorCode = "favorite_action_retired";
+            action.LastErrorMessage = "This favorite action is no longer supported.";
+            action.CompletedAt = clock.UtcNow;
+            action.UpdatedAt = clock.UtcNow;
+            action.Revision++;
+        }
+        await SaveFencedAsync(database, claim, cancellationToken);
+        return true;
+    }
+
+    // Null when a newer request replaced this one.
+    private async Task<FavoriteActionExecutionResult?> RunActionAsync(AllstarrDbContext database, DurableJobClaim claim,
+        FavoriteEventRecord favoriteEvent, FavoriteActionRecord action, CancellationToken cancellationToken)
+    {
+        if (action.ActionType == FavoriteActionPipeline.VirtualLikedAction)
+        {
+            if (!await IsCurrentAsync(claim, favoriteEvent.Id, cancellationToken)) return null;
+            var liked = await ApplyVirtualLikedStateAsync(database, favoriteEvent, claim, cancellationToken);
+            if (liked.ErrorCode == SupersededCode) return null;
+            if (!liked.Succeeded || providerGateway == null || favoriteEvent.Operation != FavoriteOperation.Favorite) return liked;
+
+            if (!await IsCurrentAsync(claim, favoriteEvent.Id, cancellationToken)) return null;
+            await providerGateway.RememberTrackAsync(OwnerExecution(favoriteEvent, cancellationToken), favoriteEvent.ItemId);
+            return await IsCurrentAsync(claim, favoriteEvent.Id, cancellationToken) ? liked : null;
+        }
+        if (action.ActionType is not ("download" or "add-to-library") || !_executors.TryGetValue(action.ActionType, out var executor))
+            return FavoriteActionExecutionResult.Failure(
+                "favorite_action_unsupported", "The configured favorite action is not available.");
+
+        FavoriteActionExecutionResult result;
+        try
+        {
+            result = await executor.ExecuteAsync(favoriteEvent, action, claim.AttemptNumber, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            result = FavoriteActionExecutionResult.Retry(
+                "favorite_action_exception", "The favorite action failed and can be retried.");
+        }
+        return await IsCurrentAsync(claim, favoriteEvent.Id, cancellationToken) ? result : null;
+    }
+
+    private ProtocolExecutionContext OwnerExecution(FavoriteEventRecord favoriteEvent, CancellationToken cancellationToken) => new(
+        favoriteEvent.Protocol == "jellyfin" ? ProtocolKind.Jellyfin : ProtocolKind.Subsonic,
+        favoriteEvent.BackendInstanceId,
+        favoriteEvent.BackendPrincipalId,
+        new AllstarrPrincipal(favoriteEvent.OwnerUserId, favoriteEvent.Protocol, favoriteEvent.BackendInstanceId,
+            favoriteEvent.BackendPrincipalId, "User", false),
+        favoriteEvent.CorrelationId,
+        clock.UtcNow.AddSeconds(30),
+        cancellationToken);
+
+    private async Task<DurableJobCompletion> RecordFailureAsync(AllstarrDbContext database, DurableJobClaim claim,
+        FavoriteEventRecord favoriteEvent, FavoriteActionRecord action, FavoriteActionExecutionResult result, CancellationToken cancellationToken)
+    {
+        var code = SafeOperationalText.Sanitize(result.ErrorCode, 100) ?? "favorite_action_failed";
+        var message = SafeOperationalText.Sanitize(result.SafeMessage) ??
+                      "The favorite action did not complete.";
+        if (result.WaitUntil is { } until)
+        {
+            // A waiting download is still on its way: the keep shows as in progress, with its turn.
+            action.State = FavoriteActionState.Pending;
+            action.LastErrorCode = code;
+            action.LastErrorMessage = message;
+            action.WaitingUntil = until;
+            action.UpdatedAt = clock.UtcNow;
+            action.Revision++;
+            favoriteEvent.State = FavoriteEventState.Pending;
+            favoriteEvent.UpdatedAt = clock.UtcNow;
+            favoriteEvent.Revision++;
+            await SaveFencedAsync(database, claim, cancellationToken);
+            return DurableJobCompletion.WaitUntil(code, message, until, countsDeferral: !result.PlannedWait);
+        }
+        action.State = FavoriteActionState.Failed;
+        action.LastErrorCode = code;
+        action.LastErrorMessage = message;
+        action.UpdatedAt = clock.UtcNow;
+        action.Revision++;
+        favoriteEvent.State = FavoriteEventState.Failed;
+        favoriteEvent.LastErrorCode = code;
+        favoriteEvent.LastErrorMessage = message;
+        favoriteEvent.UpdatedAt = clock.UtcNow;
+        favoriteEvent.Revision++;
+        await SaveFencedAsync(database, claim, cancellationToken);
+        return result.Retryable
+            ? DurableJobCompletion.Retry(code, message)
+            : DurableJobCompletion.Failure(code, message);
+    }
+
+    private async Task ObserveHeartAsync(FavoriteEventRecord favoriteEvent, CancellationToken cancellationToken)
+    {
+        if (taste != null && tasteTracks != null && favoriteEvent.Operation == FavoriteOperation.Favorite &&
+            !favoriteEvent.PolicySnapshotJson.Contains("spotify-likes-import", StringComparison.Ordinal))
+        {
+            var track = await tasteTracks.ResolveAsync(new(new(favoriteEvent.OwnerUserId, favoriteEvent.Protocol, favoriteEvent.BackendInstanceId),
+                PlaybackTransition.Submission, favoriteEvent.ItemId, null, null, null, favoriteEvent.CreatedAt, favoriteEvent.EventKey), cancellationToken);
+            if (track != null)
+                await taste.ObserveHeartAsync(favoriteEvent.OwnerUserId, favoriteEvent.EventKey,
+                    new() { Id = favoriteEvent.ItemId, CanonicalRecordingId = track.CanonicalRecordingId, Artist = track.Artist },
+                    favoriteEvent.CreatedAt, cancellationToken);
         }
     }
 
@@ -282,8 +274,7 @@ public sealed class FavoriteActionJobHandler(
                 (!allowCancellation && job.CancellationRequestedAt != null))
                 throw new DbUpdateConcurrencyException("The favorite execution is no longer current.");
 
-            // Fence the action writes against recovery, re-claim and cancellation in
-            // the same SaveChanges transaction, without changing the job's revision.
+            // Saved with the actions, so a job that was reclaimed or cancelled meanwhile can't write them.
             database.Attach(job).Property(item => item.Revision).IsModified = true;
             try
             {
@@ -294,8 +285,7 @@ public sealed class FavoriteActionJobHandler(
             }
             catch (DbUpdateConcurrencyException) when (attempt < 2)
             {
-                // A progress write may change only the job revision. Retry with a
-                // fresh fence; a changed generation or cancellation fails above.
+                // Writing the job's progress changes its revision too; anything else that changed fails above.
             }
             finally
             {
@@ -438,8 +428,7 @@ public sealed class FavoriteActionJobHandler(
             }
             catch (DbUpdateConcurrencyException) when (attempt == 0)
             {
-                // Reload all rows on the second pass. A superseding event may have
-                // changed either the event or an action while the handler was waiting.
+                // A newer request changed the event or an action meanwhile; the second pass reads them again.
             }
         }
 

@@ -1,4 +1,5 @@
 using allstarr.Core.Matching;
+using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Core.Playlists.Targets;
@@ -58,7 +59,7 @@ public sealed record VirtualPlaylistReadModel(
     public long DurationMilliseconds => SummaryDurationMilliseconds ?? Tracks.Sum(track => track.DurationMilliseconds ?? 0);
     public string? BackendOwner { get; init; }
     public bool? BackendPublic { get; init; }
-    public allstarr.Core.Music.MixCoverInput? MixCover { get; init; }
+    public MixCoverInput? MixCover { get; init; }
     // A cover that is the service's own artwork is read with its owner's service account, so the owner is kept only
     // when the owner is the one reading the playlist. Anyone else gets no owner and the service is never asked.
     public Guid? CoverOwner { get; init; }
@@ -114,7 +115,7 @@ public sealed class PlaylistVirtualizationService(
     DurablePlaylistProjectionReader projections,
     IBackendLibraryAccessResolver libraryAccess,
     IBackendPlaylistTargetResolver? targets = null,
-    allstarr.Core.Music.PersonalMixService? personalMixes = null,
+    PersonalMixService? personalMixes = null,
     Smart.SmartPlaylistService? smartPlaylists = null) : IPlaylistVirtualizationService
 {
     public const string IdPrefix = "allstarr-vpl-";
@@ -229,7 +230,7 @@ public sealed class PlaylistVirtualizationService(
         foreach (var link in authorizedLinks)
         {
             if (!publishedProjections.TryGetValue(link.Id, out var projection)) continue;
-            if (allstarr.Core.Music.PersonalMixService.IsExternalLink(link) || link.ProjectionMode == PlaylistProjectionMode.Target)
+            if (PersonalMixService.IsExternalLink(link) || link.ProjectionMode == PlaylistProjectionMode.Target)
             {
                 var playlist = await ReadCoreAsync(context, CreateProtocolId(link.Id), null, token, projection, authorizedTargetIds);
                 if (playlist != null) result.Add(playlist with
@@ -283,7 +284,7 @@ public sealed class PlaylistVirtualizationService(
         foreach (var link in links)
         {
             if (link.ProjectionMode == PlaylistProjectionMode.Target) continue;
-            if (hidden == null ? allstarr.Core.Music.PersonalMixService.IsExternalLink(link) : hidden.Contains(link.Id)) continue;
+            if (hidden == null ? PersonalMixService.IsExternalLink(link) : hidden.Contains(link.Id)) continue;
             count++;
         }
         return count + (personalMixes == null ? 0 : await personalMixes.PublishedCountAsync(context, token)) +
@@ -364,8 +365,11 @@ public sealed class PlaylistVirtualizationService(
                 ?? (smartPlaylists == null ? null : (await smartPlaylists.PublishedAsync(context, cancellationToken, linkId)).SingleOrDefault(item => item.LinkId == linkId));
         if (selected.Length != 1) return null;
         var link = selected[0];
-        if (personalMixes == null ? allstarr.Core.Music.PersonalMixService.IsExternalLink(link) :
+        var externalMix = PersonalMixService.IsExternalLink(link);
+        if (personalMixes == null ? externalMix :
             !await personalMixes.IsExternalVisibleAsync(context, link, cancellationToken)) return null;
+        var targetContext = new BackendPlaylistTargetContext(link.TargetBackendInstanceId, context.VerifiedBackendPrincipalId,
+            link.OwnerUserId == actor.EffectiveUserId ? link.TargetCredentialReferenceId?.ToString() : null);
         BackendPlaylistSnapshot? authorizedTarget = null;
         Task<BackendLibraryAccess>? accessRead = null;
         if (!string.IsNullOrWhiteSpace(link.TargetPlaylistId) &&
@@ -375,9 +379,7 @@ public sealed class PlaylistVirtualizationService(
             if (targets == null) return null;
             // Library permissions can need their own media server call; it runs while the playlist itself is read.
             accessRead = libraryAccess.ResolveAsync(context, cancellationToken);
-            var read = await targets.Resolve(link.TargetProtocol).ReadAsync(
-                new BackendPlaylistTargetContext(link.TargetBackendInstanceId, context.VerifiedBackendPrincipalId,
-                    link.OwnerUserId == actor.EffectiveUserId ? link.TargetCredentialReferenceId?.ToString() : null), link.TargetPlaylistId, cancellationToken);
+            var read = await targets.Resolve(link.TargetProtocol).ReadAsync(targetContext, link.TargetPlaylistId, cancellationToken);
             if (!read.IsSuccess || read.Value == null) return null;
             authorizedTarget = read.Value;
         }
@@ -391,12 +393,10 @@ public sealed class PlaylistVirtualizationService(
         // in it themselves stay in view after the source's songs.
         var own = selectedMode == PlaylistProjectionMode.Resolved && link.DestinationMode == PlaylistDestinationMode.Existing &&
             link.PreserveManualEntries && !string.IsNullOrWhiteSpace(link.TargetPlaylistId) &&
-            !allstarr.Core.Music.PersonalMixService.IsExternalLink(link);
+            !externalMix;
         if (own && authorizedTarget == null && targets != null)
         {
-            var mine = await targets.Resolve(link.TargetProtocol).ReadAsync(
-                new BackendPlaylistTargetContext(link.TargetBackendInstanceId, context.VerifiedBackendPrincipalId,
-                    link.OwnerUserId == actor.EffectiveUserId ? link.TargetCredentialReferenceId?.ToString() : null), link.TargetPlaylistId!, cancellationToken);
+            var mine = await targets.Resolve(link.TargetProtocol).ReadAsync(targetContext, link.TargetPlaylistId!, cancellationToken);
             if (mine.IsSuccess) authorizedTarget = mine.Value;
         }
         var snapshot = await db.PlaylistSourceSnapshots.AsNoTracking()
@@ -424,23 +424,9 @@ public sealed class PlaylistVirtualizationService(
             link.TargetProtocol is "subsonic" or "opensubsonic" or "navidrome" &&
             backendIds.Length > 0)
         {
-            if (backendIds.Any(id => !libraryTracks.ContainsKey(id))) return null;
-            if (targets == null) return null;
-            var nativeResult = await targets.Resolve(link.TargetProtocol).ReadItemsAsync(
-                new BackendPlaylistTargetContext(
-                    link.TargetBackendInstanceId,
-                    context.VerifiedBackendPrincipalId,
-                    link.OwnerUserId == actor.EffectiveUserId ? link.TargetCredentialReferenceId?.ToString() : null),
-                backendIds,
-                cancellationToken);
-            if (!nativeResult.IsSuccess || nativeResult.Value == null) return null;
-            var hydrated = new Dictionary<string, BackendPlaylistMember>(StringComparer.Ordinal);
-            foreach (var member in nativeResult.Value)
-            {
-                if (!hydrated.TryAdd(member.BackendItemId, member)) return null;
-            }
-            if (backendIds.Any(id => !hydrated.ContainsKey(id))) return null;
-            nativeItems = hydrated;
+            if (backendIds.Any(id => !libraryTracks.ContainsKey(id)) || targets == null) return null;
+            nativeItems = await ReadNativeItemsAsync(targets.Resolve(link.TargetProtocol), targetContext, backendIds, cancellationToken);
+            if (nativeItems == null) return null;
         }
         var sourceByPosition = projection.SourceEntries.ToDictionary(item => item.Position);
         var resolvedTracks = entries
@@ -457,61 +443,10 @@ public sealed class PlaylistVirtualizationService(
         var targetTracks = targetSnapshot == null
             ? null
             : ToTargetVirtualTracks(targetSnapshot);
-        var tracks = PlaylistProjectionSelector.Select(
-            selectedMode,
-            sourceTracks,
-            resolvedTracks,
-            targetTracks);
+        var tracks = PlaylistProjectionSelector.Select(selectedMode, sourceTracks, resolvedTracks, targetTracks);
         if (tracks == null) return null;
         if (own && authorizedTarget != null)
-        {
-            // Each source song shown stands for its one entry in the playlist; any other copy is the listener's and shows
-            // after the source's songs, as it sits in the playlist itself.
-            var shown = tracks.Where(item => item.RouteKind == TrackRouteKind.Local)
-                .GroupBy(item => Key(item.BackendItemId), StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, _ => 1, StringComparer.Ordinal);
-            var added = ToTargetVirtualTracks(authorizedTarget).Where(item =>
-            {
-                var key = Key(item.BackendItemId);
-                if (shown.GetValueOrDefault(key) == 0) return true;
-                shown[key]--;
-                return false;
-            }).ToArray();
-            if (added.Length > 0)
-            {
-                // A song the media server no longer has may linger in its playlist; it is not a song to show.
-                var gone = LibraryTrackRecord.Gone;
-                var missing = (await db.LibraryTracks.AsNoTracking()
-                    .Where(item => item.BackendInstanceId == link.TargetBackendInstanceId && item.IndexedAt == gone)
-                    .Select(item => item.BackendItemId).Distinct().ToListAsync(cancellationToken)).Select(Key).ToHashSet(StringComparer.Ordinal);
-                added = added.Where(item => !missing.Contains(Key(item.BackendItemId))).ToArray();
-                // The playlist names these songs only by id; the library index knows what they are called. Apps get the
-                // media server's own entry either way, so this is what the dashboard shows for them.
-                var addedIds = added.SelectMany(item => Guid.TryParse(item.BackendItemId, out var id)
-                    ? new[] { item.BackendItemId, id.ToString("N"), id.ToString("D") } : [item.BackendItemId])
-                    .Distinct(StringComparer.Ordinal).ToArray();
-                var addedCopies = (await LibraryTrackAccess.Query(db, context, access)
-                    .Where(item => item.BackendInstanceId == link.TargetBackendInstanceId && addedIds.Contains(item.BackendItemId))
-                    .OrderBy(item => item.BackendLibraryId).ThenBy(item => item.Id)
-                    .ToListAsync(cancellationToken))
-                    .GroupBy(item => Key(item.BackendItemId), StringComparer.Ordinal)
-                    .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-                var next = tracks.Count;
-                tracks = tracks.Concat(added.Select((item, index) =>
-                    addedCopies.TryGetValue(Key(item.BackendItemId), out var copy)
-                        ? item with
-                        {
-                            SourcePosition = next + index,
-                            Title = copy.Title,
-                            Artist = string.IsNullOrWhiteSpace(copy.Artist) ? item.Artist : copy.Artist,
-                            Album = copy.Album,
-                            AlbumArtist = copy.AlbumArtist,
-                            DurationMilliseconds = item.DurationMilliseconds ?? copy.DurationMilliseconds,
-                            CoverArtReference = copy.CoverArtReference
-                        }
-                        : item with { SourcePosition = next + index })).ToArray();
-            }
-        }
+            tracks = await WithListenerSongsAsync(db, context, access, link.TargetBackendInstanceId, authorizedTarget, tracks, cancellationToken);
         var name = targetSnapshot != null ? targetSnapshot.Name : own && authorizedTarget != null ? authorizedTarget.Name : projection.Name;
         var description = targetSnapshot == null ? projection.Description : targetSnapshot.Description;
         var artwork = targetSnapshot == null
@@ -529,14 +464,82 @@ public sealed class PlaylistVirtualizationService(
             PlaylistKind = PlaylistSourceKinds.Label((await PlaylistSourceKinds.LatestAsync(db, [link.Id], cancellationToken)).GetValueOrDefault(link.Id)),
             BackendOwner = link.Mode == PlaylistLinkMode.Virtual ? null : authorizedTarget?.Owner,
             BackendPublic = link.Mode == PlaylistLinkMode.Virtual ? null : authorizedTarget?.IsPublic,
-            MixCover = allstarr.Core.Music.PersonalMixService.IsExternalLink(link)
+            MixCover = externalMix
                 ? new(link.Id.ToString(), snapshot.SnapshotVersion, "external", Source: link.SourceProviderId,
                     SourcePlaylistId: link.SourcePlaylistId, Name: DisplayName(link.SourceProviderId, name), Count: tracks.Count) : null,
-            Mix = allstarr.Core.Music.PersonalMixService.IsExternalLink(link)
+            Mix = externalMix
                 ? new("external", "yourServices", link.SourceProviderId, snapshot.PublishedAt) : null
         };
-        if (!allstarr.Core.Music.PersonalMixService.IsExternalLink(link) || personalMixes == null) return result;
-        result = await personalMixes.FilterExternalTracksAsync(context, result, cancellationToken);
+        return externalMix && personalMixes != null
+            ? await WithExternalMixAsync(personalMixes, context, link, result, publishedProjection == null ? projection : null, cancellationToken)
+            : result;
+    }
+
+    // Null when the media server doesn't answer for each of the ids exactly once.
+    private static async Task<IReadOnlyDictionary<string, BackendPlaylistMember>?> ReadNativeItemsAsync(
+        IBackendPlaylistTarget target, BackendPlaylistTargetContext context, string[] backendIds, CancellationToken cancellationToken)
+    {
+        var nativeResult = await target.ReadItemsAsync(context, backendIds, cancellationToken);
+        if (!nativeResult.IsSuccess || nativeResult.Value == null) return null;
+        var hydrated = new Dictionary<string, BackendPlaylistMember>(StringComparer.Ordinal);
+        foreach (var member in nativeResult.Value)
+            if (!hydrated.TryAdd(member.BackendItemId, member)) return null;
+        return backendIds.All(hydrated.ContainsKey) ? hydrated : null;
+    }
+
+    // Each source song shown stands for its one entry in the playlist; any other copy is the listener's and comes after.
+    private static async Task<IReadOnlyList<VirtualPlaylistTrack>> WithListenerSongsAsync(AllstarrDbContext db, ProtocolExecutionContext context,
+        BackendLibraryAccess access, string backendInstanceId, BackendPlaylistSnapshot target, IReadOnlyList<VirtualPlaylistTrack> tracks,
+        CancellationToken cancellationToken)
+    {
+        var shown = tracks.Where(item => item.RouteKind == TrackRouteKind.Local)
+            .GroupBy(item => Key(item.BackendItemId), StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, _ => 1, StringComparer.Ordinal);
+        var added = ToTargetVirtualTracks(target).Where(item =>
+        {
+            var key = Key(item.BackendItemId);
+            if (shown.GetValueOrDefault(key) == 0) return true;
+            shown[key]--;
+            return false;
+        }).ToArray();
+        if (added.Length == 0) return tracks;
+        // A song the media server no longer has may linger in its playlist; it is not a song to show.
+        var gone = LibraryTrackRecord.Gone;
+        var missing = (await db.LibraryTracks.AsNoTracking()
+            .Where(item => item.BackendInstanceId == backendInstanceId && item.IndexedAt == gone)
+            .Select(item => item.BackendItemId).Distinct().ToListAsync(cancellationToken)).Select(Key).ToHashSet(StringComparer.Ordinal);
+        added = added.Where(item => !missing.Contains(Key(item.BackendItemId))).ToArray();
+        // The playlist names these songs only by id, so the dashboard shows what the library index calls them.
+        var addedIds = added.SelectMany(item => Guid.TryParse(item.BackendItemId, out var id)
+            ? new[] { item.BackendItemId, id.ToString("N"), id.ToString("D") } : [item.BackendItemId])
+            .Distinct(StringComparer.Ordinal).ToArray();
+        var addedCopies = (await LibraryTrackAccess.Query(db, context, access)
+            .Where(item => item.BackendInstanceId == backendInstanceId && addedIds.Contains(item.BackendItemId))
+            .OrderBy(item => item.BackendLibraryId).ThenBy(item => item.Id)
+            .ToListAsync(cancellationToken))
+            .GroupBy(item => Key(item.BackendItemId), StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var next = tracks.Count;
+        return tracks.Concat(added.Select((item, index) =>
+            addedCopies.TryGetValue(Key(item.BackendItemId), out var copy)
+                ? item with
+                {
+                    SourcePosition = next + index,
+                    Title = copy.Title,
+                    Artist = string.IsNullOrWhiteSpace(copy.Artist) ? item.Artist : copy.Artist,
+                    Album = copy.Album,
+                    AlbumArtist = copy.AlbumArtist,
+                    DurationMilliseconds = item.DurationMilliseconds ?? copy.DurationMilliseconds,
+                    CoverArtReference = copy.CoverArtReference
+                }
+                : item with { SourcePosition = next + index })).ToArray();
+    }
+
+    // A service's mix without the songs the listener filters out. Only an opened mix reads its cover.
+    private static async Task<VirtualPlaylistReadModel> WithExternalMixAsync(PersonalMixService mixes, ProtocolExecutionContext context,
+        PlaylistLinkRecord link, VirtualPlaylistReadModel result, DurablePlaylistProjection? opened, CancellationToken cancellationToken)
+    {
+        result = await mixes.FilterExternalTracksAsync(context, result, cancellationToken);
         var seen = new HashSet<(TrackRouteKind Kind, string? Provider, string Id)>();
         var uniqueTracks = result.Tracks.Where(track => track.RouteKind switch
         {
@@ -546,10 +549,10 @@ public sealed class PlaylistVirtualizationService(
             _ => true
         }).ToArray();
         var cover = result.MixCover is { } current ? current with { Count = uniqueTracks.Length } : null;
-        if (publishedProjection == null)
+        if (opened != null)
         {
-            cover = allstarr.Core.Music.MixCoverInput.From(await personalMixes.GetCoverAsync(
-                link.OwnerUserId, link.Id, cancellationToken, projection));
+            cover = MixCoverInput.From(await mixes.GetCoverAsync(
+                link.OwnerUserId, link.Id, cancellationToken, opened));
             if (cover.Kind == "external")
                 cover = cover with { Source = link.SourceProviderId, SourcePlaylistId = link.SourcePlaylistId };
         }
@@ -557,7 +560,7 @@ public sealed class PlaylistVirtualizationService(
         {
             Tracks = uniqueTracks,
             MixCover = cover,
-            CoverOwner = cover?.ServiceArtwork != null && link.OwnerUserId == actor.EffectiveUserId ? link.OwnerUserId : null
+            CoverOwner = cover?.ServiceArtwork != null && link.OwnerUserId == context.Actor!.EffectiveUserId ? link.OwnerUserId : null
         };
     }
 

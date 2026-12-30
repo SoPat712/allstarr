@@ -71,20 +71,8 @@ public sealed class CrossProviderLinkResolver(
             if (!registry.TryGetCapability<IProviderMetadataCapability>(providerId, ProviderCapabilityKind.Metadata, out var metadata) || metadata == null) continue;
             try
             {
-                ProviderAccountContext? account = null;
-                if (accounts != null && descriptor.AccountRequirement != ProviderAccountRequirement.None)
-                {
-                    var principal = actor.BackendPrincipal;
-                    var resolved = await accounts.ResolveAsync(new(new(userId, principal?.BackendType ?? "allstarr",
-                        principal?.BackendInstanceId ?? "cross-links", principal?.PrincipalId ?? userId.ToString("N"),
-                        "", false), providerId, "metadata", AllowedScopes: descriptor.AllowedAccountScopes), timeout.Token);
-                    if (resolved != null)
-                    {
-                        var saved = resolved.Account;
-                        account = new(saved.Id, saved.ProviderId, saved.Scope, saved.Revision, saved.Enabled,
-                            saved.OwnerUserId, resolved.Reason, saved.SecretReferenceId);
-                    }
-                }
+                var account = descriptor.AccountRequirement == ProviderAccountRequirement.None ? null
+                    : await AccountAsync(providerId, descriptor, actor, userId, timeout.Token);
                 if (descriptor.AccountRequirement == ProviderAccountRequirement.Required && account == null) continue;
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
                 deadline.CancelAfter(TimeSpan.FromSeconds(10));
@@ -185,6 +173,19 @@ public sealed class CrossProviderLinkResolver(
         }
         cancellationToken.ThrowIfCancellationRequested();
         return results;
+    }
+
+    private async Task<ProviderAccountContext?> AccountAsync(string providerId, ProviderCapabilityDescriptor descriptor, ProviderActorContext actor,
+        Guid userId, CancellationToken cancellationToken)
+    {
+        if (accounts == null) return null;
+        var principal = actor.BackendPrincipal;
+        var resolved = await accounts.ResolveAsync(new(new(userId, principal?.BackendType ?? "allstarr",
+            principal?.BackendInstanceId ?? "cross-links", principal?.PrincipalId ?? userId.ToString("N"),
+            "", false), providerId, "metadata", AllowedScopes: descriptor.AllowedAccountScopes), cancellationToken);
+        return resolved?.Account is { } saved
+            ? new(saved.Id, saved.ProviderId, saved.Scope, saved.Revision, saved.Enabled, saved.OwnerUserId, resolved.Reason, saved.SecretReferenceId)
+            : null;
     }
 
     private List<CrossProviderLinkCandidate> Score(ExternalTrackMatchSnapshot source, ProviderTrackMetadata[] tracks, Guid userId)

@@ -118,34 +118,8 @@ public sealed partial class FavoriteActionPipeline(
         var key = FavoriteLinkScope.Key(itemId);
         var real = key != null && !synthetic;
         var member = real ? await FavoriteLinkScope.MemberAsync(context, user, cancellationToken) : null;
-        if (spotifyImport)
-        {
-            if (importedAfter.HasValue && await context.FavoriteEvents.AnyAsync(item => item.OwnerUserId == userId &&
-                item.Protocol == protocol && item.BackendInstanceId == backend && item.ItemId == itemId &&
-                item.Operation == FavoriteOperation.Unfavorite && item.CreatedAt >= importedAfter.Value, cancellationToken))
-                return (null, false);
-            var prior = await context.FavoriteEvents.AsNoTracking().FirstOrDefaultAsync(item =>
-                item.OwnerUserId == userId && item.Protocol == protocol && item.BackendInstanceId == backend &&
-                item.BackendPrincipalId == execution.VerifiedBackendPrincipalId && item.SourceRevision == sourceRevision,
-                cancellationToken);
-            if (prior != null)
-                return (new(prior.Id, prior.JobId, false, prior.State), prior.CorrelationId == execution.CorrelationId);
-
-            var own = await (from state in context.FavoriteStates
-                             join accepted in context.FavoriteEvents on state.LastEventId equals accepted.Id
-                             where state.OwnerUserId == userId && state.Protocol == protocol &&
-                                 state.BackendInstanceId == backend && state.ItemId == itemId && state.IsFavorite &&
-                                 accepted.BackendPrincipalId == execution.VerifiedBackendPrincipalId
-                             select state.Id).AnyAsync(cancellationToken);
-            if (member == null && own) return (null, false);
-            if (member != null)
-            {
-                var linked = await FavoriteLinkScope.StateQuery(context, member.LinkId, key!).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
-                if (linked?.IsFavorite == true || linked == null &&
-                    (await FavoriteLinkScope.BaselineAsync(context, member.LinkId, cancellationToken)).Any(item => FavoriteLinkScope.Key(item.ItemId) == key))
-                    return (null, false);
-            }
-        }
+        if (spotifyImport && await ImportedBeforeAsync(context, execution, member, itemId, sourceRevision, importedAfter, cancellationToken) is { } known)
+            return known;
         LinkedProviderFavoriteStateRecord? shared = null;
         var changed = false;
         if (member != null)
@@ -267,21 +241,18 @@ public sealed partial class FavoriteActionPipeline(
         currentState.LastEventId = eventId;
         currentState.UpdatedAt = now;
         currentState.Revision++;
-        foreach (var actionType in actionTypes)
+        context.Set<FavoriteActionRecord>().AddRange(actionTypes.Select(actionType => new FavoriteActionRecord
         {
-            context.Set<FavoriteActionRecord>().Add(new FavoriteActionRecord
-            {
-                Id = Guid.CreateVersion7(),
-                EventId = eventId,
-                OwnerUserId = userId,
-                ActionType = actionType,
-                IdempotencyKey = $"{eventKey}:{actionType}",
-                Reversible = actionType == VirtualLikedAction,
-                State = FavoriteActionState.Pending,
-                CreatedAt = now,
-                UpdatedAt = now
-            });
-        }
+            Id = Guid.CreateVersion7(),
+            EventId = eventId,
+            OwnerUserId = userId,
+            ActionType = actionType,
+            IdempotencyKey = $"{eventKey}:{actionType}",
+            Reversible = actionType == VirtualLikedAction,
+            State = FavoriteActionState.Pending,
+            CreatedAt = now,
+            UpdatedAt = now
+        }));
         try
         {
             if (keptFiles != null && !synthetic && !spotifyImport &&
@@ -301,6 +272,43 @@ public sealed partial class FavoriteActionPipeline(
             return (new(eventId, job.JobId, true, FavoriteEventState.Pending), spotifyImport);
         }
         catch { await transaction.RollbackAsync(cancellationToken); throw; }
+    }
+
+    // The answer when an imported like changes nothing: it was imported before, taken back since, or is already a heart.
+    private static async Task<(FavoriteEventReceipt? Receipt, bool Imported)?> ImportedBeforeAsync(
+        AllstarrDbContext context, ProtocolExecutionContext execution, ProviderFavoriteLinkMemberRecord? member,
+        string itemId, string sourceRevision, DateTimeOffset? importedAfter, CancellationToken cancellationToken)
+    {
+        var userId = execution.RequireActor().EffectiveUserId!.Value;
+        var protocol = execution.Protocol.ToString().ToLowerInvariant();
+        var backend = execution.BackendInstanceId;
+        if (importedAfter.HasValue && await context.FavoriteEvents.AnyAsync(item => item.OwnerUserId == userId &&
+            item.Protocol == protocol && item.BackendInstanceId == backend && item.ItemId == itemId &&
+            item.Operation == FavoriteOperation.Unfavorite && item.CreatedAt >= importedAfter.Value, cancellationToken))
+            return (null, false);
+        var prior = await context.FavoriteEvents.AsNoTracking().FirstOrDefaultAsync(item =>
+            item.OwnerUserId == userId && item.Protocol == protocol && item.BackendInstanceId == backend &&
+            item.BackendPrincipalId == execution.VerifiedBackendPrincipalId && item.SourceRevision == sourceRevision,
+            cancellationToken);
+        if (prior != null)
+            return (new(prior.Id, prior.JobId, false, prior.State), prior.CorrelationId == execution.CorrelationId);
+
+        var own = await (from state in context.FavoriteStates
+                         join accepted in context.FavoriteEvents on state.LastEventId equals accepted.Id
+                         where state.OwnerUserId == userId && state.Protocol == protocol &&
+                             state.BackendInstanceId == backend && state.ItemId == itemId && state.IsFavorite &&
+                             accepted.BackendPrincipalId == execution.VerifiedBackendPrincipalId
+                         select state.Id).AnyAsync(cancellationToken);
+        if (member == null && own) return (null, false);
+        if (member != null)
+        {
+            var key = FavoriteLinkScope.Key(itemId)!;
+            var linked = await FavoriteLinkScope.StateQuery(context, member.LinkId, key).AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+            if (linked?.IsFavorite == true || linked == null &&
+                (await FavoriteLinkScope.BaselineAsync(context, member.LinkId, cancellationToken)).Any(item => FavoriteLinkScope.Key(item.ItemId) == key))
+                return (null, false);
+        }
+        return null;
     }
 
     public async Task<FavoriteEventStatus?> GetStatusAsync(

@@ -196,7 +196,6 @@ public sealed partial class TrackMatchCommandService
         db.AuditEvents.Add(new AuditEventRecord
         {
             Id = Guid.CreateVersion7(),
-
             ActorUserId = actor.UserId,
             Category = "track-match",
             Action = auditAction,

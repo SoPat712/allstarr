@@ -118,58 +118,9 @@ public sealed partial class LibraryIndexService
                 .Select(item => (ProviderId: item.ProviderId!, ExternalIdHash: CanonicalCatalogKeys.Hash(item.ExternalId!))).ToArray();
             var ids = recordings.Where(item => item.RecordingId.HasValue).Select(item => item.RecordingId!.Value).ToArray();
             var isrcs = recordings.Select(item => CleanIsrc(item.Isrc)).OfType<string>().ToArray();
-            var knownIdentities = ids.Length == 0 ? [] : await db.ProviderTrackIdentities.AsNoTracking().Where(item =>
-                    ids.Contains(item.CanonicalRecordingId) && item.ResourceKind == ProviderResourceKind.Track &&
-                    (item.Verification == ProviderIdentityVerification.Verified || item.Verification == ProviderIdentityVerification.Pinned) &&
-                    item.VerificationMethod != CatalogIdentityPolicy.SupersededVerificationMethod &&
-                    (item.Scope == ProviderIdentityScope.Catalog || item.Scope == ProviderIdentityScope.Account &&
-                     db.ProviderAccounts.Any(account => account.Id == item.ProviderAccountId && account.Enabled &&
-                         (account.OwnerUserId == null || account.OwnerUserId == context.Principal.UserId))))
-                .ToArrayAsync(cancellationToken);
-            var knownIdentitiesBySource = knownIdentities.ToLookup(item => (item.ProviderId, item.ExternalIdHash));
-            var directSources = sources.ToHashSet();
-            var candidateSources = sources.Concat(knownIdentities.Select(item => (item.ProviderId, item.ExternalIdHash))).ToArray();
-            var hashes = candidateSources.Select(item => item.ExternalIdHash).Distinct().ToArray();
-            var providers = candidateSources.Select(item => item.ProviderId).Distinct().ToArray();
-            var storedSnapshots = (await db.ExternalMetadataSnapshots.AsNoTracking().Where(item =>
-                    item.OwnerUserId == context.Principal.UserId && item.Protocol == context.Protocol.ToString().ToLowerInvariant() &&
-                    item.BackendInstanceId == context.BackendInstanceId && item.BackendPrincipalId == context.VerifiedBackendPrincipalId &&
-                    item.ResourceKind == "track" && hashes.Contains(item.ExternalIdHash) && providers.Contains(item.ProviderId) &&
-                    (item.ProviderAccountId == null || db.ProviderAccounts.Any(account => account.Id == item.ProviderAccountId &&
-                        account.Enabled && (account.OwnerUserId == null || account.OwnerUserId == context.Principal.UserId))))
-                .OrderByDescending(item => item.RetrievedAt).ThenByDescending(item => item.SnapshotVersion)
-                .ToArrayAsync(cancellationToken))
-                .Where(item => directSources.Contains((item.ProviderId, item.ExternalIdHash)) ||
-                    knownIdentitiesBySource[(item.ProviderId, item.ExternalIdHash)].Any(identity =>
-                        (!item.ProviderTrackIdentityId.HasValue || identity.Id == item.ProviderTrackIdentityId) &&
-                        (identity.Scope == ProviderIdentityScope.Catalog || identity.ProviderAccountId == item.ProviderAccountId)))
-                .ToArray();
+            var (storedSnapshots, snapshotsByRecording) = await StoredServiceSongsAsync(db, context, context.Principal.UserId, sources, ids, cancellationToken);
             var snapshots = storedSnapshots.GroupBy(item => (item.ProviderId, item.ExternalIdHash))
                 .ToDictionary(group => group.Key, group => group.First());
-            var identityIds = storedSnapshots.Select(item => item.ProviderTrackIdentityId).OfType<Guid>().Distinct().ToArray();
-            var snapshotHashes = storedSnapshots.Select(item => item.ExternalIdHash).Distinct().ToArray();
-            var snapshotProviders = storedSnapshots.Select(item => item.ProviderId).Distinct().ToArray();
-            var identitiesBySource = (await db.ProviderTrackIdentities.AsNoTracking().Where(item =>
-                    item.ResourceKind == ProviderResourceKind.Track &&
-                    (item.Verification == ProviderIdentityVerification.Verified || item.Verification == ProviderIdentityVerification.Pinned) &&
-                    item.VerificationMethod != CatalogIdentityPolicy.SupersededVerificationMethod &&
-                    (identityIds.Contains(item.Id) || snapshotHashes.Contains(item.ExternalIdHash) && snapshotProviders.Contains(item.ProviderId)) &&
-                    (item.Scope == ProviderIdentityScope.Catalog || item.Scope == ProviderIdentityScope.Account &&
-                     db.ProviderAccounts.Any(account => account.Id == item.ProviderAccountId && account.Enabled &&
-                         (account.OwnerUserId == null || account.OwnerUserId == context.Principal.UserId))))
-                .ToArrayAsync(cancellationToken)).ToLookup(item => (item.ProviderId, item.ExternalIdHash));
-            var snapshotsByRecording = new Dictionary<Guid, ExternalMetadataSnapshotRecord>();
-            var requestedRecordingIds = ids.ToHashSet();
-            foreach (var snapshot in storedSnapshots.GroupBy(item => (item.ProviderId, item.ExternalIdHash, item.ProviderAccountId))
-                         .Select(group => group.First()))
-            {
-                var matchingIds = identitiesBySource[(snapshot.ProviderId, snapshot.ExternalIdHash)]
-                    .Where(item => (!snapshot.ProviderTrackIdentityId.HasValue || item.Id == snapshot.ProviderTrackIdentityId) &&
-                        (item.Scope == ProviderIdentityScope.Catalog || item.ProviderAccountId == snapshot.ProviderAccountId))
-                    .Select(item => item.CanonicalRecordingId).Distinct().Take(2).ToArray();
-                if (matchingIds.Length == 1 && requestedRecordingIds.Contains(matchingIds[0]))
-                    snapshotsByRecording.TryAdd(matchingIds[0], snapshot);
-            }
             var overrideSources = sources.Concat(storedSnapshots.Select(item => (item.ProviderId, item.ExternalIdHash))).Distinct().ToArray();
             var overrides = (await ManualTrackOverrides.LoadAsync(db, context.Principal.UserId, overrideSources, cancellationToken))
                 .GroupBy(item => (item.SourceProviderId, item.SourceExternalIdHash))
@@ -278,6 +229,64 @@ public sealed partial class LibraryIndexService
             _logger?.LogWarning("Native recording lookup unavailable ({ErrorType}); retaining external results", error.GetType().Name);
             return new Dictionary<string, string>(StringComparer.Ordinal);
         }
+    }
+
+    // The listener's stored copies of these service songs and recordings, newest first, and the one that stands for each recording.
+    private static async Task<(ExternalMetadataSnapshotRecord[] Stored, Dictionary<Guid, ExternalMetadataSnapshotRecord> ByRecording)> StoredServiceSongsAsync(
+        AllstarrDbContext db, ProtocolExecutionContext context, Guid userId, (string ProviderId, string ExternalIdHash)[] sources, Guid[] ids,
+        CancellationToken cancellationToken)
+    {
+        var knownIdentities = ids.Length == 0 ? [] : await db.ProviderTrackIdentities.AsNoTracking().Where(item =>
+                ids.Contains(item.CanonicalRecordingId) && item.ResourceKind == ProviderResourceKind.Track &&
+                (item.Verification == ProviderIdentityVerification.Verified || item.Verification == ProviderIdentityVerification.Pinned) &&
+                item.VerificationMethod != CatalogIdentityPolicy.SupersededVerificationMethod &&
+                (item.Scope == ProviderIdentityScope.Catalog || item.Scope == ProviderIdentityScope.Account &&
+                 db.ProviderAccounts.Any(account => account.Id == item.ProviderAccountId && account.Enabled &&
+                     (account.OwnerUserId == null || account.OwnerUserId == userId))))
+            .ToArrayAsync(cancellationToken);
+        var knownIdentitiesBySource = knownIdentities.ToLookup(item => (item.ProviderId, item.ExternalIdHash));
+        var directSources = sources.ToHashSet();
+        var candidateSources = sources.Concat(knownIdentities.Select(item => (item.ProviderId, item.ExternalIdHash))).ToArray();
+        var hashes = candidateSources.Select(item => item.ExternalIdHash).Distinct().ToArray();
+        var providers = candidateSources.Select(item => item.ProviderId).Distinct().ToArray();
+        var storedSnapshots = (await db.ExternalMetadataSnapshots.AsNoTracking().Where(item =>
+                item.OwnerUserId == userId && item.Protocol == context.Protocol.ToString().ToLowerInvariant() &&
+                item.BackendInstanceId == context.BackendInstanceId && item.BackendPrincipalId == context.VerifiedBackendPrincipalId &&
+                item.ResourceKind == "track" && hashes.Contains(item.ExternalIdHash) && providers.Contains(item.ProviderId) &&
+                (item.ProviderAccountId == null || db.ProviderAccounts.Any(account => account.Id == item.ProviderAccountId &&
+                    account.Enabled && (account.OwnerUserId == null || account.OwnerUserId == userId))))
+            .OrderByDescending(item => item.RetrievedAt).ThenByDescending(item => item.SnapshotVersion)
+            .ToArrayAsync(cancellationToken))
+            .Where(item => directSources.Contains((item.ProviderId, item.ExternalIdHash)) ||
+                knownIdentitiesBySource[(item.ProviderId, item.ExternalIdHash)].Any(identity =>
+                    (!item.ProviderTrackIdentityId.HasValue || identity.Id == item.ProviderTrackIdentityId) &&
+                    (identity.Scope == ProviderIdentityScope.Catalog || identity.ProviderAccountId == item.ProviderAccountId)))
+            .ToArray();
+        var identityIds = storedSnapshots.Select(item => item.ProviderTrackIdentityId).OfType<Guid>().Distinct().ToArray();
+        var snapshotHashes = storedSnapshots.Select(item => item.ExternalIdHash).Distinct().ToArray();
+        var snapshotProviders = storedSnapshots.Select(item => item.ProviderId).Distinct().ToArray();
+        var identitiesBySource = (await db.ProviderTrackIdentities.AsNoTracking().Where(item =>
+                item.ResourceKind == ProviderResourceKind.Track &&
+                (item.Verification == ProviderIdentityVerification.Verified || item.Verification == ProviderIdentityVerification.Pinned) &&
+                item.VerificationMethod != CatalogIdentityPolicy.SupersededVerificationMethod &&
+                (identityIds.Contains(item.Id) || snapshotHashes.Contains(item.ExternalIdHash) && snapshotProviders.Contains(item.ProviderId)) &&
+                (item.Scope == ProviderIdentityScope.Catalog || item.Scope == ProviderIdentityScope.Account &&
+                 db.ProviderAccounts.Any(account => account.Id == item.ProviderAccountId && account.Enabled &&
+                     (account.OwnerUserId == null || account.OwnerUserId == userId))))
+            .ToArrayAsync(cancellationToken)).ToLookup(item => (item.ProviderId, item.ExternalIdHash));
+        var snapshotsByRecording = new Dictionary<Guid, ExternalMetadataSnapshotRecord>();
+        var requestedRecordingIds = ids.ToHashSet();
+        foreach (var snapshot in storedSnapshots.GroupBy(item => (item.ProviderId, item.ExternalIdHash, item.ProviderAccountId))
+                     .Select(group => group.First()))
+        {
+            var matchingIds = identitiesBySource[(snapshot.ProviderId, snapshot.ExternalIdHash)]
+                .Where(item => (!snapshot.ProviderTrackIdentityId.HasValue || item.Id == snapshot.ProviderTrackIdentityId) &&
+                    (item.Scope == ProviderIdentityScope.Catalog || item.ProviderAccountId == snapshot.ProviderAccountId))
+                .Select(item => item.CanonicalRecordingId).Distinct().Take(2).ToArray();
+            if (matchingIds.Length == 1 && requestedRecordingIds.Contains(matchingIds[0]))
+                snapshotsByRecording.TryAdd(matchingIds[0], snapshot);
+        }
+        return (storedSnapshots, snapshotsByRecording);
     }
 
     public async Task<IReadOnlyDictionary<string, Guid>> FindSharedRecordingsAsync(ProtocolExecutionContext context,

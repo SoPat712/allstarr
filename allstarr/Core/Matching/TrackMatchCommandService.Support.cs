@@ -27,12 +27,10 @@ public sealed partial class TrackMatchCommandService
         var record = new ManualTrackOverrideRecord
         {
             Id = Guid.CreateVersion7(),
-
             OwnerUserId = ownerId,
             ExternalSnapshotId = snapshot.Id,
             SourceProviderId = snapshot.ProviderId,
             SourceExternalIdHash = snapshot.ExternalIdHash,
-
             Decision = decision,
             LibraryTrackId = libraryTrackId,
             TargetProviderId = targetProviderId,
@@ -57,7 +55,6 @@ public sealed partial class TrackMatchCommandService
         var identity = new ProviderTrackIdentityRecord
         {
             Id = Guid.CreateVersion7(),
-
             CanonicalRecordingId = canonicalRecordingId,
             ProviderAccountId = snapshot.ProviderAccountId,
             ProviderId = snapshot.ProviderId,
