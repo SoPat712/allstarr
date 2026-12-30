@@ -37,19 +37,16 @@ public sealed partial class ProtocolProviderGateway
         served?.DeliveredSize is { } length && range != null && StreamByteRanges.TryResolve(range, length, out _, out _);
 
     /// <summary>
-    /// Whether this source calling the asked bytes out of range settles the request. Only the file the listener is
-    /// hearing can say an offset lies past its end; when that file is unknown, the source the song was asked from most
-    /// likely holds it.
+    /// Whether this source calling the asked bytes out of range settles the request. Only the file the listener is hearing
+    /// can say so; when that file is unknown, the source the song was asked from most likely holds it.
     /// </summary>
     private static bool EndsAtRange(PlaybackStreamSource? served, bool servedStart, ProviderExternalResourceId track,
         ProviderExternalResourceId requested, RangeHeaderValue? range) =>
         served == null ? track == requested : servedStart && !IsWithinServedFile(served, range);
 
     /// <summary>
-    /// Whether this stream carries on the file the listener already has the start of. The same song at the same source
-    /// and quality does unless its length changed; any other file must match in length and format. Nothing is known about
-    /// what was served after a restart, or an hour after the song was opened: the stream is then accepted, since
-    /// refusing it would break every seek.
+    /// Whether this stream carries on the file the listener already has the start of. Nothing is known about what was served
+    /// after a restart, or an hour after the song was opened: refusing the stream then would break every seek.
     /// </summary>
     private static bool ContinuesServedFile(PlaybackStreamSource? served, ProtocolProviderStream stream)
     {

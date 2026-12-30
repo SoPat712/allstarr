@@ -51,7 +51,6 @@ public sealed partial class ProtocolProviderGateway
                 StoredStreamingOrder(policy), source, CacheKeyBuilder.BuildPlaybackRouteNegativeKey(
                     protocol.Actor.EffectiveUserId, provider, song.ExternalId, quality.ToString()), policy, quality, atOnce: 1))
             plan = await router.PlanAsync<IProviderStreamingCapability>(request);
-        var clock = timeProvider ?? TimeProvider.System;
         var availableKey = CacheKeyBuilder.BuildPlaybackRouteAvailableKey(protocol.Actor.EffectiveUserId, provider, song.ExternalId,
             quality.ToString());
         // The plan is made every time, so a source now cooling down, unhealthy or turned off is never vouched for by an
@@ -123,7 +122,6 @@ public sealed partial class ProtocolProviderGateway
         if (resolvingProviders.Length == 0) return false;
         var request = plan.Request;
         var policy = request.Policy;
-        var clock = timeProvider ?? TimeProvider.System;
         var deadline = clock.GetUtcNow().Add(lookupBudget ?? TimeSpan.FromSeconds(10));
         if (request.Deadline < deadline) deadline = request.Deadline;
         // The sources share one time limit. One whose last lookup failed is asked after the others, so a source that is down
@@ -200,8 +198,7 @@ public sealed partial class ProtocolProviderGateway
             if (remaining <= TimeSpan.Zero) return false;
             using var timeout = new CancellationTokenSource(remaining, clock);
             using var bounded = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, timeout.Token);
-            var execution = new ProviderExecutionContext(context.Actor, context.ProviderId, context.Account, context.Policy,
-                context.OperationId, context.CorrelationId, deadline, bounded.Token, context.IdempotencyKey);
+            var execution = Until(context, deadline, bounded.Token);
             var miss = LookupFailed;
             try
             {

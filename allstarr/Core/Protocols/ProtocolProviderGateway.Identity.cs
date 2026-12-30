@@ -234,7 +234,7 @@ public sealed partial class ProtocolProviderGateway
                 try
                 {
                     if (applicationCache?.IsEnabled == true && await applicationCache.ExistsAsync(key)) return;
-                    using var timeout = new CancellationTokenSource(time, timeProvider ?? TimeProvider.System);
+                    using var timeout = new CancellationTokenSource(time, clock);
                     await remember(Detached(protocol, time, timeout.Token));
                     if (applicationCache?.IsEnabled == true) await applicationCache.SetStringAsync(key, "1", ListedAgainAfter);
                 }
@@ -251,7 +251,7 @@ public sealed partial class ProtocolProviderGateway
 
     // The same listener and settings, with a time limit of its own in place of the request's.
     private ProtocolExecutionContext Detached(ProtocolExecutionContext protocol, TimeSpan time, CancellationToken cancellationToken) =>
-        protocol.Detached((timeProvider ?? TimeProvider.System).GetUtcNow() + time, cancellationToken);
+        protocol.Detached(clock.GetUtcNow() + time, cancellationToken);
 
     // A service that is only used when somebody picks its song, such as ArtistGrid, names a recording with that song. Asked
     // for by the recording, the song is still that pick: the other services don't have it, and looking for its name there
@@ -330,9 +330,7 @@ public sealed partial class ProtocolProviderGateway
 
     private async Task<T> WithinAsync<T>(Task<T> reading, TimeSpan wait, CancellationToken cancellationToken)
     {
-        _ = reading.ContinueWith(task => _ = task.Exception, CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-        return await reading.WaitAsync(wait, timeProvider ?? TimeProvider.System, cancellationToken);
+        return await FailQuietly(reading).WaitAsync(wait, clock, cancellationToken);
     }
 
     // What a started song is remembered by: its recording, its source and the metadata it was played with. None of it
@@ -351,7 +349,6 @@ public sealed partial class ProtocolProviderGateway
         string requestedItemId)
     {
         if (identities == null) return;
-        var clock = timeProvider ?? TimeProvider.System;
         var key = $"{execution.Actor.EffectiveUserId:N}:{execution.Account?.AccountId:N}:{track.ProviderId}:{track.Value}";
         Task running;
         lock (_rememberingTracks)
@@ -364,9 +361,7 @@ public sealed partial class ProtocolProviderGateway
                     await previous.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
                     // Its own deadline: the listener's request can end, or be skipped, long before this is done.
                     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30), clock);
-                    var detached = new ProviderExecutionContext(execution.Actor, execution.ProviderId, execution.Account, execution.Policy,
-                        execution.OperationId, execution.CorrelationId, clock.GetUtcNow().AddSeconds(30), timeout.Token, execution.IdempotencyKey);
-                    await RememberPlayedTrackAsync(detached, track, requestedItemId);
+                    await RememberPlayedTrackAsync(Until(execution, clock.GetUtcNow().AddSeconds(30), timeout.Token), track, requestedItemId);
                 });
             _rememberingTracks[key] = running;
         }

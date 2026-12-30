@@ -30,9 +30,7 @@ public sealed partial class ProtocolProviderGateway
             foreach (var candidate in better)
             {
                 var source = candidate.TrackId ?? requestedTrack;
-                var execution = new ProviderExecutionContext(candidate.Context.Actor, candidate.Context.ProviderId,
-                    candidate.Context.Account, candidate.Context.Policy, candidate.Context.OperationId, candidate.Context.CorrelationId,
-                    background.Deadline, token, candidate.Context.IdempotencyKey);
+                var execution = Until(candidate.Context, background.Deadline, token);
                 if (!await AllowsCleanPlaybackAsync(background, source, execution)) continue;
                 var available = await OpenAvailableCacheAsync(background, execution, source, quality, null, false, false, token);
                 if (available != null)

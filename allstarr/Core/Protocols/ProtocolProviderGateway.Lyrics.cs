@@ -36,7 +36,7 @@ public sealed partial class ProtocolProviderGateway : IProtocolLyricsExecutionGa
             request.PreferredFormat, request.TrackTitle, request.ArtistNames, request.AlbumTitle, request.DurationSeconds, request.Isrc)
         { Refresh = request.Refresh };
         if (completion == LyricsCompletionMode.CacheOnly && candidate.Implementation is not IInternalLyricsCapability) return null;
-        var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
+        var now = clock.GetUtcNow();
         var key = CanonicalCatalogKeys.Hash(JsonSerializer.Serialize(new
         { prepared.Spec.Actor, prepared.Binding, prepared.Source.ConfigurationId, Request = request }));
         // A source's recent "no lyrics" is still its answer, so the caller can tell it from a source that did not answer.
@@ -109,7 +109,7 @@ public sealed partial class ProtocolProviderGateway : IProtocolLyricsExecutionGa
     private async Task<ProviderRouteCandidate<IProviderLyricsCapability>?> PlanAutomaticLyricsAsync(LyricsReadSpec spec, CancellationToken token, bool cached = false)
     {
         token.ThrowIfCancellationRequested();
-        if ((timeProvider ?? TimeProvider.System).GetUtcNow() >= spec.Deadline) return null;
+        if (clock.GetUtcNow() >= spec.Deadline) return null;
         var provider = registry.ResolveProviderId(NormalizeProvider(spec.ProviderId));
         EffectiveProviderPolicySnapshot? policy = null;
         if (effectivePolicies != null)

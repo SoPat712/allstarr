@@ -56,7 +56,6 @@ public sealed partial class ProtocolProviderGateway
         TimeSpan? within = null,
         bool background = false)
     {
-        var clock = timeProvider ?? TimeProvider.System;
         var budget = within ?? TimeSpan.FromSeconds(9);
         var settings = SearchSettings;
         var started = clock.GetTimestamp();
@@ -145,7 +144,6 @@ public sealed partial class ProtocolProviderGateway
 
         async Task<string?> FetchAsync(CancellationToken cancellationToken)
         {
-            var clock = timeProvider ?? TimeProvider.System;
             var deadline = clock.GetUtcNow() + settings.SearchBackgroundWindow;
             using var background = new CancellationTokenSource(settings.SearchBackgroundWindow, clock);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(background.Token, cancellationToken);
@@ -418,7 +416,7 @@ public sealed partial class ProtocolProviderGateway
             .Select(index => (Task)searches[index]).ToArray();
         var pending = Preferred();
         if (pending.Length == 0) return;
-        var deadline = Task.Delay(wait, timeProvider ?? TimeProvider.System, cancellationToken);
+        var deadline = Task.Delay(wait, clock, cancellationToken);
         while (pending.Length > 0 && !deadline.IsCompleted)
         {
             await Task.WhenAny(pending.Append(deadline));

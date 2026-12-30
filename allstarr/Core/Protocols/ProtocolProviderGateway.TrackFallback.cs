@@ -75,7 +75,6 @@ public sealed partial class ProtocolProviderGateway
         IReadOnlySet<string>? known = null, bool waiting = false)
     {
         if (identities is not { } recordings || protocol.IsReadOnly || protocol.IsPreparation) return false;
-        var clock = timeProvider ?? TimeProvider.System;
         var started = clock.GetTimestamp();
         var deadline = clock.GetUtcNow().Add(SearchSettings.SearchBudget);
         if (protocol.Deadline < deadline) deadline = protocol.Deadline;

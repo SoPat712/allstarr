@@ -43,7 +43,6 @@ public sealed partial class ProtocolProviderGateway
     {
         var key = MetadataCacheKey(source.Actor, source.ProviderId, kind, externalId, true, source.Account);
         var cached = await ReadCachedMetadataAsync<T>(source.Actor, source.ProviderId, kind, externalId, true, source.Account);
-        var clock = timeProvider ?? TimeProvider.System;
         var stamp = applicationCache?.IsEnabled == true ? await applicationCache.GetStringAsync(key + ":fetched") : null;
         // An album whose service cut its song list short is asked for again soon, not kept that way for a day.
         var freshFor = cached is Album album && Music.ServiceAlbumReads.IsPartial(album) ? PartialAlbumFreshFor : MetadataFreshFor;
@@ -104,7 +103,7 @@ public sealed partial class ProtocolProviderGateway
 
     private ProtocolExecutionContext BackgroundMetadataContext(ProtocolExecutionContext protocol) =>
         new(protocol.Protocol, protocol.BackendInstanceId, protocol.VerifiedBackendPrincipalId, protocol.Principal,
-            protocol.CorrelationId, (timeProvider ?? TimeProvider.System).GetUtcNow().AddSeconds(30), CancellationToken.None, protocol.Client)
+            protocol.CorrelationId, clock.GetUtcNow().AddSeconds(30), CancellationToken.None, protocol.Client)
         { Policy = protocol.Policy, IsReadOnly = protocol.IsReadOnly };
 
     private async Task RefreshSongDetailAsync(ProtocolExecutionContext protocol, string provider, string externalId)
@@ -118,14 +117,13 @@ public sealed partial class ProtocolProviderGateway
             key = CacheKeyBuilder.BuildProtocolMetadataKey(provider,
                 JsonSerializer.Serialize(new { Actor = actor, AccountId = (Guid?)account.Id, AccountRevision = (long?)account.Revision }), "Track:detail", externalId);
         var stamp = await applicationCache.GetStringAsync(key + ":fetched");
-        if (!DateTimeOffset.TryParse(stamp, out var at) || (timeProvider ?? TimeProvider.System).GetUtcNow() - at < MetadataFreshFor) return;
+        if (!DateTimeOffset.TryParse(stamp, out var at) || clock.GetUtcNow() - at < MetadataFreshFor) return;
         _ = ReadSongDetailAsync(protocol, provider, externalId);
     }
 
     /// <summary>
-    /// A song for a page about it. A search keeps only what it listed, without the date, the genre or the place on the
-    /// album, so a song nobody has opened or played yet is read from its service first. When that takes too long the page
-    /// shows it as listed, and the read goes on for the next one.
+    /// A song for a page about it. A search keeps only what it listed (no date, genre or place on the album), so a song
+    /// nobody has opened yet is read from its service first, unless that takes too long.
     /// </summary>
     public async Task<Song?> GetSongPageAsync(ProtocolExecutionContext protocol, string providerId, string externalId)
     {
@@ -141,7 +139,7 @@ public sealed partial class ProtocolProviderGateway
             try
             {
                 page = await ReadSongDetailAsync(protocol, source, sourceId)
-                    .WaitAsync(SongPageWait, timeProvider ?? TimeProvider.System, protocol.CancellationToken);
+                    .WaitAsync(SongPageWait, clock, protocol.CancellationToken);
             }
             catch (TimeoutException) { }
         }
@@ -374,7 +372,7 @@ public sealed partial class ProtocolProviderGateway
                 JsonSerializer.Serialize(value, MetadataJson), detail ? MetadataRetention : MetadataFreshFor);
             if (detail)
                 await applicationCache.SetStringAsync(MetadataCacheKey(context.Actor, context.ProviderId, kind, externalId, true, context.Account) + ":fetched",
-                    (timeProvider ?? TimeProvider.System).GetUtcNow().ToString("O"), MetadataRetention);
+                    clock.GetUtcNow().ToString("O"), MetadataRetention);
             if (context.Account is { } account)
                 await applicationCache.SetStringAsync(MetadataAccountKey(context.Actor, context.ProviderId, kind, externalId, detail),
                     JsonSerializer.Serialize(new MetadataAccount(account.AccountId, account.Revision)), detail ? MetadataRetention : MetadataFreshFor);

@@ -80,7 +80,7 @@ public sealed partial class ProtocolProviderGateway
             try
             {
                 while (foregroundMetadata.GetValueOrDefault(provider) > 0)
-                    await Task.Delay(TimeSpan.FromMilliseconds(25), timeProvider ?? TimeProvider.System);
+                    await Task.Delay(TimeSpan.FromMilliseconds(25), clock);
                 await GetAlbumCoreAsync(BackgroundMetadataContext(work.Context), provider, work.Id, true);
             }
             catch (Exception error) { logger?.LogDebug("Album prefetch was unavailable ({ErrorType})", error.GetType().Name); }

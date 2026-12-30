@@ -28,7 +28,7 @@ public sealed partial class ProtocolProviderGateway
         if (identities == null || protocol.IsReadOnly || protocol.Actor?.EffectiveUserId is not { } user) return;
         var merged = rows.Where(row => row.SearchRoutes.Count > 1).ToArray();
         if (merged.Length == 0) return;
-        var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
+        var now = clock.GetUtcNow();
         var byTrack = new Dictionary<ProviderExternalResourceId, Song>();
         foreach (var song in found)
             if (CopyTrack(song) is { } track) byTrack.TryAdd(track, song);
@@ -70,7 +70,7 @@ public sealed partial class ProtocolProviderGateway
         {
             // They stay until all are joined: a second request for the song that arrives meanwhile needs them as well, and
             // so does the next one when this one is cut short.
-            var fresh = (timeProvider ?? TimeProvider.System).GetUtcNow() - kept.At <= SearchCopyLifetime;
+            var fresh = clock.GetUtcNow() - kept.At <= SearchCopyLifetime;
             foreach (var copy in kept.Copies.Where(copy => fresh && IsAutomaticProvider(copy.Track.ProviderId, policy)))
             {
                 try

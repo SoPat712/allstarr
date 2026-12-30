@@ -59,7 +59,6 @@ public sealed partial class ProtocolProviderGateway
         if (!IsBelow(quality, played.FileFacts.Media ?? played.Lease.Media)) return;
         var services = BetterServices(sources, order, quality).Where(provider => provider != played.ServingProviderId).ToArray();
         if (services.Length == 0) return;
-        var clock = timeProvider ?? TimeProvider.System;
         var linked = LinksOf(sources);
         // What the play itself teaches about the song is stored first, since the search goes by it. Other searches and the songs of a mix aren't waited for.
         var remembered = Task.WhenAll(_remembering.Where(item => item.Value is not (SearchForBetterCopy or ListedTrack)).Select(item => item.Key));

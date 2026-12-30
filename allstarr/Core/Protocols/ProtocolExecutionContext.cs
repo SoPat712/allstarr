@@ -125,7 +125,7 @@ public sealed record ProtocolExecutionContext
 
     public string CorrelationId { get; }
 
-    public DateTimeOffset Deadline { get; }
+    public DateTimeOffset Deadline { get; private init; }
 
     [JsonIgnore]
     public CancellationToken CancellationToken { get; private init; }
@@ -139,6 +139,9 @@ public sealed record ProtocolExecutionContext
 
     /// <summary>The same request with a token of its own, for a part of it that may be given up before the rest.</summary>
     internal ProtocolExecutionContext Within(CancellationToken cancellationToken) => this with { CancellationToken = cancellationToken };
+
+    internal ProtocolExecutionContext Within(DateTimeOffset deadline, CancellationToken cancellationToken) =>
+        this with { Deadline = deadline, CancellationToken = cancellationToken };
 
     public EffectiveProviderPolicySnapshot? Policy { get; init; }
 
@@ -165,8 +168,6 @@ public sealed record ProtocolExecutionContext
 
     public ProviderActorContext RequireActor() => Actor ?? throw new UnauthorizedAccessException(
         "The verified backend principal is not linked to an Allstarr user.");
-
-
 }
 
 public sealed class ProtocolExecutionOptions

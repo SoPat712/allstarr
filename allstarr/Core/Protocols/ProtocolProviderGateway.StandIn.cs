@@ -6,9 +6,8 @@ using allstarr.Core.Music;
 namespace allstarr.Core.Protocols;
 
 /// <summary>
-/// A source set to Manual only plays what someone picks from it and is never used by itself. When it can't play the song
-/// that was picked, the same recording at one of the automatic sources plays in its place. Nothing is linked for that: the
-/// pick keeps an identity of its own, and its next play asks its own source first.
+/// When a source set to Manual can't play the song somebody picked from it, the same recording at an automatic source plays
+/// in its place. Nothing is linked for that, so the next play asks the picked source first again.
 /// </summary>
 public sealed partial class ProtocolProviderGateway
 {
@@ -42,11 +41,9 @@ public sealed partial class ProtocolProviderGateway
         return null;
     }
 
-    // The copy the listener chose for this song under "Wrong song?" plays in its place, from the service it was chosen at,
-    // also when another service of the same recording is quicker or already stored. When it can't, and it is another song
-    // than the one asked for, another service of the chosen one plays, since the song asked for is the wrong one. Only then
-    // the song's own source plays. The first has a source's share of the time to start and the second at most half of what
-    // is left, so sources that hang leave the song's own one a part of the request.
+    // The copy the listener chose under "Wrong song?" plays from the service it was chosen at, even when another is quicker
+    // or stored; then another service of the chosen song, and only then the song's own source. The first has a source's
+    // share of the time and the second at most half of what is left, so the song's own source always gets a part.
     private async Task<ProtocolProviderStream?> OpenChosenCopyAsync(ProtocolExecutionContext protocol, string providerId, string externalId,
         ProviderAudioQuality quality, string? rangeHeader, bool headOnly)
     {
@@ -66,8 +63,7 @@ public sealed partial class ProtocolProviderGateway
         async Task<ProtocolProviderStream?> OpenAsync(ProviderExternalResourceId copy, bool itsServiceOnly)
         {
             // The stream goes on reading under this token, so it is neither ended nor disposed once the copy plays.
-            var clock = timeProvider ?? TimeProvider.System;
-            var share = GetSourceStartTimeout();
+            var share = Timeouts.GetSourceStartTimeout();
             if (!itsServiceOnly && (protocol.Deadline - clock.GetUtcNow()) / 2 is var half && half < share) share = half;
             if (share <= TimeSpan.Zero) return null;
             var start = CancellationTokenSource.CreateLinkedTokenSource(protocol.CancellationToken);
@@ -152,7 +148,7 @@ public sealed partial class ProtocolProviderGateway
             await PlaybackStartRace.FirstFoundAsync(order.Where(provider => IsAutomaticProvider(provider, policy))
                     .OrderBy(provider => proven?.Contains(provider) != true)
                     .Select(provider => (Func<Task<bool>>)(() => HasItAsync(provider))).ToArray(),
-                SourceLookupsAtOnce, SourceLookupHeadStart, timeProvider ?? TimeProvider.System, protocol.CancellationToken);
+                SourceLookupsAtOnce, SourceLookupHeadStart, clock, protocol.CancellationToken);
 
             async Task<bool> HasItAsync(string provider)
             {

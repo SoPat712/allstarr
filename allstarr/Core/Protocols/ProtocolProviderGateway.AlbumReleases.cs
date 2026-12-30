@@ -19,7 +19,6 @@ public sealed partial class ProtocolProviderGateway
             .Where(album => !string.IsNullOrWhiteSpace(album.ExternalProvider) && !string.IsNullOrWhiteSpace(album.ExternalId))
             .DistinctBy(album => (album.ExternalProvider, album.ExternalId)).Take(16).ToArray();
         if (incomplete.Length == 0) return albums;
-        var clock = timeProvider ?? TimeProvider.System;
         var deadline = clock.GetUtcNow().AddSeconds(3);
         if (protocol.Deadline < deadline) deadline = protocol.Deadline;
         if (deadline <= clock.GetUtcNow()) return albums;

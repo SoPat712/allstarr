@@ -53,7 +53,6 @@ public sealed partial class ProtocolProviderGateway
         Func<string, SearchResult, IReadOnlyList<ExternalPlaylist>, CancellationToken, Task> writeBatch,
         CancellationToken cancellationToken = default)
     {
-        var clock = timeProvider ?? TimeProvider.System;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10), clock);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(protocol.CancellationToken, cancellationToken, deadline.Token);
         var token = stop.Token;
