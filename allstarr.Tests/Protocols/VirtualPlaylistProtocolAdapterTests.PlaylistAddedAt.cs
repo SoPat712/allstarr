@@ -29,7 +29,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
                 handAdded
             ]
         };
-        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(new StubVirtualizationService(model), new StubJellyfinMutationResolver(null));
+        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(new StubVirtualizationService(model), new StubMutationResolver(null));
 
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<JsonResult>(
             await adapter.ReadItemsAsync(Context(ProtocolKind.Jellyfin), ProtocolId, default)).Value));

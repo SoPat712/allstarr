@@ -48,7 +48,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
         var accessor = new HttpContextAccessor { HttpContext = http };
         var builder = new JellyfinResponseBuilder(httpContexts: accessor);
         var adapter = new JellyfinVirtualPlaylistProtocolAdapter(new StubVirtualizationService(model),
-            new StubJellyfinMutationResolver(null), responseBuilder: builder, providerGateway: gateway.Object, httpContexts: accessor);
+            new StubMutationResolver(null), responseBuilder: builder, providerGateway: gateway.Object, httpContexts: accessor);
         var watch = Stopwatch.StartNew();
         JsonElement item = default;
         for (var iteration = 0; iteration < 10; iteration++)

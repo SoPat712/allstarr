@@ -6,7 +6,6 @@ using System.Xml.Linq;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Playlists;
-using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
 using allstarr.Services.Subsonic;
@@ -15,79 +14,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Protocols.Subsonic;
 
-public sealed record SubsonicPlaylistMutationRoute(bool Writable, string? TargetPlaylistId);
-
-public interface ISubsonicPlaylistMutationResolver
-{
-    Task<SubsonicPlaylistMutationRoute?> ResolveAsync(
-        ProtocolExecutionContext context,
-        string protocolId,
-        CancellationToken cancellationToken = default);
-}
-
-/// <summary>
-/// Resolves an Allstarr playlist identifier through the viewer's backend permissions.
-/// Virtual-only links remain private to the user who linked the source.
-/// </summary>
-public sealed class SubsonicPlaylistMutationResolver(
-    IDbContextFactory<AllstarrDbContext> contextFactory,
-    IBackendPlaylistTargetResolver? targets = null,
-    PersonalMixService? personalMixes = null,
-    allstarr.Core.Playlists.Smart.SmartPlaylistService? smartPlaylists = null) : ISubsonicPlaylistMutationResolver
-{
-    public async Task<SubsonicPlaylistMutationRoute?> ResolveAsync(
-        ProtocolExecutionContext context,
-        string protocolId,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        if (context.Protocol != ProtocolKind.Subsonic ||
-            !PlaylistVirtualizationService.TryParseProtocolId(protocolId, out var linkId) ||
-            context.Actor?.EffectiveUserId is not { } userId)
-        {
-            return null;
-        }
-
-        var actor = context.Actor;
-        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
-        var link = await db.PlaylistLinks.AsNoTracking().SingleOrDefaultAsync(item =>
-            item.Id == linkId &&
-            (item.OwnerUserId == userId || item.TargetPlaylistId != null) &&
-            item.TargetBackendInstanceId == context.BackendInstanceId &&
-            (item.TargetProtocol == "subsonic" ||
-             item.TargetProtocol == "opensubsonic" ||
-             item.TargetProtocol == "navidrome") &&
-            item.Enabled,
-            cancellationToken);
-        // Mixes and smart playlists are Allstarr's own: apps see them but cannot change them, and are told so.
-        if (link == null) return await OwnReadOnlyAsync(context, linkId, cancellationToken) ? new SubsonicPlaylistMutationRoute(false, null) : null;
-
-        var writable = link.Mode != PlaylistLinkMode.Virtual &&
-                       !string.IsNullOrWhiteSpace(link.TargetPlaylistId);
-        if (!string.IsNullOrWhiteSpace(link.TargetPlaylistId))
-        {
-            if (targets == null) return null;
-            var target = targets.Resolve(link.TargetProtocol);
-            var targetContext = new BackendPlaylistTargetContext(context.BackendInstanceId,
-                context.VerifiedBackendPrincipalId);
-            var read = await target.ReadAsync(targetContext, link.TargetPlaylistId!, cancellationToken);
-            if (!read.IsSuccess || read.Value == null) return null;
-            writable = writable && await target.CanWriteAsync(targetContext, link.TargetPlaylistId!, cancellationToken);
-        }
-        else if (link.OwnerUserId != userId) return null;
-        return new SubsonicPlaylistMutationRoute(
-            writable,
-            writable ? link.TargetPlaylistId!.Trim() : null);
-    }
-
-    private async Task<bool> OwnReadOnlyAsync(ProtocolExecutionContext context, Guid id, CancellationToken token) =>
-        smartPlaylists != null && await smartPlaylists.IsOwnPlaylistAsync(context, id, token) ||
-        personalMixes != null && (await personalMixes.PublishedAsync(context, token, id, summariesOnly: true)).Count > 0;
-}
-
 public sealed class SubsonicVirtualPlaylistProtocolAdapter(
     IPlaylistVirtualizationService playlists,
-    ISubsonicPlaylistMutationResolver mutationResolver,
+    IPlaylistMutationResolver mutationResolver,
     IProtocolProviderGateway? providerGateway = null,
     CleanOnlyProtocolContent? cleanContent = null,
     IHttpContextAccessor? httpContexts = null)
@@ -129,7 +58,7 @@ public sealed class SubsonicVirtualPlaylistProtocolAdapter(
         return playlist?.Mode is PlaylistLinkMode.Materialized or PlaylistLinkMode.Hybrid ? playlist.TargetPlaylistId : null;
     }
 
-    public Task<SubsonicPlaylistMutationRoute?> ResolveMutationAsync(
+    public Task<PlaylistMutationRoute?> ResolveMutationAsync(
         ProtocolExecutionContext context,
         string id,
         CancellationToken cancellationToken) =>

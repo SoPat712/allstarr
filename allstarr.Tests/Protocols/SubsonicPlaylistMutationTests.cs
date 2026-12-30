@@ -4,8 +4,6 @@ using allstarr.Core.Identity;
 using allstarr.Core.Playlists;
 using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Protocols;
-using allstarr.Core.Protocols.Jellyfin;
-using allstarr.Core.Protocols.Subsonic;
 using allstarr.Core.Storage;
 using allstarr.Services.Subsonic;
 using Microsoft.EntityFrameworkCore;
@@ -82,7 +80,7 @@ public sealed class SubsonicPlaylistMutationTests : IAsyncLifetime
     [Fact]
     public async Task Resolver_ReturnsOnlyExactScopedMaterializedOrHybridTarget()
     {
-        var resolver = new SubsonicPlaylistMutationResolver(_factory, TargetResolver());
+        var resolver = new PlaylistMutationResolver(_factory, TargetResolver());
         var materialized = await AddLinkAsync(PlaylistLinkMode.Materialized, "backend-playlist");
 
         var route = await resolver.ResolveAsync(Context(), ProtocolId(materialized));
@@ -104,7 +102,7 @@ public sealed class SubsonicPlaylistMutationTests : IAsyncLifetime
         PlaylistLinkMode mode,
         string? targetPlaylistId)
     {
-        var resolver = new SubsonicPlaylistMutationResolver(_factory, TargetResolver());
+        var resolver = new PlaylistMutationResolver(_factory, TargetResolver());
         var linkId = await AddLinkAsync(mode, targetPlaylistId);
 
         var route = await resolver.ResolveAsync(Context(), ProtocolId(linkId));
@@ -117,7 +115,7 @@ public sealed class SubsonicPlaylistMutationTests : IAsyncLifetime
     [Fact]
     public async Task Resolver_RejectsNonSubsonicTargetProtocol()
     {
-        var resolver = new SubsonicPlaylistMutationResolver(_factory, TargetResolver());
+        var resolver = new PlaylistMutationResolver(_factory, TargetResolver());
         var linkId = await AddLinkAsync(
             PlaylistLinkMode.Materialized,
             "backend-playlist",
@@ -129,7 +127,7 @@ public sealed class SubsonicPlaylistMutationTests : IAsyncLifetime
     [Fact]
     public async Task Resolver_RejectsDisabledSubsonicLink()
     {
-        var resolver = new SubsonicPlaylistMutationResolver(_factory, TargetResolver());
+        var resolver = new PlaylistMutationResolver(_factory, TargetResolver());
         var linkId = await AddLinkAsync(
             PlaylistLinkMode.Hybrid,
             "backend-playlist",
@@ -141,7 +139,7 @@ public sealed class SubsonicPlaylistMutationTests : IAsyncLifetime
     [Fact]
     public async Task JellyfinResolver_ReturnsOnlyExactScopedEnabledWritableTarget()
     {
-        var resolver = new JellyfinPlaylistMutationResolver(_factory, TargetResolver());
+        var resolver = new PlaylistMutationResolver(_factory, TargetResolver());
         var linkId = await AddLinkAsync(
             PlaylistLinkMode.Hybrid,
             " backend-playlist ",
@@ -174,7 +172,7 @@ public sealed class SubsonicPlaylistMutationTests : IAsyncLifetime
         string? targetPlaylistId,
         bool enabled)
     {
-        var resolver = new JellyfinPlaylistMutationResolver(_factory, TargetResolver());
+        var resolver = new PlaylistMutationResolver(_factory, TargetResolver());
         var linkId = await AddLinkAsync(
             mode,
             targetPlaylistId,
@@ -209,22 +207,9 @@ public sealed class SubsonicPlaylistMutationTests : IAsyncLifetime
         var resolver = TargetResolver(readable, writable);
         var link = await AddLinkAsync(PlaylistLinkMode.Hybrid, "shared", protocol.ToString().ToLowerInvariant());
         var context = Context(protocol: protocol, userId: _otherUserId);
-        bool? permitted;
-        string? target;
-        if (protocol == ProtocolKind.Jellyfin)
-        {
-            var route = await new JellyfinPlaylistMutationResolver(_factory, resolver).ResolveAsync(context, ProtocolId(link));
-            permitted = route?.Writable;
-            target = route?.TargetPlaylistId;
-        }
-        else
-        {
-            var route = await new SubsonicPlaylistMutationResolver(_factory, resolver).ResolveAsync(context, ProtocolId(link));
-            permitted = route?.Writable;
-            target = route?.TargetPlaylistId;
-        }
-        Assert.Equal(readable ? writable : (bool?)null, permitted);
-        Assert.Equal(readable && writable ? "shared" : null, target);
+        var route = await new PlaylistMutationResolver(_factory, resolver).ResolveAsync(context, ProtocolId(link));
+        Assert.Equal(readable ? writable : (bool?)null, route?.Writable);
+        Assert.Equal(readable && writable ? "shared" : null, route?.TargetPlaylistId);
     }
 
     private static IBackendPlaylistTargetResolver TargetResolver(bool sharedRead = false, bool sharedWrite = false)

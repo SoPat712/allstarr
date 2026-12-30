@@ -234,7 +234,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         var service = new Mock<IPlaylistVirtualizationService>(MockBehavior.Strict);
         service.Setup(item => item.ReadAsync(It.IsAny<ProtocolExecutionContext>(), protocolId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(model);
-        var mutations = new Mock<IJellyfinPlaylistMutationResolver>(MockBehavior.Strict);
+        var mutations = new Mock<IPlaylistMutationResolver>(MockBehavior.Strict);
         var builder = new JellyfinResponseBuilder();
         var original = new JellyfinVirtualPlaylistProtocolAdapter(service.Object, mutations.Object,
             responseBuilder: builder, providerGateway: gateway);

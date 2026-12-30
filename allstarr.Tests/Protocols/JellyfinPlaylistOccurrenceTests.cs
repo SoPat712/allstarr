@@ -86,7 +86,7 @@ public sealed class JellyfinPlaylistOccurrenceTests
         service.Setup(item => item.ReadAsync(It.IsAny<ProtocolExecutionContext>(), id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(model);
         var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service.Object,
-            Mock.Of<IJellyfinPlaylistMutationResolver>());
+            Mock.Of<IPlaylistMutationResolver>());
         var context = new ProtocolExecutionContext(ProtocolKind.Jellyfin, "backend", "principal",
             null, "correlation", DateTimeOffset.UtcNow.AddMinutes(1), default);
         var query = new QueryCollection(new Dictionary<string, StringValues>

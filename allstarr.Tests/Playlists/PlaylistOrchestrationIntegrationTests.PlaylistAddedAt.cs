@@ -1,5 +1,6 @@
 using System.Text.Json;
 using allstarr.Core.Playlists;
+using allstarr.Core.Protocols;
 using allstarr.Core.Protocols.Jellyfin;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -89,7 +90,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
 
         var access = new TestBackendLibraryAccess(_factory, "music");
         var playlists = new PlaylistVirtualizationService(_factory, new(_factory, access), access);
-        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(playlists, Mock.Of<IJellyfinPlaylistMutationResolver>());
+        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(playlists, Mock.Of<IPlaylistMutationResolver>());
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<JsonResult>(await adapter.ReadItemsAsync(
             Context(), PlaylistVirtualizationService.CreateProtocolId(_link), default)).Value));
         var rows = json.RootElement.GetProperty("Items").EnumerateArray().ToArray();

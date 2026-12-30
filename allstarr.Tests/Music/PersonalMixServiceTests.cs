@@ -390,14 +390,14 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
     {
         if (protocol == "jellyfin")
         {
-            var adapter = new JellyfinVirtualPlaylistProtocolAdapter(virtualization, new Mock<IJellyfinPlaylistMutationResolver>().Object,
+            var adapter = new JellyfinVirtualPlaylistProtocolAdapter(virtualization, new Mock<IPlaylistMutationResolver>().Object,
                 providerGateway: gateway.Object);
             using var json = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<JsonResult>(await adapter.ReadItemsAsync(Context(owner), id, default)).Value));
             Assert.Equal(count, json.RootElement.GetProperty("Items").GetArrayLength());
         }
         else
         {
-            var adapter = new SubsonicVirtualPlaylistProtocolAdapter(virtualization, new Mock<ISubsonicPlaylistMutationResolver>().Object, gateway.Object);
+            var adapter = new SubsonicVirtualPlaylistProtocolAdapter(virtualization, new Mock<IPlaylistMutationResolver>().Object, gateway.Object);
             using var json = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<JsonResult>(await adapter.ReadAsync(Context(owner), id, "json", default)).Value));
             Assert.Equal(count, json.RootElement.GetProperty("subsonic-response").GetProperty("playlist").GetProperty("entry").GetArrayLength());
         }

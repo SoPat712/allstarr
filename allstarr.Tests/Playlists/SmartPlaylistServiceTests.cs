@@ -9,8 +9,6 @@ using allstarr.Core.Operations;
 using allstarr.Core.Playlists;
 using allstarr.Core.Playlists.Smart;
 using allstarr.Core.Protocols;
-using allstarr.Core.Protocols.Jellyfin;
-using allstarr.Core.Protocols.Subsonic;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -246,17 +244,9 @@ public sealed partial class SmartPlaylistServiceTests : IAsyncLifetime
         Assert.Equal(playlist.Songs.Select(item => item.Song.Id), read!.Tracks.Select(track => track.BackendItemId));
         Assert.Empty(await playlists.ListAsync(Context(other)));
         Assert.Null(await playlists.ReadAsync(Context(other), playlist.PlaylistId));
-        if (backend == "jellyfin")
-        {
-            var route = await new JellyfinPlaylistMutationResolver(factory, smartPlaylists: service).ResolveAsync(Context(owner), playlist.PlaylistId);
-            Assert.Equal(new JellyfinPlaylistMutationRoute(false, null), route);
-            Assert.Null(await new JellyfinPlaylistMutationResolver(factory, smartPlaylists: service).ResolveAsync(Context(other), playlist.PlaylistId));
-        }
-        else
-        {
-            var route = await new SubsonicPlaylistMutationResolver(factory, smartPlaylists: service).ResolveAsync(Context(owner), playlist.PlaylistId);
-            Assert.Equal(new SubsonicPlaylistMutationRoute(false, null), route);
-        }
+        var changes = new PlaylistMutationResolver(factory, smartPlaylists: service);
+        Assert.Equal(new PlaylistMutationRoute(false, null), await changes.ResolveAsync(Context(owner), playlist.PlaylistId));
+        Assert.Null(await changes.ResolveAsync(Context(other), playlist.PlaylistId));
         await service.UpdateAsync(owner, playlist.Id, Request(Forgotten) with { InApps = false });
         Assert.Empty(await playlists.ListAsync(Context(owner)));
     }

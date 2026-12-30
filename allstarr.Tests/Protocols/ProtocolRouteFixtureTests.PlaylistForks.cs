@@ -343,8 +343,8 @@ public sealed partial class ProtocolRouteFixtureTests
                 ConfigureMixedPlaylists(services, Gateway);
                 services.RemoveAll<IPlaylistVirtualizationService>();
                 services.AddSingleton(virtualization.Object);
-                services.RemoveAll<allstarr.Core.Protocols.Jellyfin.IJellyfinPlaylistMutationResolver>();
-                services.AddSingleton<allstarr.Core.Protocols.Jellyfin.IJellyfinPlaylistMutationResolver, allstarr.Core.Protocols.Jellyfin.JellyfinPlaylistMutationResolver>();
+                services.RemoveAll<allstarr.Core.Protocols.IPlaylistMutationResolver>();
+                services.AddSingleton<allstarr.Core.Protocols.IPlaylistMutationResolver, allstarr.Core.Protocols.PlaylistMutationResolver>();
                 services.AddSingleton<IStartupFilter, ForkPrincipalStartupFilter>();
             });
             Client = Factory.CreateClient();

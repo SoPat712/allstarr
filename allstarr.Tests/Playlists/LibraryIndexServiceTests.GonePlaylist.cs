@@ -50,7 +50,7 @@ public sealed partial class LibraryIndexServiceTests
             new HttpContextAccessor(), NullLogger<JellyfinProxyService>.Instance, cache,
             new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance), new ConfigurationBuilder().Build());
         var server = new GoneScanner("local-item");
-        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(playlists.Object, Mock.Of<IJellyfinPlaylistMutationResolver>(),
+        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(playlists.Object, Mock.Of<IPlaylistMutationResolver>(),
             proxyService: proxy, responseBuilder: new JellyfinResponseBuilder(), goneTracks: GoneTracks(server));
 
         var served = await ReadOnlyItemAsync(adapter, viewer, protocolId);
@@ -83,7 +83,7 @@ public sealed partial class LibraryIndexServiceTests
         var proxy = new JellyfinProxyService(clients.Object, Options.Create(new JellyfinSettings { Url = "http://backend.test" }),
             new HttpContextAccessor(), NullLogger<JellyfinProxyService>.Instance, cache,
             new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance), new ConfigurationBuilder().Build());
-        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(playlists.Object, Mock.Of<IJellyfinPlaylistMutationResolver>(),
+        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(playlists.Object, Mock.Of<IPlaylistMutationResolver>(),
             proxyService: proxy, responseBuilder: new JellyfinResponseBuilder(), goneTracks: GoneTracks(new GoneScanner()));
 
         var served = await ReadOnlyItemAsync(adapter, viewer, protocolId);

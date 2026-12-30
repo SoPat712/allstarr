@@ -19,7 +19,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
     [InlineData(null, false)]
     public void JellyfinPlaylistItem_MarksOnlyMixesAndSmartPlaylistsReadOnly(string? kind, bool readOnly)
     {
-        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(new StubVirtualizationService(Model()), new StubJellyfinMutationResolver(null));
+        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(new StubVirtualizationService(Model()), new StubMutationResolver(null));
         var item = adapter.ToItem(Model() with { PlaylistKind = kind });
         Assert.Equal(readOnly, item.ContainsKey("AllstarrReadOnly"));
         if (readOnly)

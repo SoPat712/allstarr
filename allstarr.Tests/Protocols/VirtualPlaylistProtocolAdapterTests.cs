@@ -48,7 +48,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
             var service = new StubVirtualizationService(model with { Tracks = entries });
             if (protocol == ProtocolKind.Jellyfin)
             {
-                var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service, new StubJellyfinMutationResolver(null),
+                var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service, new StubMutationResolver(null),
                     responseBuilder: fullExternal ? new JellyfinResponseBuilder() : null);
                 return JsonSerializer.Serialize(Assert.IsType<JsonResult>(await adapter.ReadItemsAsync(Context(protocol), ProtocolId, default)).Value);
             }
@@ -89,7 +89,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
         };
         if (protocol == ProtocolKind.Jellyfin)
         {
-            var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service, new StubJellyfinMutationResolver(null), providerGateway: gateway.Object);
+            var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service, new StubMutationResolver(null), providerGateway: gateway.Object);
             using var json = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<JsonResult>(await adapter.ReadItemsAsync(context, ProtocolId, default)).Value));
             Assert.Empty(json.RootElement.GetProperty("Items").EnumerateArray());
         }
@@ -141,7 +141,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
         };
         if (protocol == ProtocolKind.Jellyfin)
         {
-            var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service, new StubJellyfinMutationResolver(null), providerGateway: gateway.Object);
+            var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service, new StubMutationResolver(null), providerGateway: gateway.Object);
             var result = Assert.IsType<JsonResult>(await adapter.ReadItemsAsync(context, ProtocolId, default));
             using var json = JsonDocument.Parse(JsonSerializer.Serialize(result.Value));
             var row = Assert.Single(json.RootElement.GetProperty("Items").EnumerateArray());
@@ -189,7 +189,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
             ]
         };
         var adapter = new JellyfinVirtualPlaylistProtocolAdapter(new StubVirtualizationService(model),
-            new StubJellyfinMutationResolver(null), responseBuilder: new JellyfinResponseBuilder());
+            new StubMutationResolver(null), responseBuilder: new JellyfinResponseBuilder());
         var result = Assert.IsType<JsonResult>(await adapter.ReadItemsAsync(Context(ProtocolKind.Jellyfin),
             ProtocolId, null, includeFields ? FullQuery() : null, default));
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(result.Value));
@@ -208,7 +208,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
         http.Request.Path = "/Items";
         http.Request.QueryString = new QueryString("?Fields=DateCreated,Etag,ParentId,Path,SortName,ProviderIds,ChildCount,Overview");
         var adapter = new JellyfinVirtualPlaylistProtocolAdapter(new StubVirtualizationService(Model()),
-            new StubJellyfinMutationResolver(null), httpContexts: new HttpContextAccessor { HttpContext = http });
+            new StubMutationResolver(null), httpContexts: new HttpContextAccessor { HttpContext = http });
         var created = DateTimeOffset.Parse("2026-10-01T00:00:00Z");
         var model = Model() with { CreatedAt = created };
         var item = adapter.ToItem(model, serverId: "fixture-server");
@@ -228,7 +228,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
             Mix = new("daily-2", "madeForYou", null, DateTimeOffset.Parse("2026-11-08T12:00:00Z")),
             Tracks = [Model().Tracks[0] with { Reason = "Played 12 times lately" }, Model().Tracks[1]]
         };
-        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(new StubVirtualizationService(model), new StubJellyfinMutationResolver(null));
+        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(new StubVirtualizationService(model), new StubMutationResolver(null));
         var item = adapter.ToItem(model);
         Assert.Equal("Mix", item["AllstarrPlaylistKind"]);
         Assert.Equal("daily-2", item["AllstarrMixKind"]);
@@ -251,7 +251,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
     [InlineData("Followed")]
     public void JellyfinPlaylistItem_CarriesWhoseThePlaylistIs(string? kind)
     {
-        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(new StubVirtualizationService(Model()), new StubJellyfinMutationResolver(null));
+        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(new StubVirtualizationService(Model()), new StubMutationResolver(null));
         var item = adapter.ToItem(Model() with { PlaylistKind = kind });
         Assert.Equal(kind, item.GetValueOrDefault("AllstarrPlaylistKind"));
         Assert.Equal(kind != null, item.ContainsKey("AllstarrPlaylistKind"));
@@ -263,7 +263,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
     [InlineData("The B-Side 2", "bside 0000000002")]
     public void JellyfinPlaylistSortName_UsesNativeDefaultNormalization(string name, string expected)
     {
-        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(new StubVirtualizationService(Model()), new StubJellyfinMutationResolver(null));
+        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(new StubVirtualizationService(Model()), new StubMutationResolver(null));
         Assert.Equal(expected, adapter.ToItem(Model() with { Name = name })["SortName"]);
     }
 
@@ -273,7 +273,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
     [InlineData("Other playlist", "Other playlist")]
     public void JellyfinPlaylistDisplayName_PreservesRawTitle(string raw, string expected)
     {
-        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(new StubVirtualizationService(Model()), new StubJellyfinMutationResolver(null));
+        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(new StubVirtualizationService(Model()), new StubMutationResolver(null));
         var model = Model() with { SourceProviderId = "listenbrainz", Name = raw };
         Assert.Equal(expected, adapter.ToItem(model)["Name"]);
         Assert.Equal(raw, model.Name);
@@ -284,7 +284,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
     {
         var adapter = new JellyfinVirtualPlaylistProtocolAdapter(
             new StubVirtualizationService(Model()),
-            new StubJellyfinMutationResolver(null));
+            new StubMutationResolver(null));
         var result = Assert.IsType<JsonResult>(await adapter.ReadItemsAsync(
             Context(ProtocolKind.Jellyfin), ProtocolId, null, FullQuery(), CancellationToken.None));
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(result.Value));
@@ -323,7 +323,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
     {
         var adapter = new JellyfinVirtualPlaylistProtocolAdapter(
             new StubVirtualizationService(Model()),
-            new StubJellyfinMutationResolver(null));
+            new StubMutationResolver(null));
 
         var item = Assert.Single(await adapter.ListItemsAsync(
             Context(ProtocolKind.Jellyfin), CancellationToken.None));
@@ -363,7 +363,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
         http.Request.Path = $"/Items/{ProtocolId}";
         http.Request.QueryString = new QueryString(query);
         var adapter = new JellyfinVirtualPlaylistProtocolAdapter(
-            new StubVirtualizationService(Model()), new StubJellyfinMutationResolver(null),
+            new StubVirtualizationService(Model()), new StubMutationResolver(null),
             httpContexts: new HttpContextAccessor { HttpContext = http });
         var result = Assert.IsType<JsonResult>(await adapter.ReadItemAsync(
             Context(ProtocolKind.Jellyfin), ProtocolId, CancellationToken.None));
@@ -379,8 +379,8 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
     {
         var adapter = new JellyfinVirtualPlaylistProtocolAdapter(
             new StubVirtualizationService(Model()),
-            new StubJellyfinMutationResolver(
-                new JellyfinPlaylistMutationRoute(true, "backend-playlist")));
+            new StubMutationResolver(
+                new PlaylistMutationRoute(true, "backend-playlist")));
 
         Assert.Equal(
             ProtocolId,
@@ -406,7 +406,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
         };
         var adapter = new JellyfinVirtualPlaylistProtocolAdapter(
             new StubVirtualizationService(source),
-            new StubJellyfinMutationResolver(null));
+            new StubMutationResolver(null));
 
         var result = Assert.IsType<JsonResult>(await adapter.ReadItemsAsync(
             Context(ProtocolKind.Jellyfin), ProtocolId, null, FullQuery(), CancellationToken.None));
@@ -458,7 +458,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
             });
         var adapter = new JellyfinVirtualPlaylistProtocolAdapter(
             new StubVirtualizationService(model),
-            new StubJellyfinMutationResolver(null),
+            new StubMutationResolver(null),
             responseBuilder: new JellyfinResponseBuilder(),
             providerGateway: gateway.Object);
 
@@ -500,7 +500,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
             ]
         };
         var adapter = new JellyfinVirtualPlaylistProtocolAdapter(
-            new StubVirtualizationService(model), new StubJellyfinMutationResolver(null),
+            new StubVirtualizationService(model), new StubMutationResolver(null),
             responseBuilder: new JellyfinResponseBuilder());
         var result = Assert.IsType<JsonResult>(await adapter.ReadItemsAsync(
             Context(ProtocolKind.Jellyfin), ProtocolId, null, FullQuery(), CancellationToken.None));
@@ -544,7 +544,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
             System.Collections.Immutable.ImmutableHashSet<string>.Empty, "lossless", 0.07)
         { Preferences = new("All", showLabel, true) };
         var adapter = new JellyfinVirtualPlaylistProtocolAdapter(new StubVirtualizationService(model),
-            new StubJellyfinMutationResolver(null), responseBuilder: new JellyfinResponseBuilder());
+            new StubMutationResolver(null), responseBuilder: new JellyfinResponseBuilder());
 
         var result = Assert.IsType<JsonResult>(await adapter.ReadItemsAsync(
             Context(ProtocolKind.Jellyfin) with { Policy = policy }, ProtocolId, null, FullQuery(), CancellationToken.None));
@@ -712,7 +712,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
 
         var jellyfin = new JellyfinVirtualPlaylistProtocolAdapter(
             new StubVirtualizationService(target),
-            new StubJellyfinMutationResolver(null));
+            new StubMutationResolver(null));
         Assert.Equal("backend-target", await jellyfin.GetImageSourceIdAsync(
             Context(ProtocolKind.Jellyfin), ProtocolId, CancellationToken.None));
         Assert.Null(await jellyfin.GetImageSourceIdAsync(null, ProtocolId, CancellationToken.None));
@@ -786,7 +786,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
             .GetProperty("playlist").GetProperty("entry").EnumerateArray()
             .Select(item => item.GetProperty("id").GetString()).ToArray();
         var jellyfinResult = Assert.IsType<JsonResult>(await new JellyfinVirtualPlaylistProtocolAdapter(
-            service, new StubJellyfinMutationResolver(null)).ReadItemsAsync(
+            service, new StubMutationResolver(null)).ReadItemsAsync(
                 Context(ProtocolKind.Jellyfin), ProtocolId, null, FullQuery(), CancellationToken.None));
         using var jellyfin = JsonDocument.Parse(JsonSerializer.Serialize(jellyfinResult.Value));
         var jellyfinIds = jellyfin.RootElement.GetProperty("Items").EnumerateArray()
@@ -805,7 +805,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
         var service = new StubVirtualizationService(null);
         Assert.Null(await new JellyfinVirtualPlaylistProtocolAdapter(
             service,
-            new StubJellyfinMutationResolver(null)).ReadItemAsync(
+            new StubMutationResolver(null)).ReadItemAsync(
             Context(ProtocolKind.Jellyfin), ProtocolId, CancellationToken.None));
         Assert.Null(await new SubsonicVirtualPlaylistProtocolAdapter(service, new StubMutationResolver(null)).ReadAsync(
             Context(ProtocolKind.Subsonic), ProtocolId, "json", CancellationToken.None));
@@ -831,7 +831,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
         var service = new StubVirtualizationService(model);
         var http = new DefaultHttpContext();
         http.Request.QueryString = new QueryString("?Fields=ChildCount");
-        var jellyfin = new JellyfinVirtualPlaylistProtocolAdapter(service, new StubJellyfinMutationResolver(null),
+        var jellyfin = new JellyfinVirtualPlaylistProtocolAdapter(service, new StubMutationResolver(null),
             httpContexts: new HttpContextAccessor { HttpContext = http });
         var subsonic = new SubsonicVirtualPlaylistProtocolAdapter(service, new StubMutationResolver(null));
         foreach (var filter in new[] { "CleanOnly", "All", "ExplicitOnly" })
@@ -926,19 +926,10 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
 
     }
 
-    private sealed class StubMutationResolver(SubsonicPlaylistMutationRoute? route)
-        : ISubsonicPlaylistMutationResolver
+    private sealed class StubMutationResolver(PlaylistMutationRoute? route)
+        : IPlaylistMutationResolver
     {
-        public Task<SubsonicPlaylistMutationRoute?> ResolveAsync(
-            ProtocolExecutionContext context,
-            string protocolId,
-            CancellationToken cancellationToken = default) => Task.FromResult(route);
-    }
-
-    private sealed class StubJellyfinMutationResolver(JellyfinPlaylistMutationRoute? route)
-        : IJellyfinPlaylistMutationResolver
-    {
-        public Task<JellyfinPlaylistMutationRoute?> ResolveAsync(
+        public Task<PlaylistMutationRoute?> ResolveAsync(
             ProtocolExecutionContext context,
             string protocolId,
             CancellationToken cancellationToken = default) => Task.FromResult(route);

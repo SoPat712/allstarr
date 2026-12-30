@@ -186,7 +186,7 @@ public sealed partial class LibraryIndexServiceTests
                         "Song " + index, "Artist", "Album", null, 180000, null, TrackMatchState.Accepted,
                         RouteKind: matches.ContainsKey(lookup.PublicId) ? TrackRouteKind.Local : TrackRouteKind.Unresolved)).ToArray());
             });
-            var adapter = new JellyfinVirtualPlaylistProtocolAdapter(playlists.Object, Mock.Of<IJellyfinPlaylistMutationResolver>(),
+            var adapter = new JellyfinVirtualPlaylistProtocolAdapter(playlists.Object, Mock.Of<IPlaylistMutationResolver>(),
                 proxyService: proxy, responseBuilder: new JellyfinResponseBuilder(), readContexts: factory, readCache: cache);
             var query = new QueryCollection(new Dictionary<string, Microsoft.Extensions.Primitives.StringValues>
             { ["Limit"] = "100", ["Fields"] = "MediaSources" });

@@ -6,7 +6,6 @@ using allstarr.Core.ClientApi;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Playlists;
-using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
 using allstarr.Models.Domain;
@@ -19,73 +18,9 @@ using System.Globalization;
 
 namespace allstarr.Core.Protocols.Jellyfin;
 
-public sealed record JellyfinPlaylistMutationRoute(bool Writable, string? TargetPlaylistId);
-
-public interface IJellyfinPlaylistMutationResolver
-{
-    Task<JellyfinPlaylistMutationRoute?> ResolveAsync(
-        ProtocolExecutionContext context,
-        string protocolId,
-        CancellationToken cancellationToken = default);
-}
-
-public sealed class JellyfinPlaylistMutationResolver(
-    IDbContextFactory<AllstarrDbContext> contextFactory,
-    IBackendPlaylistTargetResolver? targets = null,
-    PersonalMixService? personalMixes = null,
-    allstarr.Core.Playlists.Smart.SmartPlaylistService? smartPlaylists = null) : IJellyfinPlaylistMutationResolver
-{
-    public async Task<JellyfinPlaylistMutationRoute?> ResolveAsync(
-        ProtocolExecutionContext context,
-        string protocolId,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        if (context.Protocol != ProtocolKind.Jellyfin ||
-            !PlaylistVirtualizationService.TryParseProtocolId(protocolId, out var linkId) ||
-            context.Actor?.EffectiveUserId is not { } userId)
-        {
-            return null;
-        }
-
-        var actor = context.Actor;
-        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
-        var link = await db.PlaylistLinks.AsNoTracking().SingleOrDefaultAsync(item =>
-            item.Id == linkId &&
-            (item.OwnerUserId == userId || item.TargetPlaylistId != null) &&
-            item.TargetBackendInstanceId == context.BackendInstanceId &&
-            item.TargetProtocol == "jellyfin" &&
-            item.Enabled,
-            cancellationToken);
-        // Mixes and smart playlists are Allstarr's own: apps see them but cannot change them, and are told so.
-        if (link == null) return await OwnReadOnlyAsync(context, linkId, cancellationToken) ? new JellyfinPlaylistMutationRoute(false, null) : null;
-
-        var writable = link.Mode != PlaylistLinkMode.Virtual &&
-                       !string.IsNullOrWhiteSpace(link.TargetPlaylistId);
-        if (!string.IsNullOrWhiteSpace(link.TargetPlaylistId))
-        {
-            if (targets == null) return null;
-            var target = targets.Resolve(link.TargetProtocol);
-            var targetContext = new BackendPlaylistTargetContext(context.BackendInstanceId,
-                context.VerifiedBackendPrincipalId);
-            var read = await target.ReadAsync(targetContext, link.TargetPlaylistId!, cancellationToken);
-            if (!read.IsSuccess || read.Value == null) return null;
-            writable = writable && await target.CanWriteAsync(targetContext, link.TargetPlaylistId!, cancellationToken);
-        }
-        else if (link.OwnerUserId != userId) return null;
-        return new JellyfinPlaylistMutationRoute(
-            writable,
-            writable ? link.TargetPlaylistId!.Trim() : null);
-    }
-
-    private async Task<bool> OwnReadOnlyAsync(ProtocolExecutionContext context, Guid id, CancellationToken token) =>
-        smartPlaylists != null && await smartPlaylists.IsOwnPlaylistAsync(context, id, token) ||
-        personalMixes != null && (await personalMixes.PublishedAsync(context, token, id, summariesOnly: true)).Count > 0;
-}
-
 public sealed class JellyfinVirtualPlaylistProtocolAdapter(
     IPlaylistVirtualizationService playlists,
-    IJellyfinPlaylistMutationResolver mutationResolver,
+    IPlaylistMutationResolver mutationResolver,
     JellyfinProxyService? proxyService = null,
     JellyfinResponseBuilder? responseBuilder = null,
     ILogger<JellyfinVirtualPlaylistProtocolAdapter>? logger = null,
@@ -255,7 +190,7 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
     public static string? WritableTargetId(VirtualPlaylistReadModel? playlist) =>
         playlist?.Mode is PlaylistLinkMode.Materialized or PlaylistLinkMode.Hybrid ? playlist.TargetPlaylistId : null;
 
-    public Task<JellyfinPlaylistMutationRoute?> ResolveMutationAsync(
+    public Task<PlaylistMutationRoute?> ResolveMutationAsync(
         ProtocolExecutionContext context,
         string id,
         CancellationToken cancellationToken) =>
@@ -617,115 +552,8 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
         }
         var serverId = hasSyntheticItems ? await ServerIdAsync(context) : null;
         using var serialization = RequestTiming.Current?.Stage("serialize");
-        var items = tracks.Select(track =>
-        {
-            JsonObject item;
-            var native = false;
-            var fullExternal = false;
-            if (playlist.ProjectionMode is PlaylistProjectionMode.Resolved or PlaylistProjectionMode.Target &&
-                track.RouteKind == TrackRouteKind.Local && originals != null &&
-                (proxyService != null || track.NativeEntryJson != null))
-            {
-                var original = track.NativeEntryJson == null
-                    ? originals.GetValueOrDefault(track.BackendItemId)
-                    : JsonNode.Parse(track.NativeEntryJson) as JsonObject;
-                if (original == null)
-                {
-                    logger?.LogWarning(
-                        "Jellyfin no longer returns matched playlist item {BackendItemId}; serving it as unresolved",
-                        track.BackendItemId);
-                    item = JsonSerializer.SerializeToNode(FallbackItem(track, clientQuery))!.AsObject();
-                    item["Id"] = $"{PlaylistVirtualizationService.UnresolvedItemPrefix}{track.BackendItemId}";
-                    AddSourceLabels(item, track, track.SourceProviderId, context.Policy?.Preferences);
-                    item["LocationType"] = "Virtual";
-                    item["PlayAccess"] = "None";
-                    item["CanDownload"] = false;
-                    item["CanDelete"] = false;
-                    item["SupportsSync"] = false;
-                    item["HasLyrics"] = false;
-                    item["MediaSources"] = new JsonArray();
-                }
-                else
-                {
-                    item = (JsonObject)original.DeepClone();
-                    native = true;
-                }
-            }
-            else if (playlist.ProjectionMode == PlaylistProjectionMode.Resolved &&
-                     track.RouteKind == TrackRouteKind.External && responseBuilder != null)
-            {
-                var song = externalSongs.GetValueOrDefault(track.BackendItemId) ?? new Song
-                {
-                    Id = track.BackendItemId,
-                    Title = track.Title,
-                    Artist = track.Artist,
-                    Artists = [track.Artist],
-                    Album = track.Album ?? string.Empty,
-                    AlbumArtist = track.AlbumArtist,
-                    Duration = track.DurationMilliseconds is { } milliseconds
-                        ? checked((int)(milliseconds / 1000))
-                        : null,
-                    IsLocal = false,
-                    ExternalProvider = track.RouteProviderId ?? track.SourceProviderId,
-                    ExternalId = track.RouteExternalId ?? track.SourceExternalId,
-                    ExplicitContentLyrics = ExternalTrackPresentation.Explicitness(track) is { } explicitContent ? explicitContent ? 1 : 0 : null
-                };
-                fullExternal = true;
-                item = JsonSerializer.SerializeToNode(_builder.ConvertPlaylistSongToJellyfinItem(song, context.Policy?.Preferences, playlist.CreatedAt))!.AsObject();
-            }
-            else
-            {
-                item = JsonSerializer.SerializeToNode(FallbackItem(track, clientQuery))!.AsObject();
-                if (playlist.ProjectionMode == PlaylistProjectionMode.Source ||
-                    track.RouteKind != TrackRouteKind.Local)
-                {
-                    var labelProvider = playlist.ProjectionMode == PlaylistProjectionMode.Source
-                        ? track.SourceProviderId
-                        : track.RouteProviderId ?? track.SourceProviderId;
-                    AddSourceLabels(item, track, labelProvider, context.Policy?.Preferences);
-                }
-                if (playlist.ProjectionMode == PlaylistProjectionMode.Source)
-                {
-                    AddSourceIdentity(item, track);
-                    item["LocationType"] = "Virtual";
-                    item["MediaSources"] = new JsonArray();
-                }
-                if (track.RouteKind == TrackRouteKind.Unresolved)
-                {
-                    item["LocationType"] = "Virtual";
-                    item["PlayAccess"] = "None";
-                    item["CanDownload"] = false;
-                    item["CanDelete"] = false;
-                    item["SupportsSync"] = false;
-                    item["HasLyrics"] = false;
-                    item["MediaSources"] = new JsonArray();
-                }
-            }
-
-            if (!native && track.RouteKind == TrackRouteKind.Local &&
-                !string.IsNullOrWhiteSpace(track.SourceProviderId))
-            {
-                var providerIds = item["ProviderIds"] as JsonObject ?? [];
-                item["ProviderIds"] = providerIds;
-                providerIds["AllstarrSource"] = track.SourceProviderId;
-            }
-            if (!native)
-            {
-                if (!fullExternal || item["ParentId"] == null) item["ParentId"] = responsePlaylistId;
-                if (serverId != null) item["ServerId"] = serverId;
-                if (!fullExternal) new JellyfinItemFields(clientQuery).Apply(item);
-            }
-            if (track.OriginalItemId != null) item["OriginalItemId"] = track.OriginalItemId;
-            if (track.Reason != null) item["AllstarrReason"] = track.Reason;
-            // DateCreated stays the file's or link's date; this is when the song joined the playlist at its service.
-            if (track.SourceAddedAt is { } addedAt) item["AllstarrPlaylistAddedAt"] = addedAt.UtcDateTime.ToString("O");
-            if (!native && track.RouteKind != TrackRouteKind.Local && ExternalTrackPresentation.Explicitness(track) is { } rating)
-                item["OfficialRating"] = rating ? "Explicit" : "Clean";
-            item["PlaylistItemId"] = track.NativePlaylistEntryId ??
-                (track.SourceEntryId is { } sourceEntryId ? $"allstarr-entry-{sourceEntryId:N}" :
-                    $"{playlist.ProtocolId}-entry-{track.SourcePosition}");
-            return item;
-        }).ToArray();
+        var page = new PlaylistPage(playlist, responsePlaylistId, originals, externalSongs, serverId, clientQuery, context.Policy?.Preferences);
+        var items = tracks.Select(track => CreateRow(page, track)).ToArray();
         logger?.LogInformation(
             "Served injected playlist projection {ResponsePlaylistId} from {ProtocolId}: total={TotalCount}, start={StartIndex}, returned={ReturnedCount}",
             responsePlaylistId,
@@ -739,6 +567,123 @@ public sealed class JellyfinVirtualPlaylistProtocolAdapter(
             TotalRecordCount = playlist.Tracks.Count,
             StartIndex = startIndex
         });
+    }
+
+    private sealed record PlaylistPage(
+        VirtualPlaylistReadModel Playlist,
+        string ResponseId,
+        IReadOnlyDictionary<string, JsonObject>? Originals,
+        IReadOnlyDictionary<string, Song> Songs,
+        string? ServerId,
+        IQueryCollection? Query,
+        ListeningPreferences? Preferences);
+
+    private JsonObject CreateRow(PlaylistPage page, VirtualPlaylistTrack track)
+    {
+        var playlist = page.Playlist;
+        JsonObject item;
+        var native = false;
+        var fullExternal = false;
+        if (playlist.ProjectionMode is PlaylistProjectionMode.Resolved or PlaylistProjectionMode.Target &&
+            track.RouteKind == TrackRouteKind.Local && page.Originals != null &&
+            (proxyService != null || track.NativeEntryJson != null))
+        {
+            var original = track.NativeEntryJson == null
+                ? page.Originals.GetValueOrDefault(track.BackendItemId)
+                : JsonNode.Parse(track.NativeEntryJson) as JsonObject;
+            native = original != null;
+            item = original == null ? MissingSongRow(page, track) : (JsonObject)original.DeepClone();
+        }
+        else if (playlist.ProjectionMode == PlaylistProjectionMode.Resolved &&
+                 track.RouteKind == TrackRouteKind.External && responseBuilder != null)
+        {
+            fullExternal = true;
+            item = JsonSerializer.SerializeToNode(_builder.ConvertPlaylistSongToJellyfinItem(
+                page.Songs.GetValueOrDefault(track.BackendItemId) ?? SongOf(track), page.Preferences, playlist.CreatedAt))!.AsObject();
+        }
+        else item = SourceRow(page, track);
+
+        if (!native && track.RouteKind == TrackRouteKind.Local &&
+            !string.IsNullOrWhiteSpace(track.SourceProviderId))
+        {
+            var providerIds = item["ProviderIds"] as JsonObject ?? [];
+            item["ProviderIds"] = providerIds;
+            providerIds["AllstarrSource"] = track.SourceProviderId;
+        }
+        if (!native)
+        {
+            if (!fullExternal || item["ParentId"] == null) item["ParentId"] = page.ResponseId;
+            if (page.ServerId != null) item["ServerId"] = page.ServerId;
+            if (!fullExternal) new JellyfinItemFields(page.Query).Apply(item);
+        }
+        if (track.OriginalItemId != null) item["OriginalItemId"] = track.OriginalItemId;
+        if (track.Reason != null) item["AllstarrReason"] = track.Reason;
+        // DateCreated stays the file's or link's date; this is when the song joined the playlist at its service.
+        if (track.SourceAddedAt is { } addedAt) item["AllstarrPlaylistAddedAt"] = addedAt.UtcDateTime.ToString("O");
+        if (!native && track.RouteKind != TrackRouteKind.Local && ExternalTrackPresentation.Explicitness(track) is { } rating)
+            item["OfficialRating"] = rating ? "Explicit" : "Clean";
+        item["PlaylistItemId"] = track.NativePlaylistEntryId ??
+            (track.SourceEntryId is { } sourceEntryId ? $"allstarr-entry-{sourceEntryId:N}" :
+                $"{playlist.ProtocolId}-entry-{track.SourcePosition}");
+        return item;
+    }
+
+    // A matched library song the media server doesn't return any more.
+    private JsonObject MissingSongRow(PlaylistPage page, VirtualPlaylistTrack track)
+    {
+        logger?.LogWarning(
+            "Jellyfin no longer returns matched playlist item {BackendItemId}; serving it as unresolved",
+            track.BackendItemId);
+        var item = JsonSerializer.SerializeToNode(FallbackItem(track, page.Query))!.AsObject();
+        item["Id"] = $"{PlaylistVirtualizationService.UnresolvedItemPrefix}{track.BackendItemId}";
+        AddSourceLabels(item, track, track.SourceProviderId, page.Preferences);
+        MarkUnplayable(item);
+        return item;
+    }
+
+    private static Song SongOf(VirtualPlaylistTrack track) => new()
+    {
+        Id = track.BackendItemId,
+        Title = track.Title,
+        Artist = track.Artist,
+        Artists = [track.Artist],
+        Album = track.Album ?? string.Empty,
+        AlbumArtist = track.AlbumArtist,
+        Duration = track.DurationMilliseconds is { } milliseconds
+            ? checked((int)(milliseconds / 1000))
+            : null,
+        IsLocal = false,
+        ExternalProvider = track.RouteProviderId ?? track.SourceProviderId,
+        ExternalId = track.RouteExternalId ?? track.SourceExternalId,
+        ExplicitContentLyrics = ExternalTrackPresentation.Explicitness(track) is { } explicitContent ? explicitContent ? 1 : 0 : null
+    };
+
+    // A row made from what the playlist itself says about the song.
+    private JsonObject SourceRow(PlaylistPage page, VirtualPlaylistTrack track)
+    {
+        var item = JsonSerializer.SerializeToNode(FallbackItem(track, page.Query))!.AsObject();
+        var asSource = page.Playlist.ProjectionMode == PlaylistProjectionMode.Source;
+        if (asSource || track.RouteKind != TrackRouteKind.Local)
+            AddSourceLabels(item, track, asSource ? track.SourceProviderId : track.RouteProviderId ?? track.SourceProviderId, page.Preferences);
+        if (asSource)
+        {
+            AddSourceIdentity(item, track);
+            item["LocationType"] = "Virtual";
+            item["MediaSources"] = new JsonArray();
+        }
+        if (track.RouteKind == TrackRouteKind.Unresolved) MarkUnplayable(item);
+        return item;
+    }
+
+    private static void MarkUnplayable(JsonObject item)
+    {
+        item["LocationType"] = "Virtual";
+        item["PlayAccess"] = "None";
+        item["CanDownload"] = false;
+        item["CanDelete"] = false;
+        item["SupportsSync"] = false;
+        item["HasLyrics"] = false;
+        item["MediaSources"] = new JsonArray();
     }
 
     private async Task<IReadOnlyDictionary<string, Song>> ReadExternalSongsAsync(

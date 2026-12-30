@@ -173,7 +173,7 @@ public sealed partial class PersonalMixServiceTests
         // Cover versions use the mix endpoint's source count, while playlist rows omit duplicates.
         if (uniqueSongs) Assert.Equal(3, detail.MixCover!.Count);
         var adapter = new JellyfinVirtualPlaylistProtocolAdapter(virtualization,
-            new Mock<IJellyfinPlaylistMutationResolver>().Object);
+            new Mock<IPlaylistMutationResolver>().Object);
         foreach (var item in new[] { adapter.ToItem(summary), adapter.ToItem(detail) })
         {
             Assert.Equal(count, item["ChildCount"]);

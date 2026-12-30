@@ -2869,7 +2869,7 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         var observedRequests = new List<ObservedRequest>();
         var resolver = new FixedPlaylistMutationResolver(
-            new SubsonicPlaylistMutationRoute(true, "backend-target"));
+            new PlaylistMutationRoute(true, "backend-target"));
         using var factory = new ProtocolFactory(
             "Subsonic",
             request =>
@@ -2881,8 +2881,8 @@ public sealed partial class ProtocolRouteFixtureTests
             },
             services =>
             {
-                services.RemoveAll<ISubsonicPlaylistMutationResolver>();
-                services.AddSingleton<ISubsonicPlaylistMutationResolver>(resolver);
+                services.RemoveAll<IPlaylistMutationResolver>();
+                services.AddSingleton<IPlaylistMutationResolver>(resolver);
             });
         using var client = factory.CreateClient();
         using var request = new HttpRequestMessage(new HttpMethod(method), path);
@@ -2914,10 +2914,10 @@ public sealed partial class ProtocolRouteFixtureTests
             },
             services =>
             {
-                services.RemoveAll<ISubsonicPlaylistMutationResolver>();
-                services.AddSingleton<ISubsonicPlaylistMutationResolver>(
+                services.RemoveAll<IPlaylistMutationResolver>();
+                services.AddSingleton<IPlaylistMutationResolver>(
                     new FixedPlaylistMutationResolver(
-                        new SubsonicPlaylistMutationRoute(false, null)));
+                        new PlaylistMutationRoute(false, null)));
             });
         using var client = factory.CreateClient();
 
@@ -3217,10 +3217,10 @@ public sealed partial class ProtocolRouteFixtureTests
             {
                 services.RemoveAll<IPlaylistVirtualizationService>();
                 services.AddSingleton(virtualization.Object);
-                services.RemoveAll<IJellyfinPlaylistMutationResolver>();
-                services.AddSingleton<IJellyfinPlaylistMutationResolver>(
-                    new FixedJellyfinPlaylistMutationResolver(
-                        new JellyfinPlaylistMutationRoute(true, "backend-target")));
+                services.RemoveAll<IPlaylistMutationResolver>();
+                services.AddSingleton<IPlaylistMutationResolver>(
+                    new FixedPlaylistMutationResolver(
+                        new PlaylistMutationRoute(true, "backend-target")));
             });
         using var client = factory.CreateClient();
 
@@ -3331,10 +3331,10 @@ public sealed partial class ProtocolRouteFixtureTests
                         PlaylistLinkMode.Materialized, [], TargetPlaylistId: "backend-target"));
                 services.RemoveAll<IPlaylistVirtualizationService>();
                 services.AddSingleton(virtualization.Object);
-                services.RemoveAll<IJellyfinPlaylistMutationResolver>();
-                services.AddSingleton<IJellyfinPlaylistMutationResolver>(
-                    new FixedJellyfinPlaylistMutationResolver(
-                        new JellyfinPlaylistMutationRoute(true, "backend-target")));
+                services.RemoveAll<IPlaylistMutationResolver>();
+                services.AddSingleton<IPlaylistMutationResolver>(
+                    new FixedPlaylistMutationResolver(
+                        new PlaylistMutationRoute(true, "backend-target")));
             });
         using var client = factory.CreateClient();
         using var request = new HttpRequestMessage(new HttpMethod(method), path);
@@ -3368,10 +3368,10 @@ public sealed partial class ProtocolRouteFixtureTests
             },
             services =>
             {
-                services.RemoveAll<IJellyfinPlaylistMutationResolver>();
-                services.AddSingleton<IJellyfinPlaylistMutationResolver>(
-                    new FixedJellyfinPlaylistMutationResolver(
-                        new JellyfinPlaylistMutationRoute(false, null)));
+                services.RemoveAll<IPlaylistMutationResolver>();
+                services.AddSingleton<IPlaylistMutationResolver>(
+                    new FixedPlaylistMutationResolver(
+                        new PlaylistMutationRoute(false, null)));
             });
         using var client = factory.CreateClient();
 
@@ -4525,26 +4525,16 @@ public sealed partial class ProtocolRouteFixtureTests
         string? Body,
         string? ContentType = null);
 
-    private sealed class FixedPlaylistMutationResolver(SubsonicPlaylistMutationRoute? route)
-        : ISubsonicPlaylistMutationResolver
+    private sealed class FixedPlaylistMutationResolver(PlaylistMutationRoute? route)
+        : IPlaylistMutationResolver
     {
-        public Task<SubsonicPlaylistMutationRoute?> ResolveAsync(
+        public Task<PlaylistMutationRoute?> ResolveAsync(
             ProtocolExecutionContext context,
             string protocolId,
             CancellationToken cancellationToken = default)
         {
             return Task.FromResult(route);
         }
-    }
-
-    private sealed class FixedJellyfinPlaylistMutationResolver(JellyfinPlaylistMutationRoute? route)
-        : IJellyfinPlaylistMutationResolver
-    {
-        public Task<JellyfinPlaylistMutationRoute?> ResolveAsync(
-            ProtocolExecutionContext context,
-            string protocolId,
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(route);
     }
 
     private sealed class RecordingInteractionAdapter : IJellyfinInteractionProtocolAdapter

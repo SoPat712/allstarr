@@ -7,8 +7,6 @@ using System.Xml.Linq;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Matching;
 using allstarr.Core.Playlists;
-using allstarr.Core.Protocols.Jellyfin;
-using allstarr.Core.Protocols.Subsonic;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
@@ -295,8 +293,8 @@ public sealed partial class ProtocolRouteFixtureTests
             return Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}""");
         }, services =>
         {
-            services.RemoveAll<ISubsonicPlaylistMutationResolver>();
-            services.AddSingleton<ISubsonicPlaylistMutationResolver>(new FixedPlaylistMutationResolver(new(true, "native-target")));
+            services.RemoveAll<IPlaylistMutationResolver>();
+            services.AddSingleton<IPlaylistMutationResolver>(new FixedPlaylistMutationResolver(new(true, "native-target")));
         });
         using var client = factory.CreateClient();
         using var response = await client.GetAsync($"/rest/{method}.view?u=fixture&p=secret&v=1.16.1&c=Feishin&f=json&{key}=allstarr-vpl-0198a537719c7ea89e5a17e1f2f963f0&songId=native");
@@ -318,8 +316,8 @@ public sealed partial class ProtocolRouteFixtureTests
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         }, services =>
         {
-            services.RemoveAll<IJellyfinPlaylistMutationResolver>();
-            services.AddSingleton<IJellyfinPlaylistMutationResolver>(new FixedJellyfinPlaylistMutationResolver(new(true, "4383a46d8bcac3be2ef9385053ea18df")));
+            services.RemoveAll<IPlaylistMutationResolver>();
+            services.AddSingleton<IPlaylistMutationResolver>(new FixedPlaylistMutationResolver(new(true, "4383a46d8bcac3be2ef9385053ea18df")));
         });
         using var client = factory.CreateClient();
         using var response = await client.DeleteAsync("/Items/allstarr-vpl-0198a537719c7ea89e5a17e1f2f963f0?api_key=fixture-key");
@@ -352,10 +350,8 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync(model);
         services.RemoveAll<IPlaylistVirtualizationService>();
         services.AddSingleton(virtualization.Object);
-        services.RemoveAll<ISubsonicPlaylistMutationResolver>();
-        services.AddSingleton<ISubsonicPlaylistMutationResolver>(new FixedPlaylistMutationResolver(new(true, targetId)));
-        services.RemoveAll<IJellyfinPlaylistMutationResolver>();
-        services.AddSingleton<IJellyfinPlaylistMutationResolver>(new FixedJellyfinPlaylistMutationResolver(new(true, targetId)));
+        services.RemoveAll<IPlaylistMutationResolver>();
+        services.AddSingleton<IPlaylistMutationResolver>(new FixedPlaylistMutationResolver(new(true, targetId)));
         var policies = new Mock<allstarr.Core.Settings.IEffectiveProviderPolicyResolver>();
         policies.Setup(service => service.ResolveForUserAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new allstarr.Core.Settings.EffectiveProviderPolicySnapshot(

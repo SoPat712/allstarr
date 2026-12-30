@@ -41,7 +41,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
                 return ServiceSong(provider, id);
             });
         using var cache = new MemoryApplicationCache(new SystemPlatformClock());
-        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service.Object, new StubJellyfinMutationResolver(null),
+        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service.Object, new StubMutationResolver(null),
             responseBuilder: new JellyfinResponseBuilder(), providerGateway: gateway.Object, readContexts: factory, readCache: cache)
         { SongDetailsWait = TimeSpan.FromSeconds(1.5) };
         var user = FeedReadsTests.User("principal");
@@ -89,7 +89,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
             .ThrowsAsync(new TaskCanceledException("The service took too long."));
         gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", It.IsAny<string>()))
             .ReturnsAsync((ProtocolExecutionContext _, string provider, string id) => ServiceSong(provider, id));
-        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(new StubVirtualizationService(model), new StubJellyfinMutationResolver(null),
+        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(new StubVirtualizationService(model), new StubMutationResolver(null),
             responseBuilder: new JellyfinResponseBuilder(), providerGateway: gateway.Object);
 
         var result = Assert.IsType<JsonResult>(await adapter.ReadItemsAsync(

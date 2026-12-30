@@ -141,7 +141,7 @@ public sealed class SubsonicSongMediaContractTests
         var context = new ProtocolExecutionContext(ProtocolKind.Subsonic, "backend", "viewer", null,
             "fixture", DateTimeOffset.UtcNow.AddMinutes(1), default);
         var adapter = new SubsonicVirtualPlaylistProtocolAdapter(service.Object,
-            new Mock<ISubsonicPlaylistMutationResolver>(MockBehavior.Strict).Object);
+            new Mock<IPlaylistMutationResolver>(MockBehavior.Strict).Object);
 
         var result = await adapter.ReadAsync(context, id, format, default);
 

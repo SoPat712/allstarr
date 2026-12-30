@@ -58,9 +58,9 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
             });
         var clock = new PlaylistReadClock();
         using var cache = new MemoryApplicationCache(clock);
-        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service.Object, new StubJellyfinMutationResolver(null),
+        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service.Object, new StubMutationResolver(null),
             responseBuilder: new JellyfinResponseBuilder(), providerGateway: gateway.Object, readContexts: factory, readCache: cache);
-        var uncached = new JellyfinVirtualPlaylistProtocolAdapter(service.Object, new StubJellyfinMutationResolver(null),
+        var uncached = new JellyfinVirtualPlaylistProtocolAdapter(service.Object, new StubMutationResolver(null),
             responseBuilder: new JellyfinResponseBuilder(), providerGateway: gateway.Object);
         var user = FeedReadsTests.User("principal");
         user.BackendInstanceId = "backend";
@@ -152,7 +152,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
         var service = new Mock<IPlaylistVirtualizationService>();
         service.Setup(item => item.ListAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<CancellationToken>()))
             .Returns(() => { reads++; return Task.FromResult<IReadOnlyList<VirtualPlaylistReadModel>>(Enumerable.Range(0, 36).Select(_ => model).ToArray()); });
-        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service.Object, new StubJellyfinMutationResolver(null), readContexts: factory, readCache: cache);
+        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service.Object, new StubMutationResolver(null), readContexts: factory, readCache: cache);
         var user = FeedReadsTests.User("principal");
         user.BackendInstanceId = "backend";
         await using (var seed = factory.CreateDbContext())
@@ -226,7 +226,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
         var service = new Mock<IPlaylistVirtualizationService>();
         service.Setup(item => item.ReadAsync(It.IsAny<ProtocolExecutionContext>(), ProtocolId, It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult<VirtualPlaylistReadModel?>(model));
-        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service.Object, new StubJellyfinMutationResolver(null),
+        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service.Object, new StubMutationResolver(null),
             readContexts: new ReadCacheFactory(database.Options), readCache: cache);
         var user = FeedReadsTests.User("principal");
         user.BackendInstanceId = "backend";
@@ -268,7 +268,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
                 await Task.Delay(20);
                 return model;
             });
-        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service.Object, new StubJellyfinMutationResolver(null), readContexts: factory, readCache: cache);
+        var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service.Object, new StubMutationResolver(null), readContexts: factory, readCache: cache);
         var context = FeedReadsTests.Context(user);
         var expected = new string?[3];
         for (var pass = 0; pass < 2; pass++)
