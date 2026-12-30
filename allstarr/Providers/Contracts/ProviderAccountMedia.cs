@@ -41,11 +41,11 @@ internal static class ProviderAccountMedia
 
     internal static ProviderError DownloadError(Exception exception, ProviderExecutionContext context,
         Func<HttpRequestException, ProviderError> httpError) => exception switch
-    {
-        UnauthorizedAccessException => new(ProviderErrorKind.Forbidden),
-        IOException => new(ProviderErrorKind.TransientFailure),
-        _ => StreamError(exception, context, httpError, ProviderErrorKind.PermanentFailure)
-    };
+        {
+            UnauthorizedAccessException => new(ProviderErrorKind.Forbidden),
+            IOException => new(ProviderErrorKind.TransientFailure),
+            _ => StreamError(exception, context, httpError, ProviderErrorKind.PermanentFailure)
+        };
 
     internal static bool TryHttpsUri(string value, out Uri uri)
     {
