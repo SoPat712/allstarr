@@ -534,31 +534,7 @@ public sealed class TrackMatchDecisionEngine
             .Where(candidate => manualOverride?.RejectedLibraryTrackIds?.Contains(candidate.LibraryTrackId) != true)
             .ToList();
         if (manualOverride?.PinnedLibraryTrackId is { } pinnedId)
-        {
-            var pinned = visible.SingleOrDefault(candidate => candidate.LibraryTrackId == pinnedId);
-            if (pinned != null &&
-                (_policy.ExplicitContent == ProviderExplicitContentPolicy.CleanOnly && pinned.IsExplicit != false ||
-                 (source.IsExplicit == false || allstarr.Core.Music.CleanRecordingPolicy.RequiresCleanVersion(source.Title)) && pinned.IsExplicit == true))
-                return Result(TrackMatchReviewState.Unresolved, null, 0, [], [],
-                    ["manual_override_target_not_allowed"], scope);
-            return pinned == null
-                ? Result(
-                    TrackMatchReviewState.Unresolved,
-                    null,
-                    0,
-                    [],
-                    [],
-                    ["manual_override_target_not_visible"],
-                    scope)
-                : Result(
-                    TrackMatchReviewState.Pinned,
-                    pinned,
-                    1,
-                    [Score(source, pinned, 1, ["manual_override_pinned"], [])],
-                    ["manual_override_pinned"],
-                    [],
-                    scope);
-        }
+            return Pinned(scope, source, visible.SingleOrDefault(candidate => candidate.LibraryTrackId == pinnedId));
 
         var rankedScores = ScoreCandidates(source, visible, providerPriority);
         if (rankedScores.Count == 0)
@@ -594,33 +570,8 @@ public sealed class TrackMatchDecisionEngine
                                   source.ExactProviderAliases?.Count > 100
         };
         var best = scores[0];
-        var selected = visible.Single(candidate => candidate.LibraryTrackId == best.LibraryTrackId);
-        var selectedPriority = Priority(selected, providerPriority);
-        var qualifiedIds = rankedScores.Where(IsAcceptanceQualified).Select(score => score.LibraryTrackId).ToHashSet();
-        var qualified = visible.Where(candidate => qualifiedIds.Contains(candidate.LibraryTrackId)).ToArray();
-        var corroboration = RecordingCorroboration(qualified);
-        var runnerUp = rankedScores.FirstOrDefault(score =>
-            score.LibraryTrackId != best.LibraryTrackId &&
-            IsRecordingAllowed(score) &&
-            (!IsAcceptanceQualified(best) || HasSameSemanticVersion(score)) &&
-            Priority(
-                visible.Single(candidate => candidate.LibraryTrackId == score.LibraryTrackId),
-                providerPriority).Rank == selectedPriority.Rank &&
-            (!MatchesSourceVariant(source, selected, _policy.DurationToleranceSeconds, best) ||
-             MatchesSourceVariant(source, visible.Single(candidate => candidate.LibraryTrackId == score.LibraryTrackId), _policy.DurationToleranceSeconds, score)) &&
-            // A copy without the version the source album names is another recording, not a rival.
-            (!FuzzyMatcher.CarriesSourceAlbumMarkers(source.Title, source.Album, selected.Title, selected.Album) ||
-             visible.Single(candidate => candidate.LibraryTrackId == score.LibraryTrackId) is var rival &&
-             FuzzyMatcher.CarriesSourceAlbumMarkers(source.Title, source.Album, rival.Title, rival.Album)) &&
-            !SameLibraryRecording(selected, visible.Single(candidate => candidate.LibraryTrackId == score.LibraryTrackId)) &&
-            !SameSongInLibrary(selected, visible.Single(candidate => candidate.LibraryTrackId == score.LibraryTrackId)) &&
-            !OtherEditionOfSelected(source, selected, visible.Single(candidate => candidate.LibraryTrackId == score.LibraryTrackId)) &&
-            !SameRecordingIdentity(
-                selected,
-                visible.Single(candidate => candidate.LibraryTrackId == score.LibraryTrackId), source.Artist) &&
-            (selected.IsLocal || !CanResolveProviderDuplicate(source, selected,
-                visible.Single(candidate => candidate.LibraryTrackId == score.LibraryTrackId), corroboration,
-                IsAcceptanceQualified(best) && IsAcceptanceQualified(score))));
+        var selected = visible[inputOrder[best.LibraryTrackId]];
+        var runnerUp = RunnerUp(source, best, selected, rankedScores, visible, inputOrder, providerPriority);
         if (runnerUp != null &&
             best.Confidence >= _policy.SuggestThreshold &&
             best.Confidence - runnerUp.Confidence <= _policy.AmbiguityDelta)
@@ -650,22 +601,65 @@ public sealed class TrackMatchDecisionEngine
             decisionScore,
             scores,
             best.Reasons,
-            state switch
-            {
-                TrackMatchReviewState.Unresolved when !HasSameSemanticVersion(best) && decisionScore < _policy.AcceptThreshold =>
-                    ["below_accept_threshold_review", "semantic_version_mismatch_review"],
-                TrackMatchReviewState.Unresolved when !HasSameSemanticVersion(best) => ["semantic_version_mismatch_review"],
-                TrackMatchReviewState.Suggested when !HasMatchingExplicitness(best) => ["explicitness_mismatch_review"],
-                TrackMatchReviewState.Suggested when !HasConfirmedSourceAlbum(best) => ["source_album_marker_confirmation"],
-                TrackMatchReviewState.Suggested when !HasSameTitleAnnotations(best) => ["title_annotation_mismatch_review"],
-                TrackMatchReviewState.Suggested => ["below_accept_threshold_review"],
-                TrackMatchReviewState.Unresolved when
-                    decisionScore >= _policy.SuggestThreshold && !strongArtistEvidence => [WeakArtistEvidence],
-                TrackMatchReviewState.Unresolved => ["below_suggestion_threshold"],
-                _ => []
-            },
+            ReviewReasons(state, best),
             scope);
     }
+
+    // The song someone chose by hand, unless they can't see it or its explicitness isn't allowed.
+    private TrackMatchDecision Pinned(TrackMatchScope scope, ExternalTrackMatchSnapshot source, LocalTrackMatchCandidate? pinned)
+    {
+        if (pinned == null)
+            return Result(TrackMatchReviewState.Unresolved, null, 0, [], [], ["manual_override_target_not_visible"], scope);
+        if (_policy.ExplicitContent == ProviderExplicitContentPolicy.CleanOnly && pinned.IsExplicit != false ||
+            (source.IsExplicit == false || allstarr.Core.Music.CleanRecordingPolicy.RequiresCleanVersion(source.Title)) && pinned.IsExplicit == true)
+            return Result(TrackMatchReviewState.Unresolved, null, 0, [], [], ["manual_override_target_not_allowed"], scope);
+        return Result(TrackMatchReviewState.Pinned, pinned, 1, [Score(source, pinned, 1, ["manual_override_pinned"], [])],
+            ["manual_override_pinned"], [], scope);
+    }
+
+    // The best-scored candidate that is another song than the selected one, so that the choice between them may be unclear.
+    private TrackMatchCandidateScore? RunnerUp(ExternalTrackMatchSnapshot source, TrackMatchCandidateScore best,
+        LocalTrackMatchCandidate selected, IReadOnlyList<TrackMatchCandidateScore> rankedScores,
+        IReadOnlyList<LocalTrackMatchCandidate> visible, Dictionary<Guid, int> positions, IReadOnlyList<string>? providerPriority)
+    {
+        var selectedRank = Priority(selected, providerPriority).Rank;
+        var bestQualifies = IsAcceptanceQualified(best);
+        var bestIsVariant = MatchesSourceVariant(source, selected, _policy.DurationToleranceSeconds, best);
+        var bestCarriesMarkers = FuzzyMatcher.CarriesSourceAlbumMarkers(source.Title, source.Album, selected.Title, selected.Album);
+        var qualifiedIds = rankedScores.Where(IsAcceptanceQualified).Select(score => score.LibraryTrackId).ToHashSet();
+        var corroboration = RecordingCorroboration(visible.Where(candidate => qualifiedIds.Contains(candidate.LibraryTrackId)).ToArray());
+        return rankedScores.FirstOrDefault(score =>
+        {
+            if (score.LibraryTrackId == best.LibraryTrackId || !IsRecordingAllowed(score) ||
+                bestQualifies && !HasSameSemanticVersion(score)) return false;
+            var rival = visible[positions[score.LibraryTrackId]];
+            return Priority(rival, providerPriority).Rank == selectedRank &&
+                (!bestIsVariant || MatchesSourceVariant(source, rival, _policy.DurationToleranceSeconds, score)) &&
+                // A copy without the version the source album names is another recording, not a rival.
+                (!bestCarriesMarkers || FuzzyMatcher.CarriesSourceAlbumMarkers(source.Title, source.Album, rival.Title, rival.Album)) &&
+                !SameLibraryRecording(selected, rival) &&
+                !SameSongInLibrary(selected, rival) &&
+                !OtherEditionOfSelected(source, selected, rival) &&
+                !SameRecordingIdentity(selected, rival, source.Artist) &&
+                (selected.IsLocal || !CanResolveProviderDuplicate(source, selected, rival, corroboration,
+                    bestQualifies && qualifiedIds.Contains(score.LibraryTrackId)));
+        });
+    }
+
+    private IReadOnlyList<string> ReviewReasons(TrackMatchReviewState state, TrackMatchCandidateScore best) => state switch
+    {
+        TrackMatchReviewState.Unresolved when !HasSameSemanticVersion(best) && best.Confidence < _policy.AcceptThreshold =>
+            ["below_accept_threshold_review", "semantic_version_mismatch_review"],
+        TrackMatchReviewState.Unresolved when !HasSameSemanticVersion(best) => ["semantic_version_mismatch_review"],
+        TrackMatchReviewState.Suggested when !HasMatchingExplicitness(best) => ["explicitness_mismatch_review"],
+        TrackMatchReviewState.Suggested when !HasConfirmedSourceAlbum(best) => ["source_album_marker_confirmation"],
+        TrackMatchReviewState.Suggested when !HasSameTitleAnnotations(best) => ["title_annotation_mismatch_review"],
+        TrackMatchReviewState.Suggested => ["below_accept_threshold_review"],
+        TrackMatchReviewState.Unresolved when best.Confidence >= _policy.SuggestThreshold && !HasStrongArtistEvidence(best) =>
+            [WeakArtistEvidence],
+        TrackMatchReviewState.Unresolved => ["below_suggestion_threshold"],
+        _ => []
+    };
 
     private bool CanResolveProviderDuplicate(
         ExternalTrackMatchSnapshot source, LocalTrackMatchCandidate left, LocalTrackMatchCandidate right,
