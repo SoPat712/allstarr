@@ -80,7 +80,7 @@
     },
     {
       "name": "python",
-      "version": "3.12.11-slim-bookworm (Debian 12)",
+      "version": "3.12.16-slim-bookworm (Debian 12)",
       "license": "PSF-2.0 (Python); Debian packages under their own licenses",
       "url": "https://github.com/docker-library/python",
       "where": "Base of the `session-verifier` and `apple-gateway` images"
