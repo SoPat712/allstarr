@@ -1,5 +1,4 @@
 using System.Text.Json;
-using allstarr.Core.Favorites;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
@@ -72,8 +71,7 @@ public partial class JellyfinController
         if (_favoriteViews != null && items.Any(IsProviderQueryItem) &&
             (string.IsNullOrWhiteSpace(requestedUser) || requestedUser == context.VerifiedBackendPrincipalId))
         {
-            var favorites = await _favoriteViews.ReadForRequestAsync(HttpContext);
-            var ids = favorites.Select(item => item.ItemId).ToHashSet(FavoriteViewReader.ItemComparer(favorites));
+            var ids = (await _favoriteViews.ReadForRequestAsync(HttpContext)).Select(item => item.ItemId).ToHashSet(StringComparer.Ordinal);
             foreach (var item in items.Where(IsProviderQueryItem))
                 if (ids.Contains(JellyfinProviderQuery.Text(item, "Id")) &&
                     item.GetValueOrDefault("UserData") is IDictionary<string, object> data)

@@ -27,7 +27,7 @@ public partial class JellyfinController
             .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var ids = Request.Query["Ids"].ToString().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-            .ToHashSet(FavoriteViewReader.ItemComparer(saved));
+            .ToHashSet(StringComparer.Ordinal);
         var favoriteRows = saved.Where(item => ids.Count == 0 || ids.Contains(item.ItemId))
             .Where(item => JellyfinFavoriteScope.Matches(item, Request.Query, libraryScope))
             .Where(item => string.IsNullOrWhiteSpace(searchTerm) || item.Display.Title.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||

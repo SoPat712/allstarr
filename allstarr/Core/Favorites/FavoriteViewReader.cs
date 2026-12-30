@@ -1,5 +1,4 @@
 using allstarr.Core.Protocols;
-using System.Text.Json;
 using allstarr.Core.Storage;
 using allstarr.Providers.Contracts;
 using allstarr.Core.Music;
@@ -9,20 +8,6 @@ namespace allstarr.Core.Favorites;
 
 public sealed class FavoriteViewReader(IDbContextFactory<AllstarrDbContext> factory)
 {
-    internal static IEqualityComparer<string> ItemComparer(IReadOnlyList<FavoriteViewItem> view) =>
-        ItemComparer(view.Any(item => item.SharedScope));
-
-    internal static IEqualityComparer<string> ItemComparer(bool sharedScope) =>
-        sharedScope ? SharedItemComparer.Instance : StringComparer.Ordinal;
-
-    private sealed class SharedItemComparer : IEqualityComparer<string>
-    {
-        internal static readonly SharedItemComparer Instance = new();
-        public bool Equals(string? first, string? second) => first == second || first != null && second != null &&
-            FavoriteLinkScope.Key(first) is { } key && key == FavoriteLinkScope.Key(second);
-        public int GetHashCode(string value) => FavoriteLinkScope.Key(value)?.GetHashCode() ?? StringComparer.Ordinal.GetHashCode(value);
-    }
-
     private static ProtocolExecutionContext? RequestExecution(HttpContext http)
     {
         var execution = http.GetProtocolExecutionContext();
@@ -91,51 +76,13 @@ public sealed class FavoriteViewReader(IDbContextFactory<AllstarrDbContext> fact
                                 accepted.OwnerUserId == userId && accepted.Protocol == state.Protocol &&
                                 accepted.BackendInstanceId == state.BackendInstanceId && accepted.ItemId == state.ItemId &&
                                 accepted.BackendPrincipalId == execution.VerifiedBackendPrincipalId &&
-                                accepted.Operation == (state.IsFavorite ? FavoriteOperation.Favorite : FavoriteOperation.Unfavorite)
+                                state.IsFavorite && accepted.Operation == FavoriteOperation.Favorite
                           orderby accepted.CreatedAt descending, state.Id
-                          select new { state.ItemId, state.DisplayMetadataJson, accepted.CreatedAt, state.IsFavorite, state.LastEventId })
+                          select new { state.ItemId, state.DisplayMetadataJson, accepted.CreatedAt, state.LastEventId })
             .ToArrayAsync(cancellationToken);
-        var fingerprint = FavoriteLinkScope.Fingerprint(user);
-        var member = await FavoriteLinkScope.MemberAsync(db, user, cancellationToken);
-        if (member != null)
-        {
-            var handovers = await db.AuditEvents.AsNoTracking().Where(item => item.ActorUserId == userId &&
-                item.Action == "promotion.favorite-moved" && item.Outcome == "succeeded").Select(item => item.DetailsJson).ToArrayAsync(cancellationToken);
-            var moved = new HashSet<(FavoriteResourceKey Key, string Version)>();
-            foreach (var handover in handovers)
-            {
-                using var details = JsonDocument.Parse(handover);
-                if (!details.RootElement.TryGetProperty("Versions", out var versions) || versions.ValueKind != JsonValueKind.Object) continue;
-                foreach (var version in versions.EnumerateObject())
-                    if (version.Value.ValueKind == JsonValueKind.String && FavoriteLinkScope.Key(version.Name) is { } key)
-                        moved.Add((key, version.Value.GetString()!));
-            }
-            var link = await db.Set<ProviderFavoriteLinkRecord>().AsNoTracking().SingleAsync(item => item.Id == member.LinkId, cancellationToken);
-            var shared = await db.Set<LinkedProviderFavoriteStateRecord>().AsNoTracking().Where(item => item.LinkId == member.LinkId).ToArrayAsync(cancellationToken);
-            var scope = $"{fingerprint}:{member.LinkId:N}";
-            var values = new Dictionary<FavoriteResourceKey, (DateTimeOffset FavoritedAt, string Version)>();
-            if (link.CompletedAt == null)
-                foreach (var original in await FavoriteLinkScope.BaselineAsync(db, member.LinkId, cancellationToken))
-                    if (FavoriteLinkScope.Key(original.ItemId) is { } key) values.TryAdd(key, (link.CreatedAt, $"{scope}:0"));
-            foreach (var state in shared)
-            {
-                var key = new FavoriteResourceKey(state.ProviderId, state.ResourceKind, state.ExternalId);
-                if (state.IsFavorite) values[key] = (state.EffectiveAt, $"{scope}:{state.LifecycleVersion}");
-                else values.Remove(key);
-            }
-            return ProjectAlbums(values.Where(item => !moved.Contains((item.Key, item.Value.Version))).OrderByDescending(item => item.Value.FavoritedAt).ThenBy(item => item.Key.ProviderId, StringComparer.Ordinal)
-                .ThenBy(item => item.Key.Kind, StringComparer.Ordinal).ThenBy(item => item.Key.ExternalId, StringComparer.Ordinal).Select(pair =>
-                {
-                    var own = rows.FirstOrDefault(item => FavoriteLinkScope.Key(item.ItemId) == pair.Key);
-                    var id = own?.ItemId ?? pair.Key.ItemId;
-                    var resource = FavoriteDisplaySnapshot.Resource(id)!;
-                    return new FavoriteViewItem(id, resource, pair.Value.FavoritedAt, FavoriteDisplaySnapshot.Read(id, own?.DisplayMetadataJson)
-                        ?? FavoriteDisplaySnapshot.Placeholder(id, resource.ResourceKind))
-                    { SharedScope = true, HandoverVersion = pair.Value.Version };
-                }).ToArray());
-        }
+        var fingerprint = FavoriteOwner.Fingerprint(user);
         var result = new List<FavoriteViewItem>();
-        foreach (var row in rows.Where(item => item.IsFavorite))
+        foreach (var row in rows)
         {
             if (FavoriteDisplaySnapshot.Resource(row.ItemId) is not { } resource) continue;
             result.Add(new(row.ItemId, resource, row.CreatedAt, FavoriteDisplaySnapshot.Read(row.ItemId, row.DisplayMetadataJson)

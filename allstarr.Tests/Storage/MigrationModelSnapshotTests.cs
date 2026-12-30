@@ -29,7 +29,7 @@ public sealed class MigrationModelSnapshotTests
             "20261224180000_LibraryFileCodes", "20261224190000_LibraryTrackLyrics", "20261224200000_NewVersionSchedule",
             "20261224210000_ExtensionGoingBack",
             "20261224220000_ExtensionAutomaticUpdates", "20261227180000_SongReplacements",
-            "20261230160000_ImportedPlaylistsDropSongs"],
+            "20261230160000_ImportedPlaylistsDropSongs", "20261230220000_RemoveSharedProviderHearts"],
             context.Database.GetMigrations());
         var migrations = context.GetService<IMigrationsAssembly>();
         var latest = migrations.CreateMigration(migrations.Migrations.Last().Value, context.Database.ProviderName!);
@@ -68,6 +68,7 @@ public sealed class MigrationModelSnapshotTests
         Assert.NotNull(latest.TargetModel.FindEntityType(typeof(PlaylistFileUploadRecord)));
         Assert.DoesNotContain(latest.TargetModel.GetEntityTypes(), entity => entity.GetTableName() is
             "recommendation_runs" or "recommendation_candidates" or "recommendation_feedback" or "generated_sets" or
-            "generated_set_entries" or "listening_profiles" or "listening_signals" or "listening_intake_tokens");
+            "generated_set_entries" or "listening_profiles" or "listening_signals" or "listening_intake_tokens" or
+            "provider_favorite_links" or "provider_favorite_link_members" or "linked_provider_favorite_states" or "provider_favorite_link_requests");
     }
 }

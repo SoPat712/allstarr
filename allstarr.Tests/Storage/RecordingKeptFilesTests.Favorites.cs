@@ -267,6 +267,20 @@ public sealed partial class RecordingKeptFilesTests
     }
 
     [Fact]
+    public async Task FavoriteRetentionRechecksThatTheListenerIsStillRealAtPlacementBoundary()
+    {
+        var intent = await SeedFavoriteIntentAsync(owner, CanonicalItemId(), existingJobId: jobId);
+        ArmBoundary(db => db.Users.Single(item => item.Id == owner).IsSynthetic = true);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Service().PublishAsync(
+            Request() with { ReferenceKey = $"heart:{intent.StateId:N}" }));
+        await using var db = new AllstarrDbContext(database.Options);
+        Assert.Empty(await db.Set<RecordingKeptRouteEntity>().ToArrayAsync());
+        Assert.Empty(await db.ManagedFileReferences.Where(item => item.ReferenceKey.StartsWith("heart:") && item.ReleasedAt == null).ToArrayAsync());
+        Assert.Equal(audio, await File.ReadAllBytesAsync(artifact.SourcePath));
+    }
+
+    [Fact]
     public async Task ForgedHeartReferenceCannotPublishLegacyFavoriteBytes()
     {
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Service().PublishAsync(
@@ -281,8 +295,7 @@ public sealed partial class RecordingKeptFilesTests
         Guid userId,
         string itemId,
         Guid? existingJobId = null,
-        FavoriteOperation operation = FavoriteOperation.Favorite,
-        bool realProviderIntent = false)
+        FavoriteOperation operation = FavoriteOperation.Favorite)
     {
         var eventId = Guid.CreateVersion7();
         var activeJobId = existingJobId ?? Guid.Empty;
@@ -316,7 +329,6 @@ public sealed partial class RecordingKeptFilesTests
             BackendPrincipalId = userId.ToString("N"),
             ItemId = itemId,
             Operation = operation,
-            IsRealProviderIntent = realProviderIntent,
             SourceRevision = $"favorite-fixture:{eventId:N}",
             EventKey = $"favorite-fixture:{eventId:N}",
             CorrelationId = $"favorite-fixture:{eventId:N}",

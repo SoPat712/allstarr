@@ -116,84 +116,17 @@ public sealed class SharedProviderHeartsMigrationTests
     }
 
     [Fact]
-    public async Task PopulatedDowngradeRefusesBeforeMutationAndNullLifecycleIsRejectedBySql()
+    public async Task PopulatedDowngradeRefusesBeforeMutation()
     {
-        await using var f = await FavoriteLinkTests.Fixture.CreateAsync();
-        var link = await f.Service.CreateAsync(f.Admin, f.CreateRequest(), default);
-        var heart = await f.Heart(f.Jellyfin, true, "scope");
-        await using var db = f.Factory.CreateDbContext();
-        await db.GetService<IMigrator>().MigrateAsync(Target);
+        await using var database = await SqliteTestDatabase.CreateAtAsync(Target);
+        await using var db = new AllstarrDbContext(database.Options);
+        await RemoveSharedProviderHeartsMigrationTests.SeedLinkedProfilesAsync(db);
         var before = await Objects(db);
         var events = await OriginalEvents(db);
         var error = await Assert.ThrowsAsync<SqliteException>(() => db.GetService<IMigrator>().MigrateAsync(Before));
         Assert.Contains("CK_provider_favorite_links_require_restore", error.Message);
         Assert.Equal(before, await Objects(db));
         Assert.Equal(events, await OriginalEvents(db));
-        Assert.Equal(link.LinkId, (await db.Set<ProviderFavoriteLinkRecord>().SingleAsync()).Id);
-        var invalidId = Guid.NewGuid();
-        var invalid = await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO favorite_events ("Id","OwnerUserId","Protocol","BackendInstanceId","BackendPrincipalId","ItemId","Operation","SourceRevision","EventKey","CorrelationId","PolicySnapshotJson","JobId","State","CreatedAt","UpdatedAt","Revision","IsRealProviderIntent","SharedLinkId","SharedLifecycleVersion")
-            SELECT {invalidId},"OwnerUserId","Protocol","BackendInstanceId","BackendPrincipalId","ItemId","Operation","SourceRevision",{invalidId.ToString("N")},"CorrelationId","PolicySnapshotJson","JobId","State","CreatedAt","UpdatedAt","Revision",1,"SharedLinkId",NULL FROM favorite_events WHERE "Id"={heart.EventId}
-            """));
-        Assert.Contains("CK_favorite_event_shared_scope", invalid.Message);
-        Assert.Equal(0, (await db.FavoriteEvents.AsNoTracking().SingleAsync()).SharedLifecycleVersion);
-    }
-
-    [Theory]
-    [InlineData("real")]
-    [InlineData("link")]
-    [InlineData("generation")]
-    [InlineData("member-principal")]
-    [InlineData("member-protocol")]
-    [InlineData("member-instance")]
-    [InlineData("member-fingerprint")]
-    [InlineData("member-cutoff")]
-    [InlineData("member-cutoff-id")]
-    public async Task AcceptedScopeAndFrozenMembershipAreImmutable(string field)
-    {
-        await using var f = await FavoriteLinkTests.Fixture.CreateAsync();
-        await f.Service.CreateAsync(f.Admin, f.CreateRequest(), default);
-        await f.Heart(f.Jellyfin, true, "scope");
-        await using var db = f.Factory.CreateDbContext();
-        var item = await db.FavoriteEvents.SingleAsync();
-        var member = await db.Set<ProviderFavoriteLinkMemberRecord>().SingleAsync(row => row.UserId == f.Jellyfin.Id);
-        if (field == "real") item.IsRealProviderIntent = false;
-        if (field == "link") item.SharedLinkId = null;
-        if (field == "generation") item.SharedLifecycleVersion++;
-        if (field == "member-principal") member.BackendPrincipalId = "replacement";
-        if (field == "member-protocol") member.Protocol = "subsonic";
-        if (field == "member-instance") member.BackendInstanceId = "replacement";
-        if (field == "member-fingerprint") member.IdentityFingerprint = new string('a', 64);
-        if (field == "member-cutoff") member.UpperAt = f.Clock.UtcNow;
-        if (field == "member-cutoff-id") member.UpperId = Guid.NewGuid();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
-    }
-
-    [Theory]
-    [InlineData("IsRealProviderIntent", "0")]
-    [InlineData("SharedLinkId", "NULL")]
-    [InlineData("SharedLifecycleVersion", "99")]
-    [InlineData("BackendPrincipalId", "'replacement'")]
-    [InlineData("UpperAt", "1")]
-    public async Task SqlCannotRewriteAcceptedScopeOrFrozenBinding(string field, string value)
-    {
-        await using var f = await FavoriteLinkTests.Fixture.CreateAsync();
-        await f.Service.CreateAsync(f.Admin, f.CreateRequest(), default);
-        await f.Heart(f.Jellyfin, true, "immutable");
-        await using var db = f.Factory.CreateDbContext();
-        var table = field is "BackendPrincipalId" or "UpperAt" ? "provider_favorite_link_members" : "favorite_events";
-        var sql = field switch
-        {
-            "IsRealProviderIntent" => "UPDATE favorite_events SET \"IsRealProviderIntent\"=0",
-            "SharedLinkId" => "UPDATE favorite_events SET \"SharedLinkId\"=NULL",
-            "SharedLifecycleVersion" => "UPDATE favorite_events SET \"SharedLifecycleVersion\"=99",
-            "BackendPrincipalId" => "UPDATE provider_favorite_link_members SET \"BackendPrincipalId\"='replacement'",
-            "UpperAt" => "UPDATE provider_favorite_link_members SET \"UpperAt\"=1",
-            _ => throw new ArgumentException("Unknown fixture field.", nameof(field))
-        };
-        Assert.NotEmpty(value);
-        var error = await Assert.ThrowsAsync<SqliteException>(() => db.Database.ExecuteSqlRawAsync(sql));
-        Assert.Contains(table == "favorite_events" ? "CK_favorite_event_scope_immutable" : "CK_provider_favorite_link_member_immutable", error.Message);
     }
 
     [Theory]
@@ -222,14 +155,13 @@ public sealed class SharedProviderHeartsMigrationTests
     }
 
     [Fact]
-    public async Task LatestLegacyRawItemLookupSeeksItsExactScopeAndItemIndex()
+    public async Task LatestEventOfAnItemSeeksItsExactScopeAndItemIndex()
     {
-        await using var f = await FavoriteLinkTests.Fixture.CreateAsync();
-        await f.Heart(f.Jellyfin, true, "index-proof");
-        var link = await f.Service.CreateAsync(f.Admin, f.CreateRequest(), default);
-        await using var db = f.Factory.CreateDbContext();
-        var member = await db.Set<ProviderFavoriteLinkMemberRecord>().SingleAsync(item => item.LinkId == link.LinkId && item.UserId == f.Jellyfin.Id);
-        var latest = FavoriteLinkScope.Legacy(db, member).Where(item => item.ItemId == "ext-deezer-song-42").OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id).Take(1);
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        await using var db = new AllstarrDbContext(database.Options);
+        var owner = Guid.NewGuid();
+        var latest = db.FavoriteEvents.Where(item => item.OwnerUserId == owner && item.Protocol == "jellyfin" && item.BackendInstanceId == "home" &&
+            item.BackendPrincipalId == "listener" && item.ItemId == "ext-deezer-song-42").OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id).Take(1);
         var sql = latest.ToQueryString();
         var connection = db.Database.GetDbConnection();
         await db.Database.OpenConnectionAsync();

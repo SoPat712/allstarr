@@ -165,8 +165,6 @@ async function fixture(page: Page, definitions = providers) {
     }
     if (path.includes("/providers/test/")) body = { success: true, healthy: true };
     if (path === "/api/admin/scrobbling/deliveries") body = { items: listens };
-    if (path.startsWith("/api/admin/provider-favorite-links"))
-      body = { items: [], nextCursor: null, activeProtocol: "jellyfin" };
     if (path.endsWith("/resolve")) {
       listens = listens.filter(item => !path.includes(item.id));
       body = {};
@@ -386,14 +384,10 @@ for (const [width, theme] of [
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await page.addInitScript(value => localStorage.setItem("allstarr.theme", value), theme);
     const writes = await fixture(page);
-    const heartsRead = page.waitForResponse(response => response.url().includes("/api/admin/provider-favorite-links"));
     await page.goto("#/sources/accounts");
     await expect(page.getByRole("region", { name: "Accounts status" })).toContainText("2 accounts");
     await expect(page.getByRole("region", { name: "Accounts status" })).toContainText("2 listens waiting");
     await expect(page.locator(".grouped-row")).toHaveCount(1);
-    // Nobody to pair: there is nothing to combine, so the hearts card stays hidden.
-    await heartsRead;
-    await expect(page.getByRole("region", { name: "Shared provider hearts", exact: true })).toHaveCount(0);
     await page.getByRole("searchbox", { name: "Search accounts" }).fill("ListenBrainz");
     await expect(page.getByRole("link", { name: "Open Apple Music account" })).toBeHidden();
     await page.getByRole("searchbox", { name: "Search accounts" }).fill("");

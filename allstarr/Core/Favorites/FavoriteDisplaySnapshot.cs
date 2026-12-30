@@ -85,7 +85,6 @@ public sealed record FavoriteDisplaySnapshot(int Version, string ItemId, string 
 public sealed record FavoriteViewItem(string ItemId, ProviderExternalResourceId Resource,
     DateTimeOffset FavoritedAt, FavoriteDisplaySnapshot Display)
 {
-    internal bool SharedScope { get; init; }
     internal string? HandoverVersion { get; init; }
 
     public Song Song() => new()

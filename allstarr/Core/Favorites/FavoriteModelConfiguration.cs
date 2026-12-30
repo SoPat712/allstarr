@@ -8,7 +8,6 @@ public static class FavoriteModelConfiguration
 {
     public static void Configure(ModelBuilder modelBuilder)
     {
-        FavoriteLinkModelConfiguration.Configure(modelBuilder);
         modelBuilder.Entity<FavoriteEventRecord>(entity =>
         {
             entity.ToTable("favorite_events");
@@ -18,6 +17,7 @@ public static class FavoriteModelConfiguration
             entity.Property(item => item.BackendInstanceId).HasMaxLength(200).IsRequired();
             entity.Property(item => item.BackendPrincipalId).HasMaxLength(300).IsRequired();
             entity.Property(item => item.ItemId).HasMaxLength(500).IsRequired();
+            entity.Property(item => item.IsRealProviderIntent).HasDefaultValue(false);
             entity.Property(item => item.Operation).HasConversion<string>().HasMaxLength(32);
             entity.Property(item => item.SourceRevision).HasMaxLength(300).IsRequired();
             entity.Property(item => item.EventKey).HasMaxLength(64).IsRequired();
@@ -33,6 +33,16 @@ public static class FavoriteModelConfiguration
             entity.HasIndex(item => new { item.OwnerUserId, item.CreatedAt })
                 .HasDatabaseName("IX_favorite_event_owner_created");
             entity.HasIndex(item => item.JobId).HasDatabaseName("IX_favorite_event_job");
+            entity.HasIndex(item => new
+            {
+                item.OwnerUserId,
+                item.Protocol,
+                item.BackendInstanceId,
+                item.BackendPrincipalId,
+                item.ItemId,
+                item.CreatedAt,
+                item.Id
+            }).HasDatabaseName("IX_favorite_event_link_item");
             entity.HasOne<UserRecord>().WithMany()
                 .HasForeignKey(item => item.OwnerUserId)
                 .HasPrincipalKey(item => item.Id).OnDelete(DeleteBehavior.Restrict);

@@ -148,6 +148,22 @@ public sealed partial class RecordingKeptFilesTests
     }
 
     [Fact]
+    public async Task AnUnheartFromAListenerWhoBecameSyntheticKeepsTheirEarlierReference()
+    {
+        var published = await PublishInitialFavoriteAsync();
+        await using (var db = new AllstarrDbContext(database.Options))
+        {
+            (await db.Users.SingleAsync(item => item.Id == owner)).IsSynthetic = true;
+            await db.SaveChangesAsync();
+        }
+
+        await CreateInterestPipeline().Pipeline.RecordAsync(Mutation(owner, CanonicalItemId(), FavoriteOperation.Unfavorite, "synthetic-unheart"));
+
+        await using var saved = new AllstarrDbContext(database.Options);
+        Assert.Equal(published.ManagedFileId, Assert.Single(await saved.ManagedFileReferences.Where(item => item.ReleasedAt == null).ToArrayAsync()).ManagedFileId);
+    }
+
+    [Fact]
     public async Task CanonicalAndExternalFavoriteAliasesKeepIndependentAcceptedStateReferences()
     {
         var published = await PublishInitialFavoriteAsync();

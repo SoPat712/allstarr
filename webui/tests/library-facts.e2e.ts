@@ -216,9 +216,6 @@ for (const width of [1280, 390]) {
 
     test(`Accounts show stored labels and omit unnamed rows at ${width}`, async ({ page }) => {
       await panelFixture(page);
-      await page.route("**/api/admin/provider-favorite-links**", route =>
-        route.fulfill({ json: { activeProtocol: "jellyfin", items: [], nextCursor: null } }),
-      );
       await page.route("**/api/admin/provider-accounts", route =>
         route.fulfill({
           json: {
@@ -259,8 +256,6 @@ for (const width of [1280, 390]) {
       await expect(table.locator('[data-label="Account"]').nth(2)).toContainText("Family account");
       await expect(table).not.toContainText("Not provided");
       await expect(table.locator("tbody tr").filter({ hasText: "Qobuz" })).not.toContainText("Evening account");
-      // Nobody signed in both ways: the hearts card stays hidden.
-      await expect(page.getByRole("region", { name: "Shared provider hearts", exact: true })).toHaveCount(0);
       await capture(page, "accounts", width);
       if (width === 390) await expectContainedMobileGeometry(page);
     });

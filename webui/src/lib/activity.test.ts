@@ -181,7 +181,6 @@ describe("background work presentation", () => {
       ["recording.tags.refresh", "Update song details", "Song details updated"],
       ["listening.musicbrainz.enrich", "Identify listened song", "Listened song identified"],
       ["listening-history.import", "History import", "History imported"],
-      ["favorite.link-union", "Merge linked favorites", "Linked favorites merged"],
       ["downloads.quality-check", "Audio quality check", "Audio quality checked"],
       ["extension.session.verify", "Verify source sign-in", "Source sign-in verified"],
       ["problem-alert.delivery", "Send problem alert", "Problem alert sent"],

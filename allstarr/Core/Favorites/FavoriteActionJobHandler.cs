@@ -260,11 +260,11 @@ public sealed class FavoriteActionJobHandler(
         {
             var favorite = database.FavoriteEvents.Local.SingleOrDefault(item => item.JobId == claim.JobId)
                 ?? await database.FavoriteEvents.AsNoTracking().SingleOrDefaultAsync(item => item.JobId == claim.JobId, cancellationToken);
-            await using var transaction = favorite != null && FavoriteLinkScope.Key(favorite.ItemId) != null && database.Database.CurrentTransaction == null
+            await using var transaction = favorite != null && FavoriteDisplaySnapshot.Resource(favorite.ItemId) != null && database.Database.CurrentTransaction == null
                 ? await database.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken) : null;
             if (!allowCancellation)
             {
-                if (favorite == null || !await FavoriteLinkScope.ProveAsync(database, favorite, true, true, cancellationToken))
+                if (favorite == null || !await FavoriteOwner.IsCurrentAsync(database, favorite, true, true, cancellationToken))
                     throw new DbUpdateConcurrencyException("The favorite scope is no longer current.");
             }
             var job = await database.Jobs.AsNoTracking().SingleOrDefaultAsync(
@@ -331,7 +331,7 @@ public sealed class FavoriteActionJobHandler(
         {
             return state.LastEventId == favoriteEvent.Id &&
                    state.IsFavorite == (favoriteEvent.Operation == FavoriteOperation.Favorite) &&
-                   await FavoriteLinkScope.ProveAsync(database, favoriteEvent, false, true, cancellationToken);
+                   await FavoriteOwner.IsCurrentAsync(database, favoriteEvent, false, true, cancellationToken);
         }
 
         var latestEventId = await database.Set<FavoriteEventRecord>().AsNoTracking()
@@ -343,7 +343,7 @@ public sealed class FavoriteActionJobHandler(
             .ThenByDescending(item => item.Id)
             .Select(item => (Guid?)item.Id)
             .FirstOrDefaultAsync(cancellationToken);
-        return latestEventId == favoriteEvent.Id && await FavoriteLinkScope.ProveAsync(database, favoriteEvent, false, true, cancellationToken);
+        return latestEventId == favoriteEvent.Id && await FavoriteOwner.IsCurrentAsync(database, favoriteEvent, false, true, cancellationToken);
     }
 
     private async Task<FavoriteActionExecutionResult> ApplyVirtualLikedStateAsync(
@@ -441,8 +441,6 @@ public static class FavoriteActionRegistration
     public static IServiceCollection AddFavoriteActions(this IServiceCollection services)
     {
         services.AddSingleton<FavoriteViewReader>();
-        services.AddSingleton<FavoriteLinkService>();
-        services.AddSingleton<IDurableJobHandler, FavoriteLinkUnionJobHandler>();
         services.AddSingleton<FavoriteDisplayBackfillQueue>();
         services.AddSingleton<FavoriteDisplayBackfillJobHandler>();
         services.AddSingleton<IDurableJobHandler>(provider => provider.GetRequiredService<FavoriteDisplayBackfillJobHandler>());

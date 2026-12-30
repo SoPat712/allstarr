@@ -170,8 +170,7 @@ public sealed partial class AllstarrDbContext
                 case AuditEventRecord audit when audit.Action is "promotion.library-linked" or "promotion.favorite-moved":
                     changed.Add((null, "library"));
                     break;
-                case FavoriteEventRecord or FavoriteStateRecord or ProviderFavoriteLinkRecord or
-                    ProviderFavoriteLinkMemberRecord or LinkedProviderFavoriteStateRecord:
+                case FavoriteEventRecord or FavoriteStateRecord:
                     changed.Add((null, "saved"));
                     break;
                 case LibraryTrackRecord when entry.State == EntityState.Modified && OnlyIndexedAgain(entry):

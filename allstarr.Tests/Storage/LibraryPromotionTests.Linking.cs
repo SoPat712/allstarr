@@ -240,48 +240,6 @@ public sealed partial class LibraryPromotionTests
             });
             await db.SaveChangesAsync();
         }
-        if (accepted && !revoke)
-        {
-            await using var db = factory.CreateDbContext();
-            var shared = Guid.NewGuid();
-            var peer = TestRows.User(Guid.NewGuid(), "linked-peer", "Linked peer", backend: "subsonic");
-            db.Users.Add(peer);
-            var listener = await db.Users.SingleAsync(item => item.Id == owner);
-            db.Add(new ProviderFavoriteLinkRecord
-            {
-                Id = shared,
-                PairKey = FavoriteLinkScope.Hash(owner.ToString("N"), peer.Id.ToString("N")),
-                ConfirmedByUserId = owner,
-                ConfirmationVersion = 1,
-                UnionAttempt = 1,
-                Revision = 1,
-                UnionAdministratorFingerprint = FavoriteLinkScope.Fingerprint(listener),
-                UnionJobId = (await db.Jobs.FirstAsync()).Id,
-                CompletedAt = DateTimeOffset.UtcNow
-            });
-            foreach (var user in new[] { listener, peer })
-                db.Add(new ProviderFavoriteLinkMemberRecord
-                {
-                    UserId = user.Id,
-                    LinkId = shared,
-                    BackendInstanceId = user.BackendInstanceId,
-                    BackendPrincipalId = user.BackendPrincipalId,
-                    Protocol = user.BackendType,
-                    IdentityFingerprint = FavoriteLinkScope.Fingerprint(user),
-                    ConfirmedDisplayName = user.DisplayName
-                });
-            db.Add(new LinkedProviderFavoriteStateRecord
-            {
-                LinkId = shared,
-                ProviderId = "deezer",
-                ResourceKind = "track",
-                ExternalId = "track",
-                IsFavorite = true,
-                Revision = 1,
-                EffectiveAt = DateTimeOffset.UtcNow
-            });
-            await db.SaveChangesAsync();
-        }
         var identities = new Mock<ITrackIdentityService>();
         var identity = new CanonicalRecordingIdentity(recordingId, owner, null, null, 1);
         identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<allstarr.Providers.Contracts.ProviderActorContext>(),

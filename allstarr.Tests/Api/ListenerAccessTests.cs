@@ -20,7 +20,7 @@ public sealed class ListenerAccessTests
     [
         "access", "album-links", "apple-download", "applemusic", "artist-links", "artistgrid", "auth", "cache", "challenge-solver", "config", "diagnostics",
         "downloads", "extensions", "health", "library", "media-probe", "migrations", "new-version", "onboarding",
-        "playlist-readiness", "problem-reports", "provider-diagnostics", "provider-favorite-links", "providers",
+        "playlist-readiness", "problem-reports", "provider-diagnostics", "providers",
         "similar-sources", "storage", "support-bundle"
     ];
 

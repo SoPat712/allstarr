@@ -392,7 +392,6 @@ internal static class ActivityJobPresentation
         "favorite.process" => "Favorite update",
         SpotifyLikesImport.Type => "Import Spotify likes",
         "favorite.display-backfill" => "Favorite metadata update",
-        "favorite.link-union" => "Merge linked favorites",
         "collection.migrate" => "Move Spotify collection",
         "playlist.materialize" => "Playlist sync",
         "playlist.provider-source-update" => "Update source playlist",

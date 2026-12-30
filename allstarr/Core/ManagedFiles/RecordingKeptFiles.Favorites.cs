@@ -200,7 +200,7 @@ public sealed partial class RecordingKeptFiles
             item.OwnerUserId == interest.OwnerUserId && item.Protocol == favorite.Protocol &&
             item.BackendInstanceId == favorite.BackendInstanceId && item.ItemId == favorite.ItemId &&
             item.IsFavorite && item.LastEventId == favorite.Id, cancellationToken);
-        if (state == null || !await FavoriteLinkScope.ProveAsync(db, favorite, db.Database.CurrentTransaction != null, false, cancellationToken)) return null;
+        if (state == null || !await FavoriteOwner.IsCurrentAsync(db, favorite, db.Database.CurrentTransaction != null, false, cancellationToken)) return null;
         if (await AutomaticRetentionSuppressedAsync(db, HeartKey(state.Id), favorite.Id, cancellationToken)) return null;
         return new(favorite, state, new(ProviderActorKind.User, favorite.OwnerUserId,
             new(favorite.Protocol, favorite.BackendInstanceId, favorite.BackendPrincipalId)));

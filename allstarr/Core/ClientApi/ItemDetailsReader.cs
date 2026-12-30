@@ -99,7 +99,7 @@ public sealed partial class ItemDetailsReader(
         if (summaries != null) ItemMatchReader.UseSummaries(http, await summaries);
         timing.Step("match summaries");
         IReadOnlyList<FavoriteViewItem> saved = read.External.Length == 0 ? [] : await favorites.ReadForRequestAsync(http);
-        read.Saved = saved.Select(item => item.ItemId).ToHashSet(FavoriteViewReader.ItemComparer(saved));
+        read.Saved = saved.Select(item => item.ItemId).ToHashSet(StringComparer.Ordinal);
         timing.Step("favourites");
         await ReadFavoriteStatesAsync(read, db);
         timing.Step("favourite states");

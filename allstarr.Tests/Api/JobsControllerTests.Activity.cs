@@ -157,7 +157,6 @@ public sealed partial class JobsControllerTests
     [InlineData("recording.odesli.enrich", "Find recording links")]
     [InlineData("listening.musicbrainz.enrich", "Identify listened song")]
     [InlineData("favorite.display-backfill", "Favorite metadata update")]
-    [InlineData("favorite.link-union", "Merge linked favorites")]
     [InlineData("health.cleanup", "Health cleanup")]
     [InlineData("recording.kept-cleanup", "Remove unused kept copy")]
     [InlineData("lyrics.refresh", "Look for better lyrics")]

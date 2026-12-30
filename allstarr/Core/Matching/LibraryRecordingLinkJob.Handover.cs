@@ -1,4 +1,5 @@
 using System.Text.Json;
+using allstarr.Providers.Apple;
 using allstarr.Providers.Contracts;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Favorites;
@@ -198,17 +199,22 @@ public sealed partial class LibraryRecordingLinkJobHandler
         return pending;
     }
 
+    // Item ids written with an older spelling of Apple Music name the same song.
+    private static (string Provider, ProviderResourceKind Kind, string Id)? ServiceSong(string itemId) =>
+        FavoriteDisplaySnapshot.Resource(itemId) is { } resource
+            ? (AppleMusicClient.NormalizeProviderId(resource.ProviderId), resource.ResourceKind, resource.Value) : null;
+
     private async Task<bool> MoveFavoritesAsync(AllstarrDbContext db, UserRecord user, ProtocolExecutionContext context,
         Guid recordingId, string nativeId, string[] itemIds, CancellationToken token)
     {
-        var fingerprint = FavoriteLinkScope.Fingerprint(user);
+        var fingerprint = FavoriteOwner.Fingerprint(user);
         var subject = recordingId.ToString("N");
         var pending = await db.AuditEvents.Where(item => item.ActorUserId == user.Id && item.Action == "promotion.favorite-moved" &&
             item.SubjectId == subject && item.Outcome == "pending" && item.DetailsJson.Contains(fingerprint)).FirstOrDefaultAsync(token);
         if (pending == null && itemIds.Length == 0) return true;
         var reader = new FavoriteViewReader(factory);
-        var keys = itemIds.Select(FavoriteLinkScope.Key).ToHashSet();
-        var current = (await reader.ReadAsync(context, token)).Where(item => keys.Contains(FavoriteLinkScope.Key(item.ItemId))).ToArray();
+        var keys = itemIds.Select(ServiceSong).ToHashSet();
+        var current = (await reader.ReadAsync(context, token)).Where(item => keys.Contains(ServiceSong(item.ItemId))).ToArray();
         if (pending == null && current.Length == 0) return true;
         if (targets == null) return false;
         var target = targets.Resolve("jellyfin");
@@ -244,14 +250,14 @@ public sealed partial class LibraryRecordingLinkJobHandler
         }
         using var saved = JsonDocument.Parse(pending.DetailsJson);
         var versions = JsonSerializer.Deserialize<Dictionary<string, string?>>(saved.RootElement.GetProperty("Versions"))!;
-        keys = versions.Keys.Select(FavoriteLinkScope.Key).ToHashSet();
-        current = (await reader.ReadAsync(context, token)).Where(item => keys.Contains(FavoriteLinkScope.Key(item.ItemId))).ToArray();
+        keys = versions.Keys.Select(ServiceSong).ToHashSet();
+        current = (await reader.ReadAsync(context, token)).Where(item => keys.Contains(ServiceSong(item.ItemId))).ToArray();
         if (current.Length > 0 && !await target.FavoriteAsync(backend, nativeId, token)) return false;
         await using var transaction = await db.Database.BeginTransactionAsync(token);
         if (await db.Users.Where(item => item.Id == user.Id && item.Enabled && item.BackendType == "jellyfin" &&
                 item.BackendInstanceId == user.BackendInstanceId && item.BackendPrincipalId == user.BackendPrincipalId)
             .ExecuteUpdateAsync(update => update.SetProperty(item => item.UpdatedAt, item => item.UpdatedAt), token) != 1) return false;
-        current = (await reader.ReadAsync(context, token)).Where(item => keys.Contains(FavoriteLinkScope.Key(item.ItemId))).ToArray();
+        current = (await reader.ReadAsync(context, token)).Where(item => keys.Contains(ServiceSong(item.ItemId))).ToArray();
         nativeState = await db.FavoriteStates.AsNoTracking().SingleOrDefaultAsync(item => item.OwnerUserId == user.Id &&
             item.Protocol == "jellyfin" && item.BackendInstanceId == user.BackendInstanceId && item.ItemId == nativeId &&
             db.FavoriteEvents.Any(accepted => accepted.Id == item.LastEventId && accepted.BackendPrincipalId == user.BackendPrincipalId), token);

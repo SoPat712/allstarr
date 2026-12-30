@@ -316,7 +316,7 @@ Upgrading from version 2? Keep your Compose file and `.env`, and start the new i
 **Sources** has two tabs.
 
 - **Services** lists every service Allstarr can use: built-in ones, public ones and installed extensions. Filter by **Needs a look**, **In use**, **Off** or **All**. **Add extension** installs an extension from a catalog, or from a download link with its SHA-256 checksum, and lets you review its access before you enable it. The top of the page counts the services in use: how many are working (their checks pass) and how many are ready to use (nothing wrong, but nothing to check yet, or used only when you pick them). When two services share a name, such as the built-in Deezer and the Deezer extension, each says where it comes from: **Deezer · built-in** and **Deezer · extension**.
-- **Accounts** lists every saved account. Listens that couldn't be scrobbled show at the top, and **Shared provider hearts** sits below the list.
+- **Accounts** lists every saved account. Listens that couldn't be scrobbled show at the top.
 
 A quick bit of vocabulary: a service is something Allstarr can talk to, and an account is a saved sign-in for a service, along with who may use it. Extensions add services.
 
@@ -370,8 +370,6 @@ Some services have their own setup:
 - **SpicyLyrics** needs a free key: choose **Get a free API key**, then **Connect account**.
 - Extensions that need a verified sign-in show a **Sign in** step on their account. See the [extension SDK](extensions/sdk-v1.md).
 - The people behind Mornye's extensions give their Ko-fi and Patreon supporters a sign-in of their own. So far only their Apple Music extension does more with it: lossless is for supporters. If you're one, open that extension in **Services** and choose **Use a supporter email**. Type the email you donate with, then the code they send you. Allstarr sends the email to their service only and keeps it encrypted, so next time you only need a new code. **Forget this email** removes it. If the code doesn't come, **Use their page instead** does the same on their website.
-
-**Shared provider hearts** links a Jellyfin profile and a Subsonic profile that belong to the same person, so hearts on service songs apply to both. Both must have signed in before. Please check the names and profile codes before you confirm, since matching names alone don't prove it's the same person. The first link combines existing hearts and can't be undone here. Everything else stays separate.
 
 ### Settings
 

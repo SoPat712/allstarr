@@ -474,12 +474,6 @@ namespace allstarr.Core.Storage.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("INTEGER");
 
-                    b.Property<long?>("SharedLifecycleVersion")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid?>("SharedLinkId")
-                        .HasColumnType("TEXT");
-
                     b.Property<string>("SourceRevision")
                         .IsRequired()
                         .HasMaxLength(300)
@@ -511,18 +505,10 @@ namespace allstarr.Core.Storage.Migrations
                     b.HasIndex("OwnerUserId", "CreatedAt")
                         .HasDatabaseName("IX_favorite_event_owner_created");
 
-                    b.HasIndex("OwnerUserId", "SharedLinkId");
-
                     b.HasIndex("OwnerUserId", "Protocol", "BackendInstanceId", "BackendPrincipalId", "ItemId", "CreatedAt", "Id")
                         .HasDatabaseName("IX_favorite_event_link_item");
 
-                    b.HasIndex("OwnerUserId", "Protocol", "BackendInstanceId", "BackendPrincipalId", "SharedLinkId", "IsRealProviderIntent", "CreatedAt", "Id")
-                        .HasDatabaseName("IX_favorite_event_link_baseline");
-
-                    b.ToTable("favorite_events", null, t =>
-                        {
-                            t.HasCheckConstraint("CK_favorite_event_shared_scope", "((\"SharedLinkId\" IS NULL AND \"SharedLifecycleVersion\" IS NULL) OR (\"SharedLinkId\" IS NOT NULL AND \"SharedLifecycleVersion\" IS NOT NULL AND \"SharedLifecycleVersion\">=0 AND \"IsRealProviderIntent\"=1))");
-                        });
+                    b.ToTable("favorite_events", (string)null);
                 });
 
             modelBuilder.Entity("allstarr.Core.Favorites.FavoriteStateRecord", b =>
@@ -575,216 +561,6 @@ namespace allstarr.Core.Storage.Migrations
                         .HasDatabaseName("IX_favorite_state_owner_target");
 
                     b.ToTable("favorite_states", (string)null);
-                });
-
-            modelBuilder.Entity("allstarr.Core.Favorites.LinkedProviderFavoriteStateRecord", b =>
-                {
-                    b.Property<Guid>("LinkId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("ProviderId")
-                        .HasMaxLength(100)
-                        .HasColumnType("TEXT")
-                        .UseCollation("BINARY");
-
-                    b.Property<string>("ResourceKind")
-                        .HasMaxLength(32)
-                        .HasColumnType("TEXT")
-                        .UseCollation("BINARY");
-
-                    b.Property<string>("ExternalId")
-                        .HasMaxLength(500)
-                        .HasColumnType("TEXT")
-                        .UseCollation("BINARY");
-
-                    b.Property<long>("EffectiveAt")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<bool>("IsFavorite")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid?>("LastIntentEventId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<long>("LifecycleVersion")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<long>("Revision")
-                        .IsConcurrencyToken()
-                        .HasColumnType("INTEGER");
-
-                    b.HasKey("LinkId", "ProviderId", "ResourceKind", "ExternalId");
-
-                    b.HasIndex("LastIntentEventId");
-
-                    b.ToTable("linked_provider_favorite_states", null, t =>
-                        {
-                            t.HasCheckConstraint("CK_linked_provider_favorite_state", "length(\"ProviderId\") BETWEEN 1 AND 100 AND \"ResourceKind\" IN ('track','album','artist','playlist') AND length(\"ExternalId\") BETWEEN 1 AND 500 AND \"LifecycleVersion\">=0 AND \"Revision\">0");
-                        });
-                });
-
-            modelBuilder.Entity("allstarr.Core.Favorites.ProviderFavoriteLinkMemberRecord", b =>
-                {
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("BackendInstanceId")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("BackendPrincipalId")
-                        .IsRequired()
-                        .HasMaxLength(300)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("ConfirmedDisplayName")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("IdentityFingerprint")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("LinkId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Protocol")
-                        .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("TEXT");
-
-                    b.Property<long?>("UpperAt")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid?>("UpperId")
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("UserId");
-
-                    b.HasIndex("LinkId", "Protocol")
-                        .IsUnique()
-                        .HasDatabaseName("IX_provider_favorite_link_member_role");
-
-                    b.ToTable("provider_favorite_link_members", null, t =>
-                        {
-                            t.HasCheckConstraint("CK_favorite_link_member", "\"Protocol\" IN ('jellyfin','subsonic') AND length(\"BackendInstanceId\") BETWEEN 1 AND 200 AND length(\"BackendPrincipalId\") BETWEEN 1 AND 300 AND length(\"IdentityFingerprint\")=64 AND length(\"ConfirmedDisplayName\") BETWEEN 1 AND 200 AND ((\"UpperAt\" IS NULL)=(\"UpperId\" IS NULL))");
-                        });
-                });
-
-            modelBuilder.Entity("allstarr.Core.Favorites.ProviderFavoriteLinkRecord", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("TEXT");
-
-                    b.Property<long?>("CompletedAt")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("ConfirmationVersion")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("ConfirmedByUserId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<long>("CreatedAt")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<long?>("CursorAt")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid?>("CursorId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("PairKey")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("Phase")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<long>("ProcessedRows")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<long>("Revision")
-                        .IsConcurrencyToken()
-                        .HasColumnType("INTEGER");
-
-                    b.Property<long>("SeededItems")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("UnionAdministratorFingerprint")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("TEXT");
-
-                    b.Property<long>("UnionAttempt")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("UnionJobId")
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ConfirmedByUserId");
-
-                    b.HasIndex("PairKey")
-                        .IsUnique()
-                        .HasDatabaseName("IX_provider_favorite_link_pair");
-
-                    b.HasIndex("UnionJobId");
-
-                    b.HasIndex("CreatedAt", "Id")
-                        .HasDatabaseName("IX_provider_favorite_link_created");
-
-                    b.ToTable("provider_favorite_links", null, t =>
-                        {
-                            t.HasCheckConstraint("CK_favorite_link_progress", "length(\"PairKey\")=64 AND length(\"UnionAdministratorFingerprint\")=64 AND \"ConfirmationVersion\"=1 AND \"UnionAttempt\">0 AND \"Phase\" BETWEEN 0 AND 2 AND \"ProcessedRows\">=0 AND \"SeededItems\">=0 AND \"Revision\">0 AND ((\"CursorAt\" IS NULL)=(\"CursorId\" IS NULL))");
-                        });
-                });
-
-            modelBuilder.Entity("allstarr.Core.Favorites.ProviderFavoriteLinkRequestRecord", b =>
-                {
-                    b.Property<Guid>("AdministratorUserId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("RequestId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("Created")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<long>("CreatedAt")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("JobId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("LinkId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Operation")
-                        .IsRequired()
-                        .HasMaxLength(16)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("RequestHash")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("AdministratorUserId", "RequestId");
-
-                    b.HasIndex("JobId");
-
-                    b.HasIndex("LinkId");
-
-                    b.ToTable("provider_favorite_link_requests", null, t =>
-                        {
-                            t.HasCheckConstraint("CK_favorite_link_request", "\"Operation\" IN ('create','retry') AND length(\"RequestHash\")=64");
-                        });
                 });
 
             modelBuilder.Entity("allstarr.Core.Storage.IntelligencePolicyRecord", b =>
@@ -5393,12 +5169,6 @@ namespace allstarr.Core.Storage.Migrations
                         .HasForeignKey("OwnerUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
-
-                    b.HasOne("allstarr.Core.Favorites.ProviderFavoriteLinkMemberRecord", null)
-                        .WithMany()
-                        .HasForeignKey("OwnerUserId", "SharedLinkId")
-                        .HasPrincipalKey("UserId", "LinkId")
-                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("allstarr.Core.Favorites.FavoriteStateRecord", b =>
@@ -5416,71 +5186,6 @@ namespace allstarr.Core.Storage.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_favorite_state_event");
-                });
-
-            modelBuilder.Entity("allstarr.Core.Favorites.LinkedProviderFavoriteStateRecord", b =>
-                {
-                    b.HasOne("allstarr.Core.Favorites.FavoriteEventRecord", null)
-                        .WithMany()
-                        .HasForeignKey("LastIntentEventId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("allstarr.Core.Favorites.ProviderFavoriteLinkRecord", null)
-                        .WithMany()
-                        .HasForeignKey("LinkId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("allstarr.Core.Favorites.ProviderFavoriteLinkMemberRecord", b =>
-                {
-                    b.HasOne("allstarr.Core.Favorites.ProviderFavoriteLinkRecord", null)
-                        .WithMany()
-                        .HasForeignKey("LinkId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("allstarr.Core.Storage.UserRecord", null)
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("allstarr.Core.Favorites.ProviderFavoriteLinkRecord", b =>
-                {
-                    b.HasOne("allstarr.Core.Storage.UserRecord", null)
-                        .WithMany()
-                        .HasForeignKey("ConfirmedByUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("allstarr.Core.Storage.DurableJobRecord", null)
-                        .WithMany()
-                        .HasForeignKey("UnionJobId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("allstarr.Core.Favorites.ProviderFavoriteLinkRequestRecord", b =>
-                {
-                    b.HasOne("allstarr.Core.Storage.UserRecord", null)
-                        .WithMany()
-                        .HasForeignKey("AdministratorUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("allstarr.Core.Storage.DurableJobRecord", null)
-                        .WithMany()
-                        .HasForeignKey("JobId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("allstarr.Core.Favorites.ProviderFavoriteLinkRecord", null)
-                        .WithMany()
-                        .HasForeignKey("LinkId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("allstarr.Core.Storage.IntelligencePolicyRecord", b =>

@@ -1,5 +1,4 @@
 using allstarr.Core.Enrichment;
-using allstarr.Core.Favorites;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Matching;
 using allstarr.Core.Playback;
@@ -203,8 +202,6 @@ public sealed class AuditEventRetentionService(
             !database.PlaylistSourceSnapshots.Any(item => item.SourceJobId == job.Id) &&
             !database.PlaylistSyncRuns.Any(item => item.JobId == job.Id) &&
             !database.FavoriteEvents.Any(item => item.JobId == job.Id) &&
-            !database.Set<ProviderFavoriteLinkRecord>().Any(item => item.UnionJobId == job.Id) &&
-            !database.Set<ProviderFavoriteLinkRequestRecord>().Any(item => item.JobId == job.Id) &&
             !database.ManagedFiles.Any(item => item.SourceJobId == job.Id) &&
             !database.Set<RecordingKeptRouteEntity>().Any(item => item.PublicationJobId == job.Id) &&
             !database.Set<ManagedStorageIdentityRecord>().Any(item => item.VerificationJobId == job.Id) &&

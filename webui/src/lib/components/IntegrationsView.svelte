@@ -53,9 +53,4 @@
     {from}
     {focusAccount}
   />
-  {#if administrator && section === "accounts" && !serviceId && !initialSource && !initialConnect}
-    {#await import("$lib/components/SharedProviderHearts.svelte") then { default: SharedProviderHearts }}<SharedProviderHearts
-        {administrator}
-      />{/await}
-  {/if}
 </section>

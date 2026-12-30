@@ -339,8 +339,6 @@ const responses: Record<string, unknown> = {
     csrfToken: "fixture",
   },
   "/api/admin/scrobbling/deliveries": { items: [] },
-  "/api/admin/provider-favorite-links": { activeProtocol: "jellyfin", items: [], nextCursor: null },
-  "/api/admin/provider-favorite-links/members": { activeProtocol: "jellyfin", items: [], nextCursor: null },
   "/api/admin/auth/playlist-consent": { supported: true, granted: false, updatedAt: null, needsSignIn: false },
   "/api/admin/auth/me": {
     authenticated: true,
