@@ -204,191 +204,165 @@ type TimelineStep = {
   tone: Tone;
   state: "complete" | "current" | "upcoming" | "skipped";
 };
+type TimelineStage = { steps: string[]; title: string };
+type StageEntry = { track: PromotionTrack; step: PromotionTrack["steps"][number] };
+
+const timelineStages: TimelineStage[] = [
+  { steps: ["Acquire"], title: "Download the best copy" },
+  { steps: ["Quality"], title: "Check the copy is really lossless" },
+  { steps: ["Tags"], title: "Tag from MusicBrainz" },
+  { steps: ["Lyrics", "ReplayGain"], title: "Synced lyrics and ReplayGain" },
+  { steps: ["Placement", "Refresh"], title: "Place in the library folder and rescan" },
+  { steps: ["Handover"], title: "Switch playlists and hearts to the library copy" },
+];
+const turnedOff = (run: PromotionRun, key: string) =>
+  !!run.profileSteps?.some(step => step.key === key && !step.enabled);
+const passedCheck = (track: PromotionTrack) =>
+  !!track.qualityCheck && ["standard", "true-hi-res"].includes(track.qualityCheck.verdict);
+const reasons = (entries: StageEntry[]) =>
+  [...new Set(entries.map(({ step }) => step.reason).filter(Boolean))].join(" · ");
+
 export function promotionTimeline(run: PromotionRun, definitions: ProviderDefinition[] = []): TimelineStep[] {
-  const groups = [["Acquire"], ["Quality"], ["Tags"], ["Lyrics", "ReplayGain"], ["Placement", "Refresh"], ["Handover"]];
-  const titles = [
-    "Download the best copy",
-    "Check the copy is really lossless",
-    "Tag from MusicBrainz",
-    "Synced lyrics and ReplayGain",
-    "Place in the library folder and rescan",
-    "Switch playlists and hearts to the library copy",
-  ];
-  return groups.flatMap<TimelineStep>(names => {
+  return timelineStages.map(stage => {
     const entries = run.tracks.flatMap(track =>
-      track.steps.filter(step => names.includes(step.name)).map(step => ({ track, step })),
+      track.steps.filter(step => stage.steps.includes(step.name)).map(step => ({ track, step })),
     );
-    if (!entries.length) {
-      const profileKey = names[0] === "Quality" ? "quality" : names[0] === "Tags" ? "tags-cover" : "";
-      if (profileKey && run.profileSteps?.some(step => step.key === profileKey && !step.enabled))
-        return [
-          {
-            title: names[0] === "Quality" ? "Lossless check is off" : "Tags and cover art are off",
-            detail: "Off in your profile",
-            tone: "neutral",
-            state: "skipped",
-          },
-        ];
-      if (
-        names[0] === "Lyrics" &&
-        ["lyrics", "replaygain"].every(key => run.profileSteps?.some(step => step.key === key && !step.enabled))
+    return entries.length ? reachedStage(run, stage, entries, definitions) : unreachedStage(run, stage);
+  });
+}
+
+function unreachedStage(run: PromotionRun, { steps, title }: TimelineStage): TimelineStep {
+  const off = (what: string): TimelineStep => ({
+    title: what,
+    detail: "Off in your profile",
+    tone: "neutral",
+    state: "skipped",
+  });
+  if (steps[0] === "Quality" && turnedOff(run, "quality")) return off("Lossless check is off");
+  if (steps[0] === "Tags" && turnedOff(run, "tags-cover")) return off("Tags and cover art are off");
+  if (steps[0] === "Lyrics" && turnedOff(run, "lyrics") && turnedOff(run, "replaygain"))
+    return off("Lyrics and ReplayGain are off");
+  if (run.outcome === "Cancelled")
+    return { title, detail: "Not started; adding was cancelled", tone: "neutral", state: "skipped" };
+  const working = run.tracks.find(track => track.outcome === "Running" && steps.includes(track.step));
+  if (working) return { title, detail: working.reason || "Working", tone: "info", state: "current" };
+  const detail = steps[0] === "Handover" ? "After the library finds the files" : "Next";
+  return { title, detail, tone: "neutral", state: "upcoming" };
+}
+
+function reachedStage(
+  run: PromotionRun,
+  stage: TimelineStage,
+  entries: StageEntry[],
+  definitions: ProviderDefinition[],
+): TimelineStep {
+  const quality = stage.steps[0] === "Quality";
+  const complete = entries.filter(({ step }) => step.outcome === "Complete");
+  const cancelled = entries.some(({ step }) => step.outcome === "Cancelled");
+  // A step stopped by Cancel is over too.
+  const unfinished = entries.filter(
+    ({ step }) => !["Complete", "Skipped", "None fits", "Cancelled"].includes(step.outcome),
+  );
+  const pending = unfinished.length > 0 || (run.outcome !== "Cancelled" && stageMissesSongs(run, stage));
+  if (!pending && !complete.length && cancelled)
+    return { title: stage.title, detail: "Stopped when adding was cancelled", state: "skipped", tone: "neutral" };
+
+  const skipped =
+    (quality && turnedOff(run, "quality")) ||
+    (stage.steps[0] === "Tags" && turnedOff(run, "tags-cover")) ||
+    entries.every(({ step }) => step.outcome === "Skipped" || /disabled|off in your profile/i.test(step.reason));
+  const warn = entries.some(
+    ({ track, step }) =>
+      step.outcome === "Failed" || (step.outcome === "Needs review" && !(quality && track.approvedByUserId)),
+  );
+  const accepted = quality
+    ? entries.filter(
+        ({ track, step }) =>
+          track.approvedByUserId || (step.outcome === "Complete" && track.qualityCheck && !passedCheck(track)),
       )
-        return [
-          { title: "Lyrics and ReplayGain are off", detail: "Off in your profile", tone: "neutral", state: "skipped" },
-        ];
-      const index = groups.indexOf(names);
-      if (run.outcome === "Cancelled")
-        return [
-          { title: titles[index], detail: "Not started; adding was cancelled", tone: "neutral", state: "skipped" },
-        ];
-      const working = run.tracks.some(track => track.outcome === "Running" && names.includes(track.step));
-      return [
-        {
-          title: titles[index],
-          detail: working
-            ? run.tracks.find(track => track.outcome === "Running" && names.includes(track.step))?.reason || "Working"
-            : index === 5
-              ? "After the library finds the files"
-              : "Next",
-          tone: working ? ("info" as const) : ("neutral" as const),
-          state: working ? ("current" as const) : ("upcoming" as const),
-        },
-      ];
+    : [];
+
+  const approvals = [
+    ...new Set(entries.flatMap(({ track }) => (track.approvalReason ? [`Accepted: ${track.approvalReason}`] : []))),
+  ];
+  let detail = reasons(entries);
+  if (accepted.length) detail = approvals.join(" · ") || detail;
+  else if (pending) detail = reasons(unfinished) || "Waiting for the remaining songs";
+  else if (quality && !skipped && !warn && complete.every(({ track }) => passedCheck(track)))
+    detail = "No upscaled files found";
+  if (!pending && complete.length && cancelled)
+    detail = [detail, "The rest stopped when adding was cancelled"].filter(Boolean).join(" · ");
+
+  const progress = { pending, skipped, warn, complete, accepted };
+  return {
+    title: reachedTitle(run, stage.steps[0], entries, progress, definitions),
+    detail,
+    state: skipped ? "skipped" : pending ? "current" : "complete",
+    tone: skipped ? "neutral" : warn || accepted.length ? "warn" : pending ? "info" : "ok",
+  };
+}
+
+/** Whether a song that is still being added has no result yet for a step of this stage that is turned on. */
+function stageMissesSongs(run: PromotionRun, { steps }: TimelineStage) {
+  const required = steps.filter(
+    name => !["Lyrics", "ReplayGain"].includes(name) || !turnedOff(run, name.toLowerCase()),
+  );
+  return run.tracks
+    .filter(track => track.outcome !== "Skipped")
+    .some(track =>
+      required.some(
+        name =>
+          !track.steps.some(step => step.name === name && ["Complete", "Skipped", "None fits"].includes(step.outcome)),
+      ),
+    );
+}
+
+function reachedTitle(
+  run: PromotionRun,
+  stage: string,
+  entries: StageEntry[],
+  progress: { pending: boolean; skipped: boolean; warn: boolean; complete: StageEntry[]; accepted: StageEntry[] },
+  definitions: ProviderDefinition[],
+) {
+  const { pending, skipped, warn, complete, accepted } = progress;
+  const songsOf = (list: StageEntry[]) => {
+    const count = new Set(list.map(({ track }) => track.recordingId)).size;
+    return `${count} ${count === 1 ? "song" : "songs"}`;
+  };
+  switch (stage) {
+    case "Acquire": {
+      if (!complete.length) return "Downloading the best copy";
+      const sources = new Set(
+        complete.flatMap(({ track }) => (track.provider ? [sourceName(track.provider, definitions)] : [])),
+      );
+      return `Downloaded ${songsOf(complete)}${sources.size ? ` from ${[...sources].join(" and ")}` : ""}`;
     }
-    const complete = entries.filter(({ step }) => step.outcome === "Complete");
-    const savedStep = run.profileSteps?.find(
-      step => step.key === (names[0] === "Quality" ? "quality" : names[0] === "Tags" ? "tags-cover" : ""),
-    );
-    const skipped =
-      savedStep?.enabled === false ||
-      entries.every(({ step }) => step.outcome === "Skipped" || /disabled|off in your profile/i.test(step.reason));
-    const warn = entries.some(
-      ({ track, step }) =>
-        (step.outcome === "Needs review" && !(step.name === "Quality" && track.approvedByUserId)) ||
-        step.outcome === "Failed",
-    );
-    const acceptedAfterReview =
-      names[0] === "Quality"
-        ? new Set(
-            entries
-              .filter(
-                ({ track, step }) =>
-                  track.approvedByUserId ||
-                  (step.outcome === "Complete" &&
-                    track.qualityCheck &&
-                    !["standard", "true-hi-res"].includes(track.qualityCheck.verdict)),
-              )
-              .map(({ track }) => track.recordingId),
-          ).size
-        : 0;
-    const count = new Set(complete.map(({ track }) => track.recordingId)).size;
-    const songs = `${count} ${count === 1 ? "song" : "songs"}`;
-    const providers = [
-      ...new Set(complete.flatMap(({ track }) => (track.provider ? [sourceName(track.provider, definitions)] : []))),
-    ];
-    let title =
-      names[0] === "Acquire"
-        ? count
-          ? `Downloaded ${songs}${providers.length ? ` from ${providers.join(" and ")}` : ""}`
-          : "Downloading the best copy"
-        : names[0] === "Quality"
-          ? skipped
-            ? "Lossless check is off"
-            : warn
-              ? "A copy needs a lossless check review"
-              : acceptedAfterReview
-                ? `${acceptedAfterReview} ${acceptedAfterReview === 1 ? "song" : "songs"} accepted after review`
-                : `${songs} passed the lossless check`
-          : names[0] === "Tags"
-            ? savedStep?.title.includes("MusicBrainz")
-              ? "Tagged from MusicBrainz"
-              : "Tags and cover art written"
-            : names[0] === "Lyrics"
-              ? "Synced lyrics and ReplayGain"
-              : names[0] === "Placement"
-                ? "Placed in the library folder and rescanned"
-                : "Switched playlists and hearts to the library copy";
-    const required = names.filter(
-      name =>
-        !run.profileSteps?.some(
-          step =>
-            step.key === (name === "Lyrics" ? "lyrics" : name === "ReplayGain" ? "replaygain" : "") && !step.enabled,
-        ),
-    );
-    // A step stopped by Cancel is over too; counting it as unfinished kept the timeline "current" forever.
-    const ended = ["Complete", "Skipped", "None fits", "Cancelled"];
-    const pending =
-      entries.some(({ step }) => !ended.includes(step.outcome)) ||
-      (run.outcome !== "Cancelled" &&
-        run.tracks
-          .filter(track => track.outcome !== "Skipped")
-          .some(track =>
-            required.some(
-              name =>
-                !track.steps.some(
-                  step => step.name === name && ["Complete", "Skipped", "None fits"].includes(step.outcome),
-                ),
-            ),
-          ));
-    const stopped = !pending && complete.length === 0 && entries.some(({ step }) => step.outcome === "Cancelled");
-    if (
-      names[0] === "Lyrics" &&
-      entries.some(({ step }) => step.name === "Lyrics") &&
-      entries.filter(({ step }) => step.name === "Lyrics").every(({ step }) => step.outcome === "None fits")
-    )
-      title = entries.some(({ step }) => step.name === "ReplayGain")
+    case "Quality":
+      if (skipped) return "Lossless check is off";
+      if (warn) return "A copy needs a lossless check review";
+      return accepted.length
+        ? `${songsOf(accepted)} accepted after review`
+        : `${songsOf(complete)} passed the lossless check`;
+    case "Tags":
+      if (pending) return "Tagging from MusicBrainz";
+      return run.profileSteps?.find(step => step.key === "tags-cover")?.title.includes("MusicBrainz")
+        ? "Tagged from MusicBrainz"
+        : "Tags and cover art written";
+    case "Lyrics": {
+      const lyrics = entries.filter(({ step }) => step.name === "Lyrics");
+      if (!lyrics.length || lyrics.some(({ step }) => step.outcome !== "None fits"))
+        return "Synced lyrics and ReplayGain";
+      return lyrics.length < entries.length
         ? "ReplayGain measured; no synced lyrics fit"
         : "No synced lyrics fit these songs";
-    if (pending && names[0] === "Tags") title = "Tagging from MusicBrainz";
-    if (pending && names[0] === "Placement") title = "Place in the library folder and rescan";
-    if (pending && names[0] === "Handover") title = "Switch playlists and hearts to the library copy";
-    const approvalReasons = [
-      ...new Set(entries.flatMap(({ track }) => (track.approvalReason ? [`Accepted: ${track.approvalReason}`] : []))),
-    ];
-    let detail =
-      acceptedAfterReview && approvalReasons.length
-        ? approvalReasons.join(" · ")
-        : names[0] === "Quality" &&
-            !skipped &&
-            !warn &&
-            !acceptedAfterReview &&
-            complete.every(
-              ({ track }) => track.qualityCheck && ["standard", "true-hi-res"].includes(track.qualityCheck.verdict),
-            )
-          ? "No upscaled files found"
-          : [...new Set(entries.map(({ step }) => step.reason).filter(Boolean))].join(" · ");
-    if (names[0] === "Handover" && run.profileSteps?.some(step => step.key === "handover" && !step.enabled))
-      title = pending ? "Waiting for library confirmation" : "Confirmed the library copy";
-    if (pending && !acceptedAfterReview) {
-      const unfinished = entries.filter(({ step }) => !ended.includes(step.outcome));
-      detail =
-        [...new Set(unfinished.map(({ step }) => step.reason).filter(Boolean))].join(" · ") ||
-        "Waiting for the remaining songs";
     }
-    if (stopped)
-      return [
-        {
-          title: titles[groups.indexOf(names)],
-          detail: "Stopped when adding was cancelled",
-          state: "skipped" as const,
-          tone: "neutral" as const,
-        },
-      ];
-    if (!pending && complete.length && entries.some(({ step }) => step.outcome === "Cancelled"))
-      detail = [detail, "The rest stopped when adding was cancelled"].filter(Boolean).join(" · ");
-    return [
-      {
-        title,
-        detail,
-        state: skipped ? ("skipped" as const) : pending ? ("current" as const) : ("complete" as const),
-        tone: skipped
-          ? ("neutral" as const)
-          : warn || acceptedAfterReview
-            ? ("warn" as const)
-            : pending
-              ? ("info" as const)
-              : ("ok" as const),
-      },
-    ];
-  });
+    case "Placement":
+      return pending ? "Place in the library folder and rescan" : "Placed in the library folder and rescanned";
+    default:
+      if (turnedOff(run, "handover"))
+        return pending ? "Waiting for library confirmation" : "Confirmed the library copy";
+      return pending
+        ? "Switch playlists and hearts to the library copy"
+        : "Switched playlists and hearts to the library copy";
+  }
 }

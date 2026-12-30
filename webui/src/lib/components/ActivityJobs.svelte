@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { recallObject, remember } from "$lib/browser-storage";
   import { RefreshCw } from "@lucide/svelte";
   import Fact from "$lib/components/patterns/Fact.svelte";
   import Facts from "$lib/components/patterns/Facts.svelte";
@@ -338,17 +339,13 @@
 
   $effect(() => {
     if (!preferencesReady) return;
-    try {
-      localStorage.setItem("activity.jobs.options." + scope, JSON.stringify({ state: stateFilter, type: typeFilter }));
-    } catch {}
+    remember("activity.jobs.options." + scope, JSON.stringify({ state: stateFilter, type: typeFilter }));
   });
 
   onMount(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("activity.jobs.options." + scope) || "{}");
-      if ([...queueStates, ...finishedStates].includes(saved.state)) stateFilter = saved.state;
-      if (Object.hasOwn(jobNames, saved.type)) typeFilter = saved.type;
-    } catch {}
+    const saved = recallObject("activity.jobs.options." + scope) as { state: string; type: string };
+    if ([...queueStates, ...finishedStates].includes(saved.state)) stateFilter = saved.state;
+    if (Object.hasOwn(jobNames, saved.type)) typeFilter = saved.type;
     preferencesReady = true;
     mounted = true;
     if (initialJobId) void openLinkedJob(initialJobId);

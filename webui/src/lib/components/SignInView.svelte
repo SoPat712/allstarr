@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { recall, remember } from "$lib/browser-storage";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
   import { Checkbox } from "$lib/components/ui/checkbox";
@@ -36,19 +37,15 @@
   let justConnected = $state(false),
     accessAllowed = $state(false);
   $effect.pre(() => {
-    try {
-      const name = sessionStorage.getItem("allstarr.setup.username");
-      if (name) {
-        justConnected = true;
-        if (!username) username = name;
-        sessionStorage.removeItem("allstarr.setup.username");
-      }
-      if (sessionStorage.getItem("allstarr.setup.subsonicAccess") === "1") {
-        accessAllowed = true;
-        sessionStorage.removeItem("allstarr.setup.subsonicAccess");
-      }
-    } catch {
-      /* storage can be unavailable; the form still works */
+    const name = recall("allstarr.setup.username", "this tab");
+    if (name) {
+      justConnected = true;
+      if (!username) username = name;
+      remember("allstarr.setup.username", null, "this tab");
+    }
+    if (recall("allstarr.setup.subsonicAccess", "this tab") === "1") {
+      accessAllowed = true;
+      remember("allstarr.setup.subsonicAccess", null, "this tab");
     }
   });
   // With only single sign-on allowed, the password form appears just for linking a new SSO identity.

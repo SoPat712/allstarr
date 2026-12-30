@@ -7,6 +7,7 @@ import type {
   PlaylistTrack,
   ProviderDefinition,
 } from "./api";
+import { recallObject, remember } from "./browser-storage";
 import type { DataColumn } from "./components/patterns/DataTable.svelte";
 import { countLabel } from "./count-label";
 import { formatLocalTime } from "./dates";
@@ -191,18 +192,11 @@ const columnsKey = "allstarr.playlist-track-columns";
 
 /** The song table's columns this browser last chose; all of them until then. */
 export function savedTrackColumns(): TrackColumns {
-  let saved: Partial<TrackColumns> = {};
-  try {
-    saved = JSON.parse(localStorage.getItem(columnsKey) ?? "{}");
-  } catch {
-    /* every column shows without storage */
-  }
-  return Object.fromEntries(
-    trackColumnOptions.map(({ id }) => [id, typeof saved?.[id] === "boolean" ? saved[id] : true]),
-  ) as TrackColumns;
+  const saved = recallObject(columnsKey);
+  return Object.fromEntries(trackColumnOptions.map(({ id }) => [id, saved[id] !== false])) as TrackColumns;
 }
 
-export const saveTrackColumns = (shown: TrackColumns) => localStorage.setItem(columnsKey, JSON.stringify(shown));
+export const saveTrackColumns = (shown: TrackColumns) => remember(columnsKey, JSON.stringify(shown));
 
 export function trackTableColumns(shown: TrackColumns): DataColumn[] {
   const columns: (DataColumn | false)[] = [

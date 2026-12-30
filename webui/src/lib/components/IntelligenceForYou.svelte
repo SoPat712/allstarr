@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { recall, remember } from "$lib/browser-storage";
   import { countLabel } from "$lib/count-label";
   import { X } from "@lucide/svelte";
   import { onMount, type Component } from "svelte";
@@ -224,11 +225,7 @@
   });
   function hide() {
     hidden = true;
-    try {
-      localStorage.setItem(storageKey, "hidden");
-    } catch {
-      /* Browser storage is optional. */
-    }
+    remember(storageKey, "hidden");
   }
   function openMix(card: MixCard) {
     if (card.id.startsWith("add:")) void add(card);
@@ -400,11 +397,7 @@
     30_000,
   );
   onMount(() => {
-    try {
-      hidden = localStorage.getItem(storageKey) === "hidden";
-    } catch {
-      /* Browser storage is optional. */
-    }
+    hidden = recall(storageKey) === "hidden";
     void load();
     const unsubscribe = liveUpdates.subscribe(scheduler.schedule);
     return () => {

@@ -29,6 +29,7 @@
 </script>
 
 <script lang="ts" generics="K extends string">
+  import { recallObject } from "$lib/browser-storage";
   import type { Snippet } from "svelte";
   import { ArrowDown, ArrowUp } from "@lucide/svelte";
 
@@ -66,26 +67,18 @@
   }
 
   let headCells = $state<(HTMLTableCellElement | undefined)[]>([]);
-  let widths = $state<Record<string, number>>({});
   let narrow = $state(false);
   let resizing = $state<string | null>(null);
 
   // The widths someone chose for this table, kept on this browser.
-  $effect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(`allstarr.table-columns.${label}`) ?? "{}") as unknown;
-      widths =
-        saved && typeof saved === "object"
-          ? Object.fromEntries(
-              Object.entries(saved).filter(
-                ([key, value]) => columns.some(column => column.key === key) && typeof value === "number" && value > 0,
-              ),
-            )
-          : {};
-    } catch {
-      widths = {};
-    }
-  });
+  let widths = $derived<Record<string, number>>(
+    Object.fromEntries(
+      Object.entries(recallObject(`allstarr.table-columns.${label}`)).filter(
+        (entry): entry is [string, number] =>
+          columns.some(column => column.key === entry[0]) && typeof entry[1] === "number" && entry[1] > 0,
+      ),
+    ),
+  );
   $effect(() => {
     const phone = matchMedia("(max-width: 650px)");
     const sync = () => (narrow = phone.matches);

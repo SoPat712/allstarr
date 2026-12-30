@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { recall } from "$lib/browser-storage";
   import { countLabel } from "$lib/count-label";
   import { toast } from "$lib/toasts";
   import { onMount, tick } from "svelte";
@@ -222,13 +223,7 @@
       libraryOptions = [...libraries].map(value => ({ value, label: value }));
       if (!filterReady) {
         filterReady = true;
-        let saved = "";
-        try {
-          saved = localStorage.getItem(storageKey) || "";
-        } catch {
-          /* Browser storage is optional. */
-        }
-        const initial: MappingView = defaultMatchFilter(response.stats, saved, initialSearch);
+        const initial: MappingView = defaultMatchFilter(response.stats, recall(storageKey) || "", initialSearch);
         if (initial !== view) {
           view = initial;
           stateFilter = filterStates[view][0];

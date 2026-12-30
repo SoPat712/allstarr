@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { recall, remember } from "$lib/browser-storage";
   import { onMount, type Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { ArrowUp, ArrowDown, Maximize2, Minimize2, X } from "@lucide/svelte";
@@ -86,15 +87,11 @@
   let drag: { pointerId: number; x: number; width: number } | null = null;
   function resize(next: number) {
     savedWidth = sidePanelResizeWidth(next, layout.width, contentWidth);
-    try {
-      localStorage.setItem(storageKey, String(savedWidth));
-    } catch {}
+    remember(storageKey, String(savedWidth));
   }
   function resetWidth() {
     savedWidth = null;
-    try {
-      localStorage.removeItem(storageKey);
-    } catch {}
+    remember(storageKey, null);
   }
   function resizeKey(event: KeyboardEvent) {
     const next = (
@@ -126,10 +123,8 @@
     const workspace = document.querySelector<HTMLElement>(".workspace");
     const location = new URL(window.location.hash.slice(1) || "/", window.location.origin);
     storageKey = `allstarr.panel-width.${persistenceKey || location.pathname.split("/").filter(Boolean).slice(0, 2).join("/") + (location.searchParams.get("view") ? "." + location.searchParams.get("view") : "")}`;
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved !== null && Number.isFinite(Number(saved))) savedWidth = Number(saved);
-    } catch {}
+    const saved = recall(storageKey);
+    if (saved !== null && Number.isFinite(Number(saved))) savedWidth = Number(saved);
     function measure() {
       const style = workspace && getComputedStyle(workspace);
       contentWidth =

@@ -1,3 +1,4 @@
+import { recall, remember } from "./browser-storage";
 import type { Session } from "$lib/api";
 import { adminUrl } from "$lib/admin-url";
 
@@ -33,19 +34,11 @@ export function savedBeforeRestart(cause: unknown): boolean {
 const restoredKey = "allstarr.access-restored";
 
 export function markAccessRestored(): void {
-  try {
-    sessionStorage.setItem(restoredKey, "1");
-  } catch {
-    /* The confirmation is optional. */
-  }
+  remember(restoredKey, "1", "this tab");
 }
 
 export function consumeAccessRestored(): boolean {
-  try {
-    const restored = sessionStorage.getItem(restoredKey) === "1";
-    sessionStorage.removeItem(restoredKey);
-    return restored;
-  } catch {
-    return false;
-  }
+  const restored = recall(restoredKey, "this tab") === "1";
+  remember(restoredKey, null, "this tab");
+  return restored;
 }

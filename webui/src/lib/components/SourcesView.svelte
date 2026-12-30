@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { recall, remember } from "$lib/browser-storage";
   import Fact from "$lib/components/patterns/Fact.svelte";
   import Facts from "$lib/components/patterns/Facts.svelte";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
@@ -805,12 +806,8 @@
   }
 
   onMount(() => {
-    try {
-      search = localStorage.getItem("allstarr.sources.search") ?? "";
-      kind = localStorage.getItem("allstarr.sources.kind") ?? "all";
-    } catch {
-      /* use the default filters */
-    }
+    search = recall("allstarr.sources.search") ?? "";
+    kind = recall("allstarr.sources.kind") ?? "all";
     void refresh();
     const unsubscribe = liveUpdates.subscribe(update => {
       if (sourceUpdateNeedsRefresh(update)) scheduleRefresh();
@@ -821,12 +818,8 @@
     };
   });
   $effect(() => {
-    try {
-      localStorage.setItem("allstarr.sources.search", search);
-      localStorage.setItem("allstarr.sources.kind", kind);
-    } catch {
-      /* filters work without storage */
-    }
+    remember("allstarr.sources.search", search);
+    remember("allstarr.sources.kind", kind);
   });
 </script>
 

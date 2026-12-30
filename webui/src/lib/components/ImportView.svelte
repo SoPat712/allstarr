@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { recall, remember } from "$lib/browser-storage";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
   import { countLabel } from "$lib/count-label";
   import { newUuid } from "$lib/uuid";
@@ -152,23 +153,10 @@
   const selectedCount = $derived(choices.filter(item => selected[item.sourceId]).length);
   const remaining = $derived((status?.total.review ?? 0) + (status?.total.unmatched ?? 0));
   const reviewAvailable = $derived(status && !status.provisional && ["review", "completed"].includes(runState));
-  const storageKey = () => `allstarr:migration:${accountId}`;
-  function rememberProvider() {
-    try {
-      localStorage.setItem("allstarr:migration-provider", providerId);
-    } catch {
-      /* Storage is optional. */
-    }
-  }
-
-  function remember() {
-    try {
-      if (runId) localStorage.setItem(storageKey(), runId);
-      else localStorage.removeItem(storageKey());
-    } catch {
-      /* Storage is optional. */
-    }
-  }
+  const providerKey = "allstarr:migration-provider";
+  const runKey = (account: string) => `allstarr:migration:${account}`;
+  const rememberProvider = () => remember(providerKey, providerId);
+  const rememberRun = () => remember(runKey(accountId), runId || null);
   async function discover(loadMore = false) {
     const id = runId;
     const version = selectionVersion;
@@ -243,7 +231,7 @@
       accountId = next.run.providerAccountId;
       providerId = next.run.providerId ?? "spotify";
       makePlaylists = next.run.makePlaylists ?? true;
-      remember();
+      rememberRun();
       rememberProvider();
       error = "";
       reconnect = false;
@@ -266,7 +254,7 @@
       if (cause instanceof ApiError && cause.status === 404) {
         runId = "";
         status = null;
-        remember();
+        rememberRun();
         reconnect = false;
         sourceBusy = false;
         error = "The saved move is no longer available. You can find your music again.";
@@ -293,34 +281,17 @@
           item.ownerUserId === currentUserId,
       );
       let preferred = accounts.find(item => item.id === initialAccount);
-      let rememberedProvider = "";
-      try {
-        rememberedProvider = localStorage.getItem("allstarr:migration-provider") ?? "";
-      } catch {
-        /* Storage is optional. */
-      }
+      const rememberedProvider = recall(providerKey);
       providerId =
         preferred?.providerId ??
         accounts.find(item => item.providerId === rememberedProvider)?.providerId ??
         accounts[0]?.providerId ??
         "spotify";
       const candidates = accounts.filter(item => item.providerId === providerId);
-      if (!preferred && !initialAccount && !initialRun) {
-        try {
-          preferred = candidates.find(item => localStorage.getItem(`allstarr:migration:${item.id}`));
-        } catch {
-          /* Storage is optional. */
-        }
-      }
+      if (!preferred && !initialAccount && !initialRun) preferred = candidates.find(item => recall(runKey(item.id)));
       accountId = preferred?.id ?? candidates[0]?.id ?? "";
       if (accountId) rememberProvider();
-      runId = initialRun;
-      if (!runId && accountId)
-        try {
-          runId = localStorage.getItem(storageKey()) ?? "";
-        } catch {
-          /* Storage is optional. */
-        }
+      runId = initialRun || (accountId ? (recall(runKey(accountId)) ?? "") : "");
       if (runId) await refresh();
       else if (accountId) await findMusic();
     } catch {
@@ -335,23 +306,14 @@
     accountId = value;
     providerId = accounts.find(item => item.id === value)!.providerId;
     rememberProvider();
-    try {
-      runId = localStorage.getItem(storageKey()) ?? "";
-    } catch {
-      runId = "";
-    }
+    runId = recall(runKey(accountId)) ?? "";
     if (runId) await refresh();
     else await findMusic();
   }
   async function changeProvider(value: string) {
     if (busy || value === providerId) return;
     const candidates = accounts.filter(item => item.providerId === value);
-    let preferred = candidates[0];
-    try {
-      preferred = candidates.find(item => localStorage.getItem(`allstarr:migration:${item.id}`)) ?? preferred;
-    } catch {
-      /* Storage is optional. */
-    }
+    const preferred = candidates.find(item => recall(runKey(item.id))) ?? candidates[0];
     if (preferred) await changeAccount(preferred.id);
     else {
       reset();
@@ -414,7 +376,7 @@
         const receipt = await migrations.start(accountId, requestKey);
         if (disposed || version !== selectionVersion) return;
         runId = receipt.id;
-        remember();
+        rememberRun();
       }
       for (const nextCursor of previewCursors) {
         await migrations.discover(runId, nextCursor);
@@ -538,7 +500,7 @@
   }
   function fresh() {
     reset();
-    remember();
+    rememberRun();
     void findMusic();
   }
   const scheduler = createRefreshScheduler(refresh);

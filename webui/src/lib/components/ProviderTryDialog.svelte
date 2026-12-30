@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { recall, remember } from "$lib/browser-storage";
   import Fact from "$lib/components/patterns/Fact.svelte";
   import Facts from "$lib/components/patterns/Facts.svelte";
   import { countLabel } from "$lib/count-label";
@@ -126,11 +127,7 @@
     errors = {};
     picks = {};
     untrack(() => {
-      try {
-        lyricDetailsOpen = sessionStorage.getItem("allstarr.tryLyricsDetails") === "open";
-      } catch {
-        /* Storage may be unavailable. */
-      }
+      lyricDetailsOpen = recall("allstarr.tryLyricsDetails", "this tab") === "open";
     });
     sources
       .tryOperations(providerId, accountId, cancellation.signal)
@@ -279,11 +276,7 @@
 
   function toggleLyricDetails() {
     lyricDetailsOpen = !lyricDetailsOpen;
-    try {
-      sessionStorage.setItem("allstarr.tryLyricsDetails", lyricDetailsOpen ? "open" : "closed");
-    } catch {
-      /* Storage may be unavailable. */
-    }
+    remember("allstarr.tryLyricsDetails", lyricDetailsOpen ? "open" : "closed", "this tab");
   }
 
   async function findLyrics(event: SubmitEvent) {

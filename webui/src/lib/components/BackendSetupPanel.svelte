@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { remember } from "$lib/browser-storage";
   import { onMount } from "svelte";
   import { setupAccess } from "$lib/api";
   import type { BackendCandidate } from "$lib/access-api";
@@ -75,13 +76,9 @@
         );
         saved = true;
         signedIn = result?.signedIn === true;
-        try {
-          sessionStorage.setItem("allstarr.setup.username", username);
-          // Subsonic access was just allowed with this account, so sign-in needn't offer it again.
-          if (backend === "Subsonic" && scans) sessionStorage.setItem("allstarr.setup.subsonicAccess", "1");
-        } catch {
-          /* sign-in just asks for it again */
-        }
+        remember("allstarr.setup.username", username, "this tab");
+        // Subsonic access was just allowed with this account, so sign-in needn't offer it again.
+        if (backend === "Subsonic" && scans) remember("allstarr.setup.subsonicAccess", "1", "this tab");
       }
       password = "";
       await finishRestart();

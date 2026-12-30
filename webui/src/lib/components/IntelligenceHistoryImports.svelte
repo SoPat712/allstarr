@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { recallObject, remember } from "$lib/browser-storage";
   import { countLabel } from "$lib/count-label";
   import { onMount } from "svelte";
   import { Trash2 } from "@lucide/svelte";
@@ -93,13 +94,7 @@
     }
   }
 
-  function saveBatches() {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(batches));
-    } catch {
-      /* Browser storage is optional. */
-    }
-  }
+  const saveBatches = () => remember(storageKey, JSON.stringify(batches));
 
   function replace(item: HistoryImport) {
     items = items.some(row => row.importId === item.importId)
@@ -322,13 +317,11 @@
     if (!uploading && !action) await load();
   });
   onMount(() => {
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "{}");
-      if (saved && typeof saved === "object" && !Array.isArray(saved))
-        batches = Object.fromEntries(Object.entries(saved).filter(([, value]) => typeof value === "string"));
-    } catch {
-      /* Browser storage is optional. */
-    }
+    batches = Object.fromEntries(
+      Object.entries(recallObject(storageKey)).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    );
     void load();
     const unsubscribe = liveUpdates.subscribe(scheduler.schedule);
     return () => {

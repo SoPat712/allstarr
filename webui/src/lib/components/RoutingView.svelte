@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { recall, remember } from "$lib/browser-storage";
   import { toast } from "$lib/toasts";
   let { embedded = false }: { embedded?: boolean } = $props();
   import { onMount } from "svelte";
@@ -28,22 +29,10 @@
     lyrics: "Lyrics",
   };
   const tabKey = "allstarr.routing-tab";
-  let tab = $state(
-    (() => {
-      try {
-        return localStorage.getItem(tabKey) ?? "";
-      } catch {
-        return "";
-      }
-    })(),
-  );
+  let tab = $state(recall(tabKey) ?? "");
   function chooseTab(id: string) {
     tab = id;
-    try {
-      localStorage.setItem(tabKey, id);
-    } catch {
-      /* Remembering the tab is optional. */
-    }
+    remember(tabKey, id);
   }
   let scores = $state<ProviderScore[]>([]);
   let qualityTarget = $state<string | undefined>();

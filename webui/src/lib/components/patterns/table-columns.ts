@@ -1,3 +1,4 @@
+import { remember } from "$lib/browser-storage";
 // Resizing DataTable columns: dragging or pressing the arrow keys on a column's edge, and giving the table its own
 // widths back. DataTable loads this only when someone first touches a column edge, so pages with tables don't carry it.
 export type ColumnWidths = Record<string, number>;
@@ -15,13 +16,7 @@ const minimumColumn = 48;
 const step = 16;
 
 function saveWidths(label: string, widths: ColumnWidths) {
-  try {
-    const key = `allstarr.table-columns.${label}`;
-    if (Object.keys(widths).length) localStorage.setItem(key, JSON.stringify(widths));
-    else localStorage.removeItem(key);
-  } catch {
-    // A browser that keeps nothing still resizes for this visit.
-  }
+  remember(`allstarr.table-columns.${label}`, Object.keys(widths).length ? JSON.stringify(widths) : null);
 }
 
 // Before the first change, every shown column keeps the width it has now, so nothing else moves.

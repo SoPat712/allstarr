@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { recallObject, remember } from "$lib/browser-storage";
   import Fact from "$lib/components/patterns/Fact.svelte";
   import Facts from "$lib/components/patterns/Facts.svelte";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
@@ -357,21 +358,17 @@
 
   $effect(() => {
     if (!preferencesReady) return;
-    try {
-      localStorage.setItem(
-        "activity.history.options." + scope,
-        JSON.stringify({ query, provider: providerFilter, background: showBackground }),
-      );
-    } catch {}
+    remember(
+      "activity.history.options." + scope,
+      JSON.stringify({ query, provider: providerFilter, background: showBackground }),
+    );
   });
 
   onMount(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("activity.history.options." + scope) || "{}");
-      if (typeof saved.query === "string") query = saved.query;
-      if (typeof saved.provider === "string") providerFilter = saved.provider;
-      if (typeof saved.background === "boolean") showBackground = saved.background;
-    } catch {}
+    const saved = recallObject("activity.history.options." + scope);
+    if (typeof saved.query === "string") query = saved.query;
+    if (typeof saved.provider === "string") providerFilter = saved.provider;
+    if (typeof saved.background === "boolean") showBackground = saved.background;
     preferencesReady = true;
     const motionPreference = window.matchMedia("(prefers-reduced-motion: reduce)");
     const syncMotion = (event: MediaQueryListEvent) => (reducedMotion = event.matches);
