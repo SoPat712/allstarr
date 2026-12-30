@@ -1,10 +1,8 @@
 <script lang="ts">
   import { countLabel } from "$lib/count-label";
-  import { ChevronUp } from "@lucide/svelte";
   import { cubicOut } from "svelte/easing";
   import { slide } from "svelte/transition";
 
-  import { Button } from "$lib/components/ui/button";
   import { capabilityScore, qualityTargetLabel, scoreParts } from "$lib/provider-score";
   import { checkGuide, humanize } from "$lib/sources";
 
@@ -15,13 +13,11 @@
     capability,
     ranked = true,
     qualityTarget,
-    onclose,
   }: {
     score: ProviderScore;
     capability: string;
     ranked?: boolean;
     qualityTarget?: string;
-    onclose?: () => void;
   } = $props();
 
   const seconds = (value: number | null) =>
@@ -188,11 +184,6 @@
       </div>
     {/each}
   </div>
-  {#if onclose}
-    <div class="score-actions">
-      <Button variant="text" size="sm" onclick={onclose}><ChevronUp size={16} aria-hidden="true" />Hide details</Button>
-    </div>
-  {/if}
 </div>
 
 <style>
@@ -209,10 +200,6 @@
   .score-history {
     display: grid;
     gap: var(--space-2);
-  }
-  .score-actions {
-    display: flex;
-    justify-content: flex-end;
   }
   .score-summary {
     color: var(--color-ink-muted);

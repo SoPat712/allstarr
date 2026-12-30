@@ -306,19 +306,6 @@
     background: var(--color-panel);
   }
 
-  .panel-heading {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: start;
-    gap: var(--space-4);
-    border-bottom: 1px solid var(--color-edge);
-    padding: var(--surface-gutter);
-  }
-
-  .panel-heading > :first-child {
-    min-width: 0;
-  }
-
   .panel-heading-actions {
     display: flex;
     align-items: center;
@@ -1266,9 +1253,7 @@
     .scrobble-state.complete > span:first-child,
     .track-art,
     .mapping-art,
-    .event-kind-icon,
     .event-art,
-    .download-art,
     .provider-art
   ) {
     animation: none !important;
@@ -1814,24 +1799,6 @@
     object-fit: cover;
   }
 
-  .track-copy {
-    min-width: 0;
-  }
-
-  .track-copy > strong,
-  .track-copy > small {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .track-actions {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-  }
-
   .score {
     color: var(--color-signal-text);
     font-size: var(--text-xs);
@@ -1982,14 +1949,6 @@
   .track-technical small {
     overflow-wrap: anywhere;
     color: var(--color-ink-muted);
-  }
-
-  .detail-loading {
-    display: grid;
-    min-height: 25rem;
-    place-items: center;
-    color: var(--color-ink-muted);
-    font-size: 0.8rem;
   }
 
   .mapping-pagination {
@@ -3035,8 +2994,7 @@
     gap: var(--section-gap);
   }
 
-  .settings-workspace > nav,
-  .intelligence-view > nav {
+  .settings-workspace > nav {
     min-width: 0;
     max-width: 100%;
   }
@@ -3330,18 +3288,13 @@
     min-height: var(--control-md);
   }
 
-  .panel-heading {
-    grid-template-columns: 1fr;
-  }
-
   .panel-heading-actions {
     display: grid;
     width: 100%;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .panel-heading-actions > [data-slot="button"],
-  .panel-heading > [data-slot="button"] {
+  .panel-heading-actions > [data-slot="button"] {
     width: 100%;
   }
 
@@ -3487,10 +3440,6 @@
 
   .dialog-actions > :last-child:nth-child(odd) {
     grid-column: 1 / -1;
-  }
-
-  .dialog-actions--stacked {
-    grid-template-columns: 1fr;
   }
 
   /* On a phone every dialog is a full-width bottom sheet. The extra :root weight wins over a dialog's own
@@ -4067,29 +4016,6 @@
   .scrobble-targets small {
     font-size: var(--text-xs);
   }
-
-  :is(.provider-line, .activity-line):first-child {
-    border-top: 0;
-  }
-
-  :is(.provider-line, .activity-line) strong {
-    overflow: hidden;
-    color: var(--color-ink);
-    font-size: var(--text-sm);
-    line-height: 1.25rem;
-    font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  :is(.provider-line, .activity-line) small {
-    overflow: hidden;
-    color: var(--color-ink-muted);
-    font-size: 0.8125rem;
-    line-height: 1.125rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
 }
 
 @media (max-width: 650px) {
@@ -4221,56 +4147,6 @@
 
   .event-log-group.streaming > summary {
     animation: event-stream-arrive 600ms ease-out;
-  }
-
-  .event-kind-icon {
-    position: relative;
-    display: grid;
-    width: 2.5rem;
-    height: 2.5rem;
-    place-items: center;
-    overflow: hidden;
-    border-radius: var(--radius-md);
-    background: var(--color-surface-raised);
-    color: var(--color-ink-muted);
-  }
-
-  .event-kind-icon :is(svg, .ui-icon) {
-    width: 1.25rem;
-    height: 1.25rem;
-  }
-
-  .event-kind-icon img {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-
-  .event-summary-copy {
-    display: grid;
-    min-width: 0;
-    gap: 0.125rem;
-  }
-
-  .event-summary-copy > strong {
-    overflow: hidden;
-    color: var(--color-ink);
-    font-size: var(--text-sm);
-    line-height: 1.25rem;
-    font-weight: 500;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .event-summary-copy > small {
-    overflow: hidden;
-    color: var(--color-ink-muted);
-    font-size: 0.8125rem;
-    line-height: 1.125rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .event-art {
@@ -4520,7 +4396,7 @@
     padding: var(--space-4) var(--space-6);
   }
 
-  .settings-card :is(.settings-row, .backup-list) + :is(.settings-row, .backup-list, .settings-impact, footer),
+  .settings-card .settings-row + :is(.settings-row, .settings-impact, footer),
   .settings-card :is(.card-notice, .settings-fields, .source-list) + .settings-row {
     border-top: 1px solid var(--color-edge);
   }
@@ -5545,11 +5421,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-
-  .routing-actions {
-    display: flex;
-    gap: var(--space-1);
-  }
 }
 
 @media (max-width: 650px) {
@@ -5564,24 +5435,6 @@
 
   .routing-group > header {
     flex-wrap: wrap;
-  }
-}
-
-@layer components {
-  :is(.panel-heading, .playlist-toolbar) > div:first-child h2 {
-    margin: 0;
-    color: var(--color-ink);
-    font-size: 1.125rem;
-    line-height: 1.5rem;
-    font-weight: 600;
-  }
-
-  :is(.panel-heading, .playlist-toolbar) > div:first-child > p {
-    max-width: 42rem;
-    margin: 0.125rem 0 0;
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
-    line-height: 1.25rem;
   }
 }
 
@@ -6251,7 +6104,7 @@
     color: var(--color-ink);
   }
 
-  :is(.candidate-evidence, .target-evidence, .match-technical) > summary {
+  .target-evidence > summary {
     display: flex;
     min-height: 1.5rem;
     align-items: center;
@@ -6263,11 +6116,11 @@
     font-weight: 600;
   }
 
-  :is(.candidate-evidence, .target-evidence, .match-technical) > summary::-webkit-details-marker {
+  .target-evidence > summary::-webkit-details-marker {
     display: none;
   }
 
-  :is(.candidate-evidence, .target-evidence, .match-technical) > summary::before {
+  .target-evidence > summary::before {
     width: 0;
     height: 0;
     border-block: 0.25rem solid transparent;
@@ -6276,11 +6129,11 @@
     transition: transform 120ms ease;
   }
 
-  :is(.candidate-evidence, .target-evidence, .match-technical)[open] > summary::before {
+  .target-evidence[open] > summary::before {
     transform: rotate(90deg);
   }
 
-  :is(.candidate-evidence, .target-evidence, .match-technical) .facts {
+  .target-evidence .facts {
     margin-top: var(--space-3);
     border: 1px solid var(--color-edge);
     border-radius: var(--radius-md);
@@ -6423,10 +6276,6 @@
 
   .target-meta {
     display: none;
-  }
-
-  .authority-scope-options {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .target-search {
@@ -6636,31 +6485,21 @@
   }
 }
 
-/* Rows respond as one surface, and their chevrons lean toward where they go. */
-:is(.source-row-main, .provider-line, .activity-line, .home-facts a, .playlist-open-button, .download-row, .event-row) {
+/* Rows respond as one surface. */
+:is(tr.download-row, label.event-row) {
   transition: background-color 160ms var(--ease-standard);
 }
 
 @media (hover: hover) {
-  :is(.source-row-main, .provider-line, .activity-line, .home-facts a, .download-row):hover,
+  tr.download-row:hover,
   .playlist-row:hover {
     background-color: var(--row-hover);
   }
-
-  :is(.source-row-main, .home-facts a):hover :is(.source-row-chevron, svg:last-child) {
-    transform: translateX(3px);
-  }
-}
-
-:is(.source-row-chevron, .home-facts a svg:last-child) {
-  transition: transform 200ms var(--ease-emphasized);
 }
 
 .playlist-row {
   transition: background-color 160ms var(--ease-standard);
 }
-
-/* Coverage reads as a quiet meter inside the row, not a band between rows. */
 
 /* Fields */
 input:not([type="checkbox"], [type="radio"], [type="range"]),
@@ -6805,28 +6644,26 @@ select:focus-visible {
   animation-name: fade-in;
 }
 
-:is(.source-list, .playlist-rows, .download-rows, .provider-list, .activity-list, .home-attention ul, .settings-fields)
-  > * {
+:is(ul.source-list, .settings-fields) > * {
   animation: list-enter 300ms var(--ease-emphasized) backwards;
 }
 
-:is(.source-list, .playlist-rows, .download-rows, .provider-list, .activity-list, .home-attention ul) > :nth-child(2) {
+ul.source-list > :nth-child(2) {
   animation-delay: 20ms;
 }
-:is(.source-list, .playlist-rows, .download-rows, .provider-list, .activity-list, .home-attention ul) > :nth-child(3) {
+ul.source-list > :nth-child(3) {
   animation-delay: 40ms;
 }
-:is(.source-list, .playlist-rows, .download-rows, .provider-list, .activity-list, .home-attention ul) > :nth-child(4) {
+ul.source-list > :nth-child(4) {
   animation-delay: 60ms;
 }
-:is(.source-list, .playlist-rows, .download-rows, .provider-list, .activity-list, .home-attention ul) > :nth-child(5) {
+ul.source-list > :nth-child(5) {
   animation-delay: 80ms;
 }
-:is(.source-list, .playlist-rows, .download-rows, .provider-list, .activity-list, .home-attention ul) > :nth-child(6) {
+ul.source-list > :nth-child(6) {
   animation-delay: 100ms;
 }
-:is(.source-list, .playlist-rows, .download-rows, .provider-list, .activity-list, .home-attention ul)
-  > :nth-child(n + 7) {
+ul.source-list > :nth-child(n + 7) {
   animation-delay: 120ms;
 }
 

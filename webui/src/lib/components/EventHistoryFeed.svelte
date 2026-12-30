@@ -9,7 +9,7 @@
   import { flip } from "svelte/animate";
   import { Switch } from "$lib/components/ui/switch";
   import ActivityStatusIcon from "$lib/components/ActivityStatusIcon.svelte";
-  import { ArrowRight } from "@lucide/svelte";
+  import { ArrowRight, RefreshCw } from "@lucide/svelte";
   import PageStatus from "$lib/components/patterns/PageStatus.svelte";
   import FilterSegments from "$lib/components/patterns/FilterSegments.svelte";
   import RowsSkeleton from "$lib/components/patterns/RowsSkeleton.svelte";
@@ -45,7 +45,6 @@
     clockTime,
   } from "$lib/activity";
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
-  import ActivityIcon from "$lib/components/ActivityIcon.svelte";
   import SearchField from "$lib/components/SearchField.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
   import { createActivityRefreshScheduler } from "$lib/activity-requests";
@@ -537,7 +536,7 @@
             ? "Clear the filters to see everything that's loaded."
             : "Your listening, playlists, matches and background work will show up here."}
         >
-          {#snippet icon()}<ActivityIcon kind="job" />{/snippet}
+          {#snippet icon()}<RefreshCw size={18} strokeWidth={1.8} aria-hidden="true" />{/snippet}
           {#snippet action()}{#if items.length}<Button variant="outline" onclick={resetFilters}>
                 Clear filters
               </Button>{/if}{/snippet}

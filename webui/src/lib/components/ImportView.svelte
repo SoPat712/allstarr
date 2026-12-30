@@ -1074,7 +1074,6 @@
     match={selectedMatch}
     {providers}
     {backend}
-    showReject={false}
     onSaved={matchSaved}
   />{/if}
 

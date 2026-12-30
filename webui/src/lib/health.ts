@@ -1,5 +1,4 @@
-import { ApiError, json } from "$lib/api";
-import { adminUrl } from "$lib/admin-url";
+import { ApiError, json, jsonBody } from "$lib/api";
 
 export type HealthConfiguration = {
   mode: "server-api-key" | "listener";
@@ -56,16 +55,11 @@ export type HealthUpdate = Pick<
 };
 
 export const health = {
-  get: (signal?: AbortSignal) => json<HealthSnapshot>(adminUrl("/api/admin/health"), { signal }),
+  get: (signal?: AbortSignal) => json<HealthSnapshot>("/api/admin/health", { signal }),
   save: (value: HealthUpdate, signal?: AbortSignal) =>
-    json<HealthSnapshot>(adminUrl("/api/admin/health"), {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(value),
-      signal,
-    }),
+    json<HealthSnapshot>("/api/admin/health", { ...jsonBody("PUT", value), signal }),
   run: (signal?: AbortSignal) =>
-    json<{ jobId: string }>(adminUrl("/api/admin/health/run"), {
+    json<{ jobId: string }>("/api/admin/health/run", {
       method: "POST",
       signal,
     }),

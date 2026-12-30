@@ -1,5 +1,6 @@
 import {
   json,
+  jsonBody,
   type ExpectedMatchAuthority,
   type ManualMatchAuthority,
   type MatchAuthorityScope,
@@ -48,15 +49,14 @@ export const manualMatchAuthority = {
     return json<void>(`${authorityPath(authority)}?${query}`, { method: "DELETE" });
   },
   rematch: (authority: ManualMatchAuthority) =>
-    json<{ rematched: boolean; state: string }>(`${authorityPath(authority)}/rematch`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    json<{ rematched: boolean; state: string }>(
+      `${authorityPath(authority)}/rematch`,
+      jsonBody("POST", {
         kind: authority.kind,
         expectedRevision: authority.revision,
         authorityScope: authorityScopeOf(authority),
       }),
-    }),
+    ),
 };
 
 export const bulkTrackRematch = {
@@ -64,10 +64,6 @@ export const bulkTrackRematch = {
   apply: (confirmationId: string) =>
     json<{ jobId: string; created: boolean; algorithmVersion: string; trackCount: number }>(
       "/api/admin/track-matches/rematch-all/apply",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirmationId }),
-      },
+      jsonBody("POST", { confirmationId }),
     ),
 };

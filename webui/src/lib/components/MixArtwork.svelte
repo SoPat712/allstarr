@@ -1,15 +1,11 @@
 <script lang="ts">
   import MediaArtwork from "$lib/components/MediaArtwork.svelte";
   import { artworkUrl, mosaicArtwork } from "$lib/for-you";
-  let {
-    references = [],
-    dim = false,
-    gradient = "",
-  }: { references?: string[]; dim?: boolean; gradient?: string } = $props();
+  let { references = [], gradient = "" }: { references?: string[]; gradient?: string } = $props();
   const covers = $derived(mosaicArtwork(references));
 </script>
 
-<span class="mix-artwork" class:mosaic={covers.length === 4} class:dim style:background={gradient || undefined}>
+<span class="mix-artwork" class:mosaic={covers.length === 4} style:background={gradient || undefined}>
   {#if covers.length}{#each covers as id, i (`${i}:${id}`)}<MediaArtwork url={artworkUrl(id)} />{/each}
   {:else if !gradient}<MediaArtwork />{/if}
 </span>
@@ -31,8 +27,5 @@
     height: 100%;
     border-radius: 0;
     font-size: 2.5rem;
-  }
-  .dim {
-    opacity: 0.55;
   }
 </style>

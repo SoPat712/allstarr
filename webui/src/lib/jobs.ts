@@ -47,7 +47,7 @@ export type HistoryMatching = { found: number; notFound: number; retry: number; 
 const retryOutcomes = ["provider-failure:", "song-read-failed", "identity-missing", "identity-conflict", "exception:"];
 
 // Plain words for one history match outcome code.
-export function historyOutcome(reason: string): Pick<HistoryOutcome, "state" | "label"> {
+function historyOutcome(reason: string): Pick<HistoryOutcome, "state" | "label"> {
   if (reason.startsWith("matched-")) return { state: "resolved", label: "Found" };
   if (retryOutcomes.some(code => reason.startsWith(code))) return { state: "retry", label: "Trying again later" };
   if (reason === "missing-metadata") return { state: "notfound", label: "No title or artist" };

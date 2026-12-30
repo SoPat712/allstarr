@@ -1,4 +1,4 @@
-import { json } from "./api-client";
+import { json, jsonBody } from "./api-client";
 
 // Rules use Navidrome's .nsp shape: a group is { all: [...] } or { any: [...] }, a rule is { operator: { field: value } }.
 export type SmartRuleValue = string | number | boolean | [number, number] | [string, string];
@@ -80,7 +80,6 @@ export type SmartPlaylistSong = {
     isLocal: boolean;
   };
 };
-export type SmartPlaylistDetail = { playlist: SmartPlaylistCard; songs: SmartPlaylistSong[] };
 export type SmartPlaylistPreview = {
   matched: number;
   songs: SmartPlaylistSong[];
@@ -88,24 +87,21 @@ export type SmartPlaylistPreview = {
   shortfall: string | null;
 };
 
-const body = (value: object, method = "POST") => ({
-  method,
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify(value),
-});
 const path = (id: string) => `/api/admin/smart-playlists/${encodeURIComponent(id)}`;
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export const smartPlaylists = {
   list: () => json<SmartPlaylistCard[]>("/api/admin/smart-playlists"),
   fields: () => json<SmartPlaylistFields>("/api/admin/smart-playlists/fields"),
-  get: (id: string) => json<SmartPlaylistDetail>(path(id)),
   preview: (input: SmartPlaylistInput) =>
-    json<SmartPlaylistPreview>("/api/admin/smart-playlists/preview", body({ timeZoneId: zone(), ...input })),
+    json<SmartPlaylistPreview>(
+      "/api/admin/smart-playlists/preview",
+      jsonBody("POST", { timeZoneId: zone(), ...input }),
+    ),
   create: (input: SmartPlaylistInput) =>
-    json<SmartPlaylistCard>("/api/admin/smart-playlists", body({ timeZoneId: zone(), ...input })),
+    json<SmartPlaylistCard>("/api/admin/smart-playlists", jsonBody("POST", { timeZoneId: zone(), ...input })),
   update: (id: string, input: SmartPlaylistInput) =>
-    json<SmartPlaylistCard>(path(id), body({ timeZoneId: zone(), ...input }, "PUT")),
+    json<SmartPlaylistCard>(path(id), jsonBody("PUT", { timeZoneId: zone(), ...input })),
   delete: (id: string) => json<{ deleted: string }>(path(id), { method: "DELETE" }),
   refresh: (id: string) => json<{ jobId: string }>(`${path(id)}/refresh`, { method: "POST" }),
 };

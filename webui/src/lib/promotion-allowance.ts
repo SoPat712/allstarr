@@ -4,7 +4,7 @@ import type { PromotionAllowanceStatus } from "./library-promotion-api";
 import type { PromotionAllowance } from "./promotion-profile-api";
 
 const GiB = 1024 ** 3;
-export const allowanceRequestRange = { min: 1, max: 10_000 } as const;
+const allowanceRequestRange = { min: 1, max: 10_000 } as const;
 export const allowancePeriodRange = { min: 1, max: 365 } as const;
 /** A household that turns the allowance on starts from this, then adjusts it. */
 export const suggestedAllowance: PromotionAllowance = { requests: 10, periodDays: 7, storageBytes: null };
@@ -13,7 +13,7 @@ export function allowanceEnabled(allowance: PromotionAllowance | undefined | nul
   return Boolean(allowance && (allowance.requests != null || allowance.storageBytes != null));
 }
 
-export function periodLabel(days: number) {
+function periodLabel(days: number) {
   if (days === 1) return "day";
   if (days === 7) return "week";
   if (days === 30) return "30 days";

@@ -12,18 +12,6 @@ export function mosaicArtwork(references: string[]) {
 // Release covers arrive as ready-made Allstarr paths; every other reference is a library or provider item id.
 export const artworkUrl = (id: string) =>
   id.startsWith("/api/") ? id : `/api/admin/downloads/artwork/${encodeURIComponent(id)}`;
-export function reasonLabel(reason: string) {
-  if (/^Played \d+ times/.test(reason)) return "You play this a lot";
-  if (reason.startsWith("New release")) return "New release";
-  if (reason === "A close new pick") return "New for you";
-  if (reason.startsWith("An old favourite")) return "An old favourite";
-  if (
-    /^(Like |Tagged |From )/.test(reason) ||
-    ["Calm sound", "Energetic sound", "Party sound", "Similar sound", "A familiar favourite"].includes(reason)
-  )
-    return reason;
-  return "Picked for you";
-}
 export function shortReadiness(message: string) {
   if (/^Preparing songs/i.test(message)) return "Preparing songs";
   if (/^Refresh this mix/i.test(message)) return "Refresh to look for songs";

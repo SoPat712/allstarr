@@ -1,4 +1,4 @@
-import { json } from "./api-client";
+import { json, jsonBody } from "./api-client";
 import { scopeLabel } from "./components/patterns/helpers";
 
 // Matches asks the same question about artists and albums: is this one on a service the one in the library? One page
@@ -91,11 +91,7 @@ export function linkClient<R extends LinkRow<S>, S extends LinkService>(
     },
     get: (id: string, signal?: AbortSignal) => json<R>(`${base}/${encodeURIComponent(id)}`, { signal }),
     set: (row: string, service: S, same: boolean, scope: LinkScope) =>
-      json<R>(path(row, service), {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ same, scope }),
-      }),
+      json<R>(path(row, service), jsonBody("PUT", { same, scope })),
     undo: (row: string, service: S, scope: LinkScope) =>
       json<R>(`${path(row, service)}?${new URLSearchParams({ scope })}`, { method: "DELETE" }),
     review: (newOnly = false) =>

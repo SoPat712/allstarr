@@ -581,7 +581,6 @@
     match={selectedMatch}
     {providers}
     {backend}
-    showReject={false}
     onChoose={chooseVersion}
     onSaved={() => {}}
   />

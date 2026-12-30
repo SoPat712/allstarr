@@ -1,14 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api";
-import {
-  playDuration,
-  playPhase,
-  playOutcome,
-  playStart,
-  playSource,
-  playComparison,
-  playActionError,
-} from "./play-traces";
+import { playDuration, playPhase, playOutcome, playSource, playComparison, playActionError } from "./play-traces";
 
 describe("play history wording", () => {
   it("describes short, long and unavailable durations in words", () => {
@@ -19,11 +11,6 @@ describe("play history wording", () => {
     expect(playDuration(60000)).toBe("1 minute");
     expect(playDuration(61500)).toBe("1 minute 1.5 seconds");
     for (const value of [null, undefined, -1, NaN, Infinity]) expect(playDuration(value)).toBe("Time not recorded");
-  });
-  it("only calls playback started when the first audio arrived", () => {
-    expect(playStart(1200)).toBe("Started in 1.2 s");
-    expect(playStart(0)).toBe("Started in less than 0.1 s");
-    expect(playStart(null)).toBe("Start time not recorded");
   });
   it("names every start step without exposing phase keys", () => {
     const phases = [

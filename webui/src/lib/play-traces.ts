@@ -14,12 +14,6 @@ export function playDuration(milliseconds?: number | null): string {
     .join(" ");
 }
 
-export function playStart(milliseconds?: number | null): string {
-  if (milliseconds == null || !Number.isFinite(milliseconds) || milliseconds < 0) return "Start time not recorded";
-  const seconds = Math.round(milliseconds / 100) / 10;
-  return `Started in ${seconds < 0.1 ? "less than 0.1" : seconds} s`;
-}
-
 export function playPhase(phase: string): string {
   return (
     (

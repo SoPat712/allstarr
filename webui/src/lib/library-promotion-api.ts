@@ -149,7 +149,6 @@ const post = (body?: unknown): RequestInit => ({
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
 });
 export const libraryPromotions = {
-  setup: () => json<PromotionSetup>(`${base}/setup`),
   kept: () => json<KeptPromotionContext>(`${base}/kept`),
   allowance: () => json<PromotionAllowanceStatus>(`${base}/allowance`),
   preview: (request: PromotionRequest, signal?: AbortSignal) =>

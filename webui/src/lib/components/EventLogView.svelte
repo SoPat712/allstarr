@@ -170,11 +170,7 @@
     min-width: 44px;
     min-height: 44px;
   }
-  .activity-content :global(.event-summary-copy > :is(strong, small)) {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .activity-content :global(:is(.event-kind-icon[data-tone], .activity-outcome)) {
+  .activity-content :global(.activity-outcome) {
     color: var(--activity-ink, var(--md-sys-color-on-surface-variant));
     background: var(--activity-container, var(--md-sys-color-surface-container-highest));
   }

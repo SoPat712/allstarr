@@ -1696,7 +1696,6 @@
     {providers}
     backend={details?.targetProtocol ?? "Local library"}
     autoSearch
-    showReject={false}
     onSaved={matchSaved}
   />
 {/if}

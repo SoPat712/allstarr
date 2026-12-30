@@ -1,5 +1,13 @@
 import type { MixCard, MixSong } from "../api";
-import { hash } from "./palettes";
+
+export function hash(text: string) {
+  let h = 2166136261;
+  for (const ch of text) {
+    h ^= ch.codePointAt(0)!;
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
 
 const compact = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
 

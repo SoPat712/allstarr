@@ -1,4 +1,4 @@
-import { json } from "./api-client";
+import { json, jsonBody } from "./api-client";
 import type { Session } from "./api";
 
 export type OidcStatus = {
@@ -17,11 +17,10 @@ export type OidcStatus = {
 export const adminOidc = {
   status: () => json<OidcStatus>("/api/admin/auth/oidc/status"),
   link: (username: string, password: string, rememberMe: boolean, csrfToken: string, managePlaylists = false) =>
-    json<Session>("/api/admin/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Allstarr-CSRF": csrfToken },
-      body: JSON.stringify({ username, password, rememberMe, linkOidc: true, managePlaylists }),
-    }),
+    json<Session>(
+      "/api/admin/auth/login",
+      jsonBody("POST", { username, password, rememberMe, linkOidc: true, managePlaylists }, csrfToken),
+    ),
   unlink: (csrfToken: string) =>
     json<{ success: boolean }>("/api/admin/auth/oidc/link", {
       method: "DELETE",

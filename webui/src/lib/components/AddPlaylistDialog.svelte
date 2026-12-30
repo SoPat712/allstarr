@@ -15,6 +15,7 @@
   import {
     playlistLinks,
     json,
+    jsonBody,
     type MediaTarget,
     type PlaylistLink,
     type PlaylistDiscoveryItem,
@@ -58,25 +59,17 @@
   };
   type TargetMode = "new" | "existing";
   type LastfmPeriod = "7day" | "1month" | "3month" | "12month" | "overall";
-  type InitialSource = {
-    accountId: string;
-    playlistId: string;
-    title: string;
-    followNewestKind?: string;
-  };
 
   let {
     open = $bindable(false),
     providers,
     onSaved,
-    initialSource = null,
     existingPlaylists = [],
     onFile,
   }: {
     open: boolean;
     providers: ProviderDefinition[];
     onSaved: (message: string) => void | Promise<void>;
-    initialSource?: InitialSource | null;
     existingPlaylists?: PlaylistLink[];
     /** Hands over to the playlist file import, which has its own dialog. */
     onFile?: () => void;
@@ -90,7 +83,6 @@
   function togglePlaylist(account: PlaylistSourceAccount, playlist: PlaylistDiscoveryItem, checked: boolean) {
     clearLink();
     publicProviderId = "";
-    clearFollowNewest();
     chosenPlaylists = chosenPlaylists.filter(
       item => item.account.id !== account.id || item.playlist.id !== playlist.id,
     );
@@ -132,8 +124,6 @@
   let sourceCursor = $state("");
   let importMode = $state<ImportMode>("oneTime");
   let lastfmPeriod = $state<LastfmPeriod>("overall");
-  let followNewestKind = $state("");
-  let followNewest = $state(false);
   let schedule = $state<"hourly" | "daily" | "weekly">("daily");
   let targetMode = $state<TargetMode>("new");
   let trackRetention = $state<"onDemand" | "keepAll">("onDemand");
@@ -304,7 +294,6 @@
   function chooseChart(chart: PlaylistDiscoveryItem) {
     chosenPlaylists = [];
     clearLink();
-    clearFollowNewest();
     accountId = "";
     publicProviderId = chartsProviderId;
     sourcePlaylistId = chart.id;
@@ -338,11 +327,6 @@
   function changeLastfmPeriod(value: string) {
     lastfmPeriod = value as LastfmPeriod;
     if (sourcePlaylistId.startsWith("top:")) sourcePlaylistId = `top:${lastfmPeriod}:50`;
-  }
-
-  function clearFollowNewest() {
-    followNewestKind = "";
-    followNewest = false;
   }
 
   $effect(() => {
@@ -390,7 +374,6 @@
     sourceCursor = "";
     importMode = "oneTime";
     lastfmPeriod = "overall";
-    clearFollowNewest();
     schedule = "daily";
     targetMode = "new";
     trackRetention = "onDemand";
@@ -428,22 +411,6 @@
           groupCursors = { ...groupCursors, [account.id]: response.nextCursor ?? null };
         } catch {
           groupErrors = [...groupErrors, account.id];
-        }
-      }
-      if (initialSource) {
-        const account = accounts.find(item => item.id === initialSource.accountId);
-        if (account) {
-          accountId = account.id;
-          sourcePlaylistId = initialSource.playlistId;
-          sourcePlaylists = [
-            { id: initialSource.playlistId, providerId: account.providerId, name: initialSource.title },
-          ];
-          followNewestKind = initialSource.followNewestKind ?? "";
-          followNewest = Boolean(followNewestKind);
-          if (followNewest) importMode = "linked";
-          step = 2;
-        } else {
-          error = "Connect the source account again to import this playlist.";
         }
       }
     } catch (cause) {
@@ -523,7 +490,6 @@
     browseRequest++;
     loading = false;
     clearLink();
-    clearFollowNewest();
     publicProviderId = "";
     sourceReference = "";
     publicUserReference = "";
@@ -545,7 +511,6 @@
   function choosePublicProvider(id: string) {
     chosenPlaylists = [];
     clearLink();
-    clearFollowNewest();
     browseRequest++;
     loading = false;
     accountId = "";
@@ -570,7 +535,6 @@
   async function resolveLink() {
     chosenPlaylists = [];
     clearLink();
-    clearFollowNewest();
     accountId = "";
     publicProviderId = "";
     sourcePlaylists = [];
@@ -582,11 +546,7 @@
     resolvingLink = true;
     error = "";
     try {
-      const preview = await json<LinkPreview>("/api/admin/playlist-links/resolve-url", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
-      });
+      const preview = await json<LinkPreview>("/api/admin/playlist-links/resolve-url", jsonBody("POST", { url }));
       if (request !== linkRequest || !open) return;
       linkPreview = preview;
       sourcePlaylistId = preview.id;
@@ -605,7 +565,6 @@
   function useReference() {
     browseRequest++;
     loading = false;
-    clearFollowNewest();
     sourcePlaylistId = sourceReference.trim();
     error = "";
   }
@@ -628,7 +587,6 @@
     if (!requestedAccount && (!requestedProvider || !requestedUser)) return;
     const request = ++browseRequest;
     if (!cursor) {
-      clearFollowNewest();
       sourcePlaylistId = "";
       sourcePlaylists = [];
     }
@@ -672,7 +630,6 @@
       saving
     )
       return;
-    if (followNewest) importMode = "linked";
     saving = true;
     error = "";
     const completedSummary = behaviorSummary;
@@ -701,7 +658,6 @@
           projectionMode: "resolved",
           materializationMode: "reconcile",
           importMode,
-          ...(followNewest && followNewestKind ? { followNewest: true } : {}),
           trackRetention,
           mirrorStaleEntries: true,
           preserveManualEntries: true,
@@ -1233,7 +1189,6 @@
             The original playlist stays as it is. Your apps get every song, from your library or a connected service.
           </p>
         </div>
-        {#if initialSource}<p class="pl-help">Importing {sourcePlaylistName} from {sourceName}.</p>{/if}
         <ChoiceGroup
           labelledby="playlist-add-import"
           bind:value={importMode}
@@ -1242,7 +1197,6 @@
               value: "oneTime" as ImportMode,
               label: "Import once",
               description: `Take a snapshot now and ignore later changes from ${sourceName}.`,
-              disabled: followNewest,
             },
             {
               value: "linked" as ImportMode,
@@ -1251,21 +1205,6 @@
             },
           ]}
         />
-        {#if followNewestKind}
-          <label class="pl-retention-toggle">
-            <Checkbox
-              checked={followNewest}
-              onCheckedChange={checked => {
-                followNewest = checked;
-                if (checked) importMode = "linked";
-              }}
-            />
-            <span>
-              <strong>Follow newest edition</strong>
-              <small>Keep this linked playlist up to date with new editions from {sourceName}.</small>
-            </span>
-          </label>
-        {/if}
       </section>
     {/if}
     {#if step === 2}

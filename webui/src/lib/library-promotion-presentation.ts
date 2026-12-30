@@ -41,17 +41,6 @@ export function sourceLabel(source: PromotionSource, providers: ProviderDefiniti
       : sourceQuality(source);
   return `${sourceName(source.provider, providers)}${quality ? ` · ${quality}` : ""}`;
 }
-export function keptQuality(file: {
-  codec: string;
-  quality?: string;
-  bitDepth?: number | null;
-  sampleRateHz?: number | null;
-  bitrateKbps?: number | null;
-}) {
-  return /^(flac|alac|wavpack|ape|pcm_)/i.test(file.codec)
-    ? sourceQuality({ codec: file.codec, bitDepth: file.bitDepth, sampleRate: file.sampleRateHz })
-    : [file.codec.toUpperCase(), file.bitrateKbps].filter(Boolean).join(" ") || file.quality || "";
-}
 export const promotionArtwork = (reference?: string | null) =>
   reference?.startsWith("ext-") ? `/api/admin/downloads/artwork/${encodeURIComponent(reference)}` : reference;
 export function promotionGroup(run: PromotionRun): { id: string; label: string; chip: string; tone: Tone } {

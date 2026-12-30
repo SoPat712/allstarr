@@ -379,14 +379,7 @@
 
   {#if matchOpen}{#await import("./MatchDialog.svelte") then module}
       {@const MatchDialog = module.default}
-      <MatchDialog
-        bind:open={matchOpen}
-        match={selectedMatch}
-        {providers}
-        {backend}
-        showReject={false}
-        onSaved={matchSaved}
-      />
+      <MatchDialog bind:open={matchOpen} match={selectedMatch} {providers} {backend} onSaved={matchSaved} />
     {/await}{/if}
 
   <AppDialog

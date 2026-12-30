@@ -24,7 +24,7 @@ export async function copyText(text: string, options: CopyOptions = {}): Promise
 }
 
 /** Highlights a field's value, or the text inside any other element. */
-export function highlight(element: HTMLElement) {
+function highlight(element: HTMLElement) {
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
     element.focus();
     element.select();

@@ -1,4 +1,4 @@
-import { json } from "./api-client";
+import { json, jsonBody } from "./api-client";
 
 export type ReplacementReason = "clean" | "version" | "damaged";
 export type ReplacementState = "preparing" | "ready" | "replacing" | "replaced" | "restoring" | "failed";
@@ -75,12 +75,7 @@ export type ReplacementLyrics = { timing: "word" | "line" | "none"; lines: Lyric
 
 const base = "/api/admin/library/replacements";
 const one = (id: string) => `${base}/${encodeURIComponent(id)}`;
-const post = <T>(url: string, csrf: string, body: unknown = {}) =>
-  json<T>(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Allstarr-CSRF": csrf },
-    body: JSON.stringify(body),
-  });
+const post = <T>(url: string, csrf: string, body: unknown = {}) => json<T>(url, jsonBody("POST", body, csrf));
 
 export const songReplacements = {
   /** `supported` is false with a media server whose files Allstarr can't replace. */

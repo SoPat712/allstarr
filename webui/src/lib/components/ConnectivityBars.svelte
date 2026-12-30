@@ -1,8 +1,8 @@
 <script lang="ts">
   import { countLabel } from "$lib/count-label";
-  let { bars, latency, label = "API latency" }: { bars: number; latency?: number | null; label?: string } = $props();
+  let { bars, latency }: { bars: number; latency?: number | null } = $props();
   const description = $derived(
-    `${bars} of 4 connectivity bars${latency == null ? "" : `, ${countLabel(Math.round(latency), "millisecond")} ${label.toLowerCase()}`}`,
+    `${bars} of 4 connectivity bars${latency == null ? "" : `, ${countLabel(Math.round(latency), "millisecond")} api latency`}`,
   );
 </script>
 

@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   artistLinks,
   artistPill,
-  artistSections,
+  artistReview,
   artistSummary,
   inAppsNow,
   serviceDetail,
   type ArtistLinkRow,
   type ArtistLinkService,
 } from "./artist-links";
+import { linkSections } from "./link-review";
 
 const service = (
   providerName: string,
@@ -74,14 +75,17 @@ describe("artist link panel", () => {
   ]);
   it("puts questions first, then automatic links, then decisions", () => {
     expect(
-      artistSections(addison).map(section => [section.label, section.services.map(item => item.providerName)]),
+      linkSections(addison.services, artistReview.words).map(section => [
+        section.label,
+        section.services.map(item => item.providerName),
+      ]),
     ).toEqual([
       ["Not linked yet", ["Spotify"]],
       ["Linked by shared songs", ["Apple Music", "Deezer"]],
       ["Linked by MusicBrainz", ["Tidal"]],
       ["Your decisions", ["SoundCloud"]],
     ]);
-    expect(artistSections(row("library-only", []))).toEqual([]);
+    expect(linkSections([], artistReview.words)).toEqual([]);
   });
   it("explains each service in a sentence", () => {
     expect(addison.services.map(serviceDetail)).toEqual([

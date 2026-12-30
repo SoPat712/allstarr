@@ -1,4 +1,4 @@
-import { ApiError, json, type ProviderDefinition } from "./api";
+import { ApiError, json, jsonBody, type ProviderDefinition } from "./api";
 import { providerDisplayName } from "./sources";
 import { formatLocalDateTime } from "./dates";
 import { formatSize } from "./format-size";
@@ -80,13 +80,11 @@ export type ProblemReportDetail = ProblemReport & { note: string; context: Probl
 export type ReportReceipt = { id: string; status: ReportStatus; createdAt: string; replayed: boolean };
 export type ReportSubmission = { requestId: string; kind: ReportKind; note: string; selector?: ReportSelector };
 
-const body = (value: unknown) => ({ headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
 export const listenerSupport = {
   context: () => json<ListenerContext>("/api/admin/ui/listener-context"),
   preview: (selector?: ReportSelector) =>
-    json<ProblemContext>("/api/admin/problem-reports/context", { method: "POST", ...body(selector ?? null) }),
-  create: (input: ReportSubmission) =>
-    json<ReportReceipt>("/api/admin/problem-reports", { method: "POST", ...body(input) }),
+    json<ProblemContext>("/api/admin/problem-reports/context", jsonBody("POST", selector ?? null)),
+  create: (input: ReportSubmission) => json<ReportReceipt>("/api/admin/problem-reports", jsonBody("POST", input)),
   list: (status: ReportStatus | "all", cursor?: string) => {
     const query = new URLSearchParams({ limit: "50" });
     if (status !== "all") query.set("status", status);
@@ -97,7 +95,7 @@ export const listenerSupport = {
   status: (id: string, status: ReportStatus, expectedRevision: number) =>
     json<{ id: string; status: ReportStatus; revision: number; updatedAt: string }>(
       `/api/admin/problem-reports/${encodeURIComponent(id)}/status`,
-      { method: "PATCH", ...body({ status, expectedRevision }) },
+      jsonBody("PATCH", { status, expectedRevision }),
     ),
 };
 

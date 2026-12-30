@@ -1,4 +1,4 @@
-import { json } from "./api-client";
+import { json, jsonBody } from "./api-client";
 
 /** A stretch of a file that can't be read, on the song's own clock. */
 export type DamageRange = { startMs: number; endMs: number };
@@ -21,11 +21,7 @@ export type DamagedFile = {
 
 const base = "/api/admin/library/damaged-files";
 const action = <T>(id: string, name: "check" | "hide" | "show", csrf: string) =>
-  json<T>(`${base}/${encodeURIComponent(id)}/${name}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Allstarr-CSRF": csrf },
-    body: "{}",
-  });
+  json<T>(`${base}/${encodeURIComponent(id)}/${name}`, jsonBody("POST", {}, csrf));
 
 export const damagedFiles = {
   list: () => json<{ files: DamagedFile[]; csrfToken: string }>(base),

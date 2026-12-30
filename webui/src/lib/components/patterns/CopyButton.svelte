@@ -1,6 +1,6 @@
 <!--
   The one copy button: copies `value` and says so in a toast. `label` names it for screen readers ("Copy server
-  address"); the visible text stays "Copy" unless `text` says otherwise, or the button is `iconOnly`.
+  address"); the visible text stays "Copy" unless `text` says otherwise.
   `select` is the field or text that shows the value. Where the browser blocks the clipboard (a dashboard opened over
   plain HTTP, a refused permission) the value is still copied when the browser allows the older copy command, and
   `select` is highlighted either way; if nothing could be copied, the toast asks the person to copy it by hand.
@@ -16,11 +16,9 @@
     value,
     label,
     text = "Copy",
-    iconOnly = false,
     select,
     copied = "Copied.",
     fallback = "Select and copy the highlighted text.",
-    failed = "That couldn't be copied. Try again.",
     variant = "secondary",
     size,
     disabled = false,
@@ -29,16 +27,15 @@
     value: string | null | undefined | (() => string | Promise<string>);
     label: string;
     text?: string;
-    iconOnly?: boolean;
     select?: HTMLElement | null;
     /** The toast after a copy. */
     copied?: string;
     /** The toast when nothing could be copied and `select` is highlighted instead. */
     fallback?: string;
-    /** The toast when a fetched value couldn't be loaded, or nothing could be copied and there is no `select`. */
-    failed?: string;
   } = $props();
 
+  // Said when a fetched value couldn't be loaded, or nothing could be copied and there is no `select`.
+  const failed = "That couldn't be copied. Try again.";
   let busy = false;
   async function copy() {
     if (busy) return;
@@ -57,14 +54,6 @@
   }
 </script>
 
-<Button
-  {...props}
-  {variant}
-  size={size ?? (iconOnly ? "icon" : "default")}
-  aria-label={label}
-  title={iconOnly ? (props.title ?? label) : props.title}
-  disabled={disabled || !value}
-  onclick={() => void copy()}
->
-  <Copy size={16} aria-hidden="true" />{#if !iconOnly}{text}{/if}
+<Button {...props} {variant} {size} aria-label={label} disabled={disabled || !value} onclick={() => void copy()}>
+  <Copy size={16} aria-hidden="true" />{text}
 </Button>

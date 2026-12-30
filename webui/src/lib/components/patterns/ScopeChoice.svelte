@@ -12,8 +12,6 @@
   let {
     value = $bindable("" as V),
     label,
-    labelledby,
-    hideLabel = false,
     personal = "personal" as V,
     household = "household" as V,
     scopes = ["personal", "household"],
@@ -21,16 +19,12 @@
     descriptions = {},
     person,
     layout = "inline",
-    help,
-    name,
     disabled = false,
     class: className = "",
     onchange,
   }: {
     value?: V;
     label?: string;
-    labelledby?: string;
-    hideLabel?: boolean;
     personal?: V;
     household?: V;
     scopes?: readonly ScopeKind[];
@@ -38,8 +32,6 @@
     descriptions?: Partial<Record<ScopeKind, string>>;
     person?: string | null;
     layout?: "stack" | "inline";
-    help?: string;
-    name?: string;
     disabled?: boolean;
     class?: string;
     onchange?: (value: V) => void;
@@ -58,12 +50,8 @@
 <ChoiceGroup
   bind:value
   {label}
-  {labelledby}
-  {hideLabel}
   {options}
   {layout}
-  {help}
-  {name}
   {disabled}
   {onchange}
   class={["scope-choice", className].filter(Boolean).join(" ")}

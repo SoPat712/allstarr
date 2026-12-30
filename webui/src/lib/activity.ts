@@ -9,7 +9,7 @@ export type ActivityFilters = {
   problemsOnly: boolean;
 };
 
-export const activityCategories = [
+const activityCategories = [
   { id: "listening", label: "Listening", kinds: ["streaming", "scrobble"] },
   { id: "playlists", label: "Playlists", kinds: ["playlist"] },
   { id: "matching", label: "Matching", kinds: ["matching", "library"] },
@@ -17,7 +17,7 @@ export const activityCategories = [
   { id: "system", label: "System", kinds: ["job", "caching", "administration"] },
 ] as const;
 
-export function activityCategory(kind: string) {
+function activityCategory(kind: string) {
   return activityCategories.find(category => (category.kinds as readonly string[]).includes(kind))?.id ?? "system";
 }
 

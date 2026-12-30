@@ -2,7 +2,6 @@ import { countLabel } from "./count-label";
 import {
   linkClient,
   linkPill,
-  linkSections,
   listNames,
   scopeText,
   sentence,
@@ -87,7 +86,6 @@ const words = {
   nowSame: (service: string, name: string, row: string) => `${service}'s ${name} now joins your ${row}.`,
   undone: "Decision undone. Allstarr decides again.",
 };
-export const artistSections = (row: ArtistLinkRow) => linkSections(row.services, words);
 
 export const artistReview: LinkReview<ArtistLinkRow, ArtistLinkService> = {
   kind: "artists",

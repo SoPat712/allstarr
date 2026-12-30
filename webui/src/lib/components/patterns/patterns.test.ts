@@ -296,12 +296,6 @@ describe("copy button", () => {
   it("is disabled while there is nothing to copy", () => {
     expect(button({ label: "Copy redirect URI", value: "" })).toMatch(disabled);
   });
-  it("keeps its name as a tooltip when it shows only the icon", () => {
-    const html = button({ label: "Copy username", value: "listener", iconOnly: true });
-    expect(html).toContain('title="Copy username"');
-    expect(html).toContain('data-size="icon"');
-    expect(html).not.toContain("Copy</button>");
-  });
 });
 
 describe("choice group", () => {
@@ -336,13 +330,11 @@ describe("choice group", () => {
     expect(radios(html)[2]).not.toContain("aria-describedby");
   });
 
-  it("reuses a page heading as the group's name and adds help text", () => {
+  it("reuses a page heading as the group's name", () => {
     const html = render(ChoiceGroup, {
-      props: { labelledby: "destination-heading", help: "Pick one.", options: formats, value: "m3u8" },
+      props: { labelledby: "destination-heading", options: formats, value: "m3u8" },
     }).body;
     expect(html).toContain('aria-labelledby="destination-heading"');
-    expect(html).toMatch(/aria-describedby="[^"]+-help"/);
-    expect(html).toContain("Pick one.");
     expect(html).not.toContain("choice-label");
   });
 

@@ -9,22 +9,15 @@
     value = $bindable(""),
     disabled = false,
     onclick,
-    onselect,
   }: {
     label: string;
     options: readonly { id: string; label: string; disabled?: boolean }[];
     value?: string;
     disabled?: boolean;
     onclick?: () => void;
-    onselect?: (value: string) => void;
   } = $props();
 
   const scopeLabel = $derived(options.find(option => option.id === value)?.label ?? "Choose scope");
-
-  function select(id: string) {
-    value = id;
-    onselect?.(id);
-  }
 </script>
 
 <div class="split-button">
@@ -39,7 +32,7 @@
     </DropdownMenu.Trigger>
     <DropdownMenu.Portal>
       <DropdownMenu.Content preventScroll={false} class="bits-menu split-menu" sideOffset={6} align="end">
-        <DropdownMenu.RadioGroup {value} onValueChange={select}>
+        <DropdownMenu.RadioGroup {value} onValueChange={id => (value = id)}>
           {#each options as option (option.id)}
             <DropdownMenu.RadioItem class="bits-menu-item split-option" value={option.id} disabled={option.disabled}>
               <span class="option-indicator" aria-hidden="true">

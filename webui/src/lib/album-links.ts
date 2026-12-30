@@ -30,7 +30,7 @@ export type AlbumLinkRow = LinkRow<AlbumLinkService> & {
 };
 
 const key = (service: AlbumLinkService) => service.albumId;
-export const albumLinks = linkClient<AlbumLinkRow, AlbumLinkService>("/api/admin/album-links", "albums", key);
+const albumLinks = linkClient<AlbumLinkRow, AlbumLinkService>("/api/admin/album-links", "albums", key);
 const facts = (...parts: (string | number | null | undefined | false)[]) => parts.filter(Boolean).join(" · ");
 const songs = (count: number | null) => (count == null ? null : countLabel(count, "song"));
 

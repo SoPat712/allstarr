@@ -9,7 +9,6 @@ import {
   greeting,
   mixDescription,
   mosaicArtwork,
-  reasonLabel,
   shortReadiness,
   tasteSummary,
   nudgeMarker,
@@ -71,13 +70,6 @@ describe("personal mix presentation", () => {
     expect(shortReadiness("Refresh this mix to look for songs from your music and services.")).toBe(
       "Refresh to look for songs",
     );
-    expect(reasonLabel("Played 6 times in 30 days")).toBe("You play this a lot");
-    expect(reasonLabel("New release from an artist you follow or play often")).toBe("New release");
-    expect(reasonLabel("A close new pick")).toBe("New for you");
-    expect(reasonLabel("Like SZA")).toBe("Like SZA");
-    expect(reasonLabel("Calm sound")).toBe("Calm sound");
-    expect(reasonLabel("Tagged chill")).toBe("Tagged chill");
-    expect(reasonLabel("internal_reason")).toBe("Picked for you");
   });
   it("shortens readiness without replacing the detailed explanation", () => {
     expect(shortReadiness("Play about 80 more songs, or import your listening history.")).toBe(

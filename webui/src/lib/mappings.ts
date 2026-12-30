@@ -27,20 +27,6 @@ export function isAttention(state: string) {
   return ["unresolved", "suggested", "ambiguous", "rejected"].includes(state.toLowerCase());
 }
 
-export function reviewStateLabel(state: string) {
-  const labels: Record<string, string> = {
-    suggested: "Needs a look",
-    ambiguous: "Needs a look",
-    review: "Needs a look",
-    unresolved: "No match",
-    accepted: "Matched",
-    pinned: "Matched by hand",
-    rejected: "No match",
-  };
-  const normalized = state.toLowerCase();
-  return labels[normalized] ?? (normalized.charAt(0).toUpperCase() + normalized.slice(1)).replaceAll("_", " ");
-}
-
 export function percent(value?: number | null) {
   return value == null || !Number.isFinite(value) ? "—" : `${Math.round(value * 1_000) / 10}%`;
 }

@@ -1,4 +1,4 @@
-import { json } from "./api-client";
+import { json, jsonBody } from "./api-client";
 
 /**
  * How a search for a suggestion went. `pending` means some sources hadn't answered yet; `has-lyrics` means the song
@@ -78,11 +78,7 @@ export const lyricsAndCovers = {
     json<LyricsSuggestion>(`${base}/songs/${encodeURIComponent(id)}/suggestion`, { signal }),
   /** Saves exactly the suggestion this revision names, in the background; the job says how it went. */
   approveLyrics: (id: string, revision: string, csrf: string) =>
-    json<{ jobId: string }>(`${base}/songs/${encodeURIComponent(id)}/approve`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Allstarr-CSRF": csrf },
-      body: JSON.stringify({ revision }),
-    }),
+    json<{ jobId: string }>(`${base}/songs/${encodeURIComponent(id)}/approve`, jsonBody("POST", { revision }, csrf)),
   /** `refresh` asks the media server again instead of using the list it gave a moment ago. */
   albums: (search: string, page: number, refresh = false) => {
     const query = pageQuery(search, page);

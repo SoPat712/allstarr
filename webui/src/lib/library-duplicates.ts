@@ -1,4 +1,4 @@
-import { json } from "./api-client";
+import { json, jsonBody } from "./api-client";
 
 /** `keep`: the copy kept; `quarantine`: added by Allstarr, can be moved aside; `manual`: a library file Allstarr never changes. */
 export type DuplicateAction = "keep" | "quarantine" | "manual";
@@ -51,16 +51,12 @@ export type DuplicateActionResult = {
 
 const base = "/api/admin/library/duplicates";
 
-function post(csrf: string) {
-  return { method: "POST", headers: { "Content-Type": "application/json", "X-Allstarr-CSRF": csrf }, body: "{}" };
-}
-
 export const libraryDuplicates = {
   list: () => json<DuplicateList>(base),
   preview: (key: string) => json<DuplicateGroup>(`${base}/${encodeURIComponent(key)}`),
   quarantine: (key: string, csrf: string) =>
-    json<DuplicateActionResult>(`${base}/${encodeURIComponent(key)}/quarantine`, post(csrf)),
+    json<DuplicateActionResult>(`${base}/${encodeURIComponent(key)}/quarantine`, jsonBody("POST", {}, csrf)),
   held: () => json<{ entries: QuarantineEntry[]; csrfToken: string }>(`${base}/quarantine`),
   restore: (id: string, csrf: string) =>
-    json<{ restored: boolean }>(`${base}/quarantine/${encodeURIComponent(id)}/restore`, post(csrf)),
+    json<{ restored: boolean }>(`${base}/quarantine/${encodeURIComponent(id)}/restore`, jsonBody("POST", {}, csrf)),
 };

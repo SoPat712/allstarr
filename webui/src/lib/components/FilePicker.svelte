@@ -4,14 +4,12 @@
   let {
     label,
     accept,
-    multiple = false,
     disabled = false,
     buttonLabel = "Choose file",
     onselect,
   }: {
     label: string;
     accept?: string;
-    multiple?: boolean;
     disabled?: boolean;
     buttonLabel?: string;
     onselect: (files: File[]) => void;
@@ -26,7 +24,6 @@
     type="file"
     aria-label={label}
     {accept}
-    {multiple}
     {disabled}
     onchange={event => {
       const files = [...(event.currentTarget.files ?? [])];

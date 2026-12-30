@@ -19,7 +19,6 @@
     value = $bindable("" as T["value"]),
     name,
     layout = "stack",
-    help,
     disabled = false,
     class: className = "",
     onchange,
@@ -33,7 +32,6 @@
     value?: T["value"];
     name?: string;
     layout?: "stack" | "inline";
-    help?: string;
     disabled?: boolean;
     class?: string;
     onchange?: (value: T["value"]) => void;
@@ -43,7 +41,6 @@
 
   const uid = $props.id();
   const labelId = `choice-${uid}`;
-  const helpId = `choice-${uid}-help`;
   // A value that matches no answer leaves every answer unchecked, so tabbing in doesn't pick the first one.
   const current = $derived(options.some(option => option.value === value) ? value : "");
 
@@ -64,7 +61,6 @@
 
 <div class={["choice-group", className]} data-layout={layout}>
   {#if label && !labelledby}<span id={labelId} class={["choice-label", hideLabel && "sr-only"]}>{label}</span>{/if}
-  {#if help}<p id={helpId} class="choice-help">{help}</p>{/if}
   <RadioGroup.Root
     class="choice-options"
     value={current}
@@ -73,7 +69,6 @@
     {disabled}
     orientation={layout === "inline" ? "horizontal" : "vertical"}
     aria-labelledby={labelledby ?? (label ? labelId : undefined)}
-    aria-describedby={help ? helpId : undefined}
     onkeydown={submitOnEnter}
   >
     {#each options as option, index (option.value)}
@@ -109,12 +104,6 @@
     font-size: var(--text-sm);
     line-height: 1.25rem;
     font-weight: 600;
-  }
-  .choice-help {
-    margin: 0;
-    color: var(--color-ink-muted);
-    font-size: var(--text-sm);
-    line-height: 1.25rem;
   }
   .choice-group :global(.choice-options) {
     display: grid;

@@ -41,7 +41,7 @@ function signInAddress(input: RequestInfo | URL) {
 }
 
 /** The request never got an answer: browsers only say "Load failed" or "Failed to fetch" then. */
-export class NoAnswerError extends TypeError {
+class NoAnswerError extends TypeError {
   constructor(cause: unknown) {
     super("Allstarr didn't answer. It may be restarting, so try again in a moment.", { cause });
   }
@@ -65,6 +65,13 @@ export async function json<T>(input: RequestInfo | URL, init?: RequestInit): Pro
   if (response.status === 204) return undefined as T;
   return normalizeResponse(await response.json()) as T;
 }
+
+/** A request that sends its body as JSON, with the page's CSRF token where the server asks for one. */
+export const jsonBody = (method: string, body: unknown, csrfToken?: string): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json", ...(csrfToken === undefined ? {} : { "X-Allstarr-CSRF": csrfToken }) },
+  body: JSON.stringify(body),
+});
 
 export function normalizeResponse(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(normalizeResponse);

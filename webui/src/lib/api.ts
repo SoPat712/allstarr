@@ -1,10 +1,10 @@
 import { newUuid } from "./uuid";
 import { adminUrl } from "./admin-url";
-import { ApiError, dashboardHeader, json, normalizeResponse, request } from "./api-client";
+import { ApiError, dashboardHeader, json, jsonBody, normalizeResponse, request } from "./api-client";
 import type { NewVersion } from "./new-version";
 import { readActivity } from "./activity-requests";
 
-export { ApiError, json, normalizeResponse } from "./api-client";
+export { ApiError, json, jsonBody, normalizeResponse } from "./api-client";
 export { auth, onboarding, setupAccess } from "./access-api";
 
 export type Session = {
@@ -1514,14 +1514,6 @@ export type AudioMuseStatus = {
   analyzedSongs: number;
   coverageComplete: boolean;
 };
-export type AudioMuseSong = { id: string; title: string; artist: string; album: string | null };
-export type AudioMusePreview = {
-  reason: string | null;
-  tracks: AudioMuseSong[];
-  eligibleCount: number;
-  previewId: string | null;
-  recipeVersion: string | null;
-};
 export type TasteStrength = { name: string; strength: number; value: number };
 export type TasteLayer = { tags: TasteStrength[]; artists: TasteStrength[] };
 export type TasteNudge = {
@@ -1883,32 +1875,16 @@ export const providerFavoriteLinks = {
   detail: (id: string, signal?: AbortSignal) =>
     json<ProviderFavoriteLink>(`/api/admin/provider-favorite-links/${encodeURIComponent(id)}`, { signal }),
   preview: (pair: FavoriteLinkPair) =>
-    json<FavoriteLinkPreview>("/api/admin/provider-favorite-links/preview", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(pair),
-    }),
+    json<FavoriteLinkPreview>("/api/admin/provider-favorite-links/preview", jsonBody("POST", pair)),
   create: (
     input: FavoriteLinkPair & { requestId: string; confirmedSamePerson: boolean; confirmationVersion: number },
-  ) =>
-    json<FavoriteLinkReceipt>("/api/admin/provider-favorite-links", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    }),
+  ) => json<FavoriteLinkReceipt>("/api/admin/provider-favorite-links", jsonBody("POST", input)),
   retry: (id: string, input: { requestId: string; expectedRevision: number }) =>
-    json<FavoriteLinkReceipt>(`/api/admin/provider-favorite-links/${encodeURIComponent(id)}/retry`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    }),
+    json<FavoriteLinkReceipt>(
+      `/api/admin/provider-favorite-links/${encodeURIComponent(id)}/retry`,
+      jsonBody("POST", input),
+    ),
 };
-
-const intelligenceBody = (value: object, method = "POST") => ({
-  method,
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify(value),
-});
 
 export const home = {
   overview: () => json<HomeOverview>("/api/admin/ui/home"),
@@ -1958,11 +1934,10 @@ export const scrobbling = {
     accountRevision?: number,
     destinationAccountId?: string,
   ) =>
-    json(`/api/admin/scrobbling/deliveries/${delivery.id}/resolve`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ revision: delivery.revision, action, accountRevision, destinationAccountId }),
-    }),
+    json(
+      `/api/admin/scrobbling/deliveries/${delivery.id}/resolve`,
+      jsonBody("POST", { revision: delivery.revision, action, accountRevision, destinationAccountId }),
+    ),
 };
 
 export type MigrationCounts = {
@@ -2050,11 +2025,10 @@ export const migrations = {
       `/api/admin/migrations/preview?${new URLSearchParams({ providerAccountId, ...(cursor ? { cursor } : {}) })}`,
     ),
   start: (providerAccountId: string, requestKey: string) =>
-    json<{ id: string }>("/api/admin/migrations", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ProviderAccountId: providerAccountId, RequestKey: requestKey }),
-    }),
+    json<{ id: string }>(
+      "/api/admin/migrations",
+      jsonBody("POST", { ProviderAccountId: providerAccountId, RequestKey: requestKey }),
+    ),
   status: (id: string, summary = false) =>
     json<MigrationStatus>(`/api/admin/migrations/${encodeURIComponent(id)}${summary ? "/summary" : ""}`),
   discover: (id: string, cursor?: string) =>
@@ -2062,11 +2036,10 @@ export const migrations = {
       `/api/admin/migrations/${encodeURIComponent(id)}/discover${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
     ),
   choose: (id: string, collections: { SourceId: string; KeepInSync: boolean }[], makePlaylists = true) =>
-    request(`/api/admin/migrations/${encodeURIComponent(id)}/choose`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ Collections: collections, MakePlaylists: makePlaylists }),
-    }),
+    request(
+      `/api/admin/migrations/${encodeURIComponent(id)}/choose`,
+      jsonBody("POST", { Collections: collections, MakePlaylists: makePlaylists }),
+    ),
   change: (id: string, action: "apply" | "resume" | "cancel") =>
     request(`/api/admin/migrations/${encodeURIComponent(id)}/${action}`, { method: "POST" }),
   chooseResource: (
@@ -2077,11 +2050,7 @@ export const migrations = {
   ) =>
     request(
       `/api/admin/migrations/${encodeURIComponent(id)}/review/${encodeURIComponent(collectionId)}/${encodeURIComponent(entryId)}/choose`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(choice),
-      },
+      jsonBody("POST", choice),
     ),
   review: (id: string, collectionId: string, offset = 0) =>
     json<MigrationReviewItem[]>(
@@ -2108,11 +2077,7 @@ export const sources = {
   setListenerTrust: (id: string, isTrustedListener: boolean) =>
     json<{ id: string; isTrustedListener: boolean }>(
       `/api/admin/provider-accounts/listeners/${encodeURIComponent(id)}/trust`,
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isTrustedListener }),
-      },
+      jsonBody("PUT", { isTrustedListener }),
     ),
   health: () => json<ProviderHealth[]>("/api/admin/providers/status"),
   scores: () => json<{ providers: ProviderScore[]; qualityTarget?: string }>("/api/admin/providers/scores"),
@@ -2133,36 +2098,27 @@ export const sources = {
     ownerUserId?: string | null;
     enabled: boolean;
     secret?: Record<string, unknown>;
-  }) =>
-    json<ProviderAccount>("/api/admin/provider-accounts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    }),
+  }) => json<ProviderAccount>("/api/admin/provider-accounts", jsonBody("POST", input)),
   authenticateLastFm: (accountId: string, username: string, password: string) =>
-    json<{ success: boolean }>("/api/admin/scrobbling/lastfm/authenticate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ accountId, username, password }),
-    }),
+    json<{ success: boolean }>(
+      "/api/admin/scrobbling/lastfm/authenticate",
+      jsonBody("POST", { accountId, username, password }),
+    ),
   setEnabled: (account: ProviderAccount, enabled: boolean) =>
-    json<ProviderAccount>(`/api/admin/provider-accounts/${account.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled, expectedRevision: account.revision }),
-    }),
+    json<ProviderAccount>(
+      `/api/admin/provider-accounts/${account.id}`,
+      jsonBody("PATCH", { enabled, expectedRevision: account.revision }),
+    ),
   replaceSecret: (account: ProviderAccount, secret: Record<string, unknown>) =>
-    json<{ accountId: string; revision: number }>(`/api/admin/provider-accounts/${account.id}/secret`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ secret }),
-    }),
+    json<{ accountId: string; revision: number }>(
+      `/api/admin/provider-accounts/${account.id}/secret`,
+      jsonBody("PUT", { secret }),
+    ),
   setAudience: (account: ProviderAccount, scope: "Personal" | "Shared", ownerUserId?: string | null) =>
-    json<ProviderAccount>(`/api/admin/provider-accounts/${account.id}/audience`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scope, ownerUserId, expectedRevision: account.revision }),
-    }),
+    json<ProviderAccount>(
+      `/api/admin/provider-accounts/${account.id}/audience`,
+      jsonBody("PUT", { scope, ownerUserId, expectedRevision: account.revision }),
+    ),
   remove: (id: string) => json<void>(`/api/admin/provider-accounts/${id}`, { method: "DELETE" }),
   test: (account: ProviderAccount, capability?: string) =>
     json<ConnectivityResult>(
@@ -2181,9 +2137,7 @@ export const sources = {
     ),
   try: (providerId: string, body: ProviderTryRequest, signal?: AbortSignal) =>
     json<ProviderTryResult>(`/api/admin/providers/${encodeURIComponent(providerId)}/try`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      ...jsonBody("POST", body),
       signal,
     }),
   deepStream: (providerId: string, providerAccountId?: string | null, quality = 0) =>
@@ -2196,15 +2150,14 @@ export const sources = {
         cacheState?: string;
         trackLabel?: string;
       }
-    >("/api/admin/provider-diagnostics/deep-stream", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    >(
+      "/api/admin/provider-diagnostics/deep-stream",
+      jsonBody("POST", {
         providerId,
         providerAccountId,
         quality,
       }),
-    }),
+    ),
 };
 
 export type StorageBackup = {
@@ -2256,26 +2209,23 @@ export const settings = {
   musicLibraries: () => json<{ id: string; name: string }[]>("/api/admin/ui/music-libraries"),
   config: () => json<Record<string, unknown>>("/api/admin/config"),
   testChallengeSolver: (url: string) =>
-    json<{ ok: boolean; message: string; version?: string }>("/api/admin/challenge-solver/test", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url, timeoutSeconds: 60 }),
-    }),
+    json<{ ok: boolean; message: string; version?: string }>(
+      "/api/admin/challenge-solver/test",
+      jsonBody("POST", { url, timeoutSeconds: 60 }),
+    ),
   save: (updates: Record<string, string>) =>
-    json<{ message: string; updatedKeys: string[]; requiresRestart?: boolean }>("/api/admin/config", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ updates }),
-    }),
+    json<{ message: string; updatedKeys: string[]; requiresRestart?: boolean }>(
+      "/api/admin/config",
+      jsonBody("POST", { updates }),
+    ),
   storage: () => json<StorageOverview>("/api/admin/storage"),
   backup: () =>
     json<{ jobId: string; created: boolean; message?: string }>("/api/admin/storage/backups", { method: "POST" }),
   saveBackupPolicy: (input: BackupPolicyInput & { expectedRevision: string }) =>
-    json<{ backupPolicy: BackupPolicy; backupStatus: BackupStatus }>("/api/admin/storage/backups/configuration", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    }),
+    json<{ backupPolicy: BackupPolicy; backupStatus: BackupStatus }>(
+      "/api/admin/storage/backups/configuration",
+      jsonBody("PUT", input),
+    ),
   restore: (file: File) => {
     const body = new FormData();
     body.append("backup", file);
@@ -2343,21 +2293,16 @@ export const settings = {
     });
   },
   applyMigration: (preview: EnvMigrationPreview) =>
-    json<EnvMigrationResult>("/api/admin/config/migration/apply", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    json<EnvMigrationResult>(
+      "/api/admin/config/migration/apply",
+      jsonBody("POST", {
         previewToken: preview.previewToken,
         revision: preview.revision,
         confirmed: true,
       }),
-    }),
+    ),
   resetMigration: (previewToken: string) =>
-    json<void>("/api/admin/config/migration/reset", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ previewToken }),
-    }),
+    json<void>("/api/admin/config/migration/reset", jsonBody("POST", { previewToken })),
 };
 
 export type LyricsChoiceStamp = { id: string; revision: number };
@@ -2402,17 +2347,13 @@ export const recordingLyrics = {
     signal?: AbortSignal,
   ) =>
     json<RecordingLyricsChoiceLayers>(recordingLyricsPath(id), {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      ...jsonBody("PUT", { sourceId, scope, expectedRevision, previewRevision }),
       signal,
-      body: JSON.stringify({ sourceId, scope, expectedRevision, previewRevision }),
     }),
   clear: (id: string, scope: MatchAuthorityScope, expectedRevision: LyricsChoiceRevision, signal?: AbortSignal) =>
     json<RecordingLyricsChoiceLayers>(recordingLyricsPath(id), {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
+      ...jsonBody("DELETE", { scope, expectedRevision }),
       signal,
-      body: JSON.stringify({ scope, expectedRevision }),
     }),
 };
 
@@ -2431,11 +2372,10 @@ export type ProviderUseSettings = {
 export const providerUse = {
   get: () => json<ProviderUseSettings>("/api/admin/providers/use"),
   save: (providerId: string, mode: ProviderUseMode | null, scope: "personal" | "household", expectedRevision: string) =>
-    json<ProviderUseSettings>(`/api/admin/providers/use/${encodeURIComponent(providerId)}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode, scope, expectedRevision }),
-    }),
+    json<ProviderUseSettings>(
+      `/api/admin/providers/use/${encodeURIComponent(providerId)}`,
+      jsonBody("PUT", { mode, scope, expectedRevision }),
+    ),
 };
 
 export type MyLibraries = { selected: string[] | null; available: { id: string; name: string }[] };
@@ -2446,26 +2386,17 @@ export const listeningPreferences = {
   get: () => json<PersonalListeningPreferences>("/api/admin/preferences"),
   libraries: () => json<MyLibraries>("/api/admin/preferences/libraries"),
   saveLibraries: (selected: string[] | null) =>
-    json<MyLibraries>("/api/admin/preferences/libraries", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ selected }),
-    }),
+    json<MyLibraries>("/api/admin/preferences/libraries", jsonBody("PUT", { selected })),
   startingArtists: () => json<StartingArtists>("/api/admin/preferences/starting-artists"),
   saveStartingArtists: (names: string[]) =>
-    json<StartingArtists>("/api/admin/preferences/starting-artists", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ names }),
-    }),
+    json<StartingArtists>("/api/admin/preferences/starting-artists", jsonBody("PUT", { names })),
   lock: (userId: string) =>
     json<PersonalListeningPreferences>(`/api/admin/preferences/users/${encodeURIComponent(userId)}/clean-only-lock`),
   saveLock: (userId: string, locked: boolean, expectedRevision: string) =>
-    json<PersonalListeningPreferences>(`/api/admin/preferences/users/${encodeURIComponent(userId)}/clean-only-lock`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ locked, expectedRevision }),
-    }),
+    json<PersonalListeningPreferences>(
+      `/api/admin/preferences/users/${encodeURIComponent(userId)}/clean-only-lock`,
+      jsonBody("PUT", { locked, expectedRevision }),
+    ),
   copies: (userId: string) =>
     json<ListenerPlaylistCopy[]>(`/api/admin/listeners/${encodeURIComponent(userId)}/playlist-forks`),
   save: (values: {
@@ -2475,18 +2406,9 @@ export const listeningPreferences = {
     showExplicitLabel: boolean;
     playbackStart?: PlaybackStart;
     expectedRevision: string;
-  }) =>
-    json<PersonalListeningPreferences>("/api/admin/preferences", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(values),
-    }),
+  }) => json<PersonalListeningPreferences>("/api/admin/preferences", jsonBody("PUT", values)),
   reset: (expectedRevision: string) =>
-    json<PersonalListeningPreferences>("/api/admin/preferences", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ expectedRevision }),
-    }),
+    json<PersonalListeningPreferences>("/api/admin/preferences", jsonBody("DELETE", { expectedRevision })),
 };
 
 export type ExtensionRegistry = {
@@ -2558,11 +2480,10 @@ export type ExtensionSession = {
 };
 
 const supporterStep = (item: ExtensionPackage, method: "POST" | "DELETE", path: string, body: object) =>
-  json<ExtensionSession>(`/api/admin/extensions/packages/${item.id}/session/supporter${path}`, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ expectedRevision: item.revision, ...body }),
-  });
+  json<ExtensionSession>(
+    `/api/admin/extensions/packages/${item.id}/session/supporter${path}`,
+    jsonBody(method, { expectedRevision: item.revision, ...body }),
+  );
 
 export type ExtensionStoreItem = {
   id: string;
@@ -2585,37 +2506,17 @@ export type ExtensionPermission = {
   decision: string;
 };
 
-export type ExtensionLog = {
-  id: string;
-  extensionPackageId?: string | null;
-  extensionId?: string | null;
-  level: string;
-  eventCode?: string | null;
-  message?: string | null;
-  summary: string;
-  createdAt: string;
-};
-
-const revisionBody = (expectedRevision: number) => ({
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ expectedRevision }),
-});
+const revisionBody = (expectedRevision: number) => jsonBody("POST", { expectedRevision });
 
 export const extensions = {
   registries: () => json<ExtensionRegistry[]>("/api/admin/extensions/registries"),
   addRegistry: (name: string, registryUrl: string) =>
-    json<ExtensionRegistry>("/api/admin/extensions/registries", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, registryUrl, enabled: true }),
-    }),
+    json<ExtensionRegistry>("/api/admin/extensions/registries", jsonBody("POST", { name, registryUrl, enabled: true })),
   setRegistryEnabled: (item: ExtensionRegistry, enabled: boolean) =>
-    json<ExtensionRegistry>(`/api/admin/extensions/registries/${item.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled, expectedRevision: item.revision }),
-    }),
+    json<ExtensionRegistry>(
+      `/api/admin/extensions/registries/${item.id}`,
+      jsonBody("PATCH", { enabled, expectedRevision: item.revision }),
+    ),
   removeRegistry: (item: ExtensionRegistry) =>
     json<void>(`/api/admin/extensions/registries/${item.id}?expectedRevision=${item.revision}`, {
       method: "DELETE",
@@ -2625,20 +2526,14 @@ export const extensions = {
     json<{ items: ExtensionStoreItem[]; errors: Array<{ repository: string; message: string }> }>(
       "/api/admin/extensions/store",
     ),
-  logs: () => json<ExtensionLog[]>("/api/admin/extensions/logs?limit=100"),
   install: (item: Pick<ExtensionStoreItem, "id" | "downloadUrl" | "sha256" | "registryId">) =>
-    json<{ packageId: string; message: string }>("/api/admin/extensions/install", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(item),
-    }),
+    json<{ packageId: string; message: string }>("/api/admin/extensions/install", jsonBody("POST", item)),
   permissions: (id: string) => json<ExtensionPermission[]>(`/api/admin/extensions/packages/${id}/permissions`),
   review: (item: ExtensionPackage, decisions: Array<{ kind: string; value: string; approved: boolean }>) =>
-    json<ExtensionPackage>(`/api/admin/extensions/packages/${item.id}/review`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ expectedRevision: item.revision, decisions }),
-    }),
+    json<ExtensionPackage>(
+      `/api/admin/extensions/packages/${item.id}/review`,
+      jsonBody("POST", { expectedRevision: item.revision, decisions }),
+    ),
   activate: (item: ExtensionPackage) =>
     json<ExtensionPackage>(`/api/admin/extensions/packages/${item.id}/activate`, revisionBody(item.revision)),
   retry: (item: ExtensionPackage) =>
@@ -2647,19 +2542,14 @@ export const extensions = {
   goBack: (item: ExtensionPackage) =>
     json<ExtensionPackage>(`/api/admin/extensions/packages/${item.id}/go-back`, revisionBody(item.revision)),
   setUpdatesItself: (item: ExtensionPackage, enabled: boolean) =>
-    json<ExtensionPackage>(`/api/admin/extensions/packages/${item.id}/updates`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled, expectedRevision: item.revision }),
-    }),
+    json<ExtensionPackage>(
+      `/api/admin/extensions/packages/${item.id}/updates`,
+      jsonBody("PUT", { enabled, expectedRevision: item.revision }),
+    ),
   // Whether an extension added from a catalog from now on updates itself.
   updates: () => json<{ newExtensions: boolean }>("/api/admin/extensions/updates"),
   setUpdates: (newExtensions: boolean) =>
-    json<{ newExtensions: boolean }>("/api/admin/extensions/updates", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ newExtensions }),
-    }),
+    json<{ newExtensions: boolean }>("/api/admin/extensions/updates", jsonBody("PUT", { newExtensions })),
   disable: (item: ExtensionPackage) =>
     json<void>(`/api/admin/extensions/packages/${item.id}/disable`, revisionBody(item.revision)),
   revokePermissions: (item: ExtensionPackage) =>
@@ -2676,17 +2566,15 @@ export const extensions = {
   // Hands the sign-in to the sign-in helper when it runs; manual opens the verification page instead.
   // The sign-in helper signs in unless a page is asked for: the service's verification, or the one for its supporters.
   startSession: (item: ExtensionPackage, accountId?: string, page?: "manual" | "supporter") =>
-    json<ExtensionSession>(`/api/admin/extensions/packages/${item.id}/session/start`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ expectedRevision: item.revision, accountId, ...(page ? { [page]: true } : {}) }),
-    }),
+    json<ExtensionSession>(
+      `/api/admin/extensions/packages/${item.id}/session/start`,
+      jsonBody("POST", { expectedRevision: item.revision, accountId, ...(page ? { [page]: true } : {}) }),
+    ),
   completeSession: (item: ExtensionPackage, grant: string, accountId?: string) =>
-    json<ExtensionSession>(`/api/admin/extensions/packages/${item.id}/session/grant`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ grant, expectedRevision: item.revision, accountId }),
-    }),
+    json<ExtensionSession>(
+      `/api/admin/extensions/packages/${item.id}/session/grant`,
+      jsonBody("POST", { grant, expectedRevision: item.revision, accountId }),
+    ),
   // Has the service email a supporter their code; without an email, to the one used last time.
   sendSupporterCode: (item: ExtensionPackage, email?: string, accountId?: string) =>
     supporterStep(item, "POST", "", { email, accountId }),
@@ -2696,11 +2584,10 @@ export const extensions = {
   cancelSupporterCode: (item: ExtensionPackage, forget: boolean, accountId?: string) =>
     supporterStep(item, "DELETE", "", { forget, accountId }),
   clearSession: (item: ExtensionPackage, accountId?: string) =>
-    json<ExtensionSession>(`/api/admin/extensions/packages/${item.id}/session`, {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ expectedRevision: item.revision, accountId }),
-    }),
+    json<ExtensionSession>(
+      `/api/admin/extensions/packages/${item.id}/session`,
+      jsonBody("DELETE", { expectedRevision: item.revision, accountId }),
+    ),
 };
 
 export const eventLog = {
@@ -2714,23 +2601,18 @@ export const eventLog = {
 
 export const downloads = {
   previewKeptDeletion: (path: string) =>
-    json<KeptCopyDeletionPreview>("/api/admin/downloads/kept/delete-preview", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path }),
-    }),
+    json<KeptCopyDeletionPreview>("/api/admin/downloads/kept/delete-preview", jsonBody("POST", { path })),
   deleteKeptCopy: (preview: KeptCopyDeletionPreview, requestId: string) =>
-    json<{ jobId: string; queued: boolean }>("/api/admin/downloads/kept/delete", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    json<{ jobId: string; queued: boolean }>(
+      "/api/admin/downloads/kept/delete",
+      jsonBody("POST", {
         managedFileId: preview.managedFileId,
         revision: preview.revision,
         referenceFingerprint: preview.referenceFingerprint,
         confirmation: "Delete kept copy",
         requestId,
       }),
-    }),
+    ),
   list: (storage: "cache" | "kept") => json<DownloadsResponse>(`/api/admin/downloads?storage=${storage}`),
   keep: (path: string) =>
     json<{ success: boolean; queued: boolean; jobId: string; message: string }>(
@@ -2759,30 +2641,10 @@ export const audioMuse = {
   status: () => json<AudioMuseStatus>("/api/admin/audiomuse/status"),
   connection: () => json<AudioMuseConnection>("/api/admin/audiomuse/connection"),
   configure: (baseUrl: string, apiKey: string, revision: number | null) =>
-    json<AudioMuseConnection>("/api/admin/audiomuse/connection", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ baseUrl, ...(apiKey ? { apiKey } : {}), revision }),
-    }),
-  seeds: (query: string) => json<AudioMusePreview>(`/api/admin/audiomuse/seeds?${new URLSearchParams({ query })}`),
-  similar: (seedId: string) =>
-    json<AudioMusePreview>("/api/admin/audiomuse/similar", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ seedId, n: 25 }),
-    }),
-  mood: (mood: "calm" | "workout") =>
-    json<AudioMusePreview>("/api/admin/audiomuse/mood", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mood, n: 25 }),
-    }),
-  save: (previewId: string, name: string) =>
-    json<{ reason: string | null; playlistId: string | null }>("/api/admin/audiomuse/save", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ previewId, name }),
-    }),
+    json<AudioMuseConnection>(
+      "/api/admin/audiomuse/connection",
+      jsonBody("PUT", { baseUrl, ...(apiKey ? { apiKey } : {}), revision }),
+    ),
 };
 
 function mixSeed(row: MatchTarget): MixSeed {
@@ -2839,23 +2701,23 @@ export const mixes = {
   ) =>
     json<{ removed: string | null }>(
       `/api/admin/mixes/${encodeURIComponent(id)}/feedback`,
-      intelligenceBody({ songId, kind, todayOnly }),
+      jsonBody("POST", { songId, kind, todayOnly }),
     ),
   start: (seed: MixSeed, length: number) =>
-    json<MixPreview>("/api/admin/mixes/start", intelligenceBody({ seedKind: seed.kind, seedId: seed.id, length })),
+    json<MixPreview>("/api/admin/mixes/start", jsonBody("POST", { seedKind: seed.kind, seedId: seed.id, length })),
   save: (id: string, name: string) =>
-    json<{ id: string }>(`/api/admin/mixes/start/${encodeURIComponent(id)}/save`, intelligenceBody({ name })),
+    json<{ id: string }>(`/api/admin/mixes/start/${encodeURIComponent(id)}/save`, jsonBody("POST", { name })),
   delete: (id: string) => json<unknown>(`/api/admin/mixes/${encodeURIComponent(id)}`, { method: "DELETE" }),
   external: (source: string, kind: string) =>
-    json<MixCard & { initialJobId: string }>("/api/admin/mixes/external", intelligenceBody({ source, kind })),
+    json<MixCard & { initialJobId: string }>("/api/admin/mixes/external", jsonBody("POST", { source, kind })),
   publishSetting: () => json<{ enabled: boolean }>("/api/admin/mixes/publish-setting"),
   setPublishSetting: (enabled: boolean) =>
-    json<unknown>("/api/admin/mixes/publish-setting", intelligenceBody({ enabled }, "PUT")),
+    json<unknown>("/api/admin/mixes/publish-setting", jsonBody("PUT", { enabled })),
   together: () => json<{ listeners: TogetherListener[] }>("/api/admin/mixes/together"),
   setTogether: (listenerId: string, enabled: boolean) =>
     json<{ listeners: TogetherListener[] }>(
       `/api/admin/mixes/together/${encodeURIComponent(listenerId)}`,
-      intelligenceBody({ enabled }, "PUT"),
+      jsonBody("PUT", { enabled }),
     ),
   // The library answers in a moment while services can take seconds, so library rows are handed to onLibrary first.
   // The full list keeps those rows in place and adds service rows after them.
@@ -2888,38 +2750,17 @@ export const taste = {
   get: () => json<TasteProfile>("/api/admin/taste"),
   sound: () => json<{ profile: SoundProfile | null }>("/api/admin/taste/sound"),
   nudge: (kind: TasteNudge["kind"], name: string, mode: TasteNudge["mode"], todayOnly: boolean, timeZoneId: string) =>
-    json<TasteProfile>("/api/admin/taste/nudge", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind, name, mode, todayOnly, timeZoneId }),
-    }),
+    json<TasteProfile>("/api/admin/taste/nudge", jsonBody("PUT", { kind, name, mode, todayOnly, timeZoneId })),
   remove: (kind: TasteNudge["kind"], name: string) =>
     json<TasteProfile>(`/api/admin/taste/nudge?${new URLSearchParams({ kind, name })}`, { method: "DELETE" }),
   pause: (paused: boolean) => json<TasteProfile>(`/api/admin/taste/${paused ? "pause" : "resume"}`, { method: "POST" }),
   playlistCounted: (playlistId: string, counted: boolean) =>
-    json<TasteProfile>(`/api/admin/taste/playlists/${encodeURIComponent(playlistId)}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ counted }),
-    }),
+    json<TasteProfile>(`/api/admin/taste/playlists/${encodeURIComponent(playlistId)}`, jsonBody("PUT", { counted })),
   seasonal: (songKey: string, seasonal: boolean | null) =>
-    json<TasteProfile>("/api/admin/taste/seasonal", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ songKey, seasonal }),
-    }),
+    json<TasteProfile>("/api/admin/taste/seasonal", jsonBody("PUT", { songKey, seasonal })),
   importedHistory: (enabled: boolean) =>
-    json<TasteProfile>("/api/admin/taste/imported-history", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled }),
-    }),
-  reset: (clearNudges: boolean) =>
-    json<TasteProfile>("/api/admin/taste/reset", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ clearNudges }),
-    }),
+    json<TasteProfile>("/api/admin/taste/imported-history", jsonBody("PUT", { enabled })),
+  reset: (clearNudges: boolean) => json<TasteProfile>("/api/admin/taste/reset", jsonBody("POST", { clearNudges })),
 };
 
 export const listeningStats = {
@@ -2952,18 +2793,16 @@ export const historyImports = {
   list: () => json<HistoryImport[]>("/api/admin/history/imports"),
   recheck: () => json<HistoryRecheck>("/api/admin/history/imports/recheck"),
   unmatch: (song: HistoryRecheckSong) =>
-    json<{ unmatched: number }>("/api/admin/history/imports/recheck/unmatch", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ recordingId: song.recordingId, title: song.title, artist: song.artist }),
-    }),
+    json<{ unmatched: number }>(
+      "/api/admin/history/imports/recheck/unmatch",
+      jsonBody("POST", { recordingId: song.recordingId, title: song.title, artist: song.artist }),
+    ),
   get: (id: string) => json<HistoryImport>(`/api/admin/history/imports/${encodeURIComponent(id)}`),
   confirm: (item: HistoryImport) =>
-    json<HistoryImport>(`/api/admin/history/imports/${encodeURIComponent(item.importId)}/confirm`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ revision: item.revision }),
-    }),
+    json<HistoryImport>(
+      `/api/admin/history/imports/${encodeURIComponent(item.importId)}/confirm`,
+      jsonBody("POST", { revision: item.revision }),
+    ),
   remove: (item: HistoryImport) =>
     json<{ removedListens: number }>(
       `/api/admin/history/imports/${encodeURIComponent(item.importId)}?${new URLSearchParams({ revision: item.revision })}`,
@@ -3046,19 +2885,14 @@ export const playlistFiles = {
       },
     ),
   map: (uploadId: string, mapping: PlaylistFileMapping) =>
-    json<PlaylistFilePreview>(`/api/admin/playlist-links/file-preview/${encodeURIComponent(uploadId)}/mapping`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(mapping),
-    }),
+    json<PlaylistFilePreview>(
+      `/api/admin/playlist-links/file-preview/${encodeURIComponent(uploadId)}/mapping`,
+      jsonBody("PUT", mapping),
+    ),
   import: (uploadId: string, name?: string) =>
     json<{ id: string; virtualPlaylistId: string; initialJobId?: string | null }>(
       `/api/admin/playlist-links/file-preview/${encodeURIComponent(uploadId)}/import`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name }),
-      },
+      jsonBody("POST", { name }),
     ),
 };
 
@@ -3068,11 +2902,7 @@ export const historyPlays = {
       `/api/admin/history/plays?${new URLSearchParams({ limit: String(limit), ...(before ? { before } : {}) })}`,
     ),
   edit: (id: string, edit: HistoryPlayEdit) =>
-    json<HistoryPlay>(`/api/admin/history/plays/${encodeURIComponent(id)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(edit),
-    }),
+    json<HistoryPlay>(`/api/admin/history/plays/${encodeURIComponent(id)}`, jsonBody("PATCH", edit)),
   remove: (id: string) => json<void>(`/api/admin/history/plays/${encodeURIComponent(id)}`, { method: "DELETE" }),
 };
 
@@ -3082,26 +2912,24 @@ export const releaseInbox = {
   artistCandidates: (libraryArtistId: string) =>
     json<ReleaseArtistCandidates>(`/api/admin/releases/artists/candidates?${new URLSearchParams({ libraryArtistId })}`),
   chooseArtist: (libraryArtistId: string, providerId: string | null, artistId: string | null) =>
-    json<FollowedReleaseArtist>("/api/admin/releases/artists/choice", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ libraryArtistId, providerId, artistId }),
-    }),
+    json<FollowedReleaseArtist>(
+      "/api/admin/releases/artists/choice",
+      jsonBody("PUT", { libraryArtistId, providerId, artistId }),
+    ),
   checkNow: () => json<{ checking: boolean }>("/api/admin/releases/check", { method: "POST" }),
   followFromHearts: () => json<{ followed: number }>("/api/admin/releases/artists/from-hearts", { method: "POST" }),
   followFromHistory: () => json<{ followed: number }>("/api/admin/releases/artists/from-history", { method: "POST" }),
   search: (query: string) =>
     json<FollowedReleaseArtist[]>(`/api/admin/releases/artists/search?${new URLSearchParams({ query })}`),
   follow: (artist: FollowedReleaseArtist) =>
-    json<void>("/api/admin/releases/artists", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    json<void>(
+      "/api/admin/releases/artists",
+      jsonBody("PUT", {
         providerId: artist.providerId,
         artistId: artist.artistId,
         displayName: artist.displayName,
       }),
-    }),
+    ),
   unfollow: (providerId: string, artistId: string, libraryArtistId?: string | null) =>
     json<void>(
       `/api/admin/releases/artists/${encodeURIComponent(providerId)}/${encodeURIComponent(artistId)}${libraryArtistId ? `?${new URLSearchParams({ libraryArtistId })}` : ""}`,
@@ -3117,27 +2945,25 @@ export const releaseInbox = {
     json<{ queued: number; skipped: number }>(`/api/admin/releases/${encodeURIComponent(id)}/keep`, { method: "POST" }),
   defaultRule: () => json<ReleaseFollowRule>("/api/admin/releases/rules/default"),
   setRule: (artist: ReleaseFollowTarget, rule: ReleaseFollowRule | null) =>
-    json<FollowedReleaseArtist>("/api/admin/releases/artists/rule", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    json<FollowedReleaseArtist>(
+      "/api/admin/releases/artists/rule",
+      jsonBody("PUT", {
         providerId: artist.providerId,
         artistId: artist.artistId,
         libraryArtistId: artist.libraryArtistId ?? null,
         rule,
       }),
-    }),
+    ),
   previewRule: (artist: ReleaseFollowTarget, rule: ReleaseFollowRule | null) =>
-    json<ReleaseRulePreview>("/api/admin/releases/artists/rule/preview", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    json<ReleaseRulePreview>(
+      "/api/admin/releases/artists/rule/preview",
+      jsonBody("POST", {
         providerId: artist.providerId,
         artistId: artist.artistId,
         libraryArtistId: artist.libraryArtistId ?? null,
         rule,
       }),
-    }),
+    ),
   preAdd: (id: string) =>
     json<UpcomingRelease>(`/api/admin/releases/upcoming/${encodeURIComponent(id)}/pre-add`, { method: "PUT" }),
   cancelPreAdd: (id: string) =>
@@ -3147,12 +2973,7 @@ export const releaseInbox = {
   labels: () => json<FollowedReleaseLabelStatus[]>("/api/admin/releases/labels"),
   searchLabels: (query: string) =>
     json<FollowedReleaseLabel[]>(`/api/admin/releases/labels/search?${new URLSearchParams({ query })}`),
-  followLabel: (label: FollowedReleaseLabel) =>
-    json<void>("/api/admin/releases/labels", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(label),
-    }),
+  followLabel: (label: FollowedReleaseLabel) => json<void>("/api/admin/releases/labels", jsonBody("PUT", label)),
   unfollowLabel: (labelId: string) =>
     json<void>(`/api/admin/releases/labels/${encodeURIComponent(labelId)}`, { method: "DELETE" }),
 };
@@ -3186,17 +3007,15 @@ export const playlistLinks = {
       { method: "POST" },
     ),
   removeFromApps: (id: string, expectedRevision: number) =>
-    json<{ inApps: false; revision: number }>(`/api/admin/playlist-links/${encodeURIComponent(id)}/in-apps`, {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ expectedRevision }),
-    }),
+    json<{ inApps: false; revision: number }>(
+      `/api/admin/playlist-links/${encodeURIComponent(id)}/in-apps`,
+      jsonBody("DELETE", { expectedRevision }),
+    ),
   addToApps: (id: string, expectedRevision: number) =>
-    json<PlaylistLink & { skippedItemCount: number }>(`/api/admin/playlist-links/${encodeURIComponent(id)}/in-apps`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ expectedRevision }),
-    }),
+    json<PlaylistLink & { skippedItemCount: number }>(
+      `/api/admin/playlist-links/${encodeURIComponent(id)}/in-apps`,
+      jsonBody("POST", { expectedRevision }),
+    ),
   rebuild: (id: string) =>
     json<PlaylistLink>(`/api/admin/playlist-links/${encodeURIComponent(id)}/rebuild`, { method: "POST" }),
   copies: (listenerId: string) =>
@@ -3208,46 +3027,32 @@ export const playlistLinks = {
     ),
   refresh: (id: string) => json(`/api/admin/playlist-links/${encodeURIComponent(id)}/refresh`, { method: "POST" }),
   run: (id: string, snapshotId?: string) =>
-    json<{ jobId: string; created: boolean }>(`/api/admin/playlist-links/${encodeURIComponent(id)}/run`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(snapshotId ? { snapshotId } : {}),
-    }),
+    json<{ jobId: string; created: boolean }>(
+      `/api/admin/playlist-links/${encodeURIComponent(id)}/run`,
+      jsonBody("POST", snapshotId ? { snapshotId } : {}),
+    ),
   previewRematch: () => json<PlaylistRematchPreview>("/api/admin/playlist-links/rematch/preview"),
   applyRematch: (confirmationId: string) =>
-    json<{ jobId: string; created: boolean }>("/api/admin/playlist-links/rematch/apply", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ confirmationId }),
-    }),
+    json<{ jobId: string; created: boolean }>(
+      "/api/admin/playlist-links/rematch/apply",
+      jsonBody("POST", { confirmationId }),
+    ),
   previewSourceUpdate: (id: string) =>
     json<PlaylistSourceUpdatePreview>(`/api/admin/playlist-links/${encodeURIComponent(id)}/source-update/preview`),
   applySourceUpdate: (id: string, expectedRevision: number, confirmationId: string) =>
     json<{ jobId: string; created: boolean }>(
       `/api/admin/playlist-links/${encodeURIComponent(id)}/source-update/apply`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expectedRevision, confirmationId }),
-      },
+      jsonBody("POST", { expectedRevision, confirmationId }),
     ),
   setEnabled: (id: string, expectedRevision: number, enabled: boolean) =>
     json<{ id: string; enabled: boolean; revision: number }>(
       `/api/admin/playlist-links/${encodeURIComponent(id)}/state`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expectedRevision, enabled }),
-      },
+      jsonBody("PATCH", { expectedRevision, enabled }),
     ),
   setCountsTowardLibrary: (id: string, expectedRevision: number, countsTowardLibrary: boolean) =>
     json<Pick<PlaylistLink, "id" | "revision" | "playlistKind" | "countsTowardLibrary">>(
       `/api/admin/playlist-links/${encodeURIComponent(id)}/library`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expectedRevision, countsTowardLibrary }),
-      },
+      jsonBody("PATCH", { expectedRevision, countsTowardLibrary }),
     ),
   sources: () =>
     json<{
@@ -3290,15 +3095,6 @@ export const playlistLinks = {
   },
   targets: () => json<{ targets: MediaTarget[] }>("/api/admin/media-targets"),
   libraryIndexCounts: () => json<{ trackCount: number }>("/api/admin/library-index/counts"),
-  enqueueLibraryIndex: (credentialReferenceId: string) =>
-    json<{ jobId: string; created: boolean; generation: number }>("/api/admin/library-index/enqueue", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        credentialReferenceId,
-        pageSize: 200,
-      }),
-    }),
   targetPlaylists: (targetId: string, query = "", cursor = "") => {
     const params = new URLSearchParams({ limit: "100" });
     if (query) params.set("query", query);
@@ -3311,7 +3107,6 @@ export const playlistLinks = {
     providerAccountId: string | null;
     sourceProviderId: string;
     sourcePlaylistId: string;
-    followNewest?: boolean;
     // Shown until the first sync has read the playlist from its service.
     name?: string;
     targetProtocol: string;
@@ -3335,11 +3130,7 @@ export const playlistLinks = {
       scheduleId?: string | null;
       skippedItemCount?: number;
       restoredToApps?: boolean;
-    }>("/api/admin/playlist-links", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    }),
+    }>("/api/admin/playlist-links", jsonBody("POST", input)),
   update: (
     id: string,
     input: {
@@ -3361,11 +3152,10 @@ export const playlistLinks = {
       policyVersion?: string;
     },
   ) =>
-    json<PlaylistLink & { retentionQueued?: number | null }>(`/api/admin/playlist-links/${encodeURIComponent(id)}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    }),
+    json<PlaylistLink & { retentionQueued?: number | null }>(
+      `/api/admin/playlist-links/${encodeURIComponent(id)}`,
+      jsonBody("PUT", input),
+    ),
   createSchedule: (
     id: string,
     input: {
@@ -3375,12 +3165,7 @@ export const playlistLinks = {
       misfirePolicy: "skip" | "runOnce";
       enabled?: boolean;
     },
-  ) =>
-    json<PlaylistSchedule>(`/api/admin/playlist-links/${encodeURIComponent(id)}/schedules`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    }),
+  ) => json<PlaylistSchedule>(`/api/admin/playlist-links/${encodeURIComponent(id)}/schedules`, jsonBody("POST", input)),
   updateSchedule: (
     schedule: PlaylistSchedule,
     input: {
@@ -3389,16 +3174,15 @@ export const playlistLinks = {
       enabled: boolean;
     },
   ) =>
-    json<PlaylistSchedule>(`/api/admin/playlist-links/schedules/${encodeURIComponent(schedule.id)}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    json<PlaylistSchedule>(
+      `/api/admin/playlist-links/schedules/${encodeURIComponent(schedule.id)}`,
+      jsonBody("PUT", {
         ...input,
         overlapPolicy: schedule.overlapPolicy,
         misfirePolicy: schedule.misfirePolicy,
         expectedRevision: schedule.revision,
       }),
-    }),
+    ),
 };
 
 export const matchReview = {
@@ -3464,11 +3248,10 @@ export const matchReview = {
       expectedAuthority: ExpectedMatchAuthority;
     },
   ) =>
-    json<{ success: boolean }>(`/api/admin/track-matches/${encodeURIComponent(externalSnapshotId)}/resolve`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(target),
-    }),
+    json<{ success: boolean }>(
+      `/api/admin/track-matches/${encodeURIComponent(externalSnapshotId)}/resolve`,
+      jsonBody("POST", target),
+    ),
   rematch: (externalSnapshotId: string) =>
     json<{ rematched: boolean; state: string }>(
       `/api/admin/track-matches/${encodeURIComponent(externalSnapshotId)}/rematch`,
@@ -3487,17 +3270,9 @@ export const appleDownload = {
     });
   },
   login: (username: string, password: string) =>
-    json<AppleDownloadStatus>("/api/admin/apple-download/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password }),
-    }),
+    json<AppleDownloadStatus>("/api/admin/apple-download/login", jsonBody("POST", { username, password })),
   submit2fa: (code: string) =>
-    json<AppleDownloadStatus>("/api/admin/apple-download/login/2fa", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code }),
-    }),
+    json<AppleDownloadStatus>("/api/admin/apple-download/login/2fa", jsonBody("POST", { code })),
 };
 
 export const playTraces = {
@@ -3509,23 +3284,11 @@ export const playTraces = {
   diagnostics: async (id: string) =>
     (await request(`/api/admin/play-traces/${encodeURIComponent(id)}/diagnostics`)).text(),
   report: (id: string, body: PlayTraceReportRequest) =>
-    json<{ replayed: boolean }>(`/api/admin/play-traces/${encodeURIComponent(id)}/report`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+    json<{ replayed: boolean }>(`/api/admin/play-traces/${encodeURIComponent(id)}/report`, jsonBody("POST", body)),
   version: (id: string, body: PlayTraceChoice & PlayTraceAuthority) =>
-    json<unknown>(`/api/admin/play-traces/${encodeURIComponent(id)}/version`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+    json<unknown>(`/api/admin/play-traces/${encodeURIComponent(id)}/version`, jsonBody("POST", body)),
   forget: (id: string, body: PlayTraceAuthority) =>
-    json<unknown>(`/api/admin/play-traces/${encodeURIComponent(id)}/forget`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+    json<unknown>(`/api/admin/play-traces/${encodeURIComponent(id)}/forget`, jsonBody("POST", body)),
 };
 
 export const activityWork = {
@@ -3687,11 +3450,10 @@ export const problemAlerts = {
   read: () => json<AlertSettings>("/api/admin/alerts"),
   incidents: () => json<AlertIncident[]>("/api/admin/alerts/incidents"),
   saveChannel: (id: string | null, input: AlertChannelInput) =>
-    json<AlertChannel>(id ? `/api/admin/alerts/channels/${encodeURIComponent(id)}` : "/api/admin/alerts/channels", {
-      method: id ? "PUT" : "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    }),
+    json<AlertChannel>(
+      id ? `/api/admin/alerts/channels/${encodeURIComponent(id)}` : "/api/admin/alerts/channels",
+      jsonBody(id ? "PUT" : "POST", input),
+    ),
   test: (id: string, kind?: string) =>
     json<{ deliveryId: string; preview: { message: string; action: string } | null }>(
       `/api/admin/alerts/channels/${encodeURIComponent(id)}/test${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`,
@@ -3701,15 +3463,7 @@ export const problemAlerts = {
     json<AlertSettings>(`/api/admin/alerts/deliveries/${encodeURIComponent(deliveryId)}/resend`, { method: "POST" }),
   notifications: () => json<NotificationSettings>("/api/admin/alerts/notifications"),
   thresholds: (thresholds: ProblemAlertThresholds, expectedRevision: number) =>
-    json<AlertSettings>("/api/admin/alerts/thresholds", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ thresholds, expectedRevision }),
-    }),
+    json<AlertSettings>("/api/admin/alerts/thresholds", jsonBody("PUT", { thresholds, expectedRevision })),
   destinations: (permittedDestinations: string[], expectedRevision: number) =>
-    json<AlertSettings>("/api/admin/alerts/destinations", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ permittedDestinations, expectedRevision }),
-    }),
+    json<AlertSettings>("/api/admin/alerts/destinations", jsonBody("PUT", { permittedDestinations, expectedRevision })),
 };

@@ -1,4 +1,4 @@
-import { json } from "./api-client";
+import { json, jsonBody } from "./api-client";
 import type { PromotionSetup } from "./library-promotion-api";
 
 export type PromotionProfile = {
@@ -82,28 +82,19 @@ export type NamingDetection = {
   reason: string | null;
 };
 const base = "/api/admin/library-promotions/profiles";
-const put = (body: unknown): RequestInit => ({
-  method: "PUT",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify(body),
-});
 export const promotionProfiles = {
   mine: () => json<PersonalPromotionProfile>(`${base}/me`),
   household: () => json<HouseholdPromotionProfile>(`${base}/household`),
-  saveMine: (profile: PromotionProfile) => json<PersonalPromotionProfile>(`${base}/me`, put(profile)),
+  saveMine: (profile: PromotionProfile) => json<PersonalPromotionProfile>(`${base}/me`, jsonBody("PUT", profile)),
   saveHousehold: (profile: HouseholdPromotionProfile) =>
-    json<HouseholdPromotionProfile>(`${base}/household`, put(profile)),
+    json<HouseholdPromotionProfile>(`${base}/household`, jsonBody("PUT", profile)),
   preview: (script: string, signal?: AbortSignal) =>
-    json<NamingPreview>(`${base}/preview`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ script }),
-      signal,
-    }),
+    json<NamingPreview>(`${base}/preview`, { ...jsonBody("POST", { script }), signal }),
   roots: () => json<PromotionRoot[]>("/api/admin/library-promotions/roots"),
   folders: () => json<PromotionFolders>("/api/admin/library-promotions/folders"),
   setup: () => json<PromotionSetup>("/api/admin/library-promotions/setup"),
-  saveRoots: (roots: (PromotionRoot & { path: string })[]) => json("/api/admin/library-promotions/roots", put(roots)),
+  saveRoots: (roots: (PromotionRoot & { path: string })[]) =>
+    json("/api/admin/library-promotions/roots", jsonBody("PUT", roots)),
   detectNaming: (rootId: string | null, signal?: AbortSignal) =>
     json<NamingDetection>(
       `/api/admin/library-promotions/naming/detect${rootId ? `?${new URLSearchParams({ rootId })}` : ""}`,

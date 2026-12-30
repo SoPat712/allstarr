@@ -1,4 +1,4 @@
-import { json } from "./api-client";
+import { json, jsonBody } from "./api-client";
 
 /** How often kept and added downloads may start on each account of one service; 0 switches a limit off. */
 export type DownloadPacingService = {
@@ -49,18 +49,14 @@ export function getDownloadPacing() {
 
 /** Saves one service's pacing, or returns it to its default with `null`. */
 export function saveDownloadPacing(providerId: string, rule: { gapSeconds: number; dailyLimit: number } | null) {
-  return json<Partial<DownloadPacing>>(`${base}/${encodeURIComponent(providerId)}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(rule),
-  }).then(pacingFrom);
+  return json<Partial<DownloadPacing>>(`${base}/${encodeURIComponent(providerId)}`, jsonBody("PUT", rule)).then(
+    pacingFrom,
+  );
 }
 
 /** Lets a stopped account download again once its subscription is back. */
 export function resumeDownloadAccount(providerId: string, providerAccountId: string | null) {
-  return json<Partial<DownloadPacing>>(`${base}/resume`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ providerId, providerAccountId }),
-  }).then(pacingFrom);
+  return json<Partial<DownloadPacing>>(`${base}/resume`, jsonBody("POST", { providerId, providerAccountId })).then(
+    pacingFrom,
+  );
 }

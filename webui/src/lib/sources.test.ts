@@ -27,7 +27,6 @@ import {
   sourceIsInUse,
   sourceCounts,
   sourceUpdateNeedsRefresh,
-  supportsPlaybackDiagnostic,
   humanize,
   providerReadinessLabel,
   checkGuide,
@@ -639,28 +638,6 @@ describe("source presentation", () => {
       passing: 2,
       failed: 0,
     });
-  });
-
-  it("offers CTS for typed streaming and download playback capabilities", () => {
-    const streaming = {
-      provider: "future-extension",
-      providerAccountId: "account-1",
-      providerAccountName: "My source",
-      capability: "streaming",
-      accountScope: "user",
-      supported: true,
-      enabled: true,
-      configuration: "configured",
-      health: "healthy",
-      ready: true,
-      canAttempt: true,
-      canTest: true,
-    } satisfies ProviderHealth;
-
-    expect(supportsPlaybackDiagnostic([streaming])).toBe(true);
-    expect(supportsPlaybackDiagnostic([{ ...streaming, capability: "download" }])).toBe(true);
-    expect(supportsPlaybackDiagnostic([{ ...streaming, supported: false }])).toBe(false);
-    expect(supportsPlaybackDiagnostic([{ ...streaming, capability: "metadata" }])).toBe(false);
   });
 
   it("does not present a failed CTS probe as zero-millisecond playback", () => {

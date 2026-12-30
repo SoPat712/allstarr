@@ -46,9 +46,7 @@
     providers,
     backend,
     autoSearch = false,
-    showReject = true,
     onSaved,
-    onReject,
     onChoose,
   }: {
     open: boolean;
@@ -56,9 +54,7 @@
     providers: ProviderDefinition[];
     backend: string;
     autoSearch?: boolean;
-    showReject?: boolean;
     onSaved: (message: string) => void | Promise<void>;
-    onReject?: (match: MatchReviewItem, authorityScope: MatchAuthorityScope) => void;
     onChoose?: (choice: PlayTraceChoice) => Promise<void>;
   } = $props();
 
@@ -618,15 +614,6 @@
       {#if showLyrics}
         <Button variant="secondary" onclick={() => (open = false)}>Done</Button>
       {:else}
-        {#if showReject}
-          <Button
-            variant="destructive"
-            disabled={!selectedScopeEditable}
-            onclick={() => onReject?.(match!, authorityScope)}
-          >
-            Reject candidate
-          </Button>
-        {/if}
         <Button variant="text" onclick={() => (open = false)}>Cancel</Button>
       {/if}
     {/if}

@@ -7,7 +7,7 @@ type Tone = "ok" | "warn" | "stop" | "neutral" | "info";
 export type DuplicateFilter = "all" | "movable" | "manual" | "held";
 
 /** The folder, inside the library folder Allstarr adds songs to, where moved copies wait. Media servers skip it. */
-export const holdingFolder = ".allstarr-quarantine";
+const holdingFolder = ".allstarr-quarantine";
 
 const evidence: Record<DuplicateGroup["evidence"][number], { label: string; detail: string }> = {
   isrc: { label: "Same ISRC", detail: "The files carry the same recording code (ISRC)." },

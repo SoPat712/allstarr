@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MixCard, MixSong } from "../api";
-import { artworkFor, bold, coverFor, hsv } from "./cover-for";
+import { artworkFor, bold, coverFor, hash, hsv } from "./cover-for";
 
 function mix(kind: string, overrides: Partial<MixCard> = {}): MixCard {
   return {
@@ -22,6 +22,11 @@ function mix(kind: string, overrides: Partial<MixCard> = {}): MixCard {
 }
 
 describe("mix gradients", () => {
+  it("keeps the seed stable, unicode names included", () => {
+    expect(hash("")).toBe(2166136261);
+    expect(hash("a")).toBe(3826002220);
+    expect(hash("🎵")).toBe(Math.imul(2166136261 ^ 0x1f3b5, 16777619) >>> 0);
+  });
   it.each([
     "daily-1",
     "discover-weekly",

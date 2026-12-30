@@ -491,7 +491,7 @@ export const neutralReasons = new Set([
   "connection-not-used",
 ]);
 // The service asked Allstarr to wait: the capability is paused, not broken.
-export const pausedReasons = new Set(["ratelimited", "rate-limited", "rate_limited", "http-429", "http_429"]);
+const pausedReasons = new Set(["ratelimited", "rate-limited", "rate_limited", "http-429", "http_429"]);
 
 /** Splits an account's or service's checks into what works, what the service paused and what doesn't work; neutral and
  * stale rows count for none. */
@@ -641,11 +641,8 @@ export function sourceMetrics(provider: ProviderDefinition, health: ProviderHeal
   };
 }
 
-export const supportsPlaybackDiagnostic = (health: ProviderHealth[]) =>
-  health.some(item => ["streaming", "download"].includes(item.capability.toLowerCase()) && item.supported);
-
 // Times past a second read better in seconds.
-export const durationLabel = (milliseconds: number) =>
+const durationLabel = (milliseconds: number) =>
   milliseconds < 1000
     ? `${Number(milliseconds.toFixed(1))} ms`
     : `${(milliseconds / 1000).toFixed(milliseconds < 10_000 ? 1 : 0)} s`;

@@ -1,5 +1,5 @@
 /** How far an edge fades, in pixels; app.css uses the same 1.5rem. */
-export const EDGE_FADE = 24;
+const EDGE_FADE = 24;
 
 /**
  * Marks a row that scrolls sideways with data-edge-start and data-edge-end while more items sit past that edge,

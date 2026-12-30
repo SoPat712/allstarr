@@ -1,4 +1,4 @@
-import { json } from "./api-client";
+import { json, jsonBody } from "./api-client";
 
 /**
  * Better copies are frozen for 3.0: no Library → Better copies tab and no page at its address, and the server's routes
@@ -74,24 +74,15 @@ export type BetterCopyList = {
   csrfToken: string;
 };
 
-export type BetterCopyBatch = { done: BetterCopy[]; refused: { id: string; code: string; error: string }[] };
-
 const base = "/api/admin/library/better-copies";
-
-function post(csrf: string, body: unknown = {}) {
-  return {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Allstarr-CSRF": csrf },
-    body: JSON.stringify(body),
-  };
-}
 
 export const libraryBetterCopies = {
   list: () => json<BetterCopyList>(`${base}?all=true`),
-  get: (id: string) => json<BetterCopy>(`${base}/${encodeURIComponent(id)}`),
-  scan: (csrf: string) => json<{ jobId: string; scan: BetterCopyScan }>(`${base}/scan`, post(csrf)),
-  approve: (id: string, csrf: string) => json<BetterCopy>(`${base}/${encodeURIComponent(id)}/approve`, post(csrf)),
-  dismiss: (id: string, csrf: string) => json<BetterCopy>(`${base}/${encodeURIComponent(id)}/dismiss`, post(csrf)),
-  restore: (id: string, csrf: string) => json<BetterCopy>(`${base}/${encodeURIComponent(id)}/restore`, post(csrf)),
-  approveMany: (ids: string[], csrf: string) => json<BetterCopyBatch>(`${base}/approve`, post(csrf, { ids })),
+  scan: (csrf: string) => json<{ jobId: string; scan: BetterCopyScan }>(`${base}/scan`, jsonBody("POST", {}, csrf)),
+  approve: (id: string, csrf: string) =>
+    json<BetterCopy>(`${base}/${encodeURIComponent(id)}/approve`, jsonBody("POST", {}, csrf)),
+  dismiss: (id: string, csrf: string) =>
+    json<BetterCopy>(`${base}/${encodeURIComponent(id)}/dismiss`, jsonBody("POST", {}, csrf)),
+  restore: (id: string, csrf: string) =>
+    json<BetterCopy>(`${base}/${encodeURIComponent(id)}/restore`, jsonBody("POST", {}, csrf)),
 };

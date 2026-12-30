@@ -11,10 +11,10 @@ export type ResizableTable = {
   setResizing: (key: string | null) => void;
 };
 
-export const minimumColumn = 48;
+const minimumColumn = 48;
 const step = 16;
 
-export function saveWidths(label: string, widths: ColumnWidths) {
+function saveWidths(label: string, widths: ColumnWidths) {
   try {
     const key = `allstarr.table-columns.${label}`;
     if (Object.keys(widths).length) localStorage.setItem(key, JSON.stringify(widths));

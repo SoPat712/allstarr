@@ -185,7 +185,7 @@ export function goBackKeepsSignIn({ from, to }: GoBack) {
 }
 
 /** A held version isn't offered again until a newer one appears. */
-export function isHeldVersion(version: string, heldVersion?: string | null) {
+function isHeldVersion(version: string, heldVersion?: string | null) {
   return Boolean(heldVersion) && compareVersions(version, heldVersion!) <= 0;
 }
 
@@ -264,7 +264,7 @@ export function extensionAddsSentence(capabilities: string[] = []) {
 
 // Extensions that only repeat what Allstarr itself does are not offered for install; one already installed keeps its
 // updates. Each reason is shown where the catalog would have listed it.
-export const redundantExtensions: Readonly<Record<string, string>> = {
+const redundantExtensions: Readonly<Record<string, string>> = {
   "spotiflac-jellyfin": "Allstarr already uses your Jellyfin server directly.",
 };
 

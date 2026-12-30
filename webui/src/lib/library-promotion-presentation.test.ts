@@ -7,7 +7,6 @@ import {
   promotionRequestStatus,
   requestSummary,
   requestLibraryFact,
-  keptQuality,
   promotionGroup,
   promotionProgress,
   promotionTimeline,
@@ -50,10 +49,6 @@ const check = (values: Partial<QualityCheck> = {}): QualityCheck => ({
   ...values,
 });
 describe("promotion presentation", () => {
-  it("shows actual lossless depth and rate or lossy bitrate in kept chips", () => {
-    expect(keptQuality({ codec: "flac", bitDepth: 16, sampleRateHz: 44100 })).toBe("FLAC 16/44");
-    expect(keptQuality({ codec: "aac", sampleRateHz: 44100, bitrateKbps: 256 })).toBe("AAC 256");
-  });
   it("places review runs before completion and never calls placement confirmed", () => {
     expect(promotionGroup(run({ state: "needs-look" }))).toEqual({
       id: "needs-look",

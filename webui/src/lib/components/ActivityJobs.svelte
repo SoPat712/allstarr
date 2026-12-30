@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { RefreshCw } from "@lucide/svelte";
   import Fact from "$lib/components/patterns/Fact.svelte";
   import Facts from "$lib/components/patterns/Facts.svelte";
   import AdvancedFold from "$lib/components/patterns/AdvancedFold.svelte";
@@ -40,7 +41,6 @@
   import GroupedRow from "$lib/components/patterns/GroupedRow.svelte";
   import EmptyState from "$lib/components/patterns/EmptyState.svelte";
   import ErrorState from "$lib/components/patterns/ErrorState.svelte";
-  import ActivityIcon from "$lib/components/ActivityIcon.svelte";
   import ActivityStatusIcon from "$lib/components/ActivityStatusIcon.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
@@ -572,7 +572,7 @@
         title={stateFilter || typeFilter || filter !== "all" ? "No jobs match these filters" : "No background work yet"}
         description="Running, waiting and finished work appears here automatically."
       >
-        {#snippet icon()}<ActivityIcon kind="job" />{/snippet}
+        {#snippet icon()}<RefreshCw size={18} strokeWidth={1.8} aria-hidden="true" />{/snippet}
       </EmptyState>
     {/if}
     {#if hasMore}<nav class="activity-pagination" aria-label="Job pages">

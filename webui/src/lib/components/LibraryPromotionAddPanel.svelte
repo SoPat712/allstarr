@@ -28,7 +28,6 @@
     copyActions,
     onPrevious,
     onNext,
-    onclose,
     onrequestchange,
   }: {
     open?: boolean;
@@ -44,7 +43,6 @@
     copyActions?: Snippet;
     onPrevious?: () => void;
     onNext?: () => void;
-    onclose?: () => void;
     onrequestchange?: () => Promise<void>;
   } = $props();
   let preview = $state<PromotionPreview | null>(null),
@@ -256,5 +254,4 @@
   oncancelrequest={cancelRequest}
   {onPrevious}
   {onNext}
-  {onclose}
 />

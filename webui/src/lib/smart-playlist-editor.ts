@@ -222,7 +222,7 @@ export function rowsFromRules(
   return { match, rows };
 }
 
-export const defaultRecipe = (): MixRecipe => ({
+const defaultRecipe = (): MixRecipe => ({
   size: 30,
   ingredients: [
     { source: "hearted", share: 50 },
