@@ -29,6 +29,13 @@ public sealed class ProviderRouter(
     IProviderOutcomeObserver? observer = null,
     IEffectiveProviderPolicyResolver? effectivePolicies = null) : IProviderRouter, IHouseholdLyricsRoutePlanner
 {
+    private readonly IProviderRegistry registry = registry;
+    private readonly IProviderRouteAccountResolver accounts = accounts;
+    private readonly IProviderRouteHealthSource health = health;
+    private readonly IProviderRouteSidecarSource sidecars = sidecars;
+    private readonly ITrackIdentityService identities = identities;
+    private readonly IProviderOutcomeObserver? observer = observer;
+
     private static readonly IReadOnlySet<ProviderErrorKind> AllowedFallbackFailures =
         new HashSet<ProviderErrorKind>
         {
@@ -58,7 +65,6 @@ public sealed class ProviderRouter(
         ArgumentNullException.ThrowIfNull(request);
         request = ResolveAliases(request);
         RequireTypedContract<TCapability>(request.Capability);
-        var cacheOnly = request.AccountOnly || request.CacheOnly && request.Capability is ProviderCapabilityKind.Streaming or ProviderCapabilityKind.Lyrics;
         request.CancellationToken.ThrowIfCancellationRequested();
         if (request.Deadline <= DateTimeOffset.UtcNow)
         {
@@ -68,369 +74,7 @@ public sealed class ProviderRouter(
         var usePolicy = effectivePolicies == null ? null : !householdLyrics && request.Actor.EffectiveUserId is { } userId
             ? await effectivePolicies.ResolveForUserAsync(userId, request.CancellationToken)
             : await effectivePolicies.ResolveAsync(request.CancellationToken);
-        ProviderUseMode UseMode(ProviderDescriptor provider) => usePolicy?.GetProviderMode(provider.Id) ?? ProviderUsePolicy.DefaultMode(provider);
-        var sourceManual = request.SourceTrackId is { ProviderId: not "allstarr" } source &&
-            registry.TryGet(source.ProviderId, out var sourceDescriptor) && UseMode(sourceDescriptor!) != ProviderUseMode.Automatic;
-
-        var orderedProviders = registry
-            .FindByCapability(request.Capability, includeNonOperational: true)
-            .OrderBy(provider => ExplicitPriority(request, provider.Id))
-            .ThenBy(provider => Priority(request, provider.Id))
-            .ThenBy(provider => provider.Id == "monochrome")
-            .ThenBy(provider => provider.Id, StringComparer.Ordinal)
-            .ToArray();
-        var decisions = new List<ProviderRouteCandidateDecision>(orderedProviders.Length);
-        var candidates = new List<ProviderRouteCandidate<TCapability>>(orderedProviders.Length);
-        var degradedProviders = new HashSet<string>(StringComparer.Ordinal);
-        ProviderExecutionContext? sourceContext = null;
-        // Streaming sources that know no link for the song but read the same service's catalogue as a source that does:
-        // the song's own id there proves it (ServiceCatalog), so they are filled in once the linked ids are known.
-        var sameService = new List<(int Position, int Decision, ProviderRouteCandidate<TCapability> Candidate)>();
-        // The recording the requested song belongs to, once a link has named it.
-        Guid? sourceRecording = request.SourceTrackId is { ProviderId: "allstarr" } own && Guid.TryParse(own.Value, out var ownRecording)
-            ? ownRecording : null;
-        var positions = new Dictionary<ProviderRouteCandidate<TCapability>, int>(ReferenceEqualityComparer.Instance);
-        var position = -1;
-
-        foreach (var provider in orderedProviders)
-        {
-            position++;
-            request.CancellationToken.ThrowIfCancellationRequested();
-            var priority = Priority(request, provider.Id);
-            var descriptor = provider.Capabilities.Single(item => item.Capability == request.Capability);
-            var state = request.ProviderStates.GetValueOrDefault(provider.Id) ??
-                        new ProviderRouteProviderState(provider.Id);
-            ProviderAccountContext? account = null;
-
-            void Reject(string reason) => decisions.Add(new ProviderRouteCandidateDecision(
-                provider.Id,
-                account?.AccountId,
-                ProviderRouteDecisionStatus.Rejected,
-                reason,
-                priority));
-
-            if (!request.Policy.AllowsProvider(provider.Id))
-            {
-                Reject("provider-not-allowed");
-                continue;
-            }
-
-            var useMode = UseMode(provider);
-            var exactSource = request.SourceTrackId?.ProviderId == provider.Id;
-            if (useMode == ProviderUseMode.Off)
-            {
-                Reject("provider-disabled");
-                continue;
-            }
-            if (sourceManual && !exactSource || useMode == ProviderUseMode.ManualOnly &&
-                !exactSource && (request.Purpose != ProviderRoutePurpose.ManualSelection || request.SourceTrackId != null))
-            {
-                Reject("manual-selection-required");
-                continue;
-            }
-
-            if (request.Actor.Kind == ProviderActorKind.PublicRead &&
-                (!(request.Capability == ProviderCapabilityKind.Metadata && descriptor.AccountRequirement == ProviderAccountRequirement.None ||
-                   descriptor.SupportsPublicRead) ||
-                 state.RequestedAccountId.HasValue || state.ExpectedAccountRevision.HasValue))
-            {
-                Reject("public-read-not-allowed");
-                continue;
-            }
-
-            if (!state.CapabilityEnabled)
-            {
-                Reject("capability-disabled");
-                continue;
-            }
-
-            if (!state.ProviderTermsAllowed)
-            {
-                Reject("provider-terms-denied");
-                continue;
-            }
-
-            if (!cacheOnly && !state.RateLimitBudgetAvailable)
-            {
-                Reject("rate-limit-budget-exhausted");
-                continue;
-            }
-
-            if (request.Policy.ExplicitContent == ProviderExplicitContentPolicy.CleanOnly &&
-                state.IsExplicit != false)
-            {
-                Reject(state.IsExplicit == true ? "explicit-content-denied" : "explicit-state-unknown");
-                continue;
-            }
-
-            if (!descriptor.HasUsableImplementation ||
-                !registry.TryGetCapability<TCapability>(provider.Id, request.Capability, out var implementation))
-            {
-                Reject("capability-unavailable");
-                continue;
-            }
-
-            ProviderRouteAccountResolution? resolvedAccount;
-            try
-            {
-                var accountRequest = new ProviderRouteAccountRequest(
-                    request.Actor,
-                    provider.Id,
-                    request.Capability,
-                    state.RequestedAccountId,
-                    state.AllowedAccountScopes == null ? descriptor.AllowedAccountScopes :
-                        descriptor.AllowedAccountScopes.Intersect(state.AllowedAccountScopes).ToArray(),
-                    request.Policy.AllowSharedAccount);
-                resolvedAccount = request.Actor.Kind == ProviderActorKind.PublicRead || descriptor.AccountRequirement == ProviderAccountRequirement.None
-                    ? null
-                    : await (request.Batch?.AccountAsync(accountRequest, () => accounts.ResolveAsync(accountRequest, request.CancellationToken)) ??
-                        accounts.ResolveAsync(accountRequest, request.CancellationToken));
-            }
-            catch (ProviderAccountAudienceDeniedException)
-            {
-                if (descriptor.AccountRequirement == ProviderAccountRequirement.Required || state.RequestedAccountId.HasValue)
-                {
-                    Reject("account-personal-to-another-listener");
-                    continue;
-                }
-                resolvedAccount = null;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                Reject("account-not-authorized");
-                continue;
-            }
-
-            account = resolvedAccount?.Account;
-            if (descriptor.AccountRequirement == ProviderAccountRequirement.Required && account == null)
-            {
-                Reject(health.Get(provider.Id, null, request.Capability).ReasonCode ?? "account-required");
-                continue;
-            }
-
-            if (account != null &&
-                (!account.Enabled ||
-                 resolvedAccount!.CurrentRevision != account.Revision ||
-                 state.ExpectedAccountRevision.HasValue &&
-                 state.ExpectedAccountRevision != resolvedAccount.CurrentRevision))
-            {
-                Reject(!account.Enabled ? "account-disabled" : "account-stale");
-                continue;
-            }
-
-            if (account != null && (!descriptor.AllowedAccountScopes.Contains(account.Scope) ||
-                    state.AllowedAccountScopes != null && !state.AllowedAccountScopes.Contains(account.Scope)))
-            {
-                Reject("account-scope-denied");
-                continue;
-            }
-
-            if (!cacheOnly)
-            {
-                var snapshot = health.Get(provider.Id, account?.AccountId, request.Capability);
-                if (snapshot.AccountRevision.HasValue && snapshot.AccountRevision != account?.Revision)
-                    snapshot = new(ProviderRouteHealthState.Unknown, false);
-                if (snapshot.CircuitOpen)
-                {
-                    Reject("circuit-open");
-                    continue;
-                }
-
-                var healthRejection = snapshot.State switch
-                {
-                    ProviderRouteHealthState.Degraded when request.Capability != ProviderCapabilityKind.Streaming => "health-degraded",
-                    ProviderRouteHealthState.Unavailable => "health-unavailable",
-                    ProviderRouteHealthState.Unauthorized => "health-unauthorized",
-                    _ => null
-                };
-                if (healthRejection != null)
-                {
-                    Reject(snapshot.ReasonCode ?? healthRejection);
-                    continue;
-                }
-                if (snapshot.State == ProviderRouteHealthState.Degraded) degradedProviders.Add(provider.Id);
-
-                if (descriptor.SidecarDependency != null && !sidecars.IsReady(descriptor.SidecarDependency))
-                {
-                    Reject("sidecar-not-ready");
-                    continue;
-                }
-            }
-
-            if (request.Capability == ProviderCapabilityKind.Download &&
-                !request.Policy.AllowManagedDownloads)
-            {
-                Reject("managed-download-denied");
-                continue;
-            }
-
-            if (request.Capability == ProviderCapabilityKind.Download &&
-                !state.StorageCapacityAvailable)
-            {
-                Reject("storage-capacity-unavailable");
-                continue;
-            }
-
-            if (request.Capability == ProviderCapabilityKind.Download &&
-                request.IdempotencyKey == null)
-            {
-                Reject("idempotency-key-required");
-                continue;
-            }
-
-            if (request.Capability is ProviderCapabilityKind.Streaming or ProviderCapabilityKind.Download &&
-                !HasPolicyQuality(state.AvailableQualities, request.Policy.Quality))
-            {
-                Reject("quality-policy-denied");
-                continue;
-            }
-
-            ProviderExecutionContext context;
-            try
-            {
-                context = CreateContext(request, provider.Id, account);
-            }
-            catch (UnauthorizedAccessException)
-            {
-                Reject("execution-policy-denied");
-                continue;
-            }
-
-            ProviderExternalResourceId? targetTrack = null;
-            if (request.SourceTrackId != null)
-            {
-                if (request.SourceTrackId.ProviderId == "allstarr")
-                {
-                    using var matchTiming = PlaybackStartTimings.Current?.Measure(PlaybackStartPhase.Match);
-                    var target = Guid.TryParse(request.SourceTrackId.Value, out var recordingId) && (request.Batch == null ||
-                            !await request.Batch.HasNoLinkAsync(recordingId, provider.Id,
-                                ids => identities.FindLinkedProvidersAsync(ids, request.CancellationToken)))
-                        ? await identities.ResolveTargetAsync(context, recordingId,
-                            new ProviderTrackIdentityTarget(provider.Id, ProviderResourceKind.Track, state.TrackCatalog),
-                            request.CancellationToken)
-                        : null;
-                    if (target?.Verification is not (ProviderIdentityVerification.Verified or ProviderIdentityVerification.Pinned) ||
-                        target.VerificationMethod is "automatic-suggestion" or
-                            ManualTrackAuthorityPolicy.ReleasedProviderVerificationMethod or ManualTrackAuthorityPolicy.ReplacedProviderVerificationMethod)
-                    {
-                        // Only a source with no link at all may take a same-service copy; a released or replaced link
-                        // is the listener's decision and stays refused.
-                        if (target == null && request.Capability == ProviderCapabilityKind.Streaming)
-                            sameService.Add((position, decisions.Count, new(priority, provider, descriptor,
-                                observer == null ? implementation! : ObservedProviderCapabilities.Wrap(implementation!, observer), context, null)));
-                        Reject("verified-identity-required");
-                        continue;
-                    }
-                    targetTrack = target.ExternalId;
-                }
-                else if (request.SourceTrackId.ProviderId.Equals(provider.Id, StringComparison.Ordinal))
-                {
-                    targetTrack = request.SourceTrackId;
-                    sourceContext = context;
-                }
-                else
-                {
-                    using var matchTiming = PlaybackStartTimings.Current?.Measure(PlaybackStartPhase.Match);
-                    sourceContext ??= await CreateSourceContextAsync(request);
-                    if (sourceContext == null)
-                    {
-                        // Links are read through the source's account; a same-service copy needs none.
-                        if (request.Capability == ProviderCapabilityKind.Streaming)
-                            sameService.Add((position, decisions.Count, new(priority, provider, descriptor,
-                                observer == null ? implementation! : ObservedProviderCapabilities.Wrap(implementation!, observer), context, null)));
-                        Reject("source-account-unresolved");
-                        continue;
-                    }
-
-                    var translation = await identities.TranslateAsync(
-                        sourceContext,
-                        request.SourceTrackId,
-                        context,
-                        new ProviderTrackIdentityTarget(
-                            provider.Id,
-                            ProviderResourceKind.Track,
-                            state.TrackCatalog),
-                        request.CancellationToken);
-                    sourceRecording ??= translation.Source?.CanonicalRecordingId;
-                    if (request.Capability is ProviderCapabilityKind.Streaming or ProviderCapabilityKind.Download &&
-                        translation.Source?.Verification == ProviderIdentityVerification.Pinned)
-                    {
-                        Reject("manual-source-pinned");
-                        continue;
-                    }
-                    if (translation.Status != TrackIdentityTranslationStatus.Translated ||
-                        translation.Target?.Verification is not (
-                            ProviderIdentityVerification.Verified or ProviderIdentityVerification.Pinned) ||
-                        translation.Target.VerificationMethod is "automatic-suggestion" or
-                            ManualTrackAuthorityPolicy.ReleasedProviderVerificationMethod or
-                            ManualTrackAuthorityPolicy.ReplacedProviderVerificationMethod)
-                    {
-                        if (translation.Status is TrackIdentityTranslationStatus.SourceNotLinked or TrackIdentityTranslationStatus.TargetNotLinked &&
-                            request.Capability == ProviderCapabilityKind.Streaming)
-                            sameService.Add((position, decisions.Count, new(priority, provider, descriptor,
-                                observer == null ? implementation! : ObservedProviderCapabilities.Wrap(implementation!, observer), context, null)));
-                        Reject("verified-identity-required");
-                        continue;
-                    }
-
-                    targetTrack = translation.Target.ExternalId;
-                }
-            }
-
-            decisions.Add(new ProviderRouteCandidateDecision(
-                provider.Id,
-                account?.AccountId,
-                ProviderRouteDecisionStatus.Accepted,
-                candidates.Count == 0 ? "selected" : "eligible-fallback",
-                priority));
-            var accepted = new ProviderRouteCandidate<TCapability>(
-                priority,
-                provider,
-                descriptor,
-                observer == null ? implementation! : ObservedProviderCapabilities.Wrap(implementation!, observer),
-                context,
-                targetTrack);
-            positions[accepted] = position;
-            candidates.Add(accepted);
-        }
-
-        if (sameService.Count > 0)
-        {
-            // The ids the song is known by: the request's own (even when its source is paused or refused) and each
-            // accepted source's.
-            var known = candidates.Select(candidate => candidate.TrackId)
-                .Prepend(request.SourceTrackId is { ProviderId: not "allstarr" } requested ? requested : null)
-                .OfType<ProviderExternalResourceId>().ToArray();
-            foreach (var (at, decisionIndex, waiting) in sameService)
-            {
-                var id = known.Select(track => ServiceCatalog.SongIdFor(track.ProviderId, track.Value, waiting.Provider.Id))
-                    .FirstOrDefault(value => value != null);
-                if (id == null) continue;
-                var filled = waiting with { TrackId = new(waiting.Provider.Id, ProviderResourceKind.Track, id) };
-                if (!await MayStandInAsync(filled.Context, filled.TrackId!, sourceRecording, request.CancellationToken)) continue;
-                positions[filled] = at;
-                candidates.Add(filled);
-                decisions[decisionIndex] = decisions[decisionIndex] with
-                {
-                    Status = ProviderRouteDecisionStatus.Accepted,
-                    ReasonCode = "eligible-fallback"
-                };
-            }
-            candidates = candidates.OrderBy(candidate => positions[candidate]).ToList();
-        }
-
-        candidates = candidates.OrderBy(candidate => degradedProviders.Contains(candidate.Provider.Id)).ToList();
-        var selected = candidates.FirstOrDefault();
-        decisions = decisions.Select(item => item.Status == ProviderRouteDecisionStatus.Accepted
-            ? item with { ReasonCode = item.ProviderId == selected?.Provider.Id ? "selected" : "eligible-fallback" }
-            : item).ToList();
-        var decision = new ProviderRouteDecisionRecord(
-            request.CorrelationId,
-            request.Capability,
-            selected?.Provider.Id,
-            selected?.Context.Account?.AccountId,
-            decisions.AsReadOnly());
-        return new ProviderRoutePlan<TCapability>(request, candidates.AsReadOnly(), decision);
+        return await new Planner<TCapability>(this, request, usePolicy).PlanAsync();
     }
 
     /// <summary>
@@ -611,6 +255,266 @@ public sealed class ProviderRouter(
         {
             throw new ArgumentException(
                 $"Capability '{capability}' must be planned through '{ProviderRegistrationValidator.CapabilityInterfaces[capability].Name}'.");
+        }
+    }
+
+    /// <summary>Asks each source with the capability, in order, whether it may serve one request, and notes why not.</summary>
+    private sealed class Planner<TCapability>(ProviderRouter router, ProviderRouteRequest request, EffectiveProviderPolicySnapshot? usePolicy)
+        where TCapability : class, IProviderCapability
+    {
+        private readonly bool cacheOnly = request.AccountOnly ||
+            request.CacheOnly && request.Capability is ProviderCapabilityKind.Streaming or ProviderCapabilityKind.Lyrics;
+        // One for each source, in the order they are asked.
+        private readonly List<ProviderRouteCandidateDecision> decisions = [];
+        private readonly List<(int Position, ProviderRouteCandidate<TCapability> Candidate)> candidates = [];
+        private readonly HashSet<string> degradedProviders = new(StringComparer.Ordinal);
+        // Streaming sources that know no link for the song but read the same service's catalogue as a source that does:
+        // the song's own id there proves it (ServiceCatalog), so they are filled in once the linked ids are known.
+        private readonly List<(int Position, ProviderRouteCandidate<TCapability> Candidate)> sameService = [];
+        private bool sourceManual;
+        private ProviderExecutionContext? sourceContext;
+        // The recording the requested song belongs to, once a link has named it.
+        private Guid? sourceRecording;
+
+        public async Task<ProviderRoutePlan<TCapability>> PlanAsync()
+        {
+            if (request.SourceTrackId is { ProviderId: "allstarr" } own && Guid.TryParse(own.Value, out var recording))
+                sourceRecording = recording;
+            sourceManual = request.SourceTrackId is { ProviderId: not "allstarr" } source &&
+                router.registry.TryGet(source.ProviderId, out var sourceDescriptor) && UseMode(sourceDescriptor!) != ProviderUseMode.Automatic;
+            var providers = router.registry
+                .FindByCapability(request.Capability, includeNonOperational: true)
+                .OrderBy(provider => ExplicitPriority(request, provider.Id))
+                .ThenBy(provider => Priority(request, provider.Id))
+                .ThenBy(provider => provider.Id == "monochrome")
+                .ThenBy(provider => provider.Id, StringComparer.Ordinal)
+                .ToArray();
+            for (var position = 0; position < providers.Length; position++)
+            {
+                request.CancellationToken.ThrowIfCancellationRequested();
+                decisions.Add(await DecideAsync(providers[position], position));
+            }
+            if (sameService.Count > 0) await AddSameServiceAsync();
+
+            var ordered = candidates.OrderBy(item => degradedProviders.Contains(item.Candidate.Provider.Id)).ThenBy(item => item.Position)
+                .Select(item => item.Candidate).ToList();
+            var selected = ordered.FirstOrDefault();
+            return new ProviderRoutePlan<TCapability>(request, ordered.AsReadOnly(), new ProviderRouteDecisionRecord(
+                request.CorrelationId,
+                request.Capability,
+                selected?.Provider.Id,
+                selected?.Context.Account?.AccountId,
+                decisions.Select(item => item.Status == ProviderRouteDecisionStatus.Accepted
+                    ? item with { ReasonCode = item.ProviderId == selected?.Provider.Id ? "selected" : "eligible-fallback" }
+                    : item).ToList().AsReadOnly()));
+        }
+
+        private ProviderUseMode UseMode(ProviderDescriptor provider) =>
+            usePolicy?.GetProviderMode(provider.Id) ?? ProviderUsePolicy.DefaultMode(provider);
+
+        private async Task<ProviderRouteCandidateDecision> DecideAsync(ProviderDescriptor provider, int position)
+        {
+            var priority = Priority(request, provider.Id);
+            var descriptor = provider.Capabilities.Single(item => item.Capability == request.Capability);
+            var state = request.ProviderStates.GetValueOrDefault(provider.Id) ?? new ProviderRouteProviderState(provider.Id);
+            ProviderAccountContext? account = null;
+            ProviderRouteCandidateDecision Reject(string reason) =>
+                new(provider.Id, account?.AccountId, ProviderRouteDecisionStatus.Rejected, reason, priority);
+
+            if (PolicyRejection(provider, descriptor, state) is { } denied) return Reject(denied);
+            if (!descriptor.HasUsableImplementation ||
+                !router.registry.TryGetCapability<TCapability>(provider.Id, request.Capability, out var implementation))
+                return Reject("capability-unavailable");
+
+            (account, var accountRejection) = await ResolveAccountAsync(provider, descriptor, state);
+            if (accountRejection != null) return Reject(accountRejection);
+            if ((HealthRejection(provider, descriptor, account) ?? MediaRejection(state)) is { } unfit) return Reject(unfit);
+
+            ProviderExecutionContext context;
+            try
+            {
+                context = CreateContext(request, provider.Id, account);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return Reject("execution-policy-denied");
+            }
+
+            var candidate = new ProviderRouteCandidate<TCapability>(priority, provider, descriptor,
+                router.observer == null ? implementation! : ObservedProviderCapabilities.Wrap(implementation!, router.observer), context, null);
+            if (request.SourceTrackId != null)
+            {
+                var (track, trackRejection, unlinked) = await ResolveTrackAsync(provider, state, context);
+                if (trackRejection != null)
+                {
+                    if (unlinked && request.Capability == ProviderCapabilityKind.Streaming) sameService.Add((position, candidate));
+                    return Reject(trackRejection);
+                }
+                candidate = candidate with { TrackId = track };
+            }
+            candidates.Add((position, candidate));
+            return new(provider.Id, account?.AccountId, ProviderRouteDecisionStatus.Accepted, "eligible-fallback", priority);
+        }
+
+        private string? PolicyRejection(ProviderDescriptor provider, ProviderCapabilityDescriptor descriptor, ProviderRouteProviderState state)
+        {
+            if (!request.Policy.AllowsProvider(provider.Id)) return "provider-not-allowed";
+            var useMode = UseMode(provider);
+            if (useMode == ProviderUseMode.Off) return "provider-disabled";
+            var exactSource = request.SourceTrackId?.ProviderId == provider.Id;
+            if (sourceManual && !exactSource || useMode == ProviderUseMode.ManualOnly &&
+                !exactSource && (request.Purpose != ProviderRoutePurpose.ManualSelection || request.SourceTrackId != null))
+                return "manual-selection-required";
+            if (request.Actor.Kind == ProviderActorKind.PublicRead &&
+                (!(request.Capability == ProviderCapabilityKind.Metadata && descriptor.AccountRequirement == ProviderAccountRequirement.None ||
+                   descriptor.SupportsPublicRead) ||
+                 state.RequestedAccountId.HasValue || state.ExpectedAccountRevision.HasValue))
+                return "public-read-not-allowed";
+            if (!state.CapabilityEnabled) return "capability-disabled";
+            if (!state.ProviderTermsAllowed) return "provider-terms-denied";
+            if (!cacheOnly && !state.RateLimitBudgetAvailable) return "rate-limit-budget-exhausted";
+            if (request.Policy.ExplicitContent == ProviderExplicitContentPolicy.CleanOnly && state.IsExplicit != false)
+                return state.IsExplicit == true ? "explicit-content-denied" : "explicit-state-unknown";
+            return null;
+        }
+
+        private async Task<(ProviderAccountContext? Account, string? Rejection)> ResolveAccountAsync(
+            ProviderDescriptor provider, ProviderCapabilityDescriptor descriptor, ProviderRouteProviderState state)
+        {
+            ProviderRouteAccountResolution? resolved = null;
+            try
+            {
+                if (request.Actor.Kind != ProviderActorKind.PublicRead && descriptor.AccountRequirement != ProviderAccountRequirement.None)
+                {
+                    var accountRequest = new ProviderRouteAccountRequest(
+                        request.Actor,
+                        provider.Id,
+                        request.Capability,
+                        state.RequestedAccountId,
+                        state.AllowedAccountScopes == null ? descriptor.AllowedAccountScopes :
+                            descriptor.AllowedAccountScopes.Intersect(state.AllowedAccountScopes).ToArray(),
+                        request.Policy.AllowSharedAccount);
+                    resolved = await (request.Batch?.AccountAsync(accountRequest, () => router.accounts.ResolveAsync(accountRequest, request.CancellationToken)) ??
+                        router.accounts.ResolveAsync(accountRequest, request.CancellationToken));
+                }
+            }
+            catch (ProviderAccountAudienceDeniedException)
+            {
+                if (descriptor.AccountRequirement == ProviderAccountRequirement.Required || state.RequestedAccountId.HasValue)
+                    return (null, "account-personal-to-another-listener");
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return (null, "account-not-authorized");
+            }
+
+            if (resolved == null)
+                return (null, descriptor.AccountRequirement == ProviderAccountRequirement.Required
+                    ? router.health.Get(provider.Id, null, request.Capability).ReasonCode ?? "account-required" : null);
+            var account = resolved.Account;
+            if (!account.Enabled) return (account, "account-disabled");
+            if (resolved.CurrentRevision != account.Revision ||
+                state.ExpectedAccountRevision.HasValue && state.ExpectedAccountRevision != resolved.CurrentRevision)
+                return (account, "account-stale");
+            if (!descriptor.AllowedAccountScopes.Contains(account.Scope) ||
+                state.AllowedAccountScopes != null && !state.AllowedAccountScopes.Contains(account.Scope))
+                return (account, "account-scope-denied");
+            return (account, null);
+        }
+
+        private string? HealthRejection(ProviderDescriptor provider, ProviderCapabilityDescriptor descriptor, ProviderAccountContext? account)
+        {
+            if (cacheOnly) return null;
+            var snapshot = router.health.Get(provider.Id, account?.AccountId, request.Capability);
+            if (snapshot.AccountRevision.HasValue && snapshot.AccountRevision != account?.Revision)
+                snapshot = new(ProviderRouteHealthState.Unknown, false);
+            if (snapshot.CircuitOpen) return "circuit-open";
+            var rejection = snapshot.State switch
+            {
+                ProviderRouteHealthState.Degraded when request.Capability != ProviderCapabilityKind.Streaming => "health-degraded",
+                ProviderRouteHealthState.Unavailable => "health-unavailable",
+                ProviderRouteHealthState.Unauthorized => "health-unauthorized",
+                _ => null
+            };
+            if (rejection != null) return snapshot.ReasonCode ?? rejection;
+            if (snapshot.State == ProviderRouteHealthState.Degraded) degradedProviders.Add(provider.Id);
+            return descriptor.SidecarDependency != null && !router.sidecars.IsReady(descriptor.SidecarDependency) ? "sidecar-not-ready" : null;
+        }
+
+        private string? MediaRejection(ProviderRouteProviderState state)
+        {
+            if (request.Capability == ProviderCapabilityKind.Download)
+            {
+                if (!request.Policy.AllowManagedDownloads) return "managed-download-denied";
+                if (!state.StorageCapacityAvailable) return "storage-capacity-unavailable";
+                if (request.IdempotencyKey == null) return "idempotency-key-required";
+            }
+            return request.Capability is ProviderCapabilityKind.Streaming or ProviderCapabilityKind.Download &&
+                !HasPolicyQuality(state.AvailableQualities, request.Policy.Quality) ? "quality-policy-denied" : null;
+        }
+
+        /// <summary>
+        /// The requested song's id at this source, or why there is none. Unlinked when nothing links the two yet: only then may
+        /// a same-service copy stand in, since a released or replaced link is the listener's decision and stays refused.
+        /// </summary>
+        private async Task<(ProviderExternalResourceId? Track, string? Rejection, bool Unlinked)> ResolveTrackAsync(
+            ProviderDescriptor provider, ProviderRouteProviderState state, ProviderExecutionContext context)
+        {
+            var source = request.SourceTrackId!;
+            var wanted = new ProviderTrackIdentityTarget(provider.Id, ProviderResourceKind.Track, state.TrackCatalog);
+            if (source.ProviderId == "allstarr")
+            {
+                using var recordingTiming = PlaybackStartTimings.Current?.Measure(PlaybackStartPhase.Match);
+                var target = Guid.TryParse(source.Value, out var recordingId) && (request.Batch == null ||
+                        !await request.Batch.HasNoLinkAsync(recordingId, provider.Id,
+                            ids => router.identities.FindLinkedProvidersAsync(ids, request.CancellationToken)))
+                    ? await router.identities.ResolveTargetAsync(context, recordingId, wanted, request.CancellationToken)
+                    : null;
+                return IsConfirmed(target) ? (target!.ExternalId, null, false) : (null, "verified-identity-required", target == null);
+            }
+            if (source.ProviderId.Equals(provider.Id, StringComparison.Ordinal))
+            {
+                sourceContext = context;
+                return (source, null, false);
+            }
+
+            using var matchTiming = PlaybackStartTimings.Current?.Measure(PlaybackStartPhase.Match);
+            sourceContext ??= await router.CreateSourceContextAsync(request);
+            // Links are read through the source's account; a same-service copy needs none.
+            if (sourceContext == null) return (null, "source-account-unresolved", true);
+            var translation = await router.identities.TranslateAsync(sourceContext, source, context, wanted, request.CancellationToken);
+            sourceRecording ??= translation.Source?.CanonicalRecordingId;
+            if (request.Capability is ProviderCapabilityKind.Streaming or ProviderCapabilityKind.Download &&
+                translation.Source?.Verification == ProviderIdentityVerification.Pinned)
+                return (null, "manual-source-pinned", false);
+            return translation.Status == TrackIdentityTranslationStatus.Translated && IsConfirmed(translation.Target)
+                ? (translation.Target!.ExternalId, null, false)
+                : (null, "verified-identity-required",
+                    translation.Status is TrackIdentityTranslationStatus.SourceNotLinked or TrackIdentityTranslationStatus.TargetNotLinked);
+        }
+
+        private static bool IsConfirmed(TrackIdentityResolution? link) =>
+            link?.Verification is ProviderIdentityVerification.Verified or ProviderIdentityVerification.Pinned &&
+            link.VerificationMethod is not ("automatic-suggestion" or ManualTrackAuthorityPolicy.ReleasedProviderVerificationMethod or
+                ManualTrackAuthorityPolicy.ReplacedProviderVerificationMethod);
+
+        private async Task AddSameServiceAsync()
+        {
+            // The ids the song is known by: the request's own (even when its source is paused or refused) and each
+            // accepted source's.
+            var known = candidates.Select(item => item.Candidate.TrackId)
+                .Prepend(request.SourceTrackId is { ProviderId: not "allstarr" } requested ? requested : null)
+                .OfType<ProviderExternalResourceId>().ToArray();
+            foreach (var (position, waiting) in sameService)
+            {
+                var id = known.Select(track => ServiceCatalog.SongIdFor(track.ProviderId, track.Value, waiting.Provider.Id))
+                    .FirstOrDefault(value => value != null);
+                if (id == null) continue;
+                var filled = waiting with { TrackId = new(waiting.Provider.Id, ProviderResourceKind.Track, id) };
+                if (!await router.MayStandInAsync(filled.Context, filled.TrackId!, sourceRecording, request.CancellationToken)) continue;
+                candidates.Add((position, filled));
+                decisions[position] = decisions[position] with { Status = ProviderRouteDecisionStatus.Accepted, ReasonCode = "eligible-fallback" };
+            }
         }
     }
 }
