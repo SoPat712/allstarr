@@ -133,7 +133,7 @@ public sealed partial class LibraryIndexServiceTests
     public async Task JellyfinDuplicateCleanup_RepointsReferencesAndIsIdempotent(bool unknownReference)
     {
         var winnerId = Guid.Parse("00000000-0000-0000-0000-000000000001");
-        var loserId = Guid.Parse("00000000-0000-0000-0000-000000000002");
+        var loserId = Guid.Parse("00000000-0000-0000-0000-00000000000b");
         var snapshotId = Guid.CreateVersion7();
         var now = _clock.UtcNow;
         var hash = new string('a', 64);
@@ -174,10 +174,10 @@ public sealed partial class LibraryIndexServiceTests
                 PolicyVersion = "fixture",
                 CandidateResultsJson = JsonSerializer.Serialize(new[]
                 {
-                    new { libraryTrackId = loserId, confidence = 0.9, isLocal = true, backendItemId = "local-item" },
-                    new { libraryTrackId = winnerId, confidence = 0.8, isLocal = true, backendItemId = "local-item" },
-                    new { libraryTrackId = Guid.Empty, confidence = 0.9, isLocal = false, backendItemId = "first-fallback" },
-                    new { libraryTrackId = Guid.Empty, confidence = 0.9, isLocal = false, backendItemId = "second-fallback" }
+                    new { libraryTrackId = loserId.ToString("D").ToUpperInvariant(), confidence = 0.9, isLocal = true, backendItemId = "local-item" },
+                    new { libraryTrackId = winnerId.ToString("D"), confidence = 0.8, isLocal = true, backendItemId = "local-item" },
+                    new { libraryTrackId = Guid.Empty.ToString("D"), confidence = 0.9, isLocal = false, backendItemId = "first-fallback" },
+                    new { libraryTrackId = Guid.Empty.ToString("D"), confidence = 0.9, isLocal = false, backendItemId = "second-fallback" }
                 }),
                 ReasonsJson = "[]",
                 WarningsJson = "[]",
@@ -239,7 +239,7 @@ public sealed partial class LibraryIndexServiceTests
                 Assert.Equal(2, await db.LibraryTracks.CountAsync());
                 Assert.Equal(loserId, (await db.ManualTrackOverrides.SingleAsync()).LibraryTrackId);
                 Assert.Equal(loserId, (await db.TrackMatches.SingleAsync()).LibraryTrackId);
-                Assert.Contains(loserId.ToString("D"), (await db.TrackMatches.SingleAsync()).CandidateResultsJson);
+                Assert.Contains(loserId.ToString("D"), (await db.TrackMatches.SingleAsync()).CandidateResultsJson, StringComparison.OrdinalIgnoreCase);
                 var pendingReport = await db.ProblemReports.SingleAsync();
                 pendingReport.ContextJson = pendingReport.ContextJson.Replace("savedReference", "libraryTrackId");
                 await db.SaveChangesAsync();
@@ -262,7 +262,7 @@ public sealed partial class LibraryIndexServiceTests
         Assert.Equal(winnerId, (await verification.ListeningEvents.SingleAsync()).LibraryTrackId);
         var match = await verification.TrackMatches.SingleAsync();
         Assert.Contains(winnerId.ToString("D"), match.CandidateResultsJson);
-        Assert.DoesNotContain(loserId.ToString("D"), match.CandidateResultsJson);
+        Assert.DoesNotContain(loserId.ToString("D"), match.CandidateResultsJson, StringComparison.OrdinalIgnoreCase);
         using var candidates = JsonDocument.Parse(match.CandidateResultsJson);
         Assert.Equal(3, candidates.RootElement.GetArrayLength());
         Assert.Single(candidates.RootElement.EnumerateArray(), item => item.GetProperty("isLocal").GetBoolean());

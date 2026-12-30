@@ -262,18 +262,19 @@ public sealed partial class LibraryIndexService
         Guid newId,
         CancellationToken cancellationToken)
     {
-        var oldText = oldId.ToString("D");
-        var matches = await db.TrackMatches.Where(item => item.CandidateResultsJson.ToLower().Contains(oldText)).ToListAsync(cancellationToken);
+        // LIKE already ignores case, and lower() would copy every stored document while the database is held.
+        var oldText = $"%{oldId:D}%";
+        var matches = await db.TrackMatches.Where(item => EF.Functions.Like(item.CandidateResultsJson, oldText)).ToListAsync(cancellationToken);
         foreach (var item in matches)
             if (!RewriteJson(item.CandidateResultsJson, oldId, newId, out var rewritten, deduplicateCandidates: true)) return false;
             else item.CandidateResultsJson = rewritten;
 
-        var reports = await db.ProblemReports.Where(item => item.ContextJson.ToLower().Contains(oldText)).ToListAsync(cancellationToken);
+        var reports = await db.ProblemReports.Where(item => EF.Functions.Like(item.ContextJson, oldText)).ToListAsync(cancellationToken);
         foreach (var item in reports)
             if (!RewriteJson(item.ContextJson, oldId, newId, out var rewritten)) return false;
             else item.ContextJson = rewritten;
 
-        var playlistResults = await db.PlaylistSyncEntryResults.Where(item => item.DetailsJson.ToLower().Contains(oldText)).ToListAsync(cancellationToken);
+        var playlistResults = await db.PlaylistSyncEntryResults.Where(item => EF.Functions.Like(item.DetailsJson, oldText)).ToListAsync(cancellationToken);
         foreach (var item in playlistResults)
             if (!RewriteJson(item.DetailsJson, oldId, newId, out var rewritten)) return false;
             else item.DetailsJson = rewritten;
