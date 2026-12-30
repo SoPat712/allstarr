@@ -19,7 +19,7 @@ public sealed partial class PersonalMixServiceTests
         var tagQueue = new allstarr.Core.Enrichment.SharedTagQueue(factory, queue, clock);
         foreach (var song in songs.Values)
         {
-            await service.RefreshAfterHistoryResolutionAsync(owner, Guid.NewGuid(), queue);
+            await service.RefreshAfterHistoryResolutionAsync(owner, queue);
             await tagQueue.RefreshListenersAsync(song.CanonicalRecordingId!.Value, default);
         }
         await using var db = factory.CreateDbContext();
@@ -221,9 +221,8 @@ public sealed partial class PersonalMixServiceTests
         await service.ListAsync(owner, "UTC");
         var options = new DurableJobOptions();
         var queue = new DurableJobQueue(factory, options, new(options), clock);
-        var resolutionId = Guid.NewGuid();
-        await service.RefreshAfterHistoryResolutionAsync(owner, resolutionId, queue, default);
-        await service.RefreshAfterHistoryResolutionAsync(owner, resolutionId, queue, default);
+        await service.RefreshAfterHistoryResolutionAsync(owner, queue, default);
+        await service.RefreshAfterHistoryResolutionAsync(owner, queue, default);
         await using var db = factory.CreateDbContext();
         Assert.Single(await db.Jobs.Where(item => item.Type == PersonalMixService.JobType).ToArrayAsync());
         clock.UtcNow += TimeSpan.FromMinutes(15);

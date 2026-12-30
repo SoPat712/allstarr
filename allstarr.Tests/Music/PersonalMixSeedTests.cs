@@ -38,7 +38,7 @@ public sealed class PersonalMixSeedTests
         }
         using var radio = new MusicMixService(gateway.Object);
 
-        var candidates = await radio.SeedCandidatesAsync(MusicObservationsTests.Context(), seed, null, "deezer", "seed", default, capCandidates: true);
+        var candidates = await radio.SeedCandidatesAsync(MusicObservationsTests.Context(), seed, null, "deezer", "seed", default);
 
         Assert.Equal(60, candidates.Count);
         Assert.DoesNotContain(seed, candidates);
@@ -56,18 +56,18 @@ public sealed class PersonalMixSeedTests
     public async Task Provider_seed_resolution_keeps_the_requested_recording_edition()
     {
         var gateway = new Mock<IProtocolProviderGateway>();
-        var seed = new Song { Title = "Seed [A]/[E]", Artist = "Artist [A]", Duration = 180, ExplicitContentLyrics = 1 };
-        var clean = new Song { Title = "Seed", Artist = "Artist", Duration = 180, ExplicitContentLyrics = 0, ExternalProvider = "deezer", ExternalId = "clean" };
-        var explicitSong = new Song { Title = "Seed", Artist = "Artist", Duration = 180, ExplicitContentLyrics = 1, ExternalProvider = "deezer", ExternalId = "explicit" };
-        var related = new Song { Title = "Related", Artist = "Related artist" };
+        var seed = new Song { Id = "seed", Title = "Seed [A]/[E]", Artist = "Artist [A]", Duration = 180, ExplicitContentLyrics = 1 };
+        var clean = new Song { Id = "clean", Title = "Seed", Artist = "Artist", Duration = 180, ExplicitContentLyrics = 0, ExternalProvider = "deezer", ExternalId = "clean" };
+        var explicitSong = new Song { Id = "explicit-song", Title = "Seed", Artist = "Artist", Duration = 180, ExplicitContentLyrics = 1, ExternalProvider = "deezer", ExternalId = "explicit" };
+        var related = new Song { Id = "related", Title = "Related", Artist = "Related artist" };
         gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Metadata)).Returns(["deezer"]);
         gateway.Setup(item => item.SearchAutomaticProviderSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "Seed Artist", 3))
             .ReturnsAsync(ProviderOutcome<IReadOnlyList<Song>>.Success([clean, explicitSong]));
-        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "explicit", 100)).ReturnsAsync([related]);
+        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "explicit", 20)).ReturnsAsync([related]);
         using var radio = new MusicMixService(gateway.Object);
 
         Assert.Contains(related, await radio.SeedCandidatesAsync(MusicObservationsTests.Context(), seed, null, null, null, default));
-        gateway.Verify(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "clean", 100), Times.Never);
+        gateway.Verify(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "clean", It.IsAny<int>()), Times.Never);
     }
 
     [Fact]
@@ -104,12 +104,12 @@ public sealed class PersonalMixSeedTests
     public async Task Seed_candidates_fall_back_independently_for_radio_and_artist_tracks(bool external, bool firstRadio)
     {
         var gateway = new Mock<IProtocolProviderGateway>();
-        var seed = new Song { Title = "Up Up and Away", Artist = "Juice WRLD", Duration = 180 };
-        var first = new Song { Title = seed.Title, Artist = seed.Artist, Duration = 180, ExternalProvider = "apple-musickit", ExternalId = "first" };
-        var second = new Song { Title = seed.Title, Artist = seed.Artist, Duration = 180, ExternalProvider = "deezer", ExternalId = "second" };
-        var radioSong = new Song { Title = "Radio song", Artist = "Related artist" };
-        var artistSong = new Song { Title = "Artist song", Artist = seed.Artist };
-        var relatedSong = new Song { Title = "Related song", Artist = "Related artist" };
+        var seed = new Song { Id = "seed", Title = "Up Up and Away", Artist = "Juice WRLD", Duration = 180 };
+        var first = new Song { Id = "first", Title = seed.Title, Artist = seed.Artist, Duration = 180, ExternalProvider = "apple-musickit", ExternalId = "first" };
+        var second = new Song { Id = "second", Title = seed.Title, Artist = seed.Artist, Duration = 180, ExternalProvider = "deezer", ExternalId = "second" };
+        var radioSong = new Song { Id = "radio-song", Title = "Radio song", Artist = "Related artist" };
+        var artistSong = new Song { Id = "artist-song", Title = "Artist song", Artist = seed.Artist };
+        var relatedSong = new Song { Id = "related-song", Title = "Related song", Artist = "Related artist" };
         gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Metadata)).Returns(["apple-musickit", "deezer", "qobuz"]);
         gateway.Setup(item => item.SearchAutomaticSongsAsync(It.IsAny<ProtocolExecutionContext>(), "Up Up and Away Juice WRLD", 3))
             .ReturnsAsync([first]);
@@ -120,15 +120,15 @@ public sealed class PersonalMixSeedTests
             gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), seed.Artist, 0, 0, 3, match.ExternalProvider))
                 .ReturnsAsync(new SearchResult { Artists = [new() { Name = seed.Artist, ExternalProvider = match.ExternalProvider, ExternalId = "artist" }] });
         }
-        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "apple-musickit", "first", 100))
+        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "apple-musickit", "first", 20))
             .ReturnsAsync(firstRadio ? [radioSong] : []);
-        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "second", 100)).ReturnsAsync([radioSong]);
-        gateway.Setup(item => item.GetArtistTracksAsync(It.IsAny<ProtocolExecutionContext>(), "apple-musickit", "artist")).ReturnsAsync([]);
-        gateway.Setup(item => item.GetArtistTracksAsync(It.Is<ProtocolExecutionContext>(context => !context.IsReadOnly), "deezer", "artist"))
+        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "second", 20)).ReturnsAsync([radioSong]);
+        gateway.Setup(item => item.GetArtistTracksAsync(It.IsAny<ProtocolExecutionContext>(), "apple-musickit", "artist", 20)).ReturnsAsync([]);
+        gateway.Setup(item => item.GetArtistTracksAsync(It.Is<ProtocolExecutionContext>(context => !context.IsReadOnly), "deezer", "artist", 20))
             .ReturnsAsync([artistSong]);
-        gateway.Setup(item => item.GetSimilarArtistsAsync(It.Is<ProtocolExecutionContext>(context => !context.IsReadOnly), "deezer", "artist", 10))
+        gateway.Setup(item => item.GetSimilarArtistsAsync(It.Is<ProtocolExecutionContext>(context => !context.IsReadOnly), "deezer", "artist", 4))
             .ReturnsAsync([new() { Name = "Related artist", ExternalProvider = "deezer", ExternalId = "related" }]);
-        gateway.Setup(item => item.GetArtistTracksAsync(It.Is<ProtocolExecutionContext>(context => !context.IsReadOnly), "deezer", "related"))
+        gateway.Setup(item => item.GetArtistTracksAsync(It.Is<ProtocolExecutionContext>(context => !context.IsReadOnly), "deezer", "related", 5))
             .ReturnsAsync([relatedSong]);
         var logger = new SeedLogger();
         using var radio = new MusicMixService(gateway.Object);
@@ -138,10 +138,10 @@ public sealed class PersonalMixSeedTests
             null, external ? "apple-musickit" : null, external ? "first" : null, default, diagnostics);
         diagnostics.Dispose();
 
-        Assert.Equal([radioSong, artistSong, relatedSong], result);
+        Assert.Equal([artistSong, radioSong, relatedSong], result);
         Assert.Contains("provider similar=1, artist tracks=1, related artists=1, related tracks=1", Assert.Single(logger.Messages));
         gateway.Verify(item => item.SearchAutomaticProviderSongsAsync(It.IsAny<ProtocolExecutionContext>(), "qobuz", It.IsAny<string>(), It.IsAny<int>()), Times.Never);
-        gateway.Verify(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "second", 100), firstRadio ? Times.Never : Times.Once);
+        gateway.Verify(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "second", 20), firstRadio ? Times.Never : Times.Once);
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class PersonalMixSeedTests
                     new() { Name = "Seed artist", ExternalProvider = "deezer", ExternalId = "right" }]
             });
         var track = new Song { Title = "Artist song", Artist = "Seed artist", ExternalProvider = "deezer", ExternalId = "track" };
-        gateway.Setup(item => item.GetArtistTracksAsync(It.Is<ProtocolExecutionContext>(context => !context.IsReadOnly), "deezer", "right"))
+        gateway.Setup(item => item.GetArtistTracksAsync(It.Is<ProtocolExecutionContext>(context => !context.IsReadOnly), "deezer", "right", 20))
             .ReturnsAsync([track]);
         using var radio = new MusicMixService(gateway.Object);
 
@@ -164,7 +164,7 @@ public sealed class PersonalMixSeedTests
             new Artist { Name = "Seed artist" }, "apple-musickit", "original", default);
 
         Assert.Contains(track, result);
-        gateway.Verify(item => item.GetArtistTracksAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "wrong"), Times.Never);
+        gateway.Verify(item => item.GetArtistTracksAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "wrong", It.IsAny<int>()), Times.Never);
     }
 
     [Theory]
@@ -173,14 +173,14 @@ public sealed class PersonalMixSeedTests
     public async Task Seed_candidates_combine_provider_and_similar_track_suggestions(bool artist)
     {
         var gateway = new Mock<IProtocolProviderGateway>();
-        var seed = new Song { Title = "Seed", Artist = "Seed artist", ExternalProvider = "deezer", ExternalId = "seed" };
-        var providerSong = new Song { Title = "Provider song", Artist = "Provider artist" };
-        var suggested = new Song { Title = "Suggested", Artist = "Related artist" };
-        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", 100))
+        var seed = new Song { Id = "seed", Title = "Seed", Artist = "Seed artist", ExternalProvider = "deezer", ExternalId = "seed" };
+        var providerSong = new Song { Id = "provider-song", Title = "Provider song", Artist = "Provider artist" };
+        var suggested = new Song { Id = "suggested", Title = "Suggested", Artist = "Related artist" };
+        gateway.Setup(item => item.GetSimilarSongsAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed", 20))
             .ReturnsAsync([providerSong]);
         gateway.Setup(item => item.SearchAutomaticSongsAsync(It.IsAny<ProtocolExecutionContext>(), "Suggested Related artist", 3))
             .ReturnsAsync([suggested, new Song { Title = "Wrong edition", Artist = "Other" }]);
-        gateway.Setup(item => item.GetArtistTracksAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "artist"))
+        gateway.Setup(item => item.GetArtistTracksAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "artist", 20))
             .ReturnsAsync([seed]);
         var clients = new Mock<IHttpClientFactory>();
         clients.Setup(item => item.CreateClient(nameof(LastFmSimilarTracks))).Returns(() => new HttpClient(new Suggestions()));
@@ -220,7 +220,7 @@ public sealed class PersonalMixSeedTests
         clients.Setup(item => item.CreateClient(nameof(LastFmSimilarTracks))).Returns(client);
         var similar = new LastFmSimilarTracks(clients.Object, new Accounts(), NullLogger<LastFmSimilarTracks>.Instance);
         using var radio = new MusicMixService(gateway.Object, new SimilarSongSources(similar), timeProvider: clock);
-        var start = radio.SeedCandidatesAsync(MusicObservationsTests.Context(), seed, null, "deezer", "seed", default, capCandidates: true);
+        var start = radio.SeedCandidatesAsync(MusicObservationsTests.Context(), seed, null, "deezer", "seed", default);
         await clock.WaitForTimersAsync(TimeSpan.FromSeconds(3));
         clock.Advance(TimeSpan.FromSeconds(3));
 
@@ -239,7 +239,7 @@ public sealed class PersonalMixSeedTests
         var similar = new LastFmSimilarTracks(Mock.Of<IHttpClientFactory>(), accounts.Object, NullLogger<LastFmSimilarTracks>.Instance);
         using var radio = new MusicMixService(Mock.Of<IProtocolProviderGateway>(), new SimilarSongSources(similar), timeProvider: clock);
         var seed = new Song { Title = "Seed", Artist = "Seed artist" };
-        var start = radio.SeedCandidatesAsync(MusicObservationsTests.Context(), seed, null, null, null, default, capCandidates: true);
+        var start = radio.SeedCandidatesAsync(MusicObservationsTests.Context(), seed, null, null, null, default);
         try
         {
             await clock.WaitForTimersAsync(TimeSpan.FromSeconds(3));

@@ -177,7 +177,7 @@ public sealed partial class PersonalMixService(IDbContextFactory<AllstarrDbConte
         return document;
     }
 
-    internal async Task RefreshAfterHistoryResolutionAsync(Guid owner, Guid resolutionId, DurableJobQueue queue, CancellationToken token = default)
+    internal async Task RefreshAfterHistoryResolutionAsync(Guid owner, DurableJobQueue queue, CancellationToken token = default)
     {
         var write = await writes.AcquireAsync(owner.ToString(), token);
         try

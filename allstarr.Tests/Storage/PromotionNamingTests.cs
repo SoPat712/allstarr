@@ -307,19 +307,16 @@ public sealed class PromotionNamingTests
     }
 
     [Fact]
-    public void Tokens_RoundtripOrderedFieldsAndEscapedLiterals()
+    public void Tokens_ReadFieldsAndEscapedLiteralsInOrder()
     {
-        PromotionNamingToken[] tokens = [
+        Assert.True(PromotionNamingTokens.TryParse(@"%artist%/\$100\% \(live\)\, \\%title%.%_extension%", out var tokens));
+        Assert.Equal<PromotionNamingToken>([
             new(PromotionNamingTokenKind.Field, "artist"),
             new(PromotionNamingTokenKind.Literal, "/$100% (live), \\"),
             new(PromotionNamingTokenKind.Field, "title"),
             new(PromotionNamingTokenKind.Literal, "."),
             new(PromotionNamingTokenKind.Field, "_extension")
-        ];
-        var script = PromotionNamingTokens.Compile(tokens);
-        Assert.True(PromotionNamingTokens.TryParse(script, out var parsed));
-        Assert.Equal(tokens, parsed);
-        Assert.Equal(script, PromotionNamingTokens.Compile(parsed));
+        ], tokens);
     }
 
     [Fact]
@@ -328,16 +325,5 @@ public sealed class PromotionNamingTests
         Assert.False(PromotionNamingTokens.TryParse("$lower(%artist%)/%title%", out var tokens));
         Assert.Empty(tokens);
         Assert.False(PromotionNamingTokens.TryParse("%unknown%", out _));
-        Assert.Throws<ArgumentException>(() => PromotionNamingTokens.Compile([new(PromotionNamingTokenKind.Field, "unknown")]));
-    }
-
-    [Fact]
-    public void Tokens_CanBeReorderedAndCompiledBackToAnEquivalentScript()
-    {
-        PromotionNamingToken[] tokens = [new(PromotionNamingTokenKind.Field, "title"),
-            new(PromotionNamingTokenKind.Literal, " - "), new(PromotionNamingTokenKind.Field, "artist")];
-        Assert.Equal("Song - Singer", PromotionNaming.Render(PromotionNamingTokens.Compile(tokens), Fields()).RelativePath);
-        Assert.True(PromotionNamingTokens.TryParse(PromotionNamingTokens.Compile(tokens.Reverse()), out var reversed));
-        Assert.Equal("Singer - Song", PromotionNaming.Render(PromotionNamingTokens.Compile(reversed), Fields()).RelativePath);
     }
 }

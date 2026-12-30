@@ -12,7 +12,7 @@ public sealed partial class MusicMixService
 
     private async Task DiscoverSeedSourcesAsync(ProtocolExecutionContext context, Song? seed, Artist? artist,
         string? provider, string? externalId, CancellationToken cancellationToken, SeedMixDiagnostics? diagnostics,
-        bool includeArtist, List<Song>[] sources)
+        List<Song>[] sources)
     {
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, cancellationToken);
         caller.Token.ThrowIfCancellationRequested();
@@ -104,7 +104,6 @@ public sealed partial class MusicMixService
 
         async Task ArtistsAsync()
         {
-            if (!includeArtist) return;
             var name = MusicLyrics.StripPresentationLabels(seed?.Artist ?? artist?.Name);
             var ownFound = false;
             var relatedFound = false;

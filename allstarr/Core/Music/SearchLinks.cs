@@ -162,11 +162,11 @@ public sealed class SearchLinkResolver(IProtocolProviderGateway providers, Odesl
         var target = link.Kind switch
         {
             SearchLinkKind.Song => await SongAsync(context, link, cancellationToken),
-            SearchLinkKind.Album => await ReadAsync(context, link.Service, async provider =>
+            SearchLinkKind.Album => await ReadAsync(link.Service, async provider =>
                 await providers.GetAlbumAsync(context, provider, link.Id) is { } album && album.Title.Length > 0
                     ? new SearchLinkTarget(SearchLinkKind.Album, Words(album.Artist, album.Title), album.Title, album.Artist) : null,
                 cancellationToken),
-            SearchLinkKind.Artist => await ReadAsync(context, link.Service, async provider =>
+            SearchLinkKind.Artist => await ReadAsync(link.Service, async provider =>
                 await providers.GetArtistAsync(context, provider, link.Id) is { Name.Length: > 0 } artist
                     ? new SearchLinkTarget(SearchLinkKind.Artist, artist.Name, Artist: artist.Name) : null,
                 cancellationToken),
@@ -179,7 +179,7 @@ public sealed class SearchLinkResolver(IProtocolProviderGateway providers, Odesl
 
     private async Task<SearchLinkTarget?> SongAsync(ProtocolExecutionContext context, SearchLink link, CancellationToken cancellationToken)
     {
-        var song = await ReadAsync(context, link.Service, provider => ReadSongAsync(context, provider, link.Id), cancellationToken);
+        var song = await ReadAsync(link.Service, provider => ReadSongAsync(context, provider, link.Id), cancellationToken);
         if (song == null && links != null && OdesliService.BuildTrackUrl(link.Service, link.Id) is { } url)
         {
             IReadOnlyDictionary<string, string> elsewhere;
@@ -190,7 +190,7 @@ public sealed class SearchLinkResolver(IProtocolProviderGateway providers, Odesl
                 elsewhere = new Dictionary<string, string>();
             }
             foreach (var (service, id) in elsewhere.Where(item => item.Key != link.Service))
-                if ((song = await ReadAsync(context, service, provider => ReadSongAsync(context, provider, id), cancellationToken)) != null)
+                if ((song = await ReadAsync(service, provider => ReadSongAsync(context, provider, id), cancellationToken)) != null)
                     break;
         }
         return song == null || song.Title.Length == 0 ? null : new(SearchLinkKind.Song, Words(song.Artist, song.Title), song.Title,
@@ -202,8 +202,7 @@ public sealed class SearchLinkResolver(IProtocolProviderGateway providers, Odesl
         await providers.GetPublicSongAsync(provider, id, context.CancellationToken);
 
     // The link's service under its own name first, then any source that reads the same service (an extension's copy of it).
-    private async Task<T?> ReadAsync<T>(ProtocolExecutionContext context, string service, Func<string, Task<T?>> read,
-        CancellationToken cancellationToken) where T : class
+    private async Task<T?> ReadAsync<T>(string service, Func<string, Task<T?>> read, CancellationToken cancellationToken) where T : class
     {
         var readers = new[] { service }.Concat((providers.GetProviderOrder(ProviderCapabilityKind.Metadata) ?? [])
             .Where(provider => provider != service && OdesliService.NormalizeProviderId(provider) == service)).ToArray();

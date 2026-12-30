@@ -47,40 +47,6 @@ public sealed class ListeningHistoryImportRecord
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
     public long Revision { get; set; }
-
-    public void ExpireWithoutArtifact()
-    {
-        if (State is not (ListeningHistoryImportState.Previewed or ListeningHistoryImportState.Pending or ListeningHistoryImportState.Running)) return;
-        State = ListeningHistoryImportState.Expired;
-        Revision++;
-    }
-}
-
-internal static class ListeningHistoryImportStateTransfer
-{
-    public static HashSet<Guid> ExpireActiveImports(IEnumerable<ListeningHistoryImportRecord> imports)
-    {
-        var jobIds = imports.Where(item => item.State is ListeningHistoryImportState.Previewed or
-                ListeningHistoryImportState.Pending or ListeningHistoryImportState.Running)
-            .Select(item => item.JobId).OfType<Guid>().ToHashSet();
-        foreach (var import in imports) import.ExpireWithoutArtifact();
-        return jobIds;
-    }
-
-    public static void CancelJobs(IEnumerable<DurableJobRecord> jobs, IReadOnlySet<Guid> jobIds, DateTimeOffset now)
-    {
-        foreach (var job in jobs.Where(item => jobIds.Contains(item.Id) &&
-                     item.State is DurableJobState.Pending or DurableJobState.RetryScheduled or DurableJobState.Running))
-        {
-            job.State = DurableJobState.Cancelled;
-            job.CancellationRequestedAt ??= now;
-            job.CompletedAt = now;
-            job.LastAttemptCompletedAt = now;
-            job.LastAttemptOutcome = "cancelled";
-            job.UpdatedAt = now;
-            job.Revision++;
-        }
-    }
 }
 
 public sealed record ListeningHistoryImportPreview(
@@ -521,7 +487,7 @@ public sealed class ListeningHistoryImportService(
         if (record.JobId is { } jobId)
         {
             var job = await db.Jobs.SingleOrDefaultAsync(item => item.Id == jobId && item.OwnerUserId == scope.OwnerUserId, cancellationToken);
-            if (job != null) ListeningHistoryImportStateTransfer.CancelJobs([job], new HashSet<Guid> { jobId }, clock.UtcNow);
+            if (job?.State is DurableJobState.Pending or DurableJobState.RetryScheduled or DurableJobState.Running) Cancel(job, clock.UtcNow);
         }
 
         var provenance = $"history-import:{importId:N}:";
@@ -546,6 +512,17 @@ public sealed class ListeningHistoryImportService(
         await transaction.CommitAsync(cancellationToken);
         artifacts.Delete(importId);
         return new(removedListens);
+    }
+
+    private static void Cancel(DurableJobRecord job, DateTimeOffset now)
+    {
+        job.State = DurableJobState.Cancelled;
+        job.CancellationRequestedAt ??= now;
+        job.CompletedAt = now;
+        job.LastAttemptCompletedAt = now;
+        job.LastAttemptOutcome = "cancelled";
+        job.UpdatedAt = now;
+        job.Revision++;
     }
 
     private async Task<ListeningHistoryImportPreviewResult?> QueueAsync(

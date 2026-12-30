@@ -115,17 +115,6 @@ public sealed class ListeningHistoryEditsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AnotherAppsPlayOfASongAllstarrHeardWithinTenMinutesIsTheSamePlay()
-    {
-        await PlayAsync(_listener, "Get Lucky (feat. Pharrell Williams)", "Daft Punk", _now.AddMinutes(-30));
-
-        Assert.True(await _edits.HeardHereAsync(_scope, "Get Lucky", "Daft Punk, Pharrell Williams", null, null, _now.AddMinutes(-26), default));
-        Assert.False(await _edits.HeardHereAsync(_scope, "Get Lucky", "Daft Punk", null, null, _now.AddMinutes(-10), default));
-        Assert.False(await _edits.HeardHereAsync(_scope, "Instant Crush", "Daft Punk", null, null, _now.AddMinutes(-30), default));
-        Assert.False(await _edits.HeardHereAsync(new(_other, "jellyfin", "main"), "Get Lucky", "Daft Punk", null, null, _now.AddMinutes(-30), default));
-    }
-
-    [Fact]
     public async Task PlaysListNewestFirstWithTheirIdsAndPageByTime()
     {
         var older = await PlayAsync(_listener, "Get Lucky", "Daft Punk", _now.AddHours(-2));

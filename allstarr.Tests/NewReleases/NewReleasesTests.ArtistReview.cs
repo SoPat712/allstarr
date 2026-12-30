@@ -15,7 +15,7 @@ public sealed partial class NewReleasesTests
         var index = ArtistIndex(administrator: _first);
         Artist[] artists = [new() { Name = "ARTIST", ExternalProvider = "deezer", ExternalId = "namesake" }];
         var search = new MusicSearchService(Mock.Of<IProtocolProviderGateway>(), artistLinks: new LibraryArtistLinks(index, _queue, _clock));
-        await search.RecordArtistCandidatesAsync(ArtistReviewContext(_first), ["Artist"], artists, default);
+        await search.RecordArtistCandidatesAsync(ArtistReviewContext(_first), ["Artist"], artists);
         await index.RecordCandidatesAsync(_second, ["Artist"], artists);
         await using var db = _factory.CreateDbContext();
         Assert.Equal(1, await db.ExternalMetadataSnapshots.CountAsync(row => row.ResourceKind == "library-artist-candidate"));

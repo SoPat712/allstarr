@@ -111,7 +111,7 @@ public sealed class LyricsRefreshService(LyricsRefreshStore store, IDbContextFac
                 if (events != null) await events.LyricsAsync(state.CanonicalRecordingId, user.Id, automatic: true);
                 if (index != null && RichLyricsMapper.Map(best.Lyrics) is { } rich)
                     await index.StoreAsync(context, song, state.CanonicalRecordingId, rich, expectedProvenance: best.Lyrics?.CacheProvenance);
-                if (sidecars != null) await sidecars.UpgradeAsync(context, state.CanonicalRecordingId, song, best.Lyrics!, token);
+                if (sidecars != null) await sidecars.UpgradeAsync(state.CanonicalRecordingId, song, best.Lyrics!, token);
             }
             if (changedSongs.Count > 0)
             {

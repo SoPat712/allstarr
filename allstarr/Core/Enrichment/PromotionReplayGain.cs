@@ -132,12 +132,6 @@ public sealed class PromotionReplayGain(MediaConversionGate? conversions = null)
 
     public static string FormatPeak(double peak) => peak.ToString("0.00000000", CultureInfo.InvariantCulture);
 
-    internal static (double GainDb, double Peak) ParseSummary(string output)
-    {
-        var (gain, peak, _) = ParseLoudness(output);
-        return (gain, peak);
-    }
-
     /// <summary>The gain and true peak, plus the integrated loudness itself when the audio is not silent.</summary>
     internal static (double GainDb, double Peak, double? Loudness) ParseLoudness(string output)
     {
@@ -156,9 +150,6 @@ public sealed class PromotionReplayGain(MediaConversionGate? conversions = null)
             throw new InvalidDataException("ReplayGain returned invalid true peak.");
         return (loudness <= -70 ? 0 : TargetLufs - loudness, Math.Pow(10, peakDb / 20), loudness <= -70 ? null : loudness);
     }
-
-    internal static string BuildAlbumFilter(int tracks) =>
-        BuildAlbumFilter(Enumerable.Repeat("FL=c0|FR=c1", tracks).ToArray());
 
     internal static string BuildAlbumFilter(IReadOnlyList<string> mappings)
     {

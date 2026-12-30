@@ -2,7 +2,6 @@ using allstarr.Core.Jobs;
 using allstarr.Core.Operations;
 using allstarr.Core.Playback;
 using allstarr.Core.Storage;
-using allstarr.Services.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Intelligence;
@@ -22,8 +21,6 @@ public sealed record ListeningPlayPage(IReadOnlyList<ListeningPlayRow> Plays, Da
 public sealed class ListeningHistoryEdits(IDbContextFactory<AllstarrDbContext> factory, DurableJobQueue jobs, IPlatformClock clock,
     ListeningStatsService? stats = null)
 {
-    /// <summary>A play another app reports within this long of one Allstarr heard itself is the same play.</summary>
-    public static readonly TimeSpan OwnPlayWindow = TimeSpan.FromMinutes(10);
     private static readonly DateTimeOffset Earliest = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     public async Task<ListeningPlayPage> ListAsync(IntelligenceScope scope, int limit, DateTimeOffset? before, CancellationToken token)
@@ -111,27 +108,6 @@ public sealed class ListeningHistoryEdits(IDbContextFactory<AllstarrDbContext> f
         return new(play.Id, play.Title, play.Artist, play.Album, (play.ListenedAt ?? play.StartedAt)!.Value, play.SourceKind,
             play.CanonicalRecordingId != null);
     }
-
-    /// <summary>Whether Allstarr itself heard this song within <see cref="OwnPlayWindow"/> of the given time.</summary>
-    public async Task<bool> HeardHereAsync(IntelligenceScope scope, string title, string artist, string? isrc, string? recordingMbid,
-        DateTimeOffset at, CancellationToken token)
-    {
-        var from = at - OwnPlayWindow;
-        var to = at + OwnPlayWindow;
-        await using var db = await factory.CreateDbContextAsync(token);
-        var nearby = await Scoped(db, scope).AsNoTracking().Where(item => item.SourceKind == "protocol" &&
-                (item.StartedAt >= from && item.StartedAt <= to || item.ListenedAt >= from && item.ListenedAt <= to))
-            .Select(item => new { item.Title, item.Artist, item.Isrc, item.RecordingMusicBrainzId })
-            .Take(200).ToListAsync(token);
-        var name = Key(title);
-        var main = Key(FuzzyMatcher.SplitCredits(artist).FirstOrDefault());
-        return nearby.Any(play =>
-            isrc != null && string.Equals(play.Isrc, isrc, StringComparison.OrdinalIgnoreCase) ||
-            recordingMbid != null && string.Equals(play.RecordingMusicBrainzId, recordingMbid, StringComparison.OrdinalIgnoreCase) ||
-            name.Length > 0 && main.Length > 0 && Key(play.Title) == name && Key(FuzzyMatcher.SplitCredits(play.Artist).FirstOrDefault()) == main);
-    }
-
-    private static string Key(string? value) => FuzzyMatcher.NormalizeForMatching(FuzzyMatcher.StripDecorators(value ?? ""));
 
     private static IQueryable<ListeningEventRecord> Scoped(AllstarrDbContext db, IntelligenceScope scope) =>
         db.ListeningEvents.Where(item => item.OwnerUserId == scope.OwnerUserId && item.Protocol == scope.Protocol &&

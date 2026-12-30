@@ -113,24 +113,7 @@ public sealed partial class PersonalMixService
             }
             var json = JsonSerializer.Serialize(prepared, DocumentJson);
             var version = (saved?.SnapshotVersion ?? 0) + 1;
-            db.ExternalMetadataSnapshots.Add(new()
-            {
-                Id = Guid.CreateVersion7(),
-                OwnerUserId = owner,
-                ProviderAccountId = account.Id,
-                ProviderId = account.ProviderId,
-                ResourceKind = PreparedFeedKind,
-                ExternalIdHash = key,
-                SnapshotVersion = version,
-                Protocol = user.BackendType,
-                BackendInstanceId = user.BackendInstanceId,
-                BackendPrincipalId = user.BackendPrincipalId,
-                ProviderRevision = account.Revision.ToString(CultureInfo.InvariantCulture),
-                CorrelationId = "service-feeds",
-                PayloadJson = json,
-                PayloadSha256 = Hash(json),
-                RetrievedAt = clock.UtcNow
-            });
+            AddFeedSnapshot(db, user, account, PreparedFeedKind, key, version, json);
             await db.SaveChangesAsync(token);
             if (coverImages != null) WarmCovers(owner, [prepared]);
             await PlaylistSnapshotRetention.PruneDocumentsAsync(rows.Where(item => item.SnapshotVersion <= version - KeptDocuments), token);
@@ -198,6 +181,14 @@ public sealed partial class PersonalMixService
         var rows = db.ExternalMetadataSnapshots.Where(item => item.OwnerUserId == user.Id && item.ProviderAccountId == account.Id &&
             item.ResourceKind == kind && item.ExternalIdHash == key);
         var version = (await rows.MaxAsync(item => (int?)item.SnapshotVersion, token) ?? 0) + 1;
+        AddFeedSnapshot(db, user, account, kind, key, version, json);
+        // Two overlapping preparations can remember the same thing at once; either copy will do.
+        try { await db.SaveChangesAsync(token); }
+        catch (DbUpdateException) { return; }
+        await PlaylistSnapshotRetention.PruneDocumentsAsync(rows.Where(item => item.SnapshotVersion < version), token);
+    }
+
+    private void AddFeedSnapshot(AllstarrDbContext db, UserRecord user, ProviderAccountRecord account, string kind, string key, int version, string json) =>
         db.ExternalMetadataSnapshots.Add(new()
         {
             Id = Guid.CreateVersion7(),
@@ -216,11 +207,6 @@ public sealed partial class PersonalMixService
             PayloadSha256 = Hash(json),
             RetrievedAt = clock.UtcNow
         });
-        // Two overlapping preparations can remember the same thing at once; either copy will do.
-        try { await db.SaveChangesAsync(token); }
-        catch (DbUpdateException) { return; }
-        await PlaylistSnapshotRetention.PruneDocumentsAsync(rows.Where(item => item.SnapshotVersion < version), token);
-    }
 
     private async Task<PersonalMix> PreparedServiceFeedAsync(UserRecord user, PersonalMix card, CancellationToken token) =>
         (await PreparedServiceFeedsAsync(user, [card], token))[card.Id];

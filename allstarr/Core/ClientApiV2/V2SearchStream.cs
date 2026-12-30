@@ -173,7 +173,7 @@ public sealed partial class V2SearchStream(IProtocolProviderGateway providers, M
             search.Snapshots.Complete(late);
             await publishing.WaitAsync(publishingStop.Token);
             LogAnswers(search.Timings(), late);
-            if (!token.IsCancellationRequested) http.Response.OnCompleted(() => RecordArtistsAsync(search, disconnected));
+            if (!token.IsCancellationRequested) http.Response.OnCompleted(() => RecordArtistsAsync(search));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (IOException) when (disconnected.IsCancellationRequested) { }
@@ -423,14 +423,10 @@ public sealed partial class V2SearchStream(IProtocolProviderGateway providers, M
         catch (Exception error) when (error is not OperationCanceledException || !search.Token.IsCancellationRequested) { return null; }
     }
 
-    private async Task RecordArtistsAsync(SearchRun search, CancellationToken disconnected)
+    private async Task RecordArtistsAsync(SearchRun search)
     {
-        try
-        {
-            if (search.Owned.IsCompletedSuccessfully)
-                await music.RecordArtistCandidatesAsync(search.Execution, ArtistNames(search.Owned.Result), search.SeenArtists, disconnected);
-        }
-        catch (OperationCanceledException) when (disconnected.IsCancellationRequested) { }
+        if (search.Owned.IsCompletedSuccessfully)
+            await music.RecordArtistCandidatesAsync(search.Execution, ArtistNames(search.Owned.Result), search.SeenArtists);
     }
 
     // A line is serialized in full before any of it is written, so a cancellation never leaves the app half a snapshot.

@@ -262,8 +262,7 @@ public sealed partial class MusicSearchService(
         return artist.Length > 0 && title.Length > 0 && artist == otherArtist && title == otherTitle;
     }
 
-    internal static IReadOnlyList<List<Song>> PartitionMetadataRecordings(IEnumerable<Song> songs,
-        Func<Song, Song, bool>? compatibleEvidence = null)
+    internal static IReadOnlyList<List<Song>> PartitionMetadataRecordings(IEnumerable<Song> songs)
     {
         var rows = songs.ToArray();
         var groups = new List<List<Song>>();
@@ -284,7 +283,7 @@ public sealed partial class MusicSearchService(
             (allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(left.ExternalProvider ?? "") !=
              allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(right.ExternalProvider ?? "") ||
              sparse && RecordingDuration(left) is not > 0 && RecordingDuration(right) is not > 0) &&
-            MetadataRecordingsMatch(left, right, sparse) && compatibleEvidence?.Invoke(left, right) != false;
+            MetadataRecordingsMatch(left, right, sparse);
         foreach (var song in rows.Where(song => RecordingDuration(song) is > 0))
         {
             var group = GroupsFor(song).FirstOrDefault(members => members.All(member => Compatible(member, song, false)));
@@ -485,7 +484,7 @@ public sealed partial class MusicSearchService(
                 // Service artists that open to nothing stay out; same-named ones are checked for next time.
                 ProbeArtists(context, artists, nativeArtists.Select(item => item.Name));
                 artists = artists.Where(artist => !IsEmptyArtist(artist)).ToList();
-                await RecordArtistCandidatesAsync(context, nativeArtists.Select(item => item.Name).ToArray(), artists, enrichmentToken);
+                await RecordArtistCandidatesAsync(context, nativeArtists.Select(item => item.Name).ToArray(), artists);
                 IReadOnlySet<string>? linkedArtists = null;
                 if (request.HideLinkedProviderArtists)
                     using (RequestTiming.Current?.Stage("artists"))
@@ -673,7 +672,7 @@ public sealed partial class MusicSearchService(
         saved.Values.SelectMany(links => links).Select(link => ArtistKey(link.ProviderId, link.ArtistId)).ToHashSet(StringComparer.Ordinal);
 
     public async Task RecordArtistCandidatesAsync(ProtocolExecutionContext context, IReadOnlyCollection<string> names,
-        IReadOnlyCollection<Artist> artists, CancellationToken token)
+        IReadOnlyCollection<Artist> artists)
     {
         if (artistLinks == null || context.Actor?.EffectiveUserId is not { } owner) return;
         var shown = artists.Where(artist => !IsEmptyArtist(artist)).ToArray();

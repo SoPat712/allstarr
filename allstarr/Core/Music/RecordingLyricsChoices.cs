@@ -90,78 +90,21 @@ public sealed class RecordingLyricsChoices : IRecordingLyricsChoices
         string scope,
         LyricsChoiceRevision expected)
     {
-        var token = RequireContext(context);
-        var source = LyricsVersions.Validate(sourceId);
-        var targetScope = ParseScope(scope);
-        ArgumentNullException.ThrowIfNull(expected);
-        var authorization = await AuthorizeAsync(
-            context,
-            recordingId,
-            requireAdministrator: targetScope == ChoiceScope.Household,
-            token);
-
-        try
-        {
-            await using var db = await _factory.CreateDbContextAsync(token);
-            await using var transaction = await db.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable,
-                token);
-            await RevalidateForWriteAsync(db, context, authorization, targetScope == ChoiceScope.Household, token);
-            var rows = await ReadRowsAsync(
-                db,
-                authorization.CanonicalRecordingId,
-                authorization.UserId,
-                token);
-            EnsureExpected(rows, expected);
-
-            var personal = rows.Personal;
-            var household = rows.Household;
-            var target = targetScope == ChoiceScope.Personal ? personal : household;
-            if (target != null && target.SourceId.Equals(source, StringComparison.Ordinal))
-            {
-                await transaction.CommitAsync(token);
-                return Project(personal, household);
-            }
-
-            var now = _clock.UtcNow;
-            if (target == null)
-            {
-                target = new RecordingLyricsChoiceRecord
-                {
-                    Id = Guid.CreateVersion7(),
-                    CanonicalRecordingId = authorization.CanonicalRecordingId,
-                    OwnerUserId = targetScope == ChoiceScope.Personal ? authorization.UserId : null,
-                    SourceId = source,
-                    CreatedAt = now,
-                    UpdatedAt = now,
-                    Revision = 1
-                };
-                db.RecordingLyricsChoices.Add(target);
-                if (targetScope == ChoiceScope.Personal) personal = target;
-                else household = target;
-            }
-            else
-            {
-                target.SourceId = source;
-                target.UpdatedAt = now;
-                target.Revision = checked(target.Revision + 1);
-            }
-
-            AddAudit(db, context, authorization, "choice.set", source, targetScope, now);
-            await db.SaveChangesAsync(token);
-            await transaction.CommitAsync(token);
-            if (_events != null) await _events.LyricsAsync(authorization.CanonicalRecordingId, targetScope == ChoiceScope.Personal ? authorization.UserId : null);
-            return Project(personal, household);
-        }
-        catch (Exception exception) when (IsConflict(exception))
-        {
-            throw Conflict();
-        }
+        ArgumentNullException.ThrowIfNull(context);
+        return await ChangeAsync(context, recordingId, LyricsVersions.Validate(sourceId), scope, expected);
     }
 
     public async Task<RecordingLyricsChoiceLayers> ClearAsync(
         ProtocolExecutionContext context,
         Guid recordingId,
+        string scope,
+        LyricsChoiceRevision expected) => await ChangeAsync(context, recordingId, null, scope, expected);
+
+    // A null source takes the scope's choice back. Refused unless the choices are still the ones the caller saw.
+    private async Task<RecordingLyricsChoiceLayers> ChangeAsync(
+        ProtocolExecutionContext context,
+        Guid recordingId,
+        string? source,
         string scope,
         LyricsChoiceRevision expected)
     {
@@ -188,28 +131,42 @@ public sealed class RecordingLyricsChoices : IRecordingLyricsChoices
                 token);
             EnsureExpected(rows, expected);
 
-            var personal = rows.Personal;
-            var household = rows.Household;
-            var target = targetScope == ChoiceScope.Personal ? personal : household;
-            if (target == null)
+            var target = targetScope == ChoiceScope.Personal ? rows.Personal : rows.Household;
+            if (string.Equals(target?.SourceId, source, StringComparison.Ordinal))
             {
                 await transaction.CommitAsync(token);
-                return Project(personal, household);
+                return Project(rows.Personal, rows.Household);
             }
 
             var now = _clock.UtcNow;
-            var source = target.SourceId;
-            target.RevokedAt = now;
-            target.UpdatedAt = now;
-            target.Revision = checked(target.Revision + 1);
-            if (targetScope == ChoiceScope.Personal) personal = null;
-            else household = null;
+            if (target == null)
+            {
+                target = new RecordingLyricsChoiceRecord
+                {
+                    Id = Guid.CreateVersion7(),
+                    CanonicalRecordingId = authorization.CanonicalRecordingId,
+                    OwnerUserId = targetScope == ChoiceScope.Personal ? authorization.UserId : null,
+                    SourceId = source!,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                    Revision = 1
+                };
+                db.RecordingLyricsChoices.Add(target);
+            }
+            else
+            {
+                if (source == null) target.RevokedAt = now;
+                else target.SourceId = source;
+                target.UpdatedAt = now;
+                target.Revision = checked(target.Revision + 1);
+            }
 
-            AddAudit(db, context, authorization, "choice.clear", source, targetScope, now);
+            AddAudit(db, context, authorization, source == null ? "choice.clear" : "choice.set", target.SourceId, targetScope, now);
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
             if (_events != null) await _events.LyricsAsync(authorization.CanonicalRecordingId, targetScope == ChoiceScope.Personal ? authorization.UserId : null);
-            return Project(personal, household);
+            var chosen = source == null ? null : target;
+            return targetScope == ChoiceScope.Personal ? Project(chosen, rows.Household) : Project(rows.Personal, chosen);
         }
         catch (Exception exception) when (IsConflict(exception))
         {

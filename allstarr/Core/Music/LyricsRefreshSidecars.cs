@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using allstarr.Core.Downloads;
 using allstarr.Core.ManagedFiles;
-using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using allstarr.Models.Lyrics;
@@ -11,7 +10,7 @@ namespace allstarr.Core.Music;
 
 public sealed class LyricsRefreshSidecars(IDbContextFactory<AllstarrDbContext> factory, ILogger<LyricsRefreshSidecars> logger)
 {
-    public async Task UpgradeAsync(ProtocolExecutionContext context, Guid recording, Song song, LyricsInfo candidate, CancellationToken token)
+    public async Task UpgradeAsync(Guid recording, Song song, LyricsInfo candidate, CancellationToken token)
     {
         if (LyricsVersions.ProviderId(candidate.Source ?? "") == "spicylyrics") return;
         await using var db = await factory.CreateDbContextAsync(token);

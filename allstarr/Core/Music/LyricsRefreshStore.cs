@@ -73,7 +73,7 @@ public sealed class LyricsRefreshStore(IDbContextFactory<AllstarrDbContext> fact
                 {
                     changes?.RecordingChanged(owner, recording);
                     if (events != null) await events.LyricsAsync(recording, owner, automatic: true);
-                    if (sidecars != null) await sidecars.UpgradeAsync(context, recording, prior.Song, lyrics!, context.CancellationToken);
+                    if (sidecars != null) await sidecars.UpgradeAsync(recording, prior.Song, lyrics!, context.CancellationToken);
                 }
                 return;
             }
@@ -232,29 +232,6 @@ public sealed class LyricsRefreshStore(IDbContextFactory<AllstarrDbContext> fact
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
         return improved;
-    }
-
-    public async Task<bool> RevertAsync(Guid owner, Guid recording, CancellationToken token)
-    {
-        await using var db = await factory.CreateDbContextAsync(token);
-        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token);
-        var row = await db.RecordingLyricsRefreshes.SingleOrDefaultAsync(item => item.OwnerUserId == owner && item.CanonicalRecordingId == recording, token);
-        if (row?.PreviousJson == null || await PinnedAsync(db, recording, owner, token)) return false;
-        (row.PayloadJson, row.PreviousJson) = (row.PreviousJson, row.PayloadJson);
-        var snapshot = Read(row.PayloadJson);
-        var score = LyricsQuality.Evaluate(snapshot.Lyrics, snapshot.Song, snapshot.DurationMs);
-        row.SourceId = snapshot.Lyrics?.Source ?? "";
-        row.Score = score?.Score ?? -1;
-        row.TargetDurationMilliseconds = LyricsQuality.Duration(snapshot.Song, snapshot.DurationMs);
-        row.WordSynced = score?.Reasons.Contains("synced_words") == true;
-        row.Reason = "Restored previous lyrics";
-        row.NextCheckAt = clock.UtcNow.AddDays(7);
-        row.Revision++;
-        await db.SaveChangesAsync(token);
-        await transaction.CommitAsync(token);
-        changes?.RecordingChanged(owner, recording);
-        if (events != null) await events.LyricsAsync(recording, owner, automatic: true);
-        return true;
     }
 
     private async Task<LyricsPickShares> SharesAsync(CancellationToken token) =>

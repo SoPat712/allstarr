@@ -24,7 +24,7 @@ public sealed class PromotionReplayGainTests
                 Peak: -1.0 dBFS
             """;
 
-        var result = PromotionReplayGain.ParseSummary(output);
+        var result = PromotionReplayGain.ParseLoudness(output);
 
         Assert.Equal(-7.5, result.GainDb);
         Assert.Equal(Math.Pow(10, -1.0 / 20), result.Peak, 8);
@@ -60,7 +60,7 @@ public sealed class PromotionReplayGainTests
     [InlineData(-6.0, -12.0)]
     public void Gain_TargetsMinusEighteenLufs(double loudness, double expected)
     {
-        var result = PromotionReplayGain.ParseSummary(FormattableString.Invariant($"""
+        var result = PromotionReplayGain.ParseLoudness(FormattableString.Invariant($"""
             Integrated loudness:
                 I: {loudness} LUFS
             True peak:
@@ -74,7 +74,7 @@ public sealed class PromotionReplayGainTests
     [Fact]
     public void Silence_HasZeroGainAndPeak()
     {
-        var result = PromotionReplayGain.ParseSummary("Integrated loudness:\nI: -70.0 LUFS\nTrue peak:\nPeak: -inf dBFS");
+        var result = PromotionReplayGain.ParseLoudness("Integrated loudness:\nI: -70.0 LUFS\nTrue peak:\nPeak: -inf dBFS");
 
         Assert.Equal(0, result.GainDb);
         Assert.Equal(0, result.Peak);
@@ -83,7 +83,7 @@ public sealed class PromotionReplayGainTests
     [Fact]
     public void AudioBelowTheAbsoluteGate_DoesNotReceiveExtremePositiveGain()
     {
-        var result = PromotionReplayGain.ParseSummary("Integrated loudness:\nI: -70.0 LUFS\nTrue peak:\nPeak: -80.0 dBFS");
+        var result = PromotionReplayGain.ParseLoudness("Integrated loudness:\nI: -70.0 LUFS\nTrue peak:\nPeak: -80.0 dBFS");
 
         Assert.Equal(0, result.GainDb);
         Assert.Equal(0.0001, result.Peak, 8);
@@ -96,7 +96,7 @@ public sealed class PromotionReplayGainTests
     [InlineData("Integrated loudness:\nI: -12 LUFS\nSample peak:\nPeak: -1 dBFS")]
     public void Summary_RejectsMissingOrInvalidMeasurements(string output)
     {
-        Assert.Throws<InvalidDataException>(() => PromotionReplayGain.ParseSummary(output));
+        Assert.Throws<InvalidDataException>(() => PromotionReplayGain.ParseLoudness(output));
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class PromotionReplayGainTests
     [Fact]
     public void AlbumFilter_ConcatenatesCompletePcmStreamsBeforeMeasuring()
     {
-        var filter = PromotionReplayGain.BuildAlbumFilter(3);
+        var filter = PromotionReplayGain.BuildAlbumFilter(["FL=c0|FR=c1", "FL=c0|FR=c1", "FL=c0|FR=c1"]);
 
         Assert.Contains("[0:a:0]", filter);
         Assert.Contains("[1:a:0]", filter);

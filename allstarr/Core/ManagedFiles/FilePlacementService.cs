@@ -122,7 +122,7 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
         await WriteJournalAsync(journal, pending, cancellationToken);
         try
         {
-            var method = await MaterializeAsync(request, source, staging, cancellationToken);
+            var method = await MaterializeAsync(source, staging, cancellationToken);
             var stagedFingerprint = await FingerprintAsync(staging, cancellationToken);
             if (!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(fingerprint), Convert.FromHexString(stagedFingerprint)))
                 throw new IOException("The staged managed file failed content verification.");
@@ -297,7 +297,7 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
         ManagedFilePlacementMethod? PlacementMethod,
         DateTimeOffset CreatedAt);
 
-    private async Task<ManagedFilePlacementMethod> MaterializeAsync(ManagedFilePlacementRequest request, string source, string staging, CancellationToken cancellationToken)
+    private async Task<ManagedFilePlacementMethod> MaterializeAsync(string source, string staging, CancellationToken cancellationToken)
     {
         // Hardlinks remain disabled until immutability is represented by a durable
         // lease. A caller boolean cannot prevent later tagging of the shared inode.

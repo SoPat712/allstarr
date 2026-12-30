@@ -177,17 +177,6 @@ public sealed class LyricsRefreshTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task PreviousChoiceSurvivesRestartAndCanBeRestored()
-    {
-        await store.ObserveAsync(Context, Song, Lyrics("line"), 120_000);
-        var state = (await store.DueAsync(null, null, 25, default)).Single();
-        Assert.True(await store.CompleteAsync(state, Lyrics("word"), "source recovered", default));
-        var restarted = new LyricsRefreshStore(factory, clock);
-        Assert.True(await restarted.RevertAsync(owner, recording, default));
-        Assert.Equal("old", (await restarted.CurrentAsync(owner, recording, default))!.Lyrics!.Source);
-    }
-
-    [Fact]
     public async Task HealthyWordLyricsAndSourcesUnableToImproveAreSkipped()
     {
         await store.ObserveAsync(Context, Song, Lyrics("word"), 120_000);

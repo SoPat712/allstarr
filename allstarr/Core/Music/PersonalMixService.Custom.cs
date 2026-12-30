@@ -297,7 +297,7 @@ public sealed partial class PersonalMixService
         {
             using var phase = diagnostics?.Phase("radio");
             return await radio.SeedCandidatesAsync(context, seed, artist, parsed.isExternal ? parsed.provider : null,
-                parsed.isExternal ? parsed.externalId : null, token, diagnostics, capCandidates: true);
+                parsed.isExternal ? parsed.externalId : null, token, diagnostics);
         }
     }
 

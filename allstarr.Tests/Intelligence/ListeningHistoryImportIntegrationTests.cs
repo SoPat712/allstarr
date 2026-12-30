@@ -364,6 +364,25 @@ public sealed partial class ListeningHistoryImportIntegrationTests : IAsyncLifet
     }
 
     [Fact]
+    public async Task RemoveImportCancelsItsWaitingJob()
+    {
+        var service = new ListeningHistoryImportService(
+            _factory, _importers, _artifacts, _importOptions, _clock, _jobs);
+        var preview = await PreviewAsync(service, "Remove me", "7777777777777777777777");
+        await service.ApplyAsync(_scope, preview.ImportId, preview.Revision, CancellationToken.None);
+        var waiting = await service.GetAsync(_scope, preview.ImportId, CancellationToken.None);
+
+        Assert.NotNull(await service.RemoveAsync(_scope, preview.ImportId, waiting!.Revision, CancellationToken.None));
+
+        await using var verify = await _factory.CreateDbContextAsync();
+        var job = await verify.Jobs.SingleAsync(item => item.Type == ListeningHistoryImportJobHandler.JobTypeName);
+        Assert.Equal(DurableJobState.Cancelled, job.State);
+        Assert.Equal(_clock.UtcNow, job.CompletedAt);
+        Assert.Equal("cancelled", job.LastAttemptOutcome);
+        Assert.Equal(_clock.UtcNow, job.LastAttemptCompletedAt);
+    }
+
+    [Fact]
     public async Task FailedApplyPersistsSafeOperationalMetadataWithoutImportContent()
     {
         var service = new ListeningHistoryImportService(

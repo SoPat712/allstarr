@@ -12,36 +12,6 @@ public sealed record PromotionNamingToken(PromotionNamingTokenKind Kind, string 
 
 public static class PromotionNamingTokens
 {
-    public static string Compile(IEnumerable<PromotionNamingToken> tokens)
-    {
-        ArgumentNullException.ThrowIfNull(tokens);
-        var script = new StringBuilder();
-        foreach (var token in tokens)
-        {
-            ArgumentNullException.ThrowIfNull(token);
-            ArgumentNullException.ThrowIfNull(token.Value);
-            if (token.Kind == PromotionNamingTokenKind.Field)
-            {
-                if (!PromotionNaming.IsSupportedVariable(token.Value))
-                    throw new ArgumentException("The token contains an unsupported field.", nameof(tokens));
-                script.Append('%').Append(token.Value).Append('%');
-            }
-            else if (token.Kind == PromotionNamingTokenKind.Literal)
-            {
-                foreach (var character in token.Value)
-                {
-                    if (character is '$' or '%' or '(' or ')' or ',' or '\\') script.Append('\\');
-                    script.Append(character);
-                }
-            }
-            else throw new ArgumentException("The token kind is not supported.", nameof(tokens));
-        }
-        var result = script.ToString();
-        if (PromotionNaming.Validate(result).Count > 0)
-            throw new ArgumentException("The tokens do not produce a valid naming expression.", nameof(tokens));
-        return result;
-    }
-
     /// <summary>Returns false when a script needs functions or contains invalid syntax.</summary>
     public static bool TryParse(string script, out IReadOnlyList<PromotionNamingToken> tokens)
     {
