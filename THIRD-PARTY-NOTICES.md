@@ -65,40 +65,41 @@ come with Entity Framework Core's design-time package, which the project copies 
 | [Cronos](https://github.com/HangfireIO/Cronos) | 0.11.1 | MIT |
 | [Humanizer.Core](https://github.com/Humanizr/Humanizer) | 2.14.1 | MIT |
 | [Jint](https://github.com/sebastienros/jint) | 4.19.0 | BSD-2-Clause |
-| [Microsoft.AspNetCore.Authentication.OpenIdConnect](https://asp.net/) | 10.0.9 | MIT |
-| [Microsoft.AspNetCore.OpenApi](https://asp.net/) | 10.0.9 | MIT |
+| [Microsoft.AspNetCore.Authentication.OpenIdConnect](https://asp.net/) | 10.0.16 | MIT |
+| [Microsoft.AspNetCore.OpenApi](https://asp.net/) | 10.0.16 | MIT |
+| [Microsoft.Bcl.Cryptography](https://dot.net/) | 10.0.2 | MIT |
 | [Microsoft.Build.Framework](http://go.microsoft.com/fwlink/?LinkId=624683) | 18.0.2 | MIT |
 | [Microsoft.CodeAnalysis.Common](https://github.com/dotnet/roslyn) | 5.0.0 | MIT |
 | [Microsoft.CodeAnalysis.CSharp](https://github.com/dotnet/roslyn) | 5.0.0 | MIT |
 | [Microsoft.CodeAnalysis.CSharp.Workspaces](https://github.com/dotnet/roslyn) | 5.0.0 | MIT |
 | [Microsoft.CodeAnalysis.Workspaces.Common](https://github.com/dotnet/roslyn) | 5.0.0 | MIT |
 | [Microsoft.CodeAnalysis.Workspaces.MSBuild](https://github.com/dotnet/roslyn) | 5.0.0 | MIT |
-| [Microsoft.Data.Sqlite.Core](https://docs.microsoft.com/dotnet/standard/data/sqlite/) | 10.0.9 | MIT |
-| [Microsoft.EntityFrameworkCore](https://docs.microsoft.com/ef/core/) | 10.0.9 | MIT |
-| [Microsoft.EntityFrameworkCore.Abstractions](https://docs.microsoft.com/ef/core/) | 10.0.9 | MIT |
-| [Microsoft.EntityFrameworkCore.Design](https://docs.microsoft.com/ef/core/) | 10.0.9 | MIT |
-| [Microsoft.EntityFrameworkCore.Relational](https://docs.microsoft.com/ef/core/) | 10.0.9 | MIT |
-| [Microsoft.EntityFrameworkCore.Sqlite.Core](https://docs.microsoft.com/ef/core/) | 10.0.9 | MIT |
-| [Microsoft.Extensions.DependencyModel](https://dot.net/) | 10.0.9 | MIT |
-| [Microsoft.IdentityModel.Abstractions](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet) | 8.0.1 | MIT |
-| [Microsoft.IdentityModel.JsonWebTokens](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet) | 8.0.1 | MIT |
-| [Microsoft.IdentityModel.Logging](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet) | 8.0.1 | MIT |
-| [Microsoft.IdentityModel.Protocols](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet) | 8.0.1 | MIT |
-| [Microsoft.IdentityModel.Protocols.OpenIdConnect](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet) | 8.0.1 | MIT |
-| [Microsoft.IdentityModel.Tokens](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet) | 8.0.1 | MIT |
-| [Microsoft.OpenApi](https://github.com/Microsoft/OpenAPI.NET) | 2.10.0 | MIT |
+| [Microsoft.Data.Sqlite.Core](https://docs.microsoft.com/dotnet/standard/data/sqlite/) | 10.0.16 | MIT |
+| [Microsoft.EntityFrameworkCore](https://docs.microsoft.com/ef/core/) | 10.0.16 | MIT |
+| [Microsoft.EntityFrameworkCore.Abstractions](https://docs.microsoft.com/ef/core/) | 10.0.16 | MIT |
+| [Microsoft.EntityFrameworkCore.Design](https://docs.microsoft.com/ef/core/) | 10.0.16 | MIT |
+| [Microsoft.EntityFrameworkCore.Relational](https://docs.microsoft.com/ef/core/) | 10.0.16 | MIT |
+| [Microsoft.EntityFrameworkCore.Sqlite.Core](https://docs.microsoft.com/ef/core/) | 10.0.16 | MIT |
+| [Microsoft.Extensions.DependencyModel](https://dot.net/) | 10.0.16 | MIT |
+| [Microsoft.IdentityModel.Abstractions](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet) | 8.19.2 | MIT |
+| [Microsoft.IdentityModel.JsonWebTokens](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet) | 8.19.2 | MIT |
+| [Microsoft.IdentityModel.Logging](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet) | 8.19.2 | MIT |
+| [Microsoft.IdentityModel.Protocols](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet) | 8.19.2 | MIT |
+| [Microsoft.IdentityModel.Protocols.OpenIdConnect](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet) | 8.19.2 | MIT |
+| [Microsoft.IdentityModel.Tokens](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet) | 8.19.2 | MIT |
+| [Microsoft.OpenApi](https://github.com/Microsoft/OpenAPI.NET) | 2.13.0 | MIT |
 | [Microsoft.VisualStudio.SolutionPersistence](https://github.com/microsoft/vs-solutionpersistence) | 1.0.52 | MIT |
 | [Mono.TextTemplating](https://github.com/mono/t4) | 3.0.0 | MIT |
-| [Newtonsoft.Json](https://www.newtonsoft.com/json) | 13.0.3 | MIT |
+| [Newtonsoft.Json](https://www.newtonsoft.com/json) | 13.0.4 | MIT |
 | [Otp.NET](https://github.com/kspearrin/Otp.NET) | 1.4.1 | MIT |
 | [SkiaSharp](https://go.microsoft.com/fwlink/?linkid=868515) | 4.150.1 | MIT |
 | [SkiaSharp.NativeAssets.Linux.NoDependencies](https://go.microsoft.com/fwlink/?linkid=868515) | 4.150.1 | MIT |
 | [SkiaSharp.NativeAssets.macOS](https://go.microsoft.com/fwlink/?linkid=868515) | 4.150.1 | MIT |
 | [SkiaSharp.NativeAssets.Win32](https://go.microsoft.com/fwlink/?linkid=868515) | 4.150.1 | MIT |
-| [SQLitePCLRaw.bundle_e_sqlite3](https://www.nuget.org/packages/SQLitePCLRaw.bundle_e_sqlite3/2.1.13) | 2.1.13 | Apache-2.0 |
-| [SQLitePCLRaw.core](https://www.nuget.org/packages/SQLitePCLRaw.core/2.1.13) | 2.1.13 | Apache-2.0 |
-| [SQLitePCLRaw.lib.e_sqlite3](https://www.nuget.org/packages/SQLitePCLRaw.lib.e_sqlite3/2.1.13) | 2.1.13 | Apache-2.0 |
-| [SQLitePCLRaw.provider.e_sqlite3](https://www.nuget.org/packages/SQLitePCLRaw.provider.e_sqlite3/2.1.13) | 2.1.13 | Apache-2.0 |
+| [SQLitePCLRaw.bundle_e_sqlite3](https://www.nuget.org/packages/SQLitePCLRaw.bundle_e_sqlite3/2.1.14) | 2.1.14 | Apache-2.0 |
+| [SQLitePCLRaw.core](https://www.nuget.org/packages/SQLitePCLRaw.core/2.1.14) | 2.1.14 | Apache-2.0 |
+| [SQLitePCLRaw.lib.e_sqlite3](https://www.nuget.org/packages/SQLitePCLRaw.lib.e_sqlite3/2.1.14) | 2.1.14 | Apache-2.0 |
+| [SQLitePCLRaw.provider.e_sqlite3](https://www.nuget.org/packages/SQLitePCLRaw.provider.e_sqlite3/2.1.14) | 2.1.14 | Apache-2.0 |
 | [Swashbuckle.AspNetCore.Swagger](https://github.com/domaindrivendev/Swashbuckle.AspNetCore) | 10.2.3 | MIT |
 | [Swashbuckle.AspNetCore.SwaggerGen](https://github.com/domaindrivendev/Swashbuckle.AspNetCore) | 10.2.3 | MIT |
 | [Swashbuckle.AspNetCore.SwaggerUI](https://github.com/domaindrivendev/Swashbuckle.AspNetCore) | 10.2.3 | MIT |
@@ -108,7 +109,7 @@ come with Entity Framework Core's design-time package, which the project copies 
 | [System.Composition.Hosting](https://dot.net/) | 9.0.0 | MIT |
 | [System.Composition.Runtime](https://dot.net/) | 9.0.0 | MIT |
 | [System.Composition.TypedParts](https://dot.net/) | 9.0.0 | MIT |
-| [System.IdentityModel.Tokens.Jwt](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet) | 8.0.1 | MIT |
+| [System.IdentityModel.Tokens.Jwt](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet) | 8.19.2 | MIT |
 | [TagLibSharp](https://github.com/mono/taglib-sharp) | 2.3.0 | LGPL-2.1-only |
 
 ## Dashboard packages
@@ -151,7 +152,7 @@ Code that arrives inside the packages above or the base image and carries its ow
 
 | Component | Version | License | Where |
 | --- | --- | --- | --- |
-| [.NET and ASP.NET Core runtime](https://github.com/dotnet/dotnet) | 10.0.9 | MIT | From the `mcr.microsoft.com/dotnet/aspnet` base image |
+| [.NET and ASP.NET Core runtime](https://github.com/dotnet/dotnet) | 10.0.16 | MIT | From the `mcr.microsoft.com/dotnet/aspnet` base image |
 | [SQLite](https://sqlite.org/copyright.html) | bundled by `SQLitePCLRaw.lib.e_sqlite3` | LicenseRef-Public-Domain | The database engine, compiled into the `e_sqlite3` native library |
 | [Skia](https://skia.org) | bundled by `SkiaSharp` native assets | BSD-3-Clause | Image drawing for covers; SkiaSharp's own third-party notices list Skia's dependencies |
 | [Swagger UI](https://github.com/swagger-api/swagger-ui) | bundled by `Swashbuckle.AspNetCore.SwaggerUI` | Apache-2.0 | The API explorer page on the dashboard port |
@@ -160,10 +161,10 @@ Code that arrives inside the packages above or the base image and carries its ow
 
 | Component | Version | License | Where |
 | --- | --- | --- | --- |
-| [mcr.microsoft.com/dotnet/aspnet](https://github.com/dotnet/dotnet-docker) | 10.0.9 (Ubuntu 24.04) | MIT (image); Ubuntu packages under their own licenses | Base of the `allstarr` image |
+| [mcr.microsoft.com/dotnet/aspnet](https://github.com/dotnet/dotnet-docker) | 10.0.16 (Ubuntu 24.04) | MIT (image); Ubuntu packages under their own licenses | Base of the `allstarr` image |
 | [python](https://github.com/docker-library/python) | 3.12.11-slim-bookworm (Debian 12) | PSF-2.0 (Python); Debian packages under their own licenses | Base of the `session-verifier` and `apple-gateway` images |
 | [node](https://github.com/nodejs/docker-node) | 22.23.1-alpine3.23 | MIT | Build stage only: builds the dashboard; nothing from it is in the final image |
-| [mcr.microsoft.com/dotnet/sdk](https://github.com/dotnet/dotnet-docker) | 10.0.301 | MIT | Build stage only: compiles Allstarr; nothing from it is in the final image |
+| [mcr.microsoft.com/dotnet/sdk](https://github.com/dotnet/dotnet-docker) | 10.0.405 | MIT | Build stage only: compiles Allstarr; nothing from it is in the final image |
 
 System packages installed in the images by their Dockerfiles, at the version the base image's distribution
 provides when the image is built:

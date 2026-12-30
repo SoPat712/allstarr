@@ -489,8 +489,8 @@ public sealed class ComposeContractTests
     {
         var dockerfile = File.ReadAllText(Path.Combine(_repositoryRoot, "Dockerfile"));
 
-        Assert.Contains("sdk:10.0.301@sha256:", dockerfile, StringComparison.Ordinal);
-        Assert.Contains("aspnet:10.0.9@sha256:", dockerfile, StringComparison.Ordinal);
+        Assert.Contains("sdk:10.0.405@sha256:", dockerfile, StringComparison.Ordinal);
+        Assert.Contains("aspnet:10.0.16@sha256:", dockerfile, StringComparison.Ordinal);
         Assert.Contains("node:22.23.1-alpine3.23@sha256:", dockerfile, StringComparison.Ordinal);
         Assert.Contains("COPY webui/package.json webui/package-lock.json", dockerfile, StringComparison.Ordinal);
         Assert.Contains("COPY --from=webui /src/webui/build ./wwwroot/", dockerfile, StringComparison.Ordinal);
@@ -509,7 +509,7 @@ public sealed class ComposeContractTests
         var workflow = File.ReadAllText(Path.Combine(_repositoryRoot, ".github", "workflows", "ci.yml"));
 
         Assert.DoesNotContain("postgres", workflow, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("DOTNET_VERSION: \"10.0.301\"", workflow, StringComparison.Ordinal);
+        Assert.Contains("DOTNET_VERSION: \"10.0.405\"", workflow, StringComparison.Ordinal);
         Assert.Contains("NODE_VERSION: \"22.23.1\"", workflow, StringComparison.Ordinal);
         Assert.Contains("working-directory: webui", workflow, StringComparison.Ordinal);
         Assert.Contains("npm run check", workflow, StringComparison.Ordinal);

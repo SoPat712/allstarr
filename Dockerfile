@@ -16,7 +16,7 @@ COPY allstarr/AppVersion.cs /src/allstarr/AppVersion.cs
 RUN npm run build
 
 # Build stage
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.301@sha256:ea8bde36c11b6e7eec2656d0e59101d4462f6bd630730f2c8201ed0572b295d5 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60 AS build
 WORKDIR /src
 
 COPY allstarr.sln .
@@ -41,7 +41,7 @@ RUN dotnet publish allstarr/allstarr.csproj -c Release --no-restore -o /app/publ
 COPY .env.example /app/publish/
 
 # Runtime stage
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.9@sha256:7644f992230d35cf230017189d4038c0ae0f7388b13f4f7ae1900a155bafb597
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16@sha256:482bca7e7729e4a3231f67968b91a9ae167943e8d9f1c9b3e8f4ec0216c3afeb
 ARG ALLSTARR_VERSION
 LABEL org.opencontainers.image.version="${ALLSTARR_VERSION}"
 WORKDIR /app
