@@ -92,6 +92,36 @@ internal sealed class ExtensionDownloadPostProcessor
         }
     }
 
+    /// <summary>
+    /// Moves the sound of a WebM file into Ogg as it is, since few players and tag readers open WebM. Returns the codec,
+    /// or null for a file that isn't WebM, which stays as it was.
+    /// </summary>
+    public async Task<string?> WebmToOggAsync(string path, long maximumBytes, CancellationToken cancellationToken)
+    {
+        var magic = new byte[4];
+        await using (var file = File.OpenRead(path))
+            if (await file.ReadAtLeastAsync(magic, magic.Length, false, cancellationToken) < magic.Length ||
+                !magic.AsSpan().SequenceEqual((ReadOnlySpan<byte>)[0x1A, 0x45, 0xDF, 0xA3])) return null;
+        var output = Path.Combine(Path.GetDirectoryName(path)!, $"convert-{Guid.NewGuid():N}.ogg");
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(timeout);
+        try
+        {
+            await run("ffmpeg", ["-v", "error", "-nostdin", "-y", "-threads", "1", "-protocol_whitelist", "file",
+                "-f", "matroska", "-i", path, "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy",
+                "-fs", maximumBytes.ToString(CultureInfo.InvariantCulture), "-f", "ogg", output], output, maximumBytes, limit.Token);
+            var codec = (await AudioMediaFacts.ReadFileAsync(output, limit.Token))?.Media.Codec;
+            if (codec is not ("opus" or "vorbis")) throw new InvalidDataException();
+            File.Move(output, path, overwrite: true);
+            return codec;
+        }
+        catch (Exception exception) when (exception is not LocalCapacityException && !cancellationToken.IsCancellationRequested)
+        {
+            throw new InvalidDataException(exception is Win32Exception { NativeErrorCode: 2 } ? ToolsUnavailableMessage : ConversionFailureMessage, exception);
+        }
+        finally { File.Delete(output); }
+    }
+
     private static ExtensionMediaProcessingDiagnostic Diagnostic(ProcessingState state, Exception exception, string failure) =>
         new(state.Operation, state.Step,
             exception.Data["MediaValidationCheck"] is ValidationCheck check ? $"{failure} ({check.Name})" : failure,

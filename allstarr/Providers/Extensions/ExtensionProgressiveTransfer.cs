@@ -100,6 +100,12 @@ internal sealed partial class ExtensionProgressiveTransfer(TimeProvider clock, b
                     _ => ("application/octet-stream", "unknown")
                 }
             };
+            // It is played once it has been moved into an Ogg file.
+            if (media.Item2 == "webm")
+            {
+                Ready.TrySetResult(false);
+                return;
+            }
             path = sourcePath;
             committedPath = finalPath;
             immutableCopy = capture;

@@ -1399,6 +1399,11 @@ public static class SpotiFlacExtensionCompatibility
               result.output_extension = '.' + processed.container;
               result.audio_codec = processed.codec;
             }
+            var oggCodec = host.WebmToOgg(path);
+            if (oggCodec) {
+              result.actual_extension = oggCodec === 'opus' ? '.opus' : '.ogg';
+              result.audio_codec = oggCodec;
+            }
             var extension = String(result.actual_extension || result.output_extension || path.substring(path.lastIndexOf('.')) || '.audio').toLowerCase();
             if (extension.charAt(0) !== '.') extension = '.' + extension;
             var artifactId = safeId + extension;

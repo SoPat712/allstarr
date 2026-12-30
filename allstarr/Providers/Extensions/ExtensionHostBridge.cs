@@ -547,6 +547,14 @@ public partial class ExtensionHostBridge
         }
     }
 
+    /// <summary>Puts a WebM download into an Ogg file and returns its codec; null for a download that isn't WebM.</summary>
+    public string? WebmToOgg(string path)
+    {
+        var scope = RequireFileScope();
+        return DownloadPostProcessor.WebmToOggAsync(scope.ResolveTemporaryPath(path), scope.MaximumBytes, scope.CancellationToken)
+            .GetAwaiter().GetResult();
+    }
+
     public object CommitFile(string path, string artifactId)
     {
         var scope = RequireFileScope();

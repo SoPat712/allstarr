@@ -2,6 +2,7 @@ using allstarr.Core.Playback;
 using System.ComponentModel;
 using System.Text.Json;
 using allstarr.Core.Extensions;
+using allstarr.Core.Music;
 using Microsoft.Extensions.Configuration;
 
 namespace allstarr.Tests;
@@ -476,6 +477,41 @@ public sealed class ExtensionDownloadConversionTests : IAsyncLifetime
         Assert.Equal("m4a", media.Container);
         Assert.Equal("alac", media.Codec);
         Assert.Equal(original, await File.ReadAllBytesAsync(input));
+        Assert.Single(Directory.GetFiles(root));
+    }
+
+    [MediaToolsFact]
+    public async Task WebmToOgg_KeepsTheSoundAndLeavesOtherFilesAlone()
+    {
+        var processor = new ExtensionDownloadPostProcessor(TimeSpan.FromSeconds(10));
+        Assert.Null(await processor.WebmToOggAsync(input, 100_000, default));
+        await AssertOriginalAsync();
+        await ExtensionDownloadDecryptionTests.RunAsync("ffmpeg", ["-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i",
+            "sine=frequency=440:duration=2", "-ac", "2", "-ar", "48000", "-c:a", "libopus", "-f", "webm", input]);
+
+        Assert.Equal("opus", await processor.WebmToOggAsync(input, 100_000, default));
+
+        var facts = await new ProviderAudioVerifier().VerifyFileAsync(input, new("audio/ogg", "opus", "opus"), 2, default);
+        Assert.Equal(("ogg", "opus"), (facts.Media.Container, facts.Media.Codec));
+        Assert.Single(Directory.GetFiles(root));
+    }
+
+    [Fact]
+    public async Task WebmToOgg_RefusesWhatCannotBeCopiedAndCleansUp()
+    {
+        byte[] webm = [0x1A, 0x45, 0xDF, 0xA3, 0];
+        await File.WriteAllBytesAsync(input, webm);
+        async Task<string> Run(string executable, IEnumerable<string> arguments, string? output, long limit, CancellationToken token)
+        {
+            await File.WriteAllBytesAsync(output!, [1], token);
+            throw new InvalidDataException();
+        }
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new ExtensionDownloadPostProcessor(TimeSpan.FromSeconds(5), Run).WebmToOggAsync(input, 100_000, default));
+
+        Assert.Equal(ExtensionDownloadPostProcessor.ConversionFailureMessage, error.Message);
+        Assert.Equal(webm, await File.ReadAllBytesAsync(input));
         Assert.Single(Directory.GetFiles(root));
     }
 
