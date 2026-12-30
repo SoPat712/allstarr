@@ -76,6 +76,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     [InlineData("reauthentication", "blocked")]
     [InlineData("challenge", "blocked")]
     [InlineData("verification", "blocked")]
+    [InlineData("unplayable", "unplayable")]
     [InlineData("transient", "unavailable")]
     [InlineData("canceled", null)]
     [InlineData("local-capacity", null)]
@@ -89,6 +90,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             "reauthentication" => new ProviderError(ProviderErrorKind.AccountNeedsReauthentication),
             "challenge" => ProviderError.BlockedByChallenge(),
             "verification" => ProviderError.DownloadVerificationRequired(),
+            "unplayable" => new ProviderError(ProviderErrorKind.IncompatibleMedia),
             "transient" => new ProviderError(ProviderErrorKind.TransientFailure),
             "canceled" => new ProviderError(ProviderErrorKind.Canceled),
             _ => ProviderError.LocalCapacity()

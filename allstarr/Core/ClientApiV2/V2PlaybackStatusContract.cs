@@ -50,7 +50,7 @@ public sealed record V2PlaybackAttempt(
     [property: JsonPropertyName("providerId")] string ProviderId,
     [property: JsonPropertyName("providerName")] string ProviderName,
     [property: JsonPropertyName("outcome"),
-     System.ComponentModel.Description("rate-limited, blocked, not-found, timed-out, unavailable, or paused (skipped while the source waits out an earlier refusal).")]
+     System.ComponentModel.Description("rate-limited, blocked, not-found, unplayable (it sent a file that can't be played), timed-out, unavailable, or paused (skipped while the source waits out an earlier refusal).")]
     string Outcome,
     [property: JsonPropertyName("retryAfterSeconds"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull),
      System.ComponentModel.Description("The wait the source asked for, counted from at.")]

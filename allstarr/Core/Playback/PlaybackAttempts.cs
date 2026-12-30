@@ -24,6 +24,8 @@ public static class PlaybackAttemptOutcome
     public const string NotFound = "not-found";
     public const string TimedOut = "timed-out";
     public const string Unavailable = "unavailable";
+    /// <summary>The source sent a file that can't be played. Asking again gives the same one.</summary>
+    public const string Unplayable = "unplayable";
     public const string Paused = "paused";
     /// <summary>The source served the start of the song and then stopped part way through.</summary>
     public const string Interrupted = "interrupted";
@@ -41,6 +43,7 @@ public static class PlaybackAttemptOutcome
         {
             ProviderErrorKind.RateLimited => RateLimited,
             ProviderErrorKind.NotFound => NotFound,
+            ProviderErrorKind.IncompatibleMedia => Unplayable,
             ProviderErrorKind.Unauthorized or ProviderErrorKind.Forbidden or ProviderErrorKind.AccountNeedsReauthentication => Blocked,
             _ when error.Code is "blocked-by-challenge" or "verification-required" => Blocked,
             _ => Unavailable
