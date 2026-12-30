@@ -336,8 +336,7 @@ public sealed class RequestLoggingMiddlewareTests
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["Debug:LogAllRequests"] = "true",
-                ["Debug:RedactSensitiveRequestValues"] = "false"
+                ["Debug:LogAllRequests"] = "true"
             })
             .Build();
         var middleware = new RequestLoggingMiddleware(

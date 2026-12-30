@@ -136,7 +136,6 @@ public static class LegacyEnvParser
             ["SPOTIFY_TOTP_SECRETS_URL"] = "SpotifyApi:TotpSecretsUrl",
             ["SPOTIFY_TOKEN_ENDPOINT"] = "SpotifyApi:TokenEndpoint",
             ["SPOTIFY_API_CACHE_DURATION_MINUTES"] = "SpotifyApi:CacheDurationMinutes",
-            ["SPOTIFY_API_RATE_LIMIT_DELAY_MS"] = "SpotifyApi:RateLimitDelayMs",
             ["SPOTIFY_API_PREFER_ISRC_MATCHING"] = "SpotifyApi:PreferIsrcMatching",
             ["SCROBBLING_ENABLED"] = "Scrobbling:Enabled",
             ["SCROBBLING_LOCAL_TRACKS_ENABLED"] = "Scrobbling:LocalTracksEnabled",
@@ -170,7 +169,6 @@ public static class LegacyEnvParser
             ["CACHE_SEARCH_FIRST_ANSWER_MILLISECONDS"] = "Cache:SearchFirstAnswerMilliseconds",
             ["CACHE_SEARCH_BACKGROUND_SECONDS"] = "Cache:SearchBackgroundSeconds",
             ["CACHE_SEARCH_FAILURE_COOLDOWN_SECONDS"] = "Cache:SearchFailureCooldownSeconds",
-            ["CACHE_PLAYLIST_IMAGES_HOURS"] = "Cache:PlaylistImagesHours",
             ["CACHE_LYRICS_DAYS"] = "Cache:LyricsDays",
             ["CACHE_GENRE_DAYS"] = "Cache:GenreDays",
             ["CACHE_METADATA_DAYS"] = "Cache:MetadataDays",
@@ -234,7 +232,7 @@ public static class LegacyEnvParser
         "ALLSTARR_ALLOW_GLOBAL_ACCOUNTS", "ALLSTARR_ALLOW_GLOBAL_PERSONAL_ACCOUNTS",
         "ALLSTARR_SHARED_DOWNLOADER_ACCOUNT_ID", "LIBRARY_DOWNLOAD_PATH", "LIBRARY_KEPT_PATH",
         "DOWNLOAD_PATH", "KEPT_PATH", "CACHE_PATH",
-        "DEBUG_LOG_ALL_REQUESTS", "DEBUG_REDACT_SENSITIVE_REQUEST_VALUES", "MUSICBRAINZ_USERNAME",
+        "DEBUG_LOG_ALL_REQUESTS", "MUSICBRAINZ_USERNAME",
         "MUSICBRAINZ_PASSWORD"
     };
 
@@ -243,6 +241,7 @@ public static class LegacyEnvParser
         "SPOTIFY_LYRICS_API_URL",
         "MUSIC_SERVICE", "VALKEY_MAX_MEMORY", "REDIS_ENABLED",
         "CACHE_SPOTIFY_MATCHED_TRACKS_DAYS", "CACHE_SPOTIFY_PLAYLIST_ITEMS_HOURS",
+        "CACHE_PLAYLIST_IMAGES_HOURS", "SPOTIFY_API_RATE_LIMIT_DELAY_MS",
         "SQUIDWTF_QUALITY", "SQUIDWTF_MIN_REQUEST_INTERVAL_MS", "MAX_CONCURRENT_DOWNLOADS", "COMPOSE_BAKE",
         "REDIS_CONNECTION_STRING", "REDIS_DATA_PATH", "REDIS_HOST", "REDIS_PORT",
         "REDIS_USERNAME", "REDIS_PASSWORD", "REDIS_DATABASE", "REDIS_DB", "REDIS_SSL",

@@ -28,8 +28,12 @@ public sealed class StartupConfigurationTests
         Assert.Equal("true", configuration["Setup:ServiceCredentialNeedsReview"]);
     }
 
-    [Fact]
-    public async Task Prepare_StartsWithASavedSettingThisVersionNoLongerHas()
+    [Theory]
+    // Earlier betas let the media cache folder be saved.
+    [InlineData("Cache:MediaDirectory", RuntimeSettingValueType.String, "\"/app/data/my-cache\"")]
+    [InlineData("Cache:PlaylistImagesHours", RuntimeSettingValueType.Integer, "24")]
+    [InlineData("SpotifyApi:RateLimitDelayMs", RuntimeSettingValueType.Integer, "250")]
+    public async Task Prepare_StartsWithASavedSettingThisVersionNoLongerHas(string key, RuntimeSettingValueType type, string saved)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         var configuration = Configuration(database);
@@ -38,13 +42,12 @@ public sealed class StartupConfigurationTests
         await store.ApplyBatchAsync([new("Cache:LyricsDays", "35")], "fixture");
         await using (var db = new AllstarrDbContext(database.Options))
         {
-            // Earlier betas let the media cache folder be saved.
             db.RuntimeSettings.Add(new RuntimeSettingRecord
             {
                 Id = Guid.CreateVersion7(),
-                Key = "Cache:MediaDirectory",
-                ValueType = RuntimeSettingValueType.String,
-                ValueJson = "\"/app/data/my-cache\"",
+                Key = key,
+                ValueType = type,
+                ValueJson = saved,
                 Source = "admin-ui",
                 CreatedAt = DateTimeOffset.UtcNow,
                 UpdatedAt = DateTimeOffset.UtcNow
@@ -56,7 +59,9 @@ public sealed class StartupConfigurationTests
 
         Assert.Equal(DurableStorageReadiness.Ready, state.GetSnapshot().Readiness);
         Assert.Equal("35", configuration["Cache:LyricsDays"]);
-        Assert.NotEqual("/app/data/my-cache", configuration["Cache:MediaDirectory"]);
+        Assert.NotEqual(saved.Trim('"'), configuration[key]);
+        await using var after = new AllstarrDbContext(database.Options);
+        Assert.Equal(saved, (await after.RuntimeSettings.SingleAsync(item => item.Key == key)).ValueJson);
     }
 
     [Fact]

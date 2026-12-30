@@ -1,4 +1,7 @@
+using System.Text.Json;
 using allstarr.Core.Configuration;
+using allstarr.Models.Settings;
+using allstarr.Providers.Spotify;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
@@ -85,32 +88,44 @@ public sealed class RuntimeEnvConfigurationTests : IDisposable
     }
 
     [Theory]
-    [InlineData("MUSIC_SERVICE")]
-    [InlineData("Jellyfin__MusicService")]
-    [InlineData("Subsonic__MusicService")]
-    public void RetiredSource_BindsWithoutSelectingAReplacement(string key)
+    [InlineData("MUSIC_SERVICE", "SquidWTF")]
+    [InlineData("Jellyfin__MusicService", "SquidWTF")]
+    [InlineData("Subsonic__MusicService", "SquidWTF")]
+    [InlineData("SPOTIFY_API_RATE_LIMIT_DELAY_MS", "soon")]
+    [InlineData("SpotifyApi__RateLimitDelayMs", "soon")]
+    [InlineData("CACHE_PLAYLIST_IMAGES_HOURS", "a week")]
+    [InlineData("Cache__PlaylistImagesHours", "a week")]
+    [InlineData("DEBUG_REDACT_SENSITIVE_REQUEST_VALUES", "false")]
+    [InlineData("Debug__RedactSensitiveRequestValues", "false")]
+    public void RetiredSetting_InAnOldEnvironmentChangesNothing(string key, string value)
     {
-        var mapped = RuntimeEnvConfiguration.MapEnvVarToConfiguration(key, "SquidWTF");
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(mapped).Build();
-        var jellyfin = configuration.GetSection("Jellyfin").Get<allstarr.Models.Settings.JellyfinSettings>();
-        var subsonic = configuration.GetSection("Subsonic").Get<allstarr.Models.Settings.SubsonicSettings>();
-        if (jellyfin != null) Assert.Equal(allstarr.Models.Settings.MusicService.None, jellyfin.MusicService);
-        if (subsonic != null) Assert.Equal(allstarr.Models.Settings.MusicService.None, subsonic.MusicService);
+        File.WriteAllText(_envFilePath, $"{key}={value}\nCACHE_LYRICS_DAYS=20\n");
+        var configuration = new ConfigurationManager();
+
+        RuntimeEnvConfiguration.AddDotEnvOverrides(configuration, _envFilePath);
+
+        AssertDefaults<JellyfinSettings>("Jellyfin");
+        AssertDefaults<SubsonicSettings>("Subsonic");
+        AssertDefaults<SpotifyApiSettings>("SpotifyApi");
+        Assert.Equal(20, configuration.GetSection("Cache").Get<CacheSettings>()!.LyricsDays);
+
+        void AssertDefaults<T>(string section) where T : new() => Assert.Equal(
+            JsonSerializer.Serialize(new T()), JsonSerializer.Serialize(configuration.GetSection(section).Get<T>() ?? new T()));
     }
 
     [Fact]
     public void MapEnvVarToConfiguration_MapsSharedBackendKeysToBothSections()
     {
         var mappings = RuntimeEnvConfiguration
-            .MapEnvVarToConfiguration("MUSIC_SERVICE", "Qobuz")
+            .MapEnvVarToConfiguration("STORAGE_MODE", "Permanent")
             .OrderBy(x => x.Key, StringComparer.Ordinal)
             .ToList();
 
         Assert.Equal(2, mappings.Count);
-        Assert.Equal("Jellyfin:MusicService", mappings[0].Key);
-        Assert.Equal("Qobuz", mappings[0].Value);
-        Assert.Equal("Subsonic:MusicService", mappings[1].Key);
-        Assert.Equal("Qobuz", mappings[1].Value);
+        Assert.Equal("Jellyfin:StorageMode", mappings[0].Key);
+        Assert.Equal("Permanent", mappings[0].Value);
+        Assert.Equal("Subsonic:StorageMode", mappings[1].Key);
+        Assert.Equal("Permanent", mappings[1].Value);
     }
 
     [Fact]

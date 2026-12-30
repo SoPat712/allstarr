@@ -9,7 +9,6 @@ public class CacheSettings
     public int SearchAppWaitMilliseconds { get; set; } = 300;
     public int SearchBackgroundSeconds { get; set; } = 30;
     public int SearchFailureCooldownSeconds { get; set; } = 300;
-    public int PlaylistImagesHours { get; set; } = 168;
     public int LyricsDays { get; set; } = 14;
     public int GenreDays { get; set; } = 30;
     public int MetadataDays { get; set; } = 7;
@@ -42,7 +41,6 @@ public class CacheSettings
     public TimeSpan SearchFirstAnswer => TimeSpan.FromMilliseconds(Math.Clamp(SearchFirstAnswerMilliseconds, 100, 30000));
     public TimeSpan SearchBackgroundWindow => TimeSpan.FromSeconds(Math.Clamp(SearchBackgroundSeconds, 1, 120));
     public TimeSpan SearchFailureCooldown => TimeSpan.FromSeconds(Math.Clamp(SearchFailureCooldownSeconds, 1, 3600));
-    public TimeSpan PlaylistImagesTTL => TimeSpan.FromHours(Math.Clamp(PlaylistImagesHours, 1, 8760));
     public TimeSpan LyricsTTL => TimeSpan.FromDays(Math.Clamp(LyricsDays, 1, 3650));
     public TimeSpan GenreTTL => TimeSpan.FromDays(Math.Clamp(GenreDays, 1, 3650));
     public TimeSpan MetadataTTL => TimeSpan.FromDays(Math.Clamp(MetadataDays, 1, 3650));

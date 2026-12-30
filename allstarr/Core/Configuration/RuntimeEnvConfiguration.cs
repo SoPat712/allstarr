@@ -69,7 +69,6 @@ public static class RuntimeEnvConfiguration
             ["SPOTIFY_API_SESSION_COOKIE_SET_DATE"] = ["SpotifyApi:SessionCookieSetDate"],
             ["LYRICSPLUS_URL"] = ["LyricsPlus:BaseUrl"],
             ["SPOTIFY_API_CACHE_DURATION_MINUTES"] = ["SpotifyApi:CacheDurationMinutes"],
-            ["SPOTIFY_API_RATE_LIMIT_DELAY_MS"] = ["SpotifyApi:RateLimitDelayMs"],
             ["SPOTIFY_API_PREFER_ISRC_MATCHING"] = ["SpotifyApi:PreferIsrcMatching"],
 
             ["SCROBBLING_ENABLED"] = ["Scrobbling:Enabled"],
@@ -85,7 +84,6 @@ public static class RuntimeEnvConfiguration
             ["SCROBBLING_LISTENBRAINZ_USER_TOKEN"] = ["Scrobbling:ListenBrainz:UserToken"],
 
             ["DEBUG_LOG_ALL_REQUESTS"] = ["Debug:LogAllRequests"],
-            ["DEBUG_REDACT_SENSITIVE_REQUEST_VALUES"] = ["Debug:RedactSensitiveRequestValues"],
 
             ["AUDIO_QUALITY"] = ["Audio:Quality"],
 
@@ -128,7 +126,6 @@ public static class RuntimeEnvConfiguration
             ["CACHE_SEARCH_FIRST_ANSWER_MILLISECONDS"] = ["Cache:SearchFirstAnswerMilliseconds"],
             ["CACHE_SEARCH_BACKGROUND_SECONDS"] = ["Cache:SearchBackgroundSeconds"],
             ["CACHE_SEARCH_FAILURE_COOLDOWN_SECONDS"] = ["Cache:SearchFailureCooldownSeconds"],
-            ["CACHE_PLAYLIST_IMAGES_HOURS"] = ["Cache:PlaylistImagesHours"],
             ["CACHE_LYRICS_DAYS"] = ["Cache:LyricsDays"],
             ["CACHE_GENRE_DAYS"] = ["Cache:GenreDays"],
             ["CACHE_METADATA_DAYS"] = ["Cache:MetadataDays"],
@@ -143,7 +140,6 @@ public static class RuntimeEnvConfiguration
     private static readonly IReadOnlyDictionary<string, string[]> SharedBackendKeyMappings =
         new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
         {
-            ["MUSIC_SERVICE"] = ["Subsonic:MusicService", "Jellyfin:MusicService"],
             ["EXPLICIT_FILTER"] = ["Subsonic:ExplicitFilter", "Jellyfin:ExplicitFilter"],
             ["DOWNLOAD_MODE"] = ["Subsonic:DownloadMode", "Jellyfin:DownloadMode"],
             ["STORAGE_MODE"] = ["Subsonic:StorageMode", "Jellyfin:StorageMode"],
@@ -360,18 +356,12 @@ public static class RuntimeEnvConfiguration
 
         if (envKey.Contains("__", StringComparison.Ordinal))
         {
-            var key = envKey.Replace("__", ":");
-            var value = (key.Equals("Jellyfin:MusicService", StringComparison.OrdinalIgnoreCase) ||
-                         key.Equals("Subsonic:MusicService", StringComparison.OrdinalIgnoreCase)) &&
-                        string.Equals(envValue, "SquidWTF", StringComparison.OrdinalIgnoreCase) ? "None" : envValue;
-            yield return new KeyValuePair<string, string?>(key, value);
+            yield return new KeyValuePair<string, string?>(envKey.Replace("__", ":"), envValue);
             yield break;
         }
 
         if (SharedBackendKeyMappings.TryGetValue(envKey, out var sharedKeys))
         {
-            if (envKey.Equals("MUSIC_SERVICE", StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(envValue, "SquidWTF", StringComparison.OrdinalIgnoreCase)) envValue = "None";
             foreach (var sharedKey in sharedKeys)
             {
                 yield return new KeyValuePair<string, string?>(sharedKey, envValue);

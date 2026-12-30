@@ -194,7 +194,7 @@ public static class RuntimeSettingCatalog
         Text("Backend:ServiceCredentialKind", choices: OneOf("user-token", "api-key"), allowEmpty: true);
         Text("Backend:ServiceUserId", allowEmpty: true, maximumLength: 200);
         Text("Identity:BackendInstanceId", "primary", maximumLength: 200);
-        Int("Cache:SearchResultsMinutes", 1, 1440); Int("Cache:PlaylistImagesHours", 1, 8760);
+        Int("Cache:SearchResultsMinutes", 1, 1440);
         Int("Cache:SearchBudgetMilliseconds", 100, 30000, "3500");
         Int("Cache:SearchAppWaitMilliseconds", 0, 30000, "300");
         Int("Cache:SearchFirstAnswerMilliseconds", 100, 30000, "1200");
@@ -243,7 +243,7 @@ public static class RuntimeSettingCatalog
         Text("Library:StorageMode", "Cache", OneOf("Cache", "Permanent"), bootstrap: "Jellyfin:StorageMode");
         Int("Library:CacheDurationHours", 1, 8760, "72", bootstrap: "Jellyfin:CacheDurationHours");
         Bool("ProviderAccounts:ListenersCanConnectOwnAccounts", "true");
-        Int("SpotifyApi:CacheDurationMinutes", 1, 10080); Int("SpotifyApi:RateLimitDelayMs", 0, 60000);
+        Int("SpotifyApi:CacheDurationMinutes", 1, 10080);
         Text("SpotifyApi:PathfinderEndpoint", SpotifyApiSettings.DefaultPathfinderEndpoint,
             OneOf(SpotifyApiSettings.DefaultPathfinderEndpoint, "https://api-partner.spotify.com/pathfinder/v2/query"));
         Text("SpotifyApi:LibraryQueryHash", SpotifyApiSettings.DefaultLibraryQueryHash);
@@ -1104,7 +1104,6 @@ public sealed class RuntimeSettingsLiveOptions
             case "Cache:SearchFirstAnswerMilliseconds": _cache.SearchFirstAnswerMilliseconds = (int)value; break;
             case "Cache:SearchBackgroundSeconds": _cache.SearchBackgroundSeconds = (int)value; break;
             case "Cache:SearchFailureCooldownSeconds": _cache.SearchFailureCooldownSeconds = (int)value; break;
-            case "Cache:PlaylistImagesHours": _cache.PlaylistImagesHours = (int)value; break;
             case "Cache:LyricsDays": _cache.LyricsDays = (int)value; break;
             case "Cache:GenreDays": _cache.GenreDays = (int)value; break;
             case "Cache:MetadataDays": _cache.MetadataDays = (int)value; break;
@@ -1125,7 +1124,6 @@ public sealed class RuntimeSettingsLiveOptions
             case "SpotifyApi:TotpSecretsUrl": _spotifyApi.TotpSecretsUrl = (string)value; break;
             case "SpotifyApi:TokenEndpoint": _spotifyApi.TokenEndpoint = (string)value; break;
             case "SpotifyApi:CacheDurationMinutes": _spotifyApi.CacheDurationMinutes = (int)value; break;
-            case "SpotifyApi:RateLimitDelayMs": _spotifyApi.RateLimitDelayMs = (int)value; break;
             case "SpotifyApi:PreferIsrcMatching": _spotifyApi.PreferIsrcMatching = (bool)value; break;
             case "SpotifyImport:Enabled": _spotifyImport.Enabled = (bool)value; break;
             case "SpotifyImport:MatchingIntervalHours": _spotifyImport.MatchingIntervalHours = (int)value; break;

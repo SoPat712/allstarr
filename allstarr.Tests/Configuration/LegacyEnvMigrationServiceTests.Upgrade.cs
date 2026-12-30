@@ -136,6 +136,22 @@ public sealed partial class LegacyEnvMigrationServiceTests
     }
 
     [Fact]
+    public async Task Upgrade_SettingsThisVersionNoLongerHasAreIgnoredAndTheRestIsSaved()
+    {
+        var service = CreateService();
+        var preview = await service.PreviewAsync(Source("""
+            SPOTIFY_API_RATE_LIMIT_DELAY_MS=100
+            CACHE_PLAYLIST_IMAGES_HOURS=168
+            DEBUG_REDACT_SENSITIVE_REQUEST_VALUES=false
+            CACHE_LYRICS_DAYS=20
+            """), Actor());
+        await service.ApplyAsync(preview.PreviewToken, preview.Revision, true, Actor());
+        await using var db = await _factory.CreateDbContextAsync();
+        var saved = Assert.Single(await db.RuntimeSettings.ToListAsync());
+        Assert.Equal(("Cache:LyricsDays", "20"), (saved.Key, saved.ValueJson));
+    }
+
+    [Fact]
     public void Upgrade_PublicExampleHasNoUnclassifiedKeys()
     {
         var document = LegacyEnvParser.Parse(PublicExample());

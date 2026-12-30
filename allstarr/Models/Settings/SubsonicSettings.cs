@@ -25,18 +25,9 @@ public enum StorageMode
     Cache
 }
 
-public enum MusicService
-{
-    None,
-    Deezer,
-    Qobuz,
-    AppleMusic
-}
-
 public abstract class MediaBackendSettings
 {
     public DownloadMode DownloadMode { get; set; } = DownloadMode.Track;
-    public MusicService MusicService { get; set; } = MusicService.None;
     public StorageMode StorageMode { get; set; } = StorageMode.Cache;
     public int CacheDurationHours { get; set; } = 72;
     public bool EnableExternalPlaylists { get; set; } = true;
@@ -46,5 +37,4 @@ public abstract class MediaBackendSettings
 public sealed class SubsonicSettings : MediaBackendSettings
 {
     public string? Url { get; set; }
-
 }
