@@ -67,7 +67,7 @@ come with Entity Framework Core's design-time package, which the project copies 
 | [Jint](https://github.com/sebastienros/jint) | 4.19.0 | BSD-2-Clause |
 | [Microsoft.AspNetCore.Authentication.OpenIdConnect](https://asp.net/) | 10.0.16 | MIT |
 | [Microsoft.AspNetCore.OpenApi](https://asp.net/) | 10.0.16 | MIT |
-| [Microsoft.Bcl.Cryptography](https://dot.net/) | 10.0.2 | MIT |
+| [Microsoft.Bcl.Cryptography](https://dot.net/) | 10.0.16 | MIT |
 | [Microsoft.Build.Framework](http://go.microsoft.com/fwlink/?LinkId=624683) | 18.0.2 | MIT |
 | [Microsoft.CodeAnalysis.Common](https://github.com/dotnet/roslyn) | 5.0.0 | MIT |
 | [Microsoft.CodeAnalysis.CSharp](https://github.com/dotnet/roslyn) | 5.0.0 | MIT |

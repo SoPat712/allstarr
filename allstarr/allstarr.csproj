@@ -29,6 +29,8 @@
         <PackageReference Include="Jint" Version="4.19.0" />
         <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
         <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
+        <!-- The OpenID Connect package still asks for 10.0.2, which has a known vulnerability. -->
+        <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
         <!-- Keep the OpenAPI object model on the current compatible 2.x security line used by Swashbuckle. -->
         <PackageReference Include="Microsoft.OpenApi" Version="2.13.0" />
         <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
