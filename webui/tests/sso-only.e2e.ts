@@ -170,7 +170,7 @@ for (const [width, theme] of sizes) {
     await expect(card.getByText("Your music apps aren't affected.", { exact: false })).toBeVisible();
     await expect(card.getByText("ADMIN_PASSWORD_SIGN_IN=true", { exact: true })).toBeVisible();
     await expect(disconnect).toBeEnabled();
-    // The sidebar and the phone menu no longer carry a Disconnect button.
+    // The sidebar and the phone menu carry no Disconnect button.
     await expect(page.locator("aside").getByRole("button", { name: /Disconnect/ })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await card.scrollIntoViewIfNeeded();

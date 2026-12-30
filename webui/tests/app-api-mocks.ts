@@ -410,7 +410,6 @@ const responses: Record<string, unknown> = {
     migration: { available: true, completed: false, firstRun: true },
   },
   "/api/admin/ui/schema": schema,
-  "/api/admin/playlists": { playlists: [], inventory: { managed: 0, unmanaged: 0 } },
   "/api/admin/jobs?limit=100": {
     jobs: [
       {
@@ -810,7 +809,6 @@ const responses: Record<string, unknown> = {
   "/api/admin/extensions/registries": [],
   "/api/admin/extensions/store": { items: [], errors: [] },
   "/api/admin/extensions/updates": { newExtensions: false },
-  "/api/admin/extensions/logs?limit=100": [],
   "/api/admin/history/imports": [],
 };
 

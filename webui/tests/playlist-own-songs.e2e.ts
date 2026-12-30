@@ -151,7 +151,7 @@ test("A Liked Songs playlist on an existing Jellyfin playlist gets its cover fro
   await cover.click();
   expect((await update).postDataJSON()).toMatchObject({ syncArtwork: true, targetPlaylistId: "jellyfin-playlist" });
 
-  // The setting has one place: the settings dialog no longer repeats it.
+  // The setting has one place: the settings dialog doesn't repeat it.
   await details.getByRole("button", { name: "Actions" }).click();
   await chooseMenuItem(page, "Edit settings", { exact: false });
   const settings = page.getByRole("dialog", { name: "Edit playlist settings" });

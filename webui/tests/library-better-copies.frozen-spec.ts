@@ -3,10 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { mockApi } from "./app-api-mocks";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
-// Better copies are frozen for 3.0, and the test run allows no skipped tests, so this spec is kept out of the run by its
-// name (only *.e2e.ts files run); library-better-copies-frozen.e2e.ts checks the tab is gone. When the feature is
-// switched back on (BETTER_COPIES_OFFERED in src/lib/library-better-copies.ts), rename this file back to
-// library-better-copies.e2e.ts.
+// Better copies are off for 3.0 and the run allows no skipped tests, so this file's name keeps it out. Rename it to
+// library-better-copies.e2e.ts when BETTER_COPIES_OFFERED (src/lib/library-better-copies.ts) is switched on again.
 test.afterEach(async ({ page }) => {
   expect(await page.pageErrors()).toEqual([]);
 });

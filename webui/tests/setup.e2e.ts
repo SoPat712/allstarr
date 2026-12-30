@@ -932,7 +932,7 @@ test("Reviewing the last step finishes setup and returns Home", async ({ page })
   await guide.getByRole("button", { name: "Continue", exact: true }).click();
   await expect.poll(() => completeCalls.length).toBe(1);
   await expect(page).toHaveURL(/#\/$/);
-  // Home no longer asks to continue setup.
+  // Home doesn't ask to continue setup.
   await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
   await expect(page.getByRole("region", { name: "Setup progress" })).toHaveCount(0);
 });

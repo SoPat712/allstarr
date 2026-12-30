@@ -13,7 +13,7 @@ export type Row = {
   screenshot?: string;
   evidence?: string;
 };
-export function classify(rows: Row[]) {
+function classify(rows: Row[]) {
   // The browser's own focus boundary and non-focusable containers are not missing controls.
   for (const row of rows) {
     const control = row.value as { role?: string; tabIndex?: number } | null;

@@ -319,44 +319,6 @@ for (const viewport of viewports) {
       ).toBeVisible();
     });
 
-    test("A listener connects only Personal accounts", async ({ page }) => {
-      await mockApi(page);
-      await page.route("**/api/admin/auth/me", route =>
-        route.fulfill({
-          json: {
-            authenticated: true,
-            backend: "Jellyfin",
-            listenersCanConnectOwnAccounts: true,
-            user: { id: "listener", name: "Listener", isAdministrator: false },
-          },
-        }),
-      );
-      const writes: Record<string, unknown>[] = [];
-      await page.route("**/api/admin/provider-accounts", async route => {
-        if (route.request().method() !== "POST") return route.fallback();
-        writes.push(route.request().postDataJSON());
-        await route.fulfill({ status: 201, json: { id: "new-account", revision: 1, enabled: true } });
-      });
-      await page.goto("#/integrations/accounts?source=spotify&connect=1");
-      const dialog = page.locator(".connect-source-dialog");
-      await expect(dialog).toBeVisible();
-      const audience = dialog.getByRole("radiogroup", { name: "Who can use it?" });
-      await expect(audience.getByRole("radio")).toHaveCount(1);
-      await expect(audience.getByRole("radio", { name: "Only you", exact: true })).toBeChecked();
-      await expect(audience.getByRole("radio", { name: "Everyone in the household", exact: true })).toHaveCount(0);
-      await expect(audience.getByRole("radio", { name: "One library" })).toHaveCount(0);
-      await dialog.getByLabel("Spotify session cookie").fill("fixture-only-cookie");
-      await dialog.getByRole("button", { name: /^(Connect|Save changes)$/ }).click();
-      await expect(dialog).toBeHidden();
-      expect(writes).toHaveLength(1);
-      expect(writes[0]).toMatchObject({
-        providerId: "spotify",
-        displayName: "",
-        scope: "Personal",
-        secret: { sessionCookie: "fixture-only-cookie" },
-      });
-    });
-
     test("A listener keeps existing account controls when connections are off and Shared accounts are read-only", async ({
       page,
     }) => {
@@ -435,19 +397,57 @@ for (const viewport of viewports) {
         await removal.screenshot({ path: `${process.env.ALLSTARR_SCREENSHOT_DIR}/remove-track-${viewport.width}.png` });
       await expect(removal.getByRole("button", { name: "Remove song" })).toBeInViewport();
     });
-
-    test("keyboard dialogs honor reduced motion", async ({ page }) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await mockApi(page);
-      await page.goto("#/settings/extensions");
-      await page.getByRole("button", { name: "Add extension" }).click();
-      const dialog = page.getByRole("dialog", { name: "Add an extension" });
-      await expect(dialog).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(dialog).toBeHidden();
-    });
   });
 }
+
+test("A listener connects only Personal accounts", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/admin/auth/me", route =>
+    route.fulfill({
+      json: {
+        authenticated: true,
+        backend: "Jellyfin",
+        listenersCanConnectOwnAccounts: true,
+        user: { id: "listener", name: "Listener", isAdministrator: false },
+      },
+    }),
+  );
+  const writes: Record<string, unknown>[] = [];
+  await page.route("**/api/admin/provider-accounts", async route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    writes.push(route.request().postDataJSON());
+    await route.fulfill({ status: 201, json: { id: "new-account", revision: 1, enabled: true } });
+  });
+  await page.goto("#/integrations/accounts?source=spotify&connect=1");
+  const dialog = page.locator(".connect-source-dialog");
+  await expect(dialog).toBeVisible();
+  const audience = dialog.getByRole("radiogroup", { name: "Who can use it?" });
+  await expect(audience.getByRole("radio")).toHaveCount(1);
+  await expect(audience.getByRole("radio", { name: "Only you", exact: true })).toBeChecked();
+  await expect(audience.getByRole("radio", { name: "Everyone in the household", exact: true })).toHaveCount(0);
+  await expect(audience.getByRole("radio", { name: "One library" })).toHaveCount(0);
+  await dialog.getByLabel("Spotify session cookie").fill("fixture-only-cookie");
+  await dialog.getByRole("button", { name: /^(Connect|Save changes)$/ }).click();
+  await expect(dialog).toBeHidden();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({
+    providerId: "spotify",
+    displayName: "",
+    scope: "Personal",
+    secret: { sessionCookie: "fixture-only-cookie" },
+  });
+});
+
+test("keyboard dialogs honor reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await mockApi(page);
+  await page.goto("#/settings/extensions");
+  await page.getByRole("button", { name: "Add extension" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add an extension" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+});
 
 test("Shared visual tokens meet typography, geometry, and contrast floors", async ({ page }) => {
   await mockApi(page);

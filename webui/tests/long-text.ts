@@ -1,12 +1,8 @@
 import type { Page, Route } from "@playwright/test";
 
 /**
- * Long-text fixtures: the shared mock data with names, titles and messages stretched the way translations and real
- * libraries stretch them (pseudo-localization). Every stretched string gains accents and about 60% more length, and
- * one in four also gains a long word with no break in it, like a pasted address or a compound name.
- *
- * Only display text changes. Ids, codes, states, dates, addresses and option values stay as they are, so the pages
- * behave exactly as with the normal mocks.
+ * The shared mock data with names, titles and messages stretched the way translations and real libraries stretch them:
+ * accents, about 60% more length, and in one of four a long word with no break. Ids, codes, dates and option values stay.
  */
 
 // Keys whose string values are shown to people as names, titles or messages.
@@ -98,7 +94,7 @@ export function stretchString(value: string) {
 }
 
 /** A copy of a mock response with its display strings stretched. */
-export function stretchText<T>(value: T, key = ""): T {
+function stretchText<T>(value: T, key = ""): T {
   if (typeof value === "string")
     return (displayKeys.has(key) || displayLists.has(key) ? stretchString(value) : value) as T;
   if (Array.isArray(value)) return value.map(item => stretchText(item, displayLists.has(key) ? key : "")) as T;
@@ -120,10 +116,7 @@ function stretchFulfill(options: Fulfill, url: string): Fulfill {
   }
 }
 
-/**
- * Stretches the display text of every API answer the page's mocks give from now on, whichever fixture sends it
- * (`mockApi`, `panelFixture`, a spec's own route). Call it before installing the mocks.
- */
+/** Stretches the display text of every answer mocked from now on, so call it before installing the mocks. */
 export function stretchFixtures(page: Page) {
   const route = page.route.bind(page);
   page.route = ((url, handler, options) =>

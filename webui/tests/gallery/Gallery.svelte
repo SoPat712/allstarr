@@ -1,8 +1,7 @@
 <!--
-  The component gallery: every shared piece from lib/components/patterns and the ui/ controls, each with normal text,
-  long text (stretched like a translation, plus a word with no break in it) and nothing in it, at the page's width
-  and in 720, 480 and 320px boxes, the room a page has beside a side panel. tests/component-gallery.e2e.ts measures
-  it at desktop and phone widths in both themes. A new shared piece gets a section here.
+  Every shared piece from lib/components/patterns and the ui/ controls, with normal text, long text and nothing in it, at
+  the page's width and in 720, 480 and 320px boxes. component-gallery.e2e.ts measures it. A new shared piece gets a
+  section here.
 -->
 <script lang="ts">
   import { onMount, type Snippet } from "svelte";

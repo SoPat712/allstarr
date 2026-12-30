@@ -1334,7 +1334,7 @@ for (const width of [390, 1280])
       );
       await page.goto("#/integrations/services/signed-audio");
       await openSourceSettings(page, "Signed Audio");
-      // The connection's card says who can use it and holds its sign-in; the sign-in no longer repeats the audience.
+      // The connection's card says who can use it and holds its sign-in, which doesn't repeat the audience.
       const card = page.locator("#connection-account");
       const panel = card.locator(".extension-session");
       const audience = card.locator(".service-account-title small");

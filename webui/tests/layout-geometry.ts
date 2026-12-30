@@ -1,22 +1,16 @@
 import { expect, type Page } from "@playwright/test";
 
 /**
- * Text and controls that escape their box at any width: the check behind the layout walk.
+ * Text and controls that escape their box at any width, measured as a person sees them; the check behind the layout walk.
  *
- * It measures what a person sees, in one pass over the page:
- * - **escape**: text (its glyph boxes) or a control reaches past a surface it sits on (an ancestor that paints a
- *   background, border or shadow), after clipping by every `overflow` ancestor between them, so a cut-off line or a
- *   scroller's hidden part never counts;
- * - **overlap**: text runs into a button, link, field or other text of the same layer (a dialog, a side panel and the
- *   page are separate layers);
- * - **under a strip**: page text or a control lies under a fixed full-height strip such as the sidebar or a docked side
- *   panel;
- * - **viewport**: page text or a control reaches past the window's left or right edge outside a scroller.
+ * - **escape**: text or a control reaches past a painted ancestor, after clipping by every `overflow` between them;
+ * - **overlap**: text runs into a control or other text of the same layer (dialog, side panel or page);
+ * - **under a strip**: page content lies under a fixed full-height strip such as the sidebar or a docked side panel;
+ * - **viewport**: page content reaches past the window's sides outside a scroller.
  *
- * Hidden things never count: `display: none`, `visibility: hidden`, near-zero opacity, `clip`, screen-reader-only text
- * and anything clipped away. Wait for motion to end first; {@link expectNoEscapedText} does.
+ * Hidden and screen-reader-only things never count.
  */
-export type LayoutAllowance = { selector: string; check?: "escape" | "overlap" | "strip" | "viewport"; reason: string };
+type LayoutAllowance = { selector: string; check?: "escape" | "overlap" | "strip" | "viewport"; reason: string };
 
 // Each exception names the element, the check it is exempt from and why the overlap is intended.
 export const layoutAllowances: LayoutAllowance[] = [];
