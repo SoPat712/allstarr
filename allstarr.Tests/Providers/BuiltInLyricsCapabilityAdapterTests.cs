@@ -7,29 +7,9 @@ namespace allstarr.Tests;
 public sealed class BuiltInLyricsCapabilityAdapterTests
 {
     [Fact]
-    public async Task CacheOnlyDoesNotInvokeAnAdapterWithoutACompletionAwareCache()
-    {
-        var called = false;
-        var adapter = new BuiltInLyricsCapabilityAdapter("fixture-lyrics", (_, _) =>
-        {
-            called = true;
-            return Task.FromResult<LyricsInfo?>(new() { PlainLyrics = "network" });
-        });
-
-        var outcome = await ((IInternalLyricsCapability)adapter).FetchAsync(
-            Context("fixture-lyrics"),
-            new(Guid.CreateVersion7(), new("fixture-lyrics", ProviderResourceKind.Track, "lookup")),
-            new(LyricsCompletionMode.CacheOnly, await ((IInternalLyricsCapability)adapter).CaptureSourceAsync(default)));
-
-        Assert.True(outcome.IsSuccess);
-        Assert.Equal(ProviderLyricsAvailabilityState.Unavailable, outcome.Value!.Availability);
-        Assert.False(called);
-    }
-
-    [Fact]
     public async Task FetchLyrics_PreservesTimedContentSourceAndStableRevision()
     {
-        var adapter = new BuiltInLyricsCapabilityAdapter("fixture-lyrics", (_, _) => Task.FromResult<LyricsInfo?>(new()
+        var adapter = new BuiltInLyricsCapabilityAdapter("fixture-lyrics", (_, _, _) => Task.FromResult<LyricsInfo?>(new()
         {
             PlainLyrics = "First line",
             SyncedLyrics = "[00:01.00]First line\n",
@@ -57,7 +37,7 @@ public sealed class BuiltInLyricsCapabilityAdapterTests
     [Fact]
     public async Task FetchLyrics_HonorsPlainAndAvailabilityOnlyRequests()
     {
-        var adapter = new BuiltInLyricsCapabilityAdapter("lrclib", (_, _) => Task.FromResult<LyricsInfo?>(new()
+        var adapter = new BuiltInLyricsCapabilityAdapter("lrclib", (_, _, _) => Task.FromResult<LyricsInfo?>(new()
         {
             PlainLyrics = "Plain",
             SyncedLyrics = "[00:01.00]Timed"
@@ -105,7 +85,7 @@ public sealed class BuiltInLyricsCapabilityAdapterTests
                 }
             ]
         };
-        var adapter = new BuiltInLyricsCapabilityAdapter("lrclib", (_, _) => Task.FromResult<LyricsInfo?>(best));
+        var adapter = new BuiltInLyricsCapabilityAdapter("lrclib", (_, _, _) => Task.FromResult<LyricsInfo?>(best));
 
         var outcome = await adapter.FetchLyricsAsync(Context("lrclib"), new(
             Guid.CreateVersion7(), new("lrclib", ProviderResourceKind.Track, "lookup")));
@@ -141,7 +121,7 @@ public sealed class BuiltInLyricsCapabilityAdapterTests
             Revision = "revision",
             Metadata = metadata
         };
-        var adapter = new BuiltInLyricsCapabilityAdapter("lrclib", (_, _) => Task.FromResult<LyricsInfo?>(new()
+        var adapter = new BuiltInLyricsCapabilityAdapter("lrclib", (_, _, _) => Task.FromResult<LyricsInfo?>(new()
         {
             SyncedLyrics = version.SyncedLyrics,
             TimedLines = version.TimedLines,

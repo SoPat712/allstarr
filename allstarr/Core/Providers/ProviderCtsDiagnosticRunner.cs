@@ -28,6 +28,9 @@ public sealed class ProviderCtsDiagnosticRunner(
     allstarr.Core.Matching.ITrackIdentityService? identities = null)
 {
     private readonly ProviderDiagnosticSamples _diagnosticSamples = new();
+    private ProviderCtsTrackSelector TrackSelector => trackSelector;
+    private IProviderOutcomeObserver Health => health;
+    private allstarr.Core.Matching.ITrackIdentityService? Identities => identities;
     internal bool RecordsRuntimeStatus => statusManager != null;
 
     private const int SampleLimitBytes = 64 * 1024;
@@ -143,7 +146,6 @@ public sealed class ProviderCtsDiagnosticRunner(
         if (probeLease == null)
             return ProviderCtsDiagnosticResult.Failure(429, providerId, providerAccountId,
                 "concurrency", "busy", retryAfterSeconds: 5);
-        var descriptor = providers.GetRequired(providerId);
         var total = Stopwatch.StartNew();
         progress.Stage = "account-resolution";
         var prepared = await new ProviderDiagnosticExecutionFactory(providers, accounts, sessions).CreateAsync(
@@ -152,311 +154,329 @@ public sealed class ProviderCtsDiagnosticRunner(
         if (prepared.Context == null)
             return ProviderCtsDiagnosticResult.Failure(prepared.StatusCode, providerId, providerAccountId,
                 "account-resolution", prepared.ReasonCode!);
-        var execution = prepared.Context;
-        providerAccountId = execution.Account?.AccountId;
-        var routeMilliseconds = total.Elapsed.TotalMilliseconds;
+        progress.Execution = prepared.Context;
+        await using var measurement = new Measurement(this, streaming, prepared.Context, quality, trackId, progress, total, cancellationToken);
+        return await measurement.RunAsync();
+    }
 
-        progress.Execution = execution;
-        var selectionMode = "manual";
-        int? corpusSize = null;
-        var automatic = string.IsNullOrWhiteSpace(trackId);
-        var triedTracks = new HashSet<string>(StringComparer.Ordinal);
-        await using var samples = SearchSampleTracksAsync(providerId, execution, progress, cancellationToken).GetAsyncEnumerator(cancellationToken);
-        IReadOnlyList<ProviderRecordingAvailabilityRequest>? recordings = null;
-        var recordingIndex = 0;
-        IReadOnlyList<ProviderCtsTrackSelection> stored = [];
-        var storedIndex = 0;
-        var cachedTrack = _diagnosticSamples.LastWorking($"{providerId}:{providerAccountId}:cts")?.TrackId;
-        ProviderError? lastSourceError = null;
-        async Task<string?> NextSampleAsync()
+    /// <summary>One measurement. Without a requested song it tries songs until one plays or enough of them have failed.</summary>
+    private sealed class Measurement(
+        ProviderCtsDiagnosticRunner runner,
+        IProviderStreamingCapability streaming,
+        ProviderExecutionContext execution,
+        ProviderAudioQuality quality,
+        string? requestedTrackId,
+        MeasurementProgress progress,
+        Stopwatch total,
+        CancellationToken cancellationToken) : IAsyncDisposable
+    {
+        private readonly string providerId = execution.ProviderId;
+        private readonly Guid? providerAccountId = execution.Account?.AccountId;
+        private readonly double routeMilliseconds = total.Elapsed.TotalMilliseconds;
+        private readonly bool automatic = string.IsNullOrWhiteSpace(requestedTrackId);
+        private readonly HashSet<string> triedTracks = new(StringComparer.Ordinal);
+        private readonly IAsyncEnumerator<string> searched =
+            runner.SearchSampleTracksAsync(execution.ProviderId, execution, progress, cancellationToken).GetAsyncEnumerator(cancellationToken);
+        private IReadOnlyList<ProviderCtsTrackSelection> stored = [];
+        private int storedIndex;
+        private IReadOnlyList<ProviderRecordingAvailabilityRequest>? recordings;
+        private int recordingIndex;
+        private string trackId = requestedTrackId?.Trim() ?? "";
+        private string selectionMode = "manual";
+        private int? corpusSize;
+        private string? cachedTrack;
+        private ProviderError? lastSourceError;
+
+        public ValueTask DisposeAsync() => searched.DisposeAsync();
+
+        private string SampleKey => $"{providerId}:{providerAccountId}:cts";
+
+        private bool TooFewFailures =>
+            progress.SourceFailureCount + progress.SelectionFailureCount < ProviderDiagnosticSamples.SourceFailureThreshold;
+
+        public async Task<ProviderCtsDiagnosticResult> RunAsync()
         {
             progress.Stage = "track-selection";
-            if (triedTracks.Count >= MaximumTrackAttempts) return null;
-            if (cachedTrack != null && !triedTracks.Contains(cachedTrack))
+            if (automatic)
             {
-                selectionMode = "last-working-sample";
-                return cachedTrack;
+                cachedTrack = runner._diagnosticSamples.LastWorking(SampleKey)?.TrackId;
+                stored = await runner.TrackSelector.SelectCandidatesAsync(providerId, providerAccountId, cancellationToken);
+                if (!await NextSampleAsync())
+                    return ProviderCtsDiagnosticResult.Failure(StatusCodes.Status409Conflict, providerId, providerAccountId, "track-selection",
+                        progress.SelectionFailureCount >= ProviderDiagnosticSamples.SourceFailureThreshold
+                            ? progress.SelectionError!.Code : "sample-unavailable");
             }
+
+            while (true)
+            {
+                try
+                {
+                    if (await MeasureTrackAsync() is { } result) return result;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (OperationCanceledException)
+                {
+                    if (!await AdvanceSampleAsync())
+                        return SampleFailure(progress.Stage, "timeout", total.Elapsed.TotalMilliseconds);
+                }
+                catch (Exception exception) when (exception is HttpRequestException or IOException)
+                {
+                    if (!await AdvanceSampleAsync())
+                        return SampleFailure(progress.Stage, "endpoint-unreachable", total.Elapsed.TotalMilliseconds);
+                }
+            }
+        }
+
+        /// <summary>Moves to the next song to try: the last one that worked, the catalog, a search, then recordings the service may have.</summary>
+        private async Task<bool> NextSampleAsync()
+        {
+            progress.Stage = "track-selection";
+            if (triedTracks.Count >= MaximumTrackAttempts) return false;
+            if (cachedTrack != null && !triedTracks.Contains(cachedTrack))
+                return Use(cachedTrack, "last-working-sample", corpusSize);
             while (storedIndex < stored.Count)
             {
                 var candidate = stored[storedIndex++];
-                if (triedTracks.Contains(candidate.TrackId)) continue;
-                selectionMode = "rotating-corpus";
-                corpusSize = candidate.CorpusSize;
-                return candidate.TrackId;
+                if (!triedTracks.Contains(candidate.TrackId))
+                    return Use(candidate.TrackId, "rotating-corpus", candidate.CorpusSize);
             }
-            while (await samples.MoveNextAsync())
-            {
-                if (triedTracks.Contains(samples.Current)) continue;
-                selectionMode = "search";
-                corpusSize = null;
-                return samples.Current;
-            }
-            if (streaming is not IProviderRecordingStreamingCapability { SupportsRecordingAvailability: true } fallback)
-                return null;
-            recordings ??= (await trackSelector.SelectRecordingSamplesAsync(cancellationToken,
-                actor.Kind == ProviderActorKind.Administrator ? actor.UserId : null))
+            while (await searched.MoveNextAsync())
+                if (!triedTracks.Contains(searched.Current))
+                    return Use(searched.Current, "search", null);
+            if (streaming is not IProviderRecordingStreamingCapability { SupportsRecordingAvailability: true } availability)
+                return false;
+            recordings ??= (await runner.TrackSelector.SelectRecordingSamplesAsync(cancellationToken,
+                execution.Actor.Kind == ProviderActorKind.Administrator ? execution.Actor.UserId : null))
                 .Concat(ProviderDiagnosticSamples.Recordings(providerId).Select(sample => new ProviderRecordingAvailabilityRequest(
                     sample.Query, sample.Title, [sample.Artist], sample.Isrc, sample.DurationSeconds * 1000, new Dictionary<string, string>())))
                 .Take(ProviderDiagnosticSamples.MaximumAttempts).ToArray();
             while (recordingIndex < recordings.Count)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var availability = await fallback.ResolveRecordingAsync(execution, recordings[recordingIndex++], quality);
+                var found = await availability.ResolveRecordingAsync(execution, recordings[recordingIndex++], quality);
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!availability.IsSuccess)
+                if (!found.IsSuccess)
                 {
-                    if (!ProviderDiagnosticSamples.FromError(availability.Error!).SampleUnavailable)
+                    if (!ProviderDiagnosticSamples.FromError(found.Error!).SampleUnavailable)
                     {
-                        progress.SelectionError = availability.Error;
-                        if (++progress.SelectionFailureCount >= ProviderDiagnosticSamples.SourceFailureThreshold) return null;
+                        progress.SelectionError = found.Error;
+                        if (++progress.SelectionFailureCount >= ProviderDiagnosticSamples.SourceFailureThreshold) return false;
                     }
                     continue;
                 }
-                var match = availability.RequireValue();
-                if (match.TrackId is not { } id || id.ProviderId != providerId || triedTracks.Contains(id.Value)) continue;
-                selectionMode = "availability-corpus";
-                corpusSize = recordings.Count;
-                return id.Value;
+                if (found.RequireValue().TrackId is { } id && id.ProviderId == providerId && !triedTracks.Contains(id.Value))
+                    return Use(id.Value, "availability-corpus", recordings.Count);
             }
-            return null;
+            return false;
         }
 
-        async Task<bool> AdvanceSampleAsync(bool unavailable)
+        private bool Use(string track, string mode, int? size)
         {
-            if (!automatic || !unavailable && ++progress.SourceFailureCount >= ProviderDiagnosticSamples.SourceFailureThreshold) return false;
-            var next = await NextSampleAsync();
-            if (next == null) return false;
-            trackId = next;
+            trackId = track;
+            selectionMode = mode;
+            corpusSize = size;
             return true;
         }
 
-        ProviderCtsDiagnosticResult SampleFailure(string stage, string reason, double latency, double? headers = null)
+        /// <summary>Counts a failure of the source and moves on, unless there were too many or one song was asked for.</summary>
+        private async Task<bool> AdvanceSampleAsync() =>
+            automatic && ++progress.SourceFailureCount < ProviderDiagnosticSamples.SourceFailureThreshold && await NextSampleAsync();
+
+        private ProviderCtsDiagnosticResult SampleFailure(string stage, string reason, double latency, double? headers = null)
         {
-            var neutral = automatic && progress.SourceFailureCount + progress.SelectionFailureCount < ProviderDiagnosticSamples.SourceFailureThreshold;
-            if (!neutral) RecordFailure(execution, reason, latency);
+            var neutral = automatic && TooFewFailures;
+            if (!neutral) runner.RecordFailure(execution, reason, latency);
             return ProviderCtsDiagnosticResult.Failure(neutral ? StatusCodes.Status409Conflict : StatusCodes.Status422UnprocessableEntity,
                 providerId, providerAccountId, stage, neutral ? "sample-unavailable" : reason, latency, headers);
         }
 
-        progress.Stage = "track-selection";
-        if (automatic)
+        /// <summary>Measures the current song; null when another one should be tried.</summary>
+        private async Task<ProviderCtsDiagnosticResult?> MeasureTrackAsync()
         {
-            stored = await trackSelector.SelectCandidatesAsync(providerId, providerAccountId, cancellationToken);
-            trackId = await NextSampleAsync();
-            if (trackId == null)
+            var resolveStartedAt = total.Elapsed;
+            var leaseOutcome = await ResolveLeaseAsync();
+            var resolveMilliseconds = (total.Elapsed - resolveStartedAt).TotalMilliseconds;
+            if (!leaseOutcome.IsSuccess) return ResolveFailure(leaseOutcome.Error!, resolveMilliseconds);
+
+            progress.Stage = "lease-validation";
+            var lease = leaseOutcome.RequireValue();
+            if (lease.ExpiresAt <= DateTimeOffset.UtcNow)
+                return await AdvanceSampleAsync() ? null : SampleFailure("lease-validation", "expired-lease", resolveMilliseconds);
+            if (!OutboundRequestGuard.TryCreateSafeHttpUri(
+                    lease.ProtectedSourceUri.AbsoluteUri, out var safeUri, out var unsafeReason))
+                return await AdvanceSampleAsync() ? null : SampleFailure("lease-validation", unsafeReason, resolveMilliseconds);
+
+            using var sampleClient = CreateSampleClient();
+            using var sampleRequest = CreateSampleRequest(safeUri!, lease.SupportsByteRanges);
+            progress.Stage = "first-byte";
+            var upstreamHeadersStartedAt = total.Elapsed;
+            using var response = lease.ProtectedResponseFactory != null
+                ? await lease.ProtectedResponseFactory(sampleRequest, cancellationToken)
+                : await sampleClient.SendAsync(
+                    sampleRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            var headersMilliseconds = total.Elapsed.TotalMilliseconds;
+            var upstreamHeadersMilliseconds = (total.Elapsed - upstreamHeadersStartedAt).TotalMilliseconds;
+            if (!response.IsSuccessStatusCode) return await ResponseFailureAsync(response, resolveMilliseconds, headersMilliseconds);
+            if (!StreamByteRanges.Matches(response, sampleRequest.Headers.Range))
+                return await AdvanceSampleAsync() ? null
+                    : SampleFailure("response-range", "range-response-mismatch", resolveMilliseconds, headersMilliseconds);
+
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            var sample = await ReadSampleAsync(stream);
+            if (sample.FirstByteMilliseconds is not { } firstByteMilliseconds)
+                return await AdvanceSampleAsync() ? null
+                    : SampleFailure("first-byte", "empty-media-response", total.Elapsed.TotalMilliseconds, headersMilliseconds);
+
+            var totalMilliseconds = total.Elapsed.TotalMilliseconds;
+            var media = await RememberStartAsync(lease, response, sample.Prefix, firstByteMilliseconds);
+            var partial = response.StatusCode == HttpStatusCode.PartialContent;
+            var bars = ConnectivityQuality.Bars(firstByteMilliseconds, true, ConnectivityMetric.ClickToStream);
+            var measuredAt = DateTimeOffset.UtcNow;
+            if (automatic) runner._diagnosticSamples.Remember(SampleKey, new("Last working recording", "Source", null, 200, trackId));
+            return new ProviderCtsDiagnosticResult
             {
-                var reason = progress.SelectionFailureCount >= ProviderDiagnosticSamples.SourceFailureThreshold
-                    ? progress.SelectionError!.Code : "sample-unavailable";
-                return ProviderCtsDiagnosticResult.Failure(
-                    StatusCodes.Status409Conflict, providerId, providerAccountId, "track-selection", reason);
-            }
-        }
-        else trackId = trackId!.Trim();
-
-        while (true)
-        {
-            try
-            {
-                var preparationStartedAt = total.Elapsed;
-                ProviderOutcome<ProviderStreamLease> leaseOutcome;
-                while (true)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    triedTracks.Add(trackId!);
-                    progress.Stage = "resolve";
-                    leaseOutcome = await streaming.GetStreamLeaseAsync(execution,
-                        new ProviderStreamLeaseRequest(new(providerId, ProviderResourceKind.Track, trackId!), quality, 0));
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (leaseOutcome.Error?.Code == LocalCapacityException.Code) throw new LocalCapacityException();
-                    if (leaseOutcome.IsSuccess || !automatic) break;
-                    var missing = ProviderDiagnosticSamples.FromError(leaseOutcome.Error!).SampleUnavailable;
-                    if (!missing)
-                    {
-                        lastSourceError = leaseOutcome.Error;
-                        if (++progress.SourceFailureCount >= ProviderDiagnosticSamples.SourceFailureThreshold) break;
-                    }
-                    var nextTrack = await NextSampleAsync();
-                    if (nextTrack == null) break;
-                    trackId = nextTrack;
-                }
-                var preparationMilliseconds = (total.Elapsed - preparationStartedAt).TotalMilliseconds;
-                var resolveMilliseconds = preparationMilliseconds;
-                if (!leaseOutcome.IsSuccess)
-                {
-                    var failure = lastSourceError ?? progress.SelectionError ?? leaseOutcome.Error!;
-                    var unavailable = automatic && progress.SourceFailureCount + progress.SelectionFailureCount < ProviderDiagnosticSamples.SourceFailureThreshold;
-                    var error = unavailable ? "sample-unavailable" : streaming is IProviderDownloadStreamingCapability ||
-                        failure.Code == "service_unavailable" || failure.IsSourceContractProblem ? failure.Code : failure.Kind.ToString();
-                    if (!unavailable) health.Observe(execution, ProviderCapabilityKind.Streaming, failure,
-                        TimeSpan.FromMilliseconds(resolveMilliseconds));
-                    return ProviderCtsDiagnosticResult.Failure(
-                        unavailable ? StatusCodes.Status409Conflict : StatusCodes.Status422UnprocessableEntity, providerId, providerAccountId,
-                        "resolve", error, resolveMilliseconds);
-                }
-
-                progress.Stage = "lease-validation";
-                var lease = leaseOutcome.RequireValue();
-                if (lease.ExpiresAt <= DateTimeOffset.UtcNow)
-                {
-                    if (await AdvanceSampleAsync(false)) continue;
-                    return SampleFailure("lease-validation", "expired-lease", resolveMilliseconds);
-                }
-
-                if (!OutboundRequestGuard.TryCreateSafeHttpUri(
-                        lease.ProtectedSourceUri.AbsoluteUri, out var safeUri, out var unsafeReason))
-                {
-                    if (await AdvanceSampleAsync(false)) continue;
-                    return SampleFailure("lease-validation", unsafeReason, resolveMilliseconds);
-                }
-
-                using var sampleClient = CreateSampleClient();
-                using var sampleRequest = new HttpRequestMessage(HttpMethod.Get, safeUri);
-                if (lease.SupportsByteRanges)
-                    sampleRequest.Headers.Range = new RangeHeaderValue(0, SampleLimitBytes - 1);
-                sampleRequest.Headers.CacheControl = new CacheControlHeaderValue
-                {
-                    NoCache = true,
-                    NoStore = true,
-                    MaxAge = TimeSpan.Zero
-                };
-                sampleRequest.Headers.Pragma.ParseAdd("no-cache");
-                progress.Stage = "first-byte";
-                var upstreamHeadersStartedAt = total.Elapsed;
-                using var response = lease.ProtectedResponseFactory != null
-                    ? await lease.ProtectedResponseFactory(sampleRequest, cancellationToken)
-                    : await sampleClient.SendAsync(
-                        sampleRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-                var headersMilliseconds = total.Elapsed.TotalMilliseconds;
-                var upstreamHeadersMilliseconds = (total.Elapsed - upstreamHeadersStartedAt).TotalMilliseconds;
-                if (IsRedirect(response.StatusCode) || !response.IsSuccessStatusCode)
-                {
-                    var error = IsRedirect(response.StatusCode)
-                        ? "redirect-rejected"
-                        : $"http-{(int)response.StatusCode}";
-                    if (!IsRedirect(response.StatusCode) && response.Headers.TryGetValues("X-Allstarr-Failure-Code", out var codes) &&
-                        codes.SequenceEqual(["account_mismatch"], StringComparer.Ordinal))
-                        error = "account_mismatch";
-                    if (automatic && error != "account_mismatch")
-                    {
-                        var missing = response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone;
-                        if (!missing) progress.SourceFailureCount++;
-                        if (missing || progress.SourceFailureCount < ProviderDiagnosticSamples.SourceFailureThreshold)
-                        {
-                            var next = await NextSampleAsync();
-                            if (next != null) { trackId = next; continue; }
-                            return ProviderCtsDiagnosticResult.Failure(StatusCodes.Status409Conflict, providerId, providerAccountId,
-                                "track-selection", "sample-unavailable");
-                        }
-                    }
-                    RecordFailure(execution, error, headersMilliseconds);
-                    return ProviderCtsDiagnosticResult.Failure(
-                        StatusCodes.Status422UnprocessableEntity,
-                        providerId,
-                        providerAccountId,
-                        "first-byte",
-                        error,
-                        resolveMilliseconds,
-                        headersMilliseconds);
-                }
-
-                if (!StreamByteRanges.Matches(response, sampleRequest.Headers.Range))
-                {
-                    if (await AdvanceSampleAsync(false)) continue;
-                    return SampleFailure("response-range", "range-response-mismatch", resolveMilliseconds, headersMilliseconds);
-                }
-
-                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                var buffer = new byte[32 * 1024];
-                var prefix = new byte[4096];
-                var prefixLength = 0;
-                var bytesRead = 0;
-                double? firstByteMilliseconds = null;
-                var transferStart = total.Elapsed;
-                using var sampleHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                while (bytesRead < SampleLimitBytes)
-                {
-                    var count = await stream.ReadAsync(
-                        buffer.AsMemory(0, Math.Min(buffer.Length, SampleLimitBytes - bytesRead)), cancellationToken);
-                    if (count == 0) break;
-                    var retained = Math.Min(count, prefix.Length - prefixLength);
-                    buffer.AsSpan(0, retained).CopyTo(prefix.AsSpan(prefixLength));
-                    prefixLength += retained;
-                    bytesRead += count;
-                    sampleHash.AppendData(buffer, 0, count);
-                    firstByteMilliseconds ??= total.Elapsed.TotalMilliseconds;
-                }
-
-                if (bytesRead == 0 || !firstByteMilliseconds.HasValue)
-                {
-                    if (await AdvanceSampleAsync(false)) continue;
-                    return SampleFailure("first-byte", "empty-media-response", total.Elapsed.TotalMilliseconds, headersMilliseconds);
-                }
-
-                var transferSeconds = Math.Max((total.Elapsed - transferStart).TotalSeconds, 0.001);
-                var throughputKbps = bytesRead * 8d / 1000d / transferSeconds;
-                var totalMilliseconds = total.Elapsed.TotalMilliseconds;
-                health.Observe(execution, ProviderCapabilityKind.Streaming, null,
-                    TimeSpan.FromMilliseconds(firstByteMilliseconds.Value));
-                var facts = AudioMediaFacts.ReadPrefix(prefix.AsSpan(0, prefixLength),
-                    response.Content.Headers.ContentRange?.Length ?? response.Content.Headers.ContentLength);
-                health.ObservePlaybackStart(execution, quality,
-                    TimeSpan.FromMilliseconds(firstByteMilliseconds.Value), facts?.Media ?? lease.Media);
-                if (facts != null && identities is allstarr.Core.Matching.ITrackMediaFactsStore store)
-                    await store.RememberMediaFactsAsync(execution, new(providerId, ProviderResourceKind.Track, trackId!), facts, cancellationToken);
-                var success = ProviderCtsDiagnosticResult.Success(
-                    providerId,
-                    providerAccountId,
-                    selectionMode,
-                    corpusSize,
-                    quality,
-                    routeMilliseconds,
-                    preparationMilliseconds,
-                    resolveMilliseconds,
-                    headersMilliseconds,
-                    upstreamHeadersMilliseconds,
-                    firstByteMilliseconds.Value,
-                    totalMilliseconds,
-                    bytesRead,
-                    throughputKbps,
-                    (int)response.StatusCode,
-                    response.Content.Headers.ContentType?.MediaType,
-                    response.Content.Headers.ContentLength,
-                    response.StatusCode == HttpStatusCode.PartialContent ? response.Content.Headers.ContentRange?.ToString() : null,
-                    response.StatusCode == HttpStatusCode.PartialContent &&
-                        response.Headers.AcceptRanges.Any(value => value.Equals("bytes", StringComparison.OrdinalIgnoreCase)),
-                    CacheState(response),
-                    Convert.ToHexString(sampleHash.GetHashAndReset()).ToLowerInvariant(),
-                    lease.SupportsByteRanges,
-                    lease.SupportsSeeking,
-                    facts?.Media ?? lease.Media,
-                    lease.QualityDowngradeReason,
-                    DateTimeOffset.UtcNow,
-                    sampleRequest.Headers.Range?.ToString());
-                success.SelectedTrackId = trackId;
+                StatusCode = StatusCodes.Status200OK,
+                Succeeded = true,
+                ProviderId = providerId,
+                ProviderAccountId = providerAccountId,
+                SelectedTrackId = trackId,
+                SelectionMode = selectionMode,
+                CorpusSize = corpusSize,
+                RequestedQuality = quality.ToString().ToLowerInvariant(),
+                RouteMilliseconds = Round(routeMilliseconds),
+                PreparationMilliseconds = Round(resolveMilliseconds),
+                ResolveMilliseconds = Round(resolveMilliseconds),
+                HeadersMilliseconds = Round(headersMilliseconds),
+                UpstreamHeadersMilliseconds = Round(upstreamHeadersMilliseconds),
+                FirstByteMilliseconds = Round(firstByteMilliseconds),
+                ClickToStreamMilliseconds = Round(firstByteMilliseconds),
+                TotalMilliseconds = Round(totalMilliseconds),
+                SampleBytes = sample.Bytes,
+                ThroughputKbps = Round(sample.Bytes * 8d / 1000d / sample.TransferSeconds),
+                UpstreamStatusCode = (int)response.StatusCode,
+                ContentType = response.Content.Headers.ContentType?.MediaType,
+                ContentLength = response.Content.Headers.ContentLength,
+                ContentRange = partial ? response.Content.Headers.ContentRange?.ToString() : null,
+                RequestedRange = sampleRequest.Headers.Range?.ToString(),
+                AcceptsByteRanges = partial &&
+                    response.Headers.AcceptRanges.Any(value => value.Equals("bytes", StringComparison.OrdinalIgnoreCase)),
+                CacheState = CacheState(response),
+                SampleSha256 = sample.Sha256,
+                LeaseSupportsByteRanges = lease.SupportsByteRanges,
+                LeaseSupportsSeeking = lease.SupportsSeeking,
+                Media = media,
+                QualityDowngradeReason = lease.QualityDowngradeReason,
+                Bars = bars,
+                Quality = ConnectivityQuality.Label(bars),
+                MeasuredAt = measuredAt,
                 // The recorded result keeps the start the memory learned, so a restart can learn it back.
-                success.PlaybackStart = new(execution.ProviderId, execution.Account?.AccountId, execution.Account?.Revision,
-                    quality, success.MeasuredAt, firstByteMilliseconds.Value, facts?.Media ?? lease.Media);
-                success.DownloadVerified = streaming is IProviderDownloadStreamingCapability || lease.ProvesDownload;
-                if (automatic) _diagnosticSamples.Remember($"{providerId}:{providerAccountId}:cts",
-                    new("Last working recording", "Source", null, 200, trackId));
-                return success;
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                PlaybackStart = new(execution.ProviderId, execution.Account?.AccountId, execution.Account?.Revision,
+                    quality, measuredAt, firstByteMilliseconds, media),
+                DownloadVerified = streaming is IProviderDownloadStreamingCapability || lease.ProvesDownload
+            };
+        }
+
+        /// <summary>Asks for the current song's stream and, when the song can't be had, for that of the next ones.</summary>
+        private async Task<ProviderOutcome<ProviderStreamLease>> ResolveLeaseAsync()
+        {
+            while (true)
             {
-                throw;
-            }
-            catch (OperationCanceledException)
-            {
-                if (await AdvanceSampleAsync(false)) continue;
-                return SampleFailure(progress.Stage, "timeout", total.Elapsed.TotalMilliseconds);
-            }
-            catch (Exception exception) when (exception is HttpRequestException or IOException)
-            {
-                if (await AdvanceSampleAsync(false)) continue;
-                return SampleFailure(progress.Stage, "endpoint-unreachable", total.Elapsed.TotalMilliseconds);
+                cancellationToken.ThrowIfCancellationRequested();
+                triedTracks.Add(trackId);
+                progress.Stage = "resolve";
+                var outcome = await streaming.GetStreamLeaseAsync(execution,
+                    new ProviderStreamLeaseRequest(new(providerId, ProviderResourceKind.Track, trackId), quality, 0));
+                cancellationToken.ThrowIfCancellationRequested();
+                if (outcome.Error?.Code == LocalCapacityException.Code) throw new LocalCapacityException();
+                if (outcome.IsSuccess || !automatic) return outcome;
+                if (!ProviderDiagnosticSamples.FromError(outcome.Error!).SampleUnavailable)
+                {
+                    lastSourceError = outcome.Error;
+                    if (++progress.SourceFailureCount >= ProviderDiagnosticSamples.SourceFailureThreshold) return outcome;
+                }
+                if (!await NextSampleAsync()) return outcome;
             }
         }
+
+        private ProviderCtsDiagnosticResult ResolveFailure(ProviderError leaseError, double resolveMilliseconds)
+        {
+            var failure = lastSourceError ?? progress.SelectionError ?? leaseError;
+            var unavailable = automatic && TooFewFailures;
+            var error = unavailable ? "sample-unavailable" : streaming is IProviderDownloadStreamingCapability ||
+                failure.Code == "service_unavailable" || failure.IsSourceContractProblem ? failure.Code : failure.Kind.ToString();
+            if (!unavailable) runner.Health.Observe(execution, ProviderCapabilityKind.Streaming, failure,
+                TimeSpan.FromMilliseconds(resolveMilliseconds));
+            return ProviderCtsDiagnosticResult.Failure(
+                unavailable ? StatusCodes.Status409Conflict : StatusCodes.Status422UnprocessableEntity, providerId, providerAccountId,
+                "resolve", error, resolveMilliseconds);
+        }
+
+        private async Task<ProviderCtsDiagnosticResult?> ResponseFailureAsync(HttpResponseMessage response,
+            double resolveMilliseconds, double headersMilliseconds)
+        {
+            var error = IsRedirect(response.StatusCode) ? "redirect-rejected"
+                : response.Headers.TryGetValues("X-Allstarr-Failure-Code", out var codes) &&
+                  codes.SequenceEqual(["account_mismatch"], StringComparer.Ordinal) ? "account_mismatch"
+                : $"http-{(int)response.StatusCode}";
+            if (automatic && error != "account_mismatch")
+            {
+                var missing = response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone;
+                if (!missing) progress.SourceFailureCount++;
+                if (missing || progress.SourceFailureCount < ProviderDiagnosticSamples.SourceFailureThreshold)
+                    return await NextSampleAsync() ? null
+                        : ProviderCtsDiagnosticResult.Failure(StatusCodes.Status409Conflict, providerId, providerAccountId,
+                            "track-selection", "sample-unavailable");
+            }
+            runner.RecordFailure(execution, error, headersMilliseconds);
+            return ProviderCtsDiagnosticResult.Failure(StatusCodes.Status422UnprocessableEntity, providerId, providerAccountId,
+                "first-byte", error, resolveMilliseconds, headersMilliseconds);
+        }
+
+        private async Task<(byte[] Prefix, int Bytes, double? FirstByteMilliseconds, double TransferSeconds, string Sha256)> ReadSampleAsync(
+            Stream stream)
+        {
+            var buffer = new byte[32 * 1024];
+            var prefix = new byte[4096];
+            var prefixLength = 0;
+            var bytesRead = 0;
+            double? firstByteMilliseconds = null;
+            var startedAt = total.Elapsed;
+            using var sampleHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            while (bytesRead < SampleLimitBytes)
+            {
+                var count = await stream.ReadAsync(
+                    buffer.AsMemory(0, Math.Min(buffer.Length, SampleLimitBytes - bytesRead)), cancellationToken);
+                if (count == 0) break;
+                var retained = Math.Min(count, prefix.Length - prefixLength);
+                buffer.AsSpan(0, retained).CopyTo(prefix.AsSpan(prefixLength));
+                prefixLength += retained;
+                bytesRead += count;
+                sampleHash.AppendData(buffer, 0, count);
+                firstByteMilliseconds ??= total.Elapsed.TotalMilliseconds;
+            }
+            var transferSeconds = Math.Max((total.Elapsed - startedAt).TotalSeconds, 0.001);
+            return (prefix[..prefixLength], bytesRead, firstByteMilliseconds, transferSeconds, Convert.ToHexStringLower(sampleHash.GetHashAndReset()));
+        }
+
+        /// <summary>Tells the health and playback memories about the start, and returns the format the audio itself shows.</summary>
+        private async Task<ProviderMediaFormat> RememberStartAsync(ProviderStreamLease lease, HttpResponseMessage response,
+            byte[] prefix, double firstByteMilliseconds)
+        {
+            var firstByte = TimeSpan.FromMilliseconds(firstByteMilliseconds);
+            runner.Health.Observe(execution, ProviderCapabilityKind.Streaming, null, firstByte);
+            var facts = AudioMediaFacts.ReadPrefix(prefix,
+                response.Content.Headers.ContentRange?.Length ?? response.Content.Headers.ContentLength);
+            var media = facts?.Media ?? lease.Media;
+            runner.Health.ObservePlaybackStart(execution, quality, firstByte, media);
+            if (facts != null && runner.Identities is allstarr.Core.Matching.ITrackMediaFactsStore store)
+                await store.RememberMediaFactsAsync(execution, new(providerId, ProviderResourceKind.Track, trackId), facts, cancellationToken);
+            return media;
+        }
+
+        private static double Round(double milliseconds) => Math.Round(milliseconds, 1);
     }
 
     private void RecordFailure(ProviderExecutionContext context, string failureCode, double latencyMilliseconds)
@@ -539,6 +559,20 @@ public sealed class ProviderCtsDiagnosticRunner(
         public string Stage { get; set; } = "capability";
         public ProviderExecutionContext? Execution { get; set; }
         public long? AccountRevision { get; set; }
+    }
+
+    private static HttpRequestMessage CreateSampleRequest(Uri source, bool ranged)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, source);
+        if (ranged) request.Headers.Range = new RangeHeaderValue(0, SampleLimitBytes - 1);
+        request.Headers.CacheControl = new CacheControlHeaderValue
+        {
+            NoCache = true,
+            NoStore = true,
+            MaxAge = TimeSpan.Zero
+        };
+        request.Headers.Pragma.ParseAdd("no-cache");
+        return request;
     }
 
     private static HttpClient CreateSampleClient()
@@ -652,74 +686,6 @@ public sealed class ProviderCtsDiagnosticResult
             MeasuredAt = DateTimeOffset.UtcNow,
             RetryAfterSeconds = retryAfterSeconds
         };
-
-    public static ProviderCtsDiagnosticResult Success(
-        string providerId,
-        Guid? providerAccountId,
-        string selectionMode,
-        int? corpusSize,
-        ProviderAudioQuality quality,
-        double routeMilliseconds,
-        double preparationMilliseconds,
-        double resolveMilliseconds,
-        double headersMilliseconds,
-        double upstreamHeadersMilliseconds,
-        double firstByteMilliseconds,
-        double totalMilliseconds,
-        int sampleBytes,
-        double throughputKbps,
-        int upstreamStatusCode,
-        string? contentType,
-        long? contentLength,
-        string? contentRange,
-        bool acceptsByteRanges,
-        string cacheState,
-        string sampleSha256,
-        bool leaseSupportsByteRanges,
-        bool leaseSupportsSeeking,
-        ProviderMediaFormat media,
-        string? qualityDowngradeReason,
-        DateTimeOffset measuredAt,
-        string? requestedRange = null)
-    {
-        var bars = ConnectivityQuality.Bars(firstByteMilliseconds, true, ConnectivityMetric.ClickToStream);
-        return new ProviderCtsDiagnosticResult
-        {
-            StatusCode = StatusCodes.Status200OK,
-            Succeeded = true,
-            ProviderId = providerId,
-            ProviderAccountId = providerAccountId,
-            SelectionMode = selectionMode,
-            CorpusSize = corpusSize,
-            RequestedQuality = quality.ToString().ToLowerInvariant(),
-            RouteMilliseconds = Round(routeMilliseconds),
-            PreparationMilliseconds = Round(preparationMilliseconds),
-            ResolveMilliseconds = Round(resolveMilliseconds),
-            HeadersMilliseconds = Round(headersMilliseconds),
-            UpstreamHeadersMilliseconds = Round(upstreamHeadersMilliseconds),
-            FirstByteMilliseconds = Round(firstByteMilliseconds),
-            ClickToStreamMilliseconds = Round(firstByteMilliseconds),
-            TotalMilliseconds = Round(totalMilliseconds),
-            SampleBytes = sampleBytes,
-            ThroughputKbps = Round(throughputKbps),
-            UpstreamStatusCode = upstreamStatusCode,
-            ContentType = contentType,
-            ContentLength = contentLength,
-            ContentRange = contentRange,
-            RequestedRange = requestedRange,
-            AcceptsByteRanges = acceptsByteRanges,
-            CacheState = cacheState,
-            SampleSha256 = sampleSha256,
-            LeaseSupportsByteRanges = leaseSupportsByteRanges,
-            LeaseSupportsSeeking = leaseSupportsSeeking,
-            Media = media,
-            QualityDowngradeReason = qualityDowngradeReason,
-            ProbeMode = "cold-connect",
-            Bars = bars,
-            Quality = ConnectivityQuality.Label(bars),
-            MeasuredAt = measuredAt
-        };
-    }
 
     private static double? Round(double? value) => value.HasValue ? Math.Round(value.Value, 1) : null;
 }

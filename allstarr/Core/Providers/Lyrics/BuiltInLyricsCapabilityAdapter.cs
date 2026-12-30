@@ -2,21 +2,24 @@ using allstarr.Core.Caching;
 using System.Security.Cryptography;
 using System.Text;
 using allstarr.Core.Capabilities;
+using allstarr.Core.Providers.Spotify;
+using allstarr.Core.Settings;
 using allstarr.Models.Lyrics;
+using allstarr.Models.Settings;
 using allstarr.Services.Lyrics;
+using Microsoft.Extensions.Options;
 
 namespace allstarr.Core.Providers.Lyrics;
 
-public sealed class BuiltInLyricsCapabilityAdapter(
+internal sealed class BuiltInLyricsCapabilityAdapter(
     string providerId,
-    Func<ProviderLyricsRequest, CancellationToken, Task<LyricsInfo?>> fetch,
+    Func<ProviderLyricsRequest, LyricsCompletionMode, CancellationToken, Task<LyricsInfo?>> fetch,
     bool requiresArtist = false)
     : IProviderLyricsCapability, IInternalLyricsCapability
 {
     public string ProviderId { get; } = ProviderContractValidation.ProviderId(providerId, nameof(providerId));
     public ProviderCapabilityKind Capability => ProviderCapabilityKind.Lyrics;
 
-    internal Func<ProviderLyricsRequest, LyricsCompletionMode, CancellationToken, Task<LyricsInfo?>>? CompletionFetch { get; init; }
     internal LyricsSpeculationMode Speculation { get; init; } = LyricsSpeculationMode.ForegroundOnly;
     ValueTask<LyricsSourceSnapshot> IInternalLyricsCapability.CaptureSourceAsync(CancellationToken token) =>
         ValueTask.FromResult(LyricsAwait.Static(ProviderId, Speculation));
@@ -38,13 +41,10 @@ public sealed class BuiltInLyricsCapabilityAdapter(
                 (!string.IsNullOrWhiteSpace(request.TrackTitle) || !string.IsNullOrWhiteSpace(request.Isrc)))
                 return ProviderOutcome<ProviderLyricsResult>.Failure(ProviderError.LyricsArtistRequired());
 
-            if (completion == LyricsCompletionMode.CacheOnly && CompletionFetch == null)
-                return Available(ProviderLyricsAvailabilityState.Unavailable);
-
-            var lyrics = CompletionFetch != null ? await CompletionFetch(request, completion, context.CancellationToken) : await fetch(request, context.CancellationToken);
+            var lyrics = await fetch(request, completion, context.CancellationToken);
             context.CancellationToken.ThrowIfCancellationRequested();
             if (lyrics == null)
-                return Available(ProviderLyricsAvailabilityState.Unavailable);
+                return ProviderOutcome<ProviderLyricsResult>.Success(new(ProviderLyricsAvailabilityState.Unavailable, ProviderId));
 
             return ProviderOutcome<ProviderLyricsResult>.Success(MapLyrics(lyrics, request) with
             {
@@ -82,15 +82,6 @@ public sealed class BuiltInLyricsCapabilityAdapter(
         };
     }
 
-    private ProviderOutcome<ProviderLyricsResult> Available(
-        ProviderLyricsAvailabilityState state,
-        ProviderLyricsFormat? format = null,
-        string? content = null,
-        string? revision = null,
-        string? source = null) =>
-        ProviderOutcome<ProviderLyricsResult>.Success(new(
-            state, source ?? ProviderId, format, content, revision));
-
     private static (ProviderLyricsFormat Format, string? Content) SelectContent(
         LyricsInfo lyrics,
         ProviderLyricsFormat? preferred) =>
@@ -108,73 +99,24 @@ public static class BuiltInLyricsCapabilityRegistration
 {
     public static IServiceCollection AddBuiltInLyricsCapabilities(this IServiceCollection services)
     {
-        services.AddHttpClient(LrcRedCapabilityAdapter.HttpClientName)
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
-        services.AddSingleton(provider => new LrcRedCapabilityAdapter(
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient(LrcRedCapabilityAdapter.HttpClientName),
-            provider.GetRequiredService<IApplicationCache>(),
-            () => provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.CacheSettings>>().Value.LyricsTTL));
-        services.AddSingleton<ProviderRegistration>(provider => PublicRegistration(
-            "lrcred", "lrc.red", "Public ISRC and metadata lookup with word-synced TTML.",
-            provider.GetRequiredService<LrcRedCapabilityAdapter>()));
-        services.AddHttpClient(UnisonCapabilityAdapter.HttpClientName)
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
-        services.AddSingleton(provider => new UnisonCapabilityAdapter(
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient(UnisonCapabilityAdapter.HttpClientName),
-            provider.GetRequiredService<IApplicationCache>(),
-            () => provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.CacheSettings>>().Value.LyricsTTL));
-        services.AddSingleton<ProviderRegistration>(provider => PublicRegistration(
-            "unison", "Unison", "Lyrics from Unison (https://unison.boidu.dev)",
-            provider.GetRequiredService<UnisonCapabilityAdapter>()));
-        services.AddHttpClient(CloudflareChallengeSolver.HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan)
-            .RemoveAllLoggers()
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-            { UseCookies = false, AllowAutoRedirect = false, UseDefaultCredentials = false });
-        services.AddSingleton(provider => new CloudflareChallengeSolver(
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient(CloudflareChallengeSolver.HttpClientName),
-            token => CloudflareChallengeSolver.ReadOptionsAsync(provider.GetRequiredService<allstarr.Core.Settings.IDurableRuntimeSettings>(), token),
-            logger: provider.GetRequiredService<ILogger<CloudflareChallengeSolver>>())
-        {
-            ConfigurationReader = token => CloudflareChallengeSolver.ReadConfigurationAsync(provider.GetRequiredService<allstarr.Core.Settings.IDurableRuntimeSettings>(), token),
-            AdmissionTtl = TimeSpan.FromSeconds((provider.GetService<allstarr.Core.Health.ProviderHealthOptions>()?.SampleTtlSeconds ?? 300))
-        });
-        services.AddHttpClient(LyricsPlusCapabilityAdapter.HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan)
-            .RemoveAllLoggers()
-            .AddHttpMessageHandler(provider => new CloudflareChallengeHandler(provider.GetRequiredService<CloudflareChallengeSolver>(), ["lyricsplus.binimum.org"]))
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
-        services.AddSingleton(provider => new LyricsPlusCapabilityAdapter(
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient(LyricsPlusCapabilityAdapter.HttpClientName),
-            provider.GetRequiredService<IApplicationCache>(),
-            async token => (string)(await provider.GetRequiredService<allstarr.Core.Settings.IDurableRuntimeSettings>()
-                .GetAsync("LyricsPlus:BaseUrl", token)).Value,
-            () => provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.CacheSettings>>().Value.LyricsTTL,
-            provider.GetRequiredService<CloudflareChallengeSolver>())
-        {
-            EndpointReader = token => LyricsPlusCapabilityAdapter.ReadEndpointAsync(provider.GetRequiredService<allstarr.Core.Settings.IDurableRuntimeSettings>(), token)
-        });
-        services.AddSingleton<ProviderRegistration>(provider => new ProviderRegistration(
-            new ProviderDescriptor("lyricsplus", "LyricsPlus", "Public lyrics with instance fallback or a self-hosted endpoint.",
-                ProviderOrigin.BuiltIn, "1", "lyricsplus-v2",
-                [new(ProviderCapabilityKind.Lyrics, ProviderCapabilitySupportState.Supported, ProviderAccountRequirement.None, "1", ["fetchLyrics"])],
-                new ProviderPermissionDescriptor()), [provider.GetRequiredService<LyricsPlusCapabilityAdapter>()]));
-        services.AddHttpClient(SpicyLyricsCapabilityAdapter.HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan)
-            .RemoveAllLoggers()
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-            { UseCookies = false, AllowAutoRedirect = false, UseDefaultCredentials = false });
+        services.AddPublicLyrics("lrcred", "lrc.red", "Public ISRC and metadata lookup with word-synced TTML.",
+            LrcRedCapabilityAdapter.HttpClientName, (_, http, cache, ttl) => new LrcRedCapabilityAdapter(http, cache, ttl), logRequests: true);
+        services.AddPublicLyrics("unison", "Unison", "Lyrics from Unison (https://unison.boidu.dev)",
+            UnisonCapabilityAdapter.HttpClientName, (_, http, cache, ttl) => new UnisonCapabilityAdapter(http, cache, ttl), logRequests: true);
+        services.AddLyricsPlus();
+        services.AddLyricsClient(SpicyLyricsCapabilityAdapter.HttpClientName, ownTimeout: true);
         services.AddSingleton(provider => new SpicyLyricsCapabilityAdapter(
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient(SpicyLyricsCapabilityAdapter.HttpClientName),
-            provider.GetRequiredService<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(),
+            Client(provider, SpicyLyricsCapabilityAdapter.HttpClientName),
+            provider.GetRequiredService<IProviderAccountSecretAccessor>(),
             provider.GetRequiredService<IApplicationCache>(),
-            () => provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.CacheSettings>>().Value.LyricsTTL));
+            LyricsTtl(provider)));
         services.AddSingleton<SpicyLyricsHealthCapabilityAdapter>();
         services.AddSingleton<ProviderRegistration>(provider => SpicyLyricsCapabilityAdapter.CreateRegistration(
             provider.GetRequiredService<SpicyLyricsCapabilityAdapter>()));
-        services.AddHttpClient(MusixmatchLyricsCapabilityAdapter.HttpClientName)
-            .RemoveAllLoggers()
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
+        services.AddLyricsClient(MusixmatchLyricsCapabilityAdapter.HttpClientName);
         services.AddSingleton(provider => new MusixmatchLyricsCapabilityAdapter(
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient(MusixmatchLyricsCapabilityAdapter.HttpClientName),
-            provider.GetRequiredService<allstarr.Core.Providers.Spotify.IProviderAccountSecretAccessor>(),
+            Client(provider, MusixmatchLyricsCapabilityAdapter.HttpClientName),
+            provider.GetRequiredService<IProviderAccountSecretAccessor>(),
             provider.GetRequiredService<IApplicationCache>(),
             provider.GetRequiredService<ILogger<MusixmatchLyricsCapabilityAdapter>>(), provider.GetService<IHostApplicationLifetime>()));
         services.AddSingleton<ProviderRegistration>(provider => MusixmatchLyricsCapabilityAdapter.CreateRegistration(
@@ -183,114 +125,99 @@ public static class BuiltInLyricsCapabilityRegistration
             "lrclib",
             "LRCLib",
             CreateLrclib(provider.GetRequiredService<LrclibService>())));
-        services.AddHttpClient(GeniusCapabilityAdapter.HttpClientName)
-            .RemoveAllLoggers()
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
-        services.AddSingleton(provider => new GeniusCapabilityAdapter(
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient(GeniusCapabilityAdapter.HttpClientName),
-            provider.GetRequiredService<IApplicationCache>(),
-            () => provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.CacheSettings>>().Value.LyricsTTL,
-            provider.GetRequiredService<ILogger<GeniusCapabilityAdapter>>()));
-        services.AddSingleton<ProviderRegistration>(provider => PublicRegistration(
-            "genius", "Genius", "Public plain lyrics through the Genius worker; no account required.",
-            provider.GetRequiredService<GeniusCapabilityAdapter>()));
-        services.AddHttpClient(AmllLyricsCapabilityAdapter.HttpClientName)
-            .RemoveAllLoggers()
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
-        services.AddSingleton(provider => new AmllLyricsCapabilityAdapter(
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient(AmllLyricsCapabilityAdapter.HttpClientName),
-            provider.GetRequiredService<IApplicationCache>(),
-            () => provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.CacheSettings>>().Value.LyricsTTL));
-        services.AddSingleton<ProviderRegistration>(provider => PublicRegistration(
-            "amll", "AMLL TTML DB", "Community word-synced TTML from https://github.com/amll-dev/amll-ttml-db.", provider.GetRequiredService<AmllLyricsCapabilityAdapter>()));
-        services.AddHttpClient(ZarzLrcLyricsCapabilityAdapter.HttpClientName)
-            .RemoveAllLoggers()
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
-        services.AddSingleton(provider => new ZarzLrcLyricsCapabilityAdapter(
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient(ZarzLrcLyricsCapabilityAdapter.HttpClientName),
-            provider.GetRequiredService<IApplicationCache>(),
-            () => provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.CacheSettings>>().Value.LyricsTTL));
-        services.AddSingleton<ProviderRegistration>(provider => PublicRegistration(
-            "zarzlrc", "Zarz-LRC", "Apple Music word-synced lyrics from https://api.zarz.moe; the song is found through the public iTunes Search API.",
-            provider.GetRequiredService<ZarzLrcLyricsCapabilityAdapter>()));
-        services.AddHttpClient(PaxsenixLyricsCapabilityAdapter.HttpClientName)
-            .RemoveAllLoggers()
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
-        services.AddSingleton(provider => new PaxsenixLyricsCapabilityAdapter(
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient(PaxsenixLyricsCapabilityAdapter.HttpClientName),
-            provider.GetRequiredService<IApplicationCache>(),
-            () => provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.CacheSettings>>().Value.LyricsTTL));
-        services.AddSingleton<ProviderRegistration>(provider => PublicRegistration(
-            "paxsenix", "Paxsenix", "Apple Music word-synced lyrics from https://lyrics.paxsenix.org; the song is found through the public iTunes Search API.",
-            provider.GetRequiredService<PaxsenixLyricsCapabilityAdapter>()));
-        services.AddHttpClient(NetEaseWordLyricsCapabilityAdapter.HttpClientName)
-            .RemoveAllLoggers()
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
-        services.AddSingleton(provider => new NetEaseWordLyricsCapabilityAdapter(
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient(NetEaseWordLyricsCapabilityAdapter.HttpClientName),
-            provider.GetRequiredService<IApplicationCache>(),
-            () => provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.CacheSettings>>().Value.LyricsTTL));
-        services.AddSingleton<ProviderRegistration>(provider => PublicRegistration(
-            "neteaselyrics", "NetEase Lyrics", "Public NetEase word-synced YRC lyrics.", provider.GetRequiredService<NetEaseWordLyricsCapabilityAdapter>()));
-        services.AddHttpClient(QqWordLyricsCapabilityAdapter.HttpClientName)
-            .RemoveAllLoggers()
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
-        services.AddSingleton(provider => new QqWordLyricsCapabilityAdapter(
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient(QqWordLyricsCapabilityAdapter.HttpClientName),
-            provider.GetRequiredService<IApplicationCache>(),
-            () => provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.CacheSettings>>().Value.LyricsTTL));
-        services.AddSingleton<ProviderRegistration>(provider => PublicRegistration(
-            "qqlyrics", "QQ Music Lyrics", "Public QQ Music word-synced QRC lyrics.", provider.GetRequiredService<QqWordLyricsCapabilityAdapter>()));
-        services.AddHttpClient(KugouWordLyricsCapabilityAdapter.HttpClientName)
-            .RemoveAllLoggers()
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
-        services.AddSingleton(provider => new KugouWordLyricsCapabilityAdapter(
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient(KugouWordLyricsCapabilityAdapter.HttpClientName),
-            provider.GetRequiredService<IApplicationCache>(),
-            () => provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.CacheSettings>>().Value.LyricsTTL));
-        services.AddSingleton<ProviderRegistration>(provider => PublicRegistration(
-            "kugoulyrics", "Kugou Lyrics", "Public Kugou word-synced KRC lyrics.", provider.GetRequiredService<KugouWordLyricsCapabilityAdapter>()));
-        services.AddHttpClient(LrcMuxLyricsCapabilityAdapter.HttpClientName)
-            .RemoveAllLoggers()
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
-        services.AddSingleton(provider => new LrcMuxLyricsCapabilityAdapter(
-            provider.GetRequiredService<IHttpClientFactory>().CreateClient(LrcMuxLyricsCapabilityAdapter.HttpClientName),
-            provider.GetRequiredService<IApplicationCache>(),
-            () => provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.CacheSettings>>().Value.LyricsTTL));
-        services.AddSingleton<ProviderRegistration>(provider => PublicRegistration(
-            "lrcmux", "LRCMux", "Public lyrics with word timing from LRCMux.", provider.GetRequiredService<LrcMuxLyricsCapabilityAdapter>()));
+        services.AddPublicLyrics("genius", "Genius", "Public plain lyrics through the Genius worker; no account required.",
+            GeniusCapabilityAdapter.HttpClientName, (provider, http, cache, ttl) => new GeniusCapabilityAdapter(http, cache, ttl,
+                provider.GetRequiredService<ILogger<GeniusCapabilityAdapter>>()));
+        services.AddPublicLyrics("amll", "AMLL TTML DB", "Community word-synced TTML from https://github.com/amll-dev/amll-ttml-db.",
+            AmllLyricsCapabilityAdapter.HttpClientName, (_, http, cache, ttl) => new AmllLyricsCapabilityAdapter(http, cache, ttl));
+        services.AddPublicLyrics("zarzlrc", "Zarz-LRC",
+            "Apple Music word-synced lyrics from https://api.zarz.moe; the song is found through the public iTunes Search API.",
+            ZarzLrcLyricsCapabilityAdapter.HttpClientName, (_, http, cache, ttl) => new ZarzLrcLyricsCapabilityAdapter(http, cache, ttl));
+        services.AddPublicLyrics("paxsenix", "Paxsenix",
+            "Apple Music word-synced lyrics from https://lyrics.paxsenix.org; the song is found through the public iTunes Search API.",
+            PaxsenixLyricsCapabilityAdapter.HttpClientName, (_, http, cache, ttl) => new PaxsenixLyricsCapabilityAdapter(http, cache, ttl));
+        services.AddPublicLyrics("neteaselyrics", "NetEase Lyrics", "Public NetEase word-synced YRC lyrics.",
+            NetEaseWordLyricsCapabilityAdapter.HttpClientName, (_, http, cache, ttl) => new NetEaseWordLyricsCapabilityAdapter(http, cache, ttl));
+        services.AddPublicLyrics("qqlyrics", "QQ Music Lyrics", "Public QQ Music word-synced QRC lyrics.",
+            QqWordLyricsCapabilityAdapter.HttpClientName, (_, http, cache, ttl) => new QqWordLyricsCapabilityAdapter(http, cache, ttl));
+        services.AddPublicLyrics("kugoulyrics", "Kugou Lyrics", "Public Kugou word-synced KRC lyrics.",
+            KugouWordLyricsCapabilityAdapter.HttpClientName, (_, http, cache, ttl) => new KugouWordLyricsCapabilityAdapter(http, cache, ttl));
+        services.AddPublicLyrics("lrcmux", "LRCMux", "Public lyrics with word timing from LRCMux.",
+            LrcMuxLyricsCapabilityAdapter.HttpClientName, (_, http, cache, ttl) => new LrcMuxLyricsCapabilityAdapter(http, cache, ttl));
         return services;
     }
+
+    private static void AddLyricsPlus(this IServiceCollection services)
+    {
+        services.AddLyricsClient(CloudflareChallengeSolver.HttpClientName, ownTimeout: true);
+        services.AddSingleton(provider => new CloudflareChallengeSolver(
+            Client(provider, CloudflareChallengeSolver.HttpClientName),
+            token => CloudflareChallengeSolver.ReadOptionsAsync(provider.GetRequiredService<IDurableRuntimeSettings>(), token),
+            logger: provider.GetRequiredService<ILogger<CloudflareChallengeSolver>>())
+        {
+            ConfigurationReader = token => CloudflareChallengeSolver.ReadConfigurationAsync(provider.GetRequiredService<IDurableRuntimeSettings>(), token),
+            AdmissionTtl = TimeSpan.FromSeconds((provider.GetService<allstarr.Core.Health.ProviderHealthOptions>()?.SampleTtlSeconds ?? 300))
+        });
+        services.AddLyricsClient(LyricsPlusCapabilityAdapter.HttpClientName, ownTimeout: true)
+            .AddHttpMessageHandler(provider => new CloudflareChallengeHandler(provider.GetRequiredService<CloudflareChallengeSolver>(), ["lyricsplus.binimum.org"]));
+        services.AddSingleton(provider => new LyricsPlusCapabilityAdapter(
+            Client(provider, LyricsPlusCapabilityAdapter.HttpClientName),
+            provider.GetRequiredService<IApplicationCache>(),
+            async token => (string)(await provider.GetRequiredService<IDurableRuntimeSettings>().GetAsync("LyricsPlus:BaseUrl", token)).Value,
+            LyricsTtl(provider),
+            provider.GetRequiredService<CloudflareChallengeSolver>())
+        {
+            EndpointReader = token => LyricsPlusCapabilityAdapter.ReadEndpointAsync(provider.GetRequiredService<IDurableRuntimeSettings>(), token)
+        });
+        services.AddSingleton<ProviderRegistration>(provider => new ProviderRegistration(
+            new ProviderDescriptor("lyricsplus", "LyricsPlus", "Public lyrics with instance fallback or a self-hosted endpoint.",
+                ProviderOrigin.BuiltIn, "1", "lyricsplus-v2",
+                [new(ProviderCapabilityKind.Lyrics, ProviderCapabilitySupportState.Supported, ProviderAccountRequirement.None, "1", ["fetchLyrics"])],
+                new ProviderPermissionDescriptor()), [provider.GetRequiredService<LyricsPlusCapabilityAdapter>()]));
+    }
+
+    private static void AddPublicLyrics<TAdapter>(this IServiceCollection services, string id, string name, string description, string clientName,
+        Func<IServiceProvider, HttpClient, IApplicationCache, Func<TimeSpan>, TAdapter> create, bool logRequests = false)
+        where TAdapter : class, IProviderLyricsCapability
+    {
+        services.AddLyricsClient(clientName, logRequests: logRequests);
+        services.AddSingleton(provider => create(provider, Client(provider, clientName),
+            provider.GetRequiredService<IApplicationCache>(), LyricsTtl(provider)));
+        services.AddSingleton<ProviderRegistration>(provider => PublicRegistration(id, name, description, provider.GetRequiredService<TAdapter>()));
+    }
+
+    private static IHttpClientBuilder AddLyricsClient(this IServiceCollection services, string name, bool ownTimeout = false, bool logRequests = false)
+    {
+        var client = services.AddHttpClient(name, http => { if (ownTimeout) http.Timeout = Timeout.InfiniteTimeSpan; })
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
+        return logRequests ? client : client.RemoveAllLoggers();
+    }
+
+    private static HttpClient Client(IServiceProvider provider, string name) =>
+        provider.GetRequiredService<IHttpClientFactory>().CreateClient(name);
+
+    private static Func<TimeSpan> LyricsTtl(IServiceProvider provider) =>
+        () => provider.GetRequiredService<IOptions<CacheSettings>>().Value.LyricsTTL;
 
     private static ProviderRegistration PublicRegistration(string id, string name, string description, IProviderLyricsCapability adapter) => new(
         new ProviderDescriptor(id, name, description, ProviderOrigin.BuiltIn, "1", "ttml-lyrics-v1",
             [new(ProviderCapabilityKind.Lyrics, ProviderCapabilitySupportState.Supported, ProviderAccountRequirement.None, "1", ["fetchLyrics"])],
             new ProviderPermissionDescriptor()), [adapter]);
 
-    public static BuiltInLyricsCapabilityAdapter CreateLrclib(LrclibService service) => new(
+    internal static BuiltInLyricsCapabilityAdapter CreateLrclib(LrclibService service) => new(
         "lrclib",
-        async (request, cancellationToken) =>
+        async (request, completion, token) =>
         {
-            var lyrics = await service.GetLyricsAsync(
-                request.TrackTitle ?? string.Empty,
-                request.ArtistNames.ToArray(),
-                request.AlbumTitle ?? string.Empty,
-                request.DurationSeconds ?? 0, cancellationToken);
+            var lyrics = await service.GetLyricsAsync(request.TrackTitle ?? string.Empty, request.ArtistNames.ToArray(),
+                request.AlbumTitle ?? string.Empty, request.DurationSeconds ?? 0, completion, token);
             if (lyrics != null) lyrics.Source ??= "lrclib";
             return lyrics;
         }, requiresArtist: true)
     {
-        Speculation = LyricsSpeculationMode.Unrestricted,
-        CompletionFetch = async (request, mode, token) =>
-        {
-            var lyrics = await service.GetLyricsAsync(request.TrackTitle ?? string.Empty, request.ArtistNames.ToArray(),
-                request.AlbumTitle ?? string.Empty, request.DurationSeconds ?? 0, mode, token);
-            if (lyrics != null) lyrics.Source ??= "lrclib";
-            return lyrics;
-        }
+        Speculation = LyricsSpeculationMode.Unrestricted
     };
 
-    public static ProviderRegistration CreateRegistration(
+    internal static ProviderRegistration CreateRegistration(
         string id,
         string name,
         BuiltInLyricsCapabilityAdapter adapter) => new(

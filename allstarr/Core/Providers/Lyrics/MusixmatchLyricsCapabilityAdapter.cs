@@ -73,7 +73,7 @@ public sealed class MusixmatchLyricsCapabilityAdapter : IProviderLyricsCapabilit
         CancellationToken cancellationToken, ILogger? logger = null)
     {
         var result = await ReadLyricsFromTokenCoreAsync(http, credential, request, cancellationToken, logger ?? NullLogger.Instance);
-        return result.IsSuccess ? Project(result.RequireValue(), request) : result;
+        return result.IsSuccess ? LyricsProjection.Project(result.RequireValue(), request) : result;
     }
 
     internal Task<ProviderOutcome<ProviderLyricsResult>> ReadAutomaticLyricsAsync(
@@ -141,7 +141,7 @@ public sealed class MusixmatchLyricsCapabilityAdapter : IProviderLyricsCapabilit
             operation.Token.ThrowIfCancellationRequested();
             if (cached?.Availability == ProviderLyricsAvailabilityState.Available &&
                 cached.Content != null)
-                return Project(cached, request);
+                return LyricsProjection.Project(cached, request);
 
             if (completion == LyricsCompletionMode.CacheOnly)
                 return Unavailable();
@@ -181,7 +181,7 @@ public sealed class MusixmatchLyricsCapabilityAdapter : IProviderLyricsCapabilit
                 result.Content != null)
                 await WriteCacheAsync(cacheKey, result, operation.Token, completion);
             operation.Token.ThrowIfCancellationRequested();
-            return Project(result, request);
+            return LyricsProjection.Project(result, request);
         }
         catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
         {
@@ -1121,25 +1121,6 @@ public sealed class MusixmatchLyricsCapabilityAdapter : IProviderLyricsCapabilit
         return $"lyrics:v4:{StableProviderId}:{account?.AccountId.ToString("N") ?? "automatic"}:{account?.Revision ?? 0}:" +
             $"{account?.SecretReferenceId?.ToString("N") ?? "none"}:{fingerprint}:" +
             $"{format.ToLowerInvariant()}";
-    }
-
-    private static ProviderOutcome<ProviderLyricsResult> Project(
-        ProviderLyricsResult result,
-        ProviderLyricsRequest request)
-    {
-        if (request.AvailabilityOnly && result.Availability == ProviderLyricsAvailabilityState.Available)
-            return ProviderOutcome<ProviderLyricsResult>.Success(new(
-                ProviderLyricsAvailabilityState.Available,
-                result.Source,
-                revision: result.Revision));
-        if (request.PreferredFormat == ProviderLyricsFormat.PlainText && result.TimedLines != null)
-            return ProviderOutcome<ProviderLyricsResult>.Success(new(
-                result.Availability,
-                result.Source,
-                result.Format,
-                result.Content,
-                result.Revision));
-        return ProviderOutcome<ProviderLyricsResult>.Success(result);
     }
 
     private static ProviderOutcome<ProviderLyricsResult> Available(

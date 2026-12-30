@@ -82,3 +82,15 @@ internal static class LyricsAwait
     internal static LyricsSourceSnapshot Static(string provider, LyricsSpeculationMode mode) =>
         new StaticLyricsSourceSnapshot(LyricsConfigurationId.From(provider + ":lyrics:1"), mode);
 }
+internal static class LyricsProjection
+{
+    /// <summary>Leaves out what the request didn't ask for: everything but the availability, or the line times.</summary>
+    internal static ProviderOutcome<ProviderLyricsResult> Project(ProviderLyricsResult result, ProviderLyricsRequest request)
+    {
+        if (request.AvailabilityOnly && result.Availability == ProviderLyricsAvailabilityState.Available)
+            return ProviderOutcome<ProviderLyricsResult>.Success(new(result.Availability, result.Source, revision: result.Revision));
+        if (request.PreferredFormat == ProviderLyricsFormat.PlainText && result.TimedLines != null)
+            return ProviderOutcome<ProviderLyricsResult>.Success(new(result.Availability, result.Source, result.Format, result.Content, result.Revision));
+        return ProviderOutcome<ProviderLyricsResult>.Success(result);
+    }
+}

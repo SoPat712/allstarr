@@ -98,7 +98,7 @@ public sealed class LyricsPlusCapabilityAdapter(
             {
                 var cached = cache == null || request.Refresh ? null : await LyricsAwait.CompleteAsync(cache.GetAsync<ProviderLyricsResult>(key), completion, token);
                 token.ThrowIfCancellationRequested();
-                if (cached?.Content != null) return Project(cached, request);
+                if (cached?.Content != null) return LyricsProjection.Project(cached, request);
             }
             catch (Exception exception) when (exception is not OperationCanceledException) { }
 
@@ -132,7 +132,7 @@ public sealed class LyricsPlusCapabilityAdapter(
                 try { if (cache != null) await LyricsAwait.CompleteAsync(cache.SetAsync(key, result.RequireValue(), lyricsTtl?.Invoke() ?? TimeSpan.FromDays(7)), completion, token); }
                 catch (Exception exception) when (exception is not OperationCanceledException) { }
                 token.ThrowIfCancellationRequested();
-                return Project(result.RequireValue(), request);
+                return LyricsProjection.Project(result.RequireValue(), request);
             }
             return lastFailure ?? Unavailable();
         }
@@ -389,24 +389,6 @@ public sealed class LyricsPlusCapabilityAdapter(
 
     private static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
-    private static ProviderOutcome<ProviderLyricsResult> Project(
-        ProviderLyricsResult result,
-        ProviderLyricsRequest request)
-    {
-        if (request.AvailabilityOnly && result.Availability == ProviderLyricsAvailabilityState.Available)
-            return ProviderOutcome<ProviderLyricsResult>.Success(new(
-                ProviderLyricsAvailabilityState.Available,
-                result.Source,
-                revision: result.Revision));
-        if (request.PreferredFormat == ProviderLyricsFormat.PlainText && result.TimedLines != null)
-            return ProviderOutcome<ProviderLyricsResult>.Success(new(
-                result.Availability,
-                result.Source,
-                result.Format,
-                result.Content,
-                result.Revision));
-        return ProviderOutcome<ProviderLyricsResult>.Success(result);
-    }
     private static ProviderOutcome<ProviderLyricsResult> Unavailable() =>
         ProviderOutcome<ProviderLyricsResult>.Success(new(ProviderLyricsAvailabilityState.Unavailable, "lyricsplus"));
     private static ProviderOutcome<ProviderLyricsResult> Failure(ProviderErrorKind kind) => ProviderOutcome<ProviderLyricsResult>.Failure(new(kind));

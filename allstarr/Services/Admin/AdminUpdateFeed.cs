@@ -5,7 +5,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Services.Admin;
 
-public readonly record struct AdminUpdateScope(Guid? UserId, bool IsAdministrator, bool Everyone = false);
+public readonly record struct AdminUpdateScope(Guid? UserId, bool IsAdministrator, bool Everyone = false)
+{
+    internal bool SeesEveryone => IsAdministrator && Everyone;
+}
 
 public readonly record struct AdminUpdateCursor(
     DateTimeOffset OccurredAt,
@@ -73,12 +76,32 @@ public sealed class AdminUpdateFeed(IDbContextFactory<AllstarrDbContext> context
     {
         limit = Math.Clamp(limit, 1, 250);
         if (scope.UserId == null || scope.UserId == Guid.Empty) return [];
-        var everyone = scope.IsAdministrator && scope.Everyone;
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
         await using var transaction = await context.Database.BeginTransactionAsync(
             IsolationLevel.RepeatableRead,
             cancellationToken);
+        List<AdminUpdateEvent> events =
+        [
+            .. await JobsAsync(context, scope, cursor, limit, cancellationToken),
+            .. await AuditsAsync(context, scope, cursor, limit, cancellationToken),
+            .. await TrackMatchesAsync(context, scope, cursor, limit, cancellationToken),
+            .. await PlaylistSnapshotsAsync(context, scope, cursor, limit, cancellationToken)
+        ];
+        await transaction.CommitAsync(cancellationToken);
 
+        return events
+            .OrderBy(item => item.OccurredAt)
+            .ThenBy(item => SourceOf(item.Resource))
+            .ThenBy(item => item.ResourceId)
+            .ThenBy(item => item.Revision)
+            .Take(limit)
+            .ToList();
+    }
+
+    private static async Task<IEnumerable<AdminUpdateEvent>> JobsAsync(AllstarrDbContext context, AdminUpdateScope scope,
+        AdminUpdateCursor cursor, int limit, CancellationToken cancellationToken)
+    {
+        var everyone = scope.SeesEveryone;
         var jobs = await context.Jobs.AsNoTracking()
             .Where(item => (everyone || item.OwnerUserId == scope.UserId || scope.IsAdministrator &&
                     (item.State == DurableJobState.Failed || item.State == DurableJobState.RetryScheduled && (item.LastAttemptOutcome == "failed" || item.LastAttemptOutcome == "retry_scheduled"))) &&
@@ -104,7 +127,30 @@ public sealed class AdminUpdateFeed(IDbContextFactory<AllstarrDbContext> context
                 item.DeferralCount
             })
             .ToListAsync(cancellationToken);
+        return jobs.Select(item => Event(
+            JobSource,
+            item.Id,
+            item.Revision,
+            item.UpdatedAt,
+            "job",
+            "changed",
+            item.CorrelationId,
+            item.Id,
+            new
+            {
+                item.Type,
+                state = item.State.ToString(),
+                errorCode = item.LastErrorCode,
+                item.AttemptCount,
+                item.DeferralCount
+            },
+            scope.IsAdministrator && !everyone && item.OwnerUserId != scope.UserId));
+    }
 
+    private static async Task<IEnumerable<AdminUpdateEvent>> AuditsAsync(AllstarrDbContext context, AdminUpdateScope scope,
+        AdminUpdateCursor cursor, int limit, CancellationToken cancellationToken)
+    {
+        var everyone = scope.SeesEveryone;
         var audits = await context.AuditEvents.AsNoTracking()
             .Where(item => item.Category != allstarr.Core.Playback.PlaybackStartTimingStore.Category)
             .Where(item => (everyone || item.ActorUserId == scope.UserId || scope.IsAdministrator &&
@@ -140,7 +186,23 @@ public sealed class AdminUpdateFeed(IDbContextFactory<AllstarrDbContext> context
                 .ToDictionary(
                     group => group.Key,
                     group => group.MinBy(item => item.Id)!.Id);
+        return audits.Select(item => Event(
+            AuditSource,
+            item.Id,
+            0,
+            item.CreatedAt,
+            "audit",
+            item.Action,
+            item.CorrelationId,
+            auditJobs.TryGetValue((item.ActorUserId, item.CorrelationId), out var linkedJob) ? linkedJob : null,
+            new { item.Category, item.Outcome },
+            scope.IsAdministrator && !everyone && item.ActorUserId != scope.UserId));
+    }
 
+    private static async Task<IEnumerable<AdminUpdateEvent>> TrackMatchesAsync(AllstarrDbContext context, AdminUpdateScope scope,
+        AdminUpdateCursor cursor, int limit, CancellationToken cancellationToken)
+    {
+        var everyone = scope.SeesEveryone;
         var matches = await context.TrackMatches.AsNoTracking()
             .Where(item => (everyone || item.OwnerUserId == scope.UserId) &&
                 (item.DecidedAt > cursor.OccurredAt ||
@@ -163,7 +225,28 @@ public sealed class AdminUpdateFeed(IDbContextFactory<AllstarrDbContext> context
                 item.DecisionVersion
             })
             .ToListAsync(cancellationToken);
+        return matches.Select(item => Event(
+            TrackMatchSource,
+            item.Id,
+            item.Revision,
+            item.DecidedAt,
+            "track-match",
+            "decided",
+            item.CorrelationId,
+            null,
+            new
+            {
+                state = item.State.ToString(),
+                item.Confidence,
+                item.Threshold,
+                item.DecisionVersion
+            }));
+    }
 
+    private static async Task<IEnumerable<AdminUpdateEvent>> PlaylistSnapshotsAsync(AllstarrDbContext context, AdminUpdateScope scope,
+        AdminUpdateCursor cursor, int limit, CancellationToken cancellationToken)
+    {
+        var everyone = scope.SeesEveryone;
         var snapshots = await context.PlaylistSourceSnapshots.AsNoTracking()
             .Where(item => (everyone || item.OwnerUserId == scope.UserId) &&
                 (item.RetrievedAt > cursor.OccurredAt ||
@@ -185,69 +268,16 @@ public sealed class AdminUpdateFeed(IDbContextFactory<AllstarrDbContext> context
             })
             .ToListAsync(cancellationToken);
 
-        await transaction.CommitAsync(cancellationToken);
-
-        return audits.Select(item => Event(
-                AuditSource,
-                item.Id,
-                0,
-                item.CreatedAt,
-                "audit",
-                item.Action,
-                item.CorrelationId,
-                auditJobs.TryGetValue((item.ActorUserId, item.CorrelationId), out var linkedJob) ? linkedJob : null,
-                new { item.Category, item.Outcome },
-                scope.IsAdministrator && !everyone && item.ActorUserId != scope.UserId))
-            .Concat(jobs.Select(item => Event(
-                JobSource,
-                item.Id,
-                item.Revision,
-                item.UpdatedAt,
-                "job",
-                "changed",
-                item.CorrelationId,
-                item.Id,
-                new
-                {
-                    item.Type,
-                    state = item.State.ToString(),
-                    errorCode = item.LastErrorCode,
-                    item.AttemptCount,
-                    item.DeferralCount
-                },
-                scope.IsAdministrator && !everyone && item.OwnerUserId != scope.UserId)))
-            .Concat(matches.Select(item => Event(
-                TrackMatchSource,
-                item.Id,
-                item.Revision,
-                item.DecidedAt,
-                "track-match",
-                "decided",
-                item.CorrelationId,
-                null,
-                new
-                {
-                    state = item.State.ToString(),
-                    item.Confidence,
-                    item.Threshold,
-                    item.DecisionVersion
-                })))
-            .Concat(snapshots.Select(item => Event(
-                PlaylistSnapshotSource,
-                item.Id,
-                0,
-                item.RetrievedAt,
-                "playlist-source",
-                item.PublishedAt.HasValue ? "published" : "retrieved",
-                item.CorrelationId,
-                item.SourceJobId,
-                new { item.PlaylistLinkId, item.SnapshotVersion })))
-            .OrderBy(item => item.OccurredAt)
-            .ThenBy(item => SourceOf(item.Resource))
-            .ThenBy(item => item.ResourceId)
-            .ThenBy(item => item.Revision)
-            .Take(limit)
-            .ToList();
+        return snapshots.Select(item => Event(
+            PlaylistSnapshotSource,
+            item.Id,
+            0,
+            item.RetrievedAt,
+            "playlist-source",
+            item.PublishedAt.HasValue ? "published" : "retrieved",
+            item.CorrelationId,
+            item.SourceJobId,
+            new { item.PlaylistLinkId, item.SnapshotVersion }));
     }
 
     private static AdminUpdateEvent Event(

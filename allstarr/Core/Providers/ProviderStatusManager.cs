@@ -37,7 +37,7 @@ public class ProviderStatusManager
     private static readonly (string Provider, string Capability, ProviderAccountRequirement AccountRequirement)[] KnownCapabilities =
         AllKnownCapabilities().Where(item => item.Provider != "tidal" || Tidal.TidalProviderRegistration.Offered).ToArray();
 
-    // Unlike KnownCapabilities this keeps a frozen source, whose stored accounts still report their status.
+    // Unlike KnownCapabilities, this includes a frozen source.
     private static readonly HashSet<(string Provider, string Capability)> BuiltInCapabilities =
         AllKnownCapabilities().Select(item => (item.Provider, item.Capability)).ToHashSet();
 

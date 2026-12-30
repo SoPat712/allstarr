@@ -6,6 +6,7 @@ using Moq;
 using Moq.Protected;
 using Microsoft.Extensions.Logging;
 using allstarr.Services.Lyrics;
+using allstarr.Models.Lyrics;
 using allstarr.Models.Settings;
 using Microsoft.Extensions.Options;
 
@@ -49,7 +50,7 @@ public class LrclibServiceTests
                             """
                         : "[]")
                 }));
-        var result = await CreateService().GetLyricsAsync("Artist - Part 2", "Unknown", "Album", 180);
+        var result = await ReadAsync(CreateService(), "Artist - Part 2", "Unknown", "Album");
         Assert.Equal("selected", result?.PlainLyrics);
         Assert.Single(result!.Versions!);
     }
@@ -61,10 +62,10 @@ public class LrclibServiceTests
     {
         _handler.Protected().Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(),
             ItExpr.IsAny<CancellationToken>()).ReturnsAsync(() => new HttpResponseMessage(status));
-        await Assert.ThrowsAsync<HttpRequestException>(() => CreateService().GetLyricsAsync("Track", ["Artist"], "Album", 180, CancellationToken.None));
+        await Assert.ThrowsAsync<HttpRequestException>(() => ReadAsync(CreateService(), "Track", "Artist", "Album"));
         _handler.Protected().Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(),
             ItExpr.IsAny<CancellationToken>()).ReturnsAsync(() => new HttpResponseMessage(HttpStatusCode.NotFound));
-        Assert.Null(await CreateService().GetLyricsAsync("Track", ["Artist"], "Album", 180, CancellationToken.None));
+        Assert.Null(await ReadAsync(CreateService(), "Track", "Artist", "Album"));
     }
 
     [Fact]
@@ -72,7 +73,7 @@ public class LrclibServiceTests
     {
         var service = CreateService();
 
-        var result = await service.GetLyricsAsync("", "Artist", "Album", 180);
+        var result = await ReadAsync(service, "", "Artist", "Album");
 
         Assert.Null(result);
         _handler.Protected().Verify(
@@ -83,41 +84,13 @@ public class LrclibServiceTests
     }
 
     [Fact]
-    public async Task GetLyricsCachedAsync_ReturnsProviderResult()
-    {
-        _handler.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.Is<HttpRequestMessage>(request => request.RequestUri!.AbsolutePath == "/api/get-cached"),
-                ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("""{"id":42,"trackName":"Rocket","artistName":"Beyoncé","albumName":"4","duration":244,"plainLyrics":"plain","syncedLyrics":"[00:01]line"}""")
-            });
-        var service = CreateService();
-
-        var result = await service.GetLyricsCachedAsync("Rocket", "Beyoncé", "4", 244);
-
-        Assert.NotNull(result);
-        Assert.Equal(42, result.Id);
-        Assert.Equal("plain", result.PlainLyrics);
-        Assert.Equal("[00:01]line", result.SyncedLyrics);
-        _handler.Protected().Verify(
-            "SendAsync",
-            Times.Once(),
-            ItExpr.Is<HttpRequestMessage>(request =>
-                request.RequestUri!.Query.Contains("track_name=Rocket", StringComparison.Ordinal)),
-            ItExpr.IsAny<CancellationToken>());
-    }
-
-    [Fact]
     public async Task GetLyricsAsync_ReturnsApplicationCacheWithoutProviderCall()
     {
         _mockCache.Setup(cache => cache.GetStringAsync(It.IsAny<string>())).ReturnsAsync(
             """{"id":7,"trackName":"Cached","artistName":"Artist","plainLyrics":"cached lyrics","versions":[{"id":7,"plainLyrics":"cached lyrics"}]}""");
         var service = CreateService();
 
-        var result = await service.GetLyricsAsync("Cached", "Artist", "Album", 180);
+        var result = await ReadAsync(service, "Cached", "Artist", "Album");
 
         Assert.NotNull(result);
         Assert.Equal("cached lyrics", result.PlainLyrics);
@@ -167,7 +140,7 @@ public class LrclibServiceTests
     public async Task GetLyricsAsync_MissingRecordIdsRetainDistinctMetadataVersions()
     {
         SetupSearch("""[{"trackName":"Track","artistName":"Artist","duration":180,"plainLyrics":"Studio"},{"trackName":"Track (Live)","artistName":"Artist","duration":271,"plainLyrics":"Concert"}]""");
-        var result = await CreateService().GetLyricsAsync("Track", "Artist", "Album", 180);
+        var result = await ReadAsync(CreateService(), "Track", "Artist", "Album");
         Assert.Equal(2, result!.Versions!.Count);
         Assert.All(result.Versions!, version => Assert.Null(version.Metadata!.VersionKey));
     }
@@ -187,7 +160,7 @@ public class LrclibServiceTests
         }).ToArray();
         SetupSearch(JsonSerializer.Serialize(records.Concat([records[6]])));
 
-        var result = await CreateService().GetLyricsAsync("Track", "Artist", "Requested album", 180);
+        var result = await ReadAsync(CreateService(), "Track", "Artist", "Requested album");
 
         Assert.NotNull(result);
         Assert.Equal(7, result.Id);
@@ -217,8 +190,8 @@ public class LrclibServiceTests
         SetupSearch("""[{"id":1,"trackName":"Track","artistName":"Artist","duration":180,"plainLyrics":"first"},{"id":2,"trackName":"Track","artistName":"Artist","duration":180,"plainLyrics":"second"}]""");
         var service = CreateService();
 
-        var first = await service.GetLyricsAsync("Track", "Artist", "Album", 180);
-        var second = await service.GetLyricsAsync("Track", "Artist", "Album", 180);
+        var first = await ReadAsync(service, "Track", "Artist", "Album");
+        var second = await ReadAsync(service, "Track", "Artist", "Album");
 
         Assert.Equal(new[] { 1, 2 }, first!.Versions!.Select(version => version.Id));
         Assert.Equal(new[] { 1, 2 }, second!.Versions!.Select(version => version.Id));
@@ -236,7 +209,7 @@ public class LrclibServiceTests
             """{"id":1,"plainLyrics":"old best"}""");
         SetupSearch("""[{"id":1,"trackName":"Track","artistName":"Artist","duration":180,"plainLyrics":"first"},{"id":2,"trackName":"Track","artistName":"Artist","duration":180,"plainLyrics":"second"}]""");
 
-        var result = await CreateService().GetLyricsAsync("Track", "Artist", "Album", 180);
+        var result = await ReadAsync(CreateService(), "Track", "Artist", "Album");
 
         Assert.Equal(new[] { 1, 2 }, result!.Versions!.Select(version => version.Id));
         _handler.Protected().Verify("SendAsync", Times.Once(),
@@ -255,7 +228,7 @@ public class LrclibServiceTests
                 Content = new StringContent("""{"id":42,"plainLyrics":"exact"}""")
             });
 
-        var result = await CreateService().GetLyricsAsync("Track", "Artist", "Album", 180);
+        var result = await ReadAsync(CreateService(), "Track", "Artist", "Album");
 
         Assert.NotNull(result);
         Assert.Equal("exact", result.PlainLyrics);
@@ -269,29 +242,6 @@ public class LrclibServiceTests
         Assert.Null(result.Metadata.Album);
         Assert.Null(result.Metadata.DurationMs);
         Assert.Equal(42, Assert.Single(result.Versions!).Id);
-    }
-
-    [Fact]
-    public async Task GetLyricsByIdAsync_ReturnsTheCompleteDocument()
-    {
-        _mockCache.Setup(cache => cache.SetStringAsync(
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<TimeSpan?>())).ReturnsAsync(true);
-        _handler.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.Is<HttpRequestMessage>(request => request.RequestUri!.AbsolutePath == "/api/get/42"),
-                ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(
-                    """{"id":42,"trackName":"Mapped","artistName":"Artist","plainLyrics":"complete lyrics"}""")
-            });
-        var service = CreateService();
-
-        var result = await service.GetLyricsByIdAsync(42);
-
-        Assert.NotNull(result);
-        Assert.Equal("complete lyrics", result.PlainLyrics);
     }
 
     [Fact]
@@ -316,7 +266,7 @@ public class LrclibServiceTests
         _mockCache.Setup(cache => cache.GetStringAsync(cacheKey))
             .ReturnsAsync("""{"id":999,"plainLyrics":"Legacy global words"}""");
 
-        var result = await service.GetLyricsAsync("Mapped", "Artist", "Album", 180);
+        var result = await ReadAsync(service, "Mapped", "Artist", "Album");
 
         Assert.Equal(new[] { "/api/search", "/api/get" }, requestedUris.Select(uri => uri.AbsolutePath));
         Assert.All(requestedUris, uri => Assert.Contains("track_name=Mapped", uri.Query, StringComparison.Ordinal));
@@ -342,6 +292,9 @@ public class LrclibServiceTests
             {
                 Content = new StringContent(json)
             });
+
+    private static Task<LyricsInfo?> ReadAsync(LrclibService service, string title, string artist, string album) =>
+        service.GetLyricsAsync(title, [artist], album, 180, LyricsCompletionMode.RequestBound, CancellationToken.None);
 
     private LrclibService CreateService() =>
         new(

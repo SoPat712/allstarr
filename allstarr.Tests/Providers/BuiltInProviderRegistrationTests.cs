@@ -239,5 +239,5 @@ public sealed class BuiltInProviderRegistrationTests
 
     private static BuiltInLyricsCapabilityAdapter Lyrics(string providerId) => new(
         providerId,
-        (_, _) => Task.FromResult<LyricsInfo?>(null));
+        (_, _, _) => Task.FromResult<LyricsInfo?>(null));
 }
