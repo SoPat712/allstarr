@@ -244,6 +244,28 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.False(serviceBody.ContainsKey("missingSongs"), serviceText);
     }
 
+    [Fact]
+    public async Task ClientApiV2_MissingSongsAreListedWhenTheirServiceNeverAnswersAboutEachSong()
+    {
+        var gateway = TwinGateway([TwinAlbum("deezer", "7", TwinSongs("deezer"))], "deezer");
+        gateway.Setup(item => item.GetStoredSongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync((Song?)null);
+        gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()))
+            .Returns(new TaskCompletionSource<Song?>().Task);
+        using var twins = await TwinClientAsync(gateway, []);
+
+        foreach (var (path, list, titles) in new[]
+                 {
+                     ("album1", "missingSongs", new[] { "Second song", "Another song" }),
+                     ("ext-deezer-album-7?include=tracks", "tracks", TwinSongs("deezer").Select(song => song.Title).ToArray())
+                 })
+        {
+            using var response = await twins.Client.GetAsync($"/allstarr/v1/albums/{path}");
+            var body = JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+            Assert.Equal(titles, body[list]!.AsArray().Select(song => song!["title"]!.GetValue<string>()));
+        }
+        gateway.Verify(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
     [Theory]
     // Only some of the library's songs are on it, or none: it could be the album, so nothing is streamed in its place.
     [InlineData(true, "Same title and artist. Has 1 of the 2 songs here.")]

@@ -59,7 +59,6 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
             if (metadata == null) return new(404, null);
             album = Summary(source, metadata);
             service = metadata;
-            songIds = SongIds(execution, metadata);
         }
         else
         {
@@ -71,7 +70,7 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
         V2TracksResponse? read = null;
         if (included.Contains("tracks"))
         {
-            read = await tracks.ReadAsync(http, execution, songIds, false);
+            read = service != null ? await ReadSongsAsync(tracks, http, execution, service) : await tracks.ReadAsync(http, execution, songIds, false);
             if (service != null) read = read with { Tracks = Placed(read.Tracks, service) };
             response = response with { Tracks = read.Tracks, Missing = read.Missing };
         }
@@ -153,7 +152,7 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
                 var full = stored.Songs.Count > 0 && !ServiceAlbumReads.IsPartial(stored) ? stored
                     : await ServiceAlbumReads.ReadAsync(providers, execution, parsed.provider!, parsed.externalId!, () => Task.FromResult<Album?>(null)) ?? stored;
                 service = full;
-                return (full, (await tracks.ReadAsync(http, execution, SongIds(execution, full), false)).Tracks);
+                return (full, (await ReadSongsAsync(tracks, http, execution, full)).Tracks);
             });
             response = response with { LibraryAlbum = library, CouldBe = couldBe };
             if (library == null)
@@ -220,6 +219,17 @@ public sealed class V2AlbumEndpoints(V2TrackReader tracks, IProtocolProviderGate
 
     internal static string[] SongIds(ProtocolExecutionContext execution, Album album) =>
         album.Songs.Where(song => execution.Policy?.Includes(song) != false).Select(song => song.Id).ToArray();
+
+    /// <summary>
+    /// The songs of these service albums as this listener's tracks. The albums name them already, so a song nothing is
+    /// stored for is read from its album: asking its service again takes longer than a page waits.
+    /// </summary>
+    internal static Task<V2TracksResponse> ReadSongsAsync(V2TrackReader tracks, HttpContext http, ProtocolExecutionContext execution, params IEnumerable<Album> albums)
+    {
+        var listed = new Dictionary<string, Song>(StringComparer.Ordinal);
+        foreach (var song in albums.SelectMany(album => album.Songs)) listed.TryAdd(song.Id, song.Copy());
+        return tracks.ReadAsync(http, execution, [.. albums.SelectMany(album => SongIds(execution, album)).Distinct(StringComparer.Ordinal)], false, listed);
+    }
 
     // How many songs the album's page lists for this listener, as its media-server page does.
     internal static int Listed(ProtocolExecutionContext execution, Album album) =>

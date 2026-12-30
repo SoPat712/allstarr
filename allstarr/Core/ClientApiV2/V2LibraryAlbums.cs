@@ -275,8 +275,7 @@ public sealed partial class V2LibraryAlbums(ListeningLibraries? libraries = null
                 Id: group.Select(item => item.Id).Concat(remembered.Select(twin => twin.AlbumId).Where(id => CatalogKey(id) == group.Key)).MinBy(Rank)!,
                 Album: group.OrderBy(ServiceAlbumReads.IsPartial).ThenBy(item => Rank(item.Id)).First())).ToArray();
             // The service albums' songs as the album read gives them: one of the listener's own reads as that song.
-            var read = await tracks.ReadAsync(http, execution,
-                releases.SelectMany(item => V2AlbumEndpoints.SongIds(execution, item.Album)).Distinct(StringComparer.Ordinal).ToArray(), false);
+            var read = await V2AlbumEndpoints.ReadSongsAsync(tracks, http, execution, releases.Select(item => item.Album));
             var rows = new Dictionary<string, V2Track>(StringComparer.Ordinal);
             foreach (var track in read.Tracks)
                 foreach (var id in track.Aliases.Prepend(track.Id)) rows.TryAdd(id, track);
