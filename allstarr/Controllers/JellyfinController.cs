@@ -584,12 +584,13 @@ public partial class JellyfinController : ControllerBase
                 return await ResolveExternalImageAsync(provider!, type, externalId!, width: maxWidth, height: maxHeight,
                     imageRevision: tag, cancellationToken: token, standIn: !native);
 
+            (bool isExternal, string? provider, string? type, string? externalId) album = default;
             if (type == "song" && HttpContext.GetProtocolExecutionContext() is { } protocol)
             {
                 try
                 {
                     var song = await _providerGateway.GetStoredSongAsync(ImageContext(token)!, provider!, externalId!);
-                    var album = _localLibraryService.ParseExternalId(song?.AlbumId ?? "");
+                    album = _localLibraryService.ParseExternalId(song?.AlbumId ?? "");
                     if (album.isExternal && album.type == "album" &&
                         await ResolveExternalImageAsync(album.provider!, "album", album.externalId!, width: maxWidth, height: maxHeight,
                             storedOnly: true, imageRevision: tag, cancellationToken: token, standIn: !native) is { } albumCover)
@@ -598,9 +599,13 @@ public partial class JellyfinController : ControllerBase
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch (Exception ex) { _logger.LogDebug(ex, "Stored album artwork unavailable for {ItemId}", itemId); }
             }
-            return type == "song"
-                ? await ResolveExternalImageAsync(provider!, type, externalId!, width: maxWidth, height: maxHeight,
-                    imageRevision: tag, cancellationToken: token, standIn: !native, fromFile: true)
+            if (type != "song") return null;
+            if (await ResolveExternalImageAsync(provider!, type, externalId!, width: maxWidth, height: maxHeight,
+                    imageRevision: tag, cancellationToken: token, standIn: !native, fromFile: true) is { } own) return own;
+            // Nothing is left but to ask for the album's cover, which may load where the song's didn't.
+            return album is { isExternal: true, type: "album" }
+                ? await ResolveExternalImageAsync(album.provider!, "album", album.externalId!, width: maxWidth, height: maxHeight,
+                    imageRevision: tag, cancellationToken: token, standIn: false)
                 : null;
         }
     }

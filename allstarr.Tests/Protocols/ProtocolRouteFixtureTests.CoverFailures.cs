@@ -129,6 +129,40 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.VerifyNoOtherCalls();
     }
 
+    [Theory]
+    [InlineData("https://images.example.test/album.jpg", "", HttpStatusCode.OK)]
+    [InlineData(null, "", HttpStatusCode.NotFound)]
+    [InlineData(null, "&standin=0", HttpStatusCode.NotFound)]
+    public async Task ExternalSongCoverFailure_AsksForTheAlbumsCoverLastAndTakesNoLogoForIt(string? albumCover, string query, HttpStatusCode expected)
+    {
+        byte[] bytes = [0xFF, 0xD8, 0xFF, 0xD9];
+        var gateway = new Mock<IProtocolProviderGateway>();
+        gateway.Setup(service => service.GetStoredSongArtworkAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "42"))
+            .ReturnsAsync("https://images.example.test/missing.jpg");
+        gateway.Setup(service => service.GetStoredSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "42"))
+            .ReturnsAsync(new Song { Id = "ext-deezer-song-42", AlbumId = "ext-deezer-album-9" });
+        gateway.Setup(service => service.GetStoredAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "9")).ReturnsAsync((Album?)null);
+        gateway.Setup(service => service.GetStoredAlbumArtworkAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "9")).ReturnsAsync((string?)null);
+        gateway.Setup(service => service.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "9"))
+            .ReturnsAsync(new Album { Id = "ext-deezer-album-9", CoverArtUrl = albumCover });
+        using var factory = new ProtocolFactory("Jellyfin", request => request.RequestUri!.AbsolutePath switch
+        {
+            "/Users/Me" => Json(200, """{"Id":"user-1"}"""),
+            "/album.jpg" => new(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) { Headers = { ContentType = new("image/jpeg") } } },
+            _ => new(HttpStatusCode.NotFound)
+        }, services =>
+        {
+            AddArtworkPrincipal(services, "user-1");
+            services.RemoveAll<IProtocolProviderGateway>();
+            services.AddSingleton(gateway.Object);
+        });
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync("/Items/ext-deezer-song-42/Images/Primary?api_key=fixture-key" + query);
+        Assert.Equal(expected, response.StatusCode);
+        if (expected == HttpStatusCode.OK) Assert.Equal(bytes, await response.Content.ReadAsByteArrayAsync());
+        gateway.Verify(service => service.ReadSongFileCoverAsync("deezer", "42", It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task ExternalImageClientDisconnect_DoesNotLogAnError()
     {
