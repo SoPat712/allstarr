@@ -7,6 +7,12 @@ using allstarr.Core.Providers.Lyrics;
 using allstarr.Core.Matching;
 using System.Collections.Concurrent;
 using System.Text.Json;
+using allstarr.Core.ClientApi;
+using allstarr.Core.Music;
+using System.Security.Cryptography;
+using System.Text;
+using allstarr.Core.Storage;
+using allstarr.Core.ManagedFiles;
 
 namespace allstarr.Core.Protocols;
 
@@ -135,4 +141,81 @@ public sealed partial class ProtocolProviderGateway : IProtocolLyricsExecutionGa
     private static LyricsRouteBinding LyricsBinding(ProviderRouteCandidate<IProviderLyricsCapability> candidate, LyricsReadSpec spec) =>
         new(candidate.Context.ProviderId, candidate.TrackId ?? spec.Request.ProviderTrackId,
             candidate.Context.Account?.AccountId, candidate.Context.Account?.Revision);
+
+    public Task<ProviderLyricsResult?> GetRecordingLyricsAsync(
+        ProtocolExecutionContext protocol, string providerId, Guid recordingId,
+        ProviderLyricsFormat? preferredFormat = null, string? trackTitle = null,
+        IReadOnlyList<string>? artistNames = null, string? albumTitle = null, int? durationSeconds = null,
+        bool householdOnly = false, string? isrc = null)
+    {
+        ArgumentNullException.ThrowIfNull(protocol);
+        if (recordingId == Guid.Empty) throw new ArgumentException("A recording ID is required.", nameof(recordingId));
+        protocol.CancellationToken.ThrowIfCancellationRequested();
+        return GetLyricsCoreAsync(protocol, providerId, recordingId.ToString("D"), preferredFormat, trackTitle,
+            artistNames, albumTitle, durationSeconds, householdOnly ? [ProviderAccountScope.Shared] : null, recordingId, isrc);
+    }
+
+    public Task<ProviderLyricsResult?> GetHouseholdLyricsAsync(
+        ProtocolExecutionContext protocol, string providerId, string externalId,
+        ProviderLyricsFormat? preferredFormat = null, string? trackTitle = null,
+        IReadOnlyList<string>? artistNames = null, string? albumTitle = null, int? durationSeconds = null, string? isrc = null) =>
+        GetLyricsCoreAsync(protocol, providerId, externalId, preferredFormat, trackTitle, artistNames, albumTitle,
+            durationSeconds, [ProviderAccountScope.Shared], isrc: isrc);
+
+    public Task<ProviderLyricsResult?> GetLyricsAsync(
+        ProtocolExecutionContext protocol,
+        string providerId,
+        string externalId,
+        ProviderLyricsFormat? preferredFormat = null,
+        string? trackTitle = null,
+        IReadOnlyList<string>? artistNames = null,
+        string? albumTitle = null,
+        int? durationSeconds = null,
+        string? isrc = null) =>
+        GetLyricsCoreAsync(protocol, providerId, externalId, preferredFormat, trackTitle, artistNames, albumTitle,
+            durationSeconds, null, isrc: isrc);
+
+    private async Task<ProviderLyricsResult?> GetLyricsCoreAsync(
+        ProtocolExecutionContext protocol, string providerId, string externalId, ProviderLyricsFormat? preferredFormat,
+        string? trackTitle, IReadOnlyList<string>? artistNames, string? albumTitle, int? durationSeconds,
+        IReadOnlyList<ProviderAccountScope>? allowedAccountScopes, Guid? recordingId = null, string? isrc = null)
+    {
+        providerId = NormalizeProvider(providerId);
+        var trackId = new ProviderExternalResourceId(providerId, ProviderResourceKind.Track, externalId);
+        var sourceTrackId = recordingId.HasValue
+            ? new ProviderExternalResourceId("allstarr", ProviderResourceKind.Track, recordingId.Value.ToString("D")) : trackId;
+        var routed = await PlanExactAsync<IProviderLyricsCapability>(
+            protocol,
+            providerId,
+            ProviderCapabilityKind.Lyrics,
+            "protocol-lyrics-get",
+            sourceTrackId, allowedAccountScopes: allowedAccountScopes);
+        if (routed.Candidate == null || recordingId.HasValue && routed.Candidate.TrackId == null) return null;
+        var canonicalBytes = SHA256.HashData(Encoding.UTF8.GetBytes($"{providerId}\n{externalId}"));
+        var canonicalId = recordingId ?? new Guid(canonicalBytes.AsSpan(0, 16));
+        var outcome = await routed.Candidate.Implementation.FetchLyricsAsync(
+            routed.Candidate.Context,
+            new ProviderLyricsRequest(
+                canonicalId,
+                routed.Candidate.TrackId ?? trackId,
+                preferredFormat: preferredFormat,
+                trackTitle: trackTitle,
+                artistNames: artistNames,
+                albumTitle: albumTitle,
+                durationSeconds: durationSeconds,
+                isrc: isrc)
+            { Refresh = protocol.RefreshLyrics });
+        if (outcome.IsSuccess)
+        {
+            var result = outcome.RequireValue() with { CacheProvenance = LyricsSearchIndex.AccountProvenance(routed.Candidate.Context.Account) };
+            if (!protocol.IsReadOnly && recordingId.HasValue && protocol.Actor?.EffectiveUserId is { } user)
+                lyricsChanges?.RecordingChanged(user, recordingId.Value);
+            return result.Availability == ProviderLyricsAvailabilityState.Available ||
+                result.Versions?.Any(version => version.Availability == ProviderLyricsAvailabilityState.Available) == true ? result : null;
+        }
+        if (outcome.Error!.Kind is ProviderErrorKind.NotFound or ProviderErrorKind.CapabilityUnavailable or ProviderErrorKind.NotSupported)
+            return null;
+        ThrowRouteFailure(outcome.Error);
+        return null;
+    }
 }
