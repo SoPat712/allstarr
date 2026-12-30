@@ -208,6 +208,7 @@ public sealed partial class LegacyEnvMigrationServiceTests : IAsyncLifetime
         Assert.False(link.SyncDescription);
         Assert.False(link.SyncArtwork);
         Assert.Equal(PlaylistDestinationMode.Existing, link.DestinationMode);
+        Assert.True(link.MirrorStaleEntries);
         var outcome = Assert.Single(result.PlaylistResults);
         Assert.Equal(("Discover Weekly", "linked", true), (outcome.Name, outcome.Outcome, outcome.Enabled));
         Assert.Equal(0, result.PlaylistLinksPaused);

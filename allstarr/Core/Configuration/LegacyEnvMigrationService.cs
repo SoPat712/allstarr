@@ -900,6 +900,8 @@ public sealed partial class LegacyEnvMigrationService
                             Mode = PlaylistLinkMode.Materialized,
                             MaterializationMode = PlaylistMaterializationMode.Reconcile,
                             PreserveManualEntries = true,
+                            // As for any new link: without it every song a changing list such as On Repeat ever had stays.
+                            MirrorStaleEntries = true,
                             // Version 2 only added songs to the listener's own playlist; its name, description and
                             // cover stay theirs, as for any link into an existing playlist.
                             SyncName = false,
