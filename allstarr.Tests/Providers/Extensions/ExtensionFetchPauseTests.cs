@@ -71,6 +71,24 @@ public sealed class ExtensionFetchPauseTests : IDisposable
         Assert.Equal(2, service.Requests);
     }
 
+    [Fact]
+    public void ARefusalWithoutAWaitPausesLongerUntilTheServiceAnswers()
+    {
+        service.Status = HttpStatusCode.TooManyRequests;
+        foreach (var seconds in new[] { 30, 60, 120, 240, 300, 300 })
+        {
+            Ask();
+            Assert.Equal(seconds, Ask());
+            clock.Advance(TimeSpan.FromSeconds(seconds));
+        }
+
+        service.Status = HttpStatusCode.OK;
+        Assert.Equal(0, Ask());
+        service.Status = HttpStatusCode.TooManyRequests;
+        Ask();
+        Assert.Equal(30, Ask());
+    }
+
     private TimeSpan FailUntilPaused()
     {
         for (var request = 0; request < 10; request++)

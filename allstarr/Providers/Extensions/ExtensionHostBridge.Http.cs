@@ -13,8 +13,9 @@ public partial class ExtensionHostBridge
     private static readonly TimeSpan HttpMaximumCooldown = TimeSpan.FromHours(1);
     // A route that fails again this soon after a pause ended has not recovered, so its next pause is longer.
     private static readonly TimeSpan HttpPauseMemory = TimeSpan.FromMinutes(5);
-    // Used when a 429 names no wait of its own.
+    // A 429 that names no wait of its own pauses this long, and twice as long each time the next question is refused too.
     private static readonly TimeSpan HttpRateLimitFallback = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan HttpLongestRateLimitFallback = TimeSpan.FromMinutes(5);
     private readonly Dictionary<string, ExtensionHttpFailureState> _httpFailureStates =
         new(StringComparer.Ordinal);
     private readonly object _httpFailureLock = new();
@@ -215,6 +216,7 @@ public partial class ExtensionHostBridge
             if (response.IsSuccessStatusCode)
             {
                 RecordHttpSuccess(routeKey);
+                RecordHttpAccepted(rateLimitKey);
                 ExtensionInvocationBudget.Current?.RecordFetch(request);
             }
             else
@@ -222,8 +224,7 @@ public partial class ExtensionHostBridge
                 ExtensionInvocationBudget.Current?.RecordFetchFailure(request);
                 if (response.StatusCode == HttpStatusCode.TooManyRequests)
                 {
-                    var wait = HttpRetryAfter(response) ?? HttpRateLimitFallback;
-                    RecordHttpRateLimit(rateLimitKey, normalizedMethod, safeUri, wait);
+                    var wait = RecordHttpRateLimit(rateLimitKey, normalizedMethod, safeUri, HttpRetryAfter(response));
                     ExtensionInvocationBudget.Current?.RecordRefusal(wait);
                 }
                 else if (ShouldCoolDown(response.StatusCode))
@@ -441,19 +442,32 @@ public partial class ExtensionHostBridge
         }
     }
 
-    // A 429 is the service asking for a pause of its stated length. Honouring it straight away keeps an extension's own
-    // retries from reaching the service again, and it never grows into the long failure cooldown.
-    private void RecordHttpRateLimit(string rateLimitKey, string method, Uri uri, TimeSpan wait)
+    // An answer that was already on its way when a pause began doesn't end it.
+    private void RecordHttpAccepted(string rateLimitKey)
+    {
+        lock (_httpFailureLock)
+            if (_httpFailureStates.TryGetValue(rateLimitKey, out var state) && state.BlockedUntil <= _clock.GetUtcNow())
+                _httpFailureStates.Remove(rateLimitKey);
+    }
+
+    // A 429 is the service asking for a pause. Honouring it straight away keeps an extension's own retries from reaching
+    // the service again, and it never grows into the long failure cooldown.
+    private TimeSpan RecordHttpRateLimit(string rateLimitKey, string method, Uri uri, TimeSpan? statedWait)
     {
         var now = _clock.GetUtcNow();
         bool opened;
+        TimeSpan wait;
         lock (_httpFailureLock)
         {
             _httpFailureStates.TryGetValue(rateLimitKey, out var previous);
+            opened = previous == null || previous.BlockedUntil <= now;
+            var refusals = previous == null || now - previous.BlockedUntil > HttpPauseMemory ? 1
+                : opened ? previous.ConsecutiveFailures + 1 : previous.ConsecutiveFailures;
+            wait = statedWait ?? TimeSpan.FromTicks(Math.Min(HttpLongestRateLimitFallback.Ticks,
+                HttpRateLimitFallback.Ticks << Math.Min(refusals - 1, 4)));
             var blockedUntil = now + wait;
             if (previous != null && previous.BlockedUntil > blockedUntil) blockedUntil = previous.BlockedUntil;
-            opened = previous == null || previous.BlockedUntil <= now;
-            _httpFailureStates[rateLimitKey] = new ExtensionHttpFailureState(1, now, blockedUntil,
+            _httpFailureStates[rateLimitKey] = new ExtensionHttpFailureState(refusals, now, blockedUntil,
                 (int)HttpStatusCode.TooManyRequests);
         }
 
@@ -470,6 +484,7 @@ public partial class ExtensionHostBridge
                 (int)HttpStatusCode.TooManyRequests,
                 (int)Math.Ceiling(wait.TotalSeconds));
         }
+        return wait;
     }
 
     private TimeSpan? HttpRetryAfter(HttpResponseMessage response)
