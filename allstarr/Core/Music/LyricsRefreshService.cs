@@ -109,8 +109,13 @@ public sealed class LyricsRefreshService(LyricsRefreshStore store, IDbContextFac
                 if (best!.Assessment!.Reasons.Contains("synced_words")) words.Add(state.CanonicalRecordingId);
                 changes?.RecordingChanged(user.Id, state.CanonicalRecordingId);
                 if (events != null) await events.LyricsAsync(state.CanonicalRecordingId, user.Id, automatic: true);
-                if (index != null && RichLyricsMapper.Map(best.Lyrics) is { } rich)
-                    await index.StoreAsync(context, song, state.CanonicalRecordingId, rich, expectedProvenance: best.Lyrics?.CacheProvenance);
+                try
+                {
+                    if (index != null && RichLyricsMapper.Map(best.Lyrics) is { } rich)
+                        await index.StoreAsync(context, song, state.CanonicalRecordingId, rich, expectedProvenance: best.Lyrics?.CacheProvenance);
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                { logger.LogWarning("Lyrics search indexing was deferred ({ErrorType})", error.GetType().Name); }
                 if (sidecars != null) await sidecars.UpgradeAsync(state.CanonicalRecordingId, song, best.Lyrics!, token);
             }
             if (changedSongs.Count > 0)

@@ -534,6 +534,26 @@ public sealed class LyricsRefreshTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task BetterLyricsAreKeptWhenTheLyricsSearchCannotSaveThem()
+    {
+        await store.ObserveAsync(Context, Song, Lyrics("plain"), 120_000);
+        var resolver = new Mock<IProtocolLyricsResolver>();
+        resolver.Setup(item => item.FindAllAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>(), It.IsAny<string>(),
+            It.IsAny<ProtocolLyricsSources>())).ReturnsAsync([new ProtocolLyricsCandidate("lyricsplus", Lyrics("word"))]);
+        var providers = new Mock<IProtocolProviderGateway>();
+        providers.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Lyrics)).Returns(["lyricsplus"]);
+        var policies = new Mock<IEffectiveProviderPolicyResolver>();
+        policies.Setup(item => item.ResolveForUserAsync(owner, It.IsAny<CancellationToken>())).ReturnsAsync(Policy());
+        // A folder that can't be made, because a file is in its place.
+        using var index = new LyricsSearchIndex(new StorageOptions { DataDirectory = database.StorageOptions.DatabasePath });
+        var service = new LyricsRefreshService(store, factory, resolver.Object, providers.Object, policies.Object,
+            new ManualTimeProvider(clock.UtcNow), new(), NullLogger<LyricsRefreshService>.Instance, index: index);
+
+        Assert.Equal(new LyricsRefreshResult(1, 1, 1), await service.RefreshAsync(new(), "index-unavailable", default));
+        Assert.Equal("lyricsplus", (await store.CurrentAsync(owner, recording, default))!.Lyrics!.Source);
+    }
+
+    [Fact]
     public async Task SourceImprovabilityIsAppliedBeforeTheRunCap()
     {
         var unknownDuration = Song;
