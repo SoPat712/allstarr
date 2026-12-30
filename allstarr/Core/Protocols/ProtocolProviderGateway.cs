@@ -609,17 +609,9 @@ public sealed partial class ProtocolProviderGateway(
         await WaitForFirstAnswersAsync(awaited.Select(index => (Task)searchTasks[index]).ToArray(), () => !protocol.SearchEveryService && awaited.Any(Useful), settings,
             protocol.CancellationToken, () => !protocol.SearchEveryService && awaited.Length > 0 && searchTasks[awaited[0]].IsCompleted && awaited.Count(Useful) >= 3, answerBy,
             app == null ? null : () => app.ServiceAnswered(awaited.Any(Fits)));
-        // Once every automatic source has answered, one still at work (a manual-only source answering from its cache, say)
-        // gets a moment more, never longer.
-        var unawaited = searchTasks.Where((task, index) => !task.IsCompleted && !awaited.Contains(index)).ToArray();
-        if (unawaited.Length > 0 && awaited.All(index => searchTasks[index].IsCompleted) && answerBy?.IsCompleted != true)
-        {
-            var moment = Task.Delay(ManualSourceMoment, clock, protocol.CancellationToken);
-            var waits = new List<Task> { Task.WhenAll(unawaited), moment };
-            if (answerBy != null) waits.Add(answerBy);
-            await Task.WhenAny(waits);
-            protocol.CancellationToken.ThrowIfCancellationRequested();
-        }
+        if (awaited.All(index => searchTasks[index].IsCompleted))
+            await GiveOthersAMomentAsync(searchTasks.Where((task, index) => !task.IsCompleted && !awaited.Contains(index)).ToArray(), answerBy,
+                protocol.CancellationToken);
         if (songLimit > 0 || albumLimit > 0)
             await WaitForNamingSourcesAsync(plan.Candidates, searchTasks, providerOrder, songLimit > 0 ? playableProviders : null, effectivePolicy,
                 searchBudget - clock.GetElapsedTime(searchStarted), protocol.CancellationToken);
@@ -688,6 +680,17 @@ public sealed partial class ProtocolProviderGateway(
             Artists = order.Artists(routed.Artists.DistinctBy(artist => Key(artist.ExternalProvider, artist.ExternalId, artist.Id), StringComparer.Ordinal),
                 (artist, index) => Place(artist.ExternalProvider, index)).Take(artistLimit).ToList()
         };
+    }
+
+    // Once every automatic source has answered, one still at work (a manual-only source answering from its cache, say) gets
+    // a moment more, never longer.
+    private async Task GiveOthersAMomentAsync(Task[] others, Task? answerBy, CancellationToken cancellationToken)
+    {
+        if (others.Length == 0 || answerBy?.IsCompleted == true) return;
+        var waits = new List<Task> { Task.WhenAll(others), Task.Delay(ManualSourceMoment, clock, cancellationToken) };
+        if (answerBy != null) waits.Add(answerBy);
+        await Task.WhenAny(waits);
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
     // Apps wait for one whole answer, so it can't be held back for the slowest of many sources. Once the first window has

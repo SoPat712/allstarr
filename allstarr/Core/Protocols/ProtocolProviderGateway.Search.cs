@@ -106,6 +106,14 @@ public sealed partial class ProtocolProviderGateway
         return (snapshots, incompleteProviders);
     }
 
+    /// <summary>One search at one source. The key is the cache's, and the same for everybody who may share the answer.</summary>
+    private sealed record ProviderSearch(ProviderRouteCandidate<IProviderMetadataCapability> Candidate, string Key, string Query,
+        int Limit, bool Songs, bool Albums, bool Artists, CacheSettings Settings, bool Background, bool History, bool Refresh)
+    {
+        public string ProviderId => Candidate.Provider.Id;
+        public string FailureKey => $"{ProviderId}:{Candidate.Context.Account?.AccountId}:{Candidate.Context.Account?.Revision}";
+    }
+
     private async Task<SearchSnapshot?> SearchProviderWithinWindowAsync(
         ProviderRouteCandidate<IProviderMetadataCapability> candidate, string query, int limit,
         bool songs, bool albums, bool artists, CacheSettings settings, CancellationToken? streamCancellation = null,
@@ -116,11 +124,23 @@ public sealed partial class ProtocolProviderGateway
         var key = CacheKeyBuilder.BuildProviderSearchKey(candidate.Provider.Id, context.Account?.AccountId,
             context.Account?.Revision, scope, query, limit, songs, albums, artists);
         var history = Intelligence.HistoryRequestBudget.Current != null;
-        backgroundWork |= history || ProviderRequestPriority.IsBackground;
+        var search = new ProviderSearch(candidate, key, query, limit, songs, albums, artists, settings,
+            backgroundWork || history || ProviderRequestPriority.IsBackground, history, refresh);
         // Background work is held off on its own schedule, so a listener never waits on (or shares the skip of) its search.
-        var workKey = history ? key + ":history" : backgroundWork ? key + ":background" : refresh ? key + ":refresh" : key;
+        var workKey = history ? key + ":history" : search.Background ? key + ":background" : refresh ? key + ":refresh" : key;
         // Some sources do real work before their first await, so each starts on its own and can't hold up the others.
-        var serialized = await RunSharedSearchAsync(workKey, SearchAsync, streamCancellation ?? CancellationToken.None);
+        var serialized = await RunSharedSearchAsync(workKey, async token =>
+        {
+            try
+            {
+                return await FetchSearchAsync(search, token);
+            }
+            catch (Exception)
+            {
+                logger?.LogDebug("Provider search cache work failed for {ProviderId}", candidate.Provider.Id);
+                return null;
+            }
+        }, streamCancellation ?? CancellationToken.None);
         if (serialized == null) return null;
         var snapshot = JsonSerializer.Deserialize<SearchSnapshot>(serialized)!;
         for (var index = 0; index < snapshot.Result.Songs.Count; index++)
@@ -128,203 +148,184 @@ public sealed partial class ProtocolProviderGateway
         await CacheSongsAsync(context, snapshot.Result.Songs);
         await CacheResourcesAsync(context, snapshot.Result.Albums, snapshot.Result.Artists);
         return snapshot;
+    }
 
-        async Task<string?> SearchAsync(CancellationToken cancellationToken)
+    /// <summary>The answer as it is cached: from the cache, or from the source when it isn't paused.</summary>
+    private async Task<string?> FetchSearchAsync(ProviderSearch search, CancellationToken cancellationToken)
+    {
+        var settings = search.Settings;
+        var deadline = clock.GetUtcNow() + settings.SearchBackgroundWindow;
+        using var window = new CancellationTokenSource(settings.SearchBackgroundWindow, clock);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(window.Token, cancellationToken);
+        if (applicationCache?.IsEnabled == true && !search.Refresh)
         {
             try
             {
-                return await FetchAsync(cancellationToken);
-            }
-            catch (Exception)
-            {
-                logger?.LogDebug("Provider search cache work failed for {ProviderId}", candidate.Provider.Id);
-                return null;
-            }
-        }
-
-        async Task<string?> FetchAsync(CancellationToken cancellationToken)
-        {
-            var deadline = clock.GetUtcNow() + settings.SearchBackgroundWindow;
-            using var background = new CancellationTokenSource(settings.SearchBackgroundWindow, clock);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(background.Token, cancellationToken);
-            if (applicationCache?.IsEnabled == true && !refresh)
-            {
-                try
-                {
-                    var cached = await applicationCache.GetStringAsync(key).WaitAsync(timeout.Token);
-                    if (ValidSnapshot(cached)) return cached;
-                }
-                catch (OperationCanceledException) when (timeout.IsCancellationRequested)
-                {
-                    return null;
-                }
-                catch (Exception)
-                {
-                    logger?.LogDebug("Provider search cache read failed for {ProviderId}", candidate.Provider.Id);
-                }
-            }
-
-            var failureKey = $"{candidate.Provider.Id}:{context.Account?.AccountId}:{context.Account?.Revision}";
-            var failures = searchFailures.GetOrAdd(failureKey, _ => new());
-            var lane = backgroundWork ? failures.Background : failures.Interactive;
-            lock (failures)
-            {
-                // A pause from listeners' own searches holds background work off too, but never the other way round.
-                var until = backgroundWork && failures.Background.PausedUntil > failures.Interactive.PausedUntil
-                    ? failures.Background.PausedUntil : failures.Interactive.PausedUntil;
-                if (until > clock.GetUtcNow())
-                {
-                    logger?.LogDebug("Skipping search for {ProviderId} during cooldown until {RetryAfter}",
-                        candidate.Provider.Id, until);
-                    return null;
-                }
-            }
-            var turn = TakeSearchTurn(failures, backgroundWork, clock.GetUtcNow(), settings.SearchBackgroundWindow / 2);
-            if (turn == null)
-            {
-                logger?.LogDebug("Background search for {ProviderId} skipped; the source is paced after pushing back",
-                    candidate.Provider.Id);
-                return null;
-            }
-            if (turn > TimeSpan.Zero) await Task.Delay(turn.Value, clock, timeout.Token);
-
-            // Search may warm the cache after the listener response has finished.
-            var execution = new ProviderExecutionContext(context.Actor, context.ProviderId, context.Account,
-                context.Policy, context.OperationId, context.CorrelationId,
-                deadline, timeout.Token);
-            var request = new ProviderMetadataSearchRequest(query.Trim(), new ProviderPageRequest(limit));
-            using var priority = backgroundWork ? ProviderRequestPriority.BackgroundWork() : null;
-            var songsTask = TrySearchAsync(() => candidate.Implementation.SearchTracksAsync(execution, request),
-                timeout.Token, songs);
-            var albumsTask = TrySearchAsync(() => candidate.Implementation.SearchAlbumsAsync(execution, request),
-                timeout.Token, albums);
-            var artistsTask = TrySearchAsync(() => candidate.Implementation.SearchArtistsAsync(execution, request),
-                timeout.Token, artists);
-            try
-            {
-                await Task.WhenAll(songsTask, albumsTask, artistsTask).WaitAsync(timeout.Token);
+                var cached = await applicationCache.GetStringAsync(search.Key).WaitAsync(timeout.Token);
+                if (ValidSnapshot(cached)) return cached;
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested)
             {
-                if (!cancellationToken.IsCancellationRequested) RecordFailure("background timeout");
                 return null;
             }
-
-            var songPage = await songsTask;
-            var albumPage = await albumsTask;
-            var artistPage = await artistsTask;
-            var failed = SearchFailed(songs, songPage) || SearchFailed(albums, albumPage) || SearchFailed(artists, artistPage);
-            var rateLimit = new[] { songs ? songPage?.Error : null, albums ? albumPage?.Error : null, artists ? artistPage?.Error : null }
-                .FirstOrDefault(item => item?.Kind == ProviderErrorKind.RateLimited);
-            var error = failed ? rateLimit ?? songPage?.Error ?? albumPage?.Error ?? artistPage?.Error ??
-                new ProviderError(ProviderErrorKind.TransientFailure) : null;
-            if (failed)
+            catch (Exception)
             {
-                // A rate limit is the service asking for a pause, not a sign that it is failing, and is honoured even
-                // when the caller has already gone.
-                if (rateLimit != null) RecordRateLimit(rateLimit.RetryAfter);
-                else if (!cancellationToken.IsCancellationRequested &&
-                    (!history || error?.Kind != ProviderErrorKind.Canceled))
-                    RecordFailure("provider failure", error?.RetryAfter);
+                logger?.LogDebug("Provider search cache read failed for {ProviderId}", search.ProviderId);
             }
+        }
+
+        var failures = searchFailures.GetOrAdd(search.FailureKey, _ => new());
+        if (SearchPausedUntil(failures, search.Background) is { } until)
+        {
+            logger?.LogDebug("Skipping search for {ProviderId} during cooldown until {RetryAfter}", search.ProviderId, until);
+            return null;
+        }
+        var turn = TakeSearchTurn(failures, search.Background, clock.GetUtcNow(), settings.SearchBackgroundWindow / 2);
+        if (turn == null)
+        {
+            logger?.LogDebug("Background search for {ProviderId} skipped; the source is paced after pushing back",
+                search.ProviderId);
+            return null;
+        }
+        if (turn > TimeSpan.Zero) await Task.Delay(turn.Value, clock, timeout.Token);
+
+        // Search may warm the cache after the listener response has finished.
+        var context = search.Candidate.Context;
+        var execution = new ProviderExecutionContext(context.Actor, context.ProviderId, context.Account,
+            context.Policy, context.OperationId, context.CorrelationId, deadline, timeout.Token);
+        var request = new ProviderMetadataSearchRequest(search.Query.Trim(), new ProviderPageRequest(search.Limit));
+        var source = search.Candidate.Implementation;
+        using var priority = search.Background ? ProviderRequestPriority.BackgroundWork() : null;
+        var songsTask = TrySearchAsync(() => source.SearchTracksAsync(execution, request), timeout.Token, search.Songs);
+        var albumsTask = TrySearchAsync(() => source.SearchAlbumsAsync(execution, request), timeout.Token, search.Albums);
+        var artistsTask = TrySearchAsync(() => source.SearchArtistsAsync(execution, request), timeout.Token, search.Artists);
+        try
+        {
+            await Task.WhenAll(songsTask, albumsTask, artistsTask).WaitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            if (!cancellationToken.IsCancellationRequested) RecordSearchFailure(search, failures, "background timeout");
+            return null;
+        }
+
+        var songPage = await songsTask;
+        var albumPage = await albumsTask;
+        var artistPage = await artistsTask;
+        var failed = SearchFailed(search.Songs, songPage) || SearchFailed(search.Albums, albumPage) || SearchFailed(search.Artists, artistPage);
+        var rateLimit = new[] { songPage?.Error, albumPage?.Error, artistPage?.Error }
+            .FirstOrDefault(item => item?.Kind == ProviderErrorKind.RateLimited);
+        var error = failed ? rateLimit ?? songPage?.Error ?? albumPage?.Error ?? artistPage?.Error ??
+            new ProviderError(ProviderErrorKind.TransientFailure) : null;
+        if (!failed)
+        {
+            // A rate-limit pause runs its course: work that started before it must not end it by succeeding.
+            lock (failures) failures.Lane(search.Background).Forget();
+        }
+        // A rate limit is the service asking for a pause, not a sign that it is failing, and is honoured even when the
+        // caller has already gone.
+        else if (rateLimit != null) RecordSearchRateLimit(search, failures, rateLimit.RetryAfter);
+        else if (!cancellationToken.IsCancellationRequested && (!search.History || error?.Kind != ProviderErrorKind.Canceled))
+            RecordSearchFailure(search, failures, "provider failure", error?.RetryAfter);
+
+        var tracks = songPage?.IsSuccess == true ? songPage.RequireValue().Items : [];
+        var albums = albumPage?.IsSuccess == true ? albumPage.RequireValue().Items : [];
+        var artists = artistPage?.IsSuccess == true ? artistPage.RequireValue().Items : [];
+        var result = new SearchResult
+        {
+            Songs = tracks.Select(item => EnrichRelationships(Map(item), albums, artists)).ToList(),
+            Albums = albums.Select(Map).ToList(),
+            Artists = artists.Select(Map).ToList()
+        };
+        var serialized = JsonSerializer.Serialize(new SearchSnapshot(result,
+            result.Songs.Select(song => song.PreciseDuration).ToArray(), tracks.Select(item => item.Id).ToArray(), error));
+        if (applicationCache?.IsEnabled == true &&
+            !failed && (songPage?.IsSuccess == true || albumPage?.IsSuccess == true || artistPage?.IsSuccess == true))
+        {
+            try
+            {
+                await applicationCache.SetStringAsync(search.Key, serialized, TimeSpan.FromMinutes(10)).WaitAsync(timeout.Token);
+            }
+            catch (Exception)
+            {
+                logger?.LogDebug("Provider search cache write failed for {ProviderId}", search.ProviderId);
+            }
+        }
+        return serialized;
+    }
+
+    // A pause from listeners' own searches holds background work off too, but never the other way round.
+    private DateTimeOffset? SearchPausedUntil(SearchFailureState failures, bool background)
+    {
+        lock (failures)
+        {
+            var until = background && failures.Background.PausedUntil > failures.Interactive.PausedUntil
+                ? failures.Background.PausedUntil : failures.Interactive.PausedUntil;
+            return until > clock.GetUtcNow() ? until : null;
+        }
+    }
+
+    private void RecordSearchFailure(ProviderSearch search, SearchFailureState failures, string reason, TimeSpan? retryAfter = null)
+    {
+        lock (failures)
+        {
+            var lane = failures.Lane(search.Background);
+            // Failures hours apart are not a source that is down, so only ones close together add up.
+            var now = clock.GetUtcNow();
+            // One right after a pause is still the same outage.
+            var last = lane.RetryAfter > lane.FailedAt ? lane.RetryAfter : lane.FailedAt;
+            lane.Count = now - last <= SearchFailureWindow ? lane.Count + 1 : 1;
+            lane.FailedAt = now;
+            // Whichever wait ends last holds: the source's own is never cut short by ours.
+            if (retryAfter is { } delay) lane.PauseUntil(now + delay);
+            if (lane.Count < 3) return;
+            lane.PauseUntil(now + search.Settings.SearchFailureCooldown);
+            failures.PushedBackAt = now;
+            if (search.Background)
+                logger?.LogInformation("Background search for {ProviderId} cooling down until {RetryAfter} after repeated {Reason}",
+                    search.ProviderId, lane.RetryAfter, reason);
+            // A source used only when someone picks it (ArtistGrid's trackers, say) was asked in passing.
+            else if (!IsAutomaticProvider(NormalizeProvider(search.ProviderId), null))
+                logger?.LogInformation("Search for {ProviderId} cooling down until {RetryAfter} after repeated {Reason}",
+                    search.ProviderId, lane.RetryAfter, reason);
             else
-            {
-                lock (failures)
-                {
-                    // A rate-limit pause runs its course: work that started before it must not end it by succeeding.
-                    lane.Count = 0;
-                    lane.RetryAfter = default;
-                }
-            }
+                logger?.LogWarning("Search for {ProviderId} cooling down until {RetryAfter} after repeated {Reason}",
+                    search.ProviderId, lane.RetryAfter, reason);
+        }
+    }
 
-            var albumItems = albumPage?.IsSuccess == true ? albumPage.RequireValue().Items : [];
-            var artistItems = artistPage?.IsSuccess == true ? artistPage.RequireValue().Items : [];
-            var result = new SearchResult
+    private void RecordSearchRateLimit(ProviderSearch search, SearchFailureState failures, TimeSpan? retryAfter)
+    {
+        var wait = SearchRateLimitWait(retryAfter);
+        // Background work stays away for at least the failure cooldown, so what the service allows next goes to
+        // listeners' searches rather than to the next batch of matching.
+        var cooldown = search.Settings.SearchFailureCooldown;
+        var backgroundWait = wait > cooldown ? wait : cooldown;
+        lock (failures)
+        {
+            var now = clock.GetUtcNow();
+            failures.PushedBackAt = now;
+            var opened = false;
+            if (!search.Background && now + wait > failures.Interactive.RateLimitedUntil)
             {
-                Songs = songPage?.IsSuccess == true
-                    ? songPage.RequireValue().Items.Select(item => EnrichRelationships(Map(item), albumItems, artistItems)).ToList()
-                    : [],
-                Albums = albumItems.Select(Map).ToList(),
-                Artists = artistItems.Select(Map).ToList()
-            };
-            var serialized = JsonSerializer.Serialize(new SearchSnapshot(result,
-                result.Songs.Select(song => song.PreciseDuration).ToArray(),
-                songPage?.IsSuccess == true ? songPage.RequireValue().Items.Select(item => item.Id).ToArray() : [], error));
-            if (applicationCache?.IsEnabled == true &&
-                !failed && (songPage?.IsSuccess == true || albumPage?.IsSuccess == true || artistPage?.IsSuccess == true))
-            {
-                try
-                {
-                    await applicationCache.SetStringAsync(key, serialized, TimeSpan.FromMinutes(10)).WaitAsync(timeout.Token);
-                }
-                catch (Exception)
-                {
-                    logger?.LogDebug("Provider search cache write failed for {ProviderId}", candidate.Provider.Id);
-                }
+                opened = failures.Interactive.RateLimitedUntil <= now;
+                failures.Interactive.RateLimitedUntil = now + wait;
             }
-            return serialized;
-
-            void RecordFailure(string reason, TimeSpan? retryAfter = null)
+            if (now + backgroundWait > failures.Background.RateLimitedUntil)
             {
-                lock (failures)
-                {
-                    // Failures hours apart are not a source that is down, so only ones close together add up.
-                    var now = clock.GetUtcNow();
-                    // One right after a pause is still the same outage.
-                    var last = lane.RetryAfter > lane.FailedAt ? lane.RetryAfter : lane.FailedAt;
-                    lane.Count = now - last <= SearchFailureWindow ? lane.Count + 1 : 1;
-                    lane.FailedAt = now;
-                    // Whichever wait ends last holds: the source's own is never cut short by ours.
-                    if (retryAfter is { } delay) lane.PauseUntil(now + delay);
-                    if (lane.Count < 3) return;
-                    lane.PauseUntil(now + settings.SearchFailureCooldown);
-                    failures.PushedBackAt = now;
-                    if (backgroundWork)
-                        logger?.LogInformation("Background search for {ProviderId} cooling down until {RetryAfter} after repeated {Reason}",
-                            candidate.Provider.Id, lane.RetryAfter, reason);
-                    // A source used only when someone picks it (ArtistGrid's trackers, say) was asked in passing.
-                    else if (!IsAutomaticProvider(NormalizeProvider(candidate.Provider.Id), null))
-                        logger?.LogInformation("Search for {ProviderId} cooling down until {RetryAfter} after repeated {Reason}",
-                            candidate.Provider.Id, lane.RetryAfter, reason);
-                    else
-                        logger?.LogWarning("Search for {ProviderId} cooling down until {RetryAfter} after repeated {Reason}",
-                            candidate.Provider.Id, lane.RetryAfter, reason);
-                }
+                opened |= search.Background && failures.Background.RateLimitedUntil <= now;
+                failures.Background.RateLimitedUntil = now + backgroundWait;
             }
-
-            void RecordRateLimit(TimeSpan? retryAfter)
-            {
-                var wait = SearchRateLimitWait(retryAfter);
-                // Background work stays away for at least the failure cooldown, so what the service allows next goes to
-                // listeners' searches rather than to the next batch of matching.
-                var backgroundWait = wait > settings.SearchFailureCooldown ? wait : settings.SearchFailureCooldown;
-                lock (failures)
-                {
-                    var now = clock.GetUtcNow();
-                    failures.PushedBackAt = now;
-                    var opened = false;
-                    if (!backgroundWork && now + wait > failures.Interactive.RateLimitedUntil)
-                    {
-                        opened = failures.Interactive.RateLimitedUntil <= now;
-                        failures.Interactive.RateLimitedUntil = now + wait;
-                    }
-                    if (now + backgroundWait > failures.Background.RateLimitedUntil)
-                    {
-                        opened |= backgroundWork && failures.Background.RateLimitedUntil <= now;
-                        failures.Background.RateLimitedUntil = now + backgroundWait;
-                    }
-                    if (!opened) return;
-                    if (backgroundWork)
-                        logger?.LogInformation("Background search for {ProviderId} rate limited; background searches resume at {RetryAfter}",
-                            candidate.Provider.Id, failures.Background.RateLimitedUntil);
-                    else
-                        // A service asking for a pause is expected (Apple's catalog does so often without an Apple
-                        // account) and honoured here, so it is said once at Information and afterwards at Debug.
-                        logger?.Log(searchRateLimitsNoted.TryAdd(failureKey, 0) ? LogLevel.Information : LogLevel.Debug,
-                            "Search for {ProviderId} rate limited; resuming at {RetryAfter}",
-                            candidate.Provider.Id, failures.Interactive.RateLimitedUntil);
-                }
-            }
+            if (!opened) return;
+            if (search.Background)
+                logger?.LogInformation("Background search for {ProviderId} rate limited; background searches resume at {RetryAfter}",
+                    search.ProviderId, failures.Background.RateLimitedUntil);
+            else
+                // A service asking for a pause is expected (Apple's catalog does so often without an Apple account) and
+                // honoured here, so it is said once at Information and afterwards at Debug.
+                logger?.Log(searchRateLimitsNoted.TryAdd(search.FailureKey, 0) ? LogLevel.Information : LogLevel.Debug,
+                    "Search for {ProviderId} rate limited; resuming at {RetryAfter}",
+                    search.ProviderId, failures.Interactive.RateLimitedUntil);
         }
     }
 
@@ -374,21 +375,14 @@ public sealed partial class ProtocolProviderGateway
     }
 
     /// <summary>
-    /// How long a search that is ready to answer still waits for the sources that name its songs: the one first in the
-    /// search order, and one listed above another that reads the same service's catalogue. So the same song keeps one id
-    /// whichever source was quickest. A quarter of a second: an app's search gives the services' rows
-    /// <see cref="MusicSearchService.AppMergeGrace"/> to be put together once its wait is over, and the identity and
-    /// album checks need the rest of it. The wait never runs past the search budget, and a source still at work
-    /// afterwards fills the cache, so the next search lists its copy.
+    /// How long a search that is ready to answer still waits for the source that names its songs, so the same song keeps
+    /// one id whichever source was quickest. <see cref="MusicSearchService.AppMergeGrace"/> must leave room for it.
     /// </summary>
     internal static readonly TimeSpan PreferredCopyWait = TimeSpan.FromMilliseconds(250);
 
     /// <summary>
-    /// Waits, for at most <see cref="PreferredCopyWait"/> and <paramref name="remaining"/>, once another source has
-    /// answered with songs or albums, while the first automatic source in the search order is still searching: it names
-    /// what no source has named before. The same goes for a source listed above one that has answered and reads the same
-    /// service (the Deezer extension and the built-in Deezer, say): their copies of a song are one song, and the source
-    /// listed first names it. <paramref name="playable"/> is null when only albums are listed.
+    /// Waits while the first automatic source in the search order, or one listed above another that reads the same service
+    /// and has answered, is still searching. <paramref name="playable"/> is null when only albums are listed.
     /// </summary>
     private async Task WaitForNamingSourcesAsync(
         IReadOnlyList<ProviderRouteCandidate<IProviderMetadataCapability>> candidates,
@@ -426,9 +420,8 @@ public sealed partial class ProtocolProviderGateway
     }
 
     /// <summary>
-    /// Copies of one service song from several sources (the built-in Deezer's 123 and the Deezer extension's
-    /// deezer:123) are one song: the source listed first in the search order keeps it, with the others' routes, and
-    /// the other copies are returned to be left out. Only sources used automatically take part, as in the other merges.
+    /// Copies of one service song from several sources (the built-in Deezer's 123 and the extension's deezer:123) are one
+    /// song: the source listed first keeps it, with the others' routes. The other copies are returned to be left out.
     /// </summary>
     private HashSet<Song> OtherCopiesOfServiceSongs(IReadOnlyList<Song> songs, IReadOnlyList<string> searchOrder,
         EffectiveProviderPolicySnapshot? policy)
@@ -496,16 +489,8 @@ public sealed partial class ProtocolProviderGateway
     private sealed record SearchSnapshot(SearchResult Result, TimeSpan?[] Durations, ProviderExternalResourceId[] TrackIds,
         ProviderError? Error = null);
 
-    /// <summary>
-    /// Search pauses for one source account. Listeners' searches and background work (matching, history, everything no app or
-    /// dashboard page waits for) keep separate failure counts, so a batch that trips a source never takes it away from the
-    /// search box.
-    /// </summary>
-    // Background searches against a source that pushed back within the last hour (a rate limit, or a cooldown after
-    // repeated failures) are spaced to a few a minute, so matching, mixes and feeds cannot use up what the source allows
-    // and leave listeners rate limited. Listener searches never wait for a turn; each one they send moves background
-    // work's next turn back. A background search whose turn is further off than half its window is skipped, as during a
-    // cooldown, so waiting searches cannot pile up.
+    // Background searches at a source that pushed back within the last hour are spaced to a few a minute, so matching and
+    // mixes cannot use up what it allows. A listener's search never waits; it moves background work's next turn back.
     internal static readonly TimeSpan BackgroundSearchSpacing = TimeSpan.FromSeconds(15);
     internal static readonly TimeSpan BackgroundPacingMemory = TimeSpan.FromHours(1);
 
@@ -515,9 +500,8 @@ public sealed partial class ProtocolProviderGateway
     internal static AppSearchAnswer? CurrentAppAnswer => AppAnswerScope.Value;
 
     /// <summary>
-    /// Marks the searches started in the calling flow, until disposed, as an app's search box waiting on one whole
-    /// answer: once <paramref name="answer"/> is ready they answer with the sources that have replied. The others keep
-    /// going and fill the cache, so the same search lists them next time.
+    /// Marks the searches started in the calling flow, until disposed, as an app's search box waiting on one whole answer:
+    /// once it is ready they answer with the sources that have replied, and the others go on to fill the cache.
     /// </summary>
     internal static IDisposable AnswerAppBy(AppSearchAnswer answer)
     {
@@ -550,12 +534,17 @@ public sealed partial class ProtocolProviderGateway
         }
     }
 
+    /// <summary>
+    /// Search pauses for one source account. Listeners' searches and background work count their failures separately, so a
+    /// batch that trips a source never takes it away from the search box.
+    /// </summary>
     private sealed class SearchFailureState
     {
         public SearchLaneState Interactive { get; } = new();
         public SearchLaneState Background { get; } = new();
         public DateTimeOffset PushedBackAt { get; set; }
         public DateTimeOffset NextBackgroundSearch { get; set; }
+        public SearchLaneState Lane(bool background) => background ? Background : Interactive;
     }
 
     private sealed class SearchLaneState
@@ -566,5 +555,6 @@ public sealed partial class ProtocolProviderGateway
         public DateTimeOffset RateLimitedUntil { get; set; }
         public DateTimeOffset PausedUntil => RetryAfter > RateLimitedUntil ? RetryAfter : RateLimitedUntil;
         public void PauseUntil(DateTimeOffset until) => RetryAfter = until > RetryAfter ? until : RetryAfter;
+        public void Forget() => (Count, RetryAfter) = (0, default);
     }
 }

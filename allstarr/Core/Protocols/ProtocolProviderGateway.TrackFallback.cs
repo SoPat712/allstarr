@@ -86,7 +86,8 @@ public sealed partial class ProtocolProviderGateway
         }
         var timeout = new CancellationTokenSource(remaining, clock);
         var bounded = CancellationTokenSource.CreateLinkedTokenSource(protocol.CancellationToken, timeout.Token);
-        var matcher = PlaybackMatcher(policy);
+        var lookup = new AlternativeLookup(this, recordings, protocol, source, order, policy, quality, answers, linked,
+            started, deadline, bounded.Token);
         var asked = order.Where(provider => provider != source.ProviderId && IsAutomaticProvider(provider, policy) &&
             known?.Contains(provider) != true);
         if (waiting)
@@ -99,7 +100,7 @@ public sealed partial class ProtocolProviderGateway
         try
         {
             var found = open.Any(answers.HasFound) || await PlaybackStartRace.FirstFoundAsync(open.Select(provider => (Func<Task<bool>>)(async () =>
-                (await answers.Asked.GetOrAdd(provider, AskAsync)).Found)).ToArray(), SourceLookupsAtOnce, SourceLookupHeadStart, clock, bounded.Token);
+                (await answers.Asked.GetOrAdd(provider, lookup.AskAsync)).Found)).ToArray(), SourceLookupsAtOnce, SourceLookupHeadStart, clock, bounded.Token);
             if (found) return true;
         }
         catch (OperationCanceledException) when (!protocol.CancellationToken.IsCancellationRequested) { }
@@ -116,126 +117,132 @@ public sealed partial class ProtocolProviderGateway
                 !answer.IsCompletedSuccessfully ? "out-of-time" : answer.Result.Found ? "already-tried" : answer.Result.Outcome)}")));
         return false;
 
-        async Task<AlternativeAnswer> AskAsync(string provider)
+        void NoneFound(string why) =>
+            logger?.LogInformation("No other source found for a {SourceProvider} song ({Outcomes})", source.ProviderId, why);
+    }
+
+    /// <summary>Looks for one song at the other services, each asked once, and links the copies that are proven to be it.</summary>
+    private sealed class AlternativeLookup(ProtocolProviderGateway gateway, ITrackIdentityService recordings,
+        ProtocolExecutionContext protocol, ProviderExternalResourceId source, IReadOnlyList<string> order,
+        EffectiveProviderPolicySnapshot? policy, ProviderAudioQuality quality, AlternativeAnswers answers,
+        IReadOnlyList<ProviderExternalResourceId> linked, long started, DateTimeOffset deadline, CancellationToken token)
+    {
+        private readonly TrackMatchDecisionEngine _matcher = gateway.PlaybackMatcher(policy);
+
+        public async Task<AlternativeAnswer> AskAsync(string provider)
         {
             try { return await LookUpAsync(provider); }
             catch (Exception error) when (error is not OperationCanceledException || !protocol.CancellationToken.IsCancellationRequested)
             {
-                logger?.LogDebug("Playback match is unavailable for {Provider} ({ErrorType})", provider, error.GetType().Name);
-                return new(false, bounded.IsCancellationRequested ? "out-of-time" : $"error:{error.GetType().Name}");
+                gateway.logger?.LogDebug("Playback match is unavailable for {Provider} ({ErrorType})", provider, error.GetType().Name);
+                return new(false, token.IsCancellationRequested ? "out-of-time" : $"error:{error.GetType().Name}");
             }
         }
 
-        async Task<AlternativeAnswer> LookUpAsync(string provider)
+        private async Task<AlternativeAnswer> LookUpAsync(string provider)
         {
-            var streaming = await router.PlanAsync<IProviderStreamingCapability>(Request(protocol.RequireActor(),
-                ProviderCapabilityKind.Streaming, "playback-alternative", [provider], null, quality,
-                allowManagedDownloads: true, correlationId: protocol.CorrelationId, deadline: deadline, cancellationToken: bounded.Token));
-            var authorized = streaming.Candidates.FirstOrDefault();
+            var authorized = (await PlanStreamingAsync([provider], null)).Candidates.FirstOrDefault();
             if (authorized == null) return new(false, "not-routable");
-            var evidence = await recordings.GetRecordingAvailabilityAsync(authorized.Context, ProtocolItemId(source), bounded.Token);
+            var context = authorized.Context;
+            var evidence = await recordings.GetRecordingAvailabilityAsync(context, ProtocolItemId(source), token);
             if (evidence == null && await answers.NameAsync(NameAsync))
-                evidence = await recordings.GetRecordingAvailabilityAsync(authorized.Context, ProtocolItemId(source), bounded.Token);
+                evidence = await recordings.GetRecordingAvailabilityAsync(context, ProtocolItemId(source), token);
             if (evidence == null || !Guid.TryParse(evidence.SampleId, out var recordingId)) return new(false, "no-recording");
             if (evidence.ProviderIds.ContainsKey(provider))
             {
-                // Another play of the song can have found this copy after this play chose its sources, and a song first
-                // asked for by this id can be a recording already known from another. Then this play was never offered
-                // the copy, and it counts as found here too.
+                // Another play of the song can have found this copy after this play chose its sources, or the song was
+                // already known under another id. This play was never offered the copy then, so it counts as found.
                 if (linked.Any(track => track.ProviderId == provider)) return new(false, "already-linked");
                 // The router reads a song's links through the song's own source, so that source is named as well.
                 string[] both = source.ProviderId == "allstarr" ? [provider] : [provider, source.ProviderId];
-                var offered = await router.PlanAsync<IProviderStreamingCapability>(Request(protocol.RequireActor(),
-                    ProviderCapabilityKind.Streaming, "playback-alternative", both, source, quality,
-                    allowManagedDownloads: true, correlationId: protocol.CorrelationId, deadline: deadline, cancellationToken: bounded.Token));
-                return offered.Candidates.Any(candidate => candidate.Provider.Id == provider) ? Found("its link")
-                    : new(false, "already-linked");
+                return (await PlanStreamingAsync(both, source)).Candidates.Any(candidate => candidate.Provider.Id == provider)
+                    ? Found(provider, "its link") : new(false, "already-linked");
             }
             if (policy?.Includes(evidence.ExplicitContentLyrics) == false) return new(false, "filtered");
-            var plan = await router.PlanAsync<IProviderMetadataCapability>(Request(protocol.RequireActor(),
+            var plan = await gateway.router.PlanAsync<IProviderMetadataCapability>(Request(protocol.RequireActor(),
                 ProviderCapabilityKind.Metadata, "playback-alternative-match", [provider], null,
-                correlationId: protocol.CorrelationId, deadline: deadline, cancellationToken: bounded.Token));
-            var metadata = plan.Candidates.FirstOrDefault();
-            if (metadata == null)
+                correlationId: protocol.CorrelationId, deadline: deadline, cancellationToken: token));
+            if (plan.Candidates.FirstOrDefault() is not { } metadata)
             {
                 if (plan.Decision.Candidates.FirstOrDefault(item => item.ReasonCode == "circuit-open") is { } paused)
-                    NoteAttempt(protocol, provider, null, paused: true, wait: outcomes?.GetPauseRemaining(
+                    NoteAttempt(protocol, provider, null, paused: true, wait: gateway.outcomes?.GetPauseRemaining(
                         paused.ProviderId, paused.ProviderAccountId, ProviderCapabilityKind.Metadata));
                 return new(false, "no-metadata");
             }
-            var sourceSnapshot = new ExternalTrackMatchSnapshot(evidence.SampleId, source.ProviderId, source.Value,
-                evidence.Title, string.Join(", ", evidence.ArtistNames), null, null, evidence.DurationMilliseconds,
-                evidence.Isrc, null, evidence.ExplicitContentLyrics switch { 1 => true, 0 or 3 => false, _ => null }, recordingId);
-            var scope = new TrackMatchScope(protocol.RequireActor().EffectiveUserId!.Value,
-                protocol.BackendInstanceId, authorized.Context.Account?.AccountId, 1, 1, new HashSet<string>());
             var tracks = new List<ProviderTrackMetadata>();
             // A recording can be known by several codes, and a source has it under any one of them.
             var codes = evidence.Isrcs.Take(MaxAlternativeCodes).ToArray();
             if (codes.Length > 0)
             {
                 foreach (var exact in await Task.WhenAll(codes.Select(code =>
-                    metadata.Implementation.LookupByIsrcAsync(metadata.Context, new(code)))).WaitAsync(bounded.Token))
+                    metadata.Implementation.LookupByIsrcAsync(metadata.Context, new(code)))).WaitAsync(token))
                     if (exact.IsSuccess) tracks.Add(exact.RequireValue());
-                if (await AcceptAsync()) return Found("isrc");
+                if (await AcceptAsync(provider, context, evidence, recordingId, tracks)) return Found(provider, "isrc");
             }
             if (string.IsNullOrWhiteSpace(evidence.Title) || evidence.ArtistNames.Count == 0) return new(false, "no-match");
             var query = $"{evidence.Title} {string.Join(' ', evidence.ArtistNames)}";
             if (query.Length > 500) query = query[..500];
-            var search = await metadata.Implementation.SearchTracksAsync(metadata.Context, new(query, new(15))).WaitAsync(bounded.Token);
+            var search = await metadata.Implementation.SearchTracksAsync(metadata.Context, new(query, new(15))).WaitAsync(token);
             if (search.IsSuccess) tracks.AddRange(search.RequireValue().Items);
-            if (await AcceptAsync()) return Found("search");
+            if (await AcceptAsync(provider, context, evidence, recordingId, tracks)) return Found(provider, "search");
             // A source whose search found nothing that is this song does not have it, as far as playback can tell.
             NoteAttempt(protocol, provider, search.IsSuccess ? new(ProviderErrorKind.NotFound) : search.Error);
             return new(false, search.IsSuccess ? "no-match" : search.Error!.Code);
+        }
 
-            AlternativeAnswer Found(string method)
-            {
-                logger?.LogInformation("Found a {SourceProvider} song at {Provider} by {Method} for playback after {ElapsedMs} ms",
-                    source.ProviderId, provider, method, (long)clock.GetElapsedTime(started).TotalMilliseconds);
-                return new(true, method);
-            }
+        private Task<ProviderRoutePlan<IProviderStreamingCapability>> PlanStreamingAsync(string[] providers, ProviderExternalResourceId? track) =>
+            gateway.router.PlanAsync<IProviderStreamingCapability>(Request(protocol.RequireActor(),
+                ProviderCapabilityKind.Streaming, "playback-alternative", providers, track, quality,
+                allowManagedDownloads: true, correlationId: protocol.CorrelationId, deadline: deadline, cancellationToken: token));
 
-            async Task<bool> AcceptAsync()
-            {
-                var songs = tracks.Where(track => track.Id.ProviderId == provider).DistinctBy(track => track.Id)
-                    .Select(Map).Where(song => policy?.Includes(song) != false &&
-                        !(sourceSnapshot.IsExplicit == false && song.ExplicitContentLyrics == 1)).ToArray();
-                var candidates = songs.Select(song => TrackMatchPlayableSearch.ToCandidate(song, scope)).ToArray();
-                var decisions = evidence.Isrcs.Select(code => sourceSnapshot with { Isrc = code }).DefaultIfEmpty(sourceSnapshot)
-                    .Select(known => matcher.Decide(scope, known, candidates, providerPriority: order)).ToArray();
-                var decision = decisions.FirstOrDefault(item => item.State == TrackMatchReviewState.Accepted && !item.RequiresReview) ?? decisions[0];
-                // One release can carry another code at each service, and then no copy has the code looked for. The song
-                // itself, on the same album and with the same length, still plays; the matcher keeps its other vetoes.
-                var release = sourceSnapshot with { Album = evidence.Album };
-                if (decision.State != TrackMatchReviewState.Accepted &&
-                    candidates.FirstOrDefault(candidate => TrackMatchSignals.SameReleaseUnderAnotherCode(release, candidate)) is { } copy)
-                    decision = matcher.Decide(scope, release with { Isrc = null }, [copy], providerPriority: order);
-                if (decision.State != TrackMatchReviewState.Accepted || decision.RequiresReview || decision.SelectedLibraryTrackId == null) return false;
-                var selected = songs.First(song => TrackMatchPlayableSearch.CandidateId(song.ExternalProvider!, song.ExternalId!) == decision.SelectedLibraryTrackId);
-                var track = new ProviderExternalResourceId(provider, ProviderResourceKind.Track, selected.ExternalId!);
-                var linked = await recordings.LinkAsync(authorized.Context, new(recordingId, track,
-                    authorized.Context.Account == null ? ProviderIdentityScope.Catalog : ProviderIdentityScope.Account,
-                    ProviderIdentityVerification.Verified, "availability", 1), bounded.Token);
-                if (linked.Status is not (TrackIdentityLinkStatus.Created or TrackIdentityLinkStatus.AlreadyLinked)) return false;
-                await recordings.RememberPlaybackMetadataAsync(authorized.Context, track, selected, bounded.Token);
-                return true;
-            }
+        private AlternativeAnswer Found(string provider, string method)
+        {
+            gateway.logger?.LogInformation("Found a {SourceProvider} song at {Provider} by {Method} for playback after {ElapsedMs} ms",
+                source.ProviderId, provider, method, (long)gateway.clock.GetElapsedTime(started).TotalMilliseconds);
+            return new(true, method);
+        }
+
+        private async Task<bool> AcceptAsync(string provider, ProviderExecutionContext context, ProviderRecordingAvailabilityRequest evidence,
+            Guid recordingId, List<ProviderTrackMetadata> tracks)
+        {
+            var wanted = new ExternalTrackMatchSnapshot(evidence.SampleId, source.ProviderId, source.Value,
+                evidence.Title, string.Join(", ", evidence.ArtistNames), null, null, evidence.DurationMilliseconds,
+                evidence.Isrc, null, evidence.ExplicitContentLyrics switch { 1 => true, 0 or 3 => false, _ => null }, recordingId);
+            var scope = new TrackMatchScope(protocol.RequireActor().EffectiveUserId!.Value,
+                protocol.BackendInstanceId, context.Account?.AccountId, 1, 1, new HashSet<string>());
+            var songs = tracks.Where(track => track.Id.ProviderId == provider).DistinctBy(track => track.Id)
+                .Select(Map).Where(song => policy?.Includes(song) != false &&
+                    !(wanted.IsExplicit == false && song.ExplicitContentLyrics == 1)).ToArray();
+            var candidates = songs.Select(song => TrackMatchPlayableSearch.ToCandidate(song, scope)).ToArray();
+            var decisions = evidence.Isrcs.Select(code => wanted with { Isrc = code }).DefaultIfEmpty(wanted)
+                .Select(known => _matcher.Decide(scope, known, candidates, providerPriority: order)).ToArray();
+            var decision = decisions.FirstOrDefault(item => item.State == TrackMatchReviewState.Accepted && !item.RequiresReview) ?? decisions[0];
+            // One release can carry another code at each service, and then no copy has the code looked for. The song
+            // itself, on the same album and with the same length, still plays; the matcher keeps its other vetoes.
+            var release = wanted with { Album = evidence.Album };
+            if (decision.State != TrackMatchReviewState.Accepted &&
+                candidates.FirstOrDefault(candidate => TrackMatchSignals.SameReleaseUnderAnotherCode(release, candidate)) is { } copy)
+                decision = _matcher.Decide(scope, release with { Isrc = null }, [copy], providerPriority: order);
+            if (decision.State != TrackMatchReviewState.Accepted || decision.RequiresReview || decision.SelectedLibraryTrackId == null) return false;
+            var selected = songs.First(song => TrackMatchPlayableSearch.CandidateId(song.ExternalProvider!, song.ExternalId!) == decision.SelectedLibraryTrackId);
+            var track = new ProviderExternalResourceId(provider, ProviderResourceKind.Track, selected.ExternalId!);
+            var link = await recordings.LinkAsync(context, new(recordingId, track,
+                context.Account == null ? ProviderIdentityScope.Catalog : ProviderIdentityScope.Account,
+                ProviderIdentityVerification.Verified, "availability", 1), token);
+            if (link.Status is not (TrackIdentityLinkStatus.Created or TrackIdentityLinkStatus.AlreadyLinked)) return false;
+            await recordings.RememberPlaybackMetadataAsync(context, track, selected, token);
+            return true;
         }
 
         // Allstarr's own id names no service to ask. A song that came with a mix or a playlist may never have been opened
         // anywhere, and then only the services it is linked to can say what it is. The first answer will do.
-        Task<bool> NameAsync() => source.ProviderId != "allstarr" ? RememberFailedSourceAsync(protocol, source, bounded.Token)
+        private Task<bool> NameAsync() => source.ProviderId != "allstarr" ? gateway.RememberFailedSourceAsync(protocol, source, token)
             : PlaybackStartRace.FirstFoundAsync(linked.Take(MaxNamingSources).Select(track => (Func<Task<bool>>)(() =>
-                RememberFailedSourceAsync(protocol, track, bounded.Token))).ToArray(), SourceLookupsAtOnce, SourceLookupHeadStart, clock, bounded.Token);
-
-        void NoneFound(string why) =>
-            logger?.LogInformation("No other source found for a {SourceProvider} song ({Outcomes})", source.ProviderId, why);
+                gateway.RememberFailedSourceAsync(protocol, track, token))).ToArray(), SourceLookupsAtOnce, SourceLookupHeadStart, gateway.clock, token);
     }
 
-    // A song is remembered, with the metadata it plays by, once its stream opens. One only ever listed at the source
-    // that now fails never opened, so nothing names it yet and the search for another source has nothing to search
-    // with. It is remembered here from what is known about it: what its listing showed, or the source's own page when
-    // that still answers.
+    // A song is remembered once its stream opens. One whose source fails never opened, so it is remembered here from its
+    // listing, or from the source's own page when that still answers; otherwise there is nothing to search with.
     private async Task<bool> RememberFailedSourceAsync(ProtocolExecutionContext protocol, ProviderExternalResourceId source,
         CancellationToken cancellationToken, bool askSource = true)
     {
