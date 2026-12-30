@@ -26,6 +26,7 @@
 - An MP3 with a big cover picture inside plays. Allstarr checks the start of a song before it plays, and a picture over 256 KB was all it saw there, so many ArtistGrid songs were skipped.
 - ArtistGrid songs show their covers, in Songbird and in Jellyfin and Subsonic apps. When ArtistGrid has none, or it won't load, Allstarr uses the picture inside the song's file.
 - Searching for an ArtistGrid song puts the one with that title first. Songs that only have the words scattered somewhere, sometimes in a second title you don't see, are left out unless nothing fits better. The ✨ and 🏆 the lists put in front of titles are gone too.
+- Pick another service's copy of a song under **Wrong song?**, and that copy plays. If another service's copy of the same recording was already stored, Allstarr kept playing that one.
 - In the client API, a song only one service has says so with `onlyAtProvider`, so an app can show that service's logo on it.
 - Songs you add to your library carry the usual explicit or clean mark in their file, if the service says which one it is.
 - A linked playlist opens fast however long it is, its songs keep their names next to a narrow panel, and **Set the playlist's cover** gives a Jellyfin playlist the cover from its source. The playlist's menu is sorted into groups, too.

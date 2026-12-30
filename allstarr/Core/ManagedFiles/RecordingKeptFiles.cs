@@ -26,6 +26,9 @@ public sealed record KeptRecordingFile(Guid RecordingId, Guid ManagedFileId, lon
     string ContentSha256, string MimeType, [property: JsonIgnore] string Path)
 {
     public ProviderMediaFormat? Media { get; init; }
+
+    /// <summary>The source the file was downloaded from; null when that isn't known.</summary>
+    [JsonIgnore] public string? SourceProviderId { get; init; }
 }
 
 public sealed record KeptRecordingRead(KeptRecordingFile File, [property: JsonIgnore] Stream? Content);
@@ -299,12 +302,9 @@ public sealed partial class RecordingKeptFiles(
                 verifyContent: false);
             if (candidate == null) return null;
             var result = ToResult(recordingId.Value, candidate.File, candidate.MimeType);
-            result = result with
-            {
-                Media = await ReadMediaAsync(
-                scope.ServiceProvider.GetRequiredService<AllstarrDbContext>(), result.ManagedFileId,
-                result.ContentSha256, result.Length, cancellationToken)
-            };
+            var (media, provider) = await ReadSourceAsync(scope.ServiceProvider.GetRequiredService<AllstarrDbContext>(),
+                result.ManagedFileId, result.ContentSha256, result.Length, cancellationToken);
+            result = result with { Media = media, SourceProviderId = provider };
             var stream = files.OpenOwnedPlaybackRead(candidate.File, cancellationToken);
             if (headOnly) { await stream.DisposeAsync(); stream = null; }
             return new(result, stream);
@@ -312,7 +312,7 @@ public sealed partial class RecordingKeptFiles(
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    private static async Task<ProviderMediaFormat?> ReadMediaAsync(AllstarrDbContext db,
+    private static async Task<(ProviderMediaFormat? Media, string? Provider)> ReadSourceAsync(AllstarrDbContext db,
         Guid fileId, string hash, long length, CancellationToken cancellationToken)
     {
         var source = await (from route in db.Set<RecordingKeptRouteEntity>().AsNoTracking()
@@ -320,10 +320,10 @@ public sealed partial class RecordingKeptFiles(
                                 on route.SourceArtifactId equals artifact.Id
                             where route.ManagedFileId == fileId && artifact.ContentSha256 == hash && artifact.Length == length
                             select artifact).FirstOrDefaultAsync(cancellationToken);
-        return source == null ? null : new(source.MimeType ?? "application/octet-stream",
+        return source == null ? default : (new(source.MimeType ?? "application/octet-stream",
             source.Container ?? "unknown", source.Codec ?? "unknown", source.Bitrate is > 0 ? source.Bitrate : null,
             source.SampleRate is > 0 ? source.SampleRate : null, source.BitDepth is > 0 ? source.BitDepth : null,
-            source.Channels is > 0 ? source.Channels : null);
+            source.Channels is > 0 ? source.Channels : null), source.ProviderId);
     }
 
     private async Task<Candidate?> FindCandidateAsync(AllstarrDbContext db, FilePlacementService files,

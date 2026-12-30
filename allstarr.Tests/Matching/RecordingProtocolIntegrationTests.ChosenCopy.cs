@@ -1,5 +1,6 @@
 using allstarr.Core.Capabilities;
 using allstarr.Core.Matching;
+using allstarr.Core.Playback;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
@@ -44,11 +45,12 @@ public sealed partial class TrackIdentityServiceTests
         opened.Response.Dispose();
     }
 
-    // Its source takes the request and never answers. The song's own source still gets its turn, well inside the request.
+    // Its source takes the request and never answers, twice. The song's own source still gets its turn inside the request.
     [Fact]
     public async Task ChosenCopy_AtASourceThatHangsLeavesTheSongPlayable()
     {
-        var (gateway, context) = await ServiceAwayAsync(new() { AudioSource = true, OwnAudioPlays = true, ChosenHangs = true }, ListedSong, "tidal");
+        var (gateway, context) = await ServiceAwayAsync(new() { AudioSource = true, OwnAudioPlays = true, ChosenHangs = true, Deadline = TimeSpan.FromSeconds(8) },
+            ListedSong, "tidal");
         await ChooseCopyAsync("qobuz", "chosen", _userA);
 
         var opened = await gateway.OpenStreamAsync(context(), "tidal", "shown", ProviderAudioQuality.Any, null).WaitAsync(TimeSpan.FromSeconds(20));
@@ -56,6 +58,81 @@ public sealed partial class TrackIdentityServiceTests
         Assert.Equal("shown", opened!.ServingExternalId);
         Assert.Equal(4, (await opened.Response.Content.ReadAsByteArrayAsync()).Length);
         opened.Response.Dispose();
+    }
+
+    // Every service's copy is the same recording here, and the song's own source, which can play it, comes first.
+    [Theory]
+    [InlineData("qobuz", "chosen")]
+    [InlineData("deezer", "shown")]
+    public async Task ChosenCopy_OfTheSameRecordingPlaysFromTheServiceThatWasPicked(string source, string plays)
+    {
+        var (gateway, context) = await ServiceAwayAsync(new() { AudioSource = true, FirstFoundFails = true, OwnAudioPlays = true }, ListedSong, "tidal");
+        await LinkCopiesAsync(("tidal", "shown"), ("qobuz", "chosen"), ("deezer", "chosen"));
+        Assert.Equal("shown", await PlayedCopyAsync());
+        await ChooseCopyAsync(source, "chosen", _userA);
+
+        using var timing = new PlaybackStartTimings(TimeProvider.System);
+        timing.Enter(); timing.Enable();
+        Assert.Equal(plays, await PlayedCopyAsync());
+        // An app can say that the copy the listener picked didn't play.
+        Assert.Equal(plays == "chosen" ? [] : [source], timing.Attempts.Select(attempt => attempt.Provider));
+
+        async Task<string?> PlayedCopyAsync()
+        {
+            var opened = await gateway.OpenStreamAsync(context(), "tidal", "shown", ProviderAudioQuality.Any, null);
+            opened!.Response.Dispose();
+            return opened.ServingExternalId;
+        }
+    }
+
+    // The song asked for is the wrong one, so another service with the right one comes before it.
+    [Fact]
+    public async Task ChosenCopy_OfAnotherSongPlaysFromAnotherServiceWhenItsOwnCannot()
+    {
+        var (gateway, context) = await ServiceAwayAsync(new() { AudioSource = true, FirstFoundFails = true, OwnAudioPlays = true }, ListedSong, "tidal");
+        await LinkCopiesAsync(("deezer", "chosen"), ("qobuz", "right"));
+        await ChooseCopyAsync("deezer", "chosen", _userA);
+
+        var opened = await gateway.OpenStreamAsync(context(), "tidal", "shown", ProviderAudioQuality.Any, null);
+
+        Assert.Equal("right", opened!.ServingExternalId);
+        opened.Response.Dispose();
+    }
+
+    // Spotify's songs have no audio of their own, so picking one means its recording, from any service that has it.
+    [Fact]
+    public async Task ChosenCopy_OfAServiceThatOnlyListsSongsPlaysAsItsRecording()
+    {
+        var (gateway, context) = await ServiceAwayAsync(new(), ListedSong, "spotify");
+        await LinkCopiesAsync(("spotify", "shown"), ("qobuz", "found"));
+        await ChooseCopyAsync("spotify", "shown", _userA, asked: ("qobuz", "other"));
+
+        var opened = await gateway.OpenStreamAsync(context(), "qobuz", "other", ProviderAudioQuality.Any, null);
+
+        Assert.Equal("found", opened!.ServingExternalId);
+        opened.Response.Dispose();
+    }
+
+    // Another copy is another file: an app that has the first half of one can't go on with the second half of the other.
+    [Fact]
+    public async Task ChosenCopy_PickedWhileTheSongPlaysWaitsForItsNextStart()
+    {
+        var activity = new PlaybackDeliveryActivityStore();
+        var (gateway, context) = await ServiceAwayAsync(new() { AudioSource = true, OwnAudioPlays = true }, ListedSong, "tidal", activity: activity);
+        await LinkCopiesAsync(("tidal", "shown"), ("qobuz", "chosen"));
+        Assert.Equal("shown", await PlayedCopyAsync(null));
+        await ChooseCopyAsync("qobuz", "chosen", _userA);
+
+        Assert.Equal("shown", await PlayedCopyAsync("bytes=2-"));
+        Assert.Equal("chosen", await PlayedCopyAsync(null));
+        Assert.Equal("chosen", await PlayedCopyAsync("bytes=2-"));
+
+        async Task<string?> PlayedCopyAsync(string? range)
+        {
+            var opened = await gateway.OpenStreamAsync(context(), "tidal", "shown", ProviderAudioQuality.Any, range);
+            opened!.Response.Dispose();
+            return opened.ServingExternalId;
+        }
     }
 
     [Fact]
@@ -94,7 +171,32 @@ public sealed partial class TrackIdentityServiceTests
         Assert.Equal(0, state.PageReads);
     }
 
-    private async Task<Guid> ChooseCopyAsync(string provider, string id, Guid? owner)
+    private async Task LinkCopiesAsync(params (string Provider, string Id)[] copies)
+    {
+        var recording = await _service.CreateRecordingAsync(Actor(_userA), "same-recording");
+        await using var db = await _factory.CreateDbContextAsync();
+        foreach (var (provider, id) in copies)
+            db.ProviderTrackIdentities.Add(new()
+            {
+                Id = Guid.CreateVersion7(),
+                CanonicalRecordingId = recording.Recording.Id,
+                ProviderId = provider,
+                ResourceKind = ProviderResourceKind.Track,
+                CatalogNamespace = "default",
+                Scope = ProviderIdentityScope.Catalog,
+                ExternalId = id,
+                ExternalIdHash = CanonicalCatalogKeys.Hash(id),
+                Verification = ProviderIdentityVerification.Verified,
+                VerificationMethod = "fixture",
+                DecisionVersion = 1,
+                VerifiedAt = _clock.UtcNow,
+                CreatedAt = _clock.UtcNow,
+                UpdatedAt = _clock.UtcNow
+            });
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<Guid> ChooseCopyAsync(string provider, string id, Guid? owner, (string Provider, string Id)? asked = null)
     {
         await using var db = await _factory.CreateDbContextAsync();
         var snapshot = await db.ExternalMetadataSnapshots.FirstAsync(item => item.ExternalIdHash == CanonicalCatalogKeys.Hash("shown"));
@@ -103,8 +205,8 @@ public sealed partial class TrackIdentityServiceTests
             Id = Guid.CreateVersion7(),
             OwnerUserId = owner,
             ExternalSnapshotId = snapshot.Id,
-            SourceProviderId = snapshot.ProviderId,
-            SourceExternalIdHash = snapshot.ExternalIdHash,
+            SourceProviderId = asked?.Provider ?? snapshot.ProviderId,
+            SourceExternalIdHash = asked is { } song ? CanonicalCatalogKeys.Hash(song.Id) : snapshot.ExternalIdHash,
             TargetProviderId = provider,
             TargetExternalId = id,
             Decision = ManualOverrideDecision.Pin,

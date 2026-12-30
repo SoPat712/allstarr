@@ -1570,6 +1570,7 @@ public sealed partial class ProtocolProviderGateway(
     private static readonly ProviderMediaFormat UnknownMedia = new("application/octet-stream", "unknown", "unknown");
 
     /// <param name="standsIn">The song plays in place of the one asked for, which keeps an identity of its own.</param>
+    /// <param name="chosen">A person picked this copy, so nothing another service sent of the same recording plays for it.</param>
     private async Task<ProtocolProviderStream?> OpenSourceAsync(
         ProtocolExecutionContext protocol,
         string providerId,
@@ -1577,7 +1578,8 @@ public sealed partial class ProtocolProviderGateway(
         ProviderAudioQuality quality,
         string? rangeHeader,
         bool headOnly,
-        bool standsIn = false)
+        bool standsIn = false,
+        bool chosen = false)
     {
         ArgumentNullException.ThrowIfNull(protocol);
         if (protocol.Actor is null) return null;
@@ -1619,7 +1621,8 @@ public sealed partial class ProtocolProviderGateway(
         providerId = NormalizeProvider(providerId);
         var actor = protocol.RequireActor();
         if (await ResolveRecordingOnlySongAsync(protocol, providerId, externalId) is { } named)
-            (providerId, externalId) = ("allstarr", named.Id.ToString("D"));
+            // A song of a service that can't play any is chosen as its recording, wherever that plays from.
+            (providerId, externalId, chosen) = ("allstarr", named.Id.ToString("D"), false);
         var effectivePolicy = await ResolveEffectivePolicyAsync(protocol);
         if (providerId != "allstarr" && effectivePolicy?.IsEnabled(providerId) == false)
             throw new UnauthorizedAccessException("That source is disabled for this listener.");
@@ -1648,8 +1651,10 @@ public sealed partial class ProtocolProviderGateway(
             if (patience <= TimeSpan.Zero) throw new OperationCanceledException(protocol.CancellationToken);
             if (patience > ProgressiveCachingStream.LongestSeekWait) patience = ProgressiveCachingStream.LongestSeekWait;
             await underway.WaitAsync(patience, clock, asked.Protocol.CancellationToken);
-            return await OpenSourceAsync(asked.Protocol, asked.Provider, asked.Song, asked.Quality, rangeHeader, headOnly, standsIn);
+            return await OpenSourceAsync(asked.Protocol, asked.Provider, asked.Song, asked.Quality, rangeHeader, headOnly, standsIn, chosen);
         }
+        // Picked while the song plays, the copy waits for its next start: the rest of a file comes from where it began.
+        if (chosen && resuming && previous != null && (previous.ProviderId != providerId || previous.ExternalId != externalId)) return null;
         using var starting = resuming || headOnly || protocol.IsReadOnly || protocol.IsPreparation ? null
             : playbackActivity?.Starting(protocol, itemId, quality);
         var canonicalDownload = protocol.IsOriginalDownload && providerId == "allstarr";
@@ -1657,19 +1662,19 @@ public sealed partial class ProtocolProviderGateway(
         // source than its own.
         var pinnedDownload = parsedRange != null && (canonicalDownload || protocol.IsOriginalDownload && resuming &&
             previous != null && previous.ProviderId != providerId) ? previous : null;
-        var hasPlaybackIdentity = canonicalDownload || !protocol.IsOriginalDownload &&
+        var hasPlaybackIdentity = !chosen && (canonicalDownload || !protocol.IsOriginalDownload &&
             (!string.IsNullOrWhiteSpace(protocol.Client.DeviceId) ||
-             protocol.Protocol == ProtocolKind.Subsonic && !string.IsNullOrWhiteSpace(protocol.Client.ClientId));
+             protocol.Protocol == ProtocolKind.Subsonic && !string.IsNullOrWhiteSpace(protocol.Client.ClientId)));
         // Set once the song's sources are known; a copy the household keeps isn't replaced.
         Action<ProtocolProviderStream>? lookForBetterCopy = null;
         // Legacy provider requests without a device retain their direct provider route across ranges.
-        if ((hasPlaybackIdentity || providerId == "allstarr" || protocol.IsOriginalDownload) &&
+        if ((chosen || hasPlaybackIdentity || providerId == "allstarr" || protocol.IsOriginalDownload) &&
             (pinnedDownload == null || pinnedDownload.ManagedFileId != null) &&
             (providerId == "allstarr" || IsAutomaticProvider(providerId, effectivePolicy)))
         {
             ProtocolProviderStream? kept;
             using (PlaybackStartTimings.Current?.Measure(PlaybackStartPhase.Kept))
-                kept = await OpenHouseholdKeptAsync(protocol, trackId, quality, headOnly);
+                kept = await OpenHouseholdKeptAsync(protocol, trackId, quality, headOnly, onlyFromItsService: chosen);
             if (kept != null)
             {
                 if (pinnedDownload != null && kept.ServingManagedFileId != pinnedDownload.ManagedFileId)
@@ -1740,7 +1745,7 @@ public sealed partial class ProtocolProviderGateway(
         }
         var plan = await router.PlanAsync<IProviderStreamingCapability>(streamRequest);
         var alternatives = new AlternativeAnswers();
-        if (effectivePolicy is { } listener && !resuming && !headOnly && !protocol.IsOriginalDownload && !protocol.IsReadOnly && !protocol.IsPreparation)
+        if (!chosen && effectivePolicy is { } listener && !resuming && !headOnly && !protocol.IsOriginalDownload && !protocol.IsReadOnly && !protocol.IsPreparation)
             lookForBetterCopy = played => LookForBetterCopyBesideTheAudio(protocol, trackId, played, plan.Candidates, availabilityOrder, listener, quality, alternatives);
         routeTiming?.Dispose();
         using var selectionTiming = PlaybackStartTimings.Current?.Selecting();
@@ -1762,7 +1767,7 @@ public sealed partial class ProtocolProviderGateway(
                 providerOrder, trackId, quality, allowFallback: true, allowManagedDownloads: true);
             plan = await router.PlanAsync<IProviderStreamingCapability>(streamRequest);
         }
-        if (!hasPlaybackIdentity && !resuming && !headOnly && !protocol.IsReadOnly && !protocol.IsPreparation &&
+        if (!chosen && !hasPlaybackIdentity && !resuming && !headOnly && !protocol.IsReadOnly && !protocol.IsPreparation &&
             !protocol.IsOriginalDownload && IsAutomaticProvider(providerId, effectivePolicy) &&
             plan.Candidates.Any(candidate => HasFailingPlaybackHealth(protocol, candidate)))
         {
@@ -1913,7 +1918,7 @@ public sealed partial class ProtocolProviderGateway(
         // Asked again only by a race, which counts its starts; the plain loop below starts over after each find.
         async Task<bool> ResolveAvailabilityAsync(bool afterFailure = false, bool again = false)
         {
-            if (protocol.IsPreparation || availabilityAttempted && !again ||
+            if (chosen || protocol.IsPreparation || availabilityAttempted && !again ||
                 // A song is saved from its own source, and from another only when that one gave nothing.
                 protocol.IsOriginalDownload && (!afterFailure || resuming || pinnedDownload != null) ||
                 !afterFailure && !hasPlaybackIdentity && providerId != "allstarr" ||

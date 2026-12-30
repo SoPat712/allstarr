@@ -1,18 +1,24 @@
 using System.Net;
 using allstarr.Core.Capabilities;
+using allstarr.Core.Matching;
 
 namespace allstarr.Core.Protocols;
 
 public sealed partial class ProtocolProviderGateway
 {
     private async Task<ProtocolProviderStream?> OpenHouseholdKeptAsync(ProtocolExecutionContext protocol,
-        ProviderExternalResourceId track, ProviderAudioQuality quality, bool headOnly)
+        ProviderExternalResourceId track, ProviderAudioQuality quality, bool headOnly, bool onlyFromItsService = false)
     {
         if (keptFiles == null || !await AllowsCleanPlaybackAsync(protocol, track)) return null;
         var actor = protocol.RequireActor();
         var opened = await keptFiles.OpenForPlaybackAsync(actor, track, headOnly, protocol.CancellationToken);
         if (opened == null) return null;
         var kept = opened.File;
+        if (onlyFromItsService && (kept.SourceProviderId == null || ServiceCatalog.Of(kept.SourceProviderId) != ServiceCatalog.Of(track.ProviderId)))
+        {
+            if (opened.Content != null) await opened.Content.DisposeAsync();
+            return null;
+        }
         HttpResponseMessage? response = null;
         try
         {

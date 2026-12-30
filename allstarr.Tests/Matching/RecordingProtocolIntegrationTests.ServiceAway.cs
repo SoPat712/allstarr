@@ -4,6 +4,7 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
+using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
 using allstarr.Core.Routing;
 using allstarr.Core.Storage;
@@ -21,11 +22,12 @@ public sealed partial class TrackIdentityServiceTests
         public bool PagesPaused, PagesFail, AudioSource, ServiceOff, OnlyByIsrc, SearchFails, FirstFoundFails, OwnAudioPlays, ChosenHangs;
         public bool? PageExplicit, OtherExplicit;
         public int PageReads;
+        public TimeSpan Deadline = TimeSpan.FromMinutes(1);
     }
 
     // One listing service ("spotify"; "tidal" when it also has audio, which then fails) and one source that plays ("qobuz").
     private async Task<(ProtocolProviderGateway Gateway, Func<ProtocolExecutionContext> Context)> ServiceAwayAsync(ServiceAwayState state,
-        string? payload, string service, string filter = "All", Guid? listener = null)
+        string? payload, string service, string filter = "All", Guid? listener = null, PlaybackDeliveryActivityStore? activity = null)
     {
         var account = await SeedUserAccount(service, _userA);
         var user = listener ?? _userA;
@@ -139,14 +141,14 @@ public sealed partial class TrackIdentityServiceTests
                     account.ProviderId, account.Scope, account.Revision, account.Enabled, account.OwnerUserId), account.Revision)));
         var router = new ProviderRouter(registry, accounts.Object, health.Object, Mock.Of<IProviderRouteSidecarSource>(), _service);
         var gateway = new ProtocolProviderGateway(router, registry, Mock.Of<IHttpClientFactory>(),
-            new ConfigurationBuilder().AddInMemoryCollection([new("ProtocolExecution:SourceStartTimeoutSeconds", state.ChosenHangs ? "1" : "15")]).Build(),
-            identities: _service, audioVerifier: FixtureAudioVerifier.Instance);
+            new ConfigurationBuilder().AddInMemoryCollection([new("ProtocolExecution:SourceStartTimeoutSeconds", state.ChosenHangs ? "4" : "15")]).Build(),
+            identities: _service, audioVerifier: FixtureAudioVerifier.Instance, playbackActivity: activity);
         var order = ImmutableDictionary<ProviderCapabilityKind, ImmutableArray<string>>.Empty
             .Add(ProviderCapabilityKind.Streaming, [service, .. others.Select(other => other.Id)])
             .Add(ProviderCapabilityKind.Metadata, [service, .. others.Select(other => other.Id)]);
         return (gateway, () => new ProtocolExecutionContext(ProtocolKind.Jellyfin, "fixture", user.ToString("N"),
             new AllstarrPrincipal(user, "jellyfin", "fixture", user.ToString("N"), "User", false), "service-away",
-            DateTimeOffset.UtcNow.AddMinutes(1), default, new ProtocolClientDescriptor("client", "device"))
+            DateTimeOffset.UtcNow.Add(state.Deadline), default, new ProtocolClientDescriptor("client", "device"))
         {
             Policy = new(order, state.ServiceOff ? [service] : ImmutableHashSet<string>.Empty, AudioQualityPolicy.DefaultStep, 0.07)
             { UserId = user, Preferences = new(PlaybackStart: "Balanced", ExplicitFilter: filter) }

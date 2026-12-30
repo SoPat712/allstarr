@@ -85,7 +85,7 @@ public sealed partial class RecordingKeptFiles
                                     managed.RemovedAt == null && managed.ReferenceCount > 0 && managed.IsManaged
                               orderby route.CanonicalRecordingId == recordingId descending, route.CreatedAt, route.ManagedFileId
                               select managed).FirstOrDefaultAsync(cancellationToken);
-            var media = file == null ? null : await ReadMediaAsync(db, file.Id, file.ContentSha256, file.Length, cancellationToken);
+            var media = file == null ? null : (await ReadSourceAsync(db, file.Id, file.ContentSha256, file.Length, cancellationToken)).Media;
             return new()
             {
                 Size = file?.Length,

@@ -42,27 +42,39 @@ public sealed partial class ProtocolProviderGateway
         return null;
     }
 
-    // The copy the listener chose for this song under "Wrong song?" plays in its place. When it can't, the song's own
-    // source plays; no further source is looked for, because a person has said which copy it is. It has a source's share of
-    // the time to start, so one that hangs leaves the song's own source enough of the request to play.
+    // The copy the listener chose for this song under "Wrong song?" plays in its place, from the service it was chosen at,
+    // also when another service of the same recording is quicker or already stored. When it can't, and it is another song
+    // than the one asked for, another service of the chosen one plays, since the song asked for is the wrong one. Only then
+    // the song's own source plays. The first has a source's share of the time to start and the second at most half of what
+    // is left, so sources that hang leave the song's own one a part of the request.
     private async Task<ProtocolProviderStream?> OpenChosenCopyAsync(ProtocolExecutionContext protocol, string providerId, string externalId,
         ProviderAudioQuality quality, string? rangeHeader, bool headOnly)
     {
         if (identities is not IChosenCopies choices || protocol.Actor?.EffectiveUserId == null) return null;
-        try
+        var asked = new ProviderExternalResourceId(NormalizeProvider(providerId), ProviderResourceKind.Track, externalId);
+        return await WhenItPlaysAsync(async () =>
         {
-            var asked = new ProviderExternalResourceId(NormalizeProvider(providerId), ProviderResourceKind.Track, externalId);
             var policy = await ResolveEffectivePolicyAsync(protocol);
             // A song of a source that is off for this listener stays refused.
             if (asked.ProviderId != "allstarr" && policy?.IsEnabled(asked.ProviderId) == false) return null;
             if (await choices.FindChosenCopyAsync(protocol.Actor, asked, protocol.CancellationToken) is not { } copy ||
                 !registry.TryGet(NormalizeProvider(copy.ProviderId), out _) || policy?.IsEnabled(copy.ProviderId) == false) return null;
+            return await WhenItPlaysAsync(() => OpenAsync(copy, itsServiceOnly: true)) ??
+                (await IsSameRecordingAsync(copy) ? null : await OpenAsync(copy, itsServiceOnly: false));
+        });
+
+        async Task<ProtocolProviderStream?> OpenAsync(ProviderExternalResourceId copy, bool itsServiceOnly)
+        {
             // The stream goes on reading under this token, so it is neither ended nor disposed once the copy plays.
+            var clock = timeProvider ?? TimeProvider.System;
+            var share = GetSourceStartTimeout();
+            if (!itsServiceOnly && (protocol.Deadline - clock.GetUtcNow()) / 2 is var half && half < share) share = half;
+            if (share <= TimeSpan.Zero) return null;
             var start = CancellationTokenSource.CreateLinkedTokenSource(protocol.CancellationToken);
-            using var limit = new CancellationTokenSource(GetSourceStartTimeout(), timeProvider ?? TimeProvider.System);
+            using var limit = new CancellationTokenSource(share, clock);
             using var overdue = limit.Token.Register(start.Cancel);
             var opened = await OpenSourceAsync(protocol.Within(start.Token) with { RequestedItemId = PickedItemId(protocol, providerId, externalId) },
-                copy.ProviderId, copy.Value, quality, rangeHeader, headOnly, standsIn: true);
+                copy.ProviderId, copy.Value, quality, rangeHeader, headOnly, standsIn: true, chosen: itsServiceOnly);
             overdue.Dispose();
             // The time ran out in the moment it opened: this stream would break off at once.
             if (opened == null || !start.IsCancellationRequested) return opened;
@@ -70,11 +82,21 @@ public sealed partial class ProtocolProviderGateway
             protocol.CancellationToken.ThrowIfCancellationRequested();
             return null;
         }
-        catch (Exception error) when (CouldNotPlay(error) || error is UnauthorizedAccessException ||
-            error is OperationCanceledException && !protocol.CancellationToken.IsCancellationRequested)
+
+        async Task<bool> IsSameRecordingAsync(ProviderExternalResourceId copy) =>
+            await identities.ResolveRecordingAsync(protocol.Actor, ProtocolItemId(copy), protocol.CancellationToken) is { } chosen &&
+            await identities.ResolveRecordingAsync(protocol.Actor, ProtocolItemId(asked), protocol.CancellationToken) is { } own &&
+            chosen.Id == own.Id;
+
+        async Task<ProtocolProviderStream?> WhenItPlaysAsync(Func<Task<ProtocolProviderStream?>> open)
         {
-            logger?.LogInformation("The copy chosen for a {Provider} song could not play ({ErrorType})", providerId, error.GetType().Name);
-            return null;
+            try { return await open(); }
+            catch (Exception error) when (CouldNotPlay(error) || error is UnauthorizedAccessException ||
+                error is OperationCanceledException && !protocol.CancellationToken.IsCancellationRequested)
+            {
+                logger?.LogInformation("The copy chosen for a {Provider} song could not play ({ErrorType})", providerId, error.GetType().Name);
+                return null;
+            }
         }
     }
 

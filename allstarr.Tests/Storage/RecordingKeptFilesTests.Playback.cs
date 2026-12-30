@@ -1,10 +1,11 @@
-using allstarr.Core.Caching;
-using allstarr.Core.Playback;
 using System.Collections.Immutable;
 using System.Net;
+using allstarr.Core.Caching;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
 using allstarr.Core.ManagedFiles;
+using allstarr.Core.Matching;
+using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
 using allstarr.Core.Routing;
 using allstarr.Core.Settings;
@@ -226,6 +227,83 @@ public sealed partial class RecordingKeptFilesTests
         var next = (await gateway.OpenStreamAsync(context, "deezer", "source-track", ProviderAudioQuality.Any, null))!;
         next.Response.Dispose();
         Assert.NotNull(next.ServingManagedFileId);
+    }
+
+    // The kept file came from Deezer. It plays for the copy a listener picked there, and not for the one picked at Tidal.
+    [Theory]
+    [InlineData("deezer", true)]
+    [InlineData("tidal", false)]
+    public async Task AChosenCopyPlaysFromAKeptFileOfItsOwnService(string picked, bool playsKept)
+    {
+        await Service().PublishAsync(Request());
+        await using (var db = new AllstarrDbContext(database.Options))
+        {
+            if (picked != "deezer") db.ProviderTrackIdentities.Add(new()
+            {
+                Id = Guid.CreateVersion7(),
+                CanonicalRecordingId = recordingId,
+                ProviderId = picked,
+                ResourceKind = ProviderResourceKind.Track,
+                CatalogNamespace = "default",
+                Scope = ProviderIdentityScope.Catalog,
+                ExternalId = "source-track",
+                ExternalIdHash = CanonicalCatalogKeys.Hash("source-track"),
+                Verification = ProviderIdentityVerification.Verified,
+                VerificationMethod = "fixture",
+                DecisionVersion = 1,
+                VerifiedAt = DateTimeOffset.UtcNow,
+                CreatedAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow
+            });
+            var snapshot = new ExternalMetadataSnapshotRecord
+            {
+                Id = Guid.CreateVersion7(),
+                OwnerUserId = owner,
+                ProviderId = "qobuz",
+                ResourceKind = "track",
+                ExternalIdHash = CanonicalCatalogKeys.Hash("asked"),
+                SnapshotVersion = 1,
+                Protocol = "jellyfin",
+                BackendInstanceId = "fixture",
+                BackendPrincipalId = "fixture",
+                ProviderRevision = "1",
+                PayloadJson = "{}",
+                PayloadSha256 = CanonicalCatalogKeys.Hash("{}"),
+                CorrelationId = "chosen",
+                RetrievedAt = DateTimeOffset.UtcNow
+            };
+            db.ExternalMetadataSnapshots.Add(snapshot);
+            db.ManualTrackOverrides.Add(new()
+            {
+                Id = Guid.CreateVersion7(),
+                OwnerUserId = owner,
+                ExternalSnapshotId = snapshot.Id,
+                SourceProviderId = "qobuz",
+                SourceExternalIdHash = snapshot.ExternalIdHash,
+                TargetProviderId = picked,
+                TargetExternalId = "source-track",
+                Decision = ManualOverrideDecision.Pin,
+                Reason = "Selected",
+                DecisionVersion = 1,
+                Revision = 1,
+                CreatedAt = DateTimeOffset.UtcNow
+            });
+            await db.SaveChangesAsync();
+        }
+        var capability = RemoteCapability(audio.Length, picked);
+        var registry = RemoteRegistry(capability.Object, picked);
+        var router = new Mock<IProviderRouter>(MockBehavior.Strict);
+        router.Setup(item => item.PlanAsync<IProviderStreamingCapability>(It.IsAny<ProviderRouteRequest>()))
+            .ReturnsAsync((ProviderRouteRequest request) => RemotePlan(request, registry, capability.Object, picked));
+        var gateway = new ProtocolProviderGateway(router.Object, registry, new ThrowingHttpClientFactory(),
+            identities: identities, keptFiles: Service(), audioVerifier: FixtureAudioVerifier.Instance);
+        var context = PlaybackContext(ProtocolKind.Jellyfin, owner, "ext-qobuz-song-asked");
+
+        var opened = (await gateway.OpenStreamAsync(context, "qobuz", "asked", ProviderAudioQuality.Any, null))!;
+        opened.Response.Dispose();
+
+        Assert.Equal(playsKept, opened.ServingManagedFileId != null);
+        Assert.Equal(playsKept ? "allstarr" : picked, opened.ServingProviderId);
     }
 
     [Fact]
@@ -456,10 +534,10 @@ public sealed partial class RecordingKeptFilesTests
             throw new InvalidOperationException("Kept playback must not create an HTTP client.");
     }
 
-    private Mock<IProviderStreamingCapability> RemoteCapability(int length = 12)
+    private Mock<IProviderStreamingCapability> RemoteCapability(int length = 12, string provider = "deezer")
     {
         var capability = new Mock<IProviderStreamingCapability>(MockBehavior.Strict);
-        capability.SetupGet(item => item.ProviderId).Returns("deezer");
+        capability.SetupGet(item => item.ProviderId).Returns(provider);
         capability.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Streaming);
         capability.Setup(item => item.GetStreamLeaseAsync(
                 It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderStreamLeaseRequest>()))
@@ -485,10 +563,10 @@ public sealed partial class RecordingKeptFilesTests
         return response;
     }
 
-    private static ProviderRegistry RemoteRegistry(IProviderStreamingCapability capability) => new([
+    private static ProviderRegistry RemoteRegistry(IProviderStreamingCapability capability, string provider = "deezer") => new([
         new ProviderRegistration(
             new ProviderDescriptor(
-                "deezer", "Deezer", "Fixture provider", ProviderOrigin.BuiltIn, "1", "1",
+                provider, "Deezer", "Fixture provider", ProviderOrigin.BuiltIn, "1", "1",
                 [new ProviderCapabilityDescriptor(
                     ProviderCapabilityKind.Streaming,
                     ProviderCapabilitySupportState.Supported,
@@ -499,18 +577,19 @@ public sealed partial class RecordingKeptFilesTests
     ]);
 
     private ProviderRoutePlan<IProviderStreamingCapability> RemotePlan(
-        ProviderRouteRequest request, IProviderRegistry registry, IProviderStreamingCapability capability)
+        ProviderRouteRequest request, IProviderRegistry registry, IProviderStreamingCapability capability,
+        string providerId = "deezer")
     {
-        var provider = registry.GetRequired("deezer");
+        var provider = registry.GetRequired(providerId);
         var descriptor = provider.Capabilities.Single(item => item.Capability == ProviderCapabilityKind.Streaming);
         var candidate = new ProviderRouteCandidate<IProviderStreamingCapability>(
             0, provider, descriptor, capability,
             new ProviderExecutionContext(
-                request.Actor, "deezer", new(account, "deezer", ProviderAccountScope.Personal, 7, ownerUserId: owner),
+                request.Actor, providerId, new(account, providerId, ProviderAccountScope.Personal, 7, ownerUserId: owner),
                 request.Policy, request.OperationId, request.CorrelationId, request.Deadline, request.CancellationToken),
-            new("deezer", ProviderResourceKind.Track, "source-track"));
+            new(providerId, ProviderResourceKind.Track, "source-track"));
         return new(request, [candidate], new(
-            request.CorrelationId, ProviderCapabilityKind.Streaming, "deezer", account,
-            [new("deezer", account, ProviderRouteDecisionStatus.Accepted, "selected", 0)]));
+            request.CorrelationId, ProviderCapabilityKind.Streaming, providerId, account,
+            [new(providerId, account, ProviderRouteDecisionStatus.Accepted, "selected", 0)]));
     }
 }
