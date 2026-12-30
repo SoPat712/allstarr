@@ -1023,6 +1023,26 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         Assert.True(Directory.Exists(Folder("fresh")));
     }
 
+    [Fact]
+    public async Task PackageFolderThatCannotBeListedDoesNotStopTheStart()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var root = Directory.CreateDirectory(Path.Combine(_root, "extensions")).FullName;
+        var mode = File.GetUnixFileMode(root);
+        File.SetUnixFileMode(root, UnixFileMode.None);
+        try
+        {
+            // An account that reads every folder regardless of permissions cannot show this.
+            try { _ = Directory.GetDirectories(root); return; }
+            catch (UnauthorizedAccessException) { }
+            Assert.Null(await Record.ExceptionAsync(() => _service.ReconcileSupersededPackagesAsync(default)));
+        }
+        finally
+        {
+            File.SetUnixFileMode(root, mode);
+        }
+    }
+
     private async Task<ExtensionPackageRecord> ReviewedPackage(string version, string suffix, bool signedSession = false)
     {
         var package = await _service.StageAsync(Package(version, suffix, signedSession));

@@ -64,6 +64,21 @@ public sealed partial class ProviderStatusManagerTests
     }
 
     [Theory]
+    [InlineData("playlist")]
+    [InlineData("lyrics")]
+    public async Task SpotifyCookieWithoutAValueNeedsSetupAndIsNotSent(string capability)
+    {
+        using var handler = new AppleProviderTestFactory.Handler(_ => throw new InvalidOperationException("Nothing may be sent."));
+        var manager = CreateSignInProbeManager("spotify", handler);
+
+        var result = await manager.TestManagedProviderCapabilityAsync("spotify", capability, Guid.CreateVersion7(),
+            new Dictionary<string, string> { ["sessioncookie"] = "sp_dc=" });
+
+        Assert.Equal("account_needs_configuration", result.ReasonCode);
+        Assert.False(result.IsReady);
+    }
+
+    [Theory]
     [InlineData("playlist", 401, "account-needs-reauthentication")]
     [InlineData("playlist", 403, "account-needs-reauthentication")]
     [InlineData("metadata", 401, "apple-web-token-unavailable")]

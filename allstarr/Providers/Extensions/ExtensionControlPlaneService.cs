@@ -41,14 +41,17 @@ public sealed partial class ExtensionControlPlaneService
     private readonly IPlatformClock _clock;
     private readonly string _packageRoot;
     private readonly IDurableRuntimeSettings? _settings;
+    private readonly ILogger<ExtensionControlPlaneService>? _logger;
 
     public ExtensionControlPlaneService(
         IDbContextFactory<AllstarrDbContext> factory,
         IPlatformClock clock,
         IConfiguration configuration,
-        IDurableRuntimeSettings? settings = null)
+        IDurableRuntimeSettings? settings = null,
+        ILogger<ExtensionControlPlaneService>? logger = null)
     {
         _settings = settings;
+        _logger = logger;
         _factory = factory;
         _clock = clock;
         _packageRoot = Path.GetFullPath(configuration["Extensions:Directory"] ??

@@ -360,7 +360,7 @@ internal sealed class ProviderCapabilityProbes(
         sessionCookie = SpotifySessionCookie.Normalize(sessionCookie);
         if (sessionCookie == null)
         {
-            return new(false, "account_needsconfiguration");
+            return new(false, "account_needs_configuration");
         }
         using var client = httpClients.CreateClient(SpotifyPlaylistCapabilityAdapter.HttpClientName);
         var result = await SpotifyWebTokenExchange.ExchangeAsync(client, sessionCookie, cancellationToken);
@@ -370,7 +370,7 @@ internal sealed class ProviderCapabilityProbes(
     private async Task<ProviderProbeOutcome> TestSpotifyLyricsAsync(string? cookie, CancellationToken cancellationToken)
     {
         cookie = SpotifySessionCookie.Normalize(cookie);
-        if (cookie == null) return new(false, "account_needsconfiguration");
+        if (cookie == null) return new(false, "account_needs_configuration");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(ProbeTimeout);
         using var client = httpClients.CreateClient(SpotifyPlaylistCapabilityAdapter.HttpClientName);

@@ -82,8 +82,16 @@ public sealed partial class ExtensionControlPlaneService
     private void RemoveOldEmptyInstallFolders()
     {
         if (!Directory.Exists(_packageRoot)) return;
-        foreach (var folder in new DirectoryInfo(_packageRoot).GetDirectories(InstallFolderPrefix + "*"))
-            if (folder.LastWriteTimeUtc < _clock.UtcNow.UtcDateTime.AddDays(-1)) RemoveEmptyInstallFolder(folder);
+        try
+        {
+            foreach (var folder in new DirectoryInfo(_packageRoot).GetDirectories(InstallFolderPrefix + "*"))
+                if (folder.LastWriteTimeUtc < _clock.UtcNow.UtcDateTime.AddDays(-1)) RemoveEmptyInstallFolder(folder);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // This runs before the extensions start, and tidying up must not keep them from it.
+            _logger?.LogWarning(exception, "Empty extension folders could not be cleaned up; the next start tries again");
+        }
     }
 
     private void RemoveEmptyInstallFolder(DirectoryInfo folder)
