@@ -39,7 +39,23 @@ public sealed partial class ListeningHistoryResolution
         return retained = new(jobId, count, trackCount, libraries, tracks, metadata, targets, spotify, groups);
     }
 
-    private sealed record StoredTarget(LibraryTrackRecord? Library, Song? Song, ProviderTrackIdentityRecord? Identity = null);
+    private sealed record StoredTarget(LibraryTrackRecord? Library, MatchedLink? Link = null);
+
+    /// <summary>The service's own song a play was matched to. Tens of thousands stay in memory, so it holds only what saving needs.</summary>
+    private sealed record MatchedLink(Guid Id, string ProviderId, Guid? ProviderAccountId, string ExternalId)
+    {
+        public static MatchedLink Of(ProviderTrackIdentityRecord link) => new(link.Id, link.ProviderId, link.ProviderAccountId, link.ExternalId);
+    }
+
+    // The song behind a match with stored details. A match with an earlier play has no link: it is known by its recording.
+    private static Song StoredSong(LocalTrackMatchCandidate match, MatchedLink? link) => new()
+    {
+        Title = match.Title,
+        Artist = match.Artist,
+        Isrc = match.Isrc,
+        ExternalProvider = link?.ProviderId ?? "allstarr",
+        ExternalId = link?.ExternalId ?? match.CanonicalRecordingId!.Value.ToString("D")
+    };
 
     private static async Task<(Dictionary<string, LocalTrackMatchCandidate[]> Metadata,
         Dictionary<Guid, StoredTarget> Targets, Dictionary<string, LocalTrackMatchCandidate[]> Spotify)> StoredIndexAsync(
@@ -54,32 +70,61 @@ public sealed partial class ListeningHistoryResolution
             candidates.Add(new(track.Id, track.OwnerUserId, track.BackendInstanceId, track.BackendLibraryId, track.BackendItemId,
                 track.CanonicalRecordingId, track.Title, track.Artist, track.Album, track.AlbumArtist, track.DurationMilliseconds,
                 track.Isrc, track.MusicBrainzRecordingId, null));
-            targets[track.Id] = new(track, null);
+            targets[track.Id] = new(track);
         }
         var links = (await db.ProviderTrackIdentities.AsNoTracking().Where(item => item.ResourceKind == ProviderResourceKind.Track &&
             db.CanonicalRecordings.Any(recording => recording.Id == item.CanonicalRecordingId && recording.MergedIntoId == null) &&
             (item.Scope == ProviderIdentityScope.Catalog || db.ProviderAccounts.Any(account => account.Id == item.ProviderAccountId &&
-                account.Enabled && (account.OwnerUserId == user || account.OwnerUserId == null)))).ToArrayAsync(token))
+                account.Enabled && (account.OwnerUserId == user || account.OwnerUserId == null))))
+            .Select(item => new ProviderTrackIdentityRecord
+            {
+                Id = item.Id,
+                CanonicalRecordingId = item.CanonicalRecordingId,
+                ProviderId = item.ProviderId,
+                ProviderAccountId = item.ProviderAccountId,
+                ExternalId = item.ExternalId,
+                ExternalIdHash = item.ExternalIdHash,
+                Verification = item.Verification,
+                VerificationMethod = item.VerificationMethod
+            }).ToArrayAsync(token))
             .Where(CatalogIdentityPolicy.IsPlaybackEligible).ToArray();
         var byId = links.ToDictionary(item => item.Id);
         var byKey = links.GroupBy(item => (item.ProviderId, item.ExternalIdHash, item.ProviderAccountId))
             .ToDictionary(group => group.Key, group => group.First());
-        var snapshots = await db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.OwnerUserId == user &&
-            (item.ResourceKind == "track" || item.ResourceKind == "playback-metadata")).ToArrayAsync(token);
-        var seen = new HashSet<Guid>();
-        foreach (var snapshot in snapshots.OrderByDescending(item => item.RetrievedAt).ThenByDescending(item => item.SnapshotVersion))
-        {
-            var link = snapshot.ProviderTrackIdentityId is { } id ? byId.GetValueOrDefault(id) :
-                byKey.GetValueOrDefault((snapshot.ProviderId, snapshot.ExternalIdHash, snapshot.ProviderAccountId));
-            if (link == null || seen.Contains(link.Id)) continue;
-            try
+        // The newest details that can be read describe a song. Their texts are most of what is stored, so they are read in
+        // parts, and only for songs without details so far.
+        var described = (await db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.OwnerUserId == user &&
+                (item.ResourceKind == "track" || item.ResourceKind == "playback-metadata"))
+            .Select(item => new
             {
-                var song = TrackIdentityService.ReadDisplaySong(snapshot.PayloadJson, link.ProviderId, link.ExternalId);
-                if (song == null) continue;
-                Add(link.Id, link.CanonicalRecordingId, song, link);
-                seen.Add(link.Id);
+                item.Id,
+                item.ProviderTrackIdentityId,
+                item.ProviderId,
+                Hash = item.ProviderTrackIdentityId == null ? item.ExternalIdHash : null,
+                item.ProviderAccountId,
+                item.RetrievedAt,
+                item.SnapshotVersion
+            }).ToArrayAsync(token))
+            .OrderByDescending(item => item.RetrievedAt).ThenByDescending(item => item.SnapshotVersion)
+            .Select(item => (item.Id, Link: item.ProviderTrackIdentityId is { } id ? byId.GetValueOrDefault(id) :
+                byKey.GetValueOrDefault((item.ProviderId, item.Hash!, item.ProviderAccountId))));
+        var seen = new HashSet<Guid>();
+        foreach (var part in described.Where(item => item.Link != null).Chunk(1000))
+        {
+            var ids = part.Where(item => !seen.Contains(item.Link!.Id)).Select(item => item.Id).ToArray();
+            var texts = await db.ExternalMetadataSnapshots.AsNoTracking().Where(item => EF.Parameter(ids).Contains(item.Id))
+                .Select(item => new { item.Id, item.PayloadJson }).ToDictionaryAsync(item => item.Id, item => item.PayloadJson, token);
+            foreach (var (id, link) in part)
+            {
+                if (seen.Contains(link!.Id) || !texts.TryGetValue(id, out var text)) continue;
+                try
+                {
+                    if (TrackIdentityService.ReadDisplaySong(text, link.ProviderId, link.ExternalId) is not { } song) continue;
+                    if (Add(link.Id, link.CanonicalRecordingId, song)) targets[link.Id] = new(null, MatchedLink.Of(link));
+                    seen.Add(link.Id);
+                }
+                catch (JsonException) { }
             }
-            catch (JsonException) { }
         }
         var events = await db.ListeningEvents.AsNoTracking().Where(item => item.OwnerUserId == user &&
             item.Protocol == context.Protocol.ToString().ToLower() && item.BackendInstanceId == context.BackendInstanceId &&
@@ -108,13 +153,13 @@ public sealed partial class ListeningHistoryResolution
             .ToDictionary(group => group.Key, group => Deduplicate(byRecording.GetValueOrDefault(group.First().Recording) ?? []));
         return (candidates.GroupBy(item => MetadataKey(item.Title, item.Artist)).ToDictionary(group => group.Key, group => Deduplicate(group)), targets, spotify);
 
-        void Add(Guid id, Guid recording, Song song, ProviderTrackIdentityRecord? identity = null)
+        bool Add(Guid id, Guid recording, Song song)
         {
-            if (string.IsNullOrWhiteSpace(song.Title) || string.IsNullOrWhiteSpace(song.Artist)) return;
+            if (string.IsNullOrWhiteSpace(song.Title) || string.IsNullOrWhiteSpace(song.Artist)) return false;
             candidates.Add(new(id, user!.Value, context.BackendInstanceId, null, $"ext-{song.ExternalProvider}-song-{song.ExternalId}", recording,
                 song.Title, song.Artist, song.Album, song.AlbumArtist, song.Duration * 1000L, song.Isrc, null,
                 song.ExplicitContentLyrics switch { 1 => true, 0 or 3 => false, _ => null }, IsLocal: false));
-            targets[id] = new(null, song, identity);
+            return true;
         }
 
         static LocalTrackMatchCandidate[] Deduplicate(IEnumerable<LocalTrackMatchCandidate> values) =>

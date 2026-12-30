@@ -37,7 +37,7 @@ public sealed partial class ListeningHistoryResolution(
     public string JobType => JobTypeName;
 
     private sealed record Resolution(IGrouping<string, ListeningEventRecord> Group, Guid? Canonical,
-        LibraryTrackRecord? Library, Song? Song = null, ProviderTrackIdentityRecord? Identity = null, bool Retry = false, string Reason = "matched-local");
+        LibraryTrackRecord? Library, Song? Song = null, MatchedLink? Identity = null, bool Retry = false, string Reason = "matched-local");
 
     private static IQueryable<ListeningEventRecord> Unresolved(AllstarrDbContext db, IntelligenceScope scope) =>
         db.ListeningEvents.Where(item => item.OwnerUserId == scope.OwnerUserId && item.Protocol == scope.Protocol &&
@@ -227,14 +227,14 @@ public sealed partial class ListeningHistoryResolution(
                 var decision = matcher.Decide(scope, source, candidates, null);
                 var selected = candidates.FirstOrDefault(track => track.LibraryTrackId == decision.SelectedLibraryTrackId);
                 if (selected == null || !Accepted(decision) || !SameEdition(play.Title, selected.Title)) { remaining.Add(group); continue; }
-                var target = stored[selected.LibraryTrackId];
-                var canonical = selected.CanonicalRecordingId ?? target.Library?.CanonicalRecordingId ?? await db.ListeningEvents.AsNoTracking().Where(item =>
+                var target = stored.GetValueOrDefault(selected.LibraryTrackId);
+                var canonical = selected.CanonicalRecordingId ?? target?.Library?.CanonicalRecordingId ?? await db.ListeningEvents.AsNoTracking().Where(item =>
                     item.OwnerUserId == user.Id && item.Protocol == user.BackendType && item.BackendInstanceId == user.BackendInstanceId &&
                     item.LibraryTrackId == selected.LibraryTrackId && item.CanonicalRecordingId != null).Select(item => item.CanonicalRecordingId).FirstOrDefaultAsync(token)
                     ?? (await identities.CreateRecordingAsync(context.RequireActor(), context.CorrelationId,
                         selected.Isrc, selected.MusicBrainzRecordingId, token)).Recording.Id;
-                if (target.Library != null) target.Library.CanonicalRecordingId = canonical;
-                batch.Add(new(group, canonical, target.Library, target.Song, target.Identity,
+                if (target?.Library != null) target.Library.CanonicalRecordingId = canonical;
+                batch.Add(new(group, canonical, target?.Library, target?.Library == null ? StoredSong(selected, target?.Link) : null, target?.Link,
                     Reason: exact != null ? "matched-stored-id" : "matched-stored-metadata"));
             }
             if (batch.Count > 0) await SaveAsync(pass, batch);
@@ -336,7 +336,7 @@ public sealed partial class ListeningHistoryResolution(
                 return new(group, null, null, Retry: true, Reason: "identity-conflict");
             var identity = eligible[0];
             var library = pass.TracksByRecording.GetValueOrDefault(identity.CanonicalRecordingId)?.FirstOrDefault(track => SameEdition(play.Title, track.Title));
-            return new(group, identity.CanonicalRecordingId, library, song, identity, Reason: "matched-search");
+            return new(group, identity.CanonicalRecordingId, library, song, MatchedLink.Of(identity), Reason: "matched-search");
         }
         catch (Exception exception) when (!token.IsCancellationRequested)
         {
