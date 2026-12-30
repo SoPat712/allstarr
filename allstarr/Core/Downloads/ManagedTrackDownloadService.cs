@@ -208,263 +208,245 @@ public sealed class ManagedTrackDownloadService(
                 "No authorized managed download route is available.");
         }
 
-        var withheld = 0;
-        string? stoppedReason = null;
+        var run = new DownloadRun(command, actor, cleanOnly, recordingRoute, requestedQuality, plan, cancellationToken);
         for (var index = 0; index < plan.Candidates.Count; index++)
         {
             var candidate = plan.Candidates[index];
-            var candidateTrack = candidate.TrackId ?? new ProviderExternalResourceId(
-                candidate.Provider.Id,
-                ProviderResourceKind.Track,
-                command.ExternalTrackId);
-            var candidateAccountId = candidate.Context.Account?.AccountId;
-            var candidateAccountRevision = candidate.Context.Account?.Revision;
-            // Nothing is reused or downloaded from a service whose song is not verified clean for this listener.
-            if (cleanOnly && recordingRoute &&
-                !await IsVerifiedCleanAsync(actor, candidateTrack, command.CorrelationId, cancellationToken))
-            {
-                withheld++;
-                LogOutcome(
-                    index,
-                    "clean-evidence",
-                    candidate.Provider.Id,
-                    candidateAccountId,
-                    ProviderRouteOutcomeStatus.FallbackAdvanced,
-                    "clean-evidence-missing",
-                    index + 1 < plan.Candidates.Count ? plan.Candidates[index + 1].Provider.Id : null);
-                continue;
-            }
-            if (guards != null && await guards.FindAsync(candidate.Provider.Id, candidateAccountId, candidateAccountRevision,
-                    cancellationToken) is { } stopped)
-            {
-                stoppedReason = stopped.Reason;
-                LogOutcome(index, "account-guard", candidate.Provider.Id, candidateAccountId, ProviderRouteOutcomeStatus.FallbackAdvanced,
-                    "downloads-stopped", index + 1 < plan.Candidates.Count ? plan.Candidates[index + 1].Provider.Id : null);
-                continue;
-            }
-            await artifacts.DiscardSupersededWorkspacesAsync(command.OwnerUserId, command.DurableJobId,
-                candidate.Provider.Id, cancellationToken,
-                new(command.OwnerUserId, command.DurableJobId, candidate.Provider.Id, candidateAccountId, command.IdempotencyKey));
-            var prior = await artifacts.ReadBindingAsync(
-                command.DurableJobId,
-                candidate.Provider.Id,
-                cancellationToken);
-            if (prior != null)
-            {
-                if (prior.OwnerUserId == command.OwnerUserId && prior.ProviderAccountId == candidateAccountId &&
-                    prior.SourceExternalTrackId == candidateTrack.Value &&
-                    prior.SourceAccountRevision is { } priorRevision && candidateAccountRevision is { } nextRevision &&
-                    nextRevision != priorRevision)
-                {
-                    if (nextRevision < priorRevision ||
-                        !await artifacts.SupersedeAsync(prior, nextRevision, command.Attempt, clock.UtcNow, cancellationToken))
-                        return ManagedTrackDownloadResult.Retry("managed_download_account_changed",
-                            "The download account changed. The download will retry with its current settings.");
-                    await artifacts.DiscardSupersededWorkspacesAsync(command.OwnerUserId, command.DurableJobId,
-                        candidate.Provider.Id, cancellationToken);
-                    prior = null;
-                }
-            }
-            if (prior != null)
-            {
-                if (prior.OwnerUserId != command.OwnerUserId || !CanReusePriorArtifact(
-                        prior,
-                        candidateAccountId,
-                        candidateTrack,
-                        candidateAccountRevision,
-                        command.RoutePurpose))
-                {
-                    LogOutcome(
-                        index,
-                        "existing-artifact",
-                        candidate.Provider.Id,
-                        candidateAccountId,
-                        ProviderRouteOutcomeStatus.Stopped,
-                        "artifact-binding-mismatch",
-                        nextProviderId: null);
-                    return ManagedTrackDownloadResult.Failure(
-                        "managed_download_artifact_invalid",
-                        "The existing managed artifact belongs to a different provider source.");
-                }
-
-                var verified = await artifacts.FindByJobAsync(command.DurableJobId, candidate.Provider.Id, cancellationToken);
-                if (verified?.Id != prior.Id)
-                    return ManagedTrackDownloadResult.Retry("managed_download_account_changed",
-                        "The download source changed. The download will retry.");
-                LogOutcome(
-                    index,
-                    "existing-artifact",
-                    candidate.Provider.Id,
-                    candidateAccountId,
-                    ProviderRouteOutcomeStatus.Succeeded,
-                    "verified-artifact-reused",
-                    nextProviderId: null);
-                if (command.AcceptArtifact != null && !command.AcceptArtifact(verified!)) continue;
-                if (jobs != null) await jobs.EnqueueAsync(AudioQualityCheckJobHandler.Request(verified!.Id, command.OwnerUserId), cancellationToken);
-                return ManagedTrackDownloadResult.Success(verified);
-            }
-
-            var workspace = await artifacts.CreateWorkspaceAsync(new ProviderDownloadWorkspaceRequest(
-                command.OwnerUserId,
-                command.DurableJobId,
-                candidate.Provider.Id,
-                candidateAccountId,
-                Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
-                    System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
-                    {
-                        command.IdempotencyKey,
-                        Provider = candidate.Provider.Id,
-                        Track = candidateTrack.Value,
-                        Account = candidateAccountId,
-                        Revision = candidateAccountRevision
-                    })))), cancellationToken);
-            ProviderOutcome<ProviderDownloadedArtifact> outcome;
-            DownloadPacingTicket? ticket = null;
-            try
-            {
-                var availability = await candidate.Implementation.CheckAvailabilityAsync(
-                    candidate.Context,
-                    new ProviderDownloadAvailabilityRequest(candidateTrack));
-                if (!availability.IsSuccess ||
-                    availability.RequireValue().State != ProviderDownloadAvailabilityState.Available)
-                {
-                    var error = availability.Error ?? new ProviderError(ProviderErrorKind.IncompatibleMedia);
-                    var fallback = router.EvaluateFallback(plan, index, error);
-                    LogFallback(index, "availability", candidate, fallback);
-                    if (fallback.NextCandidate != null)
-                        continue;
-                    // A service that could not be asked has not said the song is missing.
-                    if (Outage(error))
-                        return ManagedTrackDownloadResult.Waiting(TemporaryFailureCode, TemporaryFailureMessage,
-                            ReopensAt(candidate.Provider.Id, candidateAccountId, error.RetryAfter), planned: false);
-                    return ManagedTrackDownloadResult.Failure(
-                        "managed_download_unavailable",
-                        "This source can't download the song.");
-                }
-
-                // Only downloads that are kept or added reach this service, never playback, so each start takes a
-                // turn on its account. The turn is taken just before the service is asked for the file.
-                if (pacing != null)
-                {
-                    ticket = await pacing.ClaimAsync(candidate.Provider.Id, candidateAccountId, command.DurableJobId, cancellationToken);
-                    if (!ticket.Admitted)
-                    {
-                        LogOutcome(index, "pacing", candidate.Provider.Id, candidateAccountId, ProviderRouteOutcomeStatus.Stopped,
-                            "waiting-turn", nextProviderId: null);
-                        return ManagedTrackDownloadResult.Waiting(WaitingTurnCode,
-                            $"Waiting its turn on {candidate.Provider.DisplayName}.", ticket.WaitUntil!.Value, planned: true);
-                    }
-                }
-                outcome = await candidate.Implementation.DownloadAsync(
-                    candidate.Context,
-                    new ProviderDownloadRequest(
-                        candidateTrack,
-                        command.DurableJobId,
-                        workspace.Reference,
-                        requestedQuality));
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch
-            {
-                outcome = ProviderOutcome<ProviderDownloadedArtifact>.Failure(
-                    new ProviderError(ProviderErrorKind.TransientFailure));
-            }
-
-            if (!outcome.IsSuccess)
-            {
-                // A service that refused before sending anything did not spend the account's turn.
-                if (ticket != null && pacing != null && NothingFetched(outcome.Error!))
-                    await pacing.ReleaseAsync(ticket, CancellationToken.None);
-                if (outcome.Error!.IsAccountDowngrade)
-                {
-                    stoppedReason = await StopAccountAsync(candidate, outcome.Error.SafeMessage, cancellationToken);
-                    LogOutcome(index, "account-guard", candidate.Provider.Id, candidateAccountId, ProviderRouteOutcomeStatus.FallbackAdvanced,
-                        outcome.Error.Code, index + 1 < plan.Candidates.Count ? plan.Candidates[index + 1].Provider.Id : null);
-                    continue;
-                }
-                var fallback = router.EvaluateFallback(plan, index, outcome.Error!);
-                LogFallback(index, "download", candidate, fallback);
-                if (fallback.NextCandidate != null)
-                    continue;
-                return Outage(outcome.Error!)
-                    ? ManagedTrackDownloadResult.Waiting(TemporaryFailureCode, TemporaryFailureMessage,
-                        ReopensAt(candidate.Provider.Id, candidateAccountId, outcome.Error!.RetryAfter), planned: false)
-                    : ManagedTrackDownloadResult.Failure(
-                        "managed_download_failed",
-                        "The managed download failed.");
-            }
-
-            try
-            {
-                var artifact = await artifacts.ResolveAsync(
-                    workspace.Reference,
-                    outcome.RequireValue(),
-                    cancellationToken,
-                    candidateTrack,
-                    candidateAccountRevision);
-                // A service that hands over a lossy file where it promised lossless audio has dropped the account to
-                // a lower plan, whatever it reports; the file is not used and the account's downloads stop.
-                if (Lossless(outcome.RequireValue().Media.Codec) && Lossy(artifact.Codec))
-                {
-                    stoppedReason = await StopAccountAsync(candidate,
-                        "The service sent a lossy file where it promised lossless audio; its subscription may have changed.", cancellationToken);
-                    LogOutcome(index, "account-guard", candidate.Provider.Id, candidateAccountId, ProviderRouteOutcomeStatus.FallbackAdvanced,
-                        "lossy-instead-of-lossless", index + 1 < plan.Candidates.Count ? plan.Candidates[index + 1].Provider.Id : null);
-                    continue;
-                }
-                LogOutcome(
-                    index,
-                    "artifact-verification",
-                    candidate.Provider.Id,
-                    candidateAccountId,
-                    ProviderRouteOutcomeStatus.Succeeded,
-                    "download-verified",
-                    nextProviderId: null);
-                if (command.AcceptArtifact != null && !command.AcceptArtifact(artifact)) continue;
-                if (jobs != null) await jobs.EnqueueAsync(AudioQualityCheckJobHandler.Request(artifact.Id, command.OwnerUserId), cancellationToken);
-                return ManagedTrackDownloadResult.Success(artifact);
-            }
-            catch (IOException)
-            {
-                LogOutcome(
-                    index,
-                    "artifact-verification",
-                    candidate.Provider.Id,
-                    candidateAccountId,
-                    ProviderRouteOutcomeStatus.Stopped,
-                    "artifact-io-failed",
-                    nextProviderId: null);
-                return ManagedTrackDownloadResult.Retry(
-                    "managed_download_artifact_io_failed",
-                    "The downloaded artifact could not be verified.");
-            }
-            catch (InvalidOperationException)
-            {
-                LogOutcome(
-                    index,
-                    "artifact-verification",
-                    candidate.Provider.Id,
-                    candidateAccountId,
-                    ProviderRouteOutcomeStatus.Stopped,
-                    "artifact-invalid",
-                    nextProviderId: null);
-                return ManagedTrackDownloadResult.Failure(
-                    "managed_download_artifact_invalid",
-                    "The downloaded artifact failed verification.");
-            }
+            var source = new DownloadSource(index, candidate, candidate.TrackId ?? new ProviderExternalResourceId(
+                candidate.Provider.Id, ProviderResourceKind.Track, command.ExternalTrackId));
+            if (await TrySourceAsync(run, source) is { } result) return result;
         }
 
-        if (withheld == plan.Candidates.Count)
+        if (run.Withheld == plan.Candidates.Count)
             return ManagedTrackDownloadResult.Failure("managed_download_clean_required",
                 "Only verified clean recordings can be downloaded for this listener.");
-        if (stoppedReason != null)
-            return ManagedTrackDownloadResult.Waiting(AccountStoppedCode, stoppedReason, clock.UtcNow.Add(StoppedAccountRecheck), planned: false);
+        if (run.StoppedReason != null)
+            return ManagedTrackDownloadResult.Waiting(AccountStoppedCode, run.StoppedReason, clock.UtcNow.Add(StoppedAccountRecheck), planned: false);
         return ManagedTrackDownloadResult.Failure(
             "managed_download_route_exhausted",
             "Authorized download providers were exhausted.");
+    }
+
+    private sealed record DownloadRun(ManagedTrackDownloadCommand Command, ProviderActorContext Actor, bool CleanOnly, bool RecordingRoute,
+        ProviderAudioQuality RequestedQuality, ProviderRoutePlan<IProviderDownloadCapability> Plan, CancellationToken Token)
+    {
+        /// <summary>Services passed over because their song isn't verified clean.</summary>
+        public int Withheld { get; set; }
+        /// <summary>Why the last account whose downloads are stopped was passed over.</summary>
+        public string? StoppedReason { get; set; }
+
+        public string? ProviderAfter(DownloadSource source) =>
+            source.Index + 1 < Plan.Candidates.Count ? Plan.Candidates[source.Index + 1].Provider.Id : null;
+    }
+
+    private sealed record DownloadSource(int Index, ProviderRouteCandidate<IProviderDownloadCapability> Candidate, ProviderExternalResourceId Track)
+    {
+        public string ProviderId => Candidate.Provider.Id;
+        public Guid? AccountId => Candidate.Context.Account?.AccountId;
+        public long? AccountRevision => Candidate.Context.Account?.Revision;
+    }
+
+    // Each step of a source answers with the download's result, or null when the next source is to be tried.
+    private async Task<ManagedTrackDownloadResult?> TrySourceAsync(DownloadRun run, DownloadSource source)
+    {
+        // Nothing is reused or downloaded from a service whose song is not verified clean for this listener.
+        if (run.CleanOnly && run.RecordingRoute &&
+            !await IsVerifiedCleanAsync(run.Actor, source.Track, run.Command.CorrelationId, run.Token))
+        {
+            run.Withheld++;
+            LogOutcome(source, "clean-evidence", ProviderRouteOutcomeStatus.FallbackAdvanced, "clean-evidence-missing", run.ProviderAfter(source));
+            return null;
+        }
+        if (guards != null && await guards.FindAsync(source.ProviderId, source.AccountId, source.AccountRevision,
+                run.Token) is { } stopped)
+        {
+            run.StoppedReason = stopped.Reason;
+            LogOutcome(source, "account-guard", ProviderRouteOutcomeStatus.FallbackAdvanced, "downloads-stopped", run.ProviderAfter(source));
+            return null;
+        }
+        await artifacts.DiscardSupersededWorkspacesAsync(run.Command.OwnerUserId, run.Command.DurableJobId,
+            source.ProviderId, run.Token,
+            new(run.Command.OwnerUserId, run.Command.DurableJobId, source.ProviderId, source.AccountId, run.Command.IdempotencyKey));
+        var prior = await artifacts.ReadBindingAsync(
+            run.Command.DurableJobId,
+            source.ProviderId,
+            run.Token);
+        if (prior != null && prior.OwnerUserId == run.Command.OwnerUserId && prior.ProviderAccountId == source.AccountId &&
+            prior.SourceExternalTrackId == source.Track.Value &&
+            prior.SourceAccountRevision is { } priorRevision && source.AccountRevision is { } nextRevision &&
+            nextRevision != priorRevision)
+        {
+            if (nextRevision < priorRevision ||
+                !await artifacts.SupersedeAsync(prior, nextRevision, run.Command.Attempt, clock.UtcNow, run.Token))
+                return ManagedTrackDownloadResult.Retry("managed_download_account_changed",
+                    "The download account changed. The download will retry with its current settings.");
+            await artifacts.DiscardSupersededWorkspacesAsync(run.Command.OwnerUserId, run.Command.DurableJobId,
+                source.ProviderId, run.Token);
+            prior = null;
+        }
+        return prior != null ? await ReusePriorAsync(run, source, prior) : await DownloadFromAsync(run, source);
+    }
+
+    private async Task<ManagedTrackDownloadResult?> ReusePriorAsync(DownloadRun run, DownloadSource source, VerifiedProviderDownloadArtifact prior)
+    {
+        if (prior.OwnerUserId != run.Command.OwnerUserId || !CanReusePriorArtifact(
+                prior,
+                source.AccountId,
+                source.Track,
+                source.AccountRevision,
+                run.Command.RoutePurpose))
+        {
+            LogOutcome(source, "existing-artifact", ProviderRouteOutcomeStatus.Stopped, "artifact-binding-mismatch");
+            return ManagedTrackDownloadResult.Failure(
+                "managed_download_artifact_invalid",
+                "The existing managed artifact belongs to a different provider source.");
+        }
+
+        var verified = await artifacts.FindByJobAsync(run.Command.DurableJobId, source.ProviderId, run.Token);
+        if (verified?.Id != prior.Id)
+            return ManagedTrackDownloadResult.Retry("managed_download_account_changed",
+                "The download source changed. The download will retry.");
+        LogOutcome(source, "existing-artifact", ProviderRouteOutcomeStatus.Succeeded, "verified-artifact-reused");
+        if (run.Command.AcceptArtifact != null && !run.Command.AcceptArtifact(verified!)) return null;
+        if (jobs != null) await jobs.EnqueueAsync(AudioQualityCheckJobHandler.Request(verified!.Id, run.Command.OwnerUserId), run.Token);
+        return ManagedTrackDownloadResult.Success(verified);
+    }
+
+    private async Task<ManagedTrackDownloadResult?> DownloadFromAsync(DownloadRun run, DownloadSource source)
+    {
+        var workspace = await artifacts.CreateWorkspaceAsync(new ProviderDownloadWorkspaceRequest(
+            run.Command.OwnerUserId,
+            run.Command.DurableJobId,
+            source.ProviderId,
+            source.AccountId,
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    run.Command.IdempotencyKey,
+                    Provider = source.ProviderId,
+                    Track = source.Track.Value,
+                    Account = source.AccountId,
+                    Revision = source.AccountRevision
+                })))), run.Token);
+        ProviderOutcome<ProviderDownloadedArtifact> outcome;
+        DownloadPacingTicket? ticket = null;
+        try
+        {
+            var availability = await source.Candidate.Implementation.CheckAvailabilityAsync(
+                source.Candidate.Context,
+                new ProviderDownloadAvailabilityRequest(source.Track));
+            if (!availability.IsSuccess ||
+                availability.RequireValue().State != ProviderDownloadAvailabilityState.Available)
+            {
+                var error = availability.Error ?? new ProviderError(ProviderErrorKind.IncompatibleMedia);
+                var fallback = router.EvaluateFallback(run.Plan, source.Index, error);
+                LogFallback(source, "availability", fallback);
+                if (fallback.NextCandidate != null)
+                    return null;
+                // A service that could not be asked has not said the song is missing.
+                if (Outage(error))
+                    return ManagedTrackDownloadResult.Waiting(TemporaryFailureCode, TemporaryFailureMessage,
+                        ReopensAt(source.ProviderId, source.AccountId, error.RetryAfter), planned: false);
+                return ManagedTrackDownloadResult.Failure(
+                    "managed_download_unavailable",
+                    "This source can't download the song.");
+            }
+
+            // Only downloads that are kept or added reach this service, never playback, so each start takes a
+            // turn on its account. The turn is taken just before the service is asked for the file.
+            if (pacing != null)
+            {
+                ticket = await pacing.ClaimAsync(source.ProviderId, source.AccountId, run.Command.DurableJobId, run.Token);
+                if (!ticket.Admitted)
+                {
+                    LogOutcome(source, "pacing", ProviderRouteOutcomeStatus.Stopped, "waiting-turn");
+                    return ManagedTrackDownloadResult.Waiting(WaitingTurnCode,
+                        $"Waiting its turn on {source.Candidate.Provider.DisplayName}.", ticket.WaitUntil!.Value, planned: true);
+                }
+            }
+            outcome = await source.Candidate.Implementation.DownloadAsync(
+                source.Candidate.Context,
+                new ProviderDownloadRequest(
+                    source.Track,
+                    run.Command.DurableJobId,
+                    workspace.Reference,
+                    run.RequestedQuality));
+        }
+        catch (OperationCanceledException) when (run.Token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            outcome = ProviderOutcome<ProviderDownloadedArtifact>.Failure(
+                new ProviderError(ProviderErrorKind.TransientFailure));
+        }
+
+        if (!outcome.IsSuccess)
+        {
+            // A service that refused before sending anything did not spend the account's turn.
+            if (ticket != null && pacing != null && NothingFetched(outcome.Error!))
+                await pacing.ReleaseAsync(ticket, CancellationToken.None);
+            if (outcome.Error!.IsAccountDowngrade)
+            {
+                run.StoppedReason = await StopAccountAsync(source.Candidate, outcome.Error.SafeMessage, run.Token);
+                LogOutcome(source, "account-guard", ProviderRouteOutcomeStatus.FallbackAdvanced, outcome.Error.Code, run.ProviderAfter(source));
+                return null;
+            }
+            var fallback = router.EvaluateFallback(run.Plan, source.Index, outcome.Error!);
+            LogFallback(source, "download", fallback);
+            if (fallback.NextCandidate != null)
+                return null;
+            return Outage(outcome.Error!)
+                ? ManagedTrackDownloadResult.Waiting(TemporaryFailureCode, TemporaryFailureMessage,
+                    ReopensAt(source.ProviderId, source.AccountId, outcome.Error!.RetryAfter), planned: false)
+                : ManagedTrackDownloadResult.Failure(
+                    "managed_download_failed",
+                    "The managed download failed.");
+        }
+
+        return await VerifyDownloadAsync(run, source, workspace, outcome);
+    }
+
+    private async Task<ManagedTrackDownloadResult?> VerifyDownloadAsync(DownloadRun run, DownloadSource source,
+        ProviderDownloadWorkspace workspace, ProviderOutcome<ProviderDownloadedArtifact> outcome)
+    {
+        try
+        {
+            var artifact = await artifacts.ResolveAsync(
+                workspace.Reference,
+                outcome.RequireValue(),
+                run.Token,
+                source.Track,
+                source.AccountRevision);
+            // A service that hands over a lossy file where it promised lossless audio has dropped the account to
+            // a lower plan, whatever it reports; the file is not used and the account's downloads stop.
+            if (Lossless(outcome.RequireValue().Media.Codec) && Lossy(artifact.Codec))
+            {
+                run.StoppedReason = await StopAccountAsync(source.Candidate,
+                    "The service sent a lossy file where it promised lossless audio; its subscription may have changed.", run.Token);
+                LogOutcome(source, "account-guard", ProviderRouteOutcomeStatus.FallbackAdvanced, "lossy-instead-of-lossless", run.ProviderAfter(source));
+                return null;
+            }
+            LogOutcome(source, "artifact-verification", ProviderRouteOutcomeStatus.Succeeded, "download-verified");
+            if (run.Command.AcceptArtifact != null && !run.Command.AcceptArtifact(artifact)) return null;
+            if (jobs != null) await jobs.EnqueueAsync(AudioQualityCheckJobHandler.Request(artifact.Id, run.Command.OwnerUserId), run.Token);
+            return ManagedTrackDownloadResult.Success(artifact);
+        }
+        catch (IOException)
+        {
+            LogOutcome(source, "artifact-verification", ProviderRouteOutcomeStatus.Stopped, "artifact-io-failed");
+            return ManagedTrackDownloadResult.Retry(
+                "managed_download_artifact_io_failed",
+                "The downloaded artifact could not be verified.");
+        }
+        catch (InvalidOperationException)
+        {
+            LogOutcome(source, "artifact-verification", ProviderRouteOutcomeStatus.Stopped, "artifact-invalid");
+            return ManagedTrackDownloadResult.Failure(
+                "managed_download_artifact_invalid",
+                "The downloaded artifact failed verification.");
+        }
     }
 
     private bool IsFrom(allstarr.Models.Domain.Song song, string providerId) =>
@@ -586,21 +568,18 @@ public sealed class ManagedTrackDownloadService(
             throw new ArgumentException("A route purpose is required.", nameof(command));
     }
 
-    private void LogFallback(
-        int sequence,
-        string stage,
-        ProviderRouteCandidate<IProviderDownloadCapability> candidate,
-        ProviderFallbackDecision<IProviderDownloadCapability> fallback) =>
+    private void LogFallback(DownloadSource source, string stage, ProviderFallbackDecision<IProviderDownloadCapability> fallback) =>
         LogOutcome(
-            sequence,
+            source,
             stage,
-            candidate.Provider.Id,
-            candidate.Context.Account?.AccountId,
             fallback.Disposition == ProviderFallbackDisposition.Advance
                 ? ProviderRouteOutcomeStatus.FallbackAdvanced
                 : ProviderRouteOutcomeStatus.Stopped,
             fallback.ReasonCode,
             fallback.NextCandidate?.Provider.Id);
+
+    private void LogOutcome(DownloadSource source, string stage, ProviderRouteOutcomeStatus status, string reasonCode, string? nextProviderId = null) =>
+        LogOutcome(source.Index, stage, source.ProviderId, source.AccountId, status, reasonCode, nextProviderId);
 
     private void LogOutcome(
         int sequence,
