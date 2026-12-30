@@ -1,13 +1,10 @@
 using allstarr.Core.Operations;
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Downloads;
 using allstarr.Core.Providers.Spotify;
-using allstarr.Core.Storage;
 using allstarr.Models.Settings;
 using Microsoft.Extensions.Options;
 
@@ -66,27 +63,20 @@ public sealed class QobuzDownloadCapabilityAdapter : IProviderDownloadCapability
         ProviderExecutionContext context,
         ProviderDownloadAvailabilityRequest request)
     {
-        var error = Validate(context, request.TrackId);
+        var error = ProviderAccountMedia.Validate(context, request.TrackId, StableProviderId);
         if (error != null) return ProviderOutcome<ProviderDownloadAvailability>.Failure(error);
         try
         {
-            return await CredentialAsync(context) == null
+            return await ReadCredentialAsync(secrets, context) == null
                 ? ProviderOutcome<ProviderDownloadAvailability>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration))
                 : ProviderOutcome<ProviderDownloadAvailability>.Success(new(
                     ProviderDownloadAvailabilityState.Available,
                     [ProviderAudioQuality.DataSaver, ProviderAudioQuality.Lossy, ProviderAudioQuality.Lossless, ProviderAudioQuality.HighResolution]));
         }
-        catch (OperationCanceledException)
+        catch (Exception exception)
         {
-            return ProviderOutcome<ProviderDownloadAvailability>.Failure(new(ProviderErrorKind.Canceled));
-        }
-        catch (KeyNotFoundException)
-        {
-            return ProviderOutcome<ProviderDownloadAvailability>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration));
-        }
-        catch
-        {
-            return ProviderOutcome<ProviderDownloadAvailability>.Failure(new(ProviderErrorKind.TransientFailure));
+            return ProviderOutcome<ProviderDownloadAvailability>.Failure(
+                ProviderAccountMedia.AccountError(exception, ProviderErrorKind.TransientFailure));
         }
     }
 
@@ -95,14 +85,14 @@ public sealed class QobuzDownloadCapabilityAdapter : IProviderDownloadCapability
         ProviderDownloadRequest request,
         IProgress<ProviderDownloadProgress>? progress = null)
     {
-        var error = Validate(context, request.TrackId);
+        var error = ProviderAccountMedia.Validate(context, request.TrackId, StableProviderId);
         if (error != null) return ProviderOutcome<ProviderDownloadedArtifact>.Failure(error);
         if (!context.Policy.AllowManagedDownloads)
             return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.Forbidden));
 
         try
         {
-            var credential = await CredentialAsync(context);
+            var credential = await ReadCredentialAsync(secrets, context);
             if (credential == null)
                 return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration));
             progress?.Report(new(ProviderDownloadProgressStage.Resolving, 0));
@@ -114,7 +104,7 @@ public sealed class QobuzDownloadCapabilityAdapter : IProviderDownloadCapability
             if (prepared.AccountDowngrade is { } downgrade)
                 return ProviderOutcome<ProviderDownloadedArtifact>.Failure(downgrade);
             if (prepared.IsSample || !TryMedia(prepared, out var media, out var extension) ||
-                !TryProviderUri(prepared.Url, out var downloadUri))
+                !ProviderAccountMedia.TryHttpsUri(prepared.Url, out var downloadUri))
                 return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.IncompatibleMedia));
 
             using var response = await RetryHelper.RetryWithBackoffAsync(async () =>
@@ -136,7 +126,7 @@ public sealed class QobuzDownloadCapabilityAdapter : IProviderDownloadCapability
                 request.Workspace,
                 request.DurableJobId,
                 StableProviderId,
-                ArtifactId(request.TrackId.Value, extension),
+                ProviderAccountMedia.ArtifactId(request.TrackId.Value, extension),
                 content,
                 maximumArtifactBytes)
             {
@@ -150,33 +140,9 @@ public sealed class QobuzDownloadCapabilityAdapter : IProviderDownloadCapability
             progress?.Report(new(ProviderDownloadProgressStage.Completed, written.SizeBytes, written.SizeBytes));
             return ProviderOutcome<ProviderDownloadedArtifact>.Success(output);
         }
-        catch (OperationCanceledException)
+        catch (Exception exception)
         {
-            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.Canceled));
-        }
-        catch (KeyNotFoundException)
-        {
-            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration));
-        }
-        catch (InvalidDataException)
-        {
-            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.IncompatibleMedia));
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.Forbidden));
-        }
-        catch (HttpRequestException exception)
-        {
-            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(HttpError(exception));
-        }
-        catch (IOException)
-        {
-            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.TransientFailure));
-        }
-        catch
-        {
-            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.PermanentFailure));
+            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(ProviderAccountMedia.DownloadError(exception, HttpError));
         }
     }
 
@@ -194,54 +160,12 @@ public sealed class QobuzDownloadCapabilityAdapter : IProviderDownloadCapability
             compatibilityVersion: "qobuz-download-v1",
             capabilities:
             [
-                new ProviderCapabilityDescriptor(
-                    ProviderCapabilityKind.Metadata,
-                    ProviderCapabilitySupportState.Supported,
-                    ProviderAccountRequirement.Required,
-                    compatibilityVersion: "1",
-                    hooks:
-                    [
-                        "searchTracks", "getTrack", "lookupByIsrc", "searchAlbums", "getAlbum",
-                        "searchArtists", "getArtist", "getArtistAlbums", "getArtistTracks"
-                    ],
-                    allowedAccountScopes:
-                    [
-                        ProviderAccountScope.Shared,
-                        ProviderAccountScope.Personal
-                    ]),
-                new ProviderCapabilityDescriptor(
-                    ProviderCapabilityKind.Streaming,
-                    ProviderCapabilitySupportState.Supported,
-                    ProviderAccountRequirement.Required,
-                    compatibilityVersion: "1",
-                    hooks: ["getStreamLease", "probeStream"],
-                    allowedAccountScopes:
-                    [
-                        ProviderAccountScope.Shared,
-                        ProviderAccountScope.Personal
-                    ]),
-                new ProviderCapabilityDescriptor(
-                    ProviderCapabilityKind.Download,
-                    ProviderCapabilitySupportState.Supported,
-                    ProviderAccountRequirement.Required,
-                    compatibilityVersion: "1",
-                    hooks: ["checkAvailability", "download"],
-                    allowedAccountScopes:
-                    [
-                        ProviderAccountScope.Shared,
-                        ProviderAccountScope.Personal
-                    ]),
-                new ProviderCapabilityDescriptor(
-                    ProviderCapabilityKind.Playlist,
-                    ProviderCapabilitySupportState.Supported,
-                    ProviderAccountRequirement.Required,
-                    compatibilityVersion: "1",
-                    hooks: ["getUserPlaylists", "searchPlaylists", "getPlaylistTracks"],
-                    allowedAccountScopes:
-                    [
-                        ProviderAccountScope.Shared,
-                        ProviderAccountScope.Personal
-                    ])
+                ProviderCapabilityDescriptor.WithAccount(ProviderCapabilityKind.Metadata,
+                    "searchTracks", "getTrack", "lookupByIsrc", "searchAlbums", "getAlbum",
+                    "searchArtists", "getArtist", "getArtistAlbums", "getArtistTracks"),
+                ProviderCapabilityDescriptor.WithAccount(ProviderCapabilityKind.Streaming, "getStreamLease", "probeStream"),
+                ProviderCapabilityDescriptor.WithAccount(ProviderCapabilityKind.Download, "checkAvailability", "download"),
+                ProviderCapabilityDescriptor.WithAccount(ProviderCapabilityKind.Playlist, "getUserPlaylists", "searchPlaylists", "getPlaylistTracks")
             ],
             permissions: new ProviderPermissionDescriptor(
                 networkOrigins:
@@ -266,14 +190,13 @@ public sealed class QobuzDownloadCapabilityAdapter : IProviderDownloadCapability
             ProviderAudioQuality.DataSaver => "MP3_320",
             ProviderAudioQuality.Lossy => "MP3_320",
             ProviderAudioQuality.Lossless when ceiling != "MP3_320" => "FLAC_16",
-            ProviderAudioQuality.Lossless => ceiling,
             _ => ceiling
         };
     }
 
-    private async Task<Credential?> CredentialAsync(ProviderExecutionContext context) =>
-        await secrets.UseAsync(context.Account!, bytes => Task.FromResult(ParseCredential(bytes)),
-            context.CancellationToken);
+    /// <summary>The account's sign-in, or null when the stored one is incomplete.</summary>
+    internal static Task<Credential?> ReadCredentialAsync(IProviderAccountSecretAccessor secrets, ProviderExecutionContext context) =>
+        secrets.UseAsync(context.Account!, bytes => Task.FromResult(ParseCredential(bytes)), context.CancellationToken);
 
     private static Credential? ParseCredential(ReadOnlyMemory<byte> bytes)
     {
@@ -289,26 +212,6 @@ public sealed class QobuzDownloadCapabilityAdapter : IProviderDownloadCapability
         {
             return null;
         }
-    }
-
-    private static ProviderError? Validate(
-        ProviderExecutionContext context,
-        ProviderExternalResourceId trackId)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        try { context.RequireResourceOwner(trackId, ProviderResourceKind.Track); }
-        catch (Exception exception) when (exception is ArgumentException or UnauthorizedAccessException)
-        { return new(ProviderErrorKind.Forbidden); }
-        if (!context.ProviderId.Equals(StableProviderId, StringComparison.Ordinal) ||
-            !context.Policy.AllowsProvider(StableProviderId))
-            return new(ProviderErrorKind.Forbidden);
-        if (context.CancellationToken.IsCancellationRequested)
-            return new(ProviderErrorKind.Canceled);
-        if (context.IsExpired(DateTimeOffset.UtcNow))
-            return new(ProviderErrorKind.CapabilityUnavailable);
-        return context.Account == null
-            ? new(ProviderErrorKind.AccountNeedsConfiguration)
-            : null;
     }
 
     internal static bool TryMedia(
@@ -343,16 +246,6 @@ public sealed class QobuzDownloadCapabilityAdapter : IProviderDownloadCapability
         actual?.Equals(expected, StringComparison.OrdinalIgnoreCase) == true ||
         actual?.Equals("application/octet-stream", StringComparison.OrdinalIgnoreCase) == true;
 
-    internal static bool TryProviderUri(string value, out Uri uri)
-    {
-        uri = null!;
-        return OutboundRequestGuard.TryCreateSafeHttpUri(value, out var parsed, out _) &&
-               parsed!.Scheme == Uri.UriSchemeHttps && (uri = parsed) != null;
-    }
-
-    private static string ArtifactId(string trackId, string extension) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(trackId))).ToLowerInvariant() + extension;
-
     internal static ProviderError HttpError(HttpRequestException exception) => exception.StatusCode switch
     {
         HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => new(ProviderErrorKind.Unauthorized),
@@ -362,7 +255,7 @@ public sealed class QobuzDownloadCapabilityAdapter : IProviderDownloadCapability
         _ => new(ProviderErrorKind.PermanentFailure)
     };
 
-    private sealed record Credential(
+    internal sealed record Credential(
         [property: JsonPropertyName("userAuthToken")] string? UserAuthToken,
         [property: JsonPropertyName("userId")] string? UserId);
 }

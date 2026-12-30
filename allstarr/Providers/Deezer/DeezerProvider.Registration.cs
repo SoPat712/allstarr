@@ -1,5 +1,4 @@
 using allstarr.Core.Capabilities;
-using allstarr.Core.Storage;
 
 namespace allstarr.Core.Providers.Deezer;
 
@@ -36,39 +35,9 @@ public sealed partial class DeezerProvider
                         "getArtistAlbums",
                         "getArtistTracks"
                     ]),
-                new ProviderCapabilityDescriptor(
-                    ProviderCapabilityKind.Streaming,
-                    ProviderCapabilitySupportState.Supported,
-                    ProviderAccountRequirement.Required,
-                    compatibilityVersion: "1",
-                    hooks: ["getStreamLease", "probeStream"],
-                    allowedAccountScopes:
-                    [
-                        ProviderAccountScope.Shared,
-                        ProviderAccountScope.Personal
-                    ]),
-                new ProviderCapabilityDescriptor(
-                    ProviderCapabilityKind.Download,
-                    ProviderCapabilitySupportState.Supported,
-                    ProviderAccountRequirement.Required,
-                    compatibilityVersion: "1",
-                    hooks: ["checkAvailability", "download"],
-                    allowedAccountScopes:
-                    [
-                        ProviderAccountScope.Shared,
-                        ProviderAccountScope.Personal
-                    ]),
-                new ProviderCapabilityDescriptor(
-                    ProviderCapabilityKind.Playlist,
-                    ProviderCapabilitySupportState.Supported,
-                    ProviderAccountRequirement.Required,
-                    compatibilityVersion: "1",
-                    hooks: ["getUserPlaylists", "searchPlaylists", "getPlaylistTracks"],
-                    allowedAccountScopes:
-                    [
-                        ProviderAccountScope.Shared,
-                        ProviderAccountScope.Personal
-                    ])
+                ProviderCapabilityDescriptor.WithAccount(ProviderCapabilityKind.Streaming, "getStreamLease", "probeStream"),
+                ProviderCapabilityDescriptor.WithAccount(ProviderCapabilityKind.Download, "checkAvailability", "download"),
+                ProviderCapabilityDescriptor.WithAccount(ProviderCapabilityKind.Playlist, "getUserPlaylists", "searchPlaylists", "getPlaylistTracks")
             ],
             permissions: new ProviderPermissionDescriptor(
                 networkOrigins:

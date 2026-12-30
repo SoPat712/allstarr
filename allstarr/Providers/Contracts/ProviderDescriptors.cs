@@ -294,6 +294,11 @@ public sealed record ProviderCapabilityDescriptor
             : ProviderContractValidation.ProviderId(sidecarDependency, nameof(sidecarDependency));
     }
 
+    /// <summary>A built-in capability that works with a listener's own or a shared account, and only with one.</summary>
+    internal static ProviderCapabilityDescriptor WithAccount(ProviderCapabilityKind capability, params string[] hooks) =>
+        new(capability, ProviderCapabilitySupportState.Supported, ProviderAccountRequirement.Required, "1", hooks,
+            [ProviderAccountScope.Shared, ProviderAccountScope.Personal]);
+
     public ProviderCapabilityKind Capability { get; }
 
     public ProviderCapabilitySupportState SupportState { get; }

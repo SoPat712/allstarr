@@ -1,4 +1,3 @@
-using allstarr.Core.Storage;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Providers.AppleDownload;
 using allstarr.Core.Providers.Spotify;
@@ -40,12 +39,9 @@ public static class AppleMusicKitPlaylistCapabilityRegistration
             AppleMusicKitPlaylistCapabilityAdapter.Descriptor([
                 AppleMusicKitPlaylistCapabilityAdapter.MetadataDescriptor,
                 AppleMusicKitPlaylistCapabilityAdapter.PlaylistDescriptor,
-                new(ProviderCapabilityKind.Streaming, ProviderCapabilitySupportState.Supported, ProviderAccountRequirement.Required,
-                    "1", ["getStreamLease", "probeStream"], [ProviderAccountScope.Shared, ProviderAccountScope.Personal]),
-                new(ProviderCapabilityKind.Download, ProviderCapabilitySupportState.Supported, ProviderAccountRequirement.Required,
-                    "1", ["download", "checkAvailability"], [ProviderAccountScope.Shared, ProviderAccountScope.Personal]),
-                new(ProviderCapabilityKind.Lyrics, ProviderCapabilitySupportState.Supported, ProviderAccountRequirement.Required,
-                    "1", ["fetchLyrics"], [ProviderAccountScope.Shared, ProviderAccountScope.Personal])]),
+                ProviderCapabilityDescriptor.WithAccount(ProviderCapabilityKind.Streaming, "getStreamLease", "probeStream"),
+                ProviderCapabilityDescriptor.WithAccount(ProviderCapabilityKind.Download, "download", "checkAvailability"),
+                ProviderCapabilityDescriptor.WithAccount(ProviderCapabilityKind.Lyrics, "fetchLyrics")]),
             [metadata, playlist, streaming, download, lyrics], AppleMusicClient.CompatibilityAliases);
 
 }

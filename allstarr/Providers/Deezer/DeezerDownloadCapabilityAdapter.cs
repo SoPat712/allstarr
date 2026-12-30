@@ -1,7 +1,5 @@
 using allstarr.Core.Operations;
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using allstarr.Core.Capabilities;
@@ -65,27 +63,20 @@ public sealed class DeezerDownloadCapabilityAdapter : IProviderDownloadCapabilit
         ProviderExecutionContext context,
         ProviderDownloadAvailabilityRequest request)
     {
-        var error = Validate(context, request.TrackId);
+        var error = ProviderAccountMedia.Validate(context, request.TrackId, StableProviderId);
         if (error != null) return ProviderOutcome<ProviderDownloadAvailability>.Failure(error);
         try
         {
-            return await CredentialAsync(context) == null
+            return await ReadCredentialAsync(secrets, context) == null
                 ? ProviderOutcome<ProviderDownloadAvailability>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration))
                 : ProviderOutcome<ProviderDownloadAvailability>.Success(new(
                     ProviderDownloadAvailabilityState.Available,
                     [ProviderAudioQuality.DataSaver, ProviderAudioQuality.Lossy, ProviderAudioQuality.Lossless]));
         }
-        catch (OperationCanceledException)
+        catch (Exception exception)
         {
-            return ProviderOutcome<ProviderDownloadAvailability>.Failure(new(ProviderErrorKind.Canceled));
-        }
-        catch (KeyNotFoundException)
-        {
-            return ProviderOutcome<ProviderDownloadAvailability>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration));
-        }
-        catch
-        {
-            return ProviderOutcome<ProviderDownloadAvailability>.Failure(new(ProviderErrorKind.TransientFailure));
+            return ProviderOutcome<ProviderDownloadAvailability>.Failure(
+                ProviderAccountMedia.AccountError(exception, ProviderErrorKind.TransientFailure));
         }
     }
 
@@ -94,14 +85,14 @@ public sealed class DeezerDownloadCapabilityAdapter : IProviderDownloadCapabilit
         ProviderDownloadRequest request,
         IProgress<ProviderDownloadProgress>? progress = null)
     {
-        var error = Validate(context, request.TrackId);
+        var error = ProviderAccountMedia.Validate(context, request.TrackId, StableProviderId);
         if (error != null) return ProviderOutcome<ProviderDownloadedArtifact>.Failure(error);
         if (!context.Policy.AllowManagedDownloads)
             return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.Forbidden));
 
         try
         {
-            var credential = await CredentialAsync(context);
+            var credential = await ReadCredentialAsync(secrets, context);
             if (credential == null)
                 return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration));
             progress?.Report(new(ProviderDownloadProgressStage.Resolving, 0));
@@ -113,7 +104,7 @@ public sealed class DeezerDownloadCapabilityAdapter : IProviderDownloadCapabilit
                 context.CancellationToken,
                 requireAccountQuality: true);
             if (!TryMedia(prepared.Format, out var media, out var extension) ||
-                !TryProviderUri(prepared.DownloadUrl, out var downloadUri))
+                !ProviderAccountMedia.TryHttpsUri(prepared.DownloadUrl, out var downloadUri))
                 return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.IncompatibleMedia));
 
             using var response = await RetryHelper.RetryWithBackoffAsync(async () =>
@@ -138,7 +129,7 @@ public sealed class DeezerDownloadCapabilityAdapter : IProviderDownloadCapabilit
                 request.Workspace,
                 request.DurableJobId,
                 StableProviderId,
-                ArtifactId(request.TrackId.Value, extension),
+                ProviderAccountMedia.ArtifactId(request.TrackId.Value, extension),
                 maximumArtifactBytes,
                 (output, token) => downloads.DecryptDownloadAsync(
                     content, output, prepared.TrackId, token))
@@ -153,33 +144,9 @@ public sealed class DeezerDownloadCapabilityAdapter : IProviderDownloadCapabilit
             progress?.Report(new(ProviderDownloadProgressStage.Completed, written.SizeBytes, written.SizeBytes));
             return ProviderOutcome<ProviderDownloadedArtifact>.Success(output);
         }
-        catch (OperationCanceledException)
+        catch (Exception exception)
         {
-            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.Canceled));
-        }
-        catch (KeyNotFoundException)
-        {
-            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration));
-        }
-        catch (InvalidDataException)
-        {
-            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.IncompatibleMedia));
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.Forbidden));
-        }
-        catch (HttpRequestException exception)
-        {
-            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(HttpError(exception));
-        }
-        catch (IOException)
-        {
-            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.TransientFailure));
-        }
-        catch
-        {
-            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.PermanentFailure));
+            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(ProviderAccountMedia.DownloadError(exception, HttpError));
         }
     }
 
@@ -195,14 +162,13 @@ public sealed class DeezerDownloadCapabilityAdapter : IProviderDownloadCapabilit
         {
             ProviderAudioQuality.DataSaver when ceiling != "MP3_128" => "MP3_128",
             ProviderAudioQuality.Lossy when ceiling == "FLAC" => "MP3_320",
-            ProviderAudioQuality.Lossy => ceiling,
             _ => ceiling
         };
     }
 
-    private async Task<Credential?> CredentialAsync(ProviderExecutionContext context) =>
-        await secrets.UseAsync(context.Account!, bytes => Task.FromResult(ParseCredential(bytes)),
-            context.CancellationToken);
+    /// <summary>The account's sign-in, or null when the stored one is incomplete.</summary>
+    internal static Task<Credential?> ReadCredentialAsync(IProviderAccountSecretAccessor secrets, ProviderExecutionContext context) =>
+        secrets.UseAsync(context.Account!, bytes => Task.FromResult(ParseCredential(bytes)), context.CancellationToken);
 
     private static Credential? ParseCredential(ReadOnlyMemory<byte> bytes)
     {
@@ -215,26 +181,6 @@ public sealed class DeezerDownloadCapabilityAdapter : IProviderDownloadCapabilit
         {
             return null;
         }
-    }
-
-    private static ProviderError? Validate(
-        ProviderExecutionContext context,
-        ProviderExternalResourceId trackId)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        try { context.RequireResourceOwner(trackId, ProviderResourceKind.Track); }
-        catch (Exception exception) when (exception is ArgumentException or UnauthorizedAccessException)
-        { return new(ProviderErrorKind.Forbidden); }
-        if (!context.ProviderId.Equals(StableProviderId, StringComparison.Ordinal) ||
-            !context.Policy.AllowsProvider(StableProviderId))
-            return new(ProviderErrorKind.Forbidden);
-        if (context.CancellationToken.IsCancellationRequested)
-            return new(ProviderErrorKind.Canceled);
-        if (context.IsExpired(DateTimeOffset.UtcNow))
-            return new(ProviderErrorKind.CapabilityUnavailable);
-        return context.Account == null
-            ? new(ProviderErrorKind.AccountNeedsConfiguration)
-            : null;
     }
 
     internal static bool TryMedia(
@@ -267,16 +213,6 @@ public sealed class DeezerDownloadCapabilityAdapter : IProviderDownloadCapabilit
         value?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true ||
         value?.Equals("application/octet-stream", StringComparison.OrdinalIgnoreCase) == true;
 
-    internal static bool TryProviderUri(string value, out Uri uri)
-    {
-        uri = null!;
-        return OutboundRequestGuard.TryCreateSafeHttpUri(value, out var parsed, out _) &&
-               parsed!.Scheme == Uri.UriSchemeHttps && (uri = parsed) != null;
-    }
-
-    private static string ArtifactId(string trackId, string extension) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(trackId))).ToLowerInvariant() + extension;
-
     internal static ProviderError HttpError(HttpRequestException exception) => exception is ProviderAccountDowngradedException downgraded
         ? downgraded.Error
         : exception is ProviderTrackUnavailableException
@@ -295,7 +231,7 @@ public sealed class DeezerDownloadCapabilityAdapter : IProviderDownloadCapabilit
             _ => new(ProviderErrorKind.PermanentFailure)
         };
 
-    private sealed record Credential(
+    internal sealed record Credential(
         [property: JsonPropertyName("arl")] string? Arl,
         [property: JsonPropertyName("arlFallback")] string? ArlFallback);
 }

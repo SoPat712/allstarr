@@ -175,24 +175,8 @@ public sealed class AppleDownloadCapabilityAdapter : IProviderDownloadCapability
     private static ProviderError? Validate(ProviderExecutionContext context, ProviderExternalResourceId trackId)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var accountError = AppleMusicClient.Validate(context, personal: true);
-        if (accountError != null) return accountError;
-        try
-        {
-            context.RequireResourceOwner(trackId, ProviderResourceKind.Track);
-        }
-        catch (Exception exception) when (exception is ArgumentException or UnauthorizedAccessException)
-        {
-            return new(ProviderErrorKind.Forbidden);
-        }
-        if (!context.ProviderId.Equals(StableProviderId, StringComparison.Ordinal) ||
-            !context.Policy.AllowsProvider(StableProviderId))
-            return new(ProviderErrorKind.Forbidden);
-        if (context.CancellationToken.IsCancellationRequested)
-            return new(ProviderErrorKind.Canceled);
-        return context.IsExpired(DateTimeOffset.UtcNow)
-            ? new(ProviderErrorKind.CapabilityUnavailable)
-            : null;
+        return AppleMusicClient.Validate(context, personal: true) ??
+            ProviderAccountMedia.Validate(context, trackId, StableProviderId);
     }
 
     private static ProviderDownloadAvailabilityState Availability(AppleDownloadEndpointSnapshot snapshot)
@@ -209,7 +193,7 @@ public sealed class AppleDownloadCapabilityAdapter : IProviderDownloadCapability
         };
     }
 
-    private static ProviderErrorKind ErrorFor(AppleDownloadEndpointState state) => state switch
+    internal static ProviderErrorKind ErrorFor(AppleDownloadEndpointState state) => state switch
     {
         AppleDownloadEndpointState.NeedsConfiguration => ProviderErrorKind.AccountNeedsConfiguration,
         AppleDownloadEndpointState.NeedsAuthentication => ProviderErrorKind.Unauthorized,

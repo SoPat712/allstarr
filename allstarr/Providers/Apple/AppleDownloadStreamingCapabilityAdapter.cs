@@ -54,7 +54,7 @@ public sealed class AppleDownloadStreamingCapabilityAdapter : IProviderDownloadS
             var snapshot = await discovery.DiscoverAsync(context.CancellationToken);
             if (!Available(snapshot))
                 return ProviderOutcome<ProviderStreamLease>.Failure(snapshot.State == AppleDownloadEndpointState.NeedsAuthentication
-                    ? ProviderError.AppleDownloadSignInRequired() : new(ErrorFor(snapshot.State)));
+                    ? ProviderError.AppleDownloadSignInRequired() : new(AppleDownloadCapabilityAdapter.ErrorFor(snapshot.State)));
             if (!OutboundRequestGuard.TryCreateConfiguredServiceUri(settings.BaseUrl, out var baseUri, out _))
                 return ProviderOutcome<ProviderStreamLease>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration));
             var resolved = await client.ResolveCatalogTrackAsync(context, request.TrackId.Value);
@@ -120,32 +120,11 @@ public sealed class AppleDownloadStreamingCapabilityAdapter : IProviderDownloadS
     private static bool HasAudioFile(AppleDownloadEndpointSnapshot snapshot) =>
         snapshot.Capability("audio-file").State == AppleDownloadCapabilityState.Available;
 
-    private static ProviderErrorKind ErrorFor(AppleDownloadEndpointState state) => state switch
-    {
-        AppleDownloadEndpointState.NeedsConfiguration => ProviderErrorKind.AccountNeedsConfiguration,
-        AppleDownloadEndpointState.NeedsAuthentication => ProviderErrorKind.Unauthorized,
-        AppleDownloadEndpointState.Incompatible => ProviderErrorKind.NotSupported,
-        _ => ProviderErrorKind.CapabilityUnavailable
-    };
-
-    private static ProviderError? Validate(
-        ProviderExecutionContext context,
-        ProviderExternalResourceId trackId)
+    private static ProviderError? Validate(ProviderExecutionContext context, ProviderExternalResourceId trackId)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var accountError = AppleMusicClient.Validate(context, personal: true);
-        if (accountError != null) return accountError;
-        try { context.RequireResourceOwner(trackId, ProviderResourceKind.Track); }
-        catch (Exception exception) when (exception is ArgumentException or UnauthorizedAccessException)
-        { return new(ProviderErrorKind.Forbidden); }
-        if (!context.ProviderId.Equals(AppleDownloadCapabilityAdapter.StableProviderId, StringComparison.Ordinal) ||
-            !context.Policy.AllowsProvider(AppleDownloadCapabilityAdapter.StableProviderId))
-            return new(ProviderErrorKind.Forbidden);
-        if (context.CancellationToken.IsCancellationRequested)
-            return new(ProviderErrorKind.Canceled);
-        return context.IsExpired(DateTimeOffset.UtcNow)
-            ? new(ProviderErrorKind.CapabilityUnavailable)
-            : null;
+        return AppleMusicClient.Validate(context, personal: true) ??
+            ProviderAccountMedia.Validate(context, trackId, AppleDownloadCapabilityAdapter.StableProviderId);
     }
 
     private async Task<HttpResponseMessage> OpenAsync(

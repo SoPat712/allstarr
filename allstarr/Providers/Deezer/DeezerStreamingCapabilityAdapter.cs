@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Providers.Spotify;
 using allstarr.Models.Settings;
@@ -47,7 +45,7 @@ public sealed class DeezerStreamingCapabilityAdapter : IProviderStreamingCapabil
         ProviderExecutionContext context,
         ProviderStreamLeaseRequest request)
     {
-        var error = Validate(context, request.TrackId);
+        var error = ProviderAccountMedia.Validate(context, request.TrackId, ProviderId);
         if (error != null) return ProviderOutcome<ProviderStreamLease>.Failure(error);
         try
         {
@@ -66,26 +64,10 @@ public sealed class DeezerStreamingCapabilityAdapter : IProviderStreamingCapabil
                     outbound, resolved.Value.TrackId, resolved.Value.Media, token))
             { ProvesDownload = resolved.Value.FullQuality });
         }
-        catch (OperationCanceledException)
+        catch (Exception exception)
         {
-            return ProviderOutcome<ProviderStreamLease>.Failure(new(ProviderErrorKind.Canceled));
-        }
-        catch (KeyNotFoundException)
-        {
-            return ProviderOutcome<ProviderStreamLease>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration));
-        }
-        catch (InvalidDataException)
-        {
-            return ProviderOutcome<ProviderStreamLease>.Failure(new(ProviderErrorKind.IncompatibleMedia));
-        }
-        catch (HttpRequestException exception)
-        {
-            return ProviderOutcome<ProviderStreamLease>.Failure(
-                DeezerDownloadCapabilityAdapter.HttpError(exception));
-        }
-        catch
-        {
-            return ProviderOutcome<ProviderStreamLease>.Failure(new(ProviderErrorKind.PermanentFailure));
+            return ProviderOutcome<ProviderStreamLease>.Failure(ProviderAccountMedia.StreamError(
+                exception, DeezerDownloadCapabilityAdapter.HttpError, ProviderErrorKind.PermanentFailure));
         }
     }
 
@@ -93,7 +75,7 @@ public sealed class DeezerStreamingCapabilityAdapter : IProviderStreamingCapabil
         ProviderExecutionContext context,
         ProviderStreamLeaseRequest request)
     {
-        var error = Validate(context, request.TrackId);
+        var error = ProviderAccountMedia.Validate(context, request.TrackId, ProviderId);
         if (error != null) return ProviderOutcome<ProviderStreamProbeResult>.Failure(error);
         try
         {
@@ -103,26 +85,10 @@ public sealed class DeezerStreamingCapabilityAdapter : IProviderStreamingCapabil
                 : ProviderOutcome<ProviderStreamProbeResult>.Success(new(
                     true, DateTimeOffset.UtcNow, resolved.Value.Media));
         }
-        catch (OperationCanceledException)
+        catch (Exception exception)
         {
-            return ProviderOutcome<ProviderStreamProbeResult>.Failure(new(ProviderErrorKind.Canceled));
-        }
-        catch (KeyNotFoundException)
-        {
-            return ProviderOutcome<ProviderStreamProbeResult>.Failure(new(ProviderErrorKind.AccountNeedsConfiguration));
-        }
-        catch (InvalidDataException)
-        {
-            return ProviderOutcome<ProviderStreamProbeResult>.Failure(new(ProviderErrorKind.IncompatibleMedia));
-        }
-        catch (HttpRequestException exception)
-        {
-            return ProviderOutcome<ProviderStreamProbeResult>.Failure(
-                DeezerDownloadCapabilityAdapter.HttpError(exception));
-        }
-        catch
-        {
-            return ProviderOutcome<ProviderStreamProbeResult>.Failure(new(ProviderErrorKind.TransientFailure));
+            return ProviderOutcome<ProviderStreamProbeResult>.Failure(ProviderAccountMedia.StreamError(
+                exception, DeezerDownloadCapabilityAdapter.HttpError, ProviderErrorKind.TransientFailure));
         }
     }
 
@@ -130,8 +96,7 @@ public sealed class DeezerStreamingCapabilityAdapter : IProviderStreamingCapabil
         ProviderExecutionContext context,
         ProviderStreamLeaseRequest request)
     {
-        var credential = await secrets.UseAsync(context.Account!, bytes =>
-            Task.FromResult(ParseCredential(bytes)), context.CancellationToken);
+        var credential = await DeezerDownloadCapabilityAdapter.ReadCredentialAsync(secrets, context);
         if (credential == null) return null;
         var prepared = await downloads.ResolveDownloadAsync(
             request.TrackId.Value,
@@ -141,8 +106,7 @@ public sealed class DeezerStreamingCapabilityAdapter : IProviderStreamingCapabil
             context.CancellationToken);
         if (!DeezerDownloadCapabilityAdapter.TryMedia(
                 prepared.Format, out var media, out _) ||
-            !DeezerDownloadCapabilityAdapter.TryProviderUri(
-                prepared.DownloadUrl, out var source))
+            !ProviderAccountMedia.TryHttpsUri(prepared.DownloadUrl, out var source))
             throw new InvalidDataException("The Deezer stream response is incompatible.");
         // A download refuses an account that doesn't have the quality; playback steps down.
         return (source, media!, prepared.TrackId, prepared.AccountDowngrade == null);
@@ -180,43 +144,6 @@ public sealed class DeezerStreamingCapabilityAdapter : IProviderStreamingCapabil
             throw;
         }
     }
-
-    private static Credential? ParseCredential(ReadOnlyMemory<byte> bytes)
-    {
-        try
-        {
-            var credential = JsonSerializer.Deserialize<Credential>(bytes.Span);
-            return string.IsNullOrWhiteSpace(credential?.Arl) ? null : credential;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    private static ProviderError? Validate(
-        ProviderExecutionContext context,
-        ProviderExternalResourceId trackId)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        try { context.RequireResourceOwner(trackId, ProviderResourceKind.Track); }
-        catch (Exception exception) when (exception is ArgumentException or UnauthorizedAccessException)
-        { return new(ProviderErrorKind.Forbidden); }
-        if (!context.ProviderId.Equals(DeezerDownloadCapabilityAdapter.StableProviderId, StringComparison.Ordinal) ||
-            !context.Policy.AllowsProvider(DeezerDownloadCapabilityAdapter.StableProviderId))
-            return new(ProviderErrorKind.Forbidden);
-        if (context.CancellationToken.IsCancellationRequested)
-            return new(ProviderErrorKind.Canceled);
-        if (context.IsExpired(DateTimeOffset.UtcNow))
-            return new(ProviderErrorKind.CapabilityUnavailable);
-        return context.Account == null
-            ? new(ProviderErrorKind.AccountNeedsConfiguration)
-            : null;
-    }
-
-    private sealed record Credential(
-        [property: JsonPropertyName("arl")] string? Arl,
-        [property: JsonPropertyName("arlFallback")] string? ArlFallback);
 
     private sealed class ResponseOwnedStream(Stream inner, HttpResponseMessage owner) : Stream
     {

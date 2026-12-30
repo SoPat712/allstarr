@@ -1,6 +1,5 @@
 using allstarr.Core.Capabilities;
 using allstarr.Core.Providers.Spotify;
-using allstarr.Core.Storage;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace allstarr.Core.Providers.Tidal;
@@ -69,24 +68,10 @@ public static class TidalProviderRegistration
             compatibilityVersion: "tidal-v1",
             capabilities:
             [
-                new ProviderCapabilityDescriptor(
-                    ProviderCapabilityKind.Metadata,
-                    ProviderCapabilitySupportState.Supported,
-                    ProviderAccountRequirement.Required,
-                    compatibilityVersion: "1",
-                    hooks:
-                    [
-                        "searchTracks", "getTrack", "lookupByIsrc", "searchAlbums", "getAlbum",
-                        "searchArtists", "getArtist", "getArtistAlbums", "getArtistTracks"
-                    ],
-                    allowedAccountScopes: [ProviderAccountScope.Shared, ProviderAccountScope.Personal]),
-                new ProviderCapabilityDescriptor(
-                    ProviderCapabilityKind.Streaming,
-                    ProviderCapabilitySupportState.Supported,
-                    ProviderAccountRequirement.Required,
-                    compatibilityVersion: "1",
-                    hooks: ["getStreamLease", "probeStream"],
-                    allowedAccountScopes: [ProviderAccountScope.Shared, ProviderAccountScope.Personal])
+                ProviderCapabilityDescriptor.WithAccount(ProviderCapabilityKind.Metadata,
+                    "searchTracks", "getTrack", "lookupByIsrc", "searchAlbums", "getAlbum",
+                    "searchArtists", "getArtist", "getArtistAlbums", "getArtistTracks"),
+                ProviderCapabilityDescriptor.WithAccount(ProviderCapabilityKind.Streaming, "getStreamLease", "probeStream")
             ],
             permissions: new ProviderPermissionDescriptor(
                 networkOrigins:
