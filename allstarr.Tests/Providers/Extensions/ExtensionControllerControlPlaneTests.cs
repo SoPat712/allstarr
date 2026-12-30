@@ -220,7 +220,7 @@ public sealed class ExtensionControllerControlPlaneTests : IAsyncLifetime
             """);
         File.WriteAllText(Path.Combine(folder, "index.js"), "registerExtension({ searchTracks: function() { return []; } });");
         var manifest = ExtensionSdkV1.ParseManifest(File.ReadAllText(Path.Combine(folder, "manifest.json")));
-        var package = await _service.StageAsync(new(manifest, new string('a', 64), 1, 1, 2, folder, ExtensionSdkV1.ComputePackageContentSha256(folder)), registryId);
+        var package = await _service.StageAsync(new(manifest, new string('a', 64), folder, ExtensionSdkV1.ComputePackageContentSha256(folder)), registryId);
         return await _service.ActivateAsync(package.Id, package.Revision);
     }
 

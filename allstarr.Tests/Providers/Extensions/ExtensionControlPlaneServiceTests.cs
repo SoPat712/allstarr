@@ -322,8 +322,6 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         File.WriteAllText(Path.Combine(content.PackageRoot, "icon.png"), "image");
         content = content with
         {
-            FileCount = 6,
-            ExpandedBytes = Directory.GetFiles(content.PackageRoot).Sum(path => new FileInfo(path).Length),
             ContentSha256 = ExtensionSdkV1.ComputePackageContentSha256(content.PackageRoot)
         };
         var package = await _service.StageAsync(content);
@@ -1090,7 +1088,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         File.WriteAllText(Path.Combine(packageRoot, "index.js"),
             "registerExtension({ searchTracks: function() { return []; }, getTrack: function() { return null; } });");
         var archiveHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(suffix))).ToLowerInvariant();
-        return new(manifest, archiveHash, 100, 100, 2, packageRoot,
+        return new(manifest, archiveHash, packageRoot,
             ExtensionSdkV1.ComputePackageContentSha256(packageRoot));
     }
 

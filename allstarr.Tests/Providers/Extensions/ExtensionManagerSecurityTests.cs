@@ -108,7 +108,6 @@ public class ExtensionManagerSecurityTests
                 new Mock<IHttpClientFactory>(MockBehavior.Strict).Object);
 
             Assert.False(manager.RemoteInstallEnabled);
-            Assert.Null(manager.GetExtension("safe-local"));
         }
         finally
         {

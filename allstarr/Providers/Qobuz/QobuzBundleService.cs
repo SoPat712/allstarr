@@ -51,17 +51,6 @@ public class QobuzBundleService
         return snapshot.Secrets.ToList();
     }
 
-    public virtual async Task<string> GetSecretAsync(int index = 0)
-    {
-        var secrets = await GetSecretsAsync();
-        if (index < 0 || index >= secrets.Count)
-        {
-            throw new ArgumentOutOfRangeException(nameof(index),
-                $"Secret index {index} out of range (0-{secrets.Count - 1})");
-        }
-        return secrets[index];
-    }
-
     public virtual async Task RefreshAsync(string expectedAppId, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(expectedAppId);

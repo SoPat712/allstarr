@@ -12,7 +12,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Moq;
 
 namespace allstarr.Tests;
 
@@ -37,10 +36,7 @@ public sealed partial class ManagedTrackCacheServiceTests
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Library:DownloadPath"] = root }).Build();
         var settings = Options.Create(new SubsonicSettings { StorageMode = StorageMode.Cache });
         var mappings = new EfDownloadedSongMappingStore(new RetainedOriginalCacheFixture.Factory(database.Options));
-        var clients = new Mock<IHttpClientFactory>(MockBehavior.Strict);
-        using var noNetwork = new HttpClient(new DurationNoNetwork());
-        clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(noNetwork);
-        var library = new LocalLibraryService(configuration, clients.Object, settings, mappings, NullLogger<LocalLibraryService>.Instance);
+        var library = new LocalLibraryService(configuration, mappings, NullLogger<LocalLibraryService>.Instance);
         ManagedTrackCacheService CreateCache() => new(configuration, settings, library, NullLogger<ManagedTrackCacheService>.Instance,
             mappings: mappings, audioVerifier: new ProviderAudioVerifier());
         var scope = new DownloadedSongMappingScope(null, ProviderAudioQuality.Any);
@@ -79,13 +75,5 @@ public sealed partial class ManagedTrackCacheServiceTests
                 Assert.InRange((await AudioMediaFacts.ReadFileAsync(output, default))!.DurationSeconds!.Value, 3.9999, 4.0001);
             }
         }
-        clients.Verify(item => item.CreateClient(It.IsAny<string>()), Times.Once);
-        clients.VerifyNoOtherCalls();
-    }
-
-    private sealed class DurationNoNetwork : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("No provider calls are allowed.");
     }
 }

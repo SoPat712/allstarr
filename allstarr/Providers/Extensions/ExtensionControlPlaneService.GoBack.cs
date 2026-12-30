@@ -155,11 +155,10 @@ public sealed partial class ExtensionControlPlaneService
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 File.Copy(file, path);
             }
-            var files = new DirectoryInfo(copy).GetFiles("*", SearchOption.AllDirectories);
             var contentSha256 = ExtensionSdkV1.ComputePackageContentSha256(copy);
             if (!contentSha256.Equals(kept.ContentSha256, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("The copied extension package differs from the kept one.");
-            return new(manifest, kept.Sha256, 0, files.Sum(file => file.Length), files.Length, copy, contentSha256);
+            return new(manifest, kept.Sha256, copy, contentSha256);
         }
         catch
         {

@@ -17,27 +17,18 @@ public sealed class ProviderTryMediaStore : IDisposable
     private readonly Dictionary<string, PendingCleanup> _pendingDeletion = new(StringComparer.Ordinal);
     private ProviderTryDownloadReservation? _downloadReservation;
     private readonly TimeProvider _clock;
-    private readonly string _directory;
     private readonly long _maximumBytes;
     private readonly ITimer _timer;
     private long _temporaryBytes;
     private long _sequence;
     private bool _disposed;
 
-    public ProviderTryMediaStore(TimeProvider? clock = null, string? temporaryDirectory = null,
-        long maximumTemporaryBytes = DefaultMaximumTemporaryBytes)
+    public ProviderTryMediaStore(TimeProvider? clock = null, long maximumTemporaryBytes = DefaultMaximumTemporaryBytes)
     {
         if (maximumTemporaryBytes < 0 || maximumTemporaryBytes > DefaultMaximumTemporaryBytes)
             throw new ArgumentOutOfRangeException(nameof(maximumTemporaryBytes));
         _clock = clock ?? TimeProvider.System;
-        _directory = temporaryDirectory ?? Path.Combine(Path.GetTempPath(), "allstarr-provider-try-media");
         _maximumBytes = maximumTemporaryBytes;
-        Directory.CreateDirectory(_directory);
-        if (!OperatingSystem.IsWindows())
-            File.SetUnixFileMode(_directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        foreach (var path in Directory.EnumerateFiles(_directory).Where(path =>
-                     Path.GetExtension(path) is ".media" or ".part"))
-            File.Delete(path);
         _timer = _clock.CreateTimer(_ => PruneExpired(), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
     }
 
@@ -106,65 +97,6 @@ public sealed class ProviderTryMediaStore : IDisposable
         }
     }
 
-    public async Task<ProviderTryMediaTicket> CreateFileAsync(Guid userId, string sourcePath, string contentType,
-        string fileName, CancellationToken cancellationToken = default)
-    {
-        if (userId == Guid.Empty) throw new ArgumentException("A user identity is required.", nameof(userId));
-        var path = Path.Combine(_directory, Convert.ToHexString(RandomNumberGenerator.GetBytes(24)) + ".part");
-        long reserved = 0;
-        var registered = false;
-        try
-        {
-            await using (var input = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read,
-                             65536, FileOptions.Asynchronous | FileOptions.SequentialScan))
-            await using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                             65536, FileOptions.Asynchronous | FileOptions.SequentialScan))
-            {
-                if (!OperatingSystem.IsWindows())
-                    File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-                var buffer = new byte[65536];
-                int read;
-                while ((read = await input.ReadAsync(buffer, cancellationToken)) > 0)
-                {
-                    lock (_gate)
-                    {
-                        ObjectDisposedException.ThrowIf(_disposed, this);
-                        PruneExpiredLocked();
-                        if (_temporaryBytes > _maximumBytes - read)
-                            throw new IOException("Temporary media storage is full.");
-                        _temporaryBytes += read;
-                        reserved += read;
-                    }
-                    await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                }
-            }
-            cancellationToken.ThrowIfCancellationRequested();
-            lock (_gate)
-            {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-                var finalPath = Path.ChangeExtension(path, ".media");
-                File.Move(path, finalPath);
-                path = finalPath;
-                var entry = new ProviderTryMediaEntry(userId, NewTicket(), ++_sequence,
-                    contentType, fileName, reserved, path, null);
-                RegisterLocked(entry);
-                registered = true;
-                return entry.Ticket;
-            }
-        }
-        finally
-        {
-            if (!registered)
-            {
-                lock (_gate)
-                {
-                    if (TryDelete(path)) _temporaryBytes -= reserved;
-                    else _pendingDeletion[path] = new(reserved, () => File.Delete(path));
-                }
-            }
-        }
-    }
-
     public ProviderTryMediaTicket CreateStream(Guid userId,
         Func<string?, CancellationToken, Task<HttpResponseMessage>> openResponse,
         string contentType, string fileName, long? length = null)
@@ -230,14 +162,11 @@ public sealed class ProviderTryMediaStore : IDisposable
     {
         if (entry.Path != null)
         {
-            var cleanup = entry.Cleanup ?? (() => File.Delete(entry.Path));
-            if (TryCleanup(entry.Path, cleanup)) _temporaryBytes -= entry.Length ?? 0;
-            else _pendingDeletion[entry.Path] = new(entry.Length ?? 0, cleanup);
+            if (TryCleanup(entry.Path, entry.Cleanup!)) _temporaryBytes -= entry.Length ?? 0;
+            else _pendingDeletion[entry.Path] = new(entry.Length ?? 0, entry.Cleanup!);
         }
         _entries.Remove(entry.Ticket.Token);
     }
-
-    private static bool TryDelete(string path) => TryCleanup(path, () => File.Delete(path));
 
     private static bool TryCleanup(string? path, Action cleanup)
     {

@@ -351,7 +351,6 @@ public sealed class ProviderTryServiceTests
         public ProviderDownloadArtifactResolver Artifacts { get; private set; } = null!;
         private readonly string root = Path.Combine(Path.GetTempPath(), "provider-try-tests", Guid.NewGuid().ToString("N"));
         public string WorkspaceRoot => Path.Combine(root, "workspaces");
-        public string TicketRoot => Path.Combine(root, "tickets");
         private ProviderTryMediaStore tickets = null!;
         public ProviderTryMediaStore Tickets => tickets;
         private ProviderCtsTrackSelector selector = null!;
@@ -402,7 +401,7 @@ public sealed class ProviderTryServiceTests
             fixture.registry.Setup(item => item.TryGetCapability("fixture", ProviderCapabilityKind.Metadata, out metadata)).Returns(true);
             fixture.registry.Setup(item => item.TryGetCapability("fixture", ProviderCapabilityKind.Streaming, out streaming)).Returns(true);
             fixture.Artifacts = new(fixture.Store.Object, new() { RootPath = fixture.WorkspaceRoot, MaximumArtifactBytes = 1024 }, audioVerifier: FixtureAudioVerifier.Instance);
-            fixture.tickets = new(temporaryDirectory: fixture.TicketRoot);
+            fixture.tickets = new();
             fixture.selector = new(fixture.factory);
             var execution = new ProviderDiagnosticExecutionFactory(fixture.registry.Object, Mock.Of<IProviderRouteAccountResolver>());
             var operations = new ProviderTryOperations(fixture.registry.Object);

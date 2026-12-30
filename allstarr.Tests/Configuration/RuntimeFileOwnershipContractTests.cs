@@ -78,7 +78,6 @@ public sealed class RuntimeFileOwnershipContractTests
             ["Core/ClientApiV2/V2ConvertedDownloads.cs"] = "bounded cache of converted download copies",
             ["Core/Playback/ManagedTrackCacheService.cs"] = "managed audio cache",
             ["Core/Playback/ProgressiveAudioFinalizer.cs"] = "managed audio cache",
-            ["Core/Providers/ProviderTryMediaStore.cs"] = "private temporary provider previews",
             ["Services/Lyrics/KeptLyricsSidecarService.cs"] = "lyrics sidecar",
         };
 

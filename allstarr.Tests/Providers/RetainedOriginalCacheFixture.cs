@@ -48,8 +48,7 @@ internal sealed class RetainedOriginalCacheFixture : IAsyncDisposable
         Settings = new() { StorageMode = mode, CacheDurationHours = 72 };
         Configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["Library:DownloadPath"] = Root }).Build();
-        Library = new(Configuration, new NoNetworkFactory(), Options.Create(Settings), Mappings,
-            NullLogger<LocalLibraryService>.Instance);
+        Library = new(Configuration, Mappings, NullLogger<LocalLibraryService>.Instance);
         Cache = CreateCache();
     }
 

@@ -195,7 +195,6 @@ public sealed class MusicBrainzService : IMusicBrainzCatalogClient
 
     public string ConfiguredSourceRevision => _sourceRevision;
 
-    public string ConfiguredUserAgent => _userAgent;
 
     // The name people see in activity and logs; a mirror keeps its own id so it can be told apart.
     private string SourceName => _sourceId == "musicbrainz" ? "MusicBrainz" : $"The MusicBrainz source '{_sourceId}'";

@@ -2,13 +2,9 @@ using allstarr.Services.Local;
 using allstarr.Core.Downloads;
 using allstarr.Core.Capabilities;
 using allstarr.Models.Domain;
-using allstarr.Models.Settings;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Moq;
-using Moq.Protected;
-using System.Net;
 
 namespace allstarr.Tests;
 
@@ -16,7 +12,7 @@ public class LocalLibraryServiceTests : IDisposable
 {
     private readonly LocalLibraryService _service;
     private readonly string _testDownloadPath;
-    private readonly Mock<IHttpClientFactory> _mockHttpClientFactory;
+    private readonly DownloadedSongMappingScope _scope = new(null, ProviderAudioQuality.Any);
 
     public LocalLibraryServiceTests()
     {
@@ -30,28 +26,10 @@ public class LocalLibraryServiceTests : IDisposable
             })
             .Build();
 
-        // Mock HttpClient
-        var mockHandler = new Mock<HttpMessageHandler>();
-        mockHandler.Protected()
-            .Setup<Task<HttpResponseMessage>>("SendAsync",
-                ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("{\"subsonic-response\":{\"status\":\"ok\",\"scanStatus\":{\"scanning\":false,\"count\":100}}}")
-            });
-
-        var httpClient = new HttpClient(mockHandler.Object);
-        _mockHttpClientFactory = new Mock<IHttpClientFactory>();
-        _mockHttpClientFactory.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(httpClient);
-
-        var subsonicSettings = Options.Create(new SubsonicSettings { Url = "http://localhost:4533" });
         var mockLogger = new Mock<ILogger<LocalLibraryService>>();
 
         _service = new LocalLibraryService(
             configuration,
-            _mockHttpClientFactory.Object,
-            subsonicSettings,
             new TestMemoryDownloadedSongMappingStore(),
             mockLogger.Object);
     }
@@ -98,7 +76,7 @@ public class LocalLibraryServiceTests : IDisposable
     [Fact]
     public async Task GetLocalPathForExternalSongAsync_WhenNotRegistered_ReturnsNull()
     {
-        var result = await _service.GetLocalPathForExternalSongAsync("deezer", "nonexistent");
+        var result = await _service.GetLocalPathForExternalSongAsync(_scope, "deezer", "nonexistent");
 
         Assert.Null(result);
     }
@@ -120,8 +98,8 @@ public class LocalLibraryServiceTests : IDisposable
         // Create the file
         await File.WriteAllTextAsync(localPath, "fake audio content");
 
-        await _service.RegisterDownloadedSongAsync(song, localPath);
-        var result = await _service.GetLocalPathForExternalSongAsync("deezer", "123456");
+        await _service.RegisterDownloadedSongAsync(_scope, song, localPath);
+        var result = await _service.GetLocalPathForExternalSongAsync(_scope, "deezer", "123456");
 
         Assert.Equal(localPath, result);
     }
@@ -154,7 +132,6 @@ public class LocalLibraryServiceTests : IDisposable
             scope with { ProviderAccountId = Guid.CreateVersion7() }, "deezer", "private"));
         Assert.Null(await _service.GetLocalPathForExternalSongAsync(
             scope with { AudioQuality = ProviderAudioQuality.Lossy }, "deezer", "private"));
-        Assert.Null(await _service.GetLocalPathForExternalSongAsync("deezer", "private"));
     }
 
     [Fact]
@@ -173,30 +150,12 @@ public class LocalLibraryServiceTests : IDisposable
 
         // Create and then delete the file
         await File.WriteAllTextAsync(localPath, "fake audio content");
-        await _service.RegisterDownloadedSongAsync(song, localPath);
+        await _service.RegisterDownloadedSongAsync(_scope, song, localPath);
         File.Delete(localPath);
 
-        var result = await _service.GetLocalPathForExternalSongAsync("deezer", "999999");
+        var result = await _service.GetLocalPathForExternalSongAsync(_scope, "deezer", "999999");
 
         Assert.Null(result);
-    }
-
-    [Fact]
-    public async Task TriggerLibraryScanAsync_ReturnsTrue()
-    {
-        var result = await _service.TriggerLibraryScanAsync();
-
-        Assert.True(result);
-    }
-
-    [Fact]
-    public async Task GetScanStatusAsync_ReturnsScanStatus()
-    {
-        var result = await _service.GetScanStatusAsync();
-
-        Assert.NotNull(result);
-        Assert.False(result.Scanning);
-        Assert.Equal(100, result.Count);
     }
 
     [Theory]

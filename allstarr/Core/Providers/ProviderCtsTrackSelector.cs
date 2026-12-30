@@ -20,9 +20,6 @@ public sealed class ProviderCtsTrackSelector(
     });
     private readonly object _rotationLock = new();
 
-    public async Task<ProviderCtsTrackSelection?> SelectAsync(string providerId, Guid? providerAccountId, CancellationToken cancellationToken) =>
-        (await SelectCandidatesAsync(providerId, providerAccountId, cancellationToken)).FirstOrDefault();
-
     public async Task<IReadOnlyList<ProviderCtsTrackSelection>> SelectCandidatesAsync(
         string providerId,
         Guid? providerAccountId,

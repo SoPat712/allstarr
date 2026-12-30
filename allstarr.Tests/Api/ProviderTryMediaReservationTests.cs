@@ -7,26 +7,25 @@ public sealed class ProviderTryMediaReservationTests : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "provider-try-reservation-" + Guid.NewGuid().ToString("N"));
     private readonly Guid _user = Guid.NewGuid();
     private readonly TestClock _clock = new();
-    private string OwnedDirectory => Path.Combine(_root, "owned");
 
     [Fact]
     public void Default_reservation_caps_downloads_at_two_gibibytes()
     {
-        using var store = new ProviderTryMediaStore(_clock, OwnedDirectory);
+        using var store = new ProviderTryMediaStore(_clock);
         using var reservation = Assert.IsType<ProviderTryDownloadReservation>(store.TryReserveDownload());
         Assert.Equal(2L * 1024 * 1024 * 1024, reservation.MaximumBytes);
     }
 
     [Fact]
-    public async Task Full_storage_cannot_reserve_another_download()
+    public void Full_storage_cannot_reserve_another_download()
     {
         using var store = Store();
-        await store.CreateFileAsync(_user, Source(100), "audio/flac", "existing.flac");
+        Adopt(store, 100);
         Assert.Null(store.TryReserveDownload());
     }
 
     [Fact]
-    public async Task Reservation_blocks_concurrent_downloads_and_copied_storage()
+    public async Task Reservation_blocks_concurrent_downloads()
     {
         using var store = Store();
         var reservations = await Task.WhenAll(Enumerable.Range(0, 16)
@@ -34,10 +33,6 @@ public sealed class ProviderTryMediaReservationTests : IDisposable
         using var reservation = Assert.Single(reservations, item => item != null)!;
         Assert.Equal(100, reservation.MaximumBytes);
         Assert.Null(store.TryReserveDownload());
-        var source = Source(10);
-        await Assert.ThrowsAsync<IOException>(() => store.CreateFileAsync(_user, source, "audio/flac", "sample.flac"));
-        Assert.Empty(Directory.GetFiles(OwnedDirectory));
-        Assert.True(File.Exists(source));
     }
 
     [Fact]
@@ -54,10 +49,10 @@ public sealed class ProviderTryMediaReservationTests : IDisposable
     }
 
     [Fact]
-    public async Task Reservation_uses_remaining_capacity_after_copied_ticket_files()
+    public void Reservation_uses_the_capacity_kept_files_leave()
     {
         using var store = Store();
-        await store.CreateFileAsync(_user, Source(30), "audio/flac", "existing.flac");
+        Adopt(store, 30);
         using var reservation = Assert.IsType<ProviderTryDownloadReservation>(store.TryReserveDownload());
         Assert.Equal(70, reservation.MaximumBytes);
     }
@@ -79,7 +74,6 @@ public sealed class ProviderTryMediaReservationTests : IDisposable
         Assert.NotNull(entry);
         Assert.Equal(source, entry.Path);
         Assert.Equal(40, entry.Length);
-        Assert.Empty(Directory.GetFiles(OwnedDirectory));
         Assert.True(File.Exists(source));
         Assert.Equal(0, cleaned);
         using var next = Assert.IsType<ProviderTryDownloadReservation>(store.TryReserveDownload());
@@ -261,7 +255,7 @@ public sealed class ProviderTryMediaReservationTests : IDisposable
         return (ticket, source, () => count);
     }
 
-    private ProviderTryMediaStore Store() => new(_clock, OwnedDirectory, 100);
+    private ProviderTryMediaStore Store() => new(_clock, 100);
 
     private string Source(int size)
     {

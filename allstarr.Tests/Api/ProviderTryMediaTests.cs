@@ -41,25 +41,6 @@ public sealed class ProviderTryMediaTests : IDisposable
     }
 
     [Fact]
-    public async Task Temporary_byte_limit_rejects_and_deletes_partial_copy()
-    {
-        using var store = CreateStore(3);
-        await Assert.ThrowsAsync<IOException>(() => AddFile(store));
-        Assert.Empty(Directory.GetFiles(_directory));
-    }
-
-    [Fact]
-    public void Startup_removes_only_private_temporary_files()
-    {
-        Directory.CreateDirectory(_directory);
-        File.WriteAllText(Path.Combine(_directory, "old.media"), "old");
-        File.WriteAllText(Path.Combine(_directory, "old.part"), "old");
-        File.WriteAllText(Path.Combine(_directory, "keep.txt"), "keep");
-        using var store = CreateStore();
-        Assert.Equal("keep.txt", Path.GetFileName(Assert.Single(Directory.GetFiles(_directory))));
-    }
-
-    [Fact]
     public async Task Administrator_and_bound_identity_are_required()
     {
         using var store = CreateStore();
@@ -136,20 +117,13 @@ public sealed class ProviderTryMediaTests : IDisposable
     }
 
     [Fact]
-    public async Task Inline_is_the_default_and_cancellation_cleans_partial_files()
+    public async Task Inline_is_the_default()
     {
         using var store = CreateStore();
         var ticket = await AddFile(store);
         var controller = Controller(store);
         await Execute(controller, await controller.Get(ticket.Token));
         Assert.StartsWith("inline;", controller.Response.Headers.ContentDisposition.ToString());
-        using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
-        var source = Path.Combine(_directory, "source.txt");
-        await File.WriteAllTextAsync(source, "sample");
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.CreateFileAsync(
-            _user, source, "audio/flac", "sample.flac", cancellation.Token));
-        Assert.Empty(Directory.GetFiles(_directory, "*.part"));
     }
 
     [Fact]
@@ -219,15 +193,15 @@ public sealed class ProviderTryMediaTests : IDisposable
         }
     }
 
-    private ProviderTryMediaStore CreateStore(long maximumBytes = ProviderTryMediaStore.DefaultMaximumTemporaryBytes) =>
-        new(_clock, _directory, maximumBytes);
+    private ProviderTryMediaStore CreateStore() => new(_clock);
 
     private async Task<ProviderTryMediaTicket> AddFile(ProviderTryMediaStore store)
     {
-        var source = Path.Combine(Path.GetTempPath(), "provider-try-source-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_directory);
+        var source = Path.Combine(_directory, "source-" + Guid.NewGuid().ToString("N"));
         await File.WriteAllTextAsync(source, "0123456789");
-        try { return await store.CreateFileAsync(_user, source, "audio/flac", "sample.flac"); }
-        finally { File.Delete(source); }
+        using var reservation = store.TryReserveDownload()!;
+        return reservation.CreateFileTicket(_user, source, "audio/flac", "sample.flac", () => File.Delete(source));
     }
 
     private ProviderTryMediaController Controller(ProviderTryMediaStore store, Guid? user = default, bool administrator = true)

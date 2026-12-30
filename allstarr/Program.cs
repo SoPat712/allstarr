@@ -906,7 +906,6 @@ else if (SetupPendingMusicPortMiddleware.State(builder.Configuration) == SetupPe
 app.Logger.LogInformation("Dashboard sign-in cookies are protected with keys kept in {KeyDirectory} inside the data folder. " +
     "They are not encrypted there on purpose; stored passwords and tokens are encrypted with Allstarr's own key ring.",
     dataProtectionKeysDirectory.FullName);
-app.Services.GetRequiredService<ProviderTryMediaStore>();
 app.Services.GetRequiredService<ProviderDownloadArtifactResolver>().DeleteAbandonedWorkspaces();
 app.Services.GetRequiredService<ManagedTrackCacheService>().DeleteUnfinished();
 

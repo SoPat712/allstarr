@@ -394,10 +394,7 @@ public sealed class ManagedAudioCapacityTests
             configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Library:DownloadPath"] = Root }).Build();
             Limit = limit;
             Store = new(factory);
-            var clients = new Mock<IHttpClientFactory>();
-            clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient());
-            Local = new(configuration, clients.Object, Options.Create(new SubsonicSettings { StorageMode = StorageMode.Cache }), Store,
-                NullLogger<LocalLibraryService>.Instance);
+            Local = new(configuration, Store, NullLogger<LocalLibraryService>.Instance);
             Restart();
         }
         public static async Task<AudioFixture> CreateAsync(long limit) => new(await SqliteTestDatabase.CreateAsync(), limit);

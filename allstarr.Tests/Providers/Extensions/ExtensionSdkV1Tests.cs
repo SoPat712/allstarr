@@ -130,7 +130,7 @@ public sealed class ExtensionSdkV1Tests : IDisposable
         File.AppendAllText(Path.Combine(verified.PackageRoot, "index.js"), "// tampered");
         Assert.NotEqual(verified.ContentSha256,
             ExtensionSdkV1.ComputePackageContentSha256(verified.PackageRoot));
-        Assert.Equal(3, verified.FileCount);
+        Assert.Equal(3, Directory.GetFiles(verified.PackageRoot, "*", SearchOption.AllDirectories).Length);
         Assert.Throws<ExtensionSdkValidationException>(() =>
             ExtensionSdkV1.VerifyArchive(archivePath, new string('0', 64), Path.Combine(_root, "bad")));
     }
@@ -165,7 +165,7 @@ public sealed class ExtensionSdkV1Tests : IDisposable
         Directory.Move(verified.PackageRoot, installed);
 
         Assert.Equal(hash, verified.Sha256);
-        Assert.Equal(6, verified.FileCount);
+        Assert.Equal(6, Directory.GetFiles(installed, "*", SearchOption.AllDirectories).Length);
         foreach (var (name, bytes) in legalFiles)
             Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(installed, name)));
         Assert.Equal(verified.ContentSha256, ExtensionSdkV1.ComputePackageContentSha256(installed));

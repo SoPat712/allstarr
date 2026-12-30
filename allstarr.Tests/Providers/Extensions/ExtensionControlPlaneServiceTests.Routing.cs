@@ -332,7 +332,7 @@ public sealed partial class ExtensionControlPlaneServiceTests
         await File.WriteAllTextAsync(Path.Combine(path, "manifest.json"), normalized);
         await File.WriteAllTextAsync(Path.Combine(path, "index.js"), runtimeScript);
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(name)));
-        var package = await _service.StageAsync(new(manifest, hash, 100, 100, 2, path, ExtensionSdkV1.ComputePackageContentSha256(path)));
+        var package = await _service.StageAsync(new(manifest, hash, path, ExtensionSdkV1.ComputePackageContentSha256(path)));
         return await _service.ReviewAsync(package.Id, _reviewer, package.Revision,
             manifest.Permissions.Select(item => new ExtensionPermissionDecisionInput(item.Kind.ToString().ToLowerInvariant(), item.Value, true)).ToArray());
     }

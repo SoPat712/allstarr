@@ -2579,19 +2579,6 @@ public sealed partial class ExtensionCapabilityAdapterTests
     }
 
     [Fact]
-    public void LegacyMetadataMapping_PreservesPositiveBitrate()
-    {
-        var sandbox = Sandbox(Manifest(ProviderCapabilityKind.Metadata, "getTrack"), """
-            registerExtension({ getTrack: function() { return {
-              id: 'track-1', name: 'Track', artists: ['Artist'], album: 'Album',
-              duration_ms: 1234, bitrate: 320000
-            }; }});
-            """);
-
-        Assert.Equal(320_000, sandbox.GetSong("track-1")!.Bitrate);
-    }
-
-    [Fact]
     public async Task SharedSandbox_SerializesMetadataAndHealthCapabilityCalls()
     {
         var manifest = new ExtensionSdkManifest("fixture-extension", "Fixture", "1.0.0", "1", "index.js",

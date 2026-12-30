@@ -39,7 +39,6 @@ public class ExtensionManager : IDisposable
     private readonly string _extensionsDir;
     private readonly ExtensionControlPlaneService? _controlPlane;
 
-    private readonly ConcurrentDictionary<string, ExtensionSandbox> _activeExtensions = new();
     // The last failure per catalog, so a broken one is reported once rather than on every store load.
     private readonly ConcurrentDictionary<string, string> _registryFailures = new(StringComparer.Ordinal);
     private readonly Microsoft.Extensions.Caching.Memory.MemoryCache _packageChecksumCache = new(
@@ -66,10 +65,7 @@ public class ExtensionManager : IDisposable
         {
             Directory.CreateDirectory(_extensionsDir);
         }
-
     }
-
-    public IReadOnlyCollection<ExtensionSandbox> GetActiveExtensions() => _activeExtensions.Values.ToList();
 
     public bool RemoteInstallEnabled =>
         _configuration.GetValue("Extensions:AllowRemoteInstall", false);
@@ -80,14 +76,6 @@ public class ExtensionManager : IDisposable
         return AdminNetworkBindingPolicy.IsRemoteIpAllowed(
                    remoteIp, AdminNetworkBindingPolicy.ParseTrustedSubnets(_configuration)) ||
                normalized != null && AdminNetworkBindingPolicy.ResolveContainerGateways(_configuration).Contains(normalized);
-    }
-
-    public ExtensionSandbox? GetExtension(string id)
-    {
-        return TryValidateExtensionId(id, out var validId) &&
-               _activeExtensions.TryGetValue(validId, out var sandbox)
-            ? sandbox
-            : null;
     }
 
     public async Task<ExtensionStoreResponse> FetchStoreCatalogAsync(CancellationToken cancellationToken = default)
@@ -707,7 +695,6 @@ public class ExtensionSandbox
     private readonly string _settingKeysJson;
     private readonly string _qualityOptionsJson;
     private readonly string _spotiFlacManifestJson;
-    private EngineSlot Primary => Volatile.Read(ref _slots)[0];
     private readonly ILogger _logger;
     private readonly Action<string, string>? _logSink;
     private readonly Dictionary<(Guid? AccountId, ProviderCapabilityKind Capability),
@@ -950,67 +937,6 @@ public class ExtensionSandbox
             engine.Invoke(initFn, configObj);
         }
         return new EngineSlot(engine, extension) { LastUsed = _timeProvider.GetUtcNow() };
-    }
-
-    public SearchResult Search(string query, int limit)
-    {
-        var (engine, extension) = (Primary.Engine, Primary.Extension);
-        var searchFn = extension.Get("customSearch");
-        if (!searchFn.IsCallable())
-        {
-            searchFn = extension.Get("searchTracks");
-        }
-
-        if (!searchFn.IsCallable()) return new SearchResult();
-
-        try
-        {
-            var jsResult = engine.Invoke(searchFn, query, engine.Evaluate($"({{ limit: {limit} }})"));
-            return MapJsResultToSearchResult(jsResult);
-        }
-        catch (Exception ex)
-        {
-            if (!LogInvocationLimit(ex, "customSearch"))
-                _logger.LogError(ex, "JS customSearch invocation failed on extension {Id}", Id);
-            return new SearchResult();
-        }
-    }
-
-    public Song? GetSong(string id)
-    {
-        var primary = Primary;
-        var fn = primary.Extension.Get("getTrack");
-        if (!fn.IsCallable()) return null;
-
-        try
-        {
-            var jsResult = primary.Engine.Invoke(fn, id);
-            if (!jsResult.IsObject()) return null;
-
-            var item = jsResult.AsObject();
-            var song = new Song
-            {
-                Id = $"ext-{Id}-song-{item.Get("id").ToString()}",
-                Title = item.Get("name").ToString(),
-                Artist = ParseJsArtists(item.Get("artists")),
-                Album = item.Get("album").ToString(),
-                ExternalProvider = Id,
-                ExternalId = item.Get("id").ToString(),
-                Duration = ParseJsDuration(item.Get("duration_ms")),
-                Bitrate = ParseJsPositiveInt(item.Get("bitrate")),
-                Isrc = item.Get("isrc")?.ToString() ?? "",
-                Genre = item.Get("genre")?.ToString() ?? "",
-                IsLocal = false
-            };
-            song.Artists.Add(song.Artist);
-            return song;
-        }
-        catch (Exception ex)
-        {
-            if (!LogInvocationLimit(ex, "getTrack"))
-                _logger.LogError(ex, "JS getTrack failed on extension {Id}", Id);
-            return null;
-        }
     }
 
     /// <summary>Invokes an SDK v1 hook through a JSON-only boundary.</summary>
@@ -1286,8 +1212,12 @@ public class ExtensionSandbox
         return text.Length <= 200 ? text : text[..200] + "…";
     }
 
-    public bool HasCallableHook(string hook) =>
-        !string.IsNullOrWhiteSpace(hook) && IsCallable(hook);
+    public bool HasCallableHook(string hook)
+    {
+        if (string.IsNullOrWhiteSpace(hook)) return false;
+        using var lease = EnterEngine();
+        return lease.Slot.Extension.Get(hook).IsCallable();
+    }
 
     internal void Cleanup()
     {
@@ -1414,219 +1344,6 @@ public class ExtensionSandbox
         _hostBridge.SessionCompleteViewAsync(grant, cancellationToken);
     public Task<ExtensionSessionView> ClearSignedSessionAsync(CancellationToken cancellationToken = default) =>
         _hostBridge.SessionClearViewAsync(cancellationToken);
-
-    private bool IsCallable(string hook)
-    {
-        using var lease = EnterEngine();
-        return lease.Slot.Extension.Get(hook).IsCallable();
-    }
-
-    public Album? GetAlbum(string id)
-    {
-        var primary = Primary;
-        var fn = primary.Extension.Get("getAlbum");
-        if (!fn.IsCallable()) return null;
-
-        try
-        {
-            var jsResult = primary.Engine.Invoke(fn, id);
-            if (!jsResult.IsObject()) return null;
-
-            var item = jsResult.AsObject();
-            var album = new Album
-            {
-                Id = $"ext-{Id}-album-{item.Get("id").ToString()}",
-                Title = item.Get("name").ToString(),
-                Artist = ParseJsArtists(item.Get("artists")),
-                Year = ParseJsYear(item.Get("release_date")),
-                ReleaseDate = item.Get("release_date").IsString() ? item.Get("release_date").AsString() : null,
-                ExternalProvider = Id,
-                ExternalId = item.Get("id").ToString()
-            };
-
-            var tracksVal = item.Get("tracks");
-            if (tracksVal.IsArray())
-            {
-                var arr = tracksVal.AsArray();
-                foreach (var index in arr.GetOwnPropertyKeys())
-                {
-                    var idxStr = index.ToString();
-                    if (idxStr == "length" || !int.TryParse(idxStr, out _)) continue;
-
-                    var trackVal = arr.Get(index);
-                    if (trackVal.IsObject())
-                    {
-                        var track = trackVal.AsObject();
-                        var song = new Song
-                        {
-                            Id = $"ext-{Id}-song-{track.Get("id").ToString()}",
-                            Title = track.Get("name").ToString(),
-                            Artist = ParseJsArtists(track.Get("artists") ?? item.Get("artists")),
-                            Album = album.Title,
-                            ExternalProvider = Id,
-                            ExternalId = track.Get("id").ToString(),
-                            Duration = ParseJsDuration(track.Get("duration_ms")),
-                            Bitrate = ParseJsPositiveInt(track.Get("bitrate")),
-                            Track = track.Get("track_number")?.IsNumber() == true ? (int)track.Get("track_number").AsNumber() : 1,
-                            IsLocal = false
-                        };
-                        song.Artists.Add(song.Artist);
-                        album.Songs.Add(song);
-                    }
-                }
-            }
-
-            return album;
-        }
-        catch (Exception ex)
-        {
-            if (!LogInvocationLimit(ex, "getAlbum"))
-                _logger.LogError(ex, "JS getAlbum failed on extension {Id}", Id);
-            return null;
-        }
-    }
-
-    public Artist? GetArtist(string id)
-    {
-        var primary = Primary;
-        var fn = primary.Extension.Get("getArtist");
-        if (!fn.IsCallable()) return null;
-
-        try
-        {
-            var jsResult = primary.Engine.Invoke(fn, id);
-            if (!jsResult.IsObject()) return null;
-
-            var item = jsResult.AsObject();
-            return new Artist
-            {
-                Id = $"ext-{Id}-artist-{item.Get("id").ToString()}",
-                Name = item.Get("name").ToString(),
-                ExternalProvider = Id,
-                ExternalId = item.Get("id").ToString()
-            };
-        }
-        catch (Exception ex)
-        {
-            if (!LogInvocationLimit(ex, "getArtist"))
-                _logger.LogError(ex, "JS getArtist failed on extension {Id}", Id);
-            return null;
-        }
-    }
-
-    private SearchResult MapJsResultToSearchResult(JsValue jsVal)
-    {
-        var result = new SearchResult();
-        if (jsVal.IsArray())
-        {
-            var arr = jsVal.AsArray();
-            foreach (var index in arr.GetOwnPropertyKeys())
-            {
-                var idxStr = index.ToString();
-                if (idxStr == "length" || !int.TryParse(idxStr, out _)) continue;
-
-                var itemVal = arr.Get(index);
-                if (!itemVal.IsObject()) continue;
-
-                var item = itemVal.AsObject();
-                var itemType = item.Get("item_type").ToString();
-
-                if (itemType == "track" || itemType == "song")
-                {
-                    var song = new Song
-                    {
-                        Id = $"ext-{Id}-song-{item.Get("id").ToString()}",
-                        Title = item.Get("name").ToString(),
-                        Artist = ParseJsArtists(item.Get("artists")),
-                        Album = item.Get("album").ToString(),
-                        ExternalProvider = Id,
-                        ExternalId = item.Get("id").ToString(),
-                        Duration = ParseJsDuration(item.Get("duration_ms")),
-                        Bitrate = ParseJsPositiveInt(item.Get("bitrate")),
-                        Isrc = item.Get("isrc")?.ToString() ?? "",
-                        Genre = item.Get("genre")?.ToString() ?? "",
-                        IsLocal = false
-                    };
-                    song.Artists.Add(song.Artist);
-                    result.Songs.Add(song);
-                }
-                else if (itemType == "album")
-                {
-                    var album = new Album
-                    {
-                        Id = $"ext-{Id}-album-{item.Get("id").ToString()}",
-                        Title = item.Get("name").ToString(),
-                        Artist = ParseJsArtists(item.Get("artists")),
-                        Year = ParseJsYear(item.Get("release_date")),
-                        ReleaseDate = item.Get("release_date").IsString() ? item.Get("release_date").AsString() : null,
-                        ExternalProvider = Id,
-                        ExternalId = item.Get("id").ToString()
-                    };
-                    result.Albums.Add(album);
-                }
-                else if (itemType == "artist")
-                {
-                    var artist = new Artist
-                    {
-                        Id = $"ext-{Id}-artist-{item.Get("id").ToString()}",
-                        Name = item.Get("name").ToString(),
-                        ExternalProvider = Id,
-                        ExternalId = item.Get("id").ToString()
-                    };
-                    result.Artists.Add(artist);
-                }
-            }
-        }
-        return result;
-    }
-
-    private string ParseJsArtists(JsValue val)
-    {
-        if (val.IsArray())
-        {
-            var arr = val.AsArray();
-            var artistsList = new List<string>();
-            foreach (var key in arr.GetOwnPropertyKeys())
-            {
-                var idxStr = key.ToString();
-                if (idxStr == "length" || !int.TryParse(idxStr, out _)) continue;
-
-                var artistVal = arr.Get(key);
-                if (artistVal.IsString()) artistsList.Add(artistVal.AsString());
-            }
-            if (artistsList.Count > 0) return string.Join(", ", artistsList);
-        }
-        return val.ToString();
-    }
-
-    private int? ParseJsDuration(JsValue val)
-    {
-        if (val.IsNumber()) return (int)(val.AsNumber() / 1000);
-        if (double.TryParse(val.ToString(), out var ms)) return (int)(ms / 1000);
-        return null;
-    }
-
-    private static int? ParseJsPositiveInt(JsValue value)
-    {
-        if (value.IsNumber())
-        {
-            var number = value.AsNumber();
-            return number is > 0 and <= int.MaxValue ? (int)number : null;
-        }
-
-        return int.TryParse(value.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) &&
-               parsed > 0
-            ? parsed
-            : null;
-    }
-
-    private int? ParseJsYear(JsValue val)
-    {
-        var str = val.ToString();
-        if (string.IsNullOrEmpty(str)) return null;
-        if (str.Length >= 4 && int.TryParse(str.Substring(0, 4), out var yr)) return yr;
-        return null;
-    }
 
     private static string ReadManifestString(JsonElement element, params string[] keys)
     {

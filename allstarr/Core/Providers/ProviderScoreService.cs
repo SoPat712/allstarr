@@ -233,7 +233,7 @@ public sealed class ProviderScoreService(IDbContextFactory<AllstarrDbContext> fa
         };
     }
 
-    private static IReadOnlyList<ProviderScore> Summarize(IEnumerable<Check> checks, IEnumerable<AudioSample> samples,
+    internal static IReadOnlyList<ProviderScore> Summarize(IEnumerable<Check> checks, IEnumerable<AudioSample> samples,
         IEnumerable<SongCheck> songs, IEnumerable<RealPlay> plays, DateTimeOffset now, string target)
     {
         var audio = samples.GroupBy(sample => sample.Provider, StringComparer.OrdinalIgnoreCase)
@@ -345,8 +345,4 @@ public sealed class ProviderScoreService(IDbContextFactory<AllstarrDbContext> fa
     }
 
     private static int? Score(ProviderScoreParts? parts) => parts == null ? null : parts.CappedAt ?? parts.Earned;
-
-    internal static IReadOnlyList<ProviderScore> ForTest(IEnumerable<(string Provider, string Capability, DateTimeOffset At, bool Passed, long? Latency, string? Reason)> rows,
-        DateTimeOffset now, IEnumerable<AudioSample>? samples = null, string target = "CdLossless", IEnumerable<SongCheck>? songs = null, IEnumerable<RealPlay>? plays = null) =>
-        Summarize(rows.Select(row => new Check(row.Provider, row.Capability, row.At, row.Passed, row.Latency, row.Reason)), samples ?? [], songs ?? [], plays ?? [], now, target);
 }

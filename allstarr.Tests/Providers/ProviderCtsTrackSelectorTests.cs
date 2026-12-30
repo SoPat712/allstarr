@@ -16,8 +16,7 @@ public sealed class ProviderCtsTrackSelectorTests
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
-        var selected = await selector.SelectAsync("monochrome", null, CancellationToken.None);
-        Assert.Null(selected);
+        Assert.Empty(await selector.SelectCandidatesAsync("monochrome", null, CancellationToken.None));
     }
 
     [Fact]
@@ -59,14 +58,12 @@ public sealed class ProviderCtsTrackSelectorTests
         }
 
         using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
-        var result = await selector.SelectAsync(
-            "deezer", null, CancellationToken.None);
+        var result = (await selector.SelectCandidatesAsync("deezer", null, CancellationToken.None))[0];
 
-        Assert.NotNull(result);
         Assert.Equal(2, result.CorpusSize);
-        var next = await selector.SelectAsync("deezer", null, CancellationToken.None);
+        var next = (await selector.SelectCandidatesAsync("deezer", null, CancellationToken.None))[0];
         Assert.Equal(new[] { "other-contributor", "selected" },
-            new[] { result.TrackId, next!.TrackId }.OrderBy(item => item, StringComparer.Ordinal));
+            new[] { result.TrackId, next.TrackId }.OrderBy(item => item, StringComparer.Ordinal));
     }
 
     [Fact]

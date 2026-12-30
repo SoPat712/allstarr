@@ -8,16 +8,6 @@ public static class AudioQualityPolicy
     public static IReadOnlyList<string> Steps { get; } =
         ["DataSaver", "High", "CdLossless", "HiResLossless", DefaultStep];
 
-    public static (string Apple, string Deezer, string Qobuz) ProviderCeilings(string step) => step switch
-    {
-        "DataSaver" => ("aac-96", "MP3_128", "MP3_320"),
-        "High" => ("aac-320", "MP3_320", "MP3_320"),
-        "CdLossless" => ("alac-16-44", "FLAC", "FLAC_16"),
-        "HiResLossless" => ("alac-24-96", "FLAC", "FLAC_24_LOW"),
-        DefaultStep => ("alac-24-192", "FLAC", "FLAC_24_HIGH"),
-        _ => throw new ArgumentException($"Audio quality step '{step}' is not supported.", nameof(step))
-    };
-
     public static ProviderAudioQuality RequestedQuality(string step) => step switch
     {
         "DataSaver" => ProviderAudioQuality.DataSaver,

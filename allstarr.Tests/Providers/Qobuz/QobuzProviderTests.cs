@@ -30,7 +30,6 @@ public class QobuzProviderTests
         _bundleServiceMock = new Mock<QobuzBundleService>(bundleHttpClientFactoryMock.Object, bundleLogger) { CallBase = false };
         _bundleServiceMock.Setup(b => b.GetAppIdAsync(It.IsAny<CancellationToken>())).ReturnsAsync("fake-app-id-12345");
         _bundleServiceMock.Setup(b => b.GetSecretsAsync()).ReturnsAsync(new List<string> { "fake-secret" });
-        _bundleServiceMock.Setup(b => b.GetSecretAsync(It.IsAny<int>())).ReturnsAsync("fake-secret");
 
         _loggerMock = new Mock<ILogger<QobuzProvider>>();
 

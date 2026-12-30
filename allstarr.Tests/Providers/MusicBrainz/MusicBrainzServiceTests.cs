@@ -235,7 +235,6 @@ public sealed class MusicBrainzServiceTests
 
         Assert.Empty(await service.SearchRecordingsAsync("Missing song", "Missing artist"));
 
-        Assert.Equal(temporaryIdentity, service.ConfiguredUserAgent);
         Assert.Equal("brainzmash:ws2", service.ConfiguredSourceRevision);
         Assert.Equal(temporaryIdentity, Assert.Single(handler.UserAgents));
     }

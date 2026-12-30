@@ -88,9 +88,6 @@ public sealed record ExtensionSdkManifest(
 public sealed record VerifiedExtensionPackage(
     ExtensionSdkManifest Manifest,
     string Sha256,
-    long ArchiveBytes,
-    long ExpandedBytes,
-    int FileCount,
     string PackageRoot,
     string ContentSha256);
 
@@ -202,8 +199,7 @@ public static partial class ExtensionSdkV1
         string extractionRoot)
     {
         if (!File.Exists(archivePath)) throw new FileNotFoundException("Extension package was not found.", archivePath);
-        var archiveLength = new FileInfo(archivePath).Length;
-        if (archiveLength is <= 0 or > MaximumArchiveBytes) throw new ExtensionSdkValidationException("Extension archive size is outside SDK v1 limits.");
+        if (new FileInfo(archivePath).Length is <= 0 or > MaximumArchiveBytes) throw new ExtensionSdkValidationException("Extension archive size is outside SDK v1 limits.");
         using var archiveHashStream = new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read);
         var actualSha256 = Convert.ToHexString(SHA256.HashData(archiveHashStream)).ToLowerInvariant();
         if (!Sha256Pattern().IsMatch(expectedSha256) || !CryptographicOperations.FixedTimeEquals(
@@ -245,7 +241,7 @@ public static partial class ExtensionSdkV1
             File.WriteAllText(manifestPath, manifestJson);
         }
         var manifest = ParseManifest(manifestJson);
-        return new(manifest, actualSha256, archiveLength, expanded, count, extractionFull,
+        return new(manifest, actualSha256, extractionFull,
             ComputePackageContentSha256(extractionFull));
     }
 
