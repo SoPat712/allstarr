@@ -63,7 +63,6 @@ public sealed class LegacyMappingReadinessContractTests
         Assert.Contains("ITrackMatchRepository", orchestration, StringComparison.Ordinal);
         Assert.Contains("PlaylistMaterializationJobHandler", orchestration, StringComparison.Ordinal);
         Assert.DoesNotContain("PersistAutomatedTrackMatchCommand", service, StringComparison.Ordinal);
-        Assert.Contains("MatchSourceTracksAsync", service, StringComparison.Ordinal);
         Assert.Contains("TrackMatchRecord", service, StringComparison.Ordinal);
     }
 

@@ -32,7 +32,6 @@ public sealed class OdesliLookupException(bool retryable, TimeSpan? retryAfter =
 /// <summary>Cached, bounded cross-provider track links.</summary>
 public class OdesliService(
     IHttpClientFactory httpClientFactory,
-    ILogger<OdesliService> logger,
     IApplicationCache cache,
     IOptions<OdesliSettings>? settings = null,
     ApplicationCacheRequestCoalescer? coalescer = null,
@@ -44,34 +43,6 @@ public class OdesliService(
     private readonly PlatformLinkResolverChain _chain = new(httpClientFactory.CreateClient("Odesli"),
         timeProvider ?? TimeProvider.System, musicBrainz);
     private readonly ApplicationCacheRequestCoalescer _coalescer = coalescer ?? new(new ApplicationCacheActivityMetrics());
-
-    public Task<string?> ConvertTidalToSpotifyIdAsync(string tidalTrackId, CancellationToken cancellationToken = default) =>
-        TranslateTrackUrlAsync(BuildTrackUrl("tidal", tidalTrackId)!, "spotify", cancellationToken);
-
-    public async Task<string?> TranslateTrackUrlAsync(string sourceUrl, string targetProvider, CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            return (await GetTrackLinksAsync(sourceUrl, cancellationToken)).GetValueOrDefault(NormalizeProviderId(targetProvider));
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (Exception error)
-        {
-            logger.LogDebug("Cross-provider translation unavailable ({ErrorType})", error.GetType().Name);
-            return null;
-        }
-    }
-
-    public async Task<string?> TranslateCachedTrackUrlAsync(string sourceUrl, string targetProvider,
-        CancellationToken cancellationToken = default, bool allowMusicBrainz = true)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (ParseTrackUrl(sourceUrl) is not { } source) return null;
-        var key = LinkCacheKey(BuildTrackUrl(source.Provider, source.Id)!, allowMusicBrainz);
-        var cached = await cache.GetAsync<Dictionary<string, string>>(key);
-        cancellationToken.ThrowIfCancellationRequested();
-        return cached?.GetValueOrDefault(NormalizeProviderId(targetProvider));
-    }
 
     public async Task<IReadOnlyDictionary<string, string>> GetTrackLinksAsync(string sourceUrl, CancellationToken cancellationToken,
         string? isrc = null, string? title = null, string? artist = null, bool allowMusicBrainz = true)

@@ -547,7 +547,7 @@ public sealed partial class LibraryIndexServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Upsert_IsScopedIdempotentAndReturnsMatchCandidatesWithoutMediaPayloads()
+    public async Task Upsert_IsScopedIdempotentAndListsSongsWithoutMediaPayloads()
     {
         var context = Context(_userA, "principal-a");
         var input = Input() with
@@ -563,7 +563,6 @@ public sealed partial class LibraryIndexServiceTests : IAsyncLifetime
         _clock.UtcNow = _clock.UtcNow.AddMinutes(15);
         var updated = await _service.UpsertAsync(context, input with { Title = "Updated title" });
         var listed = await _service.ListAsync(context, "music");
-        var candidates = await _service.GetMatchCandidatesAsync(context, "music");
 
         Assert.Equal(created.Id, updated.Id);
         Assert.Equal(_clock.UtcNow, updated.IndexedAt);
@@ -573,9 +572,8 @@ public sealed partial class LibraryIndexServiceTests : IAsyncLifetime
         Assert.Equal("deezer-track", item.ProviderTrackIds["deezer"]);
         Assert.Equal("jellyfin", item.DurationProvenance);
         Assert.Equal(input.DurationRetrievedAt, item.DurationRetrievedAt);
-        var candidate = Assert.Single(candidates);
-        Assert.Equal("local-item", candidate.BackendItemId);
-        Assert.Equal(240_000, candidate.DurationMilliseconds);
+        Assert.Equal("local-item", item.BackendItemId);
+        Assert.Equal(240_000, item.DurationMilliseconds);
         await using var db = await _factory.CreateDbContextAsync();
         Assert.Single(await db.LibraryTracks.ToListAsync());
         // Indexing a song is logged, not recorded as Activity; the scan's summary stands for it.
@@ -609,7 +607,6 @@ public sealed partial class LibraryIndexServiceTests : IAsyncLifetime
         _libraryAccess.Setup(service => service.ResolveAsync(viewer, It.IsAny<CancellationToken>()))
             .ReturnsAsync(BackendLibraryAccess.Unavailable);
         Assert.Empty(await _service.ListAsync(viewer, "music"));
-        Assert.Empty(await _service.GetMatchCandidatesAsync(viewer, "music"));
     }
 
     [Fact]
@@ -729,7 +726,7 @@ public sealed partial class LibraryIndexServiceTests : IAsyncLifetime
         var indexed = await _service.UpsertAsync(context, Input() with { MusicBrainzRecordingId = mbid });
         Assert.Null(indexed.CanonicalRecordingId);
         Assert.Equal(mbid, indexed.MusicBrainzRecordingId);
-        Assert.Single(await _service.GetMatchCandidatesAsync(context, "music"));
+        Assert.Single(await _service.ListAsync(context, "music"));
         await using var verification = await _factory.CreateDbContextAsync();
         Assert.Equal(2, await verification.CanonicalRecordings.CountAsync());
         Assert.False(await verification.RecordingIdentifiers.AnyAsync(item =>

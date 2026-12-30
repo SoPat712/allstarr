@@ -161,7 +161,7 @@ public sealed class ApplePriorityRematchIntegrationTests
 
         var commands = new TrackMatchCommandService(factory, matcher, new ProviderAccountResolver(factory),
             clock, new TestBackendLibraryAccess(factory, "music"), playableSearch,
-            providerGateway: gateway, registry: registry);
+            registry: registry);
         var jobOptions = new DurableJobOptions();
         var queue = new DurableJobQueue(factory, jobOptions, new JobPayloadPolicy(jobOptions), clock,
             new DurableJobContextAuthorizer(factory));

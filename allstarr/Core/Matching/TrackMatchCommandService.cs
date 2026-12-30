@@ -18,25 +18,12 @@ public sealed record ManualAuthorityRevision(Guid Id, long Revision);
 public sealed record ResolveTrackMatchCommand(
     string TargetType,
     Guid? LibraryTrackId = null,
-    string? BackendItemId = null,
     string? ExternalProvider = null,
     string? ExternalId = null,
     string? Reason = null,
     string AuthorityScope = "personal",
     ManualAuthorityRevision? ExpectedAuthority = null,
     string? ExpectedMatchRevision = null);
-
-public sealed record AutomatedSourceMatchResult(
-    string ProviderId,
-    string ExternalId,
-    TrackMatchReviewState State,
-    string? LocalBackendItemId,
-    string? Title,
-    string? Artist,
-    string? Album,
-    long? DurationMilliseconds,
-    string? Isrc,
-    double Confidence);
 
 public sealed record DurableProviderRoute(string ProviderId, string ExternalId, bool IsManual = false);
 
@@ -70,17 +57,6 @@ public sealed record TrackMatchResolutionData(
     IReadOnlyList<ProviderTrackIdentityRecord> ProviderIdentities,
     IReadOnlyList<ManualTrackOverrideRecord> ActiveOverrides,
     IReadOnlyList<TrackMatchRecord> LatestDecisions);
-
-public sealed record SourceTrackSeed(
-    string ProviderId,
-    string ExternalId,
-    string Title,
-    string Artist,
-    string? Album,
-    long? DurationMilliseconds,
-    string? Isrc,
-    string? ArtworkReference,
-    string ProviderRevision);
 
 public enum TrackMatchCommandFailure
 {
@@ -127,21 +103,11 @@ public sealed record ManualTrackAuthorityCommandResult(
     bool Succeeded,
     TrackMatchCommandFailure Failure = TrackMatchCommandFailure.None,
     string? Error = null,
-    Guid? ExternalSnapshotId = null,
-    Guid? ReleasedProviderIdentityId = null);
+    Guid? ExternalSnapshotId = null);
 
 public interface ITrackMatchRepository
 {
     bool SupportsExternalMatching => false;
-
-    Task<int> EnsureSourceSnapshotsAsync(
-        IReadOnlyCollection<SourceTrackSeed> sourceTracks,
-        CancellationToken cancellationToken = default);
-
-    Task<IReadOnlyList<AutomatedSourceMatchResult>> MatchSourceTracksAsync(
-        IReadOnlyCollection<SourceTrackSeed> sourceTracks,
-        string correlationId,
-        CancellationToken cancellationToken = default);
 
     Task<TrackMatchDetailData> GetDetailAsync(
         TrackMatchActor actor,
@@ -207,11 +173,6 @@ public interface ITrackMatchRepository
         long expectedRevision,
         CancellationToken cancellationToken = default);
 
-    Task<ManualTrackOverrideRecord?> GetActiveOverrideAsync(
-        ProtocolExecutionContext context,
-        Guid externalSnapshotId,
-        CancellationToken cancellationToken = default);
-
     Task<ExternalMetadataSnapshotRecord?> FindSnapshotAsync(
         Guid externalSnapshotId,
         CancellationToken cancellationToken = default);
@@ -253,19 +214,6 @@ public interface ITrackMatchRepository
         CancellationToken cancellationToken = default,
         string authorityScope = "personal");
 
-    Task<TrackMatchCommandResult> ClearSpotifyAsync(
-        TrackMatchActor actor,
-        string spotifyId,
-        string correlationId,
-        CancellationToken cancellationToken = default);
-
-    Task<TrackMatchCommandResult> ResolveSpotifyAsync(
-        TrackMatchActor actor,
-        string spotifyId,
-        ResolveTrackMatchCommand command,
-        string correlationId,
-        CancellationToken cancellationToken = default);
-
     Task<TrackMatchCommandResult> ResolveSnapshotAsync(
         TrackMatchActor actor,
         Guid externalSnapshotId,
@@ -282,7 +230,6 @@ public sealed partial class TrackMatchCommandService(
     IBackendLibraryAccessResolver libraryAccess,
     TrackMatchPlayableSearch? playableSearch = null,
     IEffectiveProviderPolicyResolver? effectivePolicies = null,
-    IProtocolProviderGateway? providerGateway = null,
     RecordingOdesliEnrichmentQueue? crossLinks = null, IProviderRegistry? registry = null,
     IConfiguration? configuration = null, MatchLibrarySearch? librarySearch = null,
     ILibraryIndexService? libraryIndex = null,

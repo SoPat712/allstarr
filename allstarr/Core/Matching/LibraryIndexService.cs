@@ -73,11 +73,6 @@ public interface ILibraryIndexService
         string backendLibraryId,
         CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<LocalTrackMatchCandidate>> GetMatchCandidatesAsync(
-        ProtocolExecutionContext executionContext,
-        string backendLibraryId,
-        CancellationToken cancellationToken = default);
-
     Task<IReadOnlyDictionary<string, string>> FindKnownRecordingTracksAsync(
         ProtocolExecutionContext context, IReadOnlyList<LibraryRecordingLookup> recordings,
         CancellationToken cancellationToken = default);
@@ -378,21 +373,6 @@ public sealed partial class LibraryIndexService : ILibraryIndexService
                 .ToListAsync(cancellationToken))
             .Select(Map)
             .ToList();
-    }
-
-    public async Task<IReadOnlyList<LocalTrackMatchCandidate>> GetMatchCandidatesAsync(
-        ProtocolExecutionContext executionContext,
-        string backendLibraryId,
-        CancellationToken cancellationToken = default)
-    {
-        _ = RequireScope(executionContext, backendLibraryId);
-        EnsureStorageReady();
-        var access = await _libraryAccess.ResolveAsync(executionContext, cancellationToken);
-        await using var db = await _contextFactory.CreateDbContextAsync(cancellationToken);
-        var tracks = await LibraryTrackAccess.Query(db, executionContext, access).Where(track => track.BackendLibraryId == backendLibraryId)
-            .OrderBy(track => track.Id)
-            .ToListAsync(cancellationToken);
-        return tracks.Select(LocalCopyPreference.ToCandidate).ToList();
     }
 
     private static Core.Identity.AllstarrPrincipal RequireScope(

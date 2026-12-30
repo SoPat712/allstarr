@@ -23,7 +23,7 @@ namespace allstarr.Tests;
 
 public sealed partial class MigrationWizardFlowTests : IAsyncLifetime
 {
-    private readonly Guid owner = Guid.NewGuid(), other = Guid.NewGuid(), account = Guid.NewGuid();
+    private readonly Guid owner = Guid.NewGuid(), other = Guid.NewGuid(), account = Guid.NewGuid(), localOne = Guid.NewGuid();
     private readonly SystemPlatformClock clock = new();
     private readonly Mock<IProviderPlaylistCapability> reader = new(MockBehavior.Strict);
     private readonly Mock<IProviderRouter> router = new(MockBehavior.Strict);
@@ -66,7 +66,7 @@ public sealed partial class MigrationWizardFlowTests : IAsyncLifetime
             });
             db.LibraryTracks.Add(new()
             {
-                Id = Guid.NewGuid(),
+                Id = localOne,
                 OwnerUserId = owner,
                 Protocol = "jellyfin",
                 BackendInstanceId = "main",
@@ -299,7 +299,7 @@ public sealed partial class MigrationWizardFlowTests : IAsyncLifetime
         var collection = status.Collections.Single(item => item.SourceId == "owned");
         var page = await Service().ReviewAsync(Context(owner), run, collection.Id, 0, 100, default);
         var fixedMatch = await matches.ResolveSnapshotAsync(new(owner, false), page[1].ExternalSnapshotId,
-            new("local", BackendItemId: "local-one"), "review", default);
+            new("local", localOne), "review", default);
         Assert.True(fixedMatch.Succeeded);
         var priorReceipt = collection.Collection.ReceiptRunId;
         await Service().ChangeAsync(Context(owner), run, "apply", null, default);
@@ -369,7 +369,7 @@ public sealed partial class MigrationWizardFlowTests : IAsyncLifetime
         await Finish(run);
         await using (var hearts = factory.CreateDbContext()) Assert.Single(await hearts.FavoriteStates.Where(item => item.IsFavorite).ToArrayAsync());
         var fixedMatch = await matches.ResolveSnapshotAsync(new(owner, false), page[1].ExternalSnapshotId,
-            new("local", BackendItemId: "local-one"), "review", default);
+            new("local", localOne), "review", default);
         Assert.True(fixedMatch.Succeeded);
         Assert.Equal(2, (await AssertEquation(run)).Total.Accepted);
         await Service().ChangeAsync(Context(owner), run, "apply", null, default);

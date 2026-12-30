@@ -37,8 +37,7 @@ public sealed class OdesliServiceTests
         Assert.Equal("abc123", links["spotify"]);
         Assert.Equal("81", links["apple-musickit"]);
         Assert.Equal("91", links["deezer"]);
-        Assert.Equal("abc123", await service.ConvertTidalToSpotifyIdAsync("42"));
-        Assert.Equal("abc123", await service.TranslateCachedTrackUrlAsync(Source, "spotify"));
+        Assert.Equal("abc123", (await service.GetTrackLinksAsync(OdesliService.BuildTrackUrl("tidal", "42")!, default))["spotify"]);
         Assert.Equal(new[] { "song.link", "api.unitune.art" }, handler.Hosts);
         Assert.Contains("text/html", handler.Accepts[0]);
     }
@@ -158,7 +157,7 @@ public sealed class OdesliServiceTests
             {"linksByPlatform":{"tidal":{"url":"https://tidal.com/browse/track/42"},
             "spotify":{"url":"https://open.spotify.com/track/abc123"}}}
             """)));
-        Assert.Equal("abc123", await Create(handler, apiKey: "fixture-key").ConvertTidalToSpotifyIdAsync("42"));
+        Assert.Equal("abc123", (await Create(handler, apiKey: "fixture-key").GetTrackLinksAsync(Source, default))["spotify"]);
         Assert.Equal("api.song.link", Assert.Single(handler.Hosts));
     }
 
@@ -285,18 +284,6 @@ public sealed class OdesliServiceTests
     }
 
     [Fact]
-    public async Task FailedTranslation_DoesNotLogKeysOrRequestUrls()
-    {
-        var logger = new Mock<Microsoft.Extensions.Logging.ILogger<OdesliService>>();
-        var handler = new Handler((_, _) => throw new HttpRequestException("private-key https://api.song.link/?key=private-key"));
-        Assert.Null(await Create(handler, apiKey: "private-key", logger: logger.Object).ConvertTidalToSpotifyIdAsync("42"));
-        var entry = Assert.Single(logger.Invocations, call => call.Method.Name == "Log");
-        Assert.DoesNotContain("private-key", entry.Arguments[2].ToString(), StringComparison.Ordinal);
-        Assert.DoesNotContain("api.song.link", entry.Arguments[2].ToString(), StringComparison.Ordinal);
-        Assert.Null(entry.Arguments[3]);
-    }
-
-    [Fact]
     public async Task ChainDeadline_KeepsPartialLinksAndStopsFallback()
     {
         var clock = new ManualTimeProvider();
@@ -317,12 +304,14 @@ public sealed class OdesliServiceTests
         var handler = new Handler((request, _) =>
         {
             if (request.RequestUri!.Host == "song.link") return Task.FromResult(Text(WebLinks));
+            if (cancel.IsCancellationRequested) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             cancel.Cancel();
             throw new OperationCanceledException(cancel.Token);
         });
         var service = Create(handler);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.GetTrackLinksAsync(Source, cancel.Token));
-        Assert.Null(await service.TranslateCachedTrackUrlAsync(Source, "spotify"));
+        Assert.Equal("abc123", (await service.GetTrackLinksAsync(Source, default))["spotify"]);
+        Assert.Equal(new[] { "song.link", "api.unitune.art", "song.link", "api.unitune.art" }, handler.Hosts);
     }
 
     [Theory]
@@ -459,17 +448,15 @@ public sealed class OdesliServiceTests
         Assert.Equal("92", (await service.GetTrackLinksAsync(Source, default, "USABC1234567"))["deezer"]);
         Assert.False((await service.GetTrackLinksAsync(Source, default, "USABC1234567", allowMusicBrainz: false))
             .ContainsKey("deezer"));
-        Assert.Equal("92", await service.TranslateCachedTrackUrlAsync(Source, "deezer"));
-        Assert.Null(await service.TranslateCachedTrackUrlAsync(Source, "deezer", allowMusicBrainz: false));
         Assert.Equal(reads, handler.Hosts.Count);
     }
 
     internal static OdesliService Create(HttpMessageHandler handler, TimeProvider? timeProvider = null, string? apiKey = null,
-        Microsoft.Extensions.Logging.ILogger<OdesliService>? logger = null, MusicBrainzService? musicBrainz = null, string? musicLinkKey = null,
+        MusicBrainzService? musicBrainz = null, string? musicLinkKey = null,
         string? songPortKey = null)
     {
         CacheExtensions.InitializeCacheSettings(Mock.Of<IServiceProvider>());
-        return new(Factory(handler), logger ?? NullLogger<OdesliService>.Instance, new TestMemoryApplicationCache(),
+        return new(Factory(handler), new TestMemoryApplicationCache(),
             Options.Create(new OdesliSettings { Enabled = true, RateLimitMs = 1000, ApiKey = apiKey }),
             timeProvider: timeProvider ?? new ManualTimeProvider(), musicBrainz: musicBrainz,
             musicLink: Options.Create(new MusicLinkSettings { ApiKey = musicLinkKey }),

@@ -206,7 +206,7 @@ public sealed partial class PlaylistPersistenceServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SnapshotMatchOverridePreviewAndRun_AreScopedOrderedAndIdempotent()
+    public async Task SnapshotMatchOverrideAndPreview_AreScopedOrderedAndIdempotent()
     {
         var context = Context(_userA, "principal-a");
         var first = await _matches.CaptureSnapshotAsync(context, Snapshot(1, "track-1"));
@@ -257,14 +257,6 @@ public sealed partial class PlaylistPersistenceServiceTests : IAsyncLifetime
         Assert.Equal(2, pinned.DecisionVersion);
         preview = await _playlists.ReadPreviewAsync(context, link.Id, source.Id);
         Assert.Equal(TrackMatchState.Pinned, preview.Entries[0].State);
-
-        await using var db = await _factory.CreateDbContextAsync();
-        var sourceEntry = await db.PlaylistSourceEntries.OrderBy(item => item.SourcePosition).FirstAsync();
-        var runInput = new PlaylistRunInput(source.Id, 1, "run-one", "rules-v1", PlaylistMaterializationMode.Reconcile, PlaylistSyncState.Succeeded, "target-v1");
-        var result = new PlaylistRunEntryInput(sourceEntry.Id, decision.Id, _localTrack, 0, 0, PlaylistEntryOutcome.Reused, null, "{}");
-        var run = await _playlists.RecordRunAsync(context, link.Id, runInput, [result]);
-        Assert.Equal(run.Id, (await _playlists.RecordRunAsync(context, link.Id, runInput, [result])).Id);
-        Assert.Single(await db.PlaylistSyncEntryResults.ToListAsync());
     }
 
     [Fact]
@@ -527,7 +519,8 @@ public sealed partial class PlaylistPersistenceServiceTests : IAsyncLifetime
         Assert.Equal(link.Id, (await _playlists.GetLinkAsync(Context(_userB, "principal-b", admin: true), link.Id)).Id);
         var foreignContext = new ProtocolExecutionContext(ProtocolKind.Jellyfin, "backend", "foreign", new AllstarrPrincipal(Guid.CreateVersion7(), "jellyfin", "backend", "foreign", "foreign", false), "correlation", _now.AddMinutes(1), CancellationToken.None);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _playlists.GetLinkAsync(foreignContext, link.Id));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _matches.GetActiveOverrideAsync(Context(_userB, "principal-b"), snapshot.Id));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _matches.SetOverrideAsync(Context(_userB, "principal-b"),
+            new ManualOverrideInput(snapshot.Id, ManualOverrideDecision.Reject, null, "not theirs")));
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => _playlists.UpdateLinkAsync(context, link.Id, new PlaylistLinkUpdate(99, link.Mode, link.MaterializationMode, "rules-v2", "policy-v2", null, null, false, true, true, true, true)));
         await Assert.ThrowsAsync<ArgumentException>(() => _matches.CaptureSnapshotAsync(context, Snapshot(2, "unsafe") with { PayloadJson = "{\"accessToken\":\"raw-secret\"}" }));
         await Assert.ThrowsAsync<ArgumentException>(() => _matches.CaptureSnapshotAsync(context, Snapshot(3, "audio") with { PayloadJson = "{\"audio\":\"data:audio/flac;base64,AAAA\"}" }));

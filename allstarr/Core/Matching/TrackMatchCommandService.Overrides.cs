@@ -138,7 +138,6 @@ public sealed partial class TrackMatchCommandService
                 correlationId,
                 ManualTrackAuthorityPolicy.RematchPolicyVersion,
                 context,
-                released.ReleasedProviderIdentityId,
                 ConcurrentWriteRetries,
                 cancellationToken),
             cancellationToken);
@@ -227,20 +226,6 @@ public sealed partial class TrackMatchCommandService
         return new(
             true,
             ExternalSnapshotId: snapshot.Id);
-    }
-
-    public async Task<ManualTrackOverrideRecord?> GetActiveOverrideAsync(
-        ProtocolExecutionContext context,
-        Guid externalSnapshotId,
-        CancellationToken cancellationToken = default)
-    {
-        var actor = context.RequireActor();
-        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
-        var snapshot = await OwnedSnapshotAsync(db, actor, externalSnapshotId, cancellationToken);
-
-        return (await ManualTrackOverrides.ReadAsync(db, snapshot,
-            actor.EffectiveUserId ?? throw new UnauthorizedAccessException("A user owner is required."),
-            cancellationToken)).Effective;
     }
 
     public async Task<ManualTrackOverrideRecord?> FindOverrideAsync(

@@ -765,10 +765,10 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         Assert.Equal(6, rematch.DecisionVersion);
         await AssertActiveOverride(ManualOverrideDecision.Pin);
 
-        var previous = await _trackMatches.GetActiveOverrideAsync(Context(), externalId);
+        var previous = await ActiveOverrideAsync(externalId);
         var rejected = await _trackMatches.ResolveSnapshotAsync(
             actor, externalId, new ResolveTrackMatchCommand("reject",
-                ExpectedAuthority: new(previous!.Id, previous.Revision)), "reject");
+                ExpectedAuthority: new(previous.Id, previous.Revision)), "reject");
         Assert.True(rejected.Succeeded);
         var rejectedRematch = await _trackMatches.RematchSnapshotAsync(
             actor, externalId, "forced-rematch-rejected");
@@ -1089,7 +1089,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             "manual-provider-review");
 
         Assert.True(result.Succeeded);
-        var previous = await _trackMatches.GetActiveOverrideAsync(Context(), externalSnapshotId);
+        var previous = await ActiveOverrideAsync(externalSnapshotId);
         Assert.True((await _trackMatches.ResolveSnapshotAsync(
             new TrackMatchActor(_user, false),
             externalSnapshotId,
@@ -1097,7 +1097,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
                 "provider",
                 ExternalProvider: "deezer",
                 ExternalId: "manual-deezer-track",
-                ExpectedAuthority: new(previous!.Id, previous.Revision)),
+                ExpectedAuthority: new(previous.Id, previous.Revision)),
             "manual-provider-review-repeat")).Succeeded);
         await using var verify = await _factory.CreateDbContextAsync();
         var snapshot = await verify.ExternalMetadataSnapshots.SingleAsync(item =>
@@ -1120,22 +1120,6 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             .ReadByLinkIdAsync(_user, _link);
         Assert.Equal("external", Assert.Single(projection!.Entries).RouteKind);
         Assert.Equal("deezer", Assert.Single(projection.Entries).RouteProviderId);
-    }
-
-    [Fact]
-    public async Task Automated_source_projection_keeps_provider_choice_over_automatic_local_match()
-    {
-        _source.Snapshot = Snapshot("manual-provider-precedence", Entry(0, "entry", "source-1", "One"));
-        var refresh = await _service.RefreshAsync(Context(), _link);
-        await using var db = await _factory.CreateDbContextAsync();
-        var snapshot = await db.PlaylistSourceEntries.Where(item => item.PlaylistSourceSnapshotId == refresh.SnapshotId)
-            .Select(item => item.ExternalMetadataSnapshotId).SingleAsync();
-        Assert.True((await _trackMatches.ResolveSnapshotAsync(new(_user, false), snapshot,
-            new("provider", ExternalProvider: "deezer", ExternalId: "chosen-track"), "pin")).Succeeded);
-        var result = Assert.Single(await _trackMatches.MatchSourceTracksAsync(
-            [new SourceTrackSeed("fixture", "source-1", "One", "Artist", "Album", 180000, null, null, "1")], "project"));
-        Assert.Equal(TrackMatchReviewState.Pinned, result.State);
-        Assert.Null(result.LocalBackendItemId);
     }
 
     [Fact]
@@ -1600,16 +1584,13 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
     {
         await SetLink(importMode: mode);
         _target.Seed("someone-elses-playlist", ["manual"]);
-        _target.FindSeededPlaylist = true;
         _source.Snapshot = Snapshot("new-target", Entry(0, "one", "source-1", "One"));
 
         await _service.RunAsync(Context(), new(_link, 1031));
         Assert.Null(_target.LastWrite!.BackendPlaylistId);
-        Assert.Equal(0, _target.FindCalls);
         await _service.RunAsync(Context(), new(_link, 1032));
         Assert.Equal("target-created", _target.LastWrite!.BackendPlaylistId);
         Assert.Equal(BackendPlaylistWriteMode.Reconcile, _target.LastWrite.Mode);
-        Assert.Equal(0, _target.FindCalls);
     }
 
     [Theory]
@@ -2089,7 +2070,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         await _service.RunAsync(Context(), new(_link, 73));
 
         var reader = new DurablePlaylistProjectionReader(_factory, new TestBackendLibraryAccess(_factory, "music"));
-        var projection = await reader.ReadByNameAsync(_user, "Provider Mix");
+        var projection = await reader.ReadByLinkIdAsync(_user, _link);
         var projectionByLink = await reader.ReadByLinkIdAsync(null, _link);
 
         Assert.NotNull(projection);
@@ -2207,7 +2188,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Download))
             .Returns(["qobuz"]);
         var projection = await new DurablePlaylistProjectionReader(_factory, new TestBackendLibraryAccess(_factory, "music"), gateway.Object)
-            .ReadByNameAsync(_user, "Provider Mix");
+            .ReadByLinkIdAsync(_user, _link);
 
         Assert.NotNull(projection);
         Assert.Equal(3, projection.TotalCount);
@@ -2507,7 +2488,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             "[]"));
 
         var reader = new DurablePlaylistProjectionReader(_factory, new TestBackendLibraryAccess(_factory, "music"));
-        var active = await reader.ReadByNameAsync(_user, "Provider Mix");
+        var active = await reader.ReadByLinkIdAsync(_user, _link);
         Assert.NotNull(active);
         Assert.Equal(first.SnapshotId, active.SnapshotId);
         Assert.True(active.HasNewerSourceGeneration);
@@ -2524,7 +2505,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             await db.SaveChangesAsync();
         }
 
-        active = await reader.ReadByNameAsync(_user, "Provider Mix");
+        active = await reader.ReadByLinkIdAsync(_user, _link);
         Assert.NotNull(active);
         Assert.Equal(building.Id, active.SnapshotId);
         Assert.False(active.HasNewerSourceGeneration);
@@ -2601,7 +2582,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
 
         var restartedFactory = new DbFactory(_database.Options);
         var projection = await new DurablePlaylistProjectionReader(restartedFactory, new TestBackendLibraryAccess(restartedFactory, "music"))
-            .ReadByNameAsync(_user, "Provider Mix");
+            .ReadByLinkIdAsync(_user, _link);
         Assert.NotNull(projection);
         Assert.Equal(1, projection.TotalCount);
         Assert.Equal(1, projection.LocalCount);
@@ -2773,6 +2754,13 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         var match = await db.TrackMatches.OrderByDescending(item => item.DecisionVersion).FirstAsync();
         change(match);
         await db.SaveChangesAsync();
+    }
+
+    private async Task<ManualTrackOverrideRecord> ActiveOverrideAsync(Guid externalSnapshotId)
+    {
+        await using var db = await _factory.CreateDbContextAsync();
+        return await db.ManualTrackOverrides.AsNoTracking().SingleAsync(item =>
+            item.ExternalSnapshotId == externalSnapshotId && item.RevokedAt == null);
     }
 
     private ProtocolExecutionContext Context() => new(ProtocolKind.Jellyfin, "backend", "principal",
@@ -2951,20 +2939,18 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             return Task.FromResult(new BackendPlaylistTargetResult<bool>(BackendPlaylistTargetStatus.Success, true));
         }
         public bool IgnoreRemovals { get; set; }
-        public bool FindSeededPlaylist { get; set; }
         public BackendPlaylistTargetCapabilities Capabilities => new(true, true, true, true, true, true, CanWriteArtwork, true, true);
         public BackendPlaylistTargetStatus ReadStatus { get; set; } = BackendPlaylistTargetStatus.Success;
         public BackendPlaylistTargetStatus WriteStatus { get; set; } = BackendPlaylistTargetStatus.Success;
         public string? ErrorCode { get; set; }
         public string? ArtworkReference { get; set; }
-        public int FindCalls { get; private set; }
         public int ReadCalls { get; private set; }
         public int WriteCalls { get; private set; }
         public int CreateCalls { get; private set; }
         public string? RecoveryPlaylistId { get; set; }
         public string[]? FailedWriteMembers { get; set; }
         public string? ReadReturnedPlaylistId { get; set; }
-        public int TotalCalls => FindCalls + ReadCalls + WriteCalls;
+        public int TotalCalls => ReadCalls + WriteCalls;
         public int ReportedTrackCountAdjustment { get; set; }
         public long ReportedDurationAdjustmentMilliseconds { get; set; }
         public TaskCompletionSource? WriteStarted { get; set; }
@@ -2987,13 +2973,6 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             Task.FromResult(new BackendPlaylistTargetResult<IReadOnlyList<BackendPlaylistSummary>>(BackendPlaylistTargetStatus.Success, []));
         public Task<BackendPlaylistTargetResult<BackendPlaylistArtwork>> ReadArtworkAsync(BackendPlaylistTargetContext context, string backendPlaylistId, string? artworkReference, CancellationToken cancellationToken) =>
             Task.FromResult(new BackendPlaylistTargetResult<BackendPlaylistArtwork>(BackendPlaylistTargetStatus.NotFound));
-        public Task<BackendPlaylistTargetResult<BackendPlaylistSnapshot?>> FindByNameAsync(BackendPlaylistTargetContext context, string name, CancellationToken cancellationToken)
-        {
-            FindCalls++; Contexts.Add(context);
-            return Task.FromResult(FindSeededPlaylist && LastSnapshot != null
-                ? new BackendPlaylistTargetResult<BackendPlaylistSnapshot?>(BackendPlaylistTargetStatus.Success, LastSnapshot)
-                : new BackendPlaylistTargetResult<BackendPlaylistSnapshot?>(BackendPlaylistTargetStatus.NotFound, ErrorCode: ErrorCode));
-        }
         public Task<BackendPlaylistTargetResult<BackendPlaylistSnapshot>> ReadAsync(BackendPlaylistTargetContext context, string backendPlaylistId, CancellationToken cancellationToken)
         {
             ReadCalls++; Contexts.Add(context);

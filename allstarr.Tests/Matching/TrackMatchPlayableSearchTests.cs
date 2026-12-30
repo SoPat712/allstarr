@@ -281,48 +281,22 @@ public sealed class TrackMatchPlayableSearchTests
         gateway.Verify(item => item.SearchMatchingSongsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<int>()), Times.Never);
     }
     [Fact]
-    public void Provider_eligibility_comes_from_streaming_routes()
+    public async Task Provider_eligibility_comes_from_the_viewers_playable_routes()
     {
+        var viewer = Context(Guid.CreateVersion7()).RequireActor();
         var gateway = new Mock<IProtocolProviderGateway>();
-        gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Streaming))
-            .Returns(["jellyfin", "stream-extension"]);
-        gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Download))
-            .Returns(["download-extension"]);
+        gateway.Setup(item => item.GetPlayableProviderOrderAsync(viewer, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(["jellyfin", "stream-extension", "apple-musickit"]);
         var service = new TrackMatchPlayableSearch(
             gateway.Object,
             new TrackMatchDecisionEngine(),
             NullLogger<TrackMatchPlayableSearch>.Instance);
 
-        Assert.True(service.CanUseProvider("stream-extension"));
-        Assert.False(service.CanUseProvider("download_extension"));
-        Assert.False(service.CanUseProvider("musicbrainz"));
-        Assert.False(service.CanUseProvider("metadata-extension"));
-    }
-
-    [Fact]
-    public async Task Provider_eligibility_uses_the_household_snapshot()
-    {
-        var gateway = new Mock<IProtocolProviderGateway>();
-        gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Streaming))
-            .Returns(["qobuz", "deezer"]);
-        var policies = new Mock<IEffectiveProviderPolicyResolver>();
-        policies.Setup(item => item.ResolveAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new EffectiveProviderPolicySnapshot(
-                new Dictionary<ProviderCapabilityKind, ImmutableArray<string>>
-                {
-                    [ProviderCapabilityKind.Streaming] = ["qobuz", "deezer"]
-                }.ToImmutableDictionary(),
-                new[] { "qobuz" }.ToImmutableHashSet(StringComparer.OrdinalIgnoreCase),
-                AudioQualityPolicy.DefaultStep,
-                0.07));
-        var service = new TrackMatchPlayableSearch(
-            gateway.Object,
-            new TrackMatchDecisionEngine(),
-            NullLogger<TrackMatchPlayableSearch>.Instance,
-            policies.Object);
-
-        Assert.False(await service.CanUseProviderAsync("qobuz"));
-        Assert.True(await service.CanUseProviderAsync("deezer"));
+        Assert.True(await service.CanUseProviderAsync(viewer, "stream-extension"));
+        Assert.True(await service.CanUseProviderAsync(viewer, "apple-download"));
+        Assert.False(await service.CanUseProviderAsync(viewer, "download_extension"));
+        Assert.False(await service.CanUseProviderAsync(viewer, "musicbrainz"));
+        Assert.False(await service.CanUseProviderAsync(viewer, null));
     }
 
     [Fact]
@@ -607,7 +581,6 @@ public sealed class TrackMatchPlayableSearchTests
 
         Assert.Equal("apple-track", result.SelectedExternal!.ExternalId);
         Assert.Contains(result.RoutableExternalCandidates, item => item.ExternalId == "apple-track");
-        Assert.True(service.CanUseProvider("apple-download"));
     }
 
     [Fact]

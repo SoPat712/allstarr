@@ -275,11 +275,6 @@ public interface IBackendPlaylistTarget
         string? artworkReference,
         CancellationToken cancellationToken);
 
-    Task<BackendPlaylistTargetResult<BackendPlaylistSnapshot?>> FindByNameAsync(
-        BackendPlaylistTargetContext context,
-        string name,
-        CancellationToken cancellationToken);
-
     Task<BackendPlaylistTargetResult<BackendPlaylistSnapshot>> ReadAsync(
         BackendPlaylistTargetContext context,
         string backendPlaylistId,

@@ -103,8 +103,6 @@ public sealed record PlaylistPreview(
     public string TargetProtocol { get; init; } = string.Empty;
     public string TargetBackendInstanceId { get; init; } = string.Empty;
 }
-public sealed record PlaylistRunInput(Guid SnapshotId, long Generation, string IdempotencyKey, string RuleVersion, PlaylistMaterializationMode MaterializationMode, PlaylistSyncState State, string? TargetRevisionBefore, Guid? ScheduleId = null, Guid? JobId = null);
-public sealed record PlaylistRunEntryInput(Guid SourceEntryId, Guid? TrackMatchId, Guid? LibraryTrackId, int SourcePosition, int? TargetPosition, PlaylistEntryOutcome Outcome, string? OutcomeCode, string DetailsJson);
 
 public interface IPlaylistPersistenceService
 {
@@ -116,7 +114,6 @@ public interface IPlaylistPersistenceService
     Task<PlaylistSourceSnapshotRecord> CaptureSourceSnapshotAsync(ProtocolExecutionContext context, Guid linkId, PlaylistSourceSnapshotInput input, CancellationToken cancellationToken = default);
     Task<PlaylistPreview> ReadPreviewAsync(ProtocolExecutionContext context, Guid linkId, Guid snapshotId, CancellationToken cancellationToken = default);
     Task<PlaylistPreview> ReadPreviewPageAsync(ProtocolExecutionContext context, Guid linkId, Guid snapshotId, int offset, int limit, CancellationToken cancellationToken = default);
-    Task<PlaylistSyncRunRecord> RecordRunAsync(ProtocolExecutionContext context, Guid linkId, PlaylistRunInput input, IReadOnlyList<PlaylistRunEntryInput> results, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Owns durable playlist links, source snapshots, previews, and sync-run evidence.</summary>
@@ -664,25 +661,6 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
         {
             return new();
         }
-    }
-
-    public async Task<PlaylistSyncRunRecord> RecordRunAsync(ProtocolExecutionContext context, Guid linkId, PlaylistRunInput input, IReadOnlyList<PlaylistRunEntryInput> results, CancellationToken cancellationToken = default)
-    {
-        var actor = context.RequireActor(); PersistenceGuard.Required(input.IdempotencyKey, nameof(input.IdempotencyKey)); PersistenceGuard.Required(input.RuleVersion, nameof(input.RuleVersion)); if (input.Generation <= 0) throw new ArgumentException("Run generation must be positive.", nameof(input));
-        await using var db = await _factory.CreateDbContextAsync(cancellationToken); var link = await db.PlaylistLinks.SingleOrDefaultAsync(item => item.Id == linkId, cancellationToken) ?? throw new KeyNotFoundException("Playlist link not found."); PersistenceGuard.RequireOwner(actor, link.OwnerUserId); if (!await db.PlaylistSourceSnapshots.AnyAsync(item => item.Id == input.SnapshotId && item.OwnerUserId == link.OwnerUserId && item.PlaylistLinkId == link.Id, cancellationToken)) throw new UnauthorizedAccessException("The run snapshot is outside the playlist link.");
-        var existing = await db.PlaylistSyncRuns.AsNoTracking().SingleOrDefaultAsync(item => item.PlaylistLinkId == link.Id && item.IdempotencyKey == input.IdempotencyKey, cancellationToken); if (existing != null) { if (existing.PlaylistSourceSnapshotId != input.SnapshotId || existing.Generation != input.Generation || existing.RuleVersion != input.RuleVersion.Trim() || existing.MaterializationMode != input.MaterializationMode) throw new InvalidOperationException("The sync-run idempotency key already belongs to different inputs."); return existing; }
-        foreach (var result in results) PersistenceGuard.ValidateSafeJson(result.DetailsJson, nameof(results));
-        if (results.Select(result => result.SourcePosition).Distinct().Count() != results.Count) throw new ArgumentException("A run may record only one result per source position.", nameof(results));
-        var sourceEntryIds = results.Select(result => result.SourceEntryId).Distinct().ToArray();
-        var sourceEntries = await db.PlaylistSourceEntries.AsNoTracking().Where(item => sourceEntryIds.Contains(item.Id) && item.PlaylistSourceSnapshotId == input.SnapshotId).ToDictionaryAsync(item => item.Id, cancellationToken);
-        if (sourceEntries.Count != sourceEntryIds.Length || results.Any(result => sourceEntries[result.SourceEntryId].SourcePosition != result.SourcePosition)) throw new UnauthorizedAccessException("A run result is outside the immutable source snapshot order.");
-        var libraryIds = results.Where(result => result.LibraryTrackId.HasValue).Select(result => result.LibraryTrackId!.Value).Distinct().ToArray();
-        var access = await _libraryAccess.ResolveAsync(context, cancellationToken);
-        if (await LibraryTrackAccess.Query(db, context, access).CountAsync(item =>
-                libraryIds.Contains(item.Id) && item.BackendInstanceId == link.TargetBackendInstanceId, cancellationToken) != libraryIds.Length)
-            throw new UnauthorizedAccessException("A run result selected a library track unavailable to this viewer.");
-        var run = new PlaylistSyncRunRecord { Id = Guid.CreateVersion7(), OwnerUserId = link.OwnerUserId, PlaylistLinkId = link.Id, PlaylistSourceSnapshotId = input.SnapshotId, ScheduleId = input.ScheduleId, JobId = input.JobId, Generation = input.Generation, IdempotencyKey = input.IdempotencyKey.Trim(), RuleVersion = input.RuleVersion.Trim(), MaterializationMode = input.MaterializationMode, State = input.State, TargetRevisionBefore = input.TargetRevisionBefore, StartedAt = _clock.UtcNow, CompletedAt = input.State is PlaylistSyncState.Pending or PlaylistSyncState.Running ? null : _clock.UtcNow };
-        db.PlaylistSyncRuns.Add(run); await db.SaveChangesAsync(cancellationToken); db.PlaylistSyncEntryResults.AddRange(results.Select(result => new PlaylistSyncEntryResultRecord { Id = Guid.CreateVersion7(), PlaylistSyncRunId = run.Id, PlaylistSourceEntryId = result.SourceEntryId, TrackMatchId = result.TrackMatchId, LibraryTrackId = result.LibraryTrackId, SourcePosition = result.SourcePosition, TargetPosition = result.TargetPosition, Outcome = result.Outcome, OutcomeCode = result.OutcomeCode, DetailsJson = result.DetailsJson })); await db.SaveChangesAsync(cancellationToken); return run;
     }
 }
 

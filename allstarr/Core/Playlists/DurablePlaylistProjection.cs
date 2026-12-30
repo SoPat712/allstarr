@@ -253,28 +253,6 @@ public sealed class DurablePlaylistProjectionReader(
         return await entry.Work.Value.WaitAsync(cancellationToken);
     }
 
-    public async Task<DurablePlaylistProjection?> ReadByNameAsync(
-        Guid? ownerUserId,
-        string name,
-        CancellationToken cancellationToken = default,
-        Guid? viewerUserId = null)
-    {
-        await using var database = await factory.CreateDbContextAsync(cancellationToken);
-        var normalizedName = name.Trim().ToLowerInvariant();
-        var snapshots = database.PlaylistSourceSnapshots.AsNoTracking()
-            .Where(item => item.Name.ToLower() == normalizedName &&
-                           item.PublishedAt.HasValue);
-        if (ownerUserId.HasValue)
-            snapshots = snapshots.Where(item => item.OwnerUserId == ownerUserId.Value);
-        var snapshot = await snapshots
-            .OrderByDescending(item => item.SnapshotVersion)
-            .ThenByDescending(item => item.RetrievedAt)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (snapshot == null) return null;
-
-        return await ProjectAsync(database, snapshot, viewerUserId ?? ownerUserId ?? snapshot.OwnerUserId, cancellationToken);
-    }
-
     public async Task<DurablePlaylistProjection?> ReadByLinkIdAsync(
         Guid? ownerUserId,
         Guid playlistLinkId,

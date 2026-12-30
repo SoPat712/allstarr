@@ -9,81 +9,6 @@ namespace allstarr.Core.Matching;
 
 public sealed partial class TrackMatchCommandService
 {
-    public async Task<TrackMatchCommandResult> ClearSpotifyAsync(
-        TrackMatchActor actor,
-        string spotifyId,
-        string correlationId,
-        CancellationToken cancellationToken = default)
-    {
-        spotifyId = spotifyId.Trim();
-        if (spotifyId.Length is < 3 or > 128)
-            return TrackMatchCommandResult.Fail(TrackMatchCommandFailure.Invalid, "Spotify track id is invalid");
-
-        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
-        var identityIds = await db.ProviderTrackIdentities.AsNoTracking()
-            .Where(item => item.ProviderId == "spotify" &&
-                           item.ExternalId == spotifyId)
-            .Select(item => item.Id)
-            .ToArrayAsync(cancellationToken);
-        if (identityIds.Length == 0)
-            return TrackMatchCommandResult.Fail(TrackMatchCommandFailure.NotFound, "Spotify track is not indexed");
-
-        var snapshots = db.ExternalMetadataSnapshots
-            .Where(item => item.ResourceKind == "track" && item.ProviderTrackIdentityId.HasValue &&
-                           identityIds.Contains(item.ProviderTrackIdentityId.Value));
-        if (!actor.IsAdministrator)
-            snapshots = snapshots.Where(item => item.OwnerUserId == actor.UserId);
-        var snapshot = await snapshots.OrderByDescending(item => item.RetrievedAt)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (snapshot == null)
-            return TrackMatchCommandResult.Fail(TrackMatchCommandFailure.NotFound, "Spotify track has no match snapshot");
-
-        var activeOverrides = await ManualTrackOverrides.ForSource(db, snapshot)
-            .Where(item => item.OwnerUserId == actor.UserId && item.RevokedAt == null)
-            .ToListAsync(cancellationToken);
-        foreach (var activeOverride in activeOverrides)
-        {
-            activeOverride.RevokedAt = clock.UtcNow;
-            activeOverride.Revision++;
-        }
-        await db.SaveChangesAsync(cancellationToken);
-        if (events != null && activeOverrides.Count != 0) await events.MatchAsync(snapshot.Id, actor.UserId);
-        return TrackMatchCommandResult.Success(snapshot.Id);
-    }
-
-    public async Task<TrackMatchCommandResult> ResolveSpotifyAsync(
-        TrackMatchActor actor,
-        string spotifyId,
-        ResolveTrackMatchCommand command,
-        string correlationId,
-        CancellationToken cancellationToken = default)
-    {
-        spotifyId = spotifyId.Trim();
-        if (spotifyId.Length is < 3 or > 128)
-            return TrackMatchCommandResult.Fail(TrackMatchCommandFailure.Invalid, "Spotify track id is invalid");
-
-        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
-        var identityIds = await db.ProviderTrackIdentities.AsNoTracking()
-            .Where(item => item.ProviderId == "spotify" &&
-                           item.ExternalId == spotifyId)
-            .Select(item => item.Id)
-            .ToArrayAsync(cancellationToken);
-        if (identityIds.Length == 0)
-            return TrackMatchCommandResult.Fail(TrackMatchCommandFailure.NotFound, "Spotify track is not indexed");
-
-        var snapshots = db.ExternalMetadataSnapshots.AsNoTracking()
-            .Where(item => item.ResourceKind == "track" && item.ProviderTrackIdentityId.HasValue &&
-                           identityIds.Contains(item.ProviderTrackIdentityId.Value));
-        if (!actor.IsAdministrator)
-            snapshots = snapshots.Where(item => item.OwnerUserId == actor.UserId);
-        var snapshotId = await snapshots.OrderByDescending(item => item.RetrievedAt)
-            .Select(item => (Guid?)item.Id)
-            .FirstOrDefaultAsync(cancellationToken);
-        return snapshotId.HasValue
-            ? await ResolveSnapshotAsync(actor, snapshotId.Value, command, correlationId, cancellationToken)
-            : TrackMatchCommandResult.Fail(TrackMatchCommandFailure.NotFound, "Spotify track has no match snapshot");
-    }
-
     public async Task<TrackMatchCommandResult> ResolveSnapshotAsync(
         TrackMatchActor actor,
         Guid externalSnapshotId,
@@ -121,14 +46,9 @@ public sealed partial class TrackMatchCommandService
         {
             var localQuery = (await AccessibleTracksAsync(db, actor, cancellationToken))
                 .Where(item => item.BackendInstanceId == snapshot.BackendInstanceId);
-            LibraryTrackRecord? localTrack;
-            if (command.LibraryTrackId.HasValue)
-                localTrack = await localQuery.SingleOrDefaultAsync(item => item.Id == command.LibraryTrackId.Value, cancellationToken);
-            else if (!string.IsNullOrWhiteSpace(command.BackendItemId))
-                localTrack = await localQuery.OrderBy(item => item.BackendLibraryId).ThenBy(item => item.Id)
-                    .FirstOrDefaultAsync(item => item.BackendItemId == command.BackendItemId, cancellationToken);
-            else
+            if (!command.LibraryTrackId.HasValue)
                 return TrackMatchCommandResult.Fail(TrackMatchCommandFailure.Invalid, "LibraryTrackId or BackendItemId is required for a local match");
+            var localTrack = await localQuery.SingleOrDefaultAsync(item => item.Id == command.LibraryTrackId.Value, cancellationToken);
             if (localTrack == null)
                 return TrackMatchCommandResult.Fail(TrackMatchCommandFailure.NotFound, "Local track was not found");
             if (cleanOnly || cleanSource)

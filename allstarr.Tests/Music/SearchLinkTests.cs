@@ -5,7 +5,6 @@ using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using System.Net;
@@ -209,7 +208,7 @@ public sealed class SearchLinkTests
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(item => item.CreateClient("Odesli")).Returns(new HttpClient(answer));
         // Link services' rate limits are kept per clock; a clock of its own keeps other tests' lookups from using this one's turn.
-        return new OdesliService(factory.Object, NullLogger<OdesliService>.Instance, new TestMemoryApplicationCache(),
+        return new OdesliService(factory.Object, new TestMemoryApplicationCache(),
             Options.Create(new OdesliSettings { Enabled = true, ApiKey = "example-key", RateLimitMs = 1000 }), timeProvider: new OwnClock());
     }
 

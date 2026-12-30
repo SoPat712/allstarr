@@ -107,30 +107,6 @@ public sealed class SubsonicPlaylistTarget : IBackendPlaylistTarget
         return new(BackendPlaylistTargetStatus.Success, new BackendPlaylistArtwork(response.Body, contentType), response.Status);
     }
 
-    public async Task<BackendPlaylistTargetResult<BackendPlaylistSnapshot?>> FindByNameAsync(
-        BackendPlaylistTargetContext context,
-        string name,
-        CancellationToken cancellationToken)
-    {
-        var response = await CallAsync(context, "getPlaylists", [], cancellationToken);
-        if (!response.IsSuccess) return ConvertFailure<BackendPlaylistSnapshot?>(response);
-        using var document = JsonDocument.Parse(response.Body!);
-        if (!TryResponseRoot(document.RootElement, out var root, out var protocolFailure))
-            return ConvertFailure<BackendPlaylistSnapshot?>(protocolFailure!);
-        var playlists = root.GetPropertyOrDefault("playlists").GetPropertyOrDefault("playlist").EnumerateArrayOrEmpty();
-        foreach (var playlist in playlists)
-        {
-            if (playlist.StringOrNull("name")?.Equals(name, StringComparison.OrdinalIgnoreCase) != true) continue;
-            var id = playlist.StringOrNull("id");
-            if (id == null) continue;
-            var read = await ReadAsync(context, id, cancellationToken);
-            return read.IsSuccess
-                ? new(BackendPlaylistTargetStatus.Success, read.Value, read.UpstreamStatus)
-                : ConvertFailure<BackendPlaylistSnapshot?, BackendPlaylistSnapshot>(read);
-        }
-        return new(BackendPlaylistTargetStatus.Success, null, response.Status);
-    }
-
     public async Task<BackendPlaylistTargetResult<BackendPlaylistSnapshot>> ReadAsync(
         BackendPlaylistTargetContext context,
         string backendPlaylistId,

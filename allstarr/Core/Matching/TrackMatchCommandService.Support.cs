@@ -49,14 +49,12 @@ public sealed partial class TrackMatchCommandService
         return record;
     }
 
-    private static async Task<ProviderTrackIdentityRecord> AddSourceSnapshotIdentityAsync(
+    private static ProviderTrackIdentityRecord AddSourceSnapshotIdentity(
         AllstarrDbContext db,
-        ProviderActorContext actor,
         ExternalMetadataSnapshotRecord snapshot,
         Guid canonicalRecordingId,
         int decisionVersion,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
+        DateTimeOffset now)
     {
         var identity = new ProviderTrackIdentityRecord
         {
@@ -122,6 +120,43 @@ public sealed partial class TrackMatchCommandService
             actingForUserId: actor.IsAdministrator && snapshot.OwnerUserId != actor.UserId
                 ? snapshot.OwnerUserId
                 : null);
+
+    private static JsonElement[] StoredProviderEvidence(string candidatesJson)
+    {
+        using var candidates = JsonDocument.Parse(candidatesJson);
+        if (candidates.RootElement.ValueKind != JsonValueKind.Array) return [];
+        return candidates.RootElement.EnumerateArray().Where(candidate =>
+        {
+            if (candidate.ValueKind != JsonValueKind.Object) return false;
+            if (candidate.TryGetProperty("IsLocal", out var isLocal) && isLocal.ValueKind == JsonValueKind.False)
+                return true;
+            return candidate.TryGetProperty("ProviderTrackIds", out var providerIds) &&
+                   providerIds.ValueKind == JsonValueKind.Object && providerIds.EnumerateObject().Any() &&
+                   (!candidate.TryGetProperty("LibraryTrackId", out var libraryId) ||
+                    libraryId.ValueKind == JsonValueKind.Null ||
+                    libraryId.ValueKind == JsonValueKind.String && libraryId.GetString() == Guid.Empty.ToString());
+        }).Select(candidate => candidate.Clone()).ToArray();
+    }
+
+    private static IQueryable<TrackMatchRecord> LatestDecisions(
+        IQueryable<TrackMatchRecord> decisions)
+    {
+        var versions = decisions
+            .GroupBy(item => item.ExternalSnapshotId)
+            .Select(group => new
+            {
+                ExternalSnapshotId = group.Key,
+                DecisionVersion = group.Max(item => item.DecisionVersion)
+            });
+        return from decision in decisions
+               join version in versions
+                   on new { decision.ExternalSnapshotId, decision.DecisionVersion }
+                   equals new { version.ExternalSnapshotId, version.DecisionVersion }
+               select decision;
+    }
+
+    private static LocalTrackMatchCandidate ToLocalCandidate(LibraryTrackRecord item) =>
+        LocalCopyPreference.ToCandidate(item);
 
     private static string CleanReason(string? value, string fallback)
     {

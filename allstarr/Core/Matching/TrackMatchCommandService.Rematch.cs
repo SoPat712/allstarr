@@ -20,7 +20,7 @@ public sealed partial class TrackMatchCommandService
             externalSnapshotId,
             () => RematchSnapshotAsync(
                 actor, externalSnapshotId, correlationId, "manual-rematch-v3", null,
-                null, ConcurrentWriteRetries, cancellationToken),
+                ConcurrentWriteRetries, cancellationToken),
             cancellationToken);
 
     public async Task<TrackRematchCommandResult> RematchSnapshotAsync(
@@ -44,7 +44,6 @@ public sealed partial class TrackMatchCommandService
                 correlationId,
                 policyVersion,
                 context,
-                null,
                 ConcurrentWriteRetries,
                 cancellationToken),
             cancellationToken);
@@ -80,7 +79,6 @@ public sealed partial class TrackMatchCommandService
         string correlationId,
         string policyVersion,
         ProtocolExecutionContext? execution,
-        Guid? excludedProviderIdentityId,
         int retriesRemaining,
         CancellationToken cancellationToken)
     {
@@ -140,7 +138,6 @@ public sealed partial class TrackMatchCommandService
             await HasManualAuthorityAsync(
                 db,
                 snapshot,
-                source?.CanonicalRecordingId ?? latestDecision?.CanonicalRecordingId,
                 cancellationToken))
             return new(
                 false,
@@ -237,7 +234,6 @@ public sealed partial class TrackMatchCommandService
         PlayableTrackMatch? playable = null;
         var servicesAsked = false;
         var unavailableIdentities = new HashSet<Guid>();
-        if (excludedProviderIdentityId.HasValue) unavailableIdentities.Add(excludedProviderIdentityId.Value);
         var searchAgain = (policyVersion is TrackRematchAllService.RolloutPolicyVersion or TrackRematchAllService.RolloutFallbackPolicyVersion) &&
                           existingSelection?.State != TrackMatchState.Accepted;
         if (automaticSource && execution != null &&
@@ -254,7 +250,6 @@ public sealed partial class TrackMatchCommandService
                     .Where(item =>
                         item.CanonicalRecordingId == source.CanonicalRecordingId &&
                         item.Id != source.Id &&
-                        item.Id != excludedProviderIdentityId &&
                         item.ResourceKind == ProviderResourceKind.Track &&
                         item.VerificationMethod != "source-snapshot-hash" &&
                         item.VerificationMethod != CatalogIdentityPolicy.SupersededVerificationMethod &&
@@ -319,9 +314,7 @@ public sealed partial class TrackMatchCommandService
                         db.CanonicalRecordings.Add(canonical);
                         known = canonical.Id;
                     }
-                    source = await AddSourceSnapshotIdentityAsync(
-                        db, catalogActor, snapshot, known.Value, latestVersion + 1,
-                        clock.UtcNow, cancellationToken);
+                    source = AddSourceSnapshotIdentity(db, snapshot, known.Value, latestVersion + 1, clock.UtcNow);
                 }
                 // A service song under another code belongs to a recording of its own until a person says otherwise.
                 canonicalRecordingId = TrackMatchDecisionEngine.AwaitsConfirmation(decision)
@@ -351,7 +344,6 @@ public sealed partial class TrackMatchCommandService
                 correlationId,
                 policyVersion,
                 execution,
-                excludedProviderIdentityId,
                 retriesRemaining - 1,
                 cancellationToken);
         }
@@ -383,7 +375,7 @@ public sealed partial class TrackMatchCommandService
             correlationId, clock.UtcNow);
         if (TrackRematchAllService.RequiresAuthorityGuard(policyVersion) &&
             await HasManualAuthorityAsync(
-                db, snapshot, canonicalRecordingId, cancellationToken))
+                db, snapshot, cancellationToken))
             return new(
                 false,
                 TrackMatchCommandFailure.Conflict,
@@ -433,7 +425,6 @@ public sealed partial class TrackMatchCommandService
                     correlationId,
                     policyVersion,
                     execution,
-                    excludedProviderIdentityId,
                     retriesRemaining - 1,
                     cancellationToken);
             }
@@ -537,7 +528,6 @@ public sealed partial class TrackMatchCommandService
     private static async Task<bool> HasManualAuthorityAsync(
         AllstarrDbContext db,
         ExternalMetadataSnapshotRecord snapshot,
-        Guid? canonicalRecordingId,
         CancellationToken cancellationToken)
     {
         return await ManualTrackOverrides.ForSource(db, snapshot).AsNoTracking().AnyAsync(item =>

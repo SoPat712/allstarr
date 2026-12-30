@@ -111,30 +111,6 @@ public sealed class JellyfinPlaylistTarget : IBackendPlaylistTarget
         return new(BackendPlaylistTargetStatus.Success, new BackendPlaylistArtwork(response.Body, contentType), response.Status);
     }
 
-    public async Task<BackendPlaylistTargetResult<BackendPlaylistSnapshot?>> FindByNameAsync(
-        BackendPlaylistTargetContext context,
-        string name,
-        CancellationToken cancellationToken)
-    {
-        var path = $"Items?userId={Escape(context.VerifiedPrincipalId)}&IncludeItemTypes=Playlist&Recursive=true&SearchTerm={Escape(name)}";
-        var response = await SendAsync(context, HttpMethod.Get, path, null, cancellationToken);
-        if (!response.IsSuccess) return ConvertFailure<BackendPlaylistSnapshot?>(response);
-
-        using var document = JsonDocument.Parse(response.Body!);
-        foreach (var item in document.RootElement.GetPropertyOrDefault("Items").EnumerateArrayOrEmpty())
-        {
-            if (item.StringOrNull("Name")?.Equals(name, StringComparison.OrdinalIgnoreCase) != true) continue;
-            var id = item.StringOrNull("Id");
-            if (id == null) continue;
-            var read = await ReadAsync(context, id, cancellationToken);
-            return read.IsSuccess
-                ? new(BackendPlaylistTargetStatus.Success, read.Value, read.UpstreamStatus)
-                : ConvertFailure<BackendPlaylistSnapshot?, BackendPlaylistSnapshot>(read);
-        }
-
-        return new(BackendPlaylistTargetStatus.Success, null, response.Status);
-    }
-
     public async Task<BackendPlaylistTargetResult<IReadOnlyList<BackendPlaylistMember>>> ReadItemsAsync(
         BackendPlaylistTargetContext context, IReadOnlyList<string> backendItemIds, CancellationToken cancellationToken)
     {

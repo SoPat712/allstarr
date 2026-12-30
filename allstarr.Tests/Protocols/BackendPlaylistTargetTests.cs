@@ -870,7 +870,7 @@ public sealed partial class BackendPlaylistTargetTests
         Assert.Equal(["a"], backend.Playlists["p1"].Members);
 
         backend.ProtocolFailureCode = 40;
-        var failed = await target.FindByNameAsync(Context(), "Fresh", default);
+        var failed = await target.ReadAsync(Context(), "p1", default);
         Assert.Equal(BackendPlaylistTargetStatus.BackendFailure, failed.Status);
         Assert.Equal(HttpStatusCode.OK, failed.UpstreamStatus);
         Assert.Equal("subsonic-40", failed.ErrorCode);

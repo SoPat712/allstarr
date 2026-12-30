@@ -270,8 +270,6 @@ public sealed partial class LegacyEnvMigrationServiceTests
 
         public Task<BackendPlaylistTargetResult<BackendPlaylistArtwork>> ReadArtworkAsync(BackendPlaylistTargetContext context,
             string backendPlaylistId, string? artworkReference, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<BackendPlaylistTargetResult<BackendPlaylistSnapshot?>> FindByNameAsync(BackendPlaylistTargetContext context,
-            string name, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<BackendPlaylistTargetResult<BackendPlaylistSnapshot>> ReadAsync(BackendPlaylistTargetContext context,
             string backendPlaylistId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<BackendPlaylistTargetResult<BackendPlaylistWriteReceipt>> WriteAsync(BackendPlaylistTargetContext context,

@@ -487,9 +487,6 @@ public sealed class BackendLibraryIndexingTests
         public Task<IReadOnlyList<IndexedLibraryTrack>> ListAsync(ProtocolExecutionContext executionContext, string backendLibraryId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<IndexedLibraryTrack>>([]);
 
-        public Task<IReadOnlyList<LocalTrackMatchCandidate>> GetMatchCandidatesAsync(ProtocolExecutionContext executionContext, string backendLibraryId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<LocalTrackMatchCandidate>>([]);
-
         public Task<IReadOnlyDictionary<string, string>> FindKnownRecordingTracksAsync(
             ProtocolExecutionContext context, IReadOnlyList<LibraryRecordingLookup> recordings, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());

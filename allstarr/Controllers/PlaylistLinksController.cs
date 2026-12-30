@@ -108,8 +108,7 @@ public sealed partial class PlaylistLinksController(
                     null,
                     item.OwnerUserId is { } ownerId
                         ? ownerNames.GetValueOrDefault(ownerId)
-                        : null,
-                    false)),
+                        : null)),
                 blockedAccounts = blockedAccounts.Select(item => ToPlaylistSourceAccountDto(
                     item,
                     false,
@@ -1289,8 +1288,7 @@ public sealed partial class PlaylistLinksController(
         ProviderAccountRecord account,
         bool available,
         string? reasonCode,
-        string? ownerDisplayName,
-        bool administratorAccess = false) => new
+        string? ownerDisplayName) => new
         {
             id = account.Id,
             providerId = account.ProviderId,

@@ -318,24 +318,6 @@ public sealed class TrackMatchPlayableSearch(
                 .ToDictionary(item => item.Id, item => item.Group));
     }
 
-    public bool CanUseProvider(string? providerId)
-    {
-        var normalized = ExternalTrackPlaybackPolicy.Normalize(providerId);
-        return normalized.Length > 0 &&
-               gateway.GetProviderOrder(ProviderCapabilityKind.Streaming)
-                   .Any(provider => ExternalTrackPlaybackPolicy.Normalize(provider) == normalized);
-    }
-
-    public async Task<bool> CanUseProviderAsync(
-        string? providerId,
-        CancellationToken cancellationToken = default)
-    {
-        var normalized = ExternalTrackPlaybackPolicy.Normalize(providerId);
-        return normalized.Length > 0 &&
-               (await ProviderOrderAsync(cancellationToken))
-               .Any(provider => ExternalTrackPlaybackPolicy.Normalize(provider) == normalized);
-    }
-
     public async Task<bool> CanUseProviderAsync(
         ProviderActorContext actor,
         string? providerId,
@@ -420,14 +402,6 @@ public sealed class TrackMatchPlayableSearch(
             .GroupBy(item => item.Provider, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Min(item => item.Index), StringComparer.Ordinal);
 
-    private async Task<IReadOnlyList<string>> ProviderOrderAsync(
-        CancellationToken cancellationToken) => effectivePolicies == null
-        ? gateway.GetProviderOrder(ProviderCapabilityKind.Streaming)
-        : (await effectivePolicies.ResolveAsync(cancellationToken))
-            .ApplyProviderAvailability(
-                ProviderCapabilityKind.Streaming,
-                gateway.GetProviderOrder(ProviderCapabilityKind.Streaming));
-
     private async Task<(IReadOnlyList<string> ProviderOrder, TrackMatchDecisionEngine Matcher)> MatchingPolicyAsync(
         ProtocolExecutionContext context, CancellationToken cancellationToken)
     {
@@ -449,8 +423,6 @@ public sealed class TrackMatchPlayableSearch(
         (context.Actor?.EffectiveUserId is { } userId
             ? await effectivePolicies.ResolveForUserAsync(userId, cancellationToken)
             : await effectivePolicies.ResolveAsync(cancellationToken)).IsAutomatic(providerId);
-
-
 }
 
 public sealed record PlayableTrackMatch(

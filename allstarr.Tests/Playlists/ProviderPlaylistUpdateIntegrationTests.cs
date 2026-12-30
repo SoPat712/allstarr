@@ -560,13 +560,6 @@ public sealed class ProviderPlaylistUpdateIntegrationTests : IAsyncLifetime
             Task.FromResult(new BackendPlaylistTargetResult<BackendPlaylistArtwork>(
                 BackendPlaylistTargetStatus.Unsupported));
 
-        public Task<BackendPlaylistTargetResult<BackendPlaylistSnapshot?>> FindByNameAsync(
-            BackendPlaylistTargetContext context,
-            string name,
-            CancellationToken cancellationToken) =>
-            Task.FromResult(new BackendPlaylistTargetResult<BackendPlaylistSnapshot?>(
-                BackendPlaylistTargetStatus.NotFound));
-
         public Task<BackendPlaylistTargetResult<BackendPlaylistSnapshot>> ReadAsync(
             BackendPlaylistTargetContext context,
             string backendPlaylistId,
