@@ -1,6 +1,5 @@
 using allstarr.Core.ClientApi;
 using allstarr.Core.Providers.Spotify;
-using allstarr.Core.Providers.Lyrics;
 using allstarr.Core.Storage;
 using System.Security.Cryptography;
 using System.Text;
@@ -90,9 +89,20 @@ public sealed partial class ProtocolLyricsResolver(
         if (sources?.ReadOnly == true) protocol = protocol with { IsReadOnly = true };
         var preference = await ResolveChoiceAsync(protocol, song, sources?.HouseholdOnly == true, song.ExternalProvider, song.ExternalId);
         var results = new List<ProtocolLyricsCandidate>();
-        await foreach (var candidate in ReadCandidatesAsync(protocol, song, preference.RecordingId?.ToString("N") ?? song.CanonicalRecordingId?.ToString("N") ?? resourceKey,
-            song.ExternalProvider, song.ExternalId, song.SpotifyId, sources, preference.SourceId, preference.RecordingId,
-            responseDeadline: responseDeadline, recordingDurationMs: preference.DurationMs))
+        await foreach (var candidate in ReadCandidatesAsync(new()
+        {
+            Protocol = protocol,
+            Song = song,
+            ResourceKey = preference.RecordingId?.ToString("N") ?? song.CanonicalRecordingId?.ToString("N") ?? resourceKey,
+            SourceProvider = song.ExternalProvider,
+            SourceExternalId = song.ExternalId,
+            SpotifyTrackId = song.SpotifyId,
+            Sources = sources ?? new(),
+            PreferredSourceId = preference.SourceId,
+            RecordingId = preference.RecordingId,
+            RecordingDurationMs = preference.DurationMs,
+            ResponseDeadline = responseDeadline
+        }))
         {
             results.Add(candidate);
             if (results.Count == 20) break;
@@ -101,10 +111,7 @@ public sealed partial class ProtocolLyricsResolver(
         if (refreshStore != null && preference.SourceId == null && preference.RecordingId is { } recording &&
             sources?.HouseholdOnly != true && sources?.ForPermanentSidecar != true && !protocol.IsReadOnly)
         {
-            var best = assessed.Where(candidate => candidate.Assessment != null)
-                .OrderByDescending(candidate => candidate.Assessment!.Ranked)
-                .ThenByDescending(candidate => candidate.Assessment!.LineCount).FirstOrDefault();
-            if (best?.Lyrics != null)
+            if (Best(assessed) is { Lyrics: not null } best)
             {
                 best.Lyrics.Source = best.SourceId;
                 var observedSong = MusicLyrics.ForLookup(song);
@@ -146,7 +153,7 @@ public sealed partial class ProtocolLyricsResolver(
         string? sourceProvider,
         string? sourceExternalId,
         string? spotifyTrackId,
-        ProtocolLyricsSources? sources)
+        ProtocolLyricsSources sources)
     {
         ArgumentNullException.ThrowIfNull(protocol);
         ArgumentNullException.ThrowIfNull(song);
@@ -154,20 +161,31 @@ public sealed partial class ProtocolLyricsResolver(
         protocol.CancellationToken.ThrowIfCancellationRequested();
         var started = LyricsClock.GetUtcNow();
         var responseDeadline = started.Add(LookupOptions.ResponseBudget);
-        DateTimeOffset? firstLyricsDeadline = sources?.WaitForFirstLyrics == true ? started.Add(LookupOptions.FirstLyricsBudget) : null;
-        var preference = await ResolveChoiceAsync(protocol, song, sources?.HouseholdOnly == true,
+        DateTimeOffset? firstLyricsDeadline = sources.WaitForFirstLyrics ? started.Add(LookupOptions.FirstLyricsBudget) : null;
+        var preference = await ResolveChoiceAsync(protocol, song, sources.HouseholdOnly,
             sourceProvider, sourceExternalId);
-        var lookupKey = preference.RecordingId?.ToString("N") ?? resourceKey;
 
-        await foreach (var candidate in ReadCandidatesAsync(protocol, song, lookupKey,
-            sourceProvider, sourceExternalId, spotifyTrackId, sources, preference.SourceId, preference.RecordingId,
-            automaticLookup: true, responseDeadline: responseDeadline, recordingDurationMs: preference.DurationMs,
-            firstLyricsDeadline: firstLyricsDeadline))
+        await foreach (var candidate in ReadCandidatesAsync(new()
+        {
+            Protocol = protocol,
+            Song = song,
+            ResourceKey = preference.RecordingId?.ToString("N") ?? resourceKey,
+            SourceProvider = sourceProvider,
+            SourceExternalId = sourceExternalId,
+            SpotifyTrackId = spotifyTrackId,
+            Sources = sources,
+            PreferredSourceId = preference.SourceId,
+            RecordingId = preference.RecordingId,
+            RecordingDurationMs = preference.DurationMs,
+            BestOnly = true,
+            ResponseDeadline = responseDeadline,
+            FirstLyricsDeadline = firstLyricsDeadline
+        }))
         {
             var lyrics = candidate.Lyrics;
             if (lyrics == null) continue;
             lyrics = await RetainAsync(lyrics);
-            if (sources?.HouseholdOnly != true && providers is not IProtocolLyricsExecutionGateway)
+            if (!sources.HouseholdOnly && providers is not IProtocolLyricsExecutionGateway)
                 await IndexAsync(protocol, song, lyrics, preference.RecordingId);
             Observe(lyrics);
             return lyrics;
@@ -179,7 +197,7 @@ public sealed partial class ProtocolLyricsResolver(
         async Task<LyricsInfo?> RetainAsync(LyricsInfo? incoming)
         {
             if (refreshStore == null || preference.SourceId != null || preference.RecordingId is not { } recording ||
-                sources?.HouseholdOnly == true || sources?.ForPermanentSidecar == true || protocol.IsReadOnly) return incoming;
+                sources.HouseholdOnly || sources.ForPermanentSidecar || protocol.IsReadOnly) return incoming;
             var observedSong = MusicLyrics.ForLookup(song);
             observedSong.CanonicalRecordingId = recording;
             await refreshStore.ObserveAsync(protocol, observedSong, incoming, preference.DurationMs);
@@ -190,7 +208,7 @@ public sealed partial class ProtocolLyricsResolver(
         void Observe(LyricsInfo? value)
         {
             if (providers is not IProtocolLyricsExecutionGateway && protocol.Actor?.EffectiveUserId is { } owner && !protocol.IsPreparation &&
-                sources?.HouseholdOnly != true && sources?.ForPermanentSidecar != true)
+                !sources.HouseholdOnly && !sources.ForPermanentSidecar)
                 clientUpdates?.Observe(owner, string.IsNullOrWhiteSpace(protocol.RequestedItemId) ? song.Id : protocol.RequestedItemId, value);
         }
     }
@@ -217,26 +235,7 @@ public sealed partial class ProtocolLyricsResolver(
         if (protocol.Actor == null) return (song.IsLocal ? null : song.CanonicalRecordingId, null, null);
         try
         {
-            Guid? recordingId;
-            CanonicalRecordingIdentity? recording = null;
-            if (song.IsLocal)
-                recordingId = libraryIndex == null || string.IsNullOrWhiteSpace(song.Id) ? null :
-                    (await libraryIndex.FindByBackendItemAsync(protocol, song.Id, protocol.CancellationToken))?.CanonicalRecordingId;
-            else
-            {
-                recordingId = song.CanonicalRecordingId;
-                if (recordingId == null && identities != null)
-                {
-                    var publicId = !string.IsNullOrWhiteSpace(song.Id) ? song.Id :
-                        !string.IsNullOrWhiteSpace(sourceProvider) && !string.IsNullOrWhiteSpace(sourceExternalId)
-                            ? $"ext-{sourceProvider}-song-{sourceExternalId}" : null;
-                    if (publicId != null)
-                    {
-                        recording = await identities.ResolveRecordingAsync(protocol.Actor, publicId, protocol.CancellationToken);
-                        recordingId = recording?.Id;
-                    }
-                }
-            }
+            var (recordingId, recording) = await RecordingOfAsync(protocol, song, sourceProvider, sourceExternalId, protocol.CancellationToken);
             if (recordingId == null || recordingId == Guid.Empty) return (null, null, null);
             var layers = choices == null ? null : await choices.GetAsync(protocol, recordingId.Value);
             if (recording == null && identities != null)
@@ -254,442 +253,6 @@ public sealed partial class ProtocolLyricsResolver(
         }
     }
 
-    private async IAsyncEnumerable<ProtocolLyricsCandidate> ReadCandidatesAsync(
-        ProtocolExecutionContext protocol,
-        Song song,
-        string resourceKey,
-        string? sourceProvider,
-        string? sourceExternalId,
-        string? spotifyTrackId,
-        ProtocolLyricsSources? sources,
-        string? preferredSourceId = null,
-        Guid? canonicalRecordingId = null,
-        bool automaticLookup = false,
-        DateTimeOffset? responseDeadline = null, long? recordingDurationMs = null, DateTimeOffset? firstLyricsDeadline = null)
-    {
-        ArgumentNullException.ThrowIfNull(protocol);
-        ArgumentNullException.ThrowIfNull(song);
-        ArgumentException.ThrowIfNullOrWhiteSpace(resourceKey);
-        protocol.CancellationToken.ThrowIfCancellationRequested();
-        var callerToken = protocol.CancellationToken;
-        var artists = song.Artists.Count > 0 ? song.Artists : [song.Artist];
-        var householdOnly = sources?.HouseholdOnly == true;
-        var executionSnapshot = new LyricsExecutionSnapshot();
-        var picks = await PicksAsync(protocol.CancellationToken);
-
-        Task<Guid?> ResolveAliasRecordingAsync(CancellationToken token) =>
-            executionSnapshot.GetOrCreateAsync("recording", ResolveAliasRecordingCoreAsync, token);
-
-        async Task<Guid?> ResolveAliasRecordingCoreAsync(CancellationToken token)
-        {
-            var aliasRecordingId = canonicalRecordingId;
-            if (aliasRecordingId.HasValue) return aliasRecordingId == Guid.Empty ? null : aliasRecordingId;
-            if (song.IsLocal)
-            {
-                if (libraryIndex != null && !string.IsNullOrWhiteSpace(song.Id))
-                    aliasRecordingId = (await libraryIndex.FindByBackendItemAsync(protocol, song.Id,
-                        token))?.CanonicalRecordingId;
-            }
-            else
-            {
-                aliasRecordingId = song.CanonicalRecordingId;
-                if (aliasRecordingId == null && identities != null && protocol.Actor != null)
-                {
-                    var publicId = !string.IsNullOrWhiteSpace(song.Id) ? song.Id :
-                        !string.IsNullOrWhiteSpace(sourceProvider) && !string.IsNullOrWhiteSpace(sourceExternalId)
-                            ? $"ext-{sourceProvider}-song-{sourceExternalId}" : null;
-                    if (publicId != null)
-                        aliasRecordingId = (await identities.ResolveRecordingAsync(protocol.Actor, publicId,
-                            token))?.Id;
-                }
-            }
-            return aliasRecordingId == Guid.Empty ? null : aliasRecordingId;
-        }
-
-        var localSources = new Dictionary<string, Func<CancellationToken, Task<LyricsInfo?>>>(StringComparer.Ordinal);
-        if (!householdOnly && sources?.Backend != null) localSources.Add("backend", sources.Backend);
-        if (!householdOnly && sources?.Kept != null) localSources.Add("kept", sources.Kept);
-        else if (keptLyrics != null)
-            localSources.Add("kept", async token =>
-            {
-                var identities = new List<KeptLyricsIdentity>();
-                if (song.IsLocal)
-                {
-                    if (libraryIndex == null || string.IsNullOrWhiteSpace(song.Id)) return null;
-                    var native = await libraryIndex.FindByBackendItemAsync(protocol, song.Id, token);
-                    if (native == null) return null;
-                    identities.AddRange(native.ProviderTrackIds.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                        .Select(pair => new KeptLyricsIdentity(pair.Key, pair.Value)));
-                }
-                else
-                {
-                    var provider = sourceProvider ?? song.ExternalProvider;
-                    var externalId = sourceExternalId ?? song.ExternalId;
-                    if (!string.IsNullOrWhiteSpace(provider) && !string.IsNullOrWhiteSpace(externalId))
-                        identities.Add(new(provider, externalId));
-                    else
-                    {
-                        var parsed = allstarr.Services.Local.LocalLibraryService.ParseExternalResource(song.Id);
-                        if (parsed.isExternal && parsed.type == "song" && parsed.provider != "allstarr")
-                            identities.Add(new(parsed.provider!, parsed.externalId!));
-                    }
-                }
-                return identities.Count == 0 ? null : householdOnly
-                    ? await keptLyrics.ReadHouseholdAsync(protocol, song, identities)
-                    : await keptLyrics.ReadAsync(protocol, song, identities);
-            });
-        var preferredProvider = preferredSourceId == null ? null : LyricsVersions.ProviderId(preferredSourceId);
-        var configuredOrder = providers.GetProviderOrder(ProviderCapabilityKind.Lyrics);
-        IReadOnlyList<string> order = new[] { "backend", "kept" }
-            .Where(id => localSources.ContainsKey(id) && !configuredOrder.Contains(id, StringComparer.Ordinal))
-            .Concat(configuredOrder).Distinct(StringComparer.Ordinal).ToArray();
-        IReadOnlyList<string> enabledOrder = order;
-        IReadOnlyList<string> automaticOrder = order;
-        var cleanOnly = protocol.Policy?.Preferences.ExplicitFilter == "CleanOnly";
-        if (effectivePolicies != null)
-        {
-            var effectivePolicy = householdOnly || protocol.Actor?.EffectiveUserId == null
-                ? await effectivePolicies.ResolveAsync(protocol.CancellationToken)
-                : await effectivePolicies.ResolveForUserAsync(protocol.Actor!.EffectiveUserId!.Value, protocol.CancellationToken);
-            cleanOnly |= effectivePolicy.Preferences.ExplicitFilter == "CleanOnly";
-            var enabled = effectivePolicy.ApplyProviderAvailability(ProviderCapabilityKind.Lyrics, order);
-            enabledOrder = enabled;
-            automaticOrder = effectivePolicy.ApplyAutomaticProviderAvailability(ProviderCapabilityKind.Lyrics, order);
-            order = automaticLookup && sources?.OnlySourceId == null ? automaticOrder : enabled;
-            if (automaticLookup && preferredSourceId != null && enabled.Contains(preferredProvider!, StringComparer.Ordinal))
-                order = new[] { preferredProvider! }.Concat(order).Distinct(StringComparer.Ordinal).ToArray();
-        }
-        if (cleanOnly)
-        {
-            if (!CleanRecordingPolicy.IsVerifiedClean(song)) yield break;
-            order = order.Where(id => id is "backend" or "kept").ToArray();
-            enabledOrder = order;
-        }
-        IReadOnlyList<CrossProviderLinkCandidate>? resolvedLinks = null;
-        // The same song for the same listener and sources whichever way it is asked for, so a look the listener asks
-        // for clears what an automatic read remembered.
-        var missKey = protocol.Actor == null ? null : "lyrics:miss:v1:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            System.Text.Json.JsonSerializer.Serialize(new
-            { Owner = protocol.Actor.EffectiveUserId, resourceKey, householdOnly, cleanOnly, automaticOrder, preferredSourceId }))));
-
-        if (automaticLookup && preferredSourceId != null && order.Contains(preferredProvider!, StringComparer.Ordinal))
-            order = new[] { preferredProvider! }.Concat(order).Distinct(StringComparer.Ordinal).ToArray();
-        if (sources?.OnlySourceId is { } onlySource)
-            order = order.Where(item => string.Equals(item, LyricsVersions.ProviderId(onlySource), StringComparison.Ordinal)).ToArray();
-
-        if (sources?.ForPermanentSidecar == true)
-        {
-            order = order.Where(id => id != "spicylyrics").ToArray();
-            enabledOrder = enabledOrder.Where(id => id != "spicylyrics").ToArray();
-        }
-
-        var localResults = new Dictionary<string, LyricsInfo?>(StringComparer.Ordinal);
-        ProtocolLyricsCandidate? bestLocal = null;
-        var bestLocalRank = int.MaxValue;
-        if (sources?.OnlySourceId == null && sources?.ForPermanentSidecar != true &&
-            providers is IProtocolLyricsExecutionGateway executionGateway && protocol.Actor != null)
-        {
-            // A song every source recently had nothing for is read from what is stored only; a look the listener asks
-            // for, a refresh or a chosen source always asks the sources again.
-            var remembered = automaticLookup && sources?.CacheOnly != true && !protocol.RefreshLyrics && missKey != null &&
-                applicationCache?.IsEnabled == true && await applicationCache.ExistsAsync(missKey);
-            var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new
-            {
-                Remembered = remembered,
-                protocol.BackendInstanceId,
-                protocol.VerifiedBackendPrincipalId,
-                Owner = protocol.Actor.EffectiveUserId,
-                resourceKey,
-                song.Title,
-                song.Artists,
-                song.Artist,
-                song.Album,
-                song.Duration,
-                song.PreciseDuration,
-                recordingDurationMs,
-                song.Isrc,
-                sourceProvider,
-                sourceExternalId,
-                spotifyTrackId,
-                order,
-                preferredSourceId,
-                householdOnly,
-                protocol.IsReadOnly,
-                protocol.IsPreparation,
-                protocol.RequestedItemId,
-                Permanent = sources?.ForPermanentSidecar == true,
-                CacheOnly = sources?.CacheOnly == true,
-                Local = localSources.Keys.ToArray()
-            }))));
-            var lookup = EnterAutomatic(key, protocol, song, householdOnly, preferredSourceId, recordingDurationMs, (owned, deadline) =>
-            {
-                protocol = owned;
-                return order.Where(id => localSources.ContainsKey(id) || id is not ("backend" or "kept") && !remembered)
-                    .Select(id => localSources.TryGetValue(id, out var local)
-                    ? new AutomaticSource(id, null, local, automaticOrder.Contains(id, StringComparer.Ordinal))
-                    : new AutomaticSource(id, async (self, token) =>
-                    {
-                        var first = await PrepareSpecAsync(id, deadline, false, token);
-                        var read = first == null ? null : await executionGateway.PrepareAsync(first, token);
-                        if (read != null) return read;
-                        if (sources?.CacheOnly == true) return null;
-                        var spec = await PrepareSpecAsync(id, deadline, true, token);
-                        // Nothing to look the song up by is this source's answer; a route that is not open is not.
-                        if (spec == null) { self.Answered = first == null; return null; }
-                        return await executionGateway.PrepareAsync(spec, token);
-                    }, null, automaticOrder.Contains(id, StringComparer.Ordinal))).ToArray();
-            }, sources?.CacheOnly == true, missKey, automaticLookup && !remembered && sources?.CacheOnly != true && !protocol.RefreshLyrics, picks);
-            if (lookup != null)
-                foreach (var candidate in await WaitAutomaticAsync(lookup, !automaticLookup, callerToken,
-                    responseDeadline ?? LyricsClock.GetUtcNow().Add(LookupOptions.ResponseBudget), sources?.UntilChosen == true, firstLyricsDeadline))
-                    yield return candidate with { AutomaticEligible = automaticOrder.Contains(LyricsVersions.ProviderId(candidate.SourceId), StringComparer.Ordinal) };
-            yield break;
-        }
-        if (automaticLookup && sources?.OnlySourceId == null)
-        {
-            if (preferredSourceId != null && enabledOrder.Contains(preferredProvider!, StringComparer.Ordinal))
-            {
-                var pinned = await ReadOneAsync(preferredProvider!);
-                if (pinned != null)
-                {
-                    var versions = LyricsVersions.Candidates(preferredProvider!, pinned);
-                    var selected = versions.FirstOrDefault(version => version.Source == preferredSourceId) ??
-                        (RichLyricsMapper.Map(pinned) == null ? versions.FirstOrDefault() : pinned);
-                    if (selected != null)
-                    {
-                        yield return new(selected.Source ?? preferredProvider!, selected);
-                        yield break;
-                    }
-                }
-                order = order.Where(id => id != preferredProvider).ToArray();
-            }
-            for (var rank = 0; rank < order.Count; rank++)
-            {
-                var id = order[rank];
-                if (!localSources.ContainsKey(id)) continue;
-                var answer = await ReadOneAsync(id);
-                localResults[id] = answer;
-                var candidate = BestVersion(id, answer, song, recordingDurationMs, picks);
-                if (!LyricsQuality.Better(candidate?.Assessment, bestLocal?.Assessment)) continue;
-                bestLocal = candidate;
-                bestLocalRank = rank;
-            }
-        }
-
-        async Task<string?> ResolveSpicySelectorAsync(bool allowDiscovery, CancellationToken token)
-        {
-            var known = ResolveExternalId("spicylyrics", resourceKey, sourceProvider, sourceExternalId, spotifyTrackId ?? song.SpotifyId);
-            if (known != null || !allowDiscovery || protocol.Actor == null) return known;
-            var recording = await ResolveAliasRecordingAsync(token);
-            if (recording.HasValue && identities != null)
-            {
-                var stored = await identities.GetStoredSongsAsync(protocol.Actor, recording.Value.ToString("D"), token);
-                token.ThrowIfCancellationRequested();
-                var selectors = stored.Where(item => item.ExternalProvider == "spotify")
-                    .Select(item => SpotifyTrackReference.TryNormalize(item.ExternalId, out var id) ? id : null)
-                    .Where(id => id != null).Distinct(StringComparer.Ordinal).Take(2).ToArray();
-                if (selectors.Length == 1) return selectors[0];
-                if (selectors.Length > 1) return null;
-            }
-            var linked = (resolvedLinks ?? []).Where(item => item.Verified && OdesliService.NormalizeProviderId(item.ProviderId) == "spotify")
-                .Select(item => SpotifyTrackReference.TryNormalize(item.ExternalId, out var id) ? id : null)
-                .Where(id => id != null).Distinct(StringComparer.Ordinal).Take(2).ToArray();
-            return linked.Length == 1 ? linked[0] : null;
-        }
-
-        async Task<LyricsReadSpec?> PrepareSpecAsync(string providerId, DateTimeOffset deadline, bool allowDiscovery, CancellationToken token)
-        {
-            var externalId = providerId == "spicylyrics" ? await ResolveSpicySelectorAsync(allowDiscovery, token) :
-                ResolveExternalId(providerId, resourceKey, sourceProvider, sourceExternalId, spotifyTrackId ?? song.SpotifyId);
-            if (providerId == "spicylyrics" && externalId == null) return null;
-            if (allowDiscovery && externalId == null && crossLinks != null && protocol.Actor != null &&
-                !string.IsNullOrWhiteSpace(sourceProvider) && !string.IsNullOrWhiteSpace(sourceExternalId))
-            {
-                resolvedLinks = await executionSnapshot.GetOrCreateAsync("links", sharedToken => crossLinks.ResolveAsync(
-                    new(resourceKey, sourceProvider, sourceExternalId, song.Title, string.Join(", ", artists), song.Album,
-                        null, (long?)song.Duration * 1000, song.Isrc, null, null),
-                    [], protocol.Actor, protocol.CorrelationId, sharedToken), token);
-                externalId = resolvedLinks.FirstOrDefault(item => item.Verified &&
-                    OdesliService.NormalizeProviderId(item.ProviderId) == OdesliService.NormalizeProviderId(providerId))?.ExternalId;
-            }
-            var useRecordingSelector = externalId == null;
-            var recording = externalId == null ? await ResolveAliasRecordingAsync(token) : canonicalRecordingId;
-            if (externalId == null && !recording.HasValue) return null;
-            externalId ??= recording!.Value.ToString("D");
-            var target = new ProviderExternalResourceId(providerId, ProviderResourceKind.Track, externalId);
-            var source = useRecordingSelector && recording.HasValue
-                ? new ProviderExternalResourceId("allstarr", ProviderResourceKind.Track, recording.Value.ToString("D")) : target;
-            var canonical = recording ?? new Guid(SHA256.HashData(Encoding.UTF8.GetBytes($"{providerId}\n{externalId}")).AsSpan(0, 16));
-            return new(protocol.Actor!, providerId, source, new(canonical, target, preferredFormat: ProviderLyricsFormat.LineTimed,
-                trackTitle: string.IsNullOrWhiteSpace(song.Title) ? null : song.Title.Trim(), artistNames: artists.Where(artist => !string.IsNullOrWhiteSpace(artist)).Select(artist => artist.Trim()).ToArray(), albumTitle: string.IsNullOrWhiteSpace(song.Album) ? null : song.Album.Trim(), durationSeconds: song.Duration, isrc: song.Isrc)
-            { Refresh = protocol.RefreshLyrics },
-                householdOnly ? [ProviderAccountScope.Shared] : [ProviderAccountScope.Personal, ProviderAccountScope.Shared], protocol.CorrelationId, deadline, householdOnly)
-            { ManualSelection = !protocol.RefreshLyrics && (sources?.OnlySourceId != null || !automaticLookup || providerId == preferredProvider), Snapshot = executionSnapshot };
-        }
-
-        var best = bestLocal;
-        var bestRank = bestLocalRank;
-        for (var rank = 0; rank < order.Count; rank++)
-        {
-            var providerId = order[rank];
-            protocol.CancellationToken.ThrowIfCancellationRequested();
-            if (automaticLookup && !LyricsQuality.CanImprove(providerId, rank, best?.Assessment?.Ranked ?? -1, bestRank, song, recordingDurationMs,
-                picks.Bonus(providerId))) continue;
-            var lyrics = localResults.TryGetValue(providerId, out var local) ? local : await ReadOneAsync(providerId);
-            if (!automaticLookup)
-            {
-                if (lyrics == null) { yield return new(providerId, null) { AutomaticEligible = automaticOrder.Contains(providerId, StringComparer.Ordinal) }; continue; }
-                foreach (var version in LyricsVersions.Candidates(providerId, lyrics))
-                {
-                    var id = lyrics.Versions == null ? providerId : LyricsVersions.SourceId(providerId, version.Metadata);
-                    if (sources?.OnlySourceId is { } selected && selected != providerId && selected != id) continue;
-                    yield return new(id, version)
-                    {
-                        AutomaticEligible = automaticOrder.Contains(providerId, StringComparer.Ordinal),
-                        IsDefaultVersion = RichLyricsMapper.Map(lyrics) != null &&
-                        (lyrics.Versions == null || id == LyricsVersions.SourceId(providerId, lyrics.Metadata))
-                    };
-                }
-                continue;
-            }
-            var candidate = BestVersion(providerId, lyrics, song, recordingDurationMs, picks);
-            var score = candidate?.Assessment?.Ranked ?? -1;
-            if (LyricsQuality.Better(candidate?.Assessment, best?.Assessment) || score >= 0 && score == best?.Assessment?.Ranked &&
-                candidate?.Assessment?.LineCount == best?.Assessment?.LineCount && rank < bestRank)
-            {
-                best = candidate;
-                bestRank = rank;
-            }
-        }
-        if (automaticLookup && best != null)
-        {
-            if (best.Lyrics != null) best.Lyrics.Source = best.SourceId;
-            yield return best;
-        }
-
-        async Task<LyricsInfo?> ReadOneAsync(string providerId)
-        {
-            if (providers is not IProtocolLyricsExecutionGateway || sources?.ForPermanentSidecar == true)
-                return await ReadOneCoreAsync(providerId, protocol);
-            var now = LyricsClock.GetUtcNow();
-            var deadline = now.Add(LookupOptions.SourceTimeout);
-            if (protocol.Deadline < deadline) deadline = protocol.Deadline;
-            if (deadline <= now) return null;
-            using var timer = new CancellationTokenSource(deadline - now, LyricsClock);
-            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(callerToken, timer.Token);
-            try
-            {
-                return await ReadOneCoreAsync(providerId, WithLyricsToken(protocol, attempt.Token, deadline)).WaitAsync(attempt.Token);
-            }
-            catch (OperationCanceledException) when (!callerToken.IsCancellationRequested) { return null; }
-        }
-
-        async Task<LyricsInfo?> ReadOneCoreAsync(string providerId, ProtocolExecutionContext readProtocol)
-        {
-            if (sources?.ForPermanentSidecar == true && providerId == "spicylyrics") return null;
-            try
-            {
-                LyricsInfo? lyrics;
-                if (localSources.TryGetValue(providerId, out var readLocal))
-                {
-                    lyrics = await readLocal(readProtocol.CancellationToken);
-                    if (lyrics != null) lyrics.Source = providerId;
-                    if (sources?.ReadOnly != true && !householdOnly) await IndexAsync(readProtocol, song, lyrics, canonicalRecordingId);
-                }
-                else
-                {
-                    if (sources?.CacheOnly == true) return null;
-                    if (providerId is "backend" or "kept") return null;
-                    ProviderLyricsResult? result;
-                    if (providers is IProtocolLyricsExecutionGateway preparedGateway && readProtocol.Actor != null && sources?.ForPermanentSidecar != true)
-                    {
-                        var spec = await PrepareSpecAsync(providerId, readProtocol.Deadline, true, readProtocol.CancellationToken);
-                        var prepared = spec == null ? null : await preparedGateway.PrepareAsync(spec, readProtocol.CancellationToken);
-                        result = prepared == null ? null : await preparedGateway.ExecuteAsync(prepared, LyricsCompletionMode.CacheOnly, readProtocol.CancellationToken);
-                        if (prepared != null && !HasLyrics(result))
-                            result = await preparedGateway.ExecuteAsync(prepared, LyricsCompletionMode.RequestBound, readProtocol.CancellationToken);
-                        if (result != null) result = result with
-                        { CacheProvenance = LyricsSearchIndex.AccountProvenance(prepared!.Binding.AccountId, prepared.Binding.AccountRevision) };
-                    }
-                    else
-                    {
-                        var externalId = providerId == "spicylyrics" ? await ResolveSpicySelectorAsync(true, readProtocol.CancellationToken) : ResolveExternalId(
-                            providerId, resourceKey, sourceProvider, sourceExternalId, spotifyTrackId ?? song.SpotifyId);
-                        if (providerId == "spicylyrics" && externalId == null) return null;
-                        if (externalId == null && crossLinks != null && readProtocol.Actor != null &&
-                            !string.IsNullOrWhiteSpace(sourceProvider) && !string.IsNullOrWhiteSpace(sourceExternalId))
-                        {
-                            resolvedLinks ??= await crossLinks.ResolveAsync(new(resourceKey, sourceProvider, sourceExternalId,
-                                    song.Title, string.Join(", ", artists), song.Album, null, (long?)song.Duration * 1000,
-                                    song.Isrc, null, null), [], readProtocol.Actor, readProtocol.CorrelationId, readProtocol.CancellationToken);
-                            externalId = resolvedLinks.FirstOrDefault(item => item.Verified &&
-                                OdesliService.NormalizeProviderId(item.ProviderId) == OdesliService.NormalizeProviderId(providerId))?.ExternalId;
-                        }
-                        if (externalId == null)
-                        {
-                            var recordingId = await ResolveAliasRecordingAsync(readProtocol.CancellationToken);
-                            if (!recordingId.HasValue) return null;
-                            result = await providers.GetRecordingLyricsAsync(readProtocol, providerId, recordingId.Value,
-                                ProviderLyricsFormat.LineTimed, song.Title, artists, song.Album, song.Duration, householdOnly, song.Isrc);
-                        }
-                        else result = householdOnly ? await providers.GetHouseholdLyricsAsync(
-                            readProtocol, providerId, externalId, ProviderLyricsFormat.LineTimed,
-                            song.Title, artists, song.Album, song.Duration, song.Isrc) : await providers.GetLyricsAsync(
-                            readProtocol,
-                            providerId,
-                            externalId,
-                            ProviderLyricsFormat.LineTimed,
-                            song.Title,
-                            artists,
-                            song.Album,
-                            song.Duration,
-                            song.Isrc);
-                    }
-                    readProtocol.CancellationToken.ThrowIfCancellationRequested();
-                    if (result == null || string.IsNullOrWhiteSpace(result.Content) && result.Versions?.Any(version => !string.IsNullOrWhiteSpace(version.Content)) != true)
-                    {
-                        if (sources?.ReadOnly != true && !householdOnly && searchIndex != null)
-                            await searchIndex.ReconcileVersionsAsync(readProtocol, song, providerId, new HashSet<string>(), unavailable: true);
-                        return null;
-                    }
-                    lyrics = LyricsVersions.Map(result, providerId, song.Duration);
-                    lyrics.TrackName = song.Title;
-                    lyrics.ArtistName = string.Join(", ", artists);
-                    lyrics.AlbumName = song.Album;
-                    lyrics.Duration = song.Duration ?? 0;
-                    if (sources?.ReadOnly != true && !householdOnly)
-                    {
-                        await IndexAsync(readProtocol, song, lyrics, canonicalRecordingId);
-                        if (lyrics.Versions != null)
-                        {
-                            foreach (var version in LyricsVersions.Candidates(providerId, lyrics))
-                                await IndexAsync(readProtocol, song, version, canonicalRecordingId);
-                            if (searchIndex != null)
-                                await searchIndex.ReconcileVersionsAsync(readProtocol, song, providerId,
-                                    LyricsVersions.Candidates(providerId, lyrics).Select(version => version.Source!).ToHashSet(StringComparer.Ordinal));
-                        }
-                        else if (searchIndex != null)
-                            await searchIndex.ReconcileVersionsAsync(readProtocol, song, providerId, new HashSet<string>());
-                    }
-                }
-                readProtocol.CancellationToken.ThrowIfCancellationRequested();
-                if (lyrics == null || string.IsNullOrWhiteSpace(lyrics.SyncedLyrics) && string.IsNullOrWhiteSpace(lyrics.PlainLyrics) && lyrics.Versions?.Count is not > 0)
-                    return null;
-                if (!automaticLookup && missKey != null) await ForgetMissAsync(missKey);
-                return lyrics;
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                // A source that is off, paused or has no account for this lookup is passed over, on every song until that
-                // changes; only one that was asked and failed is worth a warning.
-                var passedOver = exception is UnauthorizedAccessException or ProtocolProviderUnavailableException;
-                logger.Log(passedOver ? LogLevel.Debug : LogLevel.Warning,
-                    "Lyrics source {Provider} gave no answer ({Reason}); trying the next one", providerId, FailureReason(exception));
-            }
-            return null;
-        }
-    }
-
     // What the log may say: a service's own words can carry an address or a token.
     private static string FailureReason(Exception exception) => exception switch
     {
@@ -698,10 +261,7 @@ public sealed partial class ProtocolLyricsResolver(
         _ => exception.GetType().Name
     };
 
-    /// <summary>
-    /// A source that finds lyrics by title and artist has no id of its own for a song, so it is given a made-up one that
-    /// stays the same for the same song. Any other source needs an id it knows, and gets none here.
-    /// </summary>
+    // A source that finds lyrics by title and artist has no id for a song, so it gets a made-up one that stays the same for it.
     internal static string? SearchLookupId(string providerId, string resourceKey) =>
         providerId.Trim().ToLowerInvariant() is "lrclib" or "lyricsplus" or "musixmatch" or "lrcred" or "amll" or "zarzlrc" or "paxsenix" or
             "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius"

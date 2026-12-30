@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
-using allstarr.Core.Providers.Lyrics;
-using allstarr.Core.Music;
+using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApi;
+using allstarr.Core.Music;
+using allstarr.Core.Operations;
+using allstarr.Core.Providers.Lyrics;
 using allstarr.Models.Domain;
 using allstarr.Models.Lyrics;
 
@@ -30,8 +32,13 @@ public sealed partial class ProtocolLyricsResolver
 
     private sealed class AutomaticLookup(string key, DateTimeOffset deadline, CancellationTokenSource timer,
         CancellationTokenSource cancellation, ProtocolExecutionContext protocol, Song song, bool householdOnly,
-        string? preferred, long? recordingDurationMs, IReadOnlyList<AutomaticSource> sources, bool cacheOnly)
+        string? preferred, long? recordingDurationMs, IReadOnlyList<AutomaticSource> sources, bool cacheOnly, int parallelism)
     {
+        // How many sources may look the song up, and ask their service for its lyrics, at once.
+        internal SemaphoreSlim Preparing { get; } = new(parallelism);
+        internal SemaphoreSlim Asking { get; } = new(parallelism);
+        // The services already asked, since two sources can read from the same one.
+        internal HashSet<string> Services { get; } = new(StringComparer.Ordinal);
         internal string Key => key;
         internal DateTimeOffset Deadline => deadline;
         internal ProtocolExecutionContext Protocol => protocol;
@@ -62,7 +69,7 @@ public sealed partial class ProtocolLyricsResolver
             Changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
             changed.TrySetResult();
         }
-        internal void Dispose() { cancellation.Dispose(); timer.Dispose(); }
+        internal void Dispose() { cancellation.Dispose(); timer.Dispose(); Preparing.Dispose(); Asking.Dispose(); }
     }
 
     private readonly ConcurrentDictionary<(string Lookup, string Source), DateTimeOffset> _localMisses = new();
@@ -107,7 +114,7 @@ public sealed partial class ProtocolLyricsResolver
             var cancellation = CancellationTokenSource.CreateLinkedTokenSource(timer.Token, _automaticShutdown.Token);
             var owned = WithLyricsToken(protocol, cancellation.Token, deadline);
             lookup = new AutomaticLookup(key, deadline, timer, cancellation, owned, song, householdOnly,
-                preferred, recordingDurationMs, build(owned, deadline), cacheOnly)
+                preferred, recordingDurationMs, build(owned, deadline), cacheOnly, LookupOptions.Parallelism)
             { MissKey = missKey, RecordsMiss = recordsMiss, Picks = picks ?? LyricsPickShares.None };
             if (!cacheOnly) _automatic.Add(key, lookup);
         }
@@ -119,12 +126,9 @@ public sealed partial class ProtocolLyricsResolver
 
     private async Task PopulateAutomaticAsync(AutomaticLookup lookup)
     {
-        using var preparation = new SemaphoreSlim(LookupOptions.Parallelism);
-        using var remote = new SemaphoreSlim(LookupOptions.Parallelism);
-        var bindings = new HashSet<string>(StringComparer.Ordinal);
         try
         {
-            await Task.WhenAll(lookup.Sources.Select(ReadAsync));
+            await Task.WhenAll(lookup.Sources.Select(source => ReadSourceAsync(lookup, source)));
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -150,137 +154,145 @@ public sealed partial class ProtocolLyricsResolver
             lookup.Completion.TrySetResult();
             lookup.Dispose();
         }
+    }
 
-        async Task ReadAsync(AutomaticSource source)
+    private async Task ReadSourceAsync(AutomaticLookup lookup, AutomaticSource source)
+    {
+        try
         {
-            try
-            {
-                if (source.Local != null)
-                {
-                    var key = (lookup.Key, source.Id);
-                    if (!lookup.Protocol.RefreshLyrics && _localMisses.TryGetValue(key, out var expires) && expires > LyricsClock.GetUtcNow())
-                    { source.Answered = true; return; }
-                    using var timer = new CancellationTokenSource(LookupOptions.SourceTimeout, LyricsClock);
-                    using var attempt = CancellationTokenSource.CreateLinkedTokenSource(lookup.Token, timer.Token);
-                    var local = await source.Local(attempt.Token).WaitAsync(attempt.Token);
-                    source.Answered = true;
-                    if (local != null) { local.Source = source.Id; _localMisses.TryRemove(key, out _); }
-                    else if (source.Id != "kept")
-                    {
-                        if (_localMisses.Count >= 512) _localMisses.Clear();
-                        _localMisses[key] = LyricsClock.GetUtcNow().AddHours(6);
-                    }
-                    await AcceptAsync(source, local, true);
-                    return;
-                }
-                if (providers is not IProtocolLyricsExecutionGateway gateway) return;
-                source.Deferred = lookup.CacheOnly;
-                using (allstarr.Core.Operations.RequestTiming.Current?.Stage("lock")) await preparation.WaitAsync(lookup.Token);
-                try
-                {
-                    using var timer = new CancellationTokenSource(LookupOptions.SourceTimeout, LyricsClock);
-                    using var attempt = CancellationTokenSource.CreateLinkedTokenSource(lookup.Token, timer.Token);
-                    using (allstarr.Core.Operations.RequestTiming.Current?.Stage("resolve"))
-                        source.Read = source.Prepare == null ? null : await source.Prepare(source, attempt.Token).WaitAsync(attempt.Token);
-                    if (source.Read == null) { source.Deferred = false; return; }
-                    // Another source already asks this service for the song and answers for both.
-                    lock (bindings)
-                        if (!bindings.Add(source.Read.Binding.ProviderId)) { source.Answered = true; return; }
-                    allstarr.Core.Capabilities.ProviderLyricsResult? cached;
-                    using (allstarr.Core.Operations.RequestTiming.Current?.Stage("fetch"))
-                        cached = await gateway.ExecuteAsync(source.Read, LyricsCompletionMode.CacheOnly, attempt.Token).WaitAsync(attempt.Token);
-                    if (HasLyrics(cached))
-                    {
-                        source.Answered = true;
-                        source.Deferred = false;
-                        await AcceptAsync(source, Map(cached!, source), true);
-                        return;
-                    }
-                }
-                finally { preparation.Release(); }
-                if (lookup.CacheOnly) return;
-                using (allstarr.Core.Operations.RequestTiming.Current?.Stage("lock")) await remote.WaitAsync(lookup.Token);
-                // A slow source gives its slot to the next one in line and runs on, so it neither holds up the sources
-                // queued behind it nor loses lyrics that are a second away.
-                var held = remote;
-                try
-                {
-                    using var limit = new CancellationTokenSource(LookupOptions.RunOnTimeout, LyricsClock);
-                    using var attempt = CancellationTokenSource.CreateLinkedTokenSource(lookup.Token, limit.Token);
-                    using var turn = new CancellationTokenSource(LookupOptions.SourceTimeout, LyricsClock);
-                    var reading = gateway.ExecuteAsync(source.Read!, LyricsCompletionMode.OwnedAutomatic, attempt.Token);
-                    if (!await EndsWithinItsTurnAsync(reading, turn.Token, attempt.Token))
-                    {
-                        if (_runningOn.Wait(0))
-                        {
-                            lock (lookup.Gate) { source.RunsOn = true; lookup.Settle(); }
-                            held = _runningOn;
-                            remote.Release();
-                        }
-                        else attempt.Cancel();
-                    }
-                    var result = await reading.WaitAsync(attempt.Token);
-                    source.Answered = result != null && !attempt.IsCancellationRequested;
-                    if (HasLyrics(result) && !attempt.IsCancellationRequested)
-                        await AcceptAsync(source, Map(result!, source), false);
-                }
-                finally { held.Release(); }
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception exception)
-            {
-                logger.LogWarning("Lyrics source {Provider} failed ({ErrorType})", source.Id, exception.GetType().Name);
-            }
-            finally
-            {
-                lock (lookup.Gate) { source.Finished = true; lookup.Settle(); lookup.Pulse(); }
-            }
+            if (source.Local != null) await ReadLocalSourceAsync(lookup, source, source.Local);
+            else if (providers is IProtocolLyricsExecutionGateway gateway && !await ReadStoredAsync(lookup, source, gateway) && !lookup.CacheOnly)
+                await AskServiceAsync(lookup, source, gateway);
         }
-
-        async Task<bool> EndsWithinItsTurnAsync(Task reading, CancellationToken turn, CancellationToken attempt)
+        catch (OperationCanceledException) { }
+        catch (Exception exception)
         {
-            using var waiting = CancellationTokenSource.CreateLinkedTokenSource(attempt, turn);
-            // How the read ended is the caller's to look at; here only whether it did.
-            await reading.WaitAsync(waiting.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            return reading.IsCompleted || attempt.IsCancellationRequested;
+            logger.LogWarning("Lyrics source {Provider} failed ({ErrorType})", source.Id, exception.GetType().Name);
         }
-
-        LyricsInfo Map(allstarr.Core.Capabilities.ProviderLyricsResult result, AutomaticSource source) =>
-            LyricsVersions.Map(result, source.Id, lookup.Song.Duration,
-                LyricsSearchIndex.AccountProvenance(source.Read!.Binding.AccountId, source.Read.Binding.AccountRevision));
-
-        async Task AcceptAsync(AutomaticSource source, LyricsInfo? lyrics, bool known)
+        finally
         {
-            lookup.Token.ThrowIfCancellationRequested();
-            lock (lookup.Gate)
-            {
-                source.Lyrics = lyrics;
-                source.Known = known;
-                if (lookup.Observed) ObserveAutomatic(lookup, BestAutomatic(lookup));
-                lookup.Pulse();
-            }
-            if (lyrics != null && !lookup.RecordsMiss && !lookup.MissCleared && lookup.MissKey != null)
-            {
-                lookup.MissCleared = true;
-                await ForgetMissAsync(lookup.MissKey);
-            }
-            if (lyrics != null && !lookup.HouseholdOnly && !lookup.Protocol.IsReadOnly)
-            {
-                if (lyrics.Versions == null) await IndexAsync(lookup.Protocol, lookup.Song, lyrics);
-                else
-                {
-                    var versions = LyricsVersions.Candidates(source.Id, lyrics);
-                    foreach (var version in versions)
-                    {
-                        version.Source = LyricsVersions.SourceId(source.Id, version.Metadata);
-                        await IndexAsync(lookup.Protocol, lookup.Song, version);
-                    }
-                    if (searchIndex != null)
-                        await searchIndex.ReconcileVersionsAsync(lookup.Protocol, lookup.Song, source.Id,
-                            versions.Select(version => version.Source!).ToHashSet(StringComparer.Ordinal));
-                }
-            }
+            lock (lookup.Gate) { source.Finished = true; lookup.Settle(); lookup.Pulse(); }
         }
+    }
+
+    private async Task ReadLocalSourceAsync(AutomaticLookup lookup, AutomaticSource source, Func<CancellationToken, Task<LyricsInfo?>> read)
+    {
+        var key = (lookup.Key, source.Id);
+        if (!lookup.Protocol.RefreshLyrics && _localMisses.TryGetValue(key, out var expires) && expires > LyricsClock.GetUtcNow())
+        { source.Answered = true; return; }
+        using var timer = new CancellationTokenSource(LookupOptions.SourceTimeout, LyricsClock);
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(lookup.Token, timer.Token);
+        var local = await read(attempt.Token).WaitAsync(attempt.Token);
+        source.Answered = true;
+        if (local != null) { local.Source = source.Id; _localMisses.TryRemove(key, out _); }
+        else if (source.Id != "kept")
+        {
+            if (_localMisses.Count >= 512) _localMisses.Clear();
+            _localMisses[key] = LyricsClock.GetUtcNow().AddHours(6);
+        }
+        await AcceptAsync(lookup, source, local, true);
+    }
+
+    // Whether the source is done: its lyrics were stored, it has nothing to look the song up by, or another one asks its service.
+    private async Task<bool> ReadStoredAsync(AutomaticLookup lookup, AutomaticSource source, IProtocolLyricsExecutionGateway gateway)
+    {
+        source.Deferred = lookup.CacheOnly;
+        using (RequestTiming.Current?.Stage("lock")) await lookup.Preparing.WaitAsync(lookup.Token);
+        try
+        {
+            using var timer = new CancellationTokenSource(LookupOptions.SourceTimeout, LyricsClock);
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(lookup.Token, timer.Token);
+            using (RequestTiming.Current?.Stage("resolve"))
+                source.Read = source.Prepare == null ? null : await source.Prepare(source, attempt.Token).WaitAsync(attempt.Token);
+            if (source.Read == null) { source.Deferred = false; return true; }
+            // Another source already asks this service for the song and answers for both.
+            lock (lookup.Services)
+                if (!lookup.Services.Add(source.Read.Binding.ProviderId)) { source.Answered = true; return true; }
+            ProviderLyricsResult? stored;
+            using (RequestTiming.Current?.Stage("fetch"))
+                stored = await gateway.ExecuteAsync(source.Read, LyricsCompletionMode.CacheOnly, attempt.Token).WaitAsync(attempt.Token);
+            if (!HasLyrics(stored)) return false;
+            source.Answered = true;
+            source.Deferred = false;
+            await AcceptAsync(lookup, source, Map(lookup, source, stored!), true);
+            return true;
+        }
+        finally { lookup.Preparing.Release(); }
+    }
+
+    private async Task AskServiceAsync(AutomaticLookup lookup, AutomaticSource source, IProtocolLyricsExecutionGateway gateway)
+    {
+        using (RequestTiming.Current?.Stage("lock")) await lookup.Asking.WaitAsync(lookup.Token);
+        // A slow source gives its slot to the next one in line and runs on, so it neither holds up the sources
+        // queued behind it nor loses lyrics that are a second away.
+        var held = lookup.Asking;
+        try
+        {
+            using var limit = new CancellationTokenSource(LookupOptions.RunOnTimeout, LyricsClock);
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(lookup.Token, limit.Token);
+            using var turn = new CancellationTokenSource(LookupOptions.SourceTimeout, LyricsClock);
+            var reading = gateway.ExecuteAsync(source.Read!, LyricsCompletionMode.OwnedAutomatic, attempt.Token);
+            if (!await EndsWithinItsTurnAsync(reading, turn.Token, attempt.Token))
+            {
+                if (_runningOn.Wait(0))
+                {
+                    lock (lookup.Gate) { source.RunsOn = true; lookup.Settle(); }
+                    held = _runningOn;
+                    lookup.Asking.Release();
+                }
+                else attempt.Cancel();
+            }
+            var result = await reading.WaitAsync(attempt.Token);
+            source.Answered = result != null && !attempt.IsCancellationRequested;
+            if (HasLyrics(result) && !attempt.IsCancellationRequested)
+                await AcceptAsync(lookup, source, Map(lookup, source, result!), false);
+        }
+        finally { held.Release(); }
+    }
+
+    private static async Task<bool> EndsWithinItsTurnAsync(Task reading, CancellationToken turn, CancellationToken attempt)
+    {
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(attempt, turn);
+        // How the read ended is the caller's to look at; here only whether it did.
+        await reading.WaitAsync(waiting.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        return reading.IsCompleted || attempt.IsCancellationRequested;
+    }
+
+    private static LyricsInfo Map(AutomaticLookup lookup, AutomaticSource source, ProviderLyricsResult result) =>
+        LyricsVersions.Map(result, source.Id, lookup.Song.Duration,
+            LyricsSearchIndex.AccountProvenance(source.Read!.Binding.AccountId, source.Read.Binding.AccountRevision));
+
+    private async Task AcceptAsync(AutomaticLookup lookup, AutomaticSource source, LyricsInfo? lyrics, bool known)
+    {
+        lookup.Token.ThrowIfCancellationRequested();
+        lock (lookup.Gate)
+        {
+            source.Lyrics = lyrics;
+            source.Known = known;
+            if (lookup.Observed) ObserveAutomatic(lookup, BestAutomatic(lookup));
+            lookup.Pulse();
+        }
+        if (lyrics == null) return;
+        if (!lookup.RecordsMiss && !lookup.MissCleared && lookup.MissKey != null)
+        {
+            lookup.MissCleared = true;
+            await ForgetMissAsync(lookup.MissKey);
+        }
+        if (lookup.HouseholdOnly || lookup.Protocol.IsReadOnly) return;
+        if (lyrics.Versions == null)
+        {
+            await IndexAsync(lookup.Protocol, lookup.Song, lyrics);
+            return;
+        }
+        var versions = LyricsVersions.Candidates(source.Id, lyrics);
+        foreach (var version in versions)
+        {
+            version.Source = LyricsVersions.SourceId(source.Id, version.Metadata);
+            await IndexAsync(lookup.Protocol, lookup.Song, version);
+        }
+        if (searchIndex != null)
+            await searchIndex.ReconcileVersionsAsync(lookup.Protocol, lookup.Song, source.Id,
+                versions.Select(version => version.Source!).ToHashSet(StringComparer.Ordinal));
     }
 
     private async Task ForgetMissAsync(string key)
@@ -290,8 +302,8 @@ public sealed partial class ProtocolLyricsResolver
         catch (Exception exception) { logger.LogWarning("A remembered lyrics miss was not cleared ({ErrorType})", exception.GetType().Name); }
     }
 
-    private static bool HasLyrics(allstarr.Core.Capabilities.ProviderLyricsResult? result) =>
-        result?.Availability == allstarr.Core.Capabilities.ProviderLyricsAvailabilityState.Available &&
+    private static bool HasLyrics(ProviderLyricsResult? result) =>
+        result?.Availability == ProviderLyricsAvailabilityState.Available &&
         (!string.IsNullOrWhiteSpace(result.Content) || result.Versions?.Any(version => !string.IsNullOrWhiteSpace(version.Content)) == true);
 
     private static IEnumerable<ProtocolLyricsCandidate> AutomaticCandidates(AutomaticLookup lookup) =>
@@ -316,20 +328,19 @@ public sealed partial class ProtocolLyricsResolver
                 ready.FirstOrDefault(candidate => LyricsVersions.ProviderId(candidate.SourceId) == LyricsVersions.ProviderId(preferred));
             if (pinned != null) return pinned;
         }
-        return ready.Where(candidate => candidate.Assessment != null).OrderByDescending(candidate => candidate.Assessment!.Ranked)
-            .ThenByDescending(candidate => candidate.Assessment!.LineCount).FirstOrDefault();
+        return Best(ready);
     }
 
+    private static ProtocolLyricsCandidate? Best(IEnumerable<ProtocolLyricsCandidate> candidates) =>
+        candidates.Where(candidate => candidate.Assessment != null).OrderByDescending(candidate => candidate.Assessment!.Ranked)
+            .ThenByDescending(candidate => candidate.Assessment!.LineCount).FirstOrDefault();
+
     private static ProtocolLyricsCandidate? BestVersion(string provider, LyricsInfo? lyrics, Song song, long? recordingDurationMs,
-        LyricsPickShares picks)
-    {
-        return LyricsVersions.Candidates(provider, lyrics).Select(version =>
+        LyricsPickShares picks) => Best(LyricsVersions.Candidates(provider, lyrics).Select(version =>
         {
             var id = lyrics?.Versions == null ? provider : LyricsVersions.SourceId(provider, version.Metadata);
             return new ProtocolLyricsCandidate(id, version) { Assessment = picks.Apply(LyricsQuality.Evaluate(version, song, recordingDurationMs), id) };
-        }).Where(candidate => candidate.Assessment != null).OrderByDescending(candidate => candidate.Assessment!.Ranked)
-            .ThenByDescending(candidate => candidate.Assessment!.LineCount).FirstOrDefault();
-    }
+        }));
 
     // Lyrics already stored for another source must not answer for a source the listener chose that is still being asked.
     private static bool ChosenStillAnswering(AutomaticLookup lookup, ProtocolLyricsCandidate best) =>
@@ -424,7 +435,7 @@ public sealed partial class ProtocolLyricsResolver
             if (changed == null) return await WaitAutomaticAsync(lookup, all, caller, firstLyricsDeadline!.Value, untilChosen, anyLyrics: true);
             try
             {
-                using (allstarr.Core.Operations.RequestTiming.Current?.Stage("queue")) await changed.WaitAsync(waiting.Token);
+                using (RequestTiming.Current?.Stage("queue")) await changed.WaitAsync(waiting.Token);
             }
             catch (OperationCanceledException) when (!caller.IsCancellationRequested) { }
         }
