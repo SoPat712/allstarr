@@ -6,13 +6,13 @@ using allstarr.Core.ClientApiV2;
 using allstarr.Models.Domain;
 using allstarr.Models.Subsonic;
 using allstarr.Services.Common;
-using System.Globalization;
 
 namespace allstarr.Controllers.ClientApi;
 
 internal sealed record RankedSearchRow(JsonObject Item, string Section, Song? Song = null, Artist? Artist = null,
     Album? Album = null, ExternalPlaylist? Playlist = null, NativeMusicItem<object>? Native = null)
 {
+    internal string Id => Item["Id"]!.GetValue<string>();
     internal Dictionary<string, double> Scores { get; } = new(StringComparer.Ordinal);
     /// <summary>The library song Allstarr matched this service song to, which proves the two are one recording.</summary>
     internal string? LibraryCopy { get; init; }
@@ -20,19 +20,13 @@ internal sealed record RankedSearchRow(JsonObject Item, string Section, Song? So
     internal IReadOnlyList<LibraryAlbumFix>? AlbumFixes { get; set; }
     /// <summary>"Explicit" or "Clean" once both editions of this album are listed.</summary>
     internal string? Edition { get; set; }
-    /// <summary>
-    /// Where the row stands among equally good ones: the listener's order of services, then the service's own order, by the
-    /// best placed of its copies. A service lists the well-known song first, whichever copy of it the row shows.
-    /// </summary>
+    /// <summary>The best place one of its copies has: the listener's order of services, then the service's own order.</summary>
     internal (int Service, int Index) Place { get; set; }
     /// <summary>How well an album, artist or playlist fits what was typed, before a named artist or a corrected spelling counts.</summary>
     internal double? Fit { get; set; }
     /// <summary>The row's names as the top result's rule compares them.</summary>
     internal SearchTopName? TopName { get; set; }
-    /// <summary>
-    /// Services whose copy joined this row, id to name. It keeps the ones alsoOn leaves out because their copy has an id
-    /// already listed.
-    /// </summary>
+    /// <summary>Every service whose copy joined this row, id to name, also those <c>alsoOn</c> leaves out for an id already listed.</summary>
     private Dictionary<string, string> Joined { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Every service this row stands for, the library included, id to name.</summary>
@@ -111,30 +105,7 @@ internal sealed record RankedSearchRow(JsonObject Item, string Section, Song? So
         return adjusted > 0 ? adjusted + evidence : 0;
     }
 
-    internal double Score
-    {
-        get
-        {
-            if (!Item.TryGetPropertyValue("score", out var node) || node is null)
-            {
-                return 0.0;
-            }
-            if (node is JsonValue val)
-            {
-                if (val.TryGetValue<double>(out var d))
-                {
-                    return d;
-                }
-                var obj = val.GetValue<object>();
-                if (obj is System.Text.Json.JsonElement elem && elem.ValueKind == System.Text.Json.JsonValueKind.Number)
-                {
-                    return elem.GetDouble();
-                }
-                return Convert.ToDouble(obj, CultureInfo.InvariantCulture);
-            }
-            return 0.0;
-        }
-    }
+    internal double Score => Item["score"]?.GetValue<double>() ?? 0;
 }
 
 /// <param name="Ranked">Every section before the cut by the limit.</param>
@@ -143,14 +114,8 @@ internal sealed record RankedSearchBatch(int Revision, IReadOnlyList<string> Pro
     IReadOnlyDictionary<string, RankedSearchRow[]> Ranked);
 
 /// <param name="publish">Given each snapshot when it is due; the last one has its late providers set.</param>
-/// <param name="prepare">
-/// Told, whenever answers arrive, which songs now rank within the limit, so the caller can start on them before the next
-/// snapshot is due. It must return at once; a snapshot may still list songs it was not told about.
-/// </param>
-/// <param name="sourceOrder">
-/// The listener's order of services. It decides which service's copy leads a row several services list, and breaks ties,
-/// so the same answers give the same snapshot whichever service answered first.
-/// </param>
+/// <param name="prepare">Told which songs now rank within the limit, so their reads can start. It must return at once.</param>
+/// <param name="sourceOrder">Breaks ties, so the same answers give the same snapshot whichever service answered first.</param>
 internal sealed partial class RankedSearchSnapshots(string query, int limit, IReadOnlyList<string> requested,
     string? preferred, TimeProvider clock, Func<RankedSearchBatch, CancellationToken, Task> publish,
     Func<IReadOnlyList<RankedSearchRow>, CancellationToken, Task>? refresh = null,
@@ -180,10 +145,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
     // The library's own spelling of the query ("Cyber Sex" for "cybersex"); every row scores against both.
     private string? spelled;
 
-    /// <summary>
-    /// Says how many services were asked. The top result is then held back until it is likely to stay: the first answers
-    /// often name another song than the rest do, and apps show it large.
-    /// </summary>
+    /// <summary>How many services were asked. The top result is held back until it is likely to stay, since apps show it large.</summary>
     internal void Expect(int services) => asked = services;
 
     /// <param name="alsoOn">Service artists proven to be an artist already listed; each joins that row's alsoOn.</param>
@@ -220,12 +182,8 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         updates.Writer.TryComplete();
     }
 
-    /// <param name="token">Stops the snapshots outright: the listener left.</param>
-    /// <param name="waitLimit">
-    /// After this nothing a snapshot waits for (artwork, the caller's reads) is waited for any more, but snapshots, the
-    /// final one above all, are still published with what is known. <c>refresh</c>, <c>prepare</c> and <c>publish</c>
-    /// are given a token that ends at either.
-    /// </param>
+    /// <param name="token">The listener left.</param>
+    /// <param name="waitLimit">After this, snapshots are still published but wait for nothing: they go out with what is known.</param>
     internal async Task RunAsync(CancellationToken token, CancellationToken waitLimit = default)
     {
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(token, waitLimit);
@@ -244,57 +202,7 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
                 {
                     token.ThrowIfCancellationRequested();
                     taking = update;
-                    if (update.Provider is { } provider && !providers.Contains(provider, StringComparer.Ordinal)) providers.Add(provider);
-                    // The library is asked again for a misspelt search, so its rows can come twice.
-                    if (update.Linked is { Count: > 0 } artists) linked = linked.Union(artists).ToHashSet();
-                    if (update.Spelled is { Length: > 0 } spelling) spelled = spelling;
-                    if (update.Listing != null) answered++;
-                    if (update.Provider is { } service)
-                        reader.Add(service, update.Listing ?? SearchListing.Of(update.Rows.Select(row => row.Song).OfType<Song>().ToArray(),
-                            update.Rows.Select(row => row.Album).OfType<Album>().ToArray(), update.Rows.Select(row => row.Artist).OfType<Artist>().ToArray()));
-                    if (update.Provider == null && update.Rows.Count > 0)
-                    {
-                        PruneLinkedArtists();
-                        libraryArtists = libraryArtists.SelectMany(rows => rows).Concat(update.Rows.Where(row => row.Native?.Kind == MusicItemKind.Artist))
-                            .ToLookup(row => FuzzyMatcher.NormalizeForMatching(row.Native!.Name));
-                    }
-                    var source = SourceRank(update.Provider);
-                    foreach (var section in update.Rows.GroupBy(row => row.Section))
-                        foreach (var (row, index) in section.Select((row, index) => (row, index)))
-                        {
-                            token.ThrowIfCancellationRequested();
-                            // Services the listener's order doesn't name stay in the order they answered.
-                            row.Place = row.Native != null ? (-1, index) : (source, source == int.MaxValue ? 0 : index);
-                            if (IsLinked(row) || !sections.TryGetValue(row.Section, out var rows)) continue;
-                            // A copy may be what ties two listed rows together.
-                            var joined = row;
-                            while (Twin(joined, token) is { } listed)
-                            {
-                                rows.Remove(listed);
-                                rows.Remove(joined);
-                                joined = Merge(listed, joined);
-                            }
-                            if (!rows.Contains(joined)) rows.Add(joined);
-                            Remember(joined);
-                        }
-                    TagNamesakes(token);
-                    foreach (var (id, entry) in update.AlsoOn ?? [])
-                        if (sections.GetValueOrDefault("artists")?.FirstOrDefault(row => row.Item["Id"]?.GetValue<string>() == id) is { } listed)
-                        {
-                            // The first joined part makes the row a combined entry: labelled Allstarr, listing its own part first.
-                            if (listed.Item["alsoOn"] is not JsonArray also)
-                            {
-                                listed.Item["alsoOn"] = also = [new JsonObject
-                                {
-                                    ["source"] = listed.Item["source"]?.DeepClone(),
-                                    ["sourceName"] = listed.Item["sourceName"]?.DeepClone(),
-                                    ["id"] = id
-                                }];
-                                listed.Item["source"] = V2SearchStream.CombinedSource;
-                                listed.Item["sourceName"] = V2SearchStream.CombinedSourceName;
-                            }
-                            also.Add(entry);
-                        }
+                    Take(update, token);
                     late = update.Late ?? late;
                     dirty = true;
                     unprepared |= update.Rows.Count > 0;
@@ -340,6 +248,67 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
             taking?.Accepted?.TrySetCanceled();
             while (updates.Reader.TryRead(out var unread)) unread.Accepted?.TrySetCanceled();
         }
+    }
+
+    private void Take(Update update, CancellationToken token)
+    {
+        if (update.Provider is { } provider && !providers.Contains(provider, StringComparer.Ordinal)) providers.Add(provider);
+        // The library is asked again for a misspelt search, so its rows can come twice.
+        if (update.Linked is { Count: > 0 } artists) linked = linked.Union(artists).ToHashSet();
+        if (update.Spelled is { Length: > 0 } spelling) spelled = spelling;
+        if (update.Listing != null) answered++;
+        if (update.Provider is { } service)
+            reader.Add(service, update.Listing ?? SearchListing.Of(update.Rows.Select(row => row.Song).OfType<Song>().ToArray(),
+                update.Rows.Select(row => row.Album).OfType<Album>().ToArray(), update.Rows.Select(row => row.Artist).OfType<Artist>().ToArray()));
+        if (update.Provider == null && update.Rows.Count > 0)
+        {
+            PruneLinkedArtists();
+            libraryArtists = libraryArtists.SelectMany(rows => rows).Concat(update.Rows.Where(row => row.Native?.Kind == MusicItemKind.Artist))
+                .ToLookup(row => FuzzyMatcher.NormalizeForMatching(row.Native!.Name));
+        }
+        var source = SourceRank(update.Provider);
+        foreach (var section in update.Rows.GroupBy(row => row.Section))
+            foreach (var (row, index) in section.Select((row, index) => (row, index)))
+            {
+                token.ThrowIfCancellationRequested();
+                // Services the listener's order doesn't name stay in the order they answered.
+                row.Place = row.Native != null ? (-1, index) : (source, source == int.MaxValue ? 0 : index);
+                if (!IsLinked(row) && sections.TryGetValue(row.Section, out var rows)) AddRow(rows, row, token);
+            }
+        TagNamesakes(token);
+        foreach (var (id, entry) in update.AlsoOn ?? [])
+            if (sections.GetValueOrDefault("artists")?.FirstOrDefault(row => row.Item["Id"]?.GetValue<string>() == id) is { } listed)
+                AddPart(listed.Item, id, entry);
+    }
+
+    private void AddRow(List<RankedSearchRow> rows, RankedSearchRow row, CancellationToken token)
+    {
+        // A copy may be what ties two listed rows together.
+        while (Twin(row, token) is { } listed)
+        {
+            rows.Remove(listed);
+            rows.Remove(row);
+            row = Merge(listed, row);
+        }
+        if (!rows.Contains(row)) rows.Add(row);
+        Remember(row);
+    }
+
+    // The first joined part makes an artist a combined entry: labelled Allstarr, listing its own part first.
+    private static void AddPart(JsonObject artist, string id, JsonObject part)
+    {
+        if (artist["alsoOn"] is not JsonArray also)
+        {
+            artist["alsoOn"] = also = [new JsonObject
+            {
+                ["source"] = artist["source"]?.DeepClone(),
+                ["sourceName"] = artist["sourceName"]?.DeepClone(),
+                ["id"] = id
+            }];
+            artist["source"] = V2SearchStream.CombinedSource;
+            artist["sourceName"] = V2SearchStream.CombinedSourceName;
+        }
+        also.Add(part);
     }
 
     // A service artist that shares a library artist's name without being tied to it lists that library artist, so an app can ask "Same artist?".
@@ -477,9 +446,8 @@ internal sealed partial class RankedSearchSnapshots(string query, int limit, IRe
         ExplicitContentLyrics = native.ExplicitContentLyrics
     };
 
-    // The listed row keeps its place and names every copy in alsoOn, its own first and then the others in the listener's
-    // order of services (services it doesn't name in the order they answered), one entry per service. A copy from a source already listed adds nothing, so a row joined only by
-    // its own service's copies has no alsoOn. Neither does a copy with an id already listed: choosing it would play the same song.
+    // The listed row keeps its place and names every copy in alsoOn, one per service: its own first, then in the listener's order of
+    // services. A copy of a source or an id already listed adds nothing: choosing it would play the same song.
     private void Join(RankedSearchRow listed, RankedSearchRow copy)
     {
         listed.StandsForToo(copy);
