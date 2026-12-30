@@ -65,8 +65,8 @@ internal sealed class ArtistGridTitleIndex
 
     /// <summary>
     /// The artists whose lists have a song with every word of the query: first those with a title that is the whole
-    /// query, then those with one that starts with it, as "Glass Harbor [V2]" does, then those with more matching songs,
-    /// then the ones ArtistGrid marks as best, then by name.
+    /// query, then those with one that starts with it, as "Glass Harbor [V2]" does, then those with one that has its words
+    /// side by side, then those with more matching songs, then the ones ArtistGrid marks as best, then by name.
     /// </summary>
     public IReadOnlyList<ArtistGridArtist> Find(IReadOnlyList<string> queryWords, int maximum)
     {
@@ -118,7 +118,7 @@ internal sealed class ArtistGridTitleIndex
             .Take(maximum).Select(list => (list.Artist, (IReadOnlyList<string>)list.Title)).ToArray();
     }
 
-    // Fit is 2 with a title that is the whole query, 1 with one that starts with it.
+    // Fit is 3 with a title that is the whole query, 2 with one that starts with it, 1 with one that has it inside.
     private static (int Fit, int Songs) Count(ReadOnlySpan<char> titles, string[] words, string whole)
     {
         var fit = 0;
@@ -132,7 +132,7 @@ internal sealed class ArtistGridTitleIndex
             var song = titles[start..position];
             if (!HasAll(song, words)) continue;
             songs++;
-            if (fit < 2) fit = Math.Max(fit, FitOf(song, whole));
+            if (fit < 3) fit = Math.Max(fit, FitOf(song, whole));
         }
         return (fit, songs);
     }
@@ -149,9 +149,10 @@ internal sealed class ArtistGridTitleIndex
         var fit = 0;
         foreach (var title in song.Split('\t'))
         {
-            if (!song[title].StartsWith(whole, StringComparison.Ordinal)) continue;
-            if (song[title].Length == whole.Length) return 2;
-            fit = 1;
+            var at = song[title].IndexOf(whole, StringComparison.Ordinal);
+            if (at < 0) continue;
+            if (song[title].Length == whole.Length) return 3;
+            fit = Math.Max(fit, at == 0 ? 2 : 1);
         }
         return fit;
     }

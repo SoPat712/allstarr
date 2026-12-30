@@ -251,8 +251,31 @@ public sealed partial class ArtistGridProviderTests(ITestOutputHelper output) : 
 
         var found = (await metadata.SearchTracksAsync(Context(), new("row for me", new(20)))).RequireValue().Items;
 
-        Assert.Equal(["Row For Me [V2] [OG File]", "Edda Holt - Row For Me [V1]", "Harbor Song", "Please Row For Me Again", "Low Tide"],
+        // "Low Tide" has the words somewhere in another title, so nobody could see why it was found.
+        Assert.Equal(["Row For Me [V2] [OG File]", "Edda Holt - Row For Me [V1]", "Harbor Song", "Please Row For Me Again"],
             found.Select(track => track.Title));
+    }
+
+    /// <summary>What was typed may be out of order or miss a word, and a title half remembered is better than nothing.</summary>
+    [Theory]
+    [InlineData("me row for", "Row For Me", "Row And Go For Me")]
+    [InlineData("row me", "Row For Me")]
+    [InlineData("row row row for", "Row And Go For Me", "Row For Me")]
+    [InlineData("go me", "Row And Go For Me")]
+    [InlineData("row boat", "You Never Row Out In The Boat")]
+    [InlineData("never boat", "You Never Row Out In The Boat")]
+    public async Task TitleSearch_LeavesOutScatteredWordsOnlyWhenASongHasThemTogether(string query, params string[] titles)
+    {
+        var site = new Site(("Anna Reed", "anna"), ("Bo Lind", "bo"));
+        site.Songs["anna"] = ["You Never Row Out In The Boat", "Row Until It Is All Over For Me"];
+        site.Songs["bo"] = ["Row For Me", "Row And Go For Me"];
+        await BuildAsync(site, Store());
+        using var client = site.Client();
+        var metadata = new ArtistGridMetadataCapabilityAdapter(new ArtistGridCatalog(client, stored: Store()));
+
+        var found = (await metadata.SearchTracksAsync(Context(), new(query, new(20)))).RequireValue().Items;
+
+        Assert.Equal(titles, found.Select(track => track.Title));
     }
 
     /// <summary>What an app gets, and what the client API gives: the services' answers are put in order once more there.</summary>
@@ -289,7 +312,7 @@ public sealed partial class ArtistGridProviderTests(ITestOutputHelper output) : 
         var api = await new MusicSearchService(gateway).SearchAsync(context,
             new("row for me", new(20), new(0), new(0), new(0)), native.Object);
 
-        string[] expected = ["Row For Me [V1]", "Row For Me [V2] [OG File]", "Harbor Song [V1]", "Low Tide", "Row Until It's Over For Me"];
+        string[] expected = ["Row For Me [V1]", "Row For Me [V2] [OG File]", "Harbor Song [V1]"];
         Assert.Equal(expected, app.Songs.Select(song => song.Title));
         Assert.Equal(expected, api.Songs.Select(row => row.Song!.Title));
     }

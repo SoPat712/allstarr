@@ -138,6 +138,10 @@ public sealed partial class ArtistGridMetadataCapabilityAdapter : IProviderMetad
             }
         }
 
+        // "You for me" is somewhere in "You Never Do a Thing for Me" too, which nobody means who types it. A title half
+        // remembered is still found when no song has the words together.
+        if (tracks.Any(item => item.Title.Fit < Scattered)) tracks.RemoveAll(item => item.Title.Fit == Scattered);
+
         var ordered = tracks
             .OrderBy(item => item.Title.Fit)
             .ThenBy(item => item.LengthRank)
@@ -440,14 +444,17 @@ public sealed partial class ArtistGridMetadataCapabilityAdapter : IProviderMetad
 
     /// <summary>
     /// How well a song fits the words of a search, and whether it does so by another title of it: 0 when a title is just
-    /// those words, 1 when one has them side by side, 2 when they are only spread over its titles.
+    /// those words, 1 when one has them side by side, 2 when the title it is shown by has one more word between them, and
+    /// <see cref="Scattered"/> when they are only somewhere in its titles.
     /// </summary>
     private static (int Fit, bool Other) TitleFit(ArtistGridRawTrack track, string artist, IReadOnlyList<string> words)
     {
         if (words.Count == 0 || IsWhole(track.Title)) return (0, false);
         if (track.AlternateTitles.Any(IsWhole)) return (0, true);
+        var typed = words.ToHashSet(StringComparer.Ordinal);
         if (HasTogether(track.Title)) return (1, false);
-        return track.AlternateTitles.Any(HasTogether) ? (1, true) : (2, false);
+        if (track.AlternateTitles.Any(HasTogether)) return (1, true);
+        return (HasWithin(track.Title, typed.Count + 1) ? 2 : Scattered, false);
 
         // The notes after a name, "[V2] [OG File]", and the artist before it, "Mira Vane - Glass Harbor", aren't part of it.
         bool IsWhole(string title)
@@ -459,9 +466,22 @@ public sealed partial class ArtistGridMetadataCapabilityAdapter : IProviderMetad
             return Tokens(name).SequenceEqual(words, StringComparer.Ordinal);
         }
 
+        // In any order, unless a word was typed twice: "bye bye" isn't every title with one "bye".
         bool HasTogether(string title) =>
-            $" {string.Join(' ', Tokens(title))} ".Contains($" {string.Join(' ', words)} ", StringComparison.Ordinal);
+            $" {string.Join(' ', Tokens(title))} ".Contains($" {string.Join(' ', words)} ", StringComparison.Ordinal) ||
+            typed.Count == words.Count && HasWithin(title, typed.Count);
+
+        bool HasWithin(string title, int length)
+        {
+            // Leaving out "the" or "and" isn't leaving out a word.
+            var name = Tokens(title).Where(word => typed.Contains(word) || word is not ("the" or "a" or "and")).ToArray();
+            for (var start = 0; start < name.Length; start++)
+                if (typed.IsSubsetOf(name.Skip(start).Take(length))) return true;
+            return false;
+        }
     }
+
+    private const int Scattered = 3;
 
     [System.Text.RegularExpressions.GeneratedRegex(@"(?:\s*(?:\[[^\]]*\]|\([^)]*\)))+\s*$")]
     private static partial System.Text.RegularExpressions.Regex NotesAfterTitle();
