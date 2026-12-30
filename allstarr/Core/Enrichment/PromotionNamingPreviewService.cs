@@ -100,90 +100,24 @@ public sealed class PromotionNamingPreviewService(IDbContextFactory<AllstarrDbCo
                 }
                 catch (JsonException) { }
             }
-            var available = candidates.Where(item => item.RecordingId.HasValue).Select(item => item.RecordingId!.Value).Distinct().ToArray();
-            var snapshots = await (from snapshot in db.ExternalMetadataSnapshots.AsNoTracking()
-                                   join identity in db.ProviderTrackIdentities.AsNoTracking() on snapshot.ProviderTrackIdentityId equals identity.Id
-                                   where snapshot.OwnerUserId == user.Id && available.Contains(identity.CanonicalRecordingId) &&
-                                       snapshot.ResourceKind == "track" && identity.Verification == ProviderIdentityVerification.Verified &&
-                                       snapshot.ProviderId == identity.ProviderId && snapshot.ExternalIdHash == identity.ExternalIdHash &&
-                                       (snapshot.ProviderAccountId == null || db.ProviderAccounts.Any(account => account.Id == snapshot.ProviderAccountId &&
-                                           account.Enabled && (account.OwnerUserId == null || account.OwnerUserId == user.Id)))
-                                   orderby snapshot.RetrievedAt descending, snapshot.SnapshotVersion descending, snapshot.Id
-                                   select new { identity.CanonicalRecordingId, identity.ProviderId, identity.ExternalId, snapshot.PayloadJson })
-                .ToArrayAsync(token);
-            var snapshotsByRecording = snapshots.ToLookup(item => item.CanonicalRecordingId);
-            for (var index = 0; index < candidates.Count; index++)
-            {
-                token.ThrowIfCancellationRequested();
-                var candidate = candidates[index];
-                if (!candidate.RecordingId.HasValue) continue;
-                foreach (var snapshot in snapshotsByRecording[candidate.RecordingId.Value])
-                {
-                    try
-                    {
-                        var stored = TrackIdentityService.ReadDisplaySong(snapshot.PayloadJson, snapshot.ProviderId, snapshot.ExternalId);
-                        if (stored == null) continue;
-                        stored.Container = candidate.Song.Container;
-                        foreach (var pair in candidate.Song.ProviderIds.Where(pair => pair.Value.Length > 0)) stored.ProviderIds.TryAdd(pair.Key, pair.Value);
-                        candidates[index] = candidate with { Song = stored };
-                        break;
-                    }
-                    catch (JsonException) { }
-                }
-            }
+            await AddStoredDetailsAsync(db, user.Id, candidates, token);
             if (explicitSelection && (libraryIds.Except(candidates.Where(item => item.LibraryTrackId.HasValue).Select(item => item.LibraryTrackId!.Value)).Any() ||
                 recordingIds.Except(candidates.Where(item => item.RecordingId.HasValue).Select(item => item.RecordingId!.Value)).Any()))
                 throw new UnauthorizedAccessException("These examples are unavailable to this listener.");
             if (explicitSelection)
             {
-                await AddLibraryNumbersAsync(candidates);
+                await AddLibraryNumbersAsync(context, candidates, headers, token);
                 return candidates;
             }
             // Badly tagged songs make poor examples, so a few of each kind are read and fully tagged ones are shown first.
             var pool = SelectExamples(candidates, 5);
-            await AddLibraryNumbersAsync(pool);
+            await AddLibraryNumbersAsync(context, pool, headers, token);
             var tagged = pool.Where(item => item.Song.Year != null && item.Song.Track != null).ToList();
             var chosen = SelectExamples(tagged.Count > 0 ? tagged : pool, 1);
             chosen.AddRange(pool.Where(item => !chosen.Contains(item)).Take(4 - chosen.Count).ToArray());
             return chosen;
         }
 
-        // The library index has no year, track or disc numbers, so the few library examples read them from Jellyfin. In
-        // front of another server there is no Jellyfin to ask.
-        async Task AddLibraryNumbersAsync(List<Example> chosen)
-        {
-            var ids = chosen.Where(item => item.LibraryTrackId.HasValue && !string.IsNullOrEmpty(item.Song.Id) &&
-                (item.Song.Year == null || item.Song.Track == null)).Select(item => item.Song.Id).Distinct().ToArray();
-            if (context.Protocol != ProtocolKind.Jellyfin || jellyfin == null || headers == null || ids.Length == 0) return;
-            try
-            {
-                var (body, status) = await jellyfin.GetJsonAsync("Items", new()
-                {
-                    ["Ids"] = string.Join(',', ids),
-                    ["UserId"] = context.VerifiedBackendPrincipalId,
-                    ["Limit"] = ids.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                }, headers, token);
-                using (body)
-                {
-                    if (status is < 200 or >= 300 || body?.RootElement.ValueKind != JsonValueKind.Object ||
-                        !body.RootElement.TryGetProperty("Items", out var items) || items.ValueKind != JsonValueKind.Array) return;
-                    foreach (var item in items.EnumerateArray())
-                    {
-                        if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("Id", out var id) || id.ValueKind != JsonValueKind.String) continue;
-                        foreach (var example in chosen.Where(example => example.LibraryTrackId.HasValue &&
-                            string.Equals(example.Song.Id, id.GetString(), StringComparison.OrdinalIgnoreCase)))
-                        {
-                            example.Song.Track ??= Number(item, "IndexNumber");
-                            example.Song.DiscNumber ??= Number(item, "ParentIndexNumber");
-                            example.Song.Year ??= Number(item, "ProductionYear");
-                        }
-                    }
-                }
-            }
-            catch (Exception error) when (error is HttpRequestException or JsonException ||
-                error is OperationCanceledException && !token.IsCancellationRequested)
-            { }
-        }
         var paths = new List<string>();
         var rendered = new List<PromotionNamingExample>();
         foreach (var candidate in selected)
@@ -197,6 +131,79 @@ public sealed class PromotionNamingPreviewService(IDbContextFactory<AllstarrDbCo
             rendered.Add(new(candidate.LibraryTrackId, candidate.RecordingId, candidate.Song.Title, Kind(candidate.Song), result.RelativePath, result.Errors));
         }
         return new(script, !builder, tokens, rendered, []);
+    }
+
+    // Shows each song as its source describes it, where a service's answer for it is stored.
+    private static async Task AddStoredDetailsAsync(AllstarrDbContext db, Guid userId, List<Example> candidates, CancellationToken token)
+    {
+        var available = candidates.Where(item => item.RecordingId.HasValue).Select(item => item.RecordingId!.Value).Distinct().ToArray();
+        var snapshots = await (from snapshot in db.ExternalMetadataSnapshots.AsNoTracking()
+                               join identity in db.ProviderTrackIdentities.AsNoTracking() on snapshot.ProviderTrackIdentityId equals identity.Id
+                               where snapshot.OwnerUserId == userId && available.Contains(identity.CanonicalRecordingId) &&
+                                   snapshot.ResourceKind == "track" && identity.Verification == ProviderIdentityVerification.Verified &&
+                                   snapshot.ProviderId == identity.ProviderId && snapshot.ExternalIdHash == identity.ExternalIdHash &&
+                                   (snapshot.ProviderAccountId == null || db.ProviderAccounts.Any(account => account.Id == snapshot.ProviderAccountId &&
+                                       account.Enabled && (account.OwnerUserId == null || account.OwnerUserId == userId)))
+                               orderby snapshot.RetrievedAt descending, snapshot.SnapshotVersion descending, snapshot.Id
+                               select new { identity.CanonicalRecordingId, identity.ProviderId, identity.ExternalId, snapshot.PayloadJson })
+            .ToArrayAsync(token);
+        var snapshotsByRecording = snapshots.ToLookup(item => item.CanonicalRecordingId);
+        for (var index = 0; index < candidates.Count; index++)
+        {
+            token.ThrowIfCancellationRequested();
+            var candidate = candidates[index];
+            if (!candidate.RecordingId.HasValue) continue;
+            foreach (var snapshot in snapshotsByRecording[candidate.RecordingId.Value])
+            {
+                try
+                {
+                    var stored = TrackIdentityService.ReadDisplaySong(snapshot.PayloadJson, snapshot.ProviderId, snapshot.ExternalId);
+                    if (stored == null) continue;
+                    stored.Container = candidate.Song.Container;
+                    foreach (var pair in candidate.Song.ProviderIds.Where(pair => pair.Value.Length > 0)) stored.ProviderIds.TryAdd(pair.Key, pair.Value);
+                    candidates[index] = candidate with { Song = stored };
+                    break;
+                }
+                catch (JsonException) { }
+            }
+        }
+    }
+
+    // The library index has no year, track or disc numbers, so the few library examples read them from Jellyfin. In
+    // front of another server there is no Jellyfin to ask.
+    private async Task AddLibraryNumbersAsync(ProtocolExecutionContext context, List<Example> chosen, IHeaderDictionary? headers, CancellationToken token)
+    {
+        var ids = chosen.Where(item => item.LibraryTrackId.HasValue && !string.IsNullOrEmpty(item.Song.Id) &&
+            (item.Song.Year == null || item.Song.Track == null)).Select(item => item.Song.Id).Distinct().ToArray();
+        if (context.Protocol != ProtocolKind.Jellyfin || jellyfin == null || headers == null || ids.Length == 0) return;
+        try
+        {
+            var (body, status) = await jellyfin.GetJsonAsync("Items", new()
+            {
+                ["Ids"] = string.Join(',', ids),
+                ["UserId"] = context.VerifiedBackendPrincipalId,
+                ["Limit"] = ids.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            }, headers, token);
+            using (body)
+            {
+                if (status is < 200 or >= 300 || body?.RootElement.ValueKind != JsonValueKind.Object ||
+                    !body.RootElement.TryGetProperty("Items", out var items) || items.ValueKind != JsonValueKind.Array) return;
+                foreach (var item in items.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("Id", out var id) || id.ValueKind != JsonValueKind.String) continue;
+                    foreach (var example in chosen.Where(example => example.LibraryTrackId.HasValue &&
+                        string.Equals(example.Song.Id, id.GetString(), StringComparison.OrdinalIgnoreCase)))
+                    {
+                        example.Song.Track ??= Number(item, "IndexNumber");
+                        example.Song.DiscNumber ??= Number(item, "ParentIndexNumber");
+                        example.Song.Year ??= Number(item, "ProductionYear");
+                    }
+                }
+            }
+        }
+        catch (Exception error) when (error is HttpRequestException or JsonException ||
+            error is OperationCanceledException && !token.IsCancellationRequested)
+        { }
     }
 
     private static List<Example> SelectExamples(List<Example> candidates, int perKind)

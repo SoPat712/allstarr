@@ -206,26 +206,8 @@ public sealed class SavedLibraryReader(IDbContextFactory<AllstarrDbContext> fact
             changes.Add(new(item.CreatedAt, (currentEvents.Contains(item.Id) ? "1" : "0") + item.Id, "heart:" + item.ItemId,
                 item.Operation == FavoriteOperation.Favorite ? [display] : []));
         }
-        var snapshots = await db.ExternalMetadataSnapshots.AsNoTracking().Where(item =>
-            item.Protocol == principal.BackendType && item.BackendInstanceId == execution.BackendInstanceId &&
-            item.ResourceKind == "playlist-membership" &&
-            item.ProviderId == "allstarr").ToArrayAsync(cancellationToken);
-        if (snapshots.Length > 0 && visible == null) visible = await VisiblePlaylistKeysAsync(execution, cancellationToken);
         var excludedSources = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var snapshot in snapshots)
-        {
-            var owned = snapshot.OwnerUserId == owner && snapshot.BackendPrincipalId == execution.VerifiedBackendPrincipalId;
-            var accessible = targets == null ? owned : visible!.Contains(snapshot.ExternalIdHash);
-            if (!owned && !accessible) continue;
-            if (!accessible) excludedSources.Add("playlist:" + snapshot.ExternalIdHash);
-            try
-            {
-                var state = JsonSerializer.Deserialize<WritablePlaylistState>(snapshot.PayloadJson, JsonOptions);
-                var members = state?.Members?.Where(member => member.Song != null).Select(member => Display(member.ItemId, member.Song!)).ToArray() ?? [];
-                changes.Add(new(snapshot.RetrievedAt, snapshot.SnapshotVersion.ToString("D10", CultureInfo.InvariantCulture), "playlist:" + snapshot.ExternalIdHash, members));
-            }
-            catch (JsonException) { }
-        }
+        visible = await ReadPlaylistChangesAsync(db, execution, owner, changes, excludedSources, visible, cancellationToken);
         await ReadSourceChangesAsync(db, execution, owner, changes, excludedSources, visible, cancellationToken);
         var archives = await db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.OwnerUserId == owner &&
             item.Protocol == principal.BackendType && item.BackendInstanceId == execution.BackendInstanceId &&
@@ -236,82 +218,19 @@ public sealed class SavedLibraryReader(IDbContextFactory<AllstarrDbContext> fact
             try { changes.AddRange(JsonSerializer.Deserialize<MembershipChange[]>(archive.PayloadJson, JsonOptions) ?? []); }
             catch (JsonException) { }
         }
-        var sources = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
-        var sourceDisplays = new Dictionary<string, FavoriteDisplaySnapshot[]>(StringComparer.Ordinal);
-        var active = new Dictionary<string, int>(StringComparer.Ordinal);
-        var dates = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
-        void Apply(MembershipChange change)
-        {
-            var members = Expand(change.Items).GroupBy(item => item.ItemId, StringComparer.Ordinal)
-                .Select(group => group.First() with { Genres = group.SelectMany(item => item.Genres).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() }).ToArray();
-            var current = members.Select(item => item.ItemId).ToHashSet(StringComparer.Ordinal);
-            foreach (var display in members) displays[display.ItemId] = display;
-            var previous = sources.GetValueOrDefault(change.Source) ?? [];
-            foreach (var id in previous.Except(current))
-            {
-                if (--active[id] == 0) dates.Remove(id);
-            }
-            foreach (var id in current.Except(previous))
-            {
-                if (active.GetValueOrDefault(id) == 0) dates[id] = change.At;
-                active[id] = active.GetValueOrDefault(id) + 1;
-            }
-            sources[change.Source] = current;
-            sourceDisplays[change.Source] = members;
-        }
-        foreach (var change in changes.OrderBy(item => item.At).ThenBy(item => item.Order, StringComparer.Ordinal)) Apply(change);
+        var membership = new Membership(displays);
+        foreach (var change in changes.OrderBy(item => item.At).ThenBy(item => item.Order, StringComparer.Ordinal)) membership.Apply(change);
         foreach (var favorite in favorites.Where(item => item.SharedScope))
-            Apply(new(favorite.FavoritedAt, "current", "heart:" + favorite.ItemId, [favorite.Display]));
+            membership.Apply(new(favorite.FavoritedAt, "current", "heart:" + favorite.ItemId, [favorite.Display]));
         // Current accepted state is authoritative even when old event rows were retained out of order.
         var hearted = favorites.Select(item => item.ItemId).ToHashSet(StringComparer.Ordinal);
-        foreach (var source in sources.Where(pair => pair.Key.StartsWith("heart:", StringComparison.Ordinal) && !hearted.Contains(pair.Key[6..])))
-            foreach (var id in source.Value)
-                if (--active[id] == 0) dates.Remove(id);
-        foreach (var source in sources.Where(pair => excludedSources.Contains(pair.Key)))
-            foreach (var id in source.Value)
-                if (--active[id] == 0) dates.Remove(id);
-        foreach (var group in sourceDisplays.Where(pair => !excludedSources.Contains(pair.Key) &&
-                (!pair.Key.StartsWith("heart:", StringComparison.Ordinal) || hearted.Contains(pair.Key[6..])))
-            .SelectMany(pair => pair.Value).GroupBy(item => item.ItemId, StringComparer.Ordinal))
-        {
-            var best = group.OrderByDescending(item => item.Title != FavoriteDisplaySnapshot.Placeholder(item.ItemId,
-                FavoriteDisplaySnapshot.Resource(item.ItemId)!.ResourceKind).Title)
-                .ThenByDescending(item => item.Upc != null).ThenByDescending(item => item.IsExplicit.HasValue)
-                .ThenByDescending(item => item.ArtistIds.Length).First();
-            var ratings = group.Where(item => item.IsExplicit.HasValue).Select(item => item.IsExplicit).Distinct().ToArray();
-            displays[group.Key] = best with
-            {
-                IsExplicit = ratings.Length == 1 ? ratings[0] : null,
-                Genres = group.SelectMany(item => item.Genres).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
-            };
-        }
+        bool Unhearted(string source) => source.StartsWith("heart:", StringComparison.Ordinal) && !hearted.Contains(source[6..]);
+        membership.Leave(Unhearted);
+        membership.Leave(excludedSources.Contains);
+        membership.CombineDetails(source => !excludedSources.Contains(source) && !Unhearted(source));
+        var dates = membership.Dates;
         var itemComparer = FavoriteViewReader.ItemComparer(sharedScope);
-        if (sharedScope)
-        {
-            foreach (var group in dates.Keys.ToArray().GroupBy(id => id, itemComparer).Where(group => group.Count() > 1))
-            {
-                var best = group.OrderByDescending(id => displays[id].Title != FavoriteDisplaySnapshot.Placeholder(id,
-                    FavoriteDisplaySnapshot.Resource(id)!.ResourceKind).Title)
-                    .ThenByDescending(id => displays[id].ArtistIds.Length + displays[id].AlbumArtistIds.Length)
-                    .ThenByDescending(id => displays[id].Album != null).ThenBy(id => id, StringComparer.Ordinal).First();
-                var added = group.Min(id => dates[id]);
-                displays[best] = displays[best] with { Genres = group.SelectMany(id => displays[id].Genres).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() };
-                foreach (var id in group.Where(id => id != best)) dates.Remove(id);
-                dates[best] = added;
-            }
-            var visibleIds = dates.Keys.ToDictionary(id => id, id => id, itemComparer);
-            string Visible(string id) => visibleIds.GetValueOrDefault(id) ?? id;
-            foreach (var id in dates.Keys)
-            {
-                var display = displays[id];
-                displays[id] = display with
-                {
-                    AlbumId = display.AlbumId == null ? null : Visible(display.AlbumId),
-                    ArtistIds = display.ArtistIds.Select(Visible).ToArray(),
-                    AlbumArtistIds = display.AlbumArtistIds.Select(Visible).ToArray()
-                };
-            }
-        }
+        if (sharedScope) JoinLinkedIds(dates, displays, itemComparer);
         var rememberedAlbums = states.Select(item => FavoriteDisplaySnapshot.Read(item.ItemId, item.DisplayMetadataJson))
             .Where(item => item?.Kind == "album").OfType<FavoriteDisplaySnapshot>()
             .ToDictionary(item => item.ItemId, StringComparer.Ordinal);
@@ -350,6 +269,123 @@ public sealed class SavedLibraryReader(IDbContextFactory<AllstarrDbContext> fact
             .Select(item => new FavoriteViewItem(item.Key, FavoriteDisplaySnapshot.Resource(item.Key)!, item.Value, displays[item.Key])
             { SharedScope = sharedScope }).ToArray();
         var policy = effectivePolicies == null ? null : await effectivePolicies.ResolveForUserAsync(owner, cancellationToken);
+        return WithoutDuplicates(saved, hearted, policy, itemComparer);
+    }
+
+    /// <summary>Which hearts and playlists hold each item, and since when at least one of them has.</summary>
+    private sealed class Membership(Dictionary<string, FavoriteDisplaySnapshot> displays)
+    {
+        private readonly Dictionary<string, HashSet<string>> sources = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, FavoriteDisplaySnapshot[]> sourceDisplays = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> active = new(StringComparer.Ordinal);
+        public Dictionary<string, DateTimeOffset> Dates { get; } = new(StringComparer.Ordinal);
+
+        public void Apply(MembershipChange change)
+        {
+            var members = Expand(change.Items).GroupBy(item => item.ItemId, StringComparer.Ordinal)
+                .Select(group => group.First() with { Genres = group.SelectMany(item => item.Genres).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() }).ToArray();
+            var current = members.Select(item => item.ItemId).ToHashSet(StringComparer.Ordinal);
+            foreach (var display in members) displays[display.ItemId] = display;
+            var previous = sources.GetValueOrDefault(change.Source) ?? [];
+            foreach (var id in previous.Except(current))
+            {
+                if (--active[id] == 0) Dates.Remove(id);
+            }
+            foreach (var id in current.Except(previous))
+            {
+                if (active.GetValueOrDefault(id) == 0) Dates[id] = change.At;
+                active[id] = active.GetValueOrDefault(id) + 1;
+            }
+            sources[change.Source] = current;
+            sourceDisplays[change.Source] = members;
+        }
+
+        public void Leave(Func<string, bool> leaves)
+        {
+            foreach (var source in sources.Where(pair => leaves(pair.Key)))
+                foreach (var id in source.Value)
+                    if (--active[id] == 0) Dates.Remove(id);
+        }
+
+        // Shows an item with the fullest details any of the sources that count has for it.
+        public void CombineDetails(Func<string, bool> counts)
+        {
+            foreach (var group in sourceDisplays.Where(pair => counts(pair.Key))
+                .SelectMany(pair => pair.Value).GroupBy(item => item.ItemId, StringComparer.Ordinal))
+            {
+                var best = group.OrderByDescending(item => item.Title != FavoriteDisplaySnapshot.Placeholder(item.ItemId,
+                    FavoriteDisplaySnapshot.Resource(item.ItemId)!.ResourceKind).Title)
+                    .ThenByDescending(item => item.Upc != null).ThenByDescending(item => item.IsExplicit.HasValue)
+                    .ThenByDescending(item => item.ArtistIds.Length).First();
+                var ratings = group.Where(item => item.IsExplicit.HasValue).Select(item => item.IsExplicit).Distinct().ToArray();
+                displays[group.Key] = best with
+                {
+                    IsExplicit = ratings.Length == 1 ? ratings[0] : null,
+                    Genres = group.SelectMany(item => item.Genres).Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+                };
+            }
+        }
+    }
+
+    private async Task<HashSet<string>?> ReadPlaylistChangesAsync(AllstarrDbContext db, ProtocolExecutionContext execution,
+        Guid owner, List<MembershipChange> changes, HashSet<string> excludedSources, HashSet<string>? visible,
+        CancellationToken cancellationToken)
+    {
+        var snapshots = await db.ExternalMetadataSnapshots.AsNoTracking().Where(item =>
+            item.Protocol == execution.Principal!.BackendType && item.BackendInstanceId == execution.BackendInstanceId &&
+            item.ResourceKind == "playlist-membership" &&
+            item.ProviderId == "allstarr").ToArrayAsync(cancellationToken);
+        if (snapshots.Length > 0 && visible == null) visible = await VisiblePlaylistKeysAsync(execution, cancellationToken);
+        foreach (var snapshot in snapshots)
+        {
+            var owned = snapshot.OwnerUserId == owner && snapshot.BackendPrincipalId == execution.VerifiedBackendPrincipalId;
+            var accessible = targets == null ? owned : visible!.Contains(snapshot.ExternalIdHash);
+            if (!owned && !accessible) continue;
+            if (!accessible) excludedSources.Add("playlist:" + snapshot.ExternalIdHash);
+            try
+            {
+                var state = JsonSerializer.Deserialize<WritablePlaylistState>(snapshot.PayloadJson, JsonOptions);
+                var members = state?.Members?.Where(member => member.Song != null).Select(member => Display(member.ItemId, member.Song!)).ToArray() ?? [];
+                changes.Add(new(snapshot.RetrievedAt, snapshot.SnapshotVersion.ToString("D10", CultureInfo.InvariantCulture), "playlist:" + snapshot.ExternalIdHash, members));
+            }
+            catch (JsonException) { }
+        }
+        return visible;
+    }
+
+    // One entry for each item that linked listeners saved under different ids, with its album and artists pointing at the ids kept.
+    private static void JoinLinkedIds(Dictionary<string, DateTimeOffset> dates, Dictionary<string, FavoriteDisplaySnapshot> displays,
+        IEqualityComparer<string> itemComparer)
+    {
+        foreach (var group in dates.Keys.ToArray().GroupBy(id => id, itemComparer).Where(group => group.Count() > 1))
+        {
+            var best = group.OrderByDescending(id => displays[id].Title != FavoriteDisplaySnapshot.Placeholder(id,
+                FavoriteDisplaySnapshot.Resource(id)!.ResourceKind).Title)
+                .ThenByDescending(id => displays[id].ArtistIds.Length + displays[id].AlbumArtistIds.Length)
+                .ThenByDescending(id => displays[id].Album != null).ThenBy(id => id, StringComparer.Ordinal).First();
+            var added = group.Min(id => dates[id]);
+            displays[best] = displays[best] with { Genres = group.SelectMany(id => displays[id].Genres).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() };
+            foreach (var id in group.Where(id => id != best)) dates.Remove(id);
+            dates[best] = added;
+        }
+        var visibleIds = dates.Keys.ToDictionary(id => id, id => id, itemComparer);
+        string Visible(string id) => visibleIds.GetValueOrDefault(id) ?? id;
+        foreach (var id in dates.Keys)
+        {
+            var display = displays[id];
+            displays[id] = display with
+            {
+                AlbumId = display.AlbumId == null ? null : Visible(display.AlbumId),
+                ArtistIds = display.ArtistIds.Select(Visible).ToArray(),
+                AlbumArtistIds = display.AlbumArtistIds.Select(Visible).ToArray()
+            };
+        }
+    }
+
+    // Leaves out songs and albums saved twice from different sources, and counts what is left.
+    private static FavoriteViewItem[] WithoutDuplicates(FavoriteViewItem[] saved, HashSet<string> hearted,
+        EffectiveProviderPolicySnapshot? policy, IEqualityComparer<string> itemComparer)
+    {
         var hidden = new HashSet<string>(StringComparer.Ordinal);
         var replacements = new Dictionary<string, FavoriteViewItem>(StringComparer.Ordinal);
         var candidates = saved.Where(item => item.Resource.ResourceKind == ProviderResourceKind.Track &&

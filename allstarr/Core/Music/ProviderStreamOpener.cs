@@ -148,22 +148,7 @@ public sealed class ProviderStreamOpener(
             using var openingTiming = timed ? timing!.Measure(PlaybackStartPhase.Opening) : null;
             if (timed)
             {
-                timing!.BeginPlay(context, context.RequestedItemId ?? $"ext-{providerId}-song-{externalId}");
-                if (traces != null && !context.IsReadOnly && !context.IsPreparation)
-                {
-                    try
-                    {
-                        await traces.CaptureAsync(timing, context, providerId, externalId);
-                        if (!context.IsOriginalDownload && providers is ProtocolProviderGateway gateway &&
-                            await gateway.GetStoredSongAsync(context, providerId, externalId) is { } presented)
-                            timing.Present(presented);
-                    }
-                    catch (Exception error) when (error is not OutOfMemoryException)
-                    { logger?.LogDebug("Playback trace context is unavailable ({ErrorType})", error.GetType().Name); }
-                }
-                http.Response.Headers["X-Allstarr-Playback-Request"] = timing.Id.ToString("N");
-                // Choosing a source must not wait for this record; the final record waits for it instead.
-                timing.Recording(timings!.RecordInBackground(timing.Snapshot(PlaybackStartTimingStore.OpeningOutcome)));
+                await BeginPlayAsync(timing!, http, context, itemId, providerId, externalId);
             }
             if (context.IsOriginalDownload)
             {
@@ -190,17 +175,7 @@ public sealed class ProviderStreamOpener(
             if (routed == null)
             {
                 Interrupted();
-                // A song nothing is stored for can never open, so apps should move on; a known song may only be waiting
-                // for a source that failed just now, so apps retry it shortly.
-                if (providers is ProtocolProviderGateway stored && await stored.GetStoredSongAsync(context, providerId, externalId) == null)
-                    return new NotFoundObjectResult(new { error = "This song has no playable source.", code = "not_playable" });
-                // The wait is the soonest any source tried asked for, when every one said; otherwise a short retry.
-                http.Response.Headers.RetryAfter = "30";
-                return new ObjectResult(allstarr.Core.ClientApiV2.V2PlaybackAttempts.ErrorBody(http,
-                    StatusCodes.Status503ServiceUnavailable, "No verified playback source is available.", fallbackRetryAfter: 30))
-                {
-                    StatusCode = StatusCodes.Status503ServiceUnavailable
-                };
+                return await NoSourceAsync(http, context, providerId, externalId);
             }
             if (!routed.Response.IsSuccessStatusCode)
             {
@@ -210,19 +185,7 @@ public sealed class ProviderStreamOpener(
                 return new StatusCodeResult(status);
             }
 
-            if (traces != null && timing?.Enabled == true)
-            {
-                using var resolutionTiming = timing.Measure(PlaybackStartPhase.Resolution);
-                try
-                {
-                    await traces.CaptureAsync(timing, context, providerId, externalId, resolutionOnly: true);
-                    timing.Route(routed.ServingProviderId, routed.IsCached, routed.SelectionReason, routed.EffectiveQuality.ToString(), routed.ServingAccountId.HasValue ? "Selected" : null, routed.ServingExternalId);
-                    if (routed.ServingAccountId is { } accountId)
-                        timing.AccountLabel(await traces.AccountLabelAsync(accountId, context.CancellationToken));
-                }
-                catch (Exception error) when (error is not OutOfMemoryException)
-                { logger?.LogDebug("Playback resolution is unavailable ({ErrorType})", error.GetType().Name); }
-            }
+            if (traces != null && timing?.Enabled == true) await TraceRouteAsync(timing, context, providerId, externalId, routed);
             using var deliveryTiming = timing?.Measure(PlaybackStartPhase.Delivery);
             var sourceMedia = routed.FileFacts.Media ?? routed.Lease.Media;
             var conversion = delivery == null ? null : ProviderAudioTranscoder.Plan(delivery, sourceMedia);
@@ -276,13 +239,7 @@ public sealed class ProviderStreamOpener(
                 timing?.Deliver(delivery, conversion);
                 if (conversion != null)
                 {
-                    var duration = routed.FileFacts.Measured?.DurationSeconds;
-                    if (duration == null && routed.Response.Headers.TryGetValues("X-Allstarr-Duration-Seconds", out var durations))
-                    {
-                        var values = durations.ToArray();
-                        if (values.Length == 1 && double.TryParse(values[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) && double.IsFinite(seconds) && seconds > 0)
-                            duration = seconds;
-                    }
+                    var duration = Duration(routed);
                     if (headOnly) ProviderAudioTranscoder.ApplyHead(routed.Response, http.Response, conversion, delivery!.StartTimeTicks, duration);
                     else await ProviderAudioTranscoder.ApplyAsync(routed.Response, http.Response, conversion, conversions, http.RequestAborted, delivery!.StartTimeTicks, duration);
                     Selected("transcoded");
@@ -310,15 +267,7 @@ public sealed class ProviderStreamOpener(
         }
         catch (Exception error) when (error is ProviderAudioProfileException or ProviderAudioOffsetException)
         {
-            if (error is ProviderAudioProfileException) PlaybackStartTimings.Current?.Refuse(ProviderError.AudioProfileUnavailable().Code);
-            var reason = ProblemReportText.Clean(error.Message);
-            Activity.Current?.SetTag("audio.rejection_reason", reason);
-            activity?.StreamRejected(context, context.RequestedItemId ?? $"ext-{providerId}-song-{externalId}", reason);
-            logger?.LogWarning("Provider stream rejected: {Reason}; client={Client}; device={Device}; containers={Containers}; codecs={Codecs}; maxBitrate={MaxBitrate}; maxSampleRate={MaxSampleRate}; sampleRate={SampleRate}; maxChannels={MaxChannels}; channels={Channels}; maxBitDepth={MaxBitDepth}; startTimeTicks={StartTimeTicks}",
-                reason, ProblemReportText.Clean(context.Client.ClientId, 200), ProblemReportText.Clean(context.Client.DeviceName, 200),
-                ProblemReportText.Clean(string.Join(",", (delivery?.Formats ?? delivery?.Profiles ?? []).SelectMany(profile => profile.Containers))),
-                ProblemReportText.Clean(string.Join(",", (delivery?.Formats ?? delivery?.Profiles ?? []).SelectMany(profile => profile.Codecs))),
-                delivery?.MaxBitrate, delivery?.MaxSampleRate, delivery?.SampleRate, delivery?.MaxChannels, delivery?.Channels, delivery?.MaxBitDepth, delivery?.StartTimeTicks);
+            Refused(context, itemId, delivery, error);
             throw;
         }
         catch (LocalCapacityException)
@@ -335,5 +284,77 @@ public sealed class ProviderStreamOpener(
             throw;
         }
         finally { capacity?.Dispose(); }
+    }
+
+    private async Task BeginPlayAsync(PlaybackStartTimings timing, HttpContext http, ProtocolExecutionContext context,
+        string itemId, string providerId, string externalId)
+    {
+        timing.BeginPlay(context, itemId);
+        if (traces != null && !context.IsReadOnly && !context.IsPreparation)
+        {
+            try
+            {
+                await traces.CaptureAsync(timing, context, providerId, externalId);
+                if (!context.IsOriginalDownload && providers is ProtocolProviderGateway gateway &&
+                    await gateway.GetStoredSongAsync(context, providerId, externalId) is { } presented)
+                    timing.Present(presented);
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            { logger?.LogDebug("Playback trace context is unavailable ({ErrorType})", error.GetType().Name); }
+        }
+        http.Response.Headers["X-Allstarr-Playback-Request"] = timing.Id.ToString("N");
+        // Choosing a source must not wait for this record; the final record waits for it instead.
+        timing.Recording(timings!.RecordInBackground(timing.Snapshot(PlaybackStartTimingStore.OpeningOutcome)));
+    }
+
+    private async Task<IActionResult> NoSourceAsync(HttpContext http, ProtocolExecutionContext context, string providerId, string externalId)
+    {
+        // A song nothing is stored for can never open, so apps should move on; a known song may only be waiting
+        // for a source that failed just now, so apps retry it shortly.
+        if (providers is ProtocolProviderGateway stored && await stored.GetStoredSongAsync(context, providerId, externalId) == null)
+            return new NotFoundObjectResult(new { error = "This song has no playable source.", code = "not_playable" });
+        // The wait is the soonest any source tried asked for, when every one said; otherwise a short retry.
+        http.Response.Headers.RetryAfter = "30";
+        return new ObjectResult(allstarr.Core.ClientApiV2.V2PlaybackAttempts.ErrorBody(http,
+            StatusCodes.Status503ServiceUnavailable, "No verified playback source is available.", fallbackRetryAfter: 30))
+        {
+            StatusCode = StatusCodes.Status503ServiceUnavailable
+        };
+    }
+
+    private async Task TraceRouteAsync(PlaybackStartTimings timing, ProtocolExecutionContext context,
+        string providerId, string externalId, ProtocolProviderStream routed)
+    {
+        using var resolutionTiming = timing.Measure(PlaybackStartPhase.Resolution);
+        try
+        {
+            await traces!.CaptureAsync(timing, context, providerId, externalId, resolutionOnly: true);
+            timing.Route(routed.ServingProviderId, routed.IsCached, routed.SelectionReason, routed.EffectiveQuality.ToString(), routed.ServingAccountId.HasValue ? "Selected" : null, routed.ServingExternalId);
+            if (routed.ServingAccountId is { } accountId)
+                timing.AccountLabel(await traces.AccountLabelAsync(accountId, context.CancellationToken));
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        { logger?.LogDebug("Playback resolution is unavailable ({ErrorType})", error.GetType().Name); }
+    }
+
+    private static double? Duration(ProtocolProviderStream routed)
+    {
+        if (routed.FileFacts.Measured?.DurationSeconds is { } measured) return measured;
+        return routed.Response.Headers.TryGetValues("X-Allstarr-Duration-Seconds", out var durations) && durations.ToArray() is [var value] &&
+            double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) && double.IsFinite(seconds) && seconds > 0
+            ? seconds : null;
+    }
+
+    private void Refused(ProtocolExecutionContext context, string itemId, ProviderAudioDeliveryRequest? delivery, Exception error)
+    {
+        if (error is ProviderAudioProfileException) PlaybackStartTimings.Current?.Refuse(ProviderError.AudioProfileUnavailable().Code);
+        var reason = ProblemReportText.Clean(error.Message);
+        Activity.Current?.SetTag("audio.rejection_reason", reason);
+        activity?.StreamRejected(context, itemId, reason);
+        logger?.LogWarning("Provider stream rejected: {Reason}; client={Client}; device={Device}; containers={Containers}; codecs={Codecs}; maxBitrate={MaxBitrate}; maxSampleRate={MaxSampleRate}; sampleRate={SampleRate}; maxChannels={MaxChannels}; channels={Channels}; maxBitDepth={MaxBitDepth}; startTimeTicks={StartTimeTicks}",
+            reason, ProblemReportText.Clean(context.Client.ClientId, 200), ProblemReportText.Clean(context.Client.DeviceName, 200),
+            ProblemReportText.Clean(string.Join(",", (delivery?.Formats ?? delivery?.Profiles ?? []).SelectMany(profile => profile.Containers))),
+            ProblemReportText.Clean(string.Join(",", (delivery?.Formats ?? delivery?.Profiles ?? []).SelectMany(profile => profile.Codecs))),
+            delivery?.MaxBitrate, delivery?.MaxSampleRate, delivery?.SampleRate, delivery?.MaxChannels, delivery?.Channels, delivery?.MaxBitDepth, delivery?.StartTimeTicks);
     }
 }
