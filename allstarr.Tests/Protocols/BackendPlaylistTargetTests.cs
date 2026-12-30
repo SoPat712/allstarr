@@ -647,6 +647,8 @@ public sealed partial class BackendPlaylistTargetTests
         Assert.True(resumed.IsSuccess);
         Assert.Equal(playlistCount, backend.Playlists.Count);
         Assert.Equal(interrupted.RecoveryPlaylistId, resumed.Value!.Snapshot.BackendPlaylistId);
+        Assert.Equal(["b", "a"], resumed.Value.Snapshot.Members.Select(member => member.BackendItemId));
+        Assert.Equal("user-1", backend.Requests.Single(item => item.Path == "Playlists" && item.Parameters.ContainsKey("Name")).Parameters["UserId"].Single());
     }
 
     [Fact]

@@ -189,8 +189,7 @@ public class AdminAuthenticationMiddleware
             return HttpMethods.IsGet(method) || HttpMethods.IsPost(method);
 
         if (path.StartsWith("/api/admin/audiomuse/", StringComparison.OrdinalIgnoreCase))
-            return traceSegments.Length == 4 && (HttpMethods.IsGet(method) && traceSegments[3] is "status" or "seeds" ||
-                HttpMethods.IsPost(method) && traceSegments[3] is "similar" or "mood" or "save");
+            return traceSegments.Length == 4 && traceSegments[3] == "status" && HttpMethods.IsGet(method);
 
         if (path.StartsWith("/api/admin/track-matches", StringComparison.OrdinalIgnoreCase))
         {

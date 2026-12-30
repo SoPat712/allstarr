@@ -30,7 +30,7 @@ public sealed class TasteWarmUpTests
         var gate = new FirstReadGate();
         var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(gate).Options);
         var clock = new Clock(new ManualTimeProvider());
-        var analysis = new AudioMuseDiscovery(factory, null!, null!, null!, null!, null!, null!, null!, null!, null!);
+        var analysis = new AudioMuseDiscovery(factory, null!, null!, null!, null!, null!, null!, null!, null!);
         var sound = new SoundProfileService(factory, new Mock<IEffectiveProviderPolicyResolver>().Object, clock, analysis);
         var user = Guid.NewGuid();
         var warming = sound.WarmAsync(user, default);

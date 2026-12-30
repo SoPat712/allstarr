@@ -4,8 +4,6 @@ using System.Text.Json;
 using allstarr.Core.AudioMuse;
 using allstarr.Core.Identity;
 using allstarr.Core.Operations;
-using allstarr.Core.Playlists;
-using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Protocols;
 using allstarr.Core.Secrets;
 using allstarr.Core.Settings;
@@ -20,36 +18,12 @@ namespace allstarr.Tests;
 public sealed class AudioMuseTests
 {
     [Fact]
-    public void Filtering_preserves_order_excludes_seed_proven_copies_and_caps_artists()
-    {
-        var recording = Guid.NewGuid();
-        var seed = Track("seed", "one");
-        seed.CanonicalRecordingId = recording;
-        var copy = Track("copy", "another");
-        copy.CanonicalRecordingId = recording;
-        var tracks = new[] { seed, copy, Track("1", "artist"), Track("2", "artist"),
-            Track("3", "artist"), Track("4", "artist"), Track("5", "other"), Track("5", "other") };
-        Assert.Equal(new[] { "1", "2", "3", "5" }, AudioMuseDiscovery.Select(tracks, seed, 25).Select(t => t.BackendItemId));
-    }
-
-    [Fact]
-    public void Recipes_require_measured_inputs_and_are_deterministic()
-    {
-        Assert.Null(AudioMuseDiscovery.RecipeScore("calm", new(null, .7, null, null)));
-        Assert.Null(AudioMuseDiscovery.RecipeScore("workout", new(.8, null, null, null)));
-        Assert.True(AudioMuseDiscovery.RecipeScore("calm", new(.2, .7, .3, .2)) >
-            AudioMuseDiscovery.RecipeScore("calm", new(.6, .7, .3, .2)));
-        Assert.True(AudioMuseDiscovery.RecipeScore("workout", new(.8, .2, .7, .6)) >
-            AudioMuseDiscovery.RecipeScore("workout", new(.3, .2, .7, .6)));
-    }
-
-    [Fact]
     public async Task Connection_is_off_by_default_and_key_is_write_only_encrypted_and_rotatable()
     {
         await using var f = await Fixture.CreateAsync();
         Assert.Equal("not_enabled", (await f.Discovery.StatusAsync(f.Context, default)).Reason);
         Assert.Empty(f.Requests);
-        Assert.Equal("not_enabled", (await f.Discovery.SimilarAsync(f.Context, "missing", 25, default)).Reason);
+        Assert.Empty(await f.Discovery.MixSimilarAsync(f.Context, "missing", default));
         Assert.Empty(f.Requests);
         await f.ConfigureAsync();
         var dto = await f.Settings.GetAsync(default);
@@ -112,7 +86,6 @@ public sealed class AudioMuseTests
         internal AdminAuthSession Actor { get; }
         internal List<string> Requests { get; } = [];
         internal Func<HttpRequestMessage, HttpResponseMessage> Respond { get; set; } = _ => Json("{}");
-        internal Mock<IBackendPlaylistTarget> Target { get; } = new();
         internal Mock<IBackendLibraryAccessResolver> Access { get; } = new();
         internal ConfigurationManager Configuration { get; } = new()
         {
@@ -148,12 +121,10 @@ public sealed class AudioMuseTests
             var permission = new Mock<IBackendLibraryPermissionSource>();
             permission.Setup(p => p.CreateRequestAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => new HttpRequestMessage(HttpMethod.Get, "http://backend.example:8096/Items"));
-            var targets = new Mock<IBackendPlaylistTargetResolver>();
-            targets.Setup(t => t.Resolve("jellyfin")).Returns(Target.Object);
             var policy = new EffectiveProviderPolicyResolver(durable);
             Client = new(clients.Object, secrets);
             Discovery = new(factory, Settings, Client, Access.Object,
-                policy, permission.Object, clients.Object, targets.Object, Configuration, new(factory, new SystemPlatformClock()));
+                policy, permission.Object, clients.Object, Configuration, new(factory, new SystemPlatformClock()));
         }
 
         internal static async Task<Fixture> CreateAsync()

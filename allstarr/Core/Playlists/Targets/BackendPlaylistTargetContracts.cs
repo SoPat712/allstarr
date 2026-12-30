@@ -154,10 +154,7 @@ public sealed record BackendPlaylistMetadata(
     string Name,
     string? Description = null,
     byte[]? Artwork = null,
-    string? ArtworkContentType = null)
-{
-    public bool Private { get; init; }
-}
+    string? ArtworkContentType = null);
 
 public sealed record BackendPlaylistWriteRequest
 {

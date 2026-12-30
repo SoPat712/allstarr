@@ -28,22 +28,6 @@ public sealed class AudioMuseController(AudioMuseDiscovery discovery, AudioMuseS
     public Task<IActionResult> Status(CancellationToken token) => ExecuteAsync(async (context, _) =>
         Ok(await discovery.StatusAsync(context, token)), token);
 
-    [HttpGet("seeds")]
-    public Task<IActionResult> Seeds([FromQuery] string query, CancellationToken token) => ExecuteAsync(async (context, _) =>
-        Ok(await discovery.SearchAsync(context, query, token)), token);
-
-    [HttpPost("similar")]
-    public Task<IActionResult> Similar([FromBody] AudioMuseSeedPreviewRequest request, CancellationToken token) => ExecuteAsync(async (context, _) =>
-        Ok(await discovery.SimilarAsync(context, request.SeedId, request.N, token)), token);
-
-    [HttpPost("mood")]
-    public Task<IActionResult> Mood([FromBody] AudioMuseMoodRequest request, CancellationToken token) => ExecuteAsync(async (context, _) =>
-        Ok(await discovery.MoodAsync(context, request.Mood, request.N, token)), token);
-
-    [HttpPost("save")]
-    public Task<IActionResult> Save([FromBody] AudioMuseSaveRequest request, CancellationToken token) => ExecuteAsync(async (context, _) =>
-        Ok(await discovery.SaveAsync(context, request.PreviewId, request.Name, token)), token);
-
     private async Task<IActionResult> ExecuteAsync(Func<ProtocolExecutionContext, AdminAuthSession, Task<IActionResult>> action,
         CancellationToken token, bool administrator = false)
     {
@@ -63,6 +47,3 @@ public sealed class AudioMuseConnectionRequest
     public string? ApiKey { get; init; }
     public long? Revision { get; init; }
 }
-public sealed record AudioMuseSeedPreviewRequest(string SeedId, int N = 25);
-public sealed record AudioMuseMoodRequest(string Mood, int N = 25);
-public sealed record AudioMuseSaveRequest(Guid PreviewId, string Name);

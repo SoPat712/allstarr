@@ -14,7 +14,6 @@ internal sealed record AudioMuseCoverage(string ServerId, bool Enabled, int? Ana
 internal sealed record AudioMuseTrack(string Id, string? Title = null, string? Author = null, string? Album = null,
     string? AlbumArtist = null, double? Distance = null, string? MoodVector = null, string? OtherFeatures = null,
     string? TopGenre = null, string? TopMood = null);
-internal sealed record AudioMuseCentroid(int? ClusterId, int? Index, double? MoodScore, int? SongCount, string[] TopTags);
 internal sealed record AudioMuseScores(double? Energy, double? Relaxed, double? Danceable, double? Party,
     double? Aggressive = null, double? Happy = null, double? Sad = null, double? Tempo = null,
     double? LyricDensity = null, IReadOnlyDictionary<string, double>? Tags = null);
@@ -46,12 +45,6 @@ public sealed class AudioMuseClient(IHttpClientFactory clients, EncryptedSecretS
             Count(local, "count"), Count(local, "total"));
     }
 
-    internal async Task<AudioMuseTrack[]> SearchAsync(AudioMuseEndpoint endpoint, string server, string query, CancellationToken token) =>
-        Tracks(await GetAsync(endpoint, "api/search_tracks?search_query=" + Escape(query) + "&start=0&end=150&server=" + Escape(server), token));
-
-    internal async Task<bool> TrackAsync(AudioMuseEndpoint endpoint, string server, string id, CancellationToken token) =>
-        Text(await GetAsync(endpoint, "api/track?item_id=" + Escape(id) + "&server=" + Escape(server), token, "song_not_analyzed"), "item_id") == id && await AnalyzedAsync(endpoint, server, id, token);
-
     internal async Task<bool> AnalyzedAsync(AudioMuseEndpoint endpoint, string server, string id, CancellationToken token)
     {
         try
@@ -63,28 +56,15 @@ public sealed class AudioMuseClient(IHttpClientFactory clients, EncryptedSecretS
         catch (AudioMuseUnavailable error) when (error.Reason == "song_not_analyzed") { return false; }
     }
 
-    internal async Task<AudioMuseTrack[]> SimilarAsync(AudioMuseEndpoint endpoint, string server, string? seed, string? mood, CancellationToken token)
+    internal async Task<AudioMuseTrack[]> SimilarAsync(AudioMuseEndpoint endpoint, string server, string seed, CancellationToken token)
     {
         try
         {
-            return Tracks(await GetAsync(endpoint, "api/similar_tracks?" + (seed != null ? "item_id=" + Escape(seed) : "mood=" + Escape(mood!) + "&centroid_index=0") +
+            return Tracks(await GetAsync(endpoint, "api/similar_tracks?item_id=" + Escape(seed) +
                 "&n=150&eliminate_duplicates=false&server=" + Escape(server), token, "song_not_analyzed"));
         }
         catch (AudioMuseUnavailable error) when (error.Reason == "song_not_analyzed") { return []; }
     }
-
-    internal async Task<Dictionary<string, AudioMuseCentroid[]>> CentroidsAsync(AudioMuseEndpoint endpoint, CancellationToken token)
-    {
-        var root = await GetAsync(endpoint, "api/mood_centroids", token);
-        return root.EnumerateObject().ToDictionary(mood => mood.Name, mood => mood.Value.EnumerateArray()
-            .Select(c => new AudioMuseCentroid(Count(c, "cluster_id"), Count(c, "index"), Number(c, "mood_score"), Count(c, "n_songs"),
-                Property(c, "top_tags") is { ValueKind: JsonValueKind.Array } tags
-                    ? tags.EnumerateArray().Where(t => t.ValueKind == JsonValueKind.String).Select(t => t.GetString()!).ToArray() : []))
-            .ToArray(), StringComparer.Ordinal);
-    }
-
-    internal async Task<bool> HasAnchorAsync(AudioMuseEndpoint endpoint, string mood, CancellationToken token) =>
-        (await CentroidsAsync(endpoint, token)).TryGetValue(mood, out var anchors) && anchors.Any(a => a.Index == 0);
 
     internal async Task<AudioMuseScores> ScoresAsync(AudioMuseEndpoint endpoint, string server, string id, CancellationToken token)
     {
