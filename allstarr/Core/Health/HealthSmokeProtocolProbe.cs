@@ -17,114 +17,28 @@ public sealed class HealthSmokeProtocolProbe(HttpClient client, TimeProvider tim
     public async Task<IReadOnlyList<HealthSmokeStep>> RunAsync(HealthSmokeProbeContext context, CancellationToken cancellationToken)
     {
         var steps = new List<HealthSmokeStep>();
-        var artifacts = new HealthSmokeArtifacts(PlaylistName: $"[allstarr-test] Health {context.RunId:N}");
-        long? total = null;
-        long? downloadTotal = null;
-        double? firstByteMilliseconds = null;
+        var run = new Checkup(context);
         using var overall = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         overall.CancelAfter(TimeSpan.FromMinutes(3));
         var token = overall.Token;
         try
         {
-            await SaveAsync(artifacts, token);
-            var searched = await StepAsync("search", async ct =>
-            {
-                var result = IsJellyfin(context)
-                    ? await JsonAsync(context, HttpMethod.Get, "/Items", new() { ["SearchTerm"] = context.Query, ["IncludeItemTypes"] = "Audio", ["Recursive"] = "true", ["Limit"] = "50", ["userId"] = context.PrincipalId }, null, ct)
-                    : await JsonAsync(context, HttpMethod.Post, "search3", new() { ["query"] = context.Query, ["songCount"] = "50", ["artistCount"] = "0", ["albumCount"] = "0" }, null, ct);
-                var songs = (IsJellyfin(context) ? result?["Items"] : result?["searchResult3"]?["song"]) as JsonArray;
-                var item = songs?.Select(row => row?[IsJellyfin(context) ? "Id" : "id"]?.GetValue<string>())
-                    .FirstOrDefault(id => id != null && context.EligibleItem(id));
-                if (item == null) throw new ProbeFailure("no_eligible_song");
-                await SaveAsync(artifacts with { ItemId = item }, ct);
-            });
-            var itemId = artifacts.ItemId!;
+            await run.SaveAsync(run.Artifacts, token);
+            var searched = await StepAsync("search", ct => SearchAsync(run, ct));
             foreach (var name in StepNames.Skip(1).Where(name => name != "cleanup"))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var skipReason = token.IsCancellationRequested ? "check_timeout"
                     : !searched ? "search_required"
-                    : name is "playlist-add" or "playlist-remove" or "playlist-delete" && artifacts.PlaylistId == null ? "playlist_required"
+                    : name is "playlist-add" or "playlist-remove" or "playlist-delete" && run.Artifacts.PlaylistId == null ? "playlist_required"
                     : null;
                 if (skipReason != null)
                 {
                     steps.Add(new(name, "skipped", 0, skipReason));
                     continue;
                 }
-                await StepAsync(name, async ct =>
-                {
-                    var encoded = Uri.EscapeDataString(itemId);
-                    switch (name)
-                    {
-                        case "playback":
-                            var audio = await AudioAsync(context, encoded, false, 0, ct);
-                            total = audio.Total;
-                            firstByteMilliseconds = audio.FirstByteMilliseconds;
-                            break;
-                        case "seek":
-                            if (total is not > 16384) throw new ProbeFailure("range_unavailable");
-                            await AudioAsync(context, encoded, false, Math.Min(total.Value - 8192, total.Value * 4 / 5), ct);
-                            break;
-                        case "now-playing":
-                            await SaveAsync(artifacts with { Playing = true }, ct);
-                            await ReportAsync(context, itemId, false, ct);
-                            break;
-                        case "scrobble":
-                            await ReportAsync(context, itemId, true, ct);
-                            await SaveAsync(artifacts with { Playing = false }, ct);
-                            break;
-                        case "heart":
-                            var detail = await DetailAsync(context, itemId, ct);
-                            var original = ReadHeart(context, detail);
-                            await SaveAsync(artifacts with { OriginalHeart = original }, ct);
-                            await HeartAsync(context, itemId, true, ct);
-                            await VerifyHeartAsync(context, itemId, true, ct);
-                            break;
-                        case "unheart":
-                            if (artifacts.OriginalHeart == null) throw new ProbeFailure("heart_required");
-                            await HeartAsync(context, itemId, false, ct);
-                            await VerifyHeartAsync(context, itemId, false, ct);
-                            break;
-                        case "playlist-create":
-                            var created = IsJellyfin(context)
-                                ? await JsonAsync(context, HttpMethod.Post, "/Playlists", null,
-                                    new { Name = artifacts.PlaylistName, UserId = context.PrincipalId, MediaType = "Audio", Ids = Array.Empty<string>() }, ct)
-                                : await JsonAsync(context, HttpMethod.Post, "createPlaylist", new() { ["name"] = artifacts.PlaylistName! }, null, ct);
-                            var id = (IsJellyfin(context) ? created?["Id"] : created?["playlist"]?["id"])?.GetValue<string>();
-                            if (string.IsNullOrWhiteSpace(id) || id.Length > 500) throw new ProbeFailure("playlist_id_missing");
-                            await SaveAsync(artifacts with { PlaylistId = id }, ct);
-                            break;
-                        case "playlist-add":
-                            await PlaylistChangeAsync(context, artifacts.PlaylistId!, itemId, false, ct);
-                            await VerifyPlaylistAsync(context, artifacts.PlaylistId!, itemId, true, ct);
-                            break;
-                        case "playlist-remove":
-                            await PlaylistChangeAsync(context, artifacts.PlaylistId!, itemId, true, ct);
-                            await VerifyPlaylistAsync(context, artifacts.PlaylistId!, itemId, false, ct);
-                            break;
-                        case "playlist-delete":
-                            await DeletePlaylistAsync(context, artifacts.PlaylistId!, ct);
-                            await SaveAsync(artifacts with { PlaylistId = null, PlaylistName = null }, ct);
-                            break;
-                        case "download":
-                            downloadTotal = (await AudioAsync(context, encoded, true, 0, ct)).Total;
-                            break;
-                        case "download-seek":
-                            if (downloadTotal is { } originalLength)
-                            {
-                                if (originalLength <= 16384) throw new ProbeFailure("range_unavailable");
-                                await AudioAsync(context, encoded, true, Math.Min(originalLength - 8192, originalLength * 4 / 5), ct);
-                            }
-                            else await AudioAsync(context, encoded, true, 0, ct, suffix: true);
-                            break;
-                        case "lyrics":
-                            var lyrics = IsJellyfin(context)
-                                ? await JsonAsync(context, HttpMethod.Get, $"/Audio/{encoded}/Lyrics", null, null, ct)
-                                : await JsonAsync(context, HttpMethod.Post, "getLyricsBySongId", new() { ["id"] = itemId }, null, ct);
-                            if (!HasLyrics(lyrics)) throw new ProbeFailure("lyrics_missing");
-                            break;
-                    }
-                }, name == "playback" ? context.FirstByteBudgetSeconds + 15 : name == "lyrics" ? 30 : 15);
+                await StepAsync(name, ct => CheckAsync(run, name, ct),
+                    name == "playback" ? context.FirstByteBudgetSeconds + 15 : name == "lyrics" ? 30 : 15);
             }
         }
         finally
@@ -133,19 +47,13 @@ public sealed class HealthSmokeProtocolProbe(HttpClient client, TimeProvider tim
             var started = time.GetTimestamp();
             try
             {
-                await CleanupAsync(context, artifacts, cleanup.Token);
+                await CleanupAsync(context, run.Artifacts, cleanup.Token);
                 steps.Add(new("cleanup", "passed", Elapsed(started)));
             }
             catch (Exception error) when (error is ProbeFailure or HttpRequestException or OperationCanceledException or JsonException)
             { steps.Add(new("cleanup", "failed", Elapsed(started), Reason(error))); }
         }
         return steps;
-
-        async Task SaveAsync(HealthSmokeArtifacts value, CancellationToken ct)
-        {
-            await context.SaveArtifacts(value, ct);
-            artifacts = value;
-        }
 
         async Task<bool> StepAsync(string name, Func<CancellationToken, Task> execute, int seconds = 15)
         {
@@ -155,7 +63,7 @@ public sealed class HealthSmokeProtocolProbe(HttpClient client, TimeProvider tim
             try
             {
                 await execute(deadline.Token);
-                steps.Add(new(name, "passed", name == "playback" && firstByteMilliseconds is { } measured ? measured : Elapsed(started)));
+                steps.Add(new(name, "passed", name == "playback" && run.FirstByteMilliseconds is { } measured ? measured : Elapsed(started)));
                 return true;
             }
             catch (Exception error) when (error is ProbeFailure or HttpRequestException or OperationCanceledException or JsonException)
@@ -164,6 +72,112 @@ public sealed class HealthSmokeProtocolProbe(HttpClient client, TimeProvider tim
                 cancellationToken.ThrowIfCancellationRequested();
                 return false;
             }
+        }
+    }
+
+    // One run: what it has made or changed so far, saved before each change so that a later clean-up can undo it.
+    private sealed class Checkup(HealthSmokeProbeContext context)
+    {
+        public HealthSmokeProbeContext Context { get; } = context;
+        public HealthSmokeArtifacts Artifacts { get; private set; } = new(PlaylistName: $"[allstarr-test] Health {context.RunId:N}");
+        public long? Total { get; set; }
+        public long? DownloadTotal { get; set; }
+        public double? FirstByteMilliseconds { get; set; }
+
+        public async Task SaveAsync(HealthSmokeArtifacts value, CancellationToken token)
+        {
+            await Context.SaveArtifacts(value, token);
+            Artifacts = value;
+        }
+    }
+
+    private async Task SearchAsync(Checkup run, CancellationToken ct)
+    {
+        var context = run.Context;
+        var result = IsJellyfin(context)
+            ? await JsonAsync(context, HttpMethod.Get, "/Items", new() { ["SearchTerm"] = context.Query, ["IncludeItemTypes"] = "Audio", ["Recursive"] = "true", ["Limit"] = "50", ["userId"] = context.PrincipalId }, null, ct)
+            : await JsonAsync(context, HttpMethod.Post, "search3", new() { ["query"] = context.Query, ["songCount"] = "50", ["artistCount"] = "0", ["albumCount"] = "0" }, null, ct);
+        var songs = (IsJellyfin(context) ? result?["Items"] : result?["searchResult3"]?["song"]) as JsonArray;
+        var item = songs?.Select(row => row?[IsJellyfin(context) ? "Id" : "id"]?.GetValue<string>())
+            .FirstOrDefault(id => id != null && context.EligibleItem(id));
+        if (item == null) throw new ProbeFailure("no_eligible_song");
+        await run.SaveAsync(run.Artifacts with { ItemId = item }, ct);
+    }
+
+    private async Task CheckAsync(Checkup run, string name, CancellationToken ct)
+    {
+        var context = run.Context;
+        var itemId = run.Artifacts.ItemId!;
+        var encoded = Uri.EscapeDataString(itemId);
+        switch (name)
+        {
+            case "playback":
+                var audio = await AudioAsync(context, encoded, false, 0, ct);
+                run.Total = audio.Total;
+                run.FirstByteMilliseconds = audio.FirstByteMilliseconds;
+                break;
+            case "seek":
+                if (run.Total is not > 16384) throw new ProbeFailure("range_unavailable");
+                await AudioAsync(context, encoded, false, Math.Min(run.Total.Value - 8192, run.Total.Value * 4 / 5), ct);
+                break;
+            case "now-playing":
+                await run.SaveAsync(run.Artifacts with { Playing = true }, ct);
+                await ReportAsync(context, itemId, false, ct);
+                break;
+            case "scrobble":
+                await ReportAsync(context, itemId, true, ct);
+                await run.SaveAsync(run.Artifacts with { Playing = false }, ct);
+                break;
+            case "heart":
+                var detail = await DetailAsync(context, itemId, ct);
+                var original = ReadHeart(context, detail);
+                await run.SaveAsync(run.Artifacts with { OriginalHeart = original }, ct);
+                await HeartAsync(context, itemId, true, ct);
+                await VerifyHeartAsync(context, itemId, true, ct);
+                break;
+            case "unheart":
+                if (run.Artifacts.OriginalHeart == null) throw new ProbeFailure("heart_required");
+                await HeartAsync(context, itemId, false, ct);
+                await VerifyHeartAsync(context, itemId, false, ct);
+                break;
+            case "playlist-create":
+                var created = IsJellyfin(context)
+                    ? await JsonAsync(context, HttpMethod.Post, "/Playlists", null,
+                        new { Name = run.Artifacts.PlaylistName, UserId = context.PrincipalId, MediaType = "Audio", Ids = Array.Empty<string>() }, ct)
+                    : await JsonAsync(context, HttpMethod.Post, "createPlaylist", new() { ["name"] = run.Artifacts.PlaylistName! }, null, ct);
+                var id = (IsJellyfin(context) ? created?["Id"] : created?["playlist"]?["id"])?.GetValue<string>();
+                if (string.IsNullOrWhiteSpace(id) || id.Length > 500) throw new ProbeFailure("playlist_id_missing");
+                await run.SaveAsync(run.Artifacts with { PlaylistId = id }, ct);
+                break;
+            case "playlist-add":
+                await PlaylistChangeAsync(context, run.Artifacts.PlaylistId!, itemId, false, ct);
+                await VerifyPlaylistAsync(context, run.Artifacts.PlaylistId!, itemId, true, ct);
+                break;
+            case "playlist-remove":
+                await PlaylistChangeAsync(context, run.Artifacts.PlaylistId!, itemId, true, ct);
+                await VerifyPlaylistAsync(context, run.Artifacts.PlaylistId!, itemId, false, ct);
+                break;
+            case "playlist-delete":
+                await DeletePlaylistAsync(context, run.Artifacts.PlaylistId!, ct);
+                await run.SaveAsync(run.Artifacts with { PlaylistId = null, PlaylistName = null }, ct);
+                break;
+            case "download":
+                run.DownloadTotal = (await AudioAsync(context, encoded, true, 0, ct)).Total;
+                break;
+            case "download-seek":
+                if (run.DownloadTotal is { } originalLength)
+                {
+                    if (originalLength <= 16384) throw new ProbeFailure("range_unavailable");
+                    await AudioAsync(context, encoded, true, Math.Min(originalLength - 8192, originalLength * 4 / 5), ct);
+                }
+                else await AudioAsync(context, encoded, true, 0, ct, suffix: true);
+                break;
+            case "lyrics":
+                var lyrics = IsJellyfin(context)
+                    ? await JsonAsync(context, HttpMethod.Get, $"/Audio/{encoded}/Lyrics", null, null, ct)
+                    : await JsonAsync(context, HttpMethod.Post, "getLyricsBySongId", new() { ["id"] = itemId }, null, ct);
+                if (!HasLyrics(lyrics)) throw new ProbeFailure("lyrics_missing");
+                break;
         }
     }
 
