@@ -150,7 +150,7 @@ public sealed class TrackMatchesController(
 
         var primaryLocal = localTracks.FirstOrDefault();
         var latestSnapshot = snapshots.FirstOrDefault(item => item.ProviderId == "spotify" &&
-            (item.ExternalIdHash == Hash(spotifyId) || identities.Any(identity =>
+            (item.ExternalIdHash == CanonicalCatalogKeys.Hash(spotifyId) || identities.Any(identity =>
                 identity.Id == item.ProviderTrackIdentityId && identity.ExternalId == spotifyId))) ?? snapshots.FirstOrDefault();
         var target = latestSnapshot == null ? null : await DetailTargetAsync(session, detail, latestSnapshot, cancellationToken);
         var sourceMetadata = latestSnapshot == null ? default : TrackMatchReviewCandidates.Metadata(latestSnapshot.PayloadJson);
@@ -992,9 +992,6 @@ public sealed class TrackMatchesController(
             TrackMatchCommandFailure.Conflict => Conflict(new { error = message ?? fallback }),
             _ => StatusCode(500, new { error = message ?? fallback })
         };
-
-    private static string Hash(string value) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
 
     private async Task<ExternalTrackMatchSnapshot?> ReviewSourceAsync(
         AdminAuthSession session,

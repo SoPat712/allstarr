@@ -285,7 +285,7 @@ public sealed partial class PlaylistOrchestrationService
             ?? throw new KeyNotFoundException("Playlist link not found.");
         if (execution.Principal?.UserId != link.OwnerUserId || execution.Actor?.EffectiveUserId != link.OwnerUserId)
             throw new UnauthorizedAccessException();
-        RequireLinkExecutionContext(execution, execution.RequireActor(), link);
+        PersistenceGuard.RequireLinkContext(execution, execution.RequireActor(), link);
         if (!await db.Users.AnyAsync(item => item.Id == link.OwnerUserId && item.Enabled &&
                 item.BackendType == link.TargetProtocol && item.BackendInstanceId == link.TargetBackendInstanceId &&
                 item.BackendPrincipalId == execution.VerifiedBackendPrincipalId, cancellationToken))

@@ -251,7 +251,7 @@ public sealed class TrackRematchAllService(
                 item.RetrievedAt))
             .ToArrayAsync(cancellationToken);
         if (snapshots.Length == 0)
-            return new(Hash(string.Empty), DateTimeOffset.UnixEpoch, Hash(string.Empty), []);
+            return new(CanonicalCatalogKeys.Hash(string.Empty), DateTimeOffset.UnixEpoch, CanonicalCatalogKeys.Hash(string.Empty), []);
 
         var snapshotGroups = snapshots
             .GroupBy(item => new TrackRematchSourceKey(
@@ -294,10 +294,10 @@ public sealed class TrackRematchAllService(
                 group.Snapshots.Any(item => protectedSnapshots.Contains(item.Id) ||
                     algorithmRollout && decisionsBySnapshot.GetValueOrDefault(item.Id)?.State == TrackMatchState.Pinned)))
             .ToArray();
-        var snapshotFingerprint = Hash(string.Join('\n', groups
+        var snapshotFingerprint = CanonicalCatalogKeys.Hash(string.Join('\n', groups
             .OrderBy(item => item.Snapshot.Id)
             .Select(item => $"{item.Snapshot.Id:N}:{item.Snapshot.SnapshotVersion}")));
-        var confirmationId = Hash(string.Join('\n', groups
+        var confirmationId = CanonicalCatalogKeys.Hash(string.Join('\n', groups
             .OrderBy(item => item.Snapshot.Id)
             .Select(item =>
                 $"{item.Snapshot.Id:N}:{item.Snapshot.SnapshotVersion}:" +
@@ -400,9 +400,6 @@ public sealed class TrackRematchAllService(
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(value));
         return new Guid(hash.AsSpan(0, 16));
     }
-
-    private static string Hash(string value) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
 
     private sealed record TrackRematchSourceKey(
         Guid OwnerUserId,

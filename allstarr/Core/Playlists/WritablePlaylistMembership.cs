@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
@@ -131,7 +129,7 @@ public sealed partial class WritablePlaylistMembership(
             SnapshotVersion = version + 1,
             ProviderRevision = (version + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
             PayloadJson = payload,
-            PayloadSha256 = Hash(payload),
+            PayloadSha256 = CanonicalCatalogKeys.Hash(payload),
             CorrelationId = context.CorrelationId,
             RetrievedAt = DateTimeOffset.UtcNow
         });
@@ -250,9 +248,8 @@ public sealed partial class WritablePlaylistMembership(
     internal static string Key(ProtocolExecutionContext context, string id)
     {
         if (context.Protocol == ProtocolKind.Jellyfin && Guid.TryParse(id, out var guid)) id = guid.ToString("N");
-        return Hash($"{context.Protocol}\n{context.BackendInstanceId}\n{id}");
+        return CanonicalCatalogKeys.Hash($"{context.Protocol}\n{context.BackendInstanceId}\n{id}");
     }
-    private static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     // The parts of a saved member a list needs; the rest of its song details are skipped.
     private sealed record StoredMembers(IReadOnlyList<StoredMember> Members);
     private sealed record StoredMember(StoredSong? Song);

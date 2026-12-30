@@ -486,7 +486,7 @@ public sealed partial class TrackMatchCommandService : IQuietMemoryHolder
             }
         }
         var selected = found.DistinctBy(item => item.BackendItemId, StringComparer.Ordinal).ToDictionary(item => item.Id);
-        var ordered = engine.ScoreCandidates(searchSource, selected.Values.Select(item => ToLocalCandidate(item) with
+        var ordered = engine.ScoreCandidates(searchSource, selected.Values.Select(item => LocalCopyPreference.ToCandidate(item) with
         {
             IsExplicit = item.CanonicalRecordingId is { } recordingId
                     ? explicitness.GetValueOrDefault(recordingId) : null

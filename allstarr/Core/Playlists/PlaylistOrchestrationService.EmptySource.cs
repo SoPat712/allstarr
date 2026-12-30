@@ -1,5 +1,6 @@
 using System.Text.Json;
 using allstarr.Core.Jobs;
+using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -31,7 +32,7 @@ public sealed partial class PlaylistOrchestrationService
         if (current == null || !await db.PlaylistSourceEntries.AnyAsync(item => item.PlaylistSourceSnapshotId == current.Id, cancellationToken))
             return;
         var now = _clock.UtcNow;
-        var scope = Hash($"{link.SourceProviderId}:{link.ProviderAccountId}:{link.SourcePlaylistIdHash}");
+        var scope = CanonicalCatalogKeys.Hash($"{link.SourceProviderId}:{link.ProviderAccountId}:{link.SourcePlaylistIdHash}");
         EmptySourceRead? pending = null;
         if (last?.Action == "source-empty-kept")
         {

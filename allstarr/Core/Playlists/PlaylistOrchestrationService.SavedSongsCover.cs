@@ -1,4 +1,5 @@
 using System.Text.Json;
+using allstarr.Core.Matching;
 using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
@@ -56,7 +57,7 @@ public sealed partial class PlaylistOrchestrationService
                 SnapshotVersion = (latest?.SnapshotVersion ?? 0) + 1,
                 ProviderRevision = SavedSongsCover.Version,
                 PayloadJson = payload,
-                PayloadSha256 = Hash(payload),
+                PayloadSha256 = CanonicalCatalogKeys.Hash(payload),
                 CorrelationId = execution.CorrelationId,
                 RetrievedAt = _clock.UtcNow
             });
@@ -81,5 +82,5 @@ public sealed partial class PlaylistOrchestrationService
 
     // One record for each playlist a link has given the cover to, so a playlist made again starts without one.
     private static string SavedSongsCoverKey(PlaylistLinkRecord link, string backendPlaylistId) =>
-        Hash($"{link.Id:N}:{link.TargetProtocol}:{link.TargetBackendInstanceId}:{backendPlaylistId}");
+        CanonicalCatalogKeys.Hash($"{link.Id:N}:{link.TargetProtocol}:{link.TargetBackendInstanceId}:{backendPlaylistId}");
 }

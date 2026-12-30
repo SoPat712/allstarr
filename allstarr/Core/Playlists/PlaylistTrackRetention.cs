@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using allstarr.Core.Downloads;
 using allstarr.Core.Capabilities;
@@ -192,10 +190,7 @@ public sealed partial class PlaylistTrackRetentionQueue(
     }
 
     internal static string RetentionKey(Guid linkId, string providerId, string externalId) =>
-        Hash($"{linkId:N}\u001f{providerId.Trim().ToLowerInvariant()}\u001f{externalId}");
-
-    private static string Hash(string value) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+        CanonicalCatalogKeys.Hash($"{linkId:N}\u001f{providerId.Trim().ToLowerInvariant()}\u001f{externalId}");
 
     private sealed record RetentionCandidate(
         Guid SourceSnapshotId,

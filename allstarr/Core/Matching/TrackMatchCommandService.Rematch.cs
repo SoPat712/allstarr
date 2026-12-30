@@ -340,7 +340,7 @@ public sealed partial class TrackMatchCommandService
             .Select(item => item.CanonicalRecordingId!.Value).Distinct().ToArray();
         var explicitness = await song.Db.CanonicalRecordings.AsNoTracking().Where(item => recordingIds.Contains(item.Id))
             .ToDictionaryAsync(item => item.Id, item => item.IsExplicit, cancellationToken);
-        song.LocalCandidates = decisionEngine.PrepareCandidates(song.AutomaticSource ? library.Select(item => ToLocalCandidate(item) with
+        song.LocalCandidates = decisionEngine.PrepareCandidates(song.AutomaticSource ? library.Select(item => LocalCopyPreference.ToCandidate(item) with
         {
             IsExplicit = item.CanonicalRecordingId is { } recordingId ? explicitness.GetValueOrDefault(recordingId) : null
         }) : []);
@@ -383,7 +383,7 @@ public sealed partial class TrackMatchCommandService
             execution,
             song.Source,
             song.Scope,
-            song.Library.Select(ToLocalCandidate).ToArray(),
+            song.Library.Select(LocalCopyPreference.ToCandidate).ToArray(),
             song.RejectedLibraryTrack,
             cancellationToken,
             allowIncompleteSearch: song.PolicyVersion != TrackRematchAllService.RolloutPolicyVersion);
@@ -614,7 +614,7 @@ public sealed partial class TrackMatchCommandService
         var providerId = allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(
             song.ExternalProvider!);
         var externalId = song.ExternalId!.Trim();
-        var externalHash = Hash(externalId);
+        var externalHash = CanonicalCatalogKeys.Hash(externalId);
         var identity = await db.ProviderTrackIdentities.SingleOrDefaultAsync(item =>
             item.ProviderId == providerId &&
             item.ResourceKind == ProviderResourceKind.Track &&

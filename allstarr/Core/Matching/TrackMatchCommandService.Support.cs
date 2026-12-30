@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Playlists;
@@ -155,17 +153,11 @@ public sealed partial class TrackMatchCommandService
                select decision;
     }
 
-    private static LocalTrackMatchCandidate ToLocalCandidate(LibraryTrackRecord item) =>
-        LocalCopyPreference.ToCandidate(item);
-
     private static string CleanReason(string? value, string fallback)
     {
         var reason = string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
         return reason.Length <= 512 ? reason : reason[..512];
     }
-
-    private static string Hash(string value) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
 
     private static void ValidateDecisionInput(MatchDecisionInput input)
     {

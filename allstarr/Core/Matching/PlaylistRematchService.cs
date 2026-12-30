@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
@@ -107,7 +106,7 @@ public sealed class PlaylistRematchService(
             item => item.Id,
             item => decisionEngine.PrepareCandidates(libraryTracks
                 .Where(track => track.BackendInstanceId == item.TargetBackendInstanceId)
-                .Select(ToCandidate)).Revision);
+                .Select(LocalCopyPreference.ToCandidate)).Revision);
 
         var contextConflicts = rows
             .GroupBy(item => item.Entry.ExternalSnapshotId)
@@ -159,10 +158,10 @@ public sealed class PlaylistRematchService(
                 row.Link.TargetProtocol));
         }
 
-        var scopeFingerprint = Hash(string.Join('\n', links.Select(link =>
+        var scopeFingerprint = CanonicalCatalogKeys.Hash(string.Join('\n', links.Select(link =>
                 $"link:{link.Id:N}:{link.Revision}:{byLink[link.Id].SnapshotId:N}:{byLink[link.Id].SnapshotVersion}")
             .Concat(links.Select(link => $"library:{link.Id:N}:{libraryRevisions[link.Id]}"))));
-        var confirmationId = Hash(string.Join('\n', new[] { scopeFingerprint }
+        var confirmationId = CanonicalCatalogKeys.Hash(string.Join('\n', new[] { scopeFingerprint }
             .Concat(externalIds.Order().Select(id =>
                 $"row:{id:N}:{latest.GetValueOrDefault(id)?.DecisionVersion ?? 0}:" +
                 $"{latest.GetValueOrDefault(id)?.Revision ?? 0}:" +
@@ -196,7 +195,7 @@ public sealed class PlaylistRematchService(
 
     private static PlaylistRematchPreview Empty()
     {
-        var fingerprint = Hash("no-linked-playlists");
+        var fingerprint = CanonicalCatalogKeys.Hash("no-linked-playlists");
         return new(fingerprint, fingerprint, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, []);
     }
 
@@ -216,12 +215,6 @@ public sealed class PlaylistRematchService(
                    equals new { version.ExternalSnapshotId, version.DecisionVersion }
                select decision;
     }
-
-    private static LocalTrackMatchCandidate ToCandidate(LibraryTrackRecord item) =>
-        LocalCopyPreference.ToCandidate(item);
-
-    private static string Hash(string value) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
 
     private sealed record PreviewRow(
         PlaylistLinkRecord Link,

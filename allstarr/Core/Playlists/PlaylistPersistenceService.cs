@@ -766,6 +766,17 @@ internal static class PersistenceGuard
             throw new UnauthorizedAccessException("The source provider does not support public playlist reads.");
     }
 
+    public static void RequireLinkContext(ProtocolExecutionContext context, ProviderActorContext actor, PlaylistLinkRecord link)
+    {
+        var expectedProtocol = link.TargetProtocol.Equals("jellyfin", StringComparison.OrdinalIgnoreCase)
+            ? ProtocolKind.Jellyfin
+            : ProtocolKind.Subsonic;
+        if (actor.EffectiveUserId != link.OwnerUserId ||
+            context.BackendInstanceId != link.TargetBackendInstanceId ||
+            context.Protocol != expectedProtocol)
+            throw new UnauthorizedAccessException("Playlist execution requires the playlist owner's context.");
+    }
+
     public static (AllstarrPrincipal Principal, ProviderActorContext Actor) Require(ProtocolExecutionContext context) { var actor = context.RequireActor(); var principal = context.Principal ?? throw new UnauthorizedAccessException("A linked actor is required."); if (!actor.EffectiveUserId.HasValue) throw new UnauthorizedAccessException("A user owner is required."); return (principal, actor); }
     public static void RequireOwner(ProviderActorContext actor, Guid owner) { if (actor.Kind != ProviderActorKind.Administrator && actor.EffectiveUserId != owner) throw new UnauthorizedAccessException("The record belongs to another user."); }
     public static string Required(string value, string name) { if (string.IsNullOrWhiteSpace(value)) throw new ArgumentException("A value is required.", name); return value.Trim(); }

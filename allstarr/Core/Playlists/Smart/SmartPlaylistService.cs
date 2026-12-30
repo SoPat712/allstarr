@@ -1,9 +1,8 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using allstarr.Core.ClientEvents;
 using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
+using allstarr.Core.Matching;
 using allstarr.Core.Music;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
@@ -72,11 +71,9 @@ public sealed partial class SmartPlaylistService(IDbContextFactory<AllstarrDbCon
     private static readonly JsonSerializerOptions DocumentJson = new()
     { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
     private readonly KeyedAsyncLock writes = new();
-
-    private static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
-    private static string Scope(UserRecord user) => Hash($"{user.Id}:{user.BackendType}:{user.BackendInstanceId}:{user.BackendPrincipalId}");
+    private static string Scope(UserRecord user) => CanonicalCatalogKeys.Hash($"{user.Id}:{user.BackendType}:{user.BackendInstanceId}:{user.BackendPrincipalId}");
     // Ids are unique across listeners, so the key needs no listener scope; every read still filters by owner.
-    private static string DocumentKey(Guid id) => Hash("smart-playlist:" + id.ToString("N"));
+    private static string DocumentKey(Guid id) => CanonicalCatalogKeys.Hash("smart-playlist:" + id.ToString("N"));
 
     private static async Task<UserRecord> UserAsync(AllstarrDbContext db, Guid owner, CancellationToken token) =>
         await db.Users.AsNoTracking().SingleOrDefaultAsync(item => item.Id == owner && item.Enabled && !item.IsSynthetic, token)
@@ -132,7 +129,7 @@ public sealed partial class SmartPlaylistService(IDbContextFactory<AllstarrDbCon
             SnapshotVersion = current + 1,
             ProviderRevision = playlist.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
             PayloadJson = json,
-            PayloadSha256 = Hash(json),
+            PayloadSha256 = CanonicalCatalogKeys.Hash(json),
             CorrelationId = "smart-playlists",
             RetrievedAt = clock.UtcNow
         });
@@ -392,7 +389,7 @@ public sealed partial class SmartPlaylistService(IDbContextFactory<AllstarrDbCon
             playlist.Revision, Today(playlist, clock.UtcNow), shared,
             string.Join(',', all.Where(item => referenced.Contains(item.Id)).Select(item => $"{item.Id:N}.{item.Generation}"))
         };
-        return Hash(JsonSerializer.Serialize(parts));
+        return CanonicalCatalogKeys.Hash(JsonSerializer.Serialize(parts));
     }
 
     private static async Task<string> SharedInputsAsync(AllstarrDbContext db, UserRecord user, CancellationToken token)
@@ -413,7 +410,7 @@ public sealed partial class SmartPlaylistService(IDbContextFactory<AllstarrDbCon
             await library.CountAsync(token), await library.MaxAsync(item => (DateTimeOffset?)item.UpdatedAt, token),
             mixVersion
         };
-        return Hash(JsonSerializer.Serialize(parts));
+        return CanonicalCatalogKeys.Hash(JsonSerializer.Serialize(parts));
     }
 
     internal static Song Safe(Song song) => new()

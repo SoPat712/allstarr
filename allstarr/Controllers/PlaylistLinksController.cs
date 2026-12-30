@@ -1,6 +1,5 @@
 using allstarr.Core.Artwork;
 using allstarr.Core.Caching;
-using System.Security.Cryptography;
 using System.Text;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
@@ -72,15 +71,13 @@ public sealed partial class PlaylistLinksController(
             var ownerNames = await db.Users.AsNoTracking()
                 .Where(item => ownerIds.Contains(item.Id))
                 .ToDictionaryAsync(item => item.Id, item => item.DisplayName, cancellationToken);
-            var capableAccounts = accounts.Where(item =>
+            var availableAccounts = accounts.Where(item =>
             {
                 if (!supportedProviders.TryGetValue(item.ProviderId, out var provider)) return false;
                 var capability = provider.Capabilities.Single(value => value.Capability == ProviderCapabilityKind.Playlist);
                 return capability.AllowedAccountScopes.Contains(item.Scope) &&
                     (item.ProviderId != "listenbrainz" || item.OwnerUserId == session.AllstarrUserId);
             }).ToArray();
-            var availableAccounts = capableAccounts;
-            ProviderAccountRecord[] blockedAccounts = [];
             var effectivePolicy = effectivePolicies == null
                 ? null
                 : await effectivePolicies.ResolveForUserAsync(session.AllstarrUserId!.Value, cancellationToken);
@@ -104,18 +101,10 @@ public sealed partial class PlaylistLinksController(
             {
                 accounts = availableAccounts.Select(item => ToPlaylistSourceAccountDto(
                     item,
-                    true,
-                    null,
                     item.OwnerUserId is { } ownerId
                         ? ownerNames.GetValueOrDefault(ownerId)
                         : null)),
-                blockedAccounts = blockedAccounts.Select(item => ToPlaylistSourceAccountDto(
-                    item,
-                    false,
-                    "shared-playlist-credentials-disabled",
-                    item.OwnerUserId is { } ownerId
-                        ? ownerNames.GetValueOrDefault(ownerId)
-                        : null)),
+                blockedAccounts = Array.Empty<object>(),
                 providers = supportedProviders.Values
                     .OrderBy(provider => configuredProviderOrder.GetValueOrDefault(provider.Id, int.MaxValue))
                     .ThenBy(provider => provider.Id, StringComparer.Ordinal)
@@ -158,26 +147,9 @@ public sealed partial class PlaylistLinksController(
                 cancellationToken) ?? throw new KeyNotFoundException();
             if (!CanDiscoverPlaylists(account.ProviderId))
                 return Conflict(new { error = "This source supports playlist links only." });
-            var execution = await CreateExecutionAsync(session, cancellationToken);
-            var actor = execution.RequireActor();
             var providerId = account.ProviderId.Trim().ToLowerInvariant();
-            var policy = new ProviderExecutionPolicy(
-                new ProviderQualityPolicy(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, allowTranscode: false),
-                ProviderExplicitContentPolicy.Allow,
-                allowFallback: false,
-                allowSharedAccount: true,
-                allowManagedDownloads: false,
-                allowedProviderIds: [providerId]);
-            var plan = await providerRouter.PlanAsync<IProviderPlaylistCapability>(new ProviderRouteRequest(
-                ProviderCapabilityKind.Playlist,
-                actor,
-                policy,
-                "playlist-source-discovery",
-                HttpContext.TraceIdentifier,
-                clock.UtcNow.AddMinutes(2),
-                [providerId],
-                [new ProviderRouteProviderState(providerId, requestedAccountId: account.Id, expectedAccountRevision: account.Revision)],
-                cancellationToken: cancellationToken));
+            var plan = await PlanPlaylistSourceAsync(session, account, "playlist-source-discovery", cancellationToken,
+                ProviderRoutePurpose.Automatic);
             var candidate = plan.Candidates.FirstOrDefault();
             if (candidate == null)
                 return Conflict(new { error = "The selected account cannot currently browse playlists", reasonCode = plan.Decision.Candidates.FirstOrDefault()?.ReasonCode });
@@ -331,7 +303,7 @@ public sealed partial class PlaylistLinksController(
                 item => item.Id == accountId && item.Enabled &&
                         (item.OwnerUserId == null || item.OwnerUserId == session.AllstarrUserId),
                 cancellationToken) ?? throw new KeyNotFoundException();
-            var candidate = await PlanPlaylistSourceAsync(session, account, "playlist-artwork", cancellationToken);
+            var candidate = (await PlanPlaylistSourceAsync(session, account, "playlist-artwork", cancellationToken)).Candidates.FirstOrDefault();
             if (candidate == null)
                 return Conflict(new { error = "The selected account cannot currently load playlist artwork" });
             var providerId = account.ProviderId.Trim().ToLowerInvariant();
@@ -444,14 +416,7 @@ public sealed partial class PlaylistLinksController(
         {
             limit = Math.Clamp(limit, 1, 100);
             var offset = DecodeOffsetCursor(cursor);
-            await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
-            var identity = await db.Users.AsNoTracking().SingleOrDefaultAsync(
-                item => item.Id == identityId && item.Id == session.AllstarrUserId && item.Enabled &&
-                        item.BackendType == session.BackendType.Trim().ToLowerInvariant() &&
-                        item.BackendInstanceId == session.BackendInstanceId &&
-                        item.BackendPrincipalId == session.UserId &&
-                        item.IsAdmin == session.IsAdministrator,
-                cancellationToken) ?? throw new KeyNotFoundException();
+            var identity = await TargetIdentityAsync(session, identityId, cancellationToken);
             var protocol = NormalizeTargetProtocol(identity.BackendType);
             var context = new BackendPlaylistTargetContext(
                 identity.BackendInstanceId,
@@ -491,14 +456,7 @@ public sealed partial class PlaylistLinksController(
     {
         return await Execute(async session =>
         {
-            await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
-            var identity = await db.Users.AsNoTracking().SingleOrDefaultAsync(
-                item => item.Id == identityId && item.Id == session.AllstarrUserId && item.Enabled &&
-                        item.BackendType == session.BackendType.Trim().ToLowerInvariant() &&
-                        item.BackendInstanceId == session.BackendInstanceId &&
-                        item.BackendPrincipalId == session.UserId &&
-                        item.IsAdmin == session.IsAdministrator,
-                cancellationToken) ?? throw new KeyNotFoundException();
+            var identity = await TargetIdentityAsync(session, identityId, cancellationToken);
             var protocol = NormalizeTargetProtocol(identity.BackendType);
             var context = new BackendPlaylistTargetContext(identity.BackendInstanceId, identity.BackendPrincipalId);
             var backendPlaylistId = Required(playlistId, nameof(playlistId));
@@ -529,6 +487,7 @@ public sealed partial class PlaylistLinksController(
             return File(asset.Bytes, asset.ContentType);
         });
     }
+
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken cancellationToken)
     {
@@ -723,7 +682,7 @@ public sealed partial class PlaylistLinksController(
                         item.Id == request.ProviderAccountId && item.ProviderId == sourceProvider && item.Enabled &&
                         item.OwnerUserId == session.AllstarrUserId, cancellationToken);
                     if (account == null) return BadRequest(new { error = "Select your personal ListenBrainz account." });
-                    var candidate = await PlanPlaylistSourceAsync(session, account, "playlist-follow-newest", cancellationToken);
+                    var candidate = (await PlanPlaylistSourceAsync(session, account, "playlist-follow-newest", cancellationToken)).Candidates.FirstOrDefault();
                     if (candidate == null || !providerRegistry.TryGetCapability<ListenBrainzPlaylistCapabilityAdapter>(
                             sourceProvider, ProviderCapabilityKind.Playlist, out var listenBrainz))
                         return Conflict(new { error = "The selected account cannot currently read playlists." });
@@ -734,7 +693,7 @@ public sealed partial class PlaylistLinksController(
             }
             var record = await playlists.CreateLinkAsync(context, new PlaylistLinkInput(
                 request.ProviderAccountId, sourceProvider, source,
-                Hash(source), request.TargetProtocol.Trim().ToLowerInvariant(),
+                CanonicalCatalogKeys.Hash(source), request.TargetProtocol.Trim().ToLowerInvariant(),
                 Required(request.TargetBackendInstanceId, nameof(request.TargetBackendInstanceId)), mode, materialization,
                 "playlist-rules-v1", "playlist-policy-v1", request.ScheduleId, request.TargetPlaylistId,
                 request.TargetCredentialReferenceId, request.MirrorStaleEntries, request.PreserveManualEntries,
@@ -1240,8 +1199,22 @@ public sealed partial class PlaylistLinksController(
         EnsureSessionScope(session, link.OwnerUserId); return link;
     }
 
+    private async Task<UserRecord> TargetIdentityAsync(AdminAuthSession session, Guid identityId, CancellationToken cancellationToken)
+    {
+        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+        return await db.Users.AsNoTracking().SingleOrDefaultAsync(
+            item => item.Id == identityId && item.Id == session.AllstarrUserId && item.Enabled &&
+                    item.BackendType == session.BackendType.Trim().ToLowerInvariant() &&
+                    item.BackendInstanceId == session.BackendInstanceId &&
+                    item.BackendPrincipalId == session.UserId &&
+                    item.IsAdmin == session.IsAdministrator,
+            cancellationToken) ?? throw new KeyNotFoundException();
+    }
+
     private static void EnsureSessionScope(AdminAuthSession session, Guid ownerUserId)
-    { if (!session.IsAdministrator && session.AllstarrUserId != ownerUserId) throw new UnauthorizedAccessException(); }
+    {
+        if (!session.IsAdministrator && session.AllstarrUserId != ownerUserId) throw new UnauthorizedAccessException();
+    }
 
     private async Task<ProviderRouteCandidate<IProviderPlaylistCapability>?> PlanPublicPlaylistSourceAsync(
         string providerId, string operationId, CancellationToken cancellationToken)
@@ -1255,11 +1228,12 @@ public sealed partial class PlaylistLinksController(
         return plan.Candidates.FirstOrDefault();
     }
 
-    private async Task<ProviderRouteCandidate<IProviderPlaylistCapability>?> PlanPlaylistSourceAsync(
+    private async Task<ProviderRoutePlan<IProviderPlaylistCapability>> PlanPlaylistSourceAsync(
         AdminAuthSession session,
         ProviderAccountRecord account,
         string operationId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ProviderRoutePurpose purpose = ProviderRoutePurpose.ManualSelection)
     {
         var execution = await CreateExecutionAsync(session, cancellationToken);
         var actor = execution.RequireActor();
@@ -1271,7 +1245,7 @@ public sealed partial class PlaylistLinksController(
             allowSharedAccount: true,
             allowManagedDownloads: false,
             allowedProviderIds: [providerId]);
-        var plan = await providerRouter.PlanAsync<IProviderPlaylistCapability>(new ProviderRouteRequest(
+        return await providerRouter.PlanAsync<IProviderPlaylistCapability>(new ProviderRouteRequest(
             ProviderCapabilityKind.Playlist,
             actor,
             policy,
@@ -1280,41 +1254,8 @@ public sealed partial class PlaylistLinksController(
             clock.UtcNow.AddMinutes(2),
             [providerId],
             [new ProviderRouteProviderState(providerId, requestedAccountId: account.Id, expectedAccountRevision: account.Revision)],
-            cancellationToken: cancellationToken, purpose: ProviderRoutePurpose.ManualSelection));
-        return plan.Candidates.FirstOrDefault();
+            cancellationToken: cancellationToken, purpose: purpose));
     }
-
-    private static object ToPlaylistSourceAccountDto(
-        ProviderAccountRecord account,
-        bool available,
-        string? reasonCode,
-        string? ownerDisplayName) => new
-        {
-            id = account.Id,
-            providerId = account.ProviderId,
-            displayName = account.DisplayName is "Legacy .env import" or "Legacy .env import (current user)"
-                ? account.ProviderId.ToLowerInvariant() switch
-                {
-                    "spotify" => "Spotify",
-                    ProviderIds.AppleMusicKit => "Apple Music",
-                    "deezer" => "Deezer",
-                    "qobuz" => "Qobuz",
-                    _ => account.ProviderId
-                }
-                : account.DisplayName,
-            ownerDisplayName,
-            scope = account.Scope.ToString().ToLowerInvariant(),
-            accessLabel = account.Scope switch
-            {
-                ProviderAccountScope.Personal => "Personal account",
-                _ => "Shared account"
-            },
-            revision = account.Revision,
-            capability = "playlist",
-            enabled = account.Enabled,
-            available,
-            reasonCode
-        };
 
     private async Task<Guid?> CurrentPlaylistCredentialAsync(
         ProtocolExecutionContext context, Guid ownerUserId, string backendInstanceId,
@@ -1404,10 +1345,32 @@ public sealed partial class PlaylistLinksController(
         materialization == PlaylistMaterializationMode.Reconcile && projection == PlaylistProjectionMode.Resolved &&
         (mode == PlaylistLinkMode.Virtual || mode == PlaylistLinkMode.Hybrid && mirrorStaleEntries && preserveManualEntries);
 
-    private static bool TryEnums(string modeValue, string materializationValue, out PlaylistLinkMode mode, out PlaylistMaterializationMode materialization, out string? error)
-    { error = null; if (!Enum.TryParse(modeValue, true, out mode) || !Enum.IsDefined(mode)) { materialization = default; error = "Mode must be virtual, materialized, or hybrid"; return false; } if (!Enum.TryParse(materializationValue, true, out materialization) || !Enum.IsDefined(materialization)) { error = "MaterializationMode must be reconcile or recreate"; return false; } return true; }
+    private static bool TryEnums(string modeValue, string materializationValue,
+        out PlaylistLinkMode mode, out PlaylistMaterializationMode materialization, out string? error)
+    {
+        error = null;
+        if (!Enum.TryParse(modeValue, true, out mode) || !Enum.IsDefined(mode))
+        {
+            materialization = default;
+            error = "Mode must be virtual, materialized, or hybrid";
+            return false;
+        }
+        if (!Enum.TryParse(materializationValue, true, out materialization) || !Enum.IsDefined(materialization))
+        {
+            error = "MaterializationMode must be reconcile or recreate";
+            return false;
+        }
+        return true;
+    }
+
     private static bool TryProjectionMode(string value, out PlaylistProjectionMode mode, out string? error)
-    { error = null; if (Enum.TryParse(value, true, out mode) && Enum.IsDefined(mode)) return true; error = "ProjectionMode must be resolved, source, or target"; return false; }
+    {
+        error = Enum.TryParse(value, true, out mode) && Enum.IsDefined(mode)
+            ? null
+            : "ProjectionMode must be resolved, source, or target";
+        return error == null;
+    }
+
     private static bool TryPlaylistPolicies(string importValue, string retentionValue,
         out PlaylistImportMode importMode, out PlaylistTrackRetention trackRetention, out string? error)
     {
@@ -1425,21 +1388,40 @@ public sealed partial class PlaylistLinksController(
         }
         return true;
     }
+
     private static bool TryScheduleEnums(ScheduleRequest request, out ScheduleOverlapPolicy overlap, out ScheduleMisfirePolicy misfire, out string? error)
-    { error = null; if (!Enum.TryParse(request.OverlapPolicy, true, out overlap) || !Enum.IsDefined(overlap)) { misfire = default; error = "OverlapPolicy must be skip or queue"; return false; } if (!Enum.TryParse(request.MisfirePolicy, true, out misfire) || !Enum.IsDefined(misfire)) { error = "MisfirePolicy must be skip or runOnce"; return false; } return true; }
+    {
+        error = null;
+        if (!Enum.TryParse(request.OverlapPolicy, true, out overlap) || !Enum.IsDefined(overlap))
+        {
+            misfire = default;
+            error = "OverlapPolicy must be skip or queue";
+            return false;
+        }
+        if (!Enum.TryParse(request.MisfirePolicy, true, out misfire) || !Enum.IsDefined(misfire))
+        {
+            error = "MisfirePolicy must be skip or runOnce";
+            return false;
+        }
+        return true;
+    }
+
     private static bool ValidTargetProtocol(string value) => value?.Trim().ToLowerInvariant() is "jellyfin" or "subsonic";
+
     private static string[] TargetProtocols(string value) => NormalizeTargetProtocol(value) switch
     {
         "jellyfin" => ["jellyfin"],
         "subsonic" => ["subsonic", "navidrome", "opensubsonic"],
         _ => []
     };
+
     private static string NormalizeTargetProtocol(string value) => value.Trim().ToLowerInvariant() switch
     {
         "jellyfin" => "jellyfin",
         "subsonic" or "navidrome" or "opensubsonic" => "subsonic",
         _ => throw new UnauthorizedAccessException("Unsupported media target protocol")
     };
+
     private static PlaylistDiscoveryPageCacheEntry ToDiscoveryCacheEntry(
         ProviderPage<ProviderPlaylistSummary> page) => new(
         page.Items.Select(value => new PlaylistDiscoveryItemCacheEntry(
@@ -1460,29 +1442,8 @@ public sealed partial class PlaylistLinksController(
         page.IsPartial,
         page.SnapshotVersion);
 
-    private static object ToPlaylistSummaryDto(PlaylistDiscoveryItemCacheEntry value, Guid? accountId) => new
-    {
-        id = value.Id,
-        providerId = value.ProviderId,
-        catalog = value.Catalog,
-        name = PlaylistVirtualizationService.DisplayName(value.ProviderId, value.Name),
-        description = value.Description,
-        owner = value.Owner,
-        trackCount = value.TrackCount,
-        sourceRevision = value.SourceRevision,
-        sourceETag = value.SourceETag,
-        artworkUrl = !value.HasArtwork
-            ? null
-            : SourceArtworkUrl(accountId, value.ProviderId, value.Id) + $"?revision={Uri.EscapeDataString(value.ArtworkRevision ?? value.SourceRevision)}",
-        artworkReference = value.ArtworkResourceId == null ? null : new
-        {
-            providerId = value.ArtworkProviderId,
-            id = value.ArtworkResourceId,
-            revision = value.ArtworkRevision
-        }
-    };
     private static string Required(string? value, string name) => !string.IsNullOrWhiteSpace(value) ? value.Trim() : throw new ArgumentException($"{name} is required");
-    private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
+
     private static int DecodeOffsetCursor(string? cursor)
     {
         if (string.IsNullOrWhiteSpace(cursor)) return 0;
@@ -1498,257 +1459,15 @@ public sealed partial class PlaylistLinksController(
             throw new ArgumentException("The playlist cursor is invalid.");
         }
     }
+
     private static string EncodeOffsetCursor(int offset) =>
         Convert.ToBase64String(Encoding.UTF8.GetBytes(offset.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-    private static string SourceArtworkUrl(Guid? accountId, string providerId, string playlistId) => accountId.HasValue
-        ? $"/api/admin/playlist-sources/{accountId}/playlists/{Uri.EscapeDataString(playlistId)}/artwork"
-        : $"/api/admin/playlist-sources/public/{Uri.EscapeDataString(providerId)}/playlists/{Uri.EscapeDataString(playlistId)}/artwork";
-
-    private static object ToDto(PlaylistLinkRecord value, Guid? initialJobId = null, int? retentionQueued = null, int skippedItemCount = 0, bool restoredToApps = false) => new { id = value.Id, enabled = value.Enabled, providerAccountId = value.ProviderAccountId, sourceProviderId = value.SourceProviderId, sourcePlaylistId = value.SourcePlaylistId, followNewest = value.SourceProviderId == "listenbrainz" && value.SourcePlaylistId.StartsWith("createdfor:", StringComparison.Ordinal), targetProtocol = value.TargetProtocol, targetBackendInstanceId = value.TargetBackendInstanceId, mode = value.Mode.ToString().ToLowerInvariant(), projectionMode = value.ProjectionMode.ToString().ToLowerInvariant(), materializationMode = value.MaterializationMode.ToString().ToLowerInvariant(), importMode = LowerCamel(value.ImportMode.ToString()), trackRetention = LowerCamel(value.TrackRetention.ToString()), scheduleId = value.ScheduleId, targetPlaylistId = value.TargetPlaylistId, targetCredentialReferenceId = value.TargetCredentialReferenceId, mirrorStaleEntries = value.MirrorStaleEntries, preserveManualEntries = value.PreserveManualEntries, syncName = value.SyncName, syncDescription = value.SyncDescription, syncArtwork = value.SyncArtwork, ruleVersion = value.RuleVersion, policyVersion = value.PolicyVersion, revision = value.Revision, virtualPlaylistId = PlaylistVirtualizationService.CreateProtocolId(value.Id), initialJobId, retentionQueued, skippedItemCount, restoredToApps };
-    private static string MixArtworkUrl(Guid id, int generation) => $"/api/admin/mixes/{id}/cover?v={generation}";
-
-    private object ToListDto(PlaylistLinkRecord value, DurablePlaylistSummary? summary, bool inApps, bool ownCopy, string? kind = null, PlaylistFirstSyncStatus? firstSync = null) => new
-    {
-        id = value.Id,
-        enabled = value.Enabled,
-        playlistKind = PlaylistSourceKinds.Label(kind).ToLowerInvariant(),
-        countsTowardLibrary = PlaylistSourceKinds.CountsTowardLibrary(value.CountsTowardLibrary, kind),
-        inApps,
-        canRemoveFromApps = ownCopy && inApps && PlaylistAppRemoval.CanRemove(value),
-        name = PlaylistVirtualizationService.DisplayName(value.SourceProviderId, summary?.Name ?? firstSync?.Name ?? "Playlist"),
-        description = summary?.Description,
-        artworkUrl = PersonalMixService.IsExternalLink(value) ? MixArtworkUrl(value.Id, summary?.SnapshotVersion ?? 0) :
-            summary?.ArtworkReferenceKey == null ? null :
-            SourceArtworkUrl(value.ProviderAccountId, value.SourceProviderId, value.SourcePlaylistId),
-        providerAccountId = value.ProviderAccountId,
-        sourceProviderId = value.SourceProviderId,
-        sourcePlaylistId = value.SourcePlaylistId,
-        followNewest = value.SourceProviderId == "listenbrainz" && value.SourcePlaylistId.StartsWith("createdfor:", StringComparison.Ordinal),
-        sourceUpdateAvailable = value.ProviderAccountId.HasValue && value.ImportMode == PlaylistImportMode.Linked && value.TargetPlaylistId != null && providerUpdates.CanReplaceSource(value.SourceProviderId),
-        targetProtocol = value.TargetProtocol,
-        targetBackendInstanceId = value.TargetBackendInstanceId,
-        mode = value.Mode.ToString().ToLowerInvariant(),
-        projectionMode = value.ProjectionMode.ToString().ToLowerInvariant(),
-        materializationMode = value.MaterializationMode.ToString().ToLowerInvariant(),
-        importMode = LowerCamel(value.ImportMode.ToString()),
-        trackRetention = LowerCamel(value.TrackRetention.ToString()),
-        scheduleId = value.ScheduleId,
-        targetPlaylistId = value.TargetPlaylistId,
-        targetCredentialReferenceId = value.TargetCredentialReferenceId,
-        mirrorStaleEntries = value.MirrorStaleEntries,
-        preserveManualEntries = value.PreserveManualEntries,
-        syncName = value.SyncName,
-        syncDescription = value.SyncDescription,
-        syncArtwork = value.SyncArtwork,
-        ruleVersion = value.RuleVersion,
-        policyVersion = value.PolicyVersion,
-        revision = value.Revision,
-        lastRunAt = summary?.CompletedAt,
-        lastRunState = summary?.SyncState?.ToString().ToLowerInvariant(),
-        lastRunCode = summary?.SyncFailureCode,
-        materializationVerification = summary?.VerificationCode == null ? null : new
-        {
-            code = summary.VerificationCode,
-            plannedTrackCount = summary.PlannedTargetTrackCount,
-            plannedDurationMs = summary.PlannedTargetDurationMilliseconds,
-            reportedTrackCount = summary.VerifiedTargetTrackCount,
-            reportedDurationMs = summary.VerifiedTargetDurationMilliseconds,
-            verifiedAt = summary.VerifiedAt
-        },
-        trackCount = summary?.Counts.Total ?? 0,
-        matchedCount = summary?.Counts.Matched ?? 0,
-        unmatchedCount = summary?.Counts.Missing ?? 0,
-        playableCount = summary?.Counts.Playable ?? 0,
-        materializedCount = summary?.MaterializedCount ?? 0,
-        routeCoverage = summary?.Counts.RouteCounts.Select(item => new
-        {
-            providerId = item.Key,
-            count = item.Value
-        }).ToArray() ?? [],
-        metrics = new
-        {
-            total = summary?.Counts.Total ?? 0,
-            matched = summary?.Counts.Matched ?? 0,
-            unresolved = summary?.Counts.Missing ?? 0,
-            review = summary?.Counts.Review ?? 0,
-            rejected = summary?.Counts.Rejected ?? 0,
-            playable = summary?.Counts.Playable ?? 0,
-            materialized = summary?.MaterializedCount ?? 0,
-            snapshotId = summary?.SnapshotId,
-            snapshotVersion = summary?.SnapshotVersion,
-            runId = summary?.RunId,
-            generation = summary?.Generation
-        },
-        virtualPlaylistId = PlaylistVirtualizationService.CreateProtocolId(value.Id),
-        // Set only while no snapshot is published; the counts above are then unknown, not zero.
-        firstSync = ToFirstSyncDto(summary == null ? firstSync : null)
-    };
-    private static object? ToFirstSyncDto(PlaylistFirstSyncStatus? value) => value == null ? null : new
-    {
-        state = value.State,
-        scheduledAt = value.ScheduledAt,
-        startedAt = value.StartedAt,
-        failureCode = value.FailureCode,
-        failedAt = value.FailedAt
-    };
-    private static object ToFirstSyncDetailsDto(PlaylistLinkRecord link, PlaylistFirstSyncStatus firstSync, JobScheduleRecord? schedule) => new
-    {
-        id = link.Id,
-        snapshotId = (Guid?)null,
-        snapshotVersion = (int?)null,
-        latestSourceSnapshotVersion = (int?)null,
-        hasNewerSourceGeneration = false,
-        name = PlaylistVirtualizationService.DisplayName(link.SourceProviderId, firstSync.Name ?? "Playlist"),
-        sourceProviderId = link.SourceProviderId,
-        projectionMode = link.ProjectionMode.ToString().ToLowerInvariant(),
-        targetProtocol = link.TargetProtocol,
-        targetPlaylistId = link.TargetPlaylistId,
-        artworkUrl = PersonalMixService.IsExternalLink(link) ? MixArtworkUrl(link.Id, 0) : null,
-        retrievedAt = (DateTimeOffset?)null,
-        lastRematchedAt = (DateTimeOffset?)null,
-        completedAt = (DateTimeOffset?)null,
-        syncState = (string?)null,
-        lastRunCode = (string?)null,
-        trackCount = (int?)null,
-        localCount = (int?)null,
-        externalCount = (int?)null,
-        unresolvedCount = (int?)null,
-        matchedCount = (int?)null,
-        reviewCount = (int?)null,
-        rejectedCount = (int?)null,
-        playableCount = (int?)null,
-        routeCoverage = Array.Empty<object>(),
-        durationMs = (long?)null,
-        unknownDurationCount = (int?)null,
-        reconciliation = (object?)null,
-        schedule = schedule == null ? null : ToScheduleDto(schedule),
-        materializationVerification = (object?)null,
-        clientProjection = (object?)null,
-        tracks = Array.Empty<object>(),
-        firstSync = ToFirstSyncDto(firstSync)
-    };
-    private static object ToProjectionDto(DurablePlaylistProjection value, JobScheduleRecord? schedule = null, VirtualPlaylistReadModel? clientProjection = null, IReadOnlyDictionary<int, PersistedPlaylistPreviewEntry>? previewByPosition = null, string? mixArtworkUrl = null) => new
-    {
-        id = value.LinkId,
-        snapshotId = value.SnapshotId,
-        snapshotVersion = value.SnapshotVersion,
-        latestSourceSnapshotVersion = value.LatestSourceSnapshotVersion,
-        hasNewerSourceGeneration = value.HasNewerSourceGeneration,
-        name = PlaylistVirtualizationService.DisplayName(value.SourceProviderId, value.Name),
-        sourceProviderId = value.SourceProviderId,
-        projectionMode = value.ProjectionMode.ToString().ToLowerInvariant(),
-        targetProtocol = value.TargetProtocol,
-        targetPlaylistId = value.TargetPlaylistId,
-        artworkUrl = mixArtworkUrl ?? (value.ArtworkReferenceKey == null ? null :
-            SourceArtworkUrl(value.ProviderAccountId, value.SourceProviderId, value.SourcePlaylistId)),
-        retrievedAt = value.RetrievedAt,
-        lastRematchedAt = value.LastMatchedAt,
-        completedAt = value.CompletedAt,
-        syncState = value.SyncState?.ToString().ToLowerInvariant(),
-        lastRunCode = value.SyncFailureCode,
-        trackCount = value.TotalCount,
-        localCount = value.LocalCount,
-        externalCount = value.ExternalCount,
-        unresolvedCount = value.MissingCount,
-        matchedCount = value.MatchedCount,
-        reviewCount = value.ReviewCount,
-        rejectedCount = value.RejectedCount,
-        playableCount = value.PlayableCount,
-        routeCoverage = value.RouteCounts.Select(item => new
-        {
-            providerId = item.Key,
-            count = item.Value
-        }),
-        durationMs = value.DurationMilliseconds,
-        unknownDurationCount = value.UnknownDurationCount,
-        reconciliation = value.Reconciliation == null ? null : new
-        {
-            providerAdvertisedRows = value.Reconciliation.ProviderAdvertisedRows,
-            rawRows = value.Reconciliation.RawRows,
-            mappedRows = value.Reconciliation.MappedRows,
-            persistedSourceRows = value.Reconciliation.PersistedSourceRows,
-            publishedRows = value.Reconciliation.PublishedRows,
-            accepted = value.Reconciliation.Accepted,
-            tentative = value.Reconciliation.Tentative,
-            rejected = value.Reconciliation.Rejected,
-            unresolved = value.Reconciliation.Unresolved,
-            playableRoutes = value.Reconciliation.PlayableRoutes,
-            materializedTargetRows = value.Reconciliation.MaterializedTargetRows,
-            protocolVisibleRows = value.Reconciliation.ProtocolVisibleRows,
-            addedPositions = value.Reconciliation.AddedPositions,
-            removedPositions = value.Reconciliation.RemovedPositions,
-            movedPositions = value.Reconciliation.MovedPositions,
-            duplicatedPositions = value.Reconciliation.DuplicatedPositions,
-            changedPositions = value.Reconciliation.ChangedPositions
-        },
-        schedule = schedule == null ? null : ToScheduleDto(schedule),
-        materializationVerification = value.VerificationCode == null ? null : new
-        {
-            code = value.VerificationCode,
-            plannedTrackCount = value.PlannedTargetTrackCount,
-            plannedDurationMs = value.PlannedTargetDurationMilliseconds,
-            reportedTrackCount = value.VerifiedTargetTrackCount,
-            reportedDurationMs = value.VerifiedTargetDurationMilliseconds,
-            verifiedAt = value.VerifiedAt
-        },
-        clientProjection = ToClientProjectionDto(clientProjection),
-        tracks = value.Entries.Select(item => new
-        {
-            sourcePosition = item.Position,
-            position = item.Position + 1,
-            externalSnapshotId = item.ExternalSnapshotId,
-            title = item.Title,
-            artists = item.Artists,
-            album = item.Album,
-            isrc = item.Isrc,
-            durationMs = item.DurationMilliseconds,
-            durationProvenance = item.DurationProvenance,
-            durationRetrievedAt = item.DurationRetrievedAt,
-            artworkUrl = item.BackendItemId != null
-                ? $"/api/admin/downloads/artwork/{Uri.EscapeDataString(item.BackendItemId)}"
-                : item.RouteKind == "external" && item.RouteProviderId != null
-                    ? $"/api/admin/downloads/artwork/{Uri.EscapeDataString($"ext-{item.RouteProviderId}-song-{item.ExternalId}")}"
-                    : null,
-            backendItemId = item.BackendItemId,
-            routeKind = item.RouteKind,
-            routeProviderId = item.RouteProviderId,
-            matchState = item.MatchState?.ToString().ToLowerInvariant(),
-            targetEligible = previewByPosition?.GetValueOrDefault(item.Position)?.TargetEligible ?? false,
-            outcomeCode = previewByPosition?.GetValueOrDefault(item.Position)?.OutcomeCode,
-            targetStatus = previewByPosition?.GetValueOrDefault(item.Position)?.Status.ToString().ToLowerInvariant(),
-            providerRoutes = item.ProviderRoutes.Select(route => new
-            {
-                providerId = route.ProviderId,
-                externalId = route.ExternalId,
-                pinned = route.IsManual
-            })
-        }),
-        firstSync = (object?)null
-    };
-    internal static object? ToClientProjectionDto(VirtualPlaylistReadModel? value) => value == null ? null : new
-    {
-        protocolId = value.ProtocolId,
-        projectionMode = value.ProjectionMode.ToString().ToLowerInvariant(),
-        trackCount = value.Tracks.Count,
-        tracks = value.Tracks.Select((track, index) => new
-        {
-            position = index + 1,
-            sourcePosition = track.SourcePosition,
-            itemId = track.BackendItemId,
-            playlistEntryId = track.NativePlaylistEntryId,
-            title = track.SourceMetadata?.Title ?? track.Title,
-            artists = track.SourceMetadata?.Artists ?? [track.Artist],
-            album = track.SourceMetadata?.Album ?? track.Album,
-            durationMs = track.SourceMetadata?.DurationMilliseconds ?? track.DurationMilliseconds,
-            routeKind = track.RouteKind.ToString().ToLowerInvariant(),
-            routeProviderId = track.RouteProviderId
-        })
-    };
     private sealed record PlaylistDiscoveryPageCacheEntry(
         IReadOnlyList<PlaylistDiscoveryItemCacheEntry> Items,
         string? NextCursor,
         bool IsPartial,
         string? SnapshotVersion);
+
     private sealed record PlaylistDiscoveryItemCacheEntry(
         string Id,
         string ProviderId,
@@ -1763,90 +1482,6 @@ public sealed partial class PlaylistLinksController(
         string? ArtworkProviderId,
         string? ArtworkResourceId,
         string? ArtworkRevision);
-    private static object ToScheduleDto(JobScheduleRecord value) => new { id = value.Id, cronExpression = value.CronExpression, timeZoneId = value.TimeZoneId, overlapPolicy = value.OverlapPolicy.ToString().ToLowerInvariant(), misfirePolicy = LowerCamel(value.MisfirePolicy.ToString()), enabled = value.Enabled, nextRunAt = value.NextRunAt, revision = value.Revision };
-    private static object ToPreviewDto(PlaylistPreview value) => new
-    {
-        linkId = value.LinkId,
-        snapshotId = value.SnapshotId,
-        sourceRevision = value.SourceRevision,
-        name = value.Name,
-        description = value.Description,
-        artworkReferenceKey = value.ArtworkReferenceKey,
-        target = new
-        {
-            protocol = value.TargetProtocol,
-            backendInstanceId = value.TargetBackendInstanceId
-        },
-        entries = value.Entries.Select(item => new
-        {
-            sourceEntryId = item.SourceEntryId,
-            sourceTrackReference = item.SourceTrackReference,
-            sourcePosition = item.Position,
-            position = item.Position + 1,
-            externalSnapshotId = item.ExternalSnapshotId,
-            state = item.State.ToString().ToLowerInvariant(),
-            libraryTrackId = item.LibraryTrackId,
-            @override = item.Override?.ToString().ToLowerInvariant(),
-            sourceIdentity = item.SourceIdentity == null ? null : new
-            {
-                providerId = item.SourceIdentity.ProviderId,
-                providerAccountId = item.SourceIdentity.ProviderAccountId,
-                externalIdHash = item.SourceIdentity.ExternalIdHash,
-                externalId = item.SourceIdentity.ExternalId,
-                sourceRevision = item.SourceIdentity.SourceRevision,
-                snapshotVersion = item.SourceIdentity.SnapshotVersion
-            },
-            sourceMetadata = item.SourceMetadata == null ? null : new
-            {
-                title = item.SourceMetadata.Title,
-                artists = item.SourceMetadata.Artists ?? [],
-                album = item.SourceMetadata.Album,
-                durationMilliseconds = item.SourceMetadata.DurationMilliseconds,
-                durationProvenance = item.SourceMetadata.DurationProvenance,
-                isrc = item.SourceMetadata.Isrc,
-                isExplicit = item.SourceMetadata.IsExplicit,
-                artworkUrl = item.SourceMetadata.ArtworkUrl ?? (item.SourceIdentity?.ProviderId is { } provider
-                    ? ProviderArtworkFallback.CoverPath(provider) : null),
-                canonicalRecordingId = item.SourceMetadata.CanonicalRecordingId,
-                musicBrainzRecordingId = item.SourceMetadata.MusicBrainzRecordingId
-            },
-            resolvedRoute = item.ResolvedRoute == null ? null : new
-            {
-                kind = item.ResolvedRoute.Kind.ToString().ToLowerInvariant(),
-                providerId = item.ResolvedRoute.ProviderId,
-                externalId = item.ResolvedRoute.ExternalId,
-                libraryTrackId = item.ResolvedRoute.LibraryTrackId,
-                backendItemId = item.ResolvedRoute.BackendItemId,
-                backendInstanceId = item.ResolvedRoute.BackendInstanceId,
-                protocol = item.ResolvedRoute.Protocol,
-                backendLibraryId = item.ResolvedRoute.BackendLibraryId,
-                canonicalRecordingId = item.ResolvedRoute.CanonicalRecordingId
-            },
-            targetEligible = item.TargetEligible,
-            outcomeCode = item.OutcomeCode,
-            status = item.Status.ToString().ToLowerInvariant(),
-            targetPosition = item.TargetPosition,
-            duplicateOfSourceEntryId = item.DuplicateOfSourceEntryId
-        })
-    };
-    private static object ToRematchPreviewDto(PlaylistRematchPreview value) => new
-    {
-        value.ConfirmationId,
-        value.PlaylistCount,
-        value.LibraryCount,
-        value.TotalRows,
-        value.LocalRows,
-        value.ExactProviderRows,
-        value.GenericExternalRows,
-        value.UnresolvedRows,
-        value.ConfirmedManualRows,
-        value.StaleRevisionRows,
-        value.ConflictingRows,
-        value.RowsToRematch,
-        value.UniqueTracksToRematch,
-        value.CanApply
-    };
-    private static string LowerCamel(string value) => char.ToLowerInvariant(value[0]) + value[1..];
 }
 
 public sealed record CreatePlaylistLinkRequest(Guid? ProviderAccountId, string SourceProviderId, string SourcePlaylistId,

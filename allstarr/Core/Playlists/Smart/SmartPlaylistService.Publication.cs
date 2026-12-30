@@ -190,7 +190,7 @@ public sealed partial class SmartPlaylistService
     }
 
     private static Guid ScheduleId(UserRecord user, string name) =>
-        new(Convert.FromHexString(Hash(Scope(user) + ":smart-schedule:" + name))[..16]);
+        new(Convert.FromHexString(CanonicalCatalogKeys.Hash(Scope(user) + ":smart-schedule:" + name))[..16]);
 
     internal async Task RefreshJobAsync(Guid owner, SmartRefreshRequest request, CancellationToken token)
     {

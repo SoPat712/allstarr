@@ -1,5 +1,6 @@
 using allstarr.Core.Capabilities;
 using allstarr.Core.Jobs;
+using allstarr.Core.Matching;
 using allstarr.Core.Playlists.Sources;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
@@ -36,7 +37,7 @@ public sealed partial class PlaylistOrchestrationService
         if (link == null) return DurableJobCompletion.Cancelled();
         var actor = execution.RequireActor();
         PersistenceGuard.RequireOwner(actor, link.OwnerUserId);
-        RequireLinkExecutionContext(execution, actor, link);
+        PersistenceGuard.RequireLinkContext(execution, actor, link);
         if (!link.Enabled || !link.SyncArtwork || link.SourceProviderId != "spotify" || link.ImportMode != PlaylistImportMode.Linked ||
             link.Mode == PlaylistLinkMode.Virtual || link.TargetProtocol != "jellyfin" || link.TargetPlaylistId == null)
             return DurableJobCompletion.Success();
@@ -90,7 +91,7 @@ public sealed partial class PlaylistOrchestrationService
             link.Mode == PlaylistLinkMode.Virtual || string.IsNullOrWhiteSpace(source.SourceOwnerId) ||
             source.SourceOwnerId == "unknown-owner") return true;
         const string kind = "playlist-artwork-policy";
-        var markerHash = Hash($"{link.Id:N}:{link.TargetProtocol}:{link.TargetBackendInstanceId}:{execution.VerifiedBackendPrincipalId}");
+        var markerHash = CanonicalCatalogKeys.Hash($"{link.Id:N}:{link.TargetProtocol}:{link.TargetBackendInstanceId}:{execution.VerifiedBackendPrincipalId}");
         await using var db = await _factory.CreateDbContextAsync(cancellationToken);
         var current = await db.PlaylistLinks.SingleOrDefaultAsync(item => item.Id == link.Id && item.OwnerUserId == link.OwnerUserId,
             cancellationToken);
@@ -126,7 +127,7 @@ public sealed partial class PlaylistOrchestrationService
                 SnapshotVersion = 1,
                 ProviderRevision = "spotify-artwork-v1",
                 PayloadJson = payload,
-                PayloadSha256 = Hash(payload),
+                PayloadSha256 = CanonicalCatalogKeys.Hash(payload),
                 CorrelationId = execution.CorrelationId,
                 RetrievedAt = _clock.UtcNow
             });

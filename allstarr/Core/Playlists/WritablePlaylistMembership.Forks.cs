@@ -1,4 +1,5 @@
 using System.Text.Json;
+using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -88,7 +89,7 @@ public sealed partial class WritablePlaylistMembership
             ProviderRevision = fork.Playlist.SourceRevision,
             RetrievedAt = DateTimeOffset.UtcNow,
             PayloadJson = payload,
-            PayloadSha256 = Hash(payload),
+            PayloadSha256 = CanonicalCatalogKeys.Hash(payload),
             CorrelationId = context.CorrelationId
         });
         await db.SaveChangesAsync(cancellationToken);
