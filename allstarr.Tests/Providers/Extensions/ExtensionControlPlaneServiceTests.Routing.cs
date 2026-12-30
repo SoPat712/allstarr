@@ -312,7 +312,7 @@ public sealed partial class ExtensionControlPlaneServiceTests
               }
             });
             """;
-        var original = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(RepositoryRoot(), "allstarr.Tests", "Fixtures", "Extensions", "Registry", name + ".json")))!;
+        var original = JsonNode.Parse(RepositoryFiles.Read("allstarr.Tests", "Fixtures", "Extensions", "Registry", name + ".json"))!;
         var features = original["requiredRuntimeFeatures"]!.AsArray();
         if (requiresPreparation && !features.Any(item => item!.GetValue<string>() == "preparedContext@1"))
             features.Add("preparedContext@1");

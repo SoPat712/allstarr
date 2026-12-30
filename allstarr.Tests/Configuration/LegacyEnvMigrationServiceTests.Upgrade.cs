@@ -184,10 +184,6 @@ public sealed partial class LegacyEnvMigrationServiceTests
         Assert.Equal("your-deezer-arl-token-2", Assert.Single(LegacyEnvParser.Parse(Source("DEEZER_ARL=your-deezer-arl-token-2")).Entries).Value);
     }
 
-    private static byte[] PublicExample()
-    {
-        var root = new DirectoryInfo(AppContext.BaseDirectory);
-        while (root != null && !File.Exists(Path.Combine(root.FullName, "allstarr.sln"))) root = root.Parent;
-        return File.ReadAllBytes(Path.Combine(root!.FullName, "allstarr.Tests/Fixtures/LegacyV2/example.env"));
-    }
+    private static byte[] PublicExample() =>
+        File.ReadAllBytes(RepositoryFiles.PathTo("allstarr.Tests", "Fixtures", "LegacyV2", "example.env"));
 }

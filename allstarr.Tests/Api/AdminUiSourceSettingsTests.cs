@@ -37,6 +37,7 @@ public sealed class AdminUiSourceSettingsTests
         var schema = Assert.IsType<AdminUiSchemaResponse>(Assert.IsType<OkObjectResult>(await controller.GetSchema()).Value);
         var source = Assert.Single(schema.Providers, item => item.Id == "spicylyrics");
         Assert.Equal("/images/providers/spicylyrics.ico", source.LogoUrl);
+        Assert.Equal("builtin:spicylyrics", source.RouteId);
         var field = Assert.Single(source.AccountSettings);
         Assert.True(field.Sensitive);
         Assert.True(field.Required);

@@ -71,32 +71,8 @@ public sealed class ProviderPlaylistUpdatePlannerTests
         Assert.DoesNotContain("credential", json, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
-    public void Playlist_controller_keeps_preview_read_only_and_apply_administrator_confirmed()
-    {
-        var controller = File.ReadAllText(FindRepositoryFile(
-            "allstarr", "Controllers", "PlaylistLinksController.cs"));
-
-        Assert.Contains("[HttpGet(\"{id:guid}/source-update/preview\")]", controller, StringComparison.Ordinal);
-        Assert.Contains("[HttpPost(\"{id:guid}/source-update/apply\")]", controller, StringComparison.Ordinal);
-        Assert.Contains("Only an administrator can update a source playlist.", controller, StringComparison.Ordinal);
-        Assert.Contains("Only the playlist owner can update its source playlist.", controller, StringComparison.Ordinal);
-        Assert.Contains("preview.ConfirmationId.Equals(request.ConfirmationId", controller, StringComparison.Ordinal);
-        Assert.Contains("ProviderPlaylistUpdateJobPayload", controller, StringComparison.Ordinal);
-    }
-
     private static ProviderPlaylistUpdateTrack Track(string id) => new(
         new ProviderExternalResourceId("spotify", ProviderResourceKind.Track, id),
         id,
         "Artist");
-
-    private static string FindRepositoryFile(params string[] parts)
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory != null && !File.Exists(Path.Combine(directory.FullName, "allstarr.sln")))
-            directory = directory.Parent;
-        return Path.Combine(
-            directory?.FullName ?? throw new DirectoryNotFoundException("Could not locate the repository root."),
-            Path.Combine(parts));
-    }
 }

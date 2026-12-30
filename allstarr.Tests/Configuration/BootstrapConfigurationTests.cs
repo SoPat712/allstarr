@@ -191,7 +191,7 @@ public sealed class BootstrapConfigurationTests : IDisposable
     [Fact]
     public void Bootstrap_ReadsEveryContainerVariableTheDocsAndComposeFileName()
     {
-        var repository = RepositoryRoot();
+        var repository = RepositoryFiles.Root;
         var files = Directory.EnumerateFiles(Path.Combine(repository, "docs", "operations"), "*.md").Concat(
         [
             Path.Combine(repository, "README.md"), Path.Combine(repository, "CONTRIBUTING.md"),
@@ -213,13 +213,6 @@ public sealed class BootstrapConfigurationTests : IDisposable
             Assert.Equal(variables, read);
         }
         finally { foreach (var (variable, value) in prior) Environment.SetEnvironmentVariable(variable, value); }
-    }
-
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory != null && !File.Exists(Path.Combine(directory.FullName, "allstarr.sln"))) directory = directory.Parent;
-        return directory?.FullName ?? throw new DirectoryNotFoundException("The repository root was not found.");
     }
 
     public void Dispose() { if (Directory.Exists(root)) Directory.Delete(root, true); }

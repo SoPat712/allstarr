@@ -1136,13 +1136,6 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
             ExtensionSdkV1.ComputePackageContentSha256(packageRoot));
     }
 
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory != null && !File.Exists(Path.Combine(directory.FullName, "allstarr.sln"))) directory = directory.Parent;
-        return directory?.FullName ?? throw new DirectoryNotFoundException("Repository root was not found.");
-    }
-
     public async Task DisposeAsync()
     {
         await _database.DisposeAsync();

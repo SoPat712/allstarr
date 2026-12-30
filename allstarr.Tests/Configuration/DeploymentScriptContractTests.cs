@@ -6,7 +6,7 @@ namespace allstarr.Tests;
 public sealed class DeploymentScriptContractTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), $"allstarr-script-{Guid.NewGuid():N}");
-    private readonly string repository = FindRepositoryRoot();
+    private readonly string repository = RepositoryFiles.Root;
 
     public DeploymentScriptContractTests()
     {
@@ -457,13 +457,6 @@ public sealed class DeploymentScriptContractTests : IDisposable
         var path = Path.Combine(root, name);
         File.WriteAllText(path, contents + "\n");
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-    }
-
-    private static string FindRepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory != null && !File.Exists(Path.Combine(directory.FullName, "allstarr.sln"))) directory = directory.Parent;
-        return directory?.FullName ?? throw new DirectoryNotFoundException("Could not locate allstarr.sln");
     }
 
     public void Dispose() => Directory.Delete(root, recursive: true);

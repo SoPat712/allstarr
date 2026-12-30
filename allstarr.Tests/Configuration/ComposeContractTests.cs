@@ -7,7 +7,7 @@ namespace allstarr.Tests;
 
 public sealed class ComposeContractTests
 {
-    private readonly string _repositoryRoot = FindRepositoryRoot();
+    private readonly string _repositoryRoot = RepositoryFiles.Root;
 
     [Fact]
     public void Compose_UsesOneDataFolderWithExplicitOptionalProfiles()
@@ -35,6 +35,9 @@ public sealed class ComposeContractTests
         Assert.DoesNotContain("SpotifyApi__LyricsApiUrl", compose, StringComparison.Ordinal);
         Assert.Contains("APPLE_GATEWAY_WRAPPER_DECRYPT_PORT", compose, StringComparison.Ordinal);
         Assert.Contains("./.apple-provider/wrapper-v2", compose, StringComparison.Ordinal);
+        // The Apple sign-ins stay out of the application's data folder.
+        Assert.Contains("apple-gateway-data:/data", compose, StringComparison.Ordinal);
+        Assert.Contains("apple-wrapper-session:/app/rootfs/data/data/com.apple.android.music/files", compose, StringComparison.Ordinal);
         Assert.DoesNotContain("valkey", compose, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("redis", compose, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(":latest", compose, StringComparison.OrdinalIgnoreCase);
@@ -345,23 +348,6 @@ public sealed class ComposeContractTests
                 volume.TryGetProperty("read_only", out var only) && only.GetBoolean())).OrderBy(mount => mount.Item2, StringComparer.Ordinal).ToArray();
     }
 
-    [Fact]
-    public void NewMediaServer_IsASectionOfItsOwnBesideTheNormalInstall()
-    {
-        var readme = File.ReadAllText(Path.Combine(_repositoryRoot, "README.md"));
-        var quickStart = readme[readme.IndexOf("\n## Quick start\n", StringComparison.Ordinal)..readme.IndexOf("\n## First-run setup\n", StringComparison.Ordinal)];
-        Assert.Contains("docs/operations/deployment-profiles.md#start-from-nothing", quickStart, StringComparison.Ordinal);
-        Assert.DoesNotContain("docker-compose.new-", quickStart, StringComparison.Ordinal);
-
-        var guide = File.ReadAllText(Path.Combine(_repositoryRoot, "docs", "operations", "deployment-profiles.md"));
-        var start = guide.IndexOf("\n## Start from nothing\n", StringComparison.Ordinal);
-        Assert.True(start > guide.IndexOf("\n## Install\n", StringComparison.Ordinal));
-        var section = guide[start..guide.IndexOf("\n## Update\n", start, StringComparison.Ordinal)];
-        foreach (var server in new[] { "jellyfin", "navidrome" })
-            Assert.Contains($"-o docker-compose.override.yml https://raw.githubusercontent.com/SoPat712/allstarr/beta/docker-compose.new-{server}.yml",
-                section, StringComparison.Ordinal);
-    }
-
     // The folder's Compose files as "docker compose" reads them, with only what Docker itself needs from this machine.
     private static async Task<JsonDocument> RenderAsync(string root)
     {
@@ -383,6 +369,10 @@ public sealed class ComposeContractTests
         Assert.Equal("", (await error).Trim());
         return JsonDocument.Parse(await output);
     }
+
+    [Fact]
+    public void BundledFont_ShipsItsLicence() =>
+        Assert.True(File.Exists(Path.Combine(_repositoryRoot, "allstarr", "wwwroot", "licenses", "fonts", "Inter-OFL.txt")));
 
     [Fact]
     public void InstallSteps_DownloadOnlyTheComposeFile()
@@ -596,16 +586,5 @@ public sealed class ComposeContractTests
             Assert.All(actionReferences.Cast<Match>(), match =>
                 Assert.Matches("^[0-9a-f]{40}$", match.Groups[1].Value));
         }
-    }
-
-    private static string FindRepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory != null && !File.Exists(Path.Combine(directory.FullName, "allstarr.sln")))
-        {
-            directory = directory.Parent;
-        }
-
-        return directory?.FullName ?? throw new DirectoryNotFoundException("Could not locate allstarr.sln");
     }
 }

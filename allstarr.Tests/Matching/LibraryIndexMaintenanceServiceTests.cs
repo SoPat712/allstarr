@@ -31,11 +31,14 @@ public sealed class LibraryIndexMaintenanceServiceTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        _database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
+        _database = await SqliteTestDatabase.CreateAsync();
         _factory = new TestDbContextFactory(_database.Options);
-        await using var db = await _factory.CreateDbContextAsync();
-        await db.Database.MigrateAsync();
     }
+
+    // A listener's songs count as available only while the index is this young, so one missed refresh must not hide them.
+    [Fact]
+    public void AnIndexStaysUsableWhileARefreshIsMissed() =>
+        Assert.True(LocalLibraryAvailability.MaximumIndexAge >= 3 * LocalLibraryAvailability.RefreshInterval);
 
     [Fact]
     public async Task MaintenanceResolvesTheRegisteredLibraryIndexAndCleansSharedItems()

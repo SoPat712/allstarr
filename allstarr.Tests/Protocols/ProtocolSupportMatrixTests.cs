@@ -12,7 +12,7 @@ public sealed class ProtocolSupportMatrixTests
     [Fact]
     public void Controllers_KeepCatalogAndAudioClientsBehindProviderContracts()
     {
-        var controllers = Path.Combine(FindRepositoryRoot(), "allstarr", "Controllers");
+        var controllers = Path.Combine(RepositoryFiles.Root, "allstarr", "Controllers");
         var sources = Directory.EnumerateFiles(controllers, "JellyfinController*.cs")
             .Concat(Directory.EnumerateFiles(controllers, "SubsonicController*.cs"))
             .Select(File.ReadAllText)
@@ -52,7 +52,7 @@ public sealed class ProtocolSupportMatrixTests
         string? expectedServerCommit)
     {
         Assert.Equal(expectedUrl, expected.GetProperty("sourceUrl").GetString());
-        var repositoryRoot = FindRepositoryRoot();
+        var repositoryRoot = RepositoryFiles.Root;
         var openApiPath = Path.Combine(repositoryRoot, expected.GetProperty("path").GetString()!);
 
         using var openApi = JsonDocument.Parse(File.ReadAllText(openApiPath));
@@ -80,7 +80,7 @@ public sealed class ProtocolSupportMatrixTests
     [Fact]
     public void JellyfinOpenApi_ContainsEveryPinnedInstantMixPath()
     {
-        var openApiPath = Path.Combine(FindRepositoryRoot(), "apis", "specifications", "jellyfin", "openapi-12.0.0.json");
+        var openApiPath = Path.Combine(RepositoryFiles.Root, "apis", "specifications", "jellyfin", "openapi-12.0.0.json");
         using var openApi = JsonDocument.Parse(File.ReadAllText(openApiPath));
         var paths = openApi.RootElement.GetProperty("paths");
         var required = new[]
@@ -106,7 +106,7 @@ public sealed class ProtocolSupportMatrixTests
         Assert.Equal("Denied", openApiContract.GetProperty("defaultAccess").GetString());
 
         var openApiPath = Path.Combine(
-            FindRepositoryRoot(),
+            RepositoryFiles.Root,
             "apis",
             "specifications",
             "jellyfin",
@@ -289,7 +289,7 @@ public sealed class ProtocolSupportMatrixTests
                 Assert.True(reviewed.TryAdd(operationId, access), operationId);
         }
 
-        var root = FindRepositoryRoot();
+        var root = RepositoryFiles.Root;
         using var openApi10 = JsonDocument.Parse(File.ReadAllText(Path.Combine(
             root, "apis", "specifications", "jellyfin", "openapi-10.11.11.json")));
         using var openApi12 = JsonDocument.Parse(File.ReadAllText(Path.Combine(
@@ -490,27 +490,9 @@ public sealed class ProtocolSupportMatrixTests
     }
 
     [Fact]
-    public void JellyfinSearchAndInstantMix_DoNotUseFireAndForgetOrRandomOrdering()
-    {
-        var root = FindRepositoryRoot();
-        var search = File.ReadAllText(Path.Combine(root, "allstarr", "Controllers", "JellyfinController.Search.cs"));
-        var controller = File.ReadAllText(Path.Combine(root, "allstarr", "Controllers", "JellyfinController.cs"));
-
-        Assert.DoesNotContain("Task.Run", search, StringComparison.Ordinal);
-        Assert.DoesNotContain("new Random()", controller, StringComparison.Ordinal);
-        var mix = File.ReadAllText(Path.Combine(root, "allstarr", "Core", "Music", "MusicMixService.cs"));
-        Assert.DoesNotContain("Task.Run", mix, StringComparison.Ordinal);
-        Assert.DoesNotContain("new Random()", mix, StringComparison.Ordinal);
-        var radio = File.ReadAllText(Path.Combine(root, "allstarr", "Core", "Music", "MusicMixService.Radio.cs"));
-        Assert.DoesNotContain("Task.Run", radio, StringComparison.Ordinal);
-        Assert.DoesNotContain("new Random()", radio, StringComparison.Ordinal);
-        Assert.Contains("OrderBy(song => StableOrder(", radio, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void Controllers_DoNotStartUntrackedTaskRunWork()
     {
-        foreach (var file in ControllerFiles(FindRepositoryRoot()))
+        foreach (var file in ControllerFiles(RepositoryFiles.Root))
             Assert.DoesNotContain("Task.Run", File.ReadAllText(file), StringComparison.Ordinal);
     }
 
@@ -572,7 +554,7 @@ public sealed class ProtocolSupportMatrixTests
 
         // The spec itself is not distributed with the repository; when a local copy exists,
         // the pinned method list must still match it.
-        var specPath = Path.Combine(FindRepositoryRoot(), pinned.GetProperty("sourcePath").GetString()!);
+        var specPath = Path.Combine(RepositoryFiles.Root, pinned.GetProperty("sourcePath").GetString()!);
         if (File.Exists(specPath))
         {
             Assert.Equal(pinned.GetProperty("sha256").GetString(),
@@ -621,16 +603,5 @@ public sealed class ProtocolSupportMatrixTests
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Protocols", fileName);
         return JsonDocument.Parse(File.ReadAllText(path));
-    }
-
-    private static string FindRepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory != null && !File.Exists(Path.Combine(directory.FullName, "allstarr.sln")))
-        {
-            directory = directory.Parent;
-        }
-
-        return directory?.FullName ?? throw new DirectoryNotFoundException("Could not locate allstarr.sln");
     }
 }

@@ -730,6 +730,11 @@ public sealed partial class ProviderAccountsControllerTests : IAsyncLifetime
         var saved = await context.ProviderAccounts.SingleAsync(item => item.Id == account.Id);
         Assert.Equal(_otherUserId, saved.OwnerUserId);
         Assert.Equal(_userId, saved.CreatedByUserId);
+        using var listed = JsonDocument.Parse(JsonSerializer.Serialize(
+            Assert.IsType<OkObjectResult>(await Controller(Session(_userId, administrator: true)).List()).Value));
+        var row = Assert.Single(listed.RootElement.GetProperty("accounts").EnumerateArray());
+        Assert.Equal("User one", row.GetProperty("creatorDisplayName").GetString());
+        Assert.EndsWith(" · User one", row.GetProperty("sourceDisplayName").GetString(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -971,13 +976,15 @@ public sealed partial class ProviderAccountsControllerTests : IAsyncLifetime
         {
             AccountId = account.Id,
             Username = "fixture-listener",
-            Password = "fixture-password"
+            Password = "pässwörd & 東京!"
         };
         Assert.IsType<NotFoundObjectResult>(await Scrobbling(_otherUserId).AuthenticateLastFm(request));
         Assert.Equal(0, handler.Calls);
         var owner = Scrobbling(_userId);
         var authenticated = Assert.IsType<OkObjectResult>(await owner.AuthenticateLastFm(request));
         Assert.Equal(1, handler.Calls);
+        // The MD5 of the sorted names and values followed by the shared secret, as Last.fm documents it.
+        Assert.Equal("DDF522DBBF05DF5D057DC8705B51BFE5", handler.Form["api_sig"]);
         Assert.DoesNotContain("fixture-session", JsonSerializer.Serialize(authenticated.Value), StringComparison.Ordinal);
         using var status = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(await owner.GetStatus()).Value));
         Assert.True(status.RootElement.GetProperty("LastFm").GetProperty("HasSessionKey").GetBoolean());
@@ -989,13 +996,15 @@ public sealed partial class ProviderAccountsControllerTests : IAsyncLifetime
     private sealed class LastFmSessionHandler : HttpMessageHandler
     {
         public int Calls { get; private set; }
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        public Dictionary<string, Microsoft.Extensions.Primitives.StringValues> Form { get; private set; } = [];
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Calls++;
-            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            Form = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(await request.Content!.ReadAsStringAsync(cancellationToken));
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
                 Content = new StringContent("<lfm status='ok'><session><name>fixture-listener</name><key>fixture-session</key></session></lfm>")
-            });
+            };
         }
     }
 

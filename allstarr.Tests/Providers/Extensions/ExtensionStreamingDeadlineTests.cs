@@ -246,10 +246,7 @@ public sealed class ExtensionStreamingDeadlineTests : IAsyncLifetime
         if (handler.DownloadSegments)
             script = script.Replace("return file.download('https://api.zarz.moe/audio',path,{});",
                 "return file.downloadSegments(['https://api.zarz.moe/audio'],path);", StringComparison.Ordinal);
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory != null && !File.Exists(Path.Combine(directory.FullName, "allstarr.sln"))) directory = directory.Parent;
-        var original = await File.ReadAllTextAsync(Path.Combine(directory!.FullName,
-            "allstarr.Tests", "Fixtures", "Extensions", "Registry", "tidal-web.json"));
+        var original = RepositoryFiles.Read("allstarr.Tests", "Fixtures", "Extensions", "Registry", "tidal-web.json");
         var source = System.Text.Json.Nodes.JsonNode.Parse(original)!.AsObject();
         source["capabilities"]!["networkTimeoutSeconds"] = 300;
         var normalized = SpotiFlacExtensionCompatibility.NormalizeManifest(source.ToJsonString(), script);

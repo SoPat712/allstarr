@@ -14,7 +14,7 @@ public sealed class ExtensionHooksGuideTests
     [Fact]
     public async Task TheExampleExtensionSearchesReadsAndStreams()
     {
-        var guide = File.ReadAllText(Path.Combine(RepositoryRoot(), "docs", "extensions", "hooks.md"));
+        var guide = RepositoryFiles.Read("docs", "extensions", "hooks.md");
         var manifestJson = FirstBlock(guide, "json");
         var manifest = ExtensionSdkV1.ParseManifest(manifestJson);
         var root = Path.Combine(Path.GetTempPath(), "allstarr-hooks-guide", Guid.NewGuid().ToString("N"));
@@ -44,13 +44,6 @@ public sealed class ExtensionHooksGuideTests
 
     private static string FirstBlock(string guide, string language) =>
         Regex.Match(guide, $"```{language}\n(.*?)```", RegexOptions.Singleline).Groups[1].Value;
-
-    private static string RepositoryRoot()
-    {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory != null; directory = directory.Parent)
-            if (File.Exists(Path.Combine(directory.FullName, "allstarr.sln"))) return directory.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
 
     private static ProviderExecutionContext Context(string provider) => new(
         new ProviderActorContext(ProviderActorKind.User, Guid.CreateVersion7(), new ProviderBackendPrincipal("jellyfin", "fixture", "user")),

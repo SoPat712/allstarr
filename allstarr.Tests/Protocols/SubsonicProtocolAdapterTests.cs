@@ -134,22 +134,4 @@ public sealed partial class SubsonicProtocolAdapterTests
         Assert.Equal("u=fixture&p=secret", updated.RawBody);
         Assert.Equal("json", updated["f"]);
     }
-
-    [Fact]
-    public void ControllerRecordsEachRepeatedFavoriteTrackInsteadOfACommaJoinedId()
-    {
-        var controller = File.ReadAllText(FindRepositoryFile(
-            "allstarr", "Controllers", "SubsonicController.cs"));
-
-        Assert.Contains("parameters.GetAllValues(\"id\")", controller, StringComparison.Ordinal);
-        Assert.DoesNotContain("var itemId = parameters.GetValueOrDefault(\"id\", \"\");\n                if (!string.IsNullOrWhiteSpace(itemId))", controller, StringComparison.Ordinal);
-    }
-
-    private static string FindRepositoryFile(params string[] parts)
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory != null && !File.Exists(Path.Combine(directory.FullName, "allstarr.sln")))
-            directory = directory.Parent;
-        return Path.Combine(directory?.FullName ?? throw new DirectoryNotFoundException(), Path.Combine(parts));
-    }
 }

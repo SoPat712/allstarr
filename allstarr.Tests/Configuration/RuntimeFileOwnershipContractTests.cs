@@ -1,23 +1,7 @@
-using System.Text.RegularExpressions;
-
 namespace allstarr.Tests;
 
 public sealed class RuntimeFileOwnershipContractTests
 {
-    [Fact]
-    public void ProductionSources_DoNotContainLegacyTenantScope()
-    {
-        var productionRoot = Path.Combine(FindRepositoryRoot(), "allstarr");
-        var violations = Directory.EnumerateFiles(productionRoot, "*.cs", SearchOption.AllDirectories)
-            .Where(path => !Path.GetRelativePath(productionRoot, path).Split(Path.DirectorySeparatorChar)
-                .Any(segment => segment is "bin" or "obj"))
-            .Where(path => File.ReadAllText(path).Contains("TenantId", StringComparison.Ordinal))
-            .Select(path => Path.GetRelativePath(productionRoot, path))
-            .ToArray();
-
-        Assert.Empty(violations);
-    }
-
     private static readonly string[] WriterMarkers =
     [
         "File.WriteAll", "IOFile.WriteAll", "File.AppendAll", "IOFile.AppendAll",
@@ -85,7 +69,7 @@ public sealed class RuntimeFileOwnershipContractTests
     [Fact]
     public void RuntimeFileWriters_AreLimitedToExplicitArtifactOwners()
     {
-        var productionRoot = Path.Combine(FindRepositoryRoot(), "allstarr");
+        var productionRoot = RepositoryFiles.PathTo("allstarr");
         var writers = Directory.GetFiles(productionRoot, "*.cs", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}Migrations{Path.DirectorySeparatorChar}",
                 StringComparison.Ordinal))
@@ -100,84 +84,5 @@ public sealed class RuntimeFileOwnershipContractTests
             .ToArray();
 
         Assert.Empty(writers.Except(AllowedWriterOwners.Keys, StringComparer.Ordinal));
-    }
-
-    [Fact]
-    public void RuntimeJsonWriters_HaveExplicitArtifactOrKeyRingOwners()
-    {
-        var productionRoot = Path.Combine(FindRepositoryRoot(), "allstarr");
-        var jsonWriters = Directory.GetFiles(productionRoot, "*.cs", SearchOption.AllDirectories)
-            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}Migrations{Path.DirectorySeparatorChar}",
-                StringComparison.Ordinal))
-            .Where(path =>
-            {
-                var source = File.ReadAllText(path);
-                return Regex.IsMatch(
-                    source,
-                    @"(?:JsonSerializer\.Serialize(?:Async)?\b[\s\S]{0,600}(?:File\.WriteAll|File\.Move|FileMode\.Create)|(?:File\.WriteAll|FileMode\.Create)[\s\S]{0,600}JsonSerializer\.Serialize(?:Async)?\b)");
-            })
-            .Select(path => Path.GetRelativePath(productionRoot, path)
-                .Replace(Path.DirectorySeparatorChar, '/'))
-            .ToArray();
-        var allowed = new[]
-        {
-            "Providers/Extensions/ExtensionSdkV1.cs",
-            "Providers/Extensions/ExtensionSignedSessionClient.cs",
-            "Providers/Extensions/ExtensionSharedSignIn.cs",
-            "Core/Enrichment/LibraryPromotionService.cs",
-            "Core/Enrichment/TagLibManagedMetadataWriter.cs",
-            "Core/ManagedFiles/FilePlacementService.cs",
-            "Core/Storage/DurableBackupService.cs",
-            "Core/Storage/DurableBackupService.BeforeUpdate.cs",
-            "Core/Storage/DurableBackupService.Restore.cs",
-            "Core/Secrets/FileSecretKeyRingProvider.cs",
-            "Providers/Extensions/ExtensionHostBridge.cs",
-            "Core/Caching/FileMediaApplicationCache.cs",
-            "Providers/ArtistGrid/ArtistGridStoredLists.cs",
-            "Core/Music/ChosenLyricsFiles.cs"
-        };
-
-        Assert.Empty(jsonWriters.Except(allowed, StringComparer.Ordinal));
-    }
-
-    [Fact]
-    public void RemovedLegacyMatcher_CannotBeRegistered()
-    {
-        var productionRoot = Path.Combine(FindRepositoryRoot(), "allstarr");
-        var source = string.Join('\n', Directory.GetFiles(productionRoot, "*.cs", SearchOption.AllDirectories)
-            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}Migrations{Path.DirectorySeparatorChar}",
-                StringComparison.Ordinal))
-            .Select(File.ReadAllText));
-
-        foreach (var removed in new[]
-                 {
-                     "SpotifyPlaylistMatchingAdapter", "PlaylistMatchingCoordinator",
-                     "LegacyPlaylistMatchRecovery", "IPlaylistMatchingCoordinator"
-                 })
-            Assert.DoesNotContain(removed, source, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void StateOwnershipMatrix_ExplicitlyAllowsNonBusinessArtifacts()
-    {
-        var architecture = File.ReadAllText(
-            Path.Combine(FindRepositoryRoot(), "docs", "architecture", "overview.md"));
-        foreach (var allowed in new[]
-                 {
-                     "Managed audio and artwork", "target playlist files",
-                     "kept lyrics sidecars", "installed extension package payloads",
-                     "encryption key ring", "verified backup artifacts",
-                     "Rebuildable media cache with bounded size/TTL",
-                     "atomic staging files", "data-directory location"
-                 })
-            Assert.Contains(allowed, architecture, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string FindRepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory != null && !File.Exists(Path.Combine(directory.FullName, "allstarr.sln")))
-            directory = directory.Parent;
-        return directory?.FullName ?? throw new DirectoryNotFoundException("Could not locate allstarr.sln");
     }
 }

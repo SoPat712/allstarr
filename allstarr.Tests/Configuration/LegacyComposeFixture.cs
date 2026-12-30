@@ -7,9 +7,7 @@ internal static partial class LegacyComposeFixture
 {
     public static IReadOnlyList<(string Variable, string LegacyKey, string Default)> Variables()
     {
-        var repository = new DirectoryInfo(AppContext.BaseDirectory);
-        while (repository != null && !File.Exists(Path.Combine(repository.FullName, "allstarr.sln"))) repository = repository.Parent;
-        return File.ReadLines(Path.Combine(repository!.FullName, "allstarr.Tests/Fixtures/LegacyV2/docker-compose.yml"))
+        return File.ReadLines(RepositoryFiles.PathTo("allstarr.Tests", "Fixtures", "LegacyV2", "docker-compose.yml"))
             .Select(line => ComposeLine().Match(line))
             .Where(match => match.Success)
             .Select(match => (match.Groups[1].Value, match.Groups[2].Value, match.Groups[3].Value))

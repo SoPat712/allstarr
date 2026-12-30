@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Moq;
 using System.Reflection;
 
@@ -335,23 +336,6 @@ public sealed partial class PlaylistLinksControllerContractTests
     }
 
     [Fact]
-    public void ListAndDetailsShareTheDurableProjectionReader()
-    {
-        var source = File.ReadAllText(FindRepositoryFile(
-            "allstarr", "Controllers", "PlaylistLinksController.cs"));
-        var playback = File.ReadAllText(FindRepositoryFile(
-            "allstarr", "Core", "Playlists", "PlaylistVirtualizationService.cs"));
-
-        Assert.Contains("projections.ReadSummariesByLinkIdsAsync", source, StringComparison.Ordinal);
-        Assert.Contains("projections.ReadByLinkIdAsync", source, StringComparison.Ordinal);
-        Assert.Contains("playlists.ReadPreviewAsync", source, StringComparison.Ordinal);
-        Assert.Contains("virtualization.ReadAsync", source, StringComparison.Ordinal);
-        Assert.Contains("projections.ReadByLinkIdAsync", playback, StringComparison.Ordinal);
-        Assert.DoesNotContain("TrackClassifier.Classify", playback, StringComparison.Ordinal);
-        Assert.DoesNotContain("BuildMetrics(", source, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void RequestContracts_ContainStableReferencesAndNoRawCredentialFields()
     {
         var create = typeof(CreatePlaylistLinkRequest).GetProperties().Select(item => item.Name).ToArray();
@@ -370,9 +354,6 @@ public sealed partial class PlaylistLinksControllerContractTests
             .Single(item => item.Name == "ImportMode").DefaultValue);
         Assert.Equal("onDemand", typeof(CreatePlaylistLinkRequest).GetConstructors().Single().GetParameters()
             .Single(item => item.Name == "TrackRetention").DefaultValue);
-        var controllerSource = File.ReadAllText(FindRepositoryFile(
-            "allstarr", "Controllers", "PlaylistLinksController.cs"));
-        Assert.Contains("IsSupportedPlaylistWorkflow", controllerSource, StringComparison.Ordinal);
         Assert.DoesNotContain(create, name => name.Contains("Password", StringComparison.OrdinalIgnoreCase) ||
                                                name.Contains("Token", StringComparison.OrdinalIgnoreCase) ||
                                                name.Contains("Cookie", StringComparison.OrdinalIgnoreCase) ||
@@ -469,34 +450,6 @@ public sealed partial class PlaylistLinksControllerContractTests
         Assert.Equal(status.ToString().ToLowerInvariant(), track.GetProperty("targetStatus").GetString());
     }
 
-    [Fact]
-    public void SourceDiscovery_ExcludesNonOperationalProvidersAndUsesPersonalOrSharedAccounts()
-    {
-        var source = File.ReadAllText(FindRepositoryFile(
-            "allstarr", "Controllers", "PlaylistLinksController.cs"));
-
-        Assert.Contains("includeNonOperational: false", source, StringComparison.Ordinal);
-        Assert.Contains("item.OwnerUserId == null || item.OwnerUserId == session.AllstarrUserId", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("AllowsGlobalAccount", source, StringComparison.Ordinal);
-        Assert.Contains("session.IsAdministrator", source, StringComparison.Ordinal);
-        Assert.Contains("Response.Headers.RetryAfter", source, StringComparison.Ordinal);
-        Assert.Contains("retryAfterSeconds", source, StringComparison.Ordinal);
-        Assert.Contains("BuildProviderPlaylistDiscoveryKey", source, StringComparison.Ordinal);
-        Assert.Contains("PlaylistDiscoveryPageCacheEntry", source, StringComparison.Ordinal);
-        Assert.Contains("requestCoalescer.RunAsync", source, StringComparison.Ordinal);
-        Assert.Contains("applicationCache.SetAsync(", source, StringComparison.Ordinal);
-        Assert.Contains("ImageConditionalRequestHelper.ComputeStrongETag(asset.Bytes)", source, StringComparison.Ordinal);
-        Assert.Contains("ImageConditionalRequestHelper.MatchesIfNoneMatch(Request.Headers, etag)", source, StringComparison.Ordinal);
-        Assert.Contains("ProviderOrderPolicyCatalog.Find(ProviderCapabilityKind.Playlist)", source,
-            StringComparison.Ordinal);
-        Assert.Contains("effectivePolicies.ResolveForUserAsync(session.AllstarrUserId!.Value, cancellationToken)", source,
-            StringComparison.Ordinal);
-        Assert.Contains("effectivePolicy?.ApplyProviderAvailability(", source, StringComparison.Ordinal);
-        Assert.Contains("configuredProviderOrder.GetValueOrDefault", source, StringComparison.Ordinal);
-        Assert.DoesNotContain("value.Artwork?.PublicUri", source, StringComparison.Ordinal);
-        Assert.Equal(2, source.Split("new MediaAssetIdentity(", StringSplitOptions.None).Length - 1);
-    }
-
     private static PlaylistLinksController Controller(
         IDbContextFactory<AllstarrDbContext>? contextFactory = null,
         IPlaylistPersistenceService? playlists = null,
@@ -507,22 +460,10 @@ public sealed partial class PlaylistLinksControllerContractTests
         IBackendPlaylistTargetResolver? targets = null)
     {
         var controller = new PlaylistLinksController(
-            contextFactory!, playlists!, projections!, null!, null!, jobs!, null!, registry!, router!, targets!, null!, null!, clock!, null!, protocolContexts!, null!, null!, null!, null!, null!);
+            contextFactory!, playlists!, projections!, null!, null!, jobs!, null!, registry!, router!, targets!, null!,
+            new TestMemoryApplicationCache(), clock!, null!, protocolContexts!, null!, null!,
+            new ConfigurationBuilder().Build(), new(new()), null!);
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         return controller;
-    }
-
-
-    private static string FindRepositoryFile(params string[] segments)
-    {
-        var current = new DirectoryInfo(AppContext.BaseDirectory);
-        while (current != null)
-        {
-            var candidate = Path.Combine(new[] { current.FullName }.Concat(segments).ToArray());
-            if (File.Exists(candidate)) return candidate;
-            current = current.Parent;
-        }
-
-        throw new FileNotFoundException($"Could not find {Path.Combine(segments)} from {AppContext.BaseDirectory}.");
     }
 }

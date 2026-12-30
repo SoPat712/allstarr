@@ -11,8 +11,8 @@ namespace allstarr.Tests;
 public sealed partial class ClientApiGuideTests
 {
     private const string Prefix = "/allstarr/v1/";
-    private static readonly string Guide = Read("docs", "api", "v1.md");
-    private static readonly JsonObject Spec = JsonNode.Parse(Read("apis", "specifications", "allstarr", "client-v1.json"))!.AsObject();
+    private static readonly string Guide = RepositoryFiles.Read("docs", "api", "v1.md");
+    private static readonly JsonObject Spec = JsonNode.Parse(RepositoryFiles.Read("apis", "specifications", "allstarr", "client-v1.json"))!.AsObject();
     private static readonly JsonObject Schemas = Spec["components"]!["schemas"]!.AsObject();
 
     [Fact]
@@ -56,13 +56,13 @@ public sealed partial class ClientApiGuideTests
     [Fact]
     public void EverySessionFeatureAndEventIsListed()
     {
-        var features = FeatureKey().Matches(Read("allstarr", "Core", "ClientApiV2", "V2SessionReader.cs"))
+        var features = FeatureKey().Matches(RepositoryFiles.Read("allstarr", "Core", "ClientApiV2", "V2SessionReader.cs"))
             .Select(match => match.Groups[1].Value).ToArray();
         Assert.NotEmpty(features);
         Assert.All(features, feature => Assert.Contains($"`{feature}`", Guide, StringComparison.Ordinal));
 
         // The hub's own name for a new loudness or transition measurement; apps receive it as track.updated.
-        var events = EventName().Matches(Read("allstarr", "Core", "ClientEvents", "ClientEvent.cs") + Read("allstarr", "Core", "ClientApiV2", "V2EventStream.cs"))
+        var events = EventName().Matches(RepositoryFiles.Read("allstarr", "Core", "ClientEvents", "ClientEvent.cs") + RepositoryFiles.Read("allstarr", "Core", "ClientApiV2", "V2EventStream.cs"))
             .Select(match => match.Groups[1].Value).Where(name => name != "loudness.updated").Distinct().ToArray();
         Assert.Contains("track.updated", events);
         Assert.All(events, name => Assert.Contains($"| `{name}` |", Guide, StringComparison.Ordinal));
@@ -71,7 +71,7 @@ public sealed partial class ClientApiGuideTests
     [Fact]
     public void EveryWorkedExampleFitsItsSchema()
     {
-        var examples = Example().Matches(Read("docs", "api", "examples.md"));
+        var examples = Example().Matches(RepositoryFiles.Read("docs", "api", "examples.md"));
         Assert.True(examples.Count >= 6);
         foreach (var match in examples.Cast<Match>())
         {
@@ -130,14 +130,6 @@ public sealed partial class ClientApiGuideTests
     private static IEnumerable<string> QueryParameters(JsonObject operation) =>
         (operation["parameters"]?.AsArray() ?? []).Where(parameter => parameter!["in"]!.GetValue<string>() == "query")
             .Select(parameter => parameter!["name"]!.GetValue<string>());
-
-    private static string Read(params string[] path)
-    {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory != null; directory = directory.Parent)
-            if (File.Exists(Path.Combine(directory.FullName, "allstarr.sln")))
-                return File.ReadAllText(Path.Combine([directory.FullName, .. path]));
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
 
     [GeneratedRegex(@"^#{3,4} `([A-Z]+ " + Prefix + @"[^`]+)`$", RegexOptions.Multiline)]
     private static partial Regex RouteHeading();
