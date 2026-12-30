@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using allstarr.Core.Favorites;
 
 namespace allstarr.Core.ClientApi;
 
@@ -50,13 +51,13 @@ public sealed record ItemDetailsKeep(
     [JsonPropertyName("waitingUntil"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? WaitingUntil { get; init; }
 
-    internal static ItemDetailsKeep For(allstarr.Core.Favorites.FavoriteActionRecord? action) => new(action?.State switch
+    internal static ItemDetailsKeep For(FavoriteActionRecord? action) => new(action?.State switch
     {
-        allstarr.Core.Favorites.FavoriteActionState.Pending or allstarr.Core.Favorites.FavoriteActionState.Running => "inProgress",
-        allstarr.Core.Favorites.FavoriteActionState.Failed => "failed",
+        FavoriteActionState.Pending or FavoriteActionState.Running => "inProgress",
+        FavoriteActionState.Failed => "failed",
         _ => "none"
     }, null)
-    { WaitingUntil = action?.State == allstarr.Core.Favorites.FavoriteActionState.Pending ? action.WaitingUntil : null };
+    { WaitingUntil = action?.State == FavoriteActionState.Pending ? action.WaitingUntil : null };
 }
 
 public sealed record ItemDetailsMatch(
