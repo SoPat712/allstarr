@@ -53,6 +53,10 @@ public class ProviderStatusManager
     private static readonly (string Provider, string Capability, ProviderAccountRequirement AccountRequirement)[] KnownCapabilities =
         AllKnownCapabilities().Where(item => item.Provider != "tidal" || Tidal.TidalProviderRegistration.Offered).ToArray();
 
+    // Unlike KnownCapabilities this keeps a frozen source, whose stored accounts still report their status.
+    private static readonly HashSet<(string Provider, string Capability)> BuiltInCapabilities =
+        AllKnownCapabilities().Select(item => (item.Provider, item.Capability)).ToHashSet();
+
     private static (string Provider, string Capability, ProviderAccountRequirement AccountRequirement)[] AllKnownCapabilities() =>
     [
         ("spotify", ProviderCapabilities.Playlist, ProviderAccountRequirement.Required),
@@ -100,7 +104,6 @@ public class ProviderStatusManager
     private readonly AppleDownloadSettings _appleMusicSettings;
     private readonly DeezerSettings _deezerSettings;
     private readonly QobuzSettings _qobuzSettings;
-    private readonly ExtensionManager? _extensionManager;
     private readonly ProviderRuntimeHealth _health;
     private readonly IAppleDownloadEndpointDiscovery? _appleDownloadDiscovery;
     private readonly IServiceProvider? _services;
@@ -121,7 +124,6 @@ public class ProviderStatusManager
         IOptions<AppleDownloadSettings> appleMusicSettings,
         IOptions<DeezerSettings> deezerSettings,
         IOptions<QobuzSettings> qobuzSettings,
-        ExtensionManager? extensionManager = null,
         ProviderRuntimeHealth? health = null,
         IAppleDownloadEndpointDiscovery? appleDownloadDiscovery = null,
         IServiceProvider? services = null,
@@ -136,89 +138,10 @@ public class ProviderStatusManager
         _appleMusicSettings = appleMusicSettings.Value;
         _deezerSettings = deezerSettings.Value;
         _qobuzSettings = qobuzSettings.Value;
-        _extensionManager = extensionManager;
         _appleDownloadDiscovery = appleDownloadDiscovery;
         _services = services;
         _clock = clock ?? new SystemPlatformClock();
         _health = health ?? new ProviderRuntimeHealth(clock: _clock);
-    }
-
-    public IReadOnlyList<string> GetEnabledSearchProviders()
-    {
-        var order = GetMetadataOrder();
-        var enabled = GetEnabledSearchRaw();
-
-        return order
-            .Where(provider =>
-                enabled.Contains(provider) &&
-                CanRunWithoutAccount(provider, ProviderCapabilities.Metadata) &&
-                GetAccountFreeStatus(provider, ProviderCapabilities.Metadata).CanAttempt)
-            .ToList();
-    }
-
-    public IReadOnlyList<string> GetEnabledPlaylistProviders()
-    {
-        var order = GetPlaylistOrder();
-        var enabled = GetEnabledPlaylistRaw();
-
-        return order
-            .Where(provider =>
-                enabled.Contains(provider) &&
-                CanRunWithoutAccount(provider, ProviderCapabilities.Playlist) &&
-                GetAccountFreeStatus(provider, ProviderCapabilities.Playlist).CanAttempt)
-            .ToList();
-    }
-
-    public IReadOnlyList<string> GetEnabledDownloadProviders()
-    {
-        var configured = GetDownloadOrder();
-        var extensionProviders = ActiveExtensionProviders(IsDownloadCapability);
-        return configured
-            .Where(provider => IsKnownBuiltInProvider(provider)
-                ? CanRunWithoutAccount(provider, ProviderCapabilities.Download) &&
-                  GetAccountFreeStatus(provider, ProviderCapabilities.Download).CanAttempt
-                : extensionProviders.Contains(provider, StringComparer.OrdinalIgnoreCase))
-            .Concat(extensionProviders.Except(configured, StringComparer.OrdinalIgnoreCase))
-            .ToList();
-    }
-
-    public IReadOnlyList<string> GetEnabledStreamingProviders()
-    {
-        var configured = GetStreamingOrder();
-        var extensionProviders = ActiveExtensionProviders(IsStreamingCapability);
-        return configured
-            .Where(provider => IsKnownBuiltInProvider(provider)
-                ? CanRunWithoutAccount(provider, ProviderCapabilities.Streaming) &&
-                  GetAccountFreeStatus(provider, ProviderCapabilities.Streaming).CanAttempt
-                : extensionProviders.Contains(provider, StringComparer.OrdinalIgnoreCase))
-            .Concat(extensionProviders.Except(configured, StringComparer.OrdinalIgnoreCase))
-            .ToList();
-    }
-
-    /// <summary>
-    /// Returns providers in the exact order used when selecting a playable route.
-    /// A provider that can both stream and download appears only once, at its
-    /// first configured position.
-    /// </summary>
-    public IReadOnlyList<string> GetEnabledPlaybackProviders() =>
-        GetEnabledStreamingProviders()
-            .Concat(GetEnabledDownloadProviders())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-    private List<string> ActiveExtensionProviders(Func<string, bool> canPlay)
-    {
-        if (_extensionManager is null)
-        {
-            return [];
-        }
-
-        return _extensionManager.GetActiveExtensions()
-            .Where(extension => extension.Types.Any(capability => canPlay(capability)))
-            .Select(extension => extension.Id)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
-            .ToList();
     }
 
     private bool IsKnownBuiltInProvider(string providerId) =>
@@ -233,22 +156,6 @@ public class ProviderStatusManager
             .Where(item => string.Equals(item.Provider, Normalize(providerId), StringComparison.OrdinalIgnoreCase))
             .Select(item => item.AccountRequirement)
             .ToList();
-
-    private static bool IsStreamingCapability(string capability) =>
-        capability.Equals("stream", StringComparison.OrdinalIgnoreCase) ||
-        capability.Equals("streaming", StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsDownloadCapability(string capability) =>
-        capability.Equals("download", StringComparison.OrdinalIgnoreCase) ||
-        capability.Equals("downloads", StringComparison.OrdinalIgnoreCase);
-
-    public IReadOnlyList<string> GetEnabledLyricsProviders()
-    {
-        return GetLyricsOrder()
-            .Where(provider => CanRunWithoutAccount(provider, ProviderCapabilities.Lyrics) &&
-                               GetAccountFreeStatus(provider, ProviderCapabilities.Lyrics).CanAttempt)
-            .ToList();
-    }
 
     /// <summary>
     /// Returns only capabilities whose typed contract permits execution without
@@ -692,18 +599,9 @@ public class ProviderStatusManager
         }
     }
 
-    public async Task<bool> TestManagedProviderConnectionAsync(
-        string provider,
-        Guid providerAccountId,
-        IReadOnlyDictionary<string, string> accountSecrets,
-        CancellationToken cancellationToken = default,
-        long? accountRevision = null) =>
-        (await TestManagedProviderConnectionDetailsAsync(
-            provider, providerAccountId, accountSecrets, cancellationToken, accountRevision)).Healthy;
-
     /// <summary>
-    /// Same check as <see cref="TestManagedProviderConnectionAsync"/>, also returning each capability's
-    /// status (skipped ones as their untested baseline) so callers can explain a failure.
+    /// Checks every capability of one account and returns each one's status (skipped ones as their untested baseline),
+    /// so callers can explain a failure.
     /// </summary>
     public async Task<ProviderConnectionTestResult> TestManagedProviderConnectionDetailsAsync(
         string provider,
@@ -1010,22 +908,10 @@ public class ProviderStatusManager
     {
         if (TryGetExtensionCapability(provider, capability, out var extensionCapability))
             return extensionCapability!.HasUsableImplementation;
-        return (provider, capability) switch
-        {
-            (ProviderIds.AppleMusicKit, ProviderCapabilities.Metadata or ProviderCapabilities.Playlist) => true,
-            (ProviderIds.AppleMusicKit, ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics) =>
-                AppleDownloadSnapshot?.Capability(capability).State != AppleDownloadCapabilityState.Unsupported,
-            ("deezer", ProviderCapabilities.Metadata or ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Playlist) => true,
-            ("qobuz", ProviderCapabilities.Metadata or ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Playlist) => true,
-            ("tidal", ProviderCapabilities.Metadata or ProviderCapabilities.Streaming) => true,
-            ("spotify", ProviderCapabilities.Playlist or ProviderCapabilities.Lyrics) => true,
-            ("lrcred" or "amll" or "zarzlrc" or "paxsenix" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lrclib" or "lyricsplus" or "musixmatch", ProviderCapabilities.Lyrics) => true,
-            ("spicylyrics", ProviderCapabilities.Lyrics) => true,
-            ("lastfm", ProviderCapabilities.Scrobbling) => true,
-            ("listenbrainz", ProviderCapabilities.Playlist) => true,
-            ("listenbrainz" or "multi-scrobbler" or "koito", ProviderCapabilities.Scrobbling) => true,
-            _ => false
-        };
+        if (!BuiltInCapabilities.Contains((provider, capability))) return false;
+        return provider != ProviderIds.AppleMusicKit ||
+            capability is not (ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics) ||
+            AppleDownloadSnapshot?.Capability(capability).State != AppleDownloadCapabilityState.Unsupported;
     }
 
     private bool HasProbe(string provider, string capability)
@@ -1047,19 +933,8 @@ public class ProviderStatusManager
                 _ => false
             };
         }
-        return (provider, capability) switch
-        {
-            (ProviderIds.AppleMusicKit, ProviderCapabilities.Metadata or ProviderCapabilities.Playlist or ProviderCapabilities.Streaming or ProviderCapabilities.Download or ProviderCapabilities.Lyrics) => true,
-            ("deezer", ProviderCapabilities.Metadata or ProviderCapabilities.Playlist or ProviderCapabilities.Streaming or ProviderCapabilities.Download) => true,
-            ("qobuz", ProviderCapabilities.Metadata or ProviderCapabilities.Playlist or ProviderCapabilities.Streaming or ProviderCapabilities.Download) => true,
-            ("tidal", ProviderCapabilities.Metadata or ProviderCapabilities.Streaming) => true,
-            ("spotify", ProviderCapabilities.Playlist or ProviderCapabilities.Lyrics) => true,
-            ("lrcred" or "amll" or "zarzlrc" or "paxsenix" or "neteaselyrics" or "qqlyrics" or "kugoulyrics" or "lrcmux" or "unison" or "genius" or "lrclib" or "lyricsplus" or "musixmatch", ProviderCapabilities.Lyrics) => true,
-            ("spicylyrics", ProviderCapabilities.Lyrics) => true,
-            ("lastfm", ProviderCapabilities.Scrobbling) => true,
-            ("listenbrainz" or "multi-scrobbler" or "koito", ProviderCapabilities.Scrobbling) => true,
-            _ => false
-        };
+        return BuiltInCapabilities.Contains((provider, capability)) &&
+            (provider, capability) is not ("listenbrainz", ProviderCapabilities.Playlist);
     }
 
     private async Task<ProbeOutcome> ProbeCapabilityAsync(
@@ -1700,45 +1575,11 @@ public class ProviderStatusManager
         return await client.SendAsync(request, timeout.Token);
     }
 
-    private List<string> GetMetadataOrder() =>
-        GetProviderOrder(ProviderCapabilityKind.Metadata);
-
-    private List<string> GetDownloadOrder() =>
-        GetProviderOrder(ProviderCapabilityKind.Download);
-
-    private List<string> GetStreamingOrder() =>
-        GetProviderOrder(ProviderCapabilityKind.Streaming);
-
-    private List<string> GetPlaylistOrder() =>
-        GetProviderOrder(ProviderCapabilityKind.Playlist);
-
-    private List<string> GetLyricsOrder() => GetProviderOrder(ProviderCapabilityKind.Lyrics);
-
-    private List<string> GetProviderOrder(ProviderCapabilityKind capability)
-    {
-        var definition = ProviderOrderPolicyCatalog.Find(capability)!;
-        var value = _configuration[definition.SettingKey] ??
-                    _configuration[definition.BootstrapKey] ??
-                    definition.DefaultValue;
-        return value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(Normalize)
-            .ToList();
-    }
-
-    private HashSet<string> GetEnabledSearchRaw() =>
-        GetProviderSet("MULTI_PROVIDER_ENABLED_SEARCH", "apple-download,deezer,qobuz");
-
-    private HashSet<string> GetEnabledPlaylistRaw() =>
-        GetProviderSet("MULTI_PROVIDER_ENABLED_PLAYLIST", "spotify");
-
-    private HashSet<string> GetProviderSet(string key, string fallback) =>
-        (_configuration[key] ?? fallback)
+    private HashSet<string> GetDisabledProviders() =>
+        (_configuration["MULTI_PROVIDER_DISABLED_PROVIDERS"] ?? string.Empty)
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(Normalize)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-    private HashSet<string> GetDisabledProviders() =>
-        GetProviderSet("MULTI_PROVIDER_DISABLED_PROVIDERS", string.Empty);
 
     private static bool BaselineReasonTakesPrecedence(ProviderRuntimeStatus baseline) =>
         !baseline.IsSupported ||

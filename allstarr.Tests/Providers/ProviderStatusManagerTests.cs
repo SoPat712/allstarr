@@ -545,7 +545,6 @@ public sealed partial class ProviderStatusManagerTests
         Assert.False(status.CanAttempt);
         Assert.False(manager.CanTestAccountFreeCapability("qobuz", capability));
         Assert.Throws<InvalidOperationException>(() => manager.GetAccountFreeStatus("qobuz", capability));
-        Assert.DoesNotContain("qobuz", manager.GetEnabledSearchProviders());
         Assert.Equal(0, http.CreateCount);
     }
 
@@ -641,9 +640,7 @@ public sealed partial class ProviderStatusManagerTests
     [Fact]
     public void LyricsPlusAndMusixmatchWorkWithoutAccounts()
     {
-        var manager = CreateManager(new Dictionary<string, string?>
-        { ["MULTI_PROVIDER_LYRICS_ORDER"] = "lyricsplus,musixmatch,lrclib" });
-        Assert.Equal(new[] { "lyricsplus", "musixmatch", "lrclib" }, manager.GetEnabledLyricsProviders());
+        var manager = CreateManager(new Dictionary<string, string?>());
         Assert.Equal(ProviderConfigurationState.NotRequired,
             manager.GetAccountFreeStatus("lyricsplus", "lyrics").Configuration);
         Assert.Equal(ProviderConfigurationState.NotRequired, manager.GetAccountFreeStatus("musixmatch", "lyrics").Configuration);
@@ -773,7 +770,6 @@ public sealed partial class ProviderStatusManagerTests
         var manager = CreateManager(new Dictionary<string, string?>(),
             spotifySettings: new SpotifyApiSettings { Enabled = false, SessionCookie = "deployment-cookie" });
         Assert.Throws<InvalidOperationException>(() => manager.GetAccountFreeStatus("spotify", ProviderCapabilities.Lyrics));
-        Assert.DoesNotContain("spotify", manager.GetEnabledLyricsProviders());
         var id = Guid.NewGuid();
         Assert.Equal(ProviderConfigurationState.NeedsConfiguration,
             manager.GetManagedStatus("spotify", ProviderCapabilities.Lyrics, id, new Dictionary<string, string>()).Configuration);
@@ -783,59 +779,14 @@ public sealed partial class ProviderStatusManagerTests
     }
 
     [Fact]
-    public void DisabledProvider_IsRemovedFromEveryCurrentCapabilityLane()
+    public void DisabledProvider_IsDisabledForEveryCapability()
     {
-        var manager = CreateManager(new Dictionary<string, string?>
-        {
-            ["MULTI_PROVIDER_METADATA_ORDER"] = "deezer",
-            ["MULTI_PROVIDER_ENABLED_SEARCH"] = "deezer",
-            ["MULTI_PROVIDER_DOWNLOAD_ORDER"] = "deezer",
-            ["MULTI_PROVIDER_STREAMING_ORDER"] = "deezer",
-            ["MULTI_PROVIDER_PLAYLIST_ORDER"] = "deezer",
-            ["MULTI_PROVIDER_ENABLED_PLAYLIST"] = "deezer",
-            ["MULTI_PROVIDER_LYRICS_ORDER"] = "deezer",
-            ["MULTI_PROVIDER_DISABLED_PROVIDERS"] = "DeEzEr"
-        });
+        var manager = CreateManager(new Dictionary<string, string?> { ["MULTI_PROVIDER_DISABLED_PROVIDERS"] = "DeEzEr" });
 
-        Assert.Empty(manager.GetEnabledSearchProviders());
-        Assert.Empty(manager.GetEnabledDownloadProviders());
-        Assert.Empty(manager.GetEnabledStreamingProviders());
-        Assert.Empty(manager.GetEnabledPlaylistProviders());
-        Assert.Empty(manager.GetEnabledLyricsProviders());
-    }
-
-    [Fact]
-    public void UnknownProvider_IsNeverAdvertisedWhenOrdersContainIt()
-    {
-        var manager = CreateManager(new Dictionary<string, string?>
-        {
-            ["MULTI_PROVIDER_METADATA_ORDER"] = "unknown-provider",
-            ["MULTI_PROVIDER_ENABLED_SEARCH"] = "unknown-provider",
-            ["MULTI_PROVIDER_DOWNLOAD_ORDER"] = "unknown-provider",
-            ["MULTI_PROVIDER_STREAMING_ORDER"] = "unknown-provider",
-            ["MULTI_PROVIDER_PLAYLIST_ORDER"] = "unknown-provider",
-            ["MULTI_PROVIDER_ENABLED_PLAYLIST"] = "unknown-provider"
-        });
-
-        Assert.Empty(manager.GetEnabledSearchProviders());
-        Assert.Empty(manager.GetEnabledDownloadProviders());
-        Assert.Empty(manager.GetEnabledStreamingProviders());
-        Assert.Empty(manager.GetEnabledPlaylistProviders());
-    }
-
-    [Fact]
-    public void PlaybackProviders_RequireSelectedAccountsEvenWhenGlobalSettingsExist()
-    {
-        var manager = CreateManager(
-            new Dictionary<string, string?>
-            {
-                ["MULTI_PROVIDER_STREAMING_ORDER"] = "deezer,apple-download",
-                ["MULTI_PROVIDER_DOWNLOAD_ORDER"] = "apple-download,deezer"
-            },
-            appleMusicSettings: new AppleDownloadSettings { BaseUrl = "http://apple-gateway" },
-            deezerSettings: new DeezerSettings { Arl = "configured-arl" });
-
-        Assert.Empty(manager.GetEnabledPlaybackProviders());
+        var statuses = manager.GetAllManagedStatuses("deezer", Guid.CreateVersion7(),
+            new Dictionary<string, string> { ["arl"] = "configured-arl" });
+        Assert.Equal(4, statuses.Count);
+        Assert.All(statuses, status => Assert.False(status.IsEnabled || status.CanAttempt));
     }
 
     [Fact]
@@ -865,17 +816,7 @@ public sealed partial class ProviderStatusManagerTests
     [Fact]
     public void MissingManagedDeezerSecret_DoesNotBlockPublicMetadata()
     {
-        var manager = CreateManager(new Dictionary<string, string?>
-        {
-            ["MULTI_PROVIDER_METADATA_ORDER"] = "deezer",
-            ["MULTI_PROVIDER_ENABLED_SEARCH"] = "deezer",
-            ["MULTI_PROVIDER_DOWNLOAD_ORDER"] = "deezer",
-            ["MULTI_PROVIDER_STREAMING_ORDER"] = "deezer"
-        });
-
-        Assert.Equal(["deezer"], manager.GetEnabledSearchProviders());
-        Assert.Empty(manager.GetEnabledDownloadProviders());
-        Assert.Empty(manager.GetEnabledStreamingProviders());
+        var manager = CreateManager(new Dictionary<string, string?>());
 
         var metadata = manager.GetAccountFreeStatus("deezer", ProviderCapabilities.Metadata);
         var download = manager.GetManagedStatus(
@@ -974,12 +915,7 @@ public sealed partial class ProviderStatusManagerTests
     public async Task FailedDownloadProbe_DoesNotDegradeDeezerMetadata()
     {
         var manager = CreateManager(
-            new Dictionary<string, string?>
-            {
-                ["MULTI_PROVIDER_METADATA_ORDER"] = "deezer",
-                ["MULTI_PROVIDER_ENABLED_SEARCH"] = "deezer",
-                ["MULTI_PROVIDER_DOWNLOAD_ORDER"] = "deezer"
-            },
+            new Dictionary<string, string?>(),
             httpClientFactory: new HandlerHttpClientFactory(
                 new QueuedResponseHandler(Json(HttpStatusCode.Unauthorized, "{}"))),
             deezerSettings: new DeezerSettings { Arl = "configured-arl" });
@@ -991,8 +927,6 @@ public sealed partial class ProviderStatusManagerTests
             new Dictionary<string, string> { ["arl"] = "configured-arl" });
 
         Assert.Equal(ProviderHealthState.Degraded, download.Health);
-        Assert.Empty(manager.GetEnabledDownloadProviders());
-        Assert.Equal(["deezer"], manager.GetEnabledSearchProviders());
 
         var metadata = manager.GetAccountFreeStatus("deezer", ProviderCapabilities.Metadata);
         Assert.Equal(ProviderHealthState.Unknown, metadata.Health);
@@ -1011,7 +945,6 @@ public sealed partial class ProviderStatusManagerTests
                 UserId = "deployment-user"
             });
 
-        Assert.Empty(manager.GetEnabledDownloadProviders());
         Assert.False(manager.CanTestAccountFreeCapability("deezer", ProviderCapabilities.Download));
         Assert.Throws<InvalidOperationException>(() =>
             manager.GetAccountFreeStatus("deezer", ProviderCapabilities.Download));
@@ -1148,7 +1081,7 @@ public sealed partial class ProviderStatusManagerTests
         var accountId = Guid.CreateVersion7();
         var secrets = new Dictionary<string, string> { ["sessioncookie"] = "account-cookie" };
         Assert.True(manager.CanTestCapability("spotify", ProviderCapabilities.Lyrics));
-        Assert.True(await manager.TestManagedProviderConnectionAsync("spotify", accountId, secrets));
+        Assert.True((await manager.TestManagedProviderConnectionDetailsAsync("spotify", accountId, secrets)).Healthy);
         Assert.Equal(ProviderHealthState.Healthy,
             manager.GetManagedStatus("spotify", ProviderCapabilities.Playlist, accountId, secrets).Health);
         Assert.Equal(ProviderHealthState.Healthy,
@@ -1245,11 +1178,7 @@ public sealed partial class ProviderStatusManagerTests
                     AppleDownloadCapabilityState.Degraded,
                     "endpoint_unreachable")]));
         var manager = CreateManager(
-            new Dictionary<string, string?>
-            {
-                ["MULTI_PROVIDER_METADATA_ORDER"] = "apple-download,deezer",
-                ["MULTI_PROVIDER_ENABLED_SEARCH"] = "apple-download,deezer"
-            },
+            new Dictionary<string, string?>(),
             appleMusicSettings: new AppleDownloadSettings { BaseUrl = "http://apple-gateway" },
             appleDownloadDiscovery: discovery.Object,
             clock: clock);
@@ -1261,7 +1190,6 @@ public sealed partial class ProviderStatusManagerTests
 
         Assert.Equal(ProviderHealthState.Unknown, failed.Health);
         Assert.Equal("probe_not_available", failed.ReasonCode);
-        Assert.Equal(["apple-musickit", "deezer"], manager.GetEnabledSearchProviders());
         Assert.Equal(ProviderHealthState.Unknown,
             manager.GetAccountFreeStatus("apple-download", ProviderCapabilities.Metadata).Health);
     }

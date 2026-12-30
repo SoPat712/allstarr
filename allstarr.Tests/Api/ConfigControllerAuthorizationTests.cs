@@ -1233,7 +1233,6 @@ public class ConfigControllerAuthorizationTests : IAsyncLifetime
             Options.Create(new AppleDownloadSettings()),
             Options.Create(new DeezerSettings()),
             Options.Create(new QobuzSettings()),
-            extensionManager: null,
             healthStore, services: providerRegistry == null ? null :
                 new ServiceCollection().AddSingleton(providerRegistry).BuildServiceProvider());
         var effectiveSecretStore = secretStore ?? CreateSecretStore();

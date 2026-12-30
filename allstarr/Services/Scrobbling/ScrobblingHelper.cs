@@ -86,16 +86,6 @@ public class ScrobblingHelper
         }
     }
 
-    public static bool IsTrackLongEnoughToScrobble(int durationSeconds) => durationSeconds >= 30;
-
-    public static bool HasListenedEnoughToScrobble(int trackDurationSeconds, int playedSeconds) =>
-        playedSeconds >= Math.Min(trackDurationSeconds / 2.0, 240);
-
-    public static bool HasRequiredMetadata(string? title, string? artist) =>
-        !string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(artist);
-
-    public static string FormatTrackForDisplay(string title, string artist) => $"{title} - {artist}";
-
     private static string? ExtractArtist(JsonElement item)
     {
         if (item.TryGetProperty("Artists", out var artistsProp) && artistsProp.ValueKind == JsonValueKind.Array)
