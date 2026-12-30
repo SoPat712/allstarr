@@ -53,7 +53,7 @@ public sealed class SongReplacementException(string message, int status = 409) :
 /// </summary>
 public sealed partial class SongReplacements(IDbContextFactory<AllstarrDbContext> factory, DurableJobQueue jobs, PromotionRoots roots,
     LibraryFileLyrics fileLyrics, PromotionProfiles profiles, IBackendLibraryAccessResolver libraryAccess, IProtocolProviderGateway providers,
-    ITrackIdentityService identities, ILibraryBetterCopyAudio audio, ILibraryBetterCopyDownloads downloads,
+    ITrackIdentityService identities, ISongReplacementAudio audio, ISongReplacementDownloads downloads,
     ProviderDownloadWorkspaceOptions workspaces, IManagedFileOperations files, IPlatformClock clock, PromotionReplayGain? replayGain = null,
     IProtocolLyricsResolver? lyrics = null, IMusicBrainzCatalogClient? musicBrainz = null, IPlaybackMetadataResolver? artwork = null,
     MediaConversionGate? conversions = null, ILogger<SongReplacements>? logger = null, ISongPlaylists? playlists = null) : IDurableJobHandler

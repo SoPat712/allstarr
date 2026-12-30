@@ -71,24 +71,24 @@ public sealed class UpkeepSchedulesTests : IAsyncLifetime
     public async Task EnsurePausesTheBuiltInScheduleOfATaskNoLongerRegisteredAndResumesItWhenItIs()
     {
         var both = new UpkeepSchedules([new FakeTask(UpkeepSchedules.WantedSongsJobType),
-            new FakeTask(UpkeepSchedules.BetterCopiesJobType)], _factory, _clock);
+            new FakeTask(UpkeepSchedules.NewVersionJobType)], _factory, _clock);
         await both.EnsureAsync();
-        var frozen = UpkeepSchedules.Describe(UpkeepSchedules.BetterCopiesJobType)!.ScheduleId;
+        var paused = UpkeepSchedules.Describe(UpkeepSchedules.NewVersionJobType)!.ScheduleId;
 
         await new UpkeepSchedules([new FakeTask(UpkeepSchedules.WantedSongsJobType)], _factory, _clock).EnsureAsync();
 
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            Assert.False((await db.JobSchedules.SingleAsync(item => item.Id == frozen)).Enabled);
+            Assert.False((await db.JobSchedules.SingleAsync(item => item.Id == paused)).Enabled);
             Assert.True((await db.JobSchedules.SingleAsync(item => item.JobType == UpkeepSchedules.WantedSongsJobType)).Enabled);
         }
 
         await both.EnsureAsync();
 
         await using var verify = await _factory.CreateDbContextAsync();
-        var resumed = await verify.JobSchedules.SingleAsync(item => item.Id == frozen);
+        var resumed = await verify.JobSchedules.SingleAsync(item => item.Id == paused);
         Assert.True(resumed.Enabled);
-        Assert.Equal(new DateTimeOffset(2026, 11, 8, 6, 15, 0, TimeSpan.Zero), resumed.NextRunAt);
+        Assert.Equal(new DateTimeOffset(2026, 11, 6, 5, 20, 0, TimeSpan.Zero), resumed.NextRunAt);
     }
 
     [Fact]

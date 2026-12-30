@@ -47,7 +47,6 @@
     "tests/kept-panel-setup.e2e.ts": 16.9,
     "tests/layout-walk.e2e.ts": 277.0,
     "tests/library-allowance.e2e.ts": 17.0,
-    "tests/library-better-copies-frozen.e2e.ts": 0.8,
     "tests/library-downloads.e2e.ts": 23.1,
     "tests/library-duplicates.e2e.ts": 13.3,
     "tests/library-facts.e2e.ts": 11.7,

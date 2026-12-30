@@ -109,7 +109,6 @@ public sealed partial class AllstarrDbContext(DbContextOptions<AllstarrDbContext
         ConfigureListenerMarks(modelBuilder);
         ConfigureQuarantine(modelBuilder);
         ConfigurePlaylistFiles(modelBuilder);
-        ConfigureBetterCopies(modelBuilder);
         ConfigureFileChecks(modelBuilder);
         ConfigureFileCodes(modelBuilder);
         ConfigureSongReplacements(modelBuilder);

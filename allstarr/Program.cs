@@ -125,16 +125,6 @@ builder.Services.AddSingleton<IDurableJobHandler, LegacyMediaImportJobHandler>()
 builder.Services.AddProviderDownloadArtifacts(builder.Configuration);
 builder.Services.AddSingleton<PromotionRoots>();
 builder.Services.AddSingleton<LibraryDuplicates>();
-// Better copies are proposals only; a swap needs the song's listener to approve it in the dashboard.
-builder.Services.AddSingleton<ILibraryBetterCopyAudio, LibraryBetterCopyAudio>();
-builder.Services.AddSingleton<ILibraryBetterCopyDownloads, LibraryBetterCopyDownloads>();
-builder.Services.AddSingleton<LibraryBetterCopies>();
-builder.Services.AddSingleton<IDurableJobHandler, LibraryBetterCopyScanJobHandler>();
-builder.Services.AddSingleton<IDurableJobHandler, LibraryBetterCopyReplaceJobHandler>();
-// Frozen for 3.0 (see LibraryBetterCopies.Offered): the weekly scan isn't scheduled. The job handlers stay so a scan or
-// swap queued before the freeze still finishes.
-if (LibraryBetterCopies.Offered)
-    builder.Services.AddUpkeepTask<LibraryBetterCopyScanUpkeep>();
 builder.Services.AddSingleton<LibraryFileLyrics>();
 builder.Services.AddLibraryFileDamage();
 builder.Services.AddSingleton<JellyfinItemLyrics>();
@@ -154,6 +144,8 @@ builder.Services.AddSingleton<IPromotionAcquisition, PromotionAcquisition>();
 builder.Services.AddSingleton<PromotionReplayGain>();
 builder.Services.AddSingleton<IDurableJobHandler, PromotionDownloadJobHandler>();
 builder.Services.AddSingleton<IDurableJobHandler>(provider => provider.GetRequiredService<LibraryPromotionService>());
+builder.Services.AddSingleton<ISongReplacementAudio, SongReplacementAudio>();
+builder.Services.AddSingleton<ISongReplacementDownloads, SongReplacementDownloads>();
 builder.Services.AddSingleton<SongReplacements>();
 builder.Services.AddSingleton<IDurableJobHandler>(provider => provider.GetRequiredService<SongReplacements>());
 builder.Services.AddSingleton<IWantedPlaylistSource, ProjectedWantedPlaylists>();

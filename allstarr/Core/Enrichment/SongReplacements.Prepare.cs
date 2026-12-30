@@ -62,9 +62,7 @@ public sealed partial class SongReplacements
             row.OldFactsJson = JsonSerializer.Serialize(await DescribeAsync(row.LibraryPath, null, token));
             row.NewRecordingId = await RecordingAsync(context, row, token);
 
-            var download = await downloads.DownloadAsync(new(row.Id, user.Id, claim.JobId, claim.CorrelationId, claim.AttemptNumber,
-                row.ProviderId, row.ExternalId)
-            { AnyQuality = true, Purpose = "replacement" }, token);
+            var download = await downloads.DownloadAsync(row, user.Id, claim, token);
             if (download.Wait is { } wait)
             {
                 await SayAsync(db, row, (download.Error ?? "Waiting for the service to send the new version.") +
@@ -88,13 +86,13 @@ public sealed partial class SongReplacements
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(workspace, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             var copy = Path.Combine(workspace, "new" + Path.GetExtension(download.Path).ToLowerInvariant());
             File.Copy(download.Path, copy, true);
-            LibraryBetterCopyCheck check;
+            SongReplacementCheck check;
             try { check = await audio.VerifyAsync(copy, token); }
             catch (Exception error) when (error is IOException or InvalidDataException)
             {
                 return await FailAsync(db, row, "The version the service sent doesn't play to its end. Nothing was changed.");
             }
-            var sound = new Song { Codec = check.Facts.Codec, BitDepth = check.Facts.BitDepth, SampleRate = check.Facts.SampleRate };
+            var sound = new Song { Codec = check.Facts.Media.Codec, BitDepth = check.Facts.Media.BitDepth, SampleRate = check.Facts.Media.SampleRate };
             if (LibraryPromotionService.AboveCeiling(sound, profile))
                 copy = (await LibraryPromotionService.ApplyCeilingAsync(copy, sound, profile, conversions, token)).Path;
             var tags = await RecordingTagsAsync(row, context, profile, copy, check.Facts.DurationSeconds, token);
@@ -235,7 +233,7 @@ public sealed partial class SongReplacements
 
     private async Task<SongReplacementFile> DescribeAsync(string path, string? check, CancellationToken token)
     {
-        LibraryBetterCopyFacts? facts = null;
+        TrackMediaFacts? facts = null;
         try { facts = await audio.ReadAsync(path, token); }
         catch (Exception error) when (error is IOException or InvalidDataException) { }
         var (isrc, rating) = await Task.Run<(string?, string?)>(() =>
@@ -247,8 +245,9 @@ public sealed partial class SongReplacements
             }
             catch (Exception error) when (error is TagLib.CorruptFileException or TagLib.UnsupportedFormatException) { return (null, null); }
         }, token);
-        return new(facts?.Format ?? Path.GetExtension(path).TrimStart('.').ToLowerInvariant(), facts?.Codec, facts?.BitDepth, facts?.SampleRate,
-            facts?.Bitrate, facts?.DurationSeconds, new FileInfo(path).Length, string.IsNullOrWhiteSpace(isrc) ? null : isrc,
+        var media = facts?.Media;
+        return new(Path.GetExtension(path).TrimStart('.').ToLowerInvariant(), media?.Codec, media?.BitDepth, media?.SampleRate,
+            media?.Bitrate, facts?.DurationSeconds, new FileInfo(path).Length, string.IsNullOrWhiteSpace(isrc) ? null : isrc,
             string.IsNullOrEmpty(rating) ? null : rating, await Task.Run(() => LyricsOf(path) != null, token), check);
     }
 

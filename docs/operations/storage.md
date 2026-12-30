@@ -220,10 +220,6 @@ If Allstarr stops in the middle, it finishes or takes back the swap when it star
 
 `GET /api/admin/library/replacements` lists them for administrators, with both files' format, length and codes. `POST /api/admin/library/replacements` starts one, and `POST …/{id}/replace`, `/undo`, `/retry`, `/discard` and `/delete-old` do what the buttons do. `GET …/file?track=` says what a library file is, and `GET …/sound?provider=&song=` what a source says it would send; its `sound` is null when the source only tells once the song is fetched.
 
-### Better copies
-
-Better copies, which would swap a library song for a better-quality copy, aren't part of version 3.0. The weekly scan does not run, the dashboard has no Library → Better copies tab, and every `/api/admin/library/better-copies` route answers 404. Proposals and held originals that a 3.0 beta stored stay where they are; nothing in your library changes.
-
 ## Imported version 2 media
 
 A version 2 installation started with its unchanged Compose file uses this layout:

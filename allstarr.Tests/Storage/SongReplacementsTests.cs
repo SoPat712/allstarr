@@ -528,33 +528,32 @@ public sealed class SongReplacementsTests : IAsyncLifetime
         UpdatedAt = _now
     };
 
-    private sealed class FakeAudio : ILibraryBetterCopyAudio
+    private sealed class FakeAudio : ISongReplacementAudio
     {
-        public Task<LibraryBetterCopyFacts?> ReadAsync(string path, CancellationToken token) =>
-            Task.FromResult<LibraryBetterCopyFacts?>(Facts(Path.GetExtension(path).TrimStart('.')));
+        public Task<TrackMediaFacts?> ReadAsync(string path, CancellationToken token) =>
+            Task.FromResult<TrackMediaFacts?>(Facts(Path.GetExtension(path).TrimStart('.')));
 
-        public Task<LibraryBetterCopyCheck> VerifyAsync(string path, CancellationToken token) =>
-            Task.FromResult(new LibraryBetterCopyCheck(Facts("flac"), "standard"));
+        public Task<SongReplacementCheck> VerifyAsync(string path, CancellationToken token) =>
+            Task.FromResult(new SongReplacementCheck(Facts("flac"), "standard"));
 
-        public Task CopyTagsAsync(string from, string to, CancellationToken token) => throw new NotSupportedException();
-
-        private static LibraryBetterCopyFacts Facts(string type) => new(type, type, type == "flac" ? 16 : null, 44_100, null, 200);
+        private static TrackMediaFacts Facts(string type) => new(
+            new ProviderMediaFormat("audio/" + type, type, type, sampleRate: 44_100, bitDepth: type == "flac" ? 16 : null), DurationSeconds: 200);
     }
 
-    private sealed class FakeDownloads : ILibraryBetterCopyDownloads
+    private sealed class FakeDownloads : ISongReplacementDownloads
     {
         public string Folder { get; set; } = "";
         public bool Fail { get; set; }
         public string? Wait { get; set; }
         public Func<Task>? Asked { get; set; }
 
-        public async Task<LibraryBetterCopyDownload> DownloadAsync(LibraryBetterCopyDownloadRequest request, CancellationToken token)
+        public async Task<SongReplacementDownload> DownloadAsync(SongReplacementRecord replacement, Guid user, DurableJobClaim claim,
+            CancellationToken token)
         {
             if (Asked != null) await Asked();
             if (Wait != null) return new(null, DurableJobCompletion.WaitUntil("waiting", Wait, DateTimeOffset.UtcNow), Error: Wait);
             if (Fail) return new(null, Error: "The service did not supply the song.");
-            Assert.True(request.AnyQuality);
-            var path = Path.Combine(Folder, request.ExternalId + ".flac");
+            var path = Path.Combine(Folder, replacement.ExternalId + ".flac");
             await File.WriteAllBytesAsync(path, Audio("flac"), token);
             return new(path);
         }

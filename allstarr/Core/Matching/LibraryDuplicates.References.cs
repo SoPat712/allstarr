@@ -59,7 +59,9 @@ public sealed partial class LibraryDuplicates
     private static async Task TakeBackReferencesAsync(AllstarrDbContext db, LibraryQuarantineRecord record, DateTimeOffset now,
         CancellationToken token)
     {
-        var references = await ReleasedAtHoldAsync(db, record, token, tracked: true);
+        var held = record.QuarantinedAt;
+        var references = await db.ManagedFileReferences.Where(item => item.ManagedFileId == record.ManagedFileId && item.ReleasedAt == held)
+            .ToListAsync(token);
         if (references.Count == 0) return;
         foreach (var reference in references)
         {
@@ -68,7 +70,6 @@ public sealed partial class LibraryDuplicates
         }
         await db.SaveChangesAsync(token);
         var keys = references.Select(item => item.ReferenceKey).ToArray();
-        var held = record.QuarantinedAt;
         var lent = await db.ManagedFileReferences.Where(item => item.ManagedFileId != record.ManagedFileId && item.ReleasedAt == null &&
             item.CreatedAt == held && keys.Contains(item.ReferenceKey)).ToListAsync(token);
         if (lent.Count == 0) return;
@@ -78,48 +79,5 @@ public sealed partial class LibraryDuplicates
             reference.Revision++;
         }
         await db.SaveChangesAsync(token);
-    }
-
-    private static async Task<List<ManagedFileReferenceEntity>> ReleasedAtHoldAsync(AllstarrDbContext db, LibraryQuarantineRecord record,
-        CancellationToken token, bool tracked = false)
-    {
-        var held = record.QuarantinedAt;
-        var query = db.ManagedFileReferences.Where(item => item.ManagedFileId == record.ManagedFileId && item.ReleasedAt == held);
-        return await (tracked ? query : query.AsNoTracking()).ToListAsync(token);
-    }
-
-    /// <summary>The references a held file let go of when it was held: what kept it in the library.</summary>
-    internal async Task<IReadOnlyList<ManagedFileReferenceEntity>> HeldReferencesAsync(Guid quarantineId, CancellationToken token)
-    {
-        await using var db = await factory.CreateDbContextAsync(token);
-        var record = await db.LibraryQuarantine.AsNoTracking().SingleOrDefaultAsync(item => item.Id == quarantineId, token);
-        return record == null ? [] : await ReleasedAtHoldAsync(db, record, token);
-    }
-
-    /// <summary>
-    /// Moves every active reference of one placed file to another, adding before releasing so the file moved to is never
-    /// left unkept. <paramref name="skip"/> names a reference that stays where it is.
-    /// </summary>
-    internal async Task MoveReferencesAsync(Guid from, Guid to, string? skip, CancellationToken token)
-    {
-        await using var db = await factory.CreateDbContextAsync(token);
-        var references = await db.ManagedFileReferences.AsNoTracking().Where(item => item.ManagedFileId == from && item.ReleasedAt == null &&
-            item.ReferenceKey != skip).ToArrayAsync(token);
-        if (references.Length == 0) return;
-        await AttachReferencesAsync(to, references, token);
-        var store = new EfManagedFileOwnershipStore(db);
-        foreach (var reference in references) await store.ReleaseReferenceAsync(from, reference.ReferenceKey, token);
-    }
-
-    /// <summary>Gives a placed file still in the library the references named, in its own ownership scope.</summary>
-    internal async Task AttachReferencesAsync(Guid file, IEnumerable<ManagedFileReferenceEntity> references, CancellationToken token)
-    {
-        await using var db = await factory.CreateDbContextAsync(token);
-        var target = await db.ManagedFiles.AsNoTracking().SingleOrDefaultAsync(item => item.Id == file && item.RemovedAt == null, token)
-            ?? throw new KeyNotFoundException("Managed file not found.");
-        var store = new EfManagedFileOwnershipStore(db);
-        foreach (var reference in references)
-            await store.AddReferenceAsync(file, new(Guid.CreateVersion7(), file, target.OwnerUserId, target.ScopeKey,
-                reference.ReferenceKey, reference.CreatedAt), token);
     }
 }

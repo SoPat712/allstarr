@@ -87,9 +87,8 @@ public sealed partial class LibraryDuplicates(IDbContextFactory<AllstarrDbContex
         if (placed == null) return null;
         // What kept the copy (its addition, hearts) keeps the copy that stays when Allstarr placed that one too; a media
         // server's own file takes no references, so then they are let go. Either way they come back with the copy.
-        var record = await HoldCoreAsync(db, placed.Id, new(protocol, instance, copy.BackendItemId, kept.BackendItemId, copy.Title,
-            copy.Artist, copy.Album), actor, "library-duplicates", "duplicate.quarantined", token,
-            files.GetValueOrDefault(kept.LibraryTrackId)?.Id);
+        var record = await HoldAsync(db, placed.Id, new(protocol, instance, copy.BackendItemId, kept.BackendItemId, copy.Title,
+            copy.Artist, copy.Album), actor, files.GetValueOrDefault(kept.LibraryTrackId)?.Id, token);
         if (record == null) return null;
         // What pointed at the copy that went (playlists, matches, choices, plays, hearts) now points at the one kept.
         if (index is LibraryIndexService library)
@@ -98,25 +97,10 @@ public sealed partial class LibraryDuplicates(IDbContextFactory<AllstarrDbContex
         return Entry(record);
     }
 
-    /// <summary>
-    /// Moves one file Allstarr placed, with its lyrics, to the holding folder so it can be put back. Its references go to
-    /// <paramref name="referencesTo"/> or are let go. Null, with nothing changed, when the file is not as Allstarr left it.
-    /// </summary>
-    internal async Task<LibraryQuarantineEntry?> HoldAsync(Guid managedFileId, LibraryHoldSubject subject, Guid? actor,
-        string category, string action, CancellationToken token, Guid? referencesTo = null)
-    {
-        await _gate.WaitAsync(token);
-        try
-        {
-            await using var db = await factory.CreateDbContextAsync(token);
-            return await HoldCoreAsync(db, managedFileId, subject, actor, category, action, token, referencesTo) is { } record
-                ? Entry(record) : null;
-        }
-        finally { _gate.Release(); }
-    }
-
-    private async Task<LibraryQuarantineRecord?> HoldCoreAsync(AllstarrDbContext db, Guid managedFileId, LibraryHoldSubject subject,
-        Guid? actor, string category, string action, CancellationToken token, Guid? referencesTo)
+    // Moves one file Allstarr placed, with its lyrics, to the holding folder so it can be put back. Its references go to
+    // referencesTo or are let go. Null, with nothing changed, when the file is not as Allstarr left it.
+    private async Task<LibraryQuarantineRecord?> HoldAsync(AllstarrDbContext db, Guid managedFileId, LibraryHoldSubject subject,
+        Guid? actor, Guid? referencesTo, CancellationToken token)
     {
         var file = await db.ManagedFiles.SingleOrDefaultAsync(item => item.Id == managedFileId && item.IsManaged && item.RemovedAt == null, token);
         if (file == null || !OwnedFileIsIntact(file)) return null;
@@ -163,7 +147,7 @@ public sealed partial class LibraryDuplicates(IDbContextFactory<AllstarrDbContex
                 QuarantinedAt = now
             };
             db.LibraryQuarantine.Add(record);
-            db.AuditEvents.Add(Audit(category, action, actor, record));
+            db.AuditEvents.Add(Audit("duplicate.quarantined", actor, record));
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
             return record;
@@ -179,9 +163,6 @@ public sealed partial class LibraryDuplicates(IDbContextFactory<AllstarrDbContex
             return null;
         }
     }
-
-    /// <summary>Whether a file Allstarr placed is still exactly as it placed it, and so may be moved aside.</summary>
-    internal bool IsIntact(ManagedFileOwnershipEntity file) => OwnedFileIsIntact(file);
 
     // Only a file still exactly as Allstarr placed it is moved: same length and, where recorded, the same file on disk.
     private bool OwnedFileIsIntact(ManagedFileOwnershipEntity file)
@@ -243,7 +224,7 @@ public sealed partial class LibraryDuplicates(IDbContextFactory<AllstarrDbContex
             record.Revision++;
             file.RemovedAt = null;
             file.Revision++;
-            db.AuditEvents.Add(Audit("library-duplicates", "duplicate.restored", actor, record));
+            db.AuditEvents.Add(Audit("duplicate.restored", actor, record));
             await db.SaveChangesAsync(token);
             await TakeBackReferencesAsync(db, record, now, token);
             await transaction.CommitAsync(token);
@@ -252,14 +233,14 @@ public sealed partial class LibraryDuplicates(IDbContextFactory<AllstarrDbContex
         finally { _gate.Release(); }
     }
 
-    private AuditEventRecord Audit(string category, string action, Guid? actor, LibraryQuarantineRecord record) => new()
+    private AuditEventRecord Audit(string action, Guid? actor, LibraryQuarantineRecord record) => new()
     {
         Id = Guid.CreateVersion7(),
         ActorUserId = actor,
-        Category = category,
+        Category = "library-duplicates",
         Action = action,
         Outcome = "succeeded",
-        CorrelationId = category,
+        CorrelationId = "library-duplicates",
         SubjectType = "managed-file",
         SubjectId = record.ManagedFileId.ToString("D"),
         DetailsJson = JsonSerializer.Serialize(new

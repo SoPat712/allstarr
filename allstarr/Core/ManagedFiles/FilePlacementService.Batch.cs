@@ -64,7 +64,7 @@ public sealed partial class FilePlacementService
                 try
                 {
                     prepared[index] = await PrepareAsync(items[index].Request, reuseExisting: true, cancellationToken,
-                        exactDestination: false, items[index].RelativePath, numberedCollisions: true, claimed);
+                        items[index].RelativePath, numberedCollisions: true, claimed);
                 }
                 catch (IOException error) { outcomes[index] = new(null, error); }
             }

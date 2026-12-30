@@ -26,9 +26,6 @@ public static class DurableJobRegistration
         options.TypeConcurrencyLimits[PlaylistLibraryAdditions.Type] = 1;
         // Wanted-song retries are background housekeeping; one listener at a time leaves room for playback work.
         options.TypeConcurrencyLimits[WantedSongs.JobType] = 1;
-        // One library scan for better copies, and one approved swap, at a time.
-        options.TypeConcurrencyLimits[LibraryBetterCopies.ScanJobType] = 1;
-        options.TypeConcurrencyLimits[LibraryBetterCopies.ReplaceJobType] = 1;
         // Two versions at most are fetched for replaced songs; the files themselves move one at a time.
         options.TypeConcurrencyLimits[SongReplacements.JobType] = 2;
         // Reading a played file for damage uses the disk or the media server playback needs too.

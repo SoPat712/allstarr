@@ -25,7 +25,6 @@ public sealed class UpkeepSchedules(
 {
     public const string RecordingDiscoveryJobType = "recording.musicbrainz.discover";
     public const string WantedSongsJobType = "wanted.keep-queued";
-    public const string BetterCopiesJobType = "library.better-copies.weekly";
     public const string NewVersionJobType = "app.new-version.check";
     public const string ExtensionUpdatesJobType = "extension.update.check";
     internal const string TimeZoneId = "UTC";
@@ -40,9 +39,6 @@ public sealed class UpkeepSchedules(
             "Recording identity backfill", "Queues a MusicBrainz lookup for songs known only by their ISRC."),
         new(Guid.Parse("b0a5c1c2-6f0e-4a55-9d0b-3a1f1f6f7c02"), WantedSongsJobType, "30 * * * *",
             "Wanted song retries", "Keeps one retry queued for every listener's wanted songs."),
-        // Weekly, early on Sunday (UTC): the scan reads every library song, so it stays clear of the busy hours.
-        new(Guid.Parse("b0a5c1c2-6f0e-4a55-9d0b-3a1f1f6f7c03"), BetterCopiesJobType, "15 6 * * 0",
-            "Better copies scan", "Looks for better copies of library songs. It only proposes them; nothing changes without approval."),
         // Daily: one small request, and nothing is asked while the setting is off.
         new(Guid.Parse("b0a5c1c2-6f0e-4a55-9d0b-3a1f1f6f7c04"), NewVersionJobType, "20 5 * * *",
             "Check for a new version", "Asks GitHub whether a newer version of Allstarr is out. It never updates anything."),
@@ -70,8 +66,8 @@ public sealed class UpkeepSchedules(
         var rows = await db.JobSchedules.Where(item => ids.Contains(item.Id)).ToDictionaryAsync(item => item.Id, cancellationToken);
         var now = clock.UtcNow;
         var changed = false;
-        // A built-in schedule whose task this deployment no longer runs (a frozen feature) is paused rather than left to
-        // fail every time it comes due; it comes back on when the task is registered again.
+        // A built-in schedule whose task this deployment no longer runs is paused rather than left to fail every time it
+        // comes due; it comes back on when the task is registered again.
         foreach (var retired in All.Except(_registered))
         {
             if (!rows.TryGetValue(retired.ScheduleId, out var row) || !row.Enabled ||

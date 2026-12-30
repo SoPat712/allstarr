@@ -9,10 +9,6 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
     public Task<ManagedFilePlacementResult> PlaceAsync(ManagedFilePlacementRequest request, CancellationToken cancellationToken = default) =>
         PlaceAsync(request, reuseExisting: true, cancellationToken);
 
-    internal Task<ManagedFilePlacementResult> PlacePromotionAsync(ManagedFilePlacementRequest request, CancellationToken cancellationToken,
-        string relativePath) =>
-        PlaceAsync(request, reuseExisting: true, cancellationToken, relativePath);
-
     internal Task<ManagedFilePlacementResult> PlaceFreshHouseholdAsync(
         ManagedFilePlacementRequest request, CancellationToken cancellationToken)
     {
@@ -21,11 +17,10 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
         return PlaceAsync(request, reuseExisting: false, cancellationToken);
     }
 
-    // A caller that names the exact path gets that path or nothing.
     private async Task<ManagedFilePlacementResult> PlaceAsync(
-        ManagedFilePlacementRequest request, bool reuseExisting, CancellationToken cancellationToken, string? exactPath = null)
+        ManagedFilePlacementRequest request, bool reuseExisting, CancellationToken cancellationToken)
     {
-        var prepared = await PrepareAsync(request, reuseExisting, cancellationToken, exactDestination: exactPath != null, exactPath);
+        var prepared = await PrepareAsync(request, reuseExisting, cancellationToken);
         return prepared.Done ?? await FinishAsync(prepared.Staged!, cancellationToken);
     }
 
@@ -37,8 +32,8 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
         string Journal, string ReferenceKey, string Fingerprint, long Length, ManagedFilePlacementMethod Method);
 
     private async Task<PreparedPlacement> PrepareAsync(
-        ManagedFilePlacementRequest request, bool reuseExisting, CancellationToken cancellationToken, bool exactDestination = false,
-        string? relativePath = null, bool numberedCollisions = false, ISet<string>? claimed = null)
+        ManagedFilePlacementRequest request, bool reuseExisting, CancellationToken cancellationToken, string? relativePath = null,
+        bool numberedCollisions = false, ISet<string>? claimed = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (!StringComparer.Ordinal.Equals(
@@ -61,8 +56,7 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
         var compatible = reuseExisting
             ? await ownership.FindCompatibleAsync(request.Root.Id, fingerprint, request.ScopeKey, cancellationToken)
             : null;
-        if (compatible is not null && File.Exists(compatible.CanonicalPath) &&
-            (!exactDestination || compatible.CanonicalPath == requestedTarget))
+        if (compatible is not null && File.Exists(compatible.CanonicalPath))
         {
             ValidateCompatibleOwnership(request, compatible);
             await ValidateExistingManagedFileAsync(root, compatible, fingerprint, length, cancellationToken);
@@ -89,8 +83,6 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
         if (pending is not null)
         {
             ValidateJournal(pending, request, root, fingerprint, length, referenceKey);
-            if (exactDestination && pending.TargetPath != requestedTarget)
-                throw new IOException("The saved promotion destination differs from the preview.");
             if (File.Exists(pending.TargetPath))
                 return new(await AdoptFinalizedJournalAsync(pending, request, root, referenceKey, journal, cancellationToken), null);
             if (File.Exists(pending.StagingPath)) File.Delete(pending.StagingPath);
@@ -102,10 +94,7 @@ public sealed partial class FilePlacementService(IManagedFileOwnershipStore owne
         if (numberedCollisions && !File.Exists(requestedTarget) && !Directory.Exists(requestedTarget) &&
             await ownership.IsPathReservedAsync(requestedTarget, cancellationToken))
             await ownership.ForgetMissingAsync(requestedTarget, cancellationToken);
-        if (exactDestination && (File.Exists(requestedTarget) || Directory.Exists(requestedTarget) ||
-            await ownership.IsPathReservedAsync(requestedTarget, cancellationToken)))
-            throw new IOException("The promotion destination already exists; no existing file was overwritten.");
-        var target = exactDestination ? requestedTarget : await ResolveCollisionAsync(requestedTarget, fingerprint, cancellationToken, numberedCollisions ? root : null, claimed);
+        var target = await ResolveCollisionAsync(requestedTarget, fingerprint, cancellationToken, numberedCollisions ? root : null, claimed);
         claimed?.Add(target);
         // The song's folder is made only when the song moves in, so the media server never meets an empty album folder.
         RejectSymlinksUnder(root, Path.GetDirectoryName(target)!);

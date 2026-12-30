@@ -1,6 +1,5 @@
 // The dashboard's pages: their places in the navigation, their addresses, their code and what each one is given.
 import type { OnboardingState, Session } from "$lib/api";
-import { BETTER_COPIES_OFFERED } from "$lib/library-better-copies";
 
 export type Destination = {
   href: string;
@@ -64,13 +63,10 @@ const librarySections = (
     ["damaged", "Damaged", false],
     ["replace", "Replace songs", false],
     ["lyrics-and-covers", "Lyrics and covers", false],
-    ["better-copies", "Better copies", true],
     ["wanted", "Wanted", true],
     ["import", "Move your music", true],
   ] as [id: string, label: string, everyone: boolean, address?: string][]
-)
-  .filter(([id]) => BETTER_COPIES_OFFERED || id !== "better-copies")
-  .map(([id, label, everyone, address = id]) => ({ id, label, everyone, href: `#/library/${address}` }));
+).map(([id, label, everyone, address = id]) => ({ id, label, everyone, href: `#/library/${address}` }));
 
 export const librarySectionsFor = (administrator: boolean) =>
   librarySections.filter(item => administrator || item.everyone);
@@ -136,8 +132,6 @@ export function importView(route: string) {
   if (route === "/library/damaged") return import("$lib/components/LibraryDamagedFilesView.svelte");
   if (route === "/library/replace") return import("$lib/components/LibraryReplaceView.svelte");
   if (route === "/library/lyrics-and-covers") return import("$lib/components/LibraryLyricsAndCoversView.svelte");
-  if (route === "/library/better-copies" && BETTER_COPIES_OFFERED)
-    return import("$lib/components/LibraryBetterCopiesView.svelte");
   if (route === "/library/smart") return import("$lib/components/SmartPlaylistsView.svelte");
   if (route === "/library/cached") return import("$lib/components/DownloadsView.svelte");
   if (route === "/activity") return import("$lib/components/EventLogView.svelte");
