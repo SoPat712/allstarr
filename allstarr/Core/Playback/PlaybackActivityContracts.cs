@@ -220,9 +220,15 @@ public sealed class PlaybackDeliveryActivityStore(allstarr.Core.ClientEvents.ICl
         var changed = false;
         lock (sourceGate)
         {
+            var previous = _delivered.Get<PlaybackStreamSource>(key);
+            // Apps fetch the rest of a song in requests of their own. They belong to the play that began it, which knows
+            // the sources that couldn't play.
+            if (stream.Response.Content.Headers.ContentRange?.From > 0 && previous?.PlaybackRequestId is { } began &&
+                previous.Matches(source.Protocol, source.BackendInstanceId) &&
+                (previous.ProviderId, previous.ExternalId) == (source.ProviderId, source.ExternalId))
+                source = source with { PlaybackRequestId = began };
             if (!context.IsOriginalDownload)
             {
-                var previous = _delivered.Get<PlaybackStreamSource>(key);
                 changed = previous != null && previous.Matches(source.Protocol, source.BackendInstanceId) &&
                     (previous.ProviderId != source.ProviderId || previous.ExternalId != source.ExternalId ||
                      previous.AccountId != source.AccountId || previous.Cached != source.Cached || previous.ManagedFileId != source.ManagedFileId);

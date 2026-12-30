@@ -69,6 +69,31 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         Assert.Equal(clock.GetUtcNow(), attempt.At);
     }
 
+    // Only the play that began a song knows which sources failed, and an app fetches the rest in requests of their own.
+    [Fact]
+    public void TheRestOfASongBelongsToThePlayThatBeganIt()
+    {
+        using var activity = new PlaybackDeliveryActivityStore();
+        var context = ClientContext();
+        var began = Open("deezer", 0);
+        Assert.NotNull(began);
+        Assert.Equal(began, Open("deezer", 40));
+        Assert.NotEqual(began, Open("qobuz", 40));
+        Assert.NotEqual(began, Open("deezer", 0));
+
+        Guid? Open(string provider, long from)
+        {
+            using var timing = new PlaybackStartTimings(TimeProvider.System);
+            timing.Enter(); timing.Enable();
+            using var response = new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = new ByteArrayContent(new byte[4]) };
+            response.Content.Headers.ContentRange = new(from, from + 3, 100);
+            activity.StreamOpened(context, "ext-deezer-song-1", ProviderAudioQuality.Any, new(response, new ProviderStreamLease("fixture",
+                new Uri("https://fixture.invalid/audio"), DateTimeOffset.UtcNow.AddMinutes(5), true, true,
+                new ProviderMediaFormat("audio/flac", "flac", "flac"), ProviderStreamRetryBehavior.DoNotRetry), provider, "42"));
+            return activity.StreamFor(context, "ext-deezer-song-1", ProviderAudioQuality.Any)!.PlaybackRequestId;
+        }
+    }
+
     [Theory]
     [InlineData("rate-limited", "rate-limited")]
     [InlineData("not-found", "not-found")]
