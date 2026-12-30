@@ -875,12 +875,15 @@ public sealed partial class TrackIdentityService : ITrackIdentityService, ITrack
             return null;
         }
 
-        var candidates = await context.CanonicalRecordings
-            .Include(item => item.Identifiers)
-            .Where(item => item.MergedIntoId == null && item.Identifiers.Any(identifier =>
+        // From the code to its recording: asked the other way round, SQLite reads every recording.
+        var recordingIds = context.RecordingIdentifiers.Where(identifier =>
                 isrc != null && identifier.Kind == RecordingIdentifierKinds.Isrc && identifier.Value == isrc ||
                 musicBrainzRecordingId != null && identifier.Kind == RecordingIdentifierKinds.MusicBrainz &&
-                identifier.Value == musicBrainzRecordingId))
+                identifier.Value == musicBrainzRecordingId)
+            .Select(identifier => identifier.RecordingId);
+        var candidates = await context.CanonicalRecordings
+            .Include(item => item.Identifiers)
+            .Where(item => item.MergedIntoId == null && recordingIds.Contains(item.Id))
             .ToListAsync(cancellationToken);
         return candidates.Count switch
         {
