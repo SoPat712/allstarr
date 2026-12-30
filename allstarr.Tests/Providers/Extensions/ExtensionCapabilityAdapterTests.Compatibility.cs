@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Downloads;
@@ -21,6 +22,32 @@ public sealed partial class ExtensionCapabilityAdapterTests
             """, new FetchJsonContractHandler());
 
         Assert.Equal("undefined", result.RootElement.GetString());
+    }
+
+    [Fact]
+    public void JsonAnswers_KeepUnicodeLineSeparatorsInsideTheirTexts()
+    {
+        const string answer = "{\"title\":\"first\u2028second\u2029third\",\"escaped\":\"a\\u2028b\",\"count\":2}";
+        using var result = ProbeHost("""
+            var response = http.get('https://api.example.test/metadata');
+            var parsed = JSON.parse(response.body);
+            var fetched = fetch('https://api.example.test/metadata').json();
+            var revived = JSON.parse(response.body, function(key, value) { return key === 'count' ? value + 1 : value; });
+            var refused = false;
+            try { JSON.parse('{"a":\u2028}'); } catch (error) { refused = error instanceof SyntaxError; }
+            return {
+              title: parsed.title === 'first\u2028second\u2029third', escaped: parsed.escaped === 'a\u2028b',
+              fetched: fetched.title === parsed.title, revived: revived.count, refused: refused,
+              listed: Object.keys(JSON).length
+            };
+            """, new JsonAnswerHandler(answer));
+
+        Assert.True(result.RootElement.GetProperty("title").GetBoolean());
+        Assert.True(result.RootElement.GetProperty("escaped").GetBoolean());
+        Assert.True(result.RootElement.GetProperty("fetched").GetBoolean());
+        Assert.Equal(3, result.RootElement.GetProperty("revived").GetInt32());
+        Assert.True(result.RootElement.GetProperty("refused").GetBoolean());
+        Assert.Equal(0, result.RootElement.GetProperty("listed").GetInt32());
     }
 
     [Fact]
@@ -542,6 +569,12 @@ public sealed partial class ExtensionCapabilityAdapterTests
             }
             return Task.FromResult(response);
         }
+    }
+
+    private sealed class JsonAnswerHandler(string json) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") });
     }
 
     private sealed class FetchJsonContractHandler : HttpMessageHandler

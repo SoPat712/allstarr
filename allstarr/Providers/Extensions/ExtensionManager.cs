@@ -839,6 +839,19 @@ public class ExtensionSandbox
 
     private static IEnumerable<string> HostScriptTexts()
     {
+        // JSON allows the two Unicode line separators inside a string, and services send them in titles and descriptions.
+        // The engine's own reader stops there and gives up the whole answer, so it gets them in their escaped form.
+        yield return """
+            (function() {
+              var read = JSON.parse;
+              Object.defineProperty(JSON, 'parse', { configurable: true, writable: true, enumerable: false, value: function parse(text, reviver) {
+                var json = String(text);
+                if (json.indexOf('\u2028') >= 0) json = json.replaceAll('\u2028', '\\u2028');
+                if (json.indexOf('\u2029') >= 0) json = json.replaceAll('\u2029', '\\u2029');
+                return read.call(JSON, json, reviver);
+              } });
+            })();
+            """;
         yield return "var _allstarrDefaultSettings = JSON.parse(_allstarrSettingsJson); var _allstarrSettingKeys = JSON.parse(_allstarrSettingKeysJson);";
         yield return "var _registeredExtension = null; function registerExtension(obj) { _registeredExtension = obj; }";
         yield return "const log = { info: function(...args) { host.Log('info', args.join(' ')); }, warn: function(...args) { host.Log('warn', args.join(' ')); }, error: function(...args) { host.Log('error', args.join(' ')); }, debug: function(...args) { host.Log('debug', args.join(' ')); } };";
