@@ -74,7 +74,7 @@ public sealed class QobuzStreamingCapabilityAdapter : IProviderStreamingCapabili
         catch (Exception exception)
         {
             return ProviderOutcome<ProviderStreamLease>.Failure(ProviderAccountMedia.StreamError(
-                exception, QobuzDownloadCapabilityAdapter.HttpError, ProviderErrorKind.PermanentFailure));
+                exception, context, QobuzDownloadCapabilityAdapter.HttpError, ProviderErrorKind.PermanentFailure));
         }
     }
 
@@ -95,7 +95,7 @@ public sealed class QobuzStreamingCapabilityAdapter : IProviderStreamingCapabili
         catch (Exception exception)
         {
             return ProviderOutcome<ProviderStreamProbeResult>.Failure(ProviderAccountMedia.StreamError(
-                exception, QobuzDownloadCapabilityAdapter.HttpError, ProviderErrorKind.TransientFailure));
+                exception, context, QobuzDownloadCapabilityAdapter.HttpError, ProviderErrorKind.TransientFailure));
         }
     }
 

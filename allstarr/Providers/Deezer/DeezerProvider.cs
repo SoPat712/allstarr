@@ -490,7 +490,7 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
             return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Success(new(ProviderId, values,
                 hasNext ? nextOffset.ToString(CultureInfo.InvariantCulture) : null, hasNext || values.Count < records.Length));
         }
-        catch (OperationCanceledException) { return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Failure(new(ProviderErrorKind.Canceled)); }
+        catch (OperationCanceledException) { return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Failure(Interrupted(context)); }
         catch (HttpRequestException exception) { return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Failure(HttpError(exception)); }
         catch { return ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Failure(new(ProviderErrorKind.TransientFailure)); }
     }
@@ -553,7 +553,7 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
             return ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new(ProviderId, values,
                 hasNext ? nextOffset.ToString(CultureInfo.InvariantCulture) : null, hasNext || values.Count < records.Length));
         }
-        catch (OperationCanceledException) { return ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Failure(new(ProviderErrorKind.Canceled)); }
+        catch (OperationCanceledException) { return ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Failure(Interrupted(context)); }
         catch (HttpRequestException exception) { return ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Failure(HttpError(exception)); }
         catch { return ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Failure(new(ProviderErrorKind.TransientFailure)); }
     }

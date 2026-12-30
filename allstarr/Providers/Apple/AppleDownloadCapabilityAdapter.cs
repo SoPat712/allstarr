@@ -73,7 +73,7 @@ public sealed class AppleDownloadCapabilityAdapter : IProviderDownloadCapability
         }
         catch (OperationCanceledException)
         {
-            return ProviderOutcome<ProviderDownloadAvailability>.Failure(new(ProviderErrorKind.Canceled));
+            return ProviderOutcome<ProviderDownloadAvailability>.Failure(ProviderCatalogMetadata.Interrupted(context));
         }
         catch
         {
@@ -152,7 +152,7 @@ public sealed class AppleDownloadCapabilityAdapter : IProviderDownloadCapability
         }
         catch (OperationCanceledException)
         {
-            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(new(ProviderErrorKind.Canceled));
+            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(ProviderCatalogMetadata.Interrupted(context));
         }
         catch (InvalidDataException)
         {

@@ -76,7 +76,7 @@ public sealed class AppleDownloadStreamingCapabilityAdapter : IProviderDownloadS
         }
         catch (OperationCanceledException)
         {
-            return ProviderOutcome<ProviderStreamLease>.Failure(new(ProviderErrorKind.Canceled));
+            return ProviderOutcome<ProviderStreamLease>.Failure(ProviderCatalogMetadata.Interrupted(context));
         }
         catch (HttpRequestException)
         {
@@ -103,7 +103,7 @@ public sealed class AppleDownloadStreamingCapabilityAdapter : IProviderDownloadS
         }
         catch (OperationCanceledException)
         {
-            return ProviderOutcome<ProviderStreamProbeResult>.Failure(new(ProviderErrorKind.Canceled));
+            return ProviderOutcome<ProviderStreamProbeResult>.Failure(ProviderCatalogMetadata.Interrupted(context));
         }
         catch
         {

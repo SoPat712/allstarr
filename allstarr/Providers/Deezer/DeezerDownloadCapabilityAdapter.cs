@@ -76,7 +76,7 @@ public sealed class DeezerDownloadCapabilityAdapter : IProviderDownloadCapabilit
         catch (Exception exception)
         {
             return ProviderOutcome<ProviderDownloadAvailability>.Failure(
-                ProviderAccountMedia.AccountError(exception, ProviderErrorKind.TransientFailure));
+                ProviderAccountMedia.AccountError(exception, context, ProviderErrorKind.TransientFailure));
         }
     }
 
@@ -146,7 +146,7 @@ public sealed class DeezerDownloadCapabilityAdapter : IProviderDownloadCapabilit
         }
         catch (Exception exception)
         {
-            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(ProviderAccountMedia.DownloadError(exception, HttpError));
+            return ProviderOutcome<ProviderDownloadedArtifact>.Failure(ProviderAccountMedia.DownloadError(exception, context, HttpError));
         }
     }
 

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using allstarr.Core.Operations;
+using allstarr.Core.Providers;
 
 namespace allstarr.Core.Capabilities;
 
@@ -23,26 +24,27 @@ internal static class ProviderAccountMedia
         return context.Account == null ? new(ProviderErrorKind.AccountNeedsConfiguration) : null;
     }
 
-    internal static ProviderError AccountError(Exception exception, ProviderErrorKind otherwise) => exception switch
+    internal static ProviderError AccountError(Exception exception, ProviderExecutionContext context, ProviderErrorKind otherwise) => exception switch
     {
-        OperationCanceledException => new(ProviderErrorKind.Canceled),
+        OperationCanceledException => ProviderCatalogMetadata.Interrupted(context),
         KeyNotFoundException => new(ProviderErrorKind.AccountNeedsConfiguration),
         _ => new(otherwise)
     };
 
-    internal static ProviderError StreamError(Exception exception, Func<HttpRequestException, ProviderError> httpError,
-        ProviderErrorKind otherwise) => exception switch
+    internal static ProviderError StreamError(Exception exception, ProviderExecutionContext context,
+        Func<HttpRequestException, ProviderError> httpError, ProviderErrorKind otherwise) => exception switch
         {
             InvalidDataException => new(ProviderErrorKind.IncompatibleMedia),
             HttpRequestException http => httpError(http),
-            _ => AccountError(exception, otherwise)
+            _ => AccountError(exception, context, otherwise)
         };
 
-    internal static ProviderError DownloadError(Exception exception, Func<HttpRequestException, ProviderError> httpError) => exception switch
+    internal static ProviderError DownloadError(Exception exception, ProviderExecutionContext context,
+        Func<HttpRequestException, ProviderError> httpError) => exception switch
     {
         UnauthorizedAccessException => new(ProviderErrorKind.Forbidden),
         IOException => new(ProviderErrorKind.TransientFailure),
-        _ => StreamError(exception, httpError, ProviderErrorKind.PermanentFailure)
+        _ => StreamError(exception, context, httpError, ProviderErrorKind.PermanentFailure)
     };
 
     internal static bool TryHttpsUri(string value, out Uri uri)

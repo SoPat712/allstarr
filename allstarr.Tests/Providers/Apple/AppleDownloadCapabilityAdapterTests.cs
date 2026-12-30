@@ -93,6 +93,7 @@ public sealed class AppleDownloadCapabilityAdapterTests : IDisposable
     [InlineData("transcode_failed", true)]
     [InlineData("artifact_missing", true)]
     [InlineData("download_failed", false)]
+    [InlineData("timeout", false)]
     public async Task Download_TellsASongThatCannotBePlayedFromAnOutage(string detail, bool aboutTheSong)
     {
         var gateway = new GatewayHandler([], "audio/flac") { DownloadError = detail };
@@ -612,6 +613,8 @@ public sealed class AppleDownloadCapabilityAdapterTests : IDisposable
                     """),
                 "/api/health" => Json("{\"staged\":true,\"daemon_running\":true,\"wrapper_healthy\":true,\"logged_in\":true}"),
                 "/api/me" => Json("{\"authenticated\":true}"),
+                _ when path.StartsWith("/api/download/", StringComparison.Ordinal) && DownloadError == "timeout" =>
+                    throw new TaskCanceledException("The request timed out.", new TimeoutException()),
                 _ when path.StartsWith("/api/download/", StringComparison.Ordinal) => DownloadError == null ? Audio()
                     : new(HttpStatusCode.BadGateway)
                     {

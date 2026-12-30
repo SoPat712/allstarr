@@ -57,6 +57,17 @@ public sealed class QobuzProviderPagingTests
     }
 
     [Fact]
+    public async Task TypedArtistAlbums_ReportATimeoutAsAFailureNotACancellation()
+    {
+        var provider = Provider(_ => throw new TaskCanceledException("The request timed out.", new TimeoutException()));
+
+        var result = await provider.GetArtistAlbumsAsync(Context(true),
+            new(new("qobuz", ProviderResourceKind.Artist, "27"), new(1)));
+
+        Assert.Equal(ProviderErrorKind.TransientFailure, result.Error!.Kind);
+    }
+
+    [Fact]
     public async Task TypedArtistAlbums_AdvancesPastInvalidRecordsWithoutLosingValidReleases()
     {
         var provider = Provider(_ => Json(new

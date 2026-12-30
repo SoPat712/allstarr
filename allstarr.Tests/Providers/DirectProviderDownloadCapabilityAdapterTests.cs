@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Downloads;
+using allstarr.Core.Providers;
 using allstarr.Core.Providers.Deezer;
 using allstarr.Core.Providers.Qobuz;
 using allstarr.Core.Providers.Spotify;
@@ -256,6 +257,48 @@ public sealed class DirectProviderDownloadCapabilityAdapterTests : IDisposable
         Assert.Equal("bytes=10-19", handler.MediaRange);
     }
 
+    // An HTTP client's own timeout is a cancellation as well, but the listener still waits, so the next source is tried.
+    [Theory]
+    [InlineData("deezer", false, ProviderErrorKind.TransientFailure)]
+    [InlineData("deezer", true, ProviderErrorKind.Canceled)]
+    [InlineData("qobuz", false, ProviderErrorKind.TransientFailure)]
+    [InlineData("qobuz", true, ProviderErrorKind.Canceled)]
+    public async Task ATimeoutIsAFailureUnlessTheCallerLeft(string service, bool callerLeaves, ProviderErrorKind expected)
+    {
+        using var caller = new CancellationTokenSource();
+        using var client = new HttpClient(new TimeoutHandler(() => { if (callerLeaves) caller.Cancel(); }));
+        var secrets = new RawSecretAccessor("""{"arl":"selected-arl","userAuthToken":"selected-token","userId":"selected-user"}""");
+        var resolver = Resolver(new MemoryStore());
+        IProviderStreamingCapability streaming;
+        IProviderDownloadCapability downloads;
+        if (service == "deezer")
+        {
+            streaming = new DeezerStreamingCapabilityAdapter(client, secrets, DeezerService(client), "FLAC");
+            downloads = new DeezerDownloadCapabilityAdapter(client, secrets, DeezerService(client), resolver, "FLAC", 1024);
+        }
+        else
+        {
+            var bundle = new Mock<QobuzBundleService>(Factory(client), NullLogger<QobuzBundleService>.Instance) { CallBase = false };
+            bundle.Setup(item => item.GetAppIdAsync(It.IsAny<CancellationToken>())).ReturnsAsync("123456789");
+            bundle.Setup(item => item.GetSigningCredentialsAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new QobuzSigningCredentials("123456789", ["fixture-signing-secret"]));
+            var media = QobuzService(Factory(client), bundle.Object);
+            streaming = new QobuzStreamingCapabilityAdapter(client, secrets, media, "FLAC_24_LOW");
+            downloads = new QobuzDownloadCapabilityAdapter(client, secrets, media, resolver, "FLAC_24_LOW", 1024);
+        }
+        var (setup, workspace, job) = await SetupAsync(resolver, service);
+        var context = ProviderDiagnosticSamples.WithCancellation(setup, caller.Token);
+        var track = new ProviderExternalResourceId(service, ProviderResourceKind.Track, "42");
+
+        var lease = await streaming.GetStreamLeaseAsync(context, new(track, ProviderAudioQuality.Lossless));
+        var probe = await streaming.ProbeStreamAsync(context, new(track, ProviderAudioQuality.Lossless));
+        var download = await downloads.DownloadAsync(context, new(track, job, workspace.Reference, ProviderAudioQuality.Lossless));
+
+        Assert.Equal(expected, lease.Error!.Kind);
+        Assert.Equal(expected, probe.Error!.Kind);
+        Assert.Equal(expected, download.Error!.Kind);
+    }
+
     [Fact]
     public async Task InvalidAccountSecretStopsBeforeAnyProviderRequest()
     {
@@ -384,6 +427,15 @@ public sealed class DirectProviderDownloadCapabilityAdapterTests : IDisposable
             ProviderAccountContext account,
             Func<ReadOnlyMemory<byte>, Task<T>> operation,
             CancellationToken cancellationToken) => operation(bytes);
+    }
+
+    private sealed class TimeoutHandler(Action beforeTimeout) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            beforeTimeout();
+            throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.", new TimeoutException());
+        }
     }
 
     private sealed class InlineProgress<T> : IProgress<T>

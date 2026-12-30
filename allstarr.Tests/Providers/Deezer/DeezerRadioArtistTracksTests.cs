@@ -112,6 +112,21 @@ public sealed class DeezerRadioArtistTracksTests
         Assert.Empty(handler.Requests);
     }
 
+    [Fact]
+    public async Task ArtistPagesReportATimeoutAsAFailureNotACancellation()
+    {
+        using var handler = new FixtureHandler(failure: new TaskCanceledException("The request timed out.", new TimeoutException()));
+        using var client = new HttpClient(handler);
+        var provider = CreateProvider(client);
+        var request = new ProviderArtistItemsRequest(new("deezer", ProviderResourceKind.Artist, "27"), new(5));
+
+        var tracks = await provider.GetArtistTracksAsync(PublicContext(), request);
+        var albums = await provider.GetArtistAlbumsAsync(PublicContext(), request);
+
+        Assert.Equal(ProviderErrorKind.TransientFailure, tracks.Error?.Kind);
+        Assert.Equal(ProviderErrorKind.TransientFailure, albums.Error?.Kind);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.NotFound, "{}", ProviderErrorKind.NotFound)]
     [InlineData(HttpStatusCode.OK, "{\"error\":{\"code\":6,\"message\":\"fixture\"}}", ProviderErrorKind.TransientFailure)]
@@ -169,7 +184,8 @@ public sealed class DeezerRadioArtistTracksTests
             ProviderExplicitContentPolicy.Allow, false, false, false, ["deezer"]),
         "radio-test", "radio-fixture", DateTimeOffset.UtcNow.AddMinutes(1), cancellationToken);
 
-    private sealed class FixtureHandler(string json = TracksJson, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
+    private sealed class FixtureHandler(string json = TracksJson, HttpStatusCode status = HttpStatusCode.OK,
+        Exception? failure = null) : HttpMessageHandler
     {
         public List<string> Requests { get; } = [];
 
@@ -177,6 +193,7 @@ public sealed class DeezerRadioArtistTracksTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             Requests.Add(request.RequestUri!.PathAndQuery);
+            if (failure != null) throw failure;
             return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(json) });
         }
     }

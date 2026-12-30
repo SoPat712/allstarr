@@ -67,7 +67,7 @@ public sealed class DeezerStreamingCapabilityAdapter : IProviderStreamingCapabil
         catch (Exception exception)
         {
             return ProviderOutcome<ProviderStreamLease>.Failure(ProviderAccountMedia.StreamError(
-                exception, DeezerDownloadCapabilityAdapter.HttpError, ProviderErrorKind.PermanentFailure));
+                exception, context, DeezerDownloadCapabilityAdapter.HttpError, ProviderErrorKind.PermanentFailure));
         }
     }
 
@@ -88,7 +88,7 @@ public sealed class DeezerStreamingCapabilityAdapter : IProviderStreamingCapabil
         catch (Exception exception)
         {
             return ProviderOutcome<ProviderStreamProbeResult>.Failure(ProviderAccountMedia.StreamError(
-                exception, DeezerDownloadCapabilityAdapter.HttpError, ProviderErrorKind.TransientFailure));
+                exception, context, DeezerDownloadCapabilityAdapter.HttpError, ProviderErrorKind.TransientFailure));
         }
     }
 
