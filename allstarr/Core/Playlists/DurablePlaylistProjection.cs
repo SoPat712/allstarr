@@ -343,7 +343,7 @@ public sealed class DurablePlaylistProjectionReader(
         var scopedSources = external.Select(item => (item.Id, Identity: SelectRetentionSourceIdentity(item, sourceIndex)))
             .Where(item => item.Identity != null).ToDictionary(item => item.Id, item => item.Identity!);
         var linkedSources = external.Where(item => item.ProviderTrackIdentityId is { } id &&
-                sourceIndex.ById.TryGetValue(id, out var identity) && MatchesSourceIdentity(item, identity))
+                sourceIndex.ById.TryGetValue(id, out var identity) && TrackRouteProjector.MatchesSource(item, identity))
             .ToDictionary(item => item.Id, item => sourceIndex.ById[item.ProviderTrackIdentityId!.Value]);
         var matchIds = entries.Where(item => item.PublishedTrackMatchId.HasValue)
             .Select(item => item.PublishedTrackMatchId!.Value).Distinct().ToArray();
@@ -783,17 +783,17 @@ public sealed class DurablePlaylistProjectionReader(
     {
         if (external.ProviderTrackIdentityId is { } linkedId &&
             index.ById.TryGetValue(linkedId, out var linked) &&
-            MatchesSourceIdentity(external, linked))
+            TrackRouteProjector.MatchesSource(external, linked))
             return linked;
 
         if (external.ProviderAccountId is { } accountId &&
             index.Accounts.TryGetValue((external.ProviderId.ToLowerInvariant(), accountId, external.ExternalIdHash),
                 out var account) &&
-            MatchesSourceIdentity(external, account))
+            TrackRouteProjector.MatchesSource(external, account))
             return account;
 
         return index.Catalog.TryGetValue((external.ProviderId.ToLowerInvariant(), external.ExternalIdHash),
-            out var catalog) && MatchesSourceIdentity(external, catalog) ? catalog : null;
+            out var catalog) && TrackRouteProjector.MatchesSource(external, catalog) ? catalog : null;
     }
 
     private async Task<IReadOnlyList<string>> ResolveProviderOrderAsync(
@@ -866,7 +866,7 @@ public sealed class DurablePlaylistProjectionReader(
             {
                 if (item.ProviderTrackIdentityId is not { } identityId ||
                     !sourceIdentities.TryGetValue(identityId, out var identity) ||
-                    !MatchesSourceIdentity(item, identity))
+                    !TrackRouteProjector.MatchesSource(item, identity))
                     return (item.Id, Identity: (ProviderTrackIdentityRecord?)null);
                 return (item.Id, Identity: identity);
             })
@@ -1141,17 +1141,6 @@ public sealed class DurablePlaylistProjectionReader(
         current.Album == prior.Album &&
         current.Isrc == prior.Isrc &&
         current.DurationMilliseconds == prior.DurationMilliseconds;
-
-    private static bool MatchesSourceIdentity(
-        ExternalMetadataSnapshotRecord external,
-        ProviderTrackIdentityRecord identity) =>
-        identity.ProviderId.Equals(external.ProviderId, StringComparison.OrdinalIgnoreCase) &&
-        (identity.ProviderAccountId == external.ProviderAccountId ||
-         identity.Scope == ProviderIdentityScope.Catalog && !identity.ProviderAccountId.HasValue) &&
-        identity.ResourceKind == ProviderResourceKind.Track &&
-        identity.Scope is ProviderIdentityScope.Catalog or ProviderIdentityScope.Account &&
-        identity.Verification is ProviderIdentityVerification.Verified or ProviderIdentityVerification.Pinned &&
-        identity.ExternalIdHash == external.ExternalIdHash;
 
     private static DurablePlaylistSourceEntryProjection ProjectSourceEntry(
         PlaylistSourceEntryRecord entry,

@@ -75,7 +75,7 @@ public static class TrackMatchReviewCandidates
         return ParseCandidates(candidates.ToJsonString(), playableProviders, indexedLibraryTrackIds, routesOnly);
     }
 
-    private static object[] ParseCandidates(
+    internal static object[] ParseCandidates(
         string? json,
         IReadOnlySet<string> playableProviders,
         IReadOnlySet<Guid> indexedLibraryTrackIds,
@@ -171,7 +171,7 @@ public static class TrackMatchReviewCandidates
             ? value.GetBoolean()
             : null;
 
-    private static (string? Title, string? Artist, string? Album, string? ArtworkUrl, string? Isrc, long? DurationMilliseconds, bool? IsExplicit, string? DurationProvenance) Metadata(string json)
+    internal static (string? Title, string? Artist, string? Album, string? ArtworkUrl, string? Isrc, long? DurationMilliseconds, bool? IsExplicit, string? DurationProvenance) Metadata(string json)
     {
         try
         {
@@ -193,7 +193,7 @@ public static class TrackMatchReviewCandidates
         catch (JsonException) { return default; }
     }
 
-    private static LocalTrackMatchCandidate ToCandidate(LibraryTrackRecord item) => new(
+    internal static LocalTrackMatchCandidate ToCandidate(LibraryTrackRecord item) => new(
         item.Id,
         item.OwnerUserId,
         item.BackendInstanceId,
@@ -231,9 +231,9 @@ public static class TrackMatchReviewCandidates
     private static string? Text(JsonElement root, string name) => root.ValueKind == JsonValueKind.Object &&
         root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    private static string[] ParseArray(string? json)
+    internal static string[] ParseArray(string? json)
     { try { return JsonSerializer.Deserialize<string[]>(json ?? "[]") ?? []; } catch (JsonException) { return []; } }
 
-    private static bool SameProvider(string left, string right) =>
+    internal static bool SameProvider(string left, string right) =>
         ExternalTrackPlaybackPolicy.Normalize(left) == ExternalTrackPlaybackPolicy.Normalize(right);
 }

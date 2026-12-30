@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Core.Storage;
@@ -25,8 +24,7 @@ public sealed class TrackMatchesControllerContractTests
             BackendInstanceId = "fixture",
             PayloadJson = $$"""{"Title":"Power Trip (feat. Miguel)","Artists":["J. Cole","Miguel"],"{{field}}":{{raw}}}"""
         };
-        var value = ReviewRow(source, null, new ManualTrackOverrideLayers(null, null), null, new Dictionary<Guid, LibraryTrackRecord>(),
-                new Dictionary<Guid, ProviderTrackIdentityRecord[]>(), Array.Empty<string>(), Guid.NewGuid(), false, null, null);
+        var value = JsonSerializer.SerializeToElement(ReviewRowDetails.Show(source, null));
         var actual = value.GetProperty("isExplicit");
         if (expected.HasValue) Assert.Equal(expected.Value, actual.GetBoolean());
         else Assert.Equal(JsonValueKind.Null, actual.ValueKind);
@@ -55,10 +53,9 @@ public sealed class TrackMatchesControllerContractTests
             DurationProvenance = "jellyfin",
             DurationRetrievedAt = localRetrievedAt
         };
-        var value = ReviewRow(source, new TrackMatchRecord { State = TrackMatchState.Accepted, LibraryTrackId = localId },
-                new ManualTrackOverrideLayers(null, null), null,
-                new Dictionary<Guid, LibraryTrackRecord> { [localId] = local },
-                new Dictionary<Guid, ProviderTrackIdentityRecord[]>(), Array.Empty<string>(), Guid.NewGuid(), false, null, null);
+        var value = JsonSerializer.SerializeToElement(ReviewRowDetails.Show(source,
+            new TrackMatchRecord { State = TrackMatchState.Accepted, LibraryTrackId = localId },
+            library: new Dictionary<Guid, LibraryTrackRecord> { [localId] = local }));
 
         Assert.Equal(182000, value.GetProperty("durationMilliseconds").GetInt64());
         Assert.Equal("listenbrainz", value.GetProperty("durationProvenance").GetString());
@@ -83,8 +80,7 @@ public sealed class TrackMatchesControllerContractTests
     [InlineData("UNKNOWN", null)]
     public void ReportedMediaLabelsAreBoundedAsciiTokens(string raw, string? expected)
     {
-        var project = typeof(TrackMatchesController).GetMethod("ReportedMedia", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var value = project.Invoke(null, [new Song { Codec = raw, Container = raw }]);
+        var value = TrackMatchReviewRow.ReportedMedia(new Song { Codec = raw, Container = raw });
         if (expected == null) Assert.Null(value);
         else
         {
@@ -101,8 +97,7 @@ public sealed class TrackMatchesControllerContractTests
     [InlineData("vorbis")]
     public void ReportedLossyMediaNeverClaimsBitDepth(string codec)
     {
-        var project = typeof(TrackMatchesController).GetMethod("ReportedMedia", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var media = JsonSerializer.SerializeToElement(project.Invoke(null, [new Song { Codec = codec, BitDepth = 24 }]));
+        var media = JsonSerializer.SerializeToElement(TrackMatchReviewRow.ReportedMedia(new Song { Codec = codec, BitDepth = 24 }));
         Assert.Equal(JsonValueKind.Null, media.GetProperty("bitDepth").ValueKind);
     }
 
@@ -115,9 +110,8 @@ public sealed class TrackMatchesControllerContractTests
             best ? ["ArtistGrid best version +5"] : [], [], Title: "Song",
             ProviderTrackIds: new Dictionary<string, string> { ["artistgrid"] = "version" },
             IsLocal: false, IsBestVersion: best);
-        var parse = typeof(TrackMatchReviewCandidates).GetMethod("ParseCandidates", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var projected = JsonSerializer.SerializeToElement(parse.Invoke(null,
-            [JsonSerializer.Serialize(new[] { score }), new HashSet<string>(["artistgrid"]), new HashSet<Guid>(), false]));
+        var projected = JsonSerializer.SerializeToElement(TrackMatchReviewCandidates.ParseCandidates(
+            JsonSerializer.Serialize(new[] { score }), new HashSet<string>(["artistgrid"]), new HashSet<Guid>(), false));
         var candidate = Assert.Single(projected.EnumerateArray());
         Assert.Equal(best, candidate.GetProperty("isBestVersion").GetBoolean());
         Assert.Equal(best, candidate.GetProperty("reasons").EnumerateArray()
@@ -181,10 +175,10 @@ public sealed class TrackMatchesControllerContractTests
             ExternalId = "source",
             ResourceKind = ProviderResourceKind.Track
         };
-        var value = ReviewRow(source, decision, new ManualTrackOverrideLayers(null, null), sourceIdentity,
-            new Dictionary<Guid, LibraryTrackRecord> { [localId] = local },
-            new Dictionary<Guid, ProviderTrackIdentityRecord[]> { [canonicalId] = [identity] },
-            new[] { "qobuz", "deezer" }, Guid.NewGuid(), false, null, null);
+        var value = JsonSerializer.SerializeToElement(ReviewRowDetails.Show(source, decision, sourceIdentity: sourceIdentity,
+            library: new Dictionary<Guid, LibraryTrackRecord> { [localId] = local },
+            identities: new Dictionary<Guid, ProviderTrackIdentityRecord[]> { [canonicalId] = [identity] },
+            playableProviders: ["qobuz", "deezer"]));
         var candidate = Assert.Single(value.GetProperty("candidates").EnumerateArray());
         Assert.True(candidate.GetProperty("isCurrent").GetBoolean());
         Assert.Equal(.76, candidate.GetProperty("confidence").GetDouble());
@@ -213,13 +207,8 @@ public sealed class TrackMatchesControllerContractTests
               { "providerTrackIds": {}, "title": "Metadata only" }
             ]
             """;
-        var parse = typeof(TrackMatchReviewCandidates).GetMethod(
-            "ParseCandidates",
-            BindingFlags.Static | BindingFlags.NonPublic)!;
-
-        var projected = JsonSerializer.Serialize(parse.Invoke(
-            null,
-            [candidates, new HashSet<string>(["qobuz"]), new HashSet<Guid>([localId]), false]));
+        var projected = JsonSerializer.Serialize(TrackMatchReviewCandidates.ParseCandidates(
+            candidates, new HashSet<string>(["qobuz"]), new HashSet<Guid>([localId]), false));
 
         Assert.Contains("Local", projected);
         Assert.Contains("External", projected);
@@ -234,26 +223,16 @@ public sealed class TrackMatchesControllerContractTests
     [Fact]
     public void Provider_search_candidates_are_not_scored_as_local()
     {
-        var convert = typeof(TrackMatchesController).GetMethod(
-            "ToCandidate",
-            BindingFlags.Static | BindingFlags.NonPublic,
-            [typeof(Song), typeof(Guid)])!;
-        var candidate = convert.Invoke(null, [
-            new Song { Id = "ext-qobuz-track", ExternalProvider = "qobuz", ExternalId = "track" },
-            Guid.NewGuid()
-        ])!;
+        var candidate = TrackMatchesController.ToCandidate(
+            new Song { Id = "ext-qobuz-track", ExternalProvider = "qobuz", ExternalId = "track" }, Guid.NewGuid());
 
-        Assert.False((bool)candidate.GetType().GetProperty("IsLocal")!.GetValue(candidate)!);
+        Assert.False(candidate.IsLocal);
     }
 
     [Fact]
     public void Attention_filter_is_disjoint_from_matched_and_unresolved()
     {
-        var matches = typeof(TrackMatchesController).GetMethod(
-            "MatchesStateFilter",
-            BindingFlags.Static | BindingFlags.NonPublic)!;
-        bool Filter(TrackMatchState state, string value) =>
-            (bool)matches.Invoke(null, [state, value])!;
+        static bool Filter(TrackMatchState state, string value) => TrackMatchReviewFilter.MatchesState(state, value);
 
         Assert.True(Filter(TrackMatchState.Suggested, "attention"));
         Assert.True(Filter(TrackMatchState.Ambiguous, "attention"));
@@ -269,28 +248,13 @@ public sealed class TrackMatchesControllerContractTests
     [Fact]
     public void Automatic_filter_excludes_every_manual_authority_and_pinned_state()
     {
-        var matches = typeof(TrackMatchesController).GetMethod(
-            "IsAutomaticDecision",
-            BindingFlags.Static | BindingFlags.NonPublic)!;
-        bool Filter(TrackMatchState state, bool manualMatch = false, bool manualRejection = false) =>
-            (bool)matches.Invoke(null, [state, manualMatch, manualRejection])!;
+        static bool Filter(TrackMatchState state, bool manualMatch = false, bool manualRejection = false) =>
+            TrackMatchReviewFilter.IsAutomatic(state, manualMatch, manualRejection);
 
         Assert.True(Filter(TrackMatchState.Accepted));
         Assert.False(Filter(TrackMatchState.Accepted, manualMatch: true));
         Assert.False(Filter(TrackMatchState.Accepted, manualRejection: true));
         Assert.False(Filter(TrackMatchState.Pinned));
         Assert.False(Filter(TrackMatchState.Suggested));
-    }
-
-    // The row builder takes the page's library and source order prepared once, and builds its details on demand.
-    private static JsonElement ReviewRow(params object?[] arguments)
-    {
-        var controller = typeof(TrackMatchesController);
-        arguments[4] = Activator.CreateInstance(controller.GetNestedType("RowLibrary", BindingFlags.NonPublic)!, arguments[4]);
-        arguments = [.. arguments[..7], ((IEnumerable<string>)arguments[6]!).ToHashSet(StringComparer.Ordinal), .. arguments[7..]];
-        var method = controller.GetMethod("Row", BindingFlags.Static | BindingFlags.NonPublic)!;
-        arguments = [.. arguments, .. Enumerable.Repeat<object?>(null, method.GetParameters().Length - arguments.Length)];
-        var row = method.Invoke(null, arguments)!;
-        return JsonSerializer.SerializeToElement(TrackMatchReviewRows.Show(row));
     }
 }

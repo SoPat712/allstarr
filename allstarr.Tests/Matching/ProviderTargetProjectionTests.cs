@@ -1,9 +1,7 @@
 using allstarr.Core.Caching;
 using allstarr.Core.Playback;
 using System.Data.Common;
-using System.Reflection;
 using System.Text.Json;
-using allstarr.Controllers;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
@@ -254,22 +252,17 @@ public sealed class ProviderTargetProjectionTests
     };
 
     private static JsonElement Row(ProviderTrackIdentityRecord source, TrackMatchRecord decision,
-        ProviderTrackIdentityRecord[] identities)
-    {
-        var controller = typeof(TrackMatchesController);
-        var library = Activator.CreateInstance(controller.GetNestedType("RowLibrary", BindingFlags.NonPublic)!,
-            new Dictionary<Guid, LibraryTrackRecord>());
-        var row = controller.GetMethod("Row", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, [new ExternalMetadataSnapshotRecord
-            {
-                Id = Guid.NewGuid(), ProviderId = "spotify", ProviderTrackIdentityId = source.Id,
-                ExternalIdHash = source.ExternalIdHash, PayloadJson = "{}"
-            }, decision, new ManualTrackOverrideLayers(null, null), source, library,
-                new Dictionary<Guid, ProviderTrackIdentityRecord[]> { [source.CanonicalRecordingId] = identities },
-                new[] { "apple-musickit" }, new HashSet<string>(StringComparer.Ordinal) { "apple-musickit" }, Guid.NewGuid(), true, null, null, null])!;
-        return JsonSerializer.SerializeToElement(TrackMatchReviewRows.Show(row),
-            new JsonSerializerOptions(JsonSerializerDefaults.Web));
-    }
+        ProviderTrackIdentityRecord[] identities) =>
+        JsonSerializer.SerializeToElement(ReviewRowDetails.Show(new ExternalMetadataSnapshotRecord
+        {
+            Id = Guid.NewGuid(),
+            ProviderId = "spotify",
+            ProviderTrackIdentityId = source.Id,
+            ExternalIdHash = source.ExternalIdHash,
+            PayloadJson = "{}"
+        }, decision, sourceIdentity: source,
+            identities: new Dictionary<Guid, ProviderTrackIdentityRecord[]> { [source.CanonicalRecordingId] = identities },
+            playableProviders: ["apple-musickit"], administrator: true), new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
     private sealed class DbFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
     {

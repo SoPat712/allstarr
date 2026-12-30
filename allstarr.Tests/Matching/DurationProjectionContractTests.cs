@@ -1,7 +1,5 @@
-using System.Reflection;
 using System.Text.Json;
 using allstarr.Controllers;
-using allstarr.Core.Matching;
 using allstarr.Core.Storage;
 
 namespace allstarr.Tests;
@@ -19,21 +17,7 @@ public sealed class DurationProjectionContractTests
             PayloadJson = """{"Title":"Track","Artists":["Artist"],"DurationMilliseconds":196456}""",
             RetrievedAt = retrievedAt
         };
-        var emptyLibrary = new Dictionary<Guid, LibraryTrackRecord>();
-        var source = Value(Row(
-        [
-            snapshot,
-            null,
-            new ManualTrackOverrideLayers(null, null),
-            null,
-            emptyLibrary,
-            new Dictionary<Guid, ProviderTrackIdentityRecord[]>(),
-            new HashSet<string>(),
-            Guid.CreateVersion7(),
-            false,
-            null,
-            null
-        ])!);
+        var source = JsonSerializer.SerializeToElement(ReviewRowDetails.Show(snapshot, null));
         Assert.Equal("spotify", source.GetProperty("providerId").GetString());
         Assert.Equal(196_456, source.GetProperty("durationMilliseconds").GetInt64());
         Assert.Equal("spotify", source.GetProperty("durationProvenance").GetString());
@@ -52,20 +36,8 @@ public sealed class DurationProjectionContractTests
             State = TrackMatchState.Accepted,
             LibraryTrackId = localId
         };
-        var target = Value(Row(
-        [
-            snapshot,
-            decision,
-            new ManualTrackOverrideLayers(null, null),
-            null,
-            new Dictionary<Guid, LibraryTrackRecord> { [localId] = local },
-            new Dictionary<Guid, ProviderTrackIdentityRecord[]>(),
-            new HashSet<string>(),
-            Guid.CreateVersion7(),
-            false,
-            null,
-            null
-        ])!);
+        var target = JsonSerializer.SerializeToElement(ReviewRowDetails.Show(snapshot, decision,
+            library: new Dictionary<Guid, LibraryTrackRecord> { [localId] = local }));
         Assert.Equal(196_456, target.GetProperty("durationMilliseconds").GetInt64());
         Assert.Equal("spotify", target.GetProperty("durationProvenance").GetString());
         Assert.Equal(retrievedAt, target.GetProperty("durationRetrievedAt").GetDateTimeOffset());
@@ -88,8 +60,7 @@ public sealed class DurationProjectionContractTests
     public void MappingRow_AllowsMissingOptionalCandidateEvidence()
     {
         var candidateId = Guid.CreateVersion7();
-        var row = Row(
-        [
+        var row = JsonSerializer.SerializeToElement(ReviewRowDetails.Show(
             new ExternalMetadataSnapshotRecord
             {
                 Id = Guid.CreateVersion7(),
@@ -101,37 +72,8 @@ public sealed class DurationProjectionContractTests
                 State = TrackMatchState.Suggested,
                 CandidateResultsJson = $$"""[{"LibraryTrackId":"{{candidateId}}","AlbumEvidence":null,"DurationDeltaMilliseconds":null}]"""
             },
-            new ManualTrackOverrideLayers(null, null),
-            null,
-            new Dictionary<Guid, LibraryTrackRecord> { [candidateId] = new() { Id = candidateId } },
-            new Dictionary<Guid, ProviderTrackIdentityRecord[]>(),
-            new HashSet<string>(),
-            Guid.CreateVersion7(),
-            false,
-            null,
-            null
-        ])!;
+            library: new Dictionary<Guid, LibraryTrackRecord> { [candidateId] = new() { Id = candidateId } }));
 
-        Assert.Single(Value(row).GetProperty("candidates").EnumerateArray());
-    }
-
-    // The row builder takes the page's library and source order prepared once.
-    private static object Row(object?[] arguments)
-    {
-        var controller = typeof(TrackMatchesController);
-        arguments[4] = Activator.CreateInstance(controller.GetNestedType("RowLibrary", BindingFlags.NonPublic)!, arguments[4]);
-        arguments = [.. arguments[..7], ((IEnumerable<string>)arguments[6]!).ToHashSet(StringComparer.Ordinal), .. arguments[7..]];
-        var method = controller.GetMethod("Row", BindingFlags.Static | BindingFlags.NonPublic)!;
-        arguments = [.. arguments, .. Enumerable.Repeat<object?>(null, method.GetParameters().Length - arguments.Length)];
-        return method.Invoke(null, arguments)!;
-    }
-
-    private static JsonElement Value(object row)
-    {
-        var value = TrackMatchReviewRows.Show(row);
-        return JsonSerializer.SerializeToElement(value, new JsonSerializerOptions
-        {
-            PropertyNamingPolicy = null
-        });
+        Assert.Single(row.GetProperty("candidates").EnumerateArray());
     }
 }

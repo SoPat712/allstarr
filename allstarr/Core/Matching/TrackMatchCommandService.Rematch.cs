@@ -32,9 +32,8 @@ public sealed partial class TrackMatchCommandService
     {
         var actor = context.RequireActor();
         var matchActor = new TrackMatchActor(
-
-                actor.EffectiveUserId ?? throw new UnauthorizedAccessException("A user owner is required."),
-                actor.Kind == ProviderActorKind.Administrator);
+            actor.EffectiveUserId ?? throw new UnauthorizedAccessException("A user owner is required."),
+            actor.Kind == ProviderActorKind.Administrator);
         return await CoalesceRematchAsync(
             matchActor,
             externalSnapshotId,
@@ -73,6 +72,37 @@ public sealed partial class TrackMatchCommandService
         }
     }
 
+    // One song being matched again: what is known about it, and what has been decided so far.
+    private sealed class RematchedSong(
+        AllstarrDbContext db, ExternalMetadataSnapshotRecord snapshot, ProtocolExecutionContext? execution, string policyVersion)
+    {
+        public AllstarrDbContext Db => db;
+        public ExternalMetadataSnapshotRecord Snapshot => snapshot;
+        public ProtocolExecutionContext? Execution => execution;
+        public string PolicyVersion => policyVersion;
+
+        public ProviderTrackIdentityRecord? SourceIdentity { get; set; }
+        public ManualTrackOverrideRecord? Manual { get; set; }
+        public TrackMatchRecord? LatestDecision { get; set; }
+        /// <summary>The latest decision, or the one an earlier snapshot of the same song had.</summary>
+        public TrackMatchRecord? ExistingSelection { get; set; }
+        public int LatestVersion => LatestDecision?.DecisionVersion ?? 0;
+
+        public IReadOnlyList<LibraryTrackRecord> Library { get; set; } = [];
+        public string? Isrc { get; set; }
+        public ExternalTrackMatchSnapshot Source { get; set; } = null!;
+        public bool AutomaticSource { get; set; }
+
+        public TrackMatchCandidateSet LocalCandidates { get; set; } = null!;
+        public TrackMatchScope Scope { get; set; } = null!;
+        public ScopedTrackMatchOverride? RejectedLibraryTrack { get; set; }
+        public TrackMatchDecision Decision { get; set; } = null!;
+        public PlayableTrackMatch? Playable { get; set; }
+        public HashSet<Guid> UnavailableIdentities { get; } = [];
+
+        public LibraryTrackRecord? SelectedTrack { get; set; }
+    }
+
     private async Task<TrackRematchCommandResult> RematchSnapshotAsync(
         TrackMatchActor actor,
         Guid externalSnapshotId,
@@ -99,8 +129,77 @@ public sealed partial class TrackMatchCommandService
             execution = owner.Execution(snapshot.OwnerUserId, snapshot.Protocol, snapshot.BackendInstanceId, snapshot.BackendPrincipalId,
                 correlationId, clock.UtcNow.AddMinutes(2), cancellationToken);
 
-        var catalogActor = CatalogActor(actor, snapshot);
+        var song = new RematchedSong(db, snapshot, execution, policyVersion);
+        await ReadCurrentMatchAsync(song, actor, cancellationToken);
+        if (await ManualMatchTookOverAsync(song, cancellationToken) is { } manualMatch) return manualMatch;
+        // A pin to a service copy decides the song, and a decision row can only name a library copy, so leave it.
+        if (song.Manual is { Decision: ManualOverrideDecision.Pin, LibraryTrackId: null })
+            return new(true, State: "pinned", Confidence: song.LatestDecision?.Confidence ?? 0, DecisionVersion: song.LatestVersion);
+        if (!await ReadLibraryAsync(song, cancellationToken))
+            return await LocalLibraryUnavailableAsync(db, snapshot, correlationId, policyVersion, cancellationToken);
+        await DescribeSourceAsync(song, cancellationToken);
+        if (await DecideAsync(song, cancellationToken) is { } kept) return kept;
+        song.SelectedTrack = song.Decision.SelectedLibraryTrackId is { } selectedId
+            ? song.Library.SingleOrDefault(item => item.Id == selectedId)
+            : null;
 
+        Guid? recordingId;
+        try
+        {
+            recordingId = await DecidedRecordingAsync(song, actor, cancellationToken);
+        }
+        catch (InvalidOperationException) when (retriesRemaining > 0)
+        {
+            return await RetryAsync();
+        }
+        if (song.Playable?.SelectedExternal != null && IsServiceMatch(song) && !recordingId.HasValue)
+            return new(false, TrackMatchCommandFailure.Conflict,
+                "The source recording has conflicting identity evidence; review the match before merging it.")
+            { Lasting = true };
+
+        var input = DecisionInput(song, recordingId);
+        var record = ToRecord(input, snapshot.OwnerUserId, correlationId, clock.UtcNow);
+        if (await ManualMatchTookOverAsync(song, cancellationToken) is { } laterManualMatch) return laterManualMatch;
+        db.TrackMatches.Add(record);
+        if (TrackRematchAllService.IsManagedPolicy(policyVersion))
+            db.AuditEvents.Add(TrackRematchAllService.SuccessAudit(
+                snapshot.OwnerUserId, snapshot.Id, correlationId, record.DecisionVersion, record.DecidedAt,
+                song.Decision.State == TrackMatchReviewState.Accepted && song.SelectedTrack != null &&
+                song.ExistingSelection is { State: TrackMatchState.Accepted, LibraryTrackId: null }));
+        var renames = TrackIdentityService.PendingRenames(db);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            foreach (var (oldId, newId) in renames) nativeEvents?.Renamed(oldId, newId);
+        }
+        catch (DbUpdateException exception)
+        {
+            db.ChangeTracker.Clear();
+            if (await SameDecisionSavedElsewhereAsync(db, snapshot, input, cancellationToken) is { } winner)
+                record = winner;
+            else if (retriesRemaining <= 0 || !IsConcurrentMatchWrite(exception))
+                throw;
+            else
+                return await RetryAsync();
+        }
+
+        if (events != null) await events.MatchAsync(snapshot.Id, snapshot.OwnerUserId, automatic: true);
+        if (crossLinks != null && song.SourceIdentity != null)
+            await crossLinks.EnqueueAsync(snapshot.OwnerUserId, song.SourceIdentity.Id, correlationId, cancellationToken);
+        return new(
+            true,
+            State: song.Decision.State.ToString().ToLowerInvariant(),
+            Confidence: song.Decision.Confidence,
+            CandidateCount: song.Decision.Candidates.Count,
+            DecisionVersion: record.DecisionVersion);
+
+        Task<TrackRematchCommandResult> RetryAsync() => RematchSnapshotAsync(
+            actor, externalSnapshotId, correlationId, policyVersion, execution, retriesRemaining - 1, cancellationToken);
+    }
+
+    private static async Task ReadCurrentMatchAsync(RematchedSong song, TrackMatchActor actor, CancellationToken cancellationToken)
+    {
+        var (db, snapshot) = (song.Db, song.Snapshot);
         var source = snapshot.ProviderTrackIdentityId.HasValue
             ? await db.ProviderTrackIdentities.SingleOrDefaultAsync(
                 item => item.Id == snapshot.ProviderTrackIdentityId.Value,
@@ -114,14 +213,14 @@ public sealed partial class TrackMatchCommandService
                             item.ProviderAccountId == snapshot.ProviderAccountId))
             .OrderByDescending(item => item.ProviderAccountId == snapshot.ProviderAccountId)
             .FirstOrDefaultAsync(cancellationToken);
-        var manual = (await ManualTrackOverrides.ReadAsync(
+        song.SourceIdentity = source;
+        song.Manual = (await ManualTrackOverrides.ReadAsync(
             db, snapshot, actor.UserId, cancellationToken)).Effective;
-        var latestDecision = await db.TrackMatches.AsNoTracking()
+        song.LatestDecision = await db.TrackMatches.AsNoTracking()
             .Where(item => item.ExternalSnapshotId == snapshot.Id)
             .OrderByDescending(item => item.DecisionVersion)
             .FirstOrDefaultAsync(cancellationToken);
-        var latestVersion = latestDecision?.DecisionVersion ?? 0;
-        var existingSelection = latestDecision ?? await db.TrackMatches.AsNoTracking()
+        song.ExistingSelection = song.LatestDecision ?? await db.TrackMatches.AsNoTracking()
             .Where(item => item.OwnerUserId == snapshot.OwnerUserId &&
                 db.ExternalMetadataSnapshots.Any(previous =>
                     previous.Id == item.ExternalSnapshotId &&
@@ -134,42 +233,46 @@ public sealed partial class TrackMatchCommandService
             .OrderByDescending(item => item.DecidedAt)
             .ThenByDescending(item => item.DecisionVersion)
             .FirstOrDefaultAsync(cancellationToken);
-        if (TrackRematchAllService.RequiresAuthorityGuard(policyVersion) &&
-            await HasManualAuthorityAsync(
-                db,
-                snapshot,
-                cancellationToken))
-            return new(
-                false,
-                TrackMatchCommandFailure.Conflict,
-                "A manual match became authoritative while the full rematch was running")
-            { Lasting = true };
-        // A pin to a service copy decides the song, and a decision row can only name a library copy, so leave it.
-        if (manual is { Decision: ManualOverrideDecision.Pin, LibraryTrackId: null })
-            return new(true, State: "pinned", Confidence: latestDecision?.Confidence ?? 0, DecisionVersion: latestVersion);
+    }
+
+    private static async Task<TrackRematchCommandResult?> ManualMatchTookOverAsync(RematchedSong song, CancellationToken cancellationToken) =>
+        TrackRematchAllService.RequiresAuthorityGuard(song.PolicyVersion) &&
+        await HasManualAuthorityAsync(song.Db, song.Snapshot, cancellationToken)
+            ? new(false, TrackMatchCommandFailure.Conflict, "A manual match became authoritative while the full rematch was running")
+            { Lasting = true }
+            : null;
+
+    // False when the song has a library copy and the library can't say now whether it is still there.
+    private async Task<bool> ReadLibraryAsync(RematchedSong song, CancellationToken cancellationToken)
+    {
         BackendLibraryAccessContext access;
         try
         {
-            access = execution == null
-                ? await libraryAccess.ResolveUserAsync(snapshot.OwnerUserId, cancellationToken)
-                : new(execution, await libraryAccess.ResolveAsync(execution, cancellationToken));
+            access = song.Execution == null
+                ? await libraryAccess.ResolveUserAsync(song.Snapshot.OwnerUserId, cancellationToken)
+                : new(song.Execution, await libraryAccess.ResolveAsync(song.Execution, cancellationToken));
         }
-        catch (Exception exception) when (existingSelection?.LibraryTrackId.HasValue == true &&
+        catch (Exception exception) when (song.ExistingSelection?.LibraryTrackId.HasValue == true &&
             !cancellationToken.IsCancellationRequested &&
             exception is HttpRequestException or InvalidOperationException or UnauthorizedAccessException or OperationCanceledException)
         {
-            return await LocalLibraryUnavailableAsync(db, snapshot, correlationId, policyVersion, cancellationToken);
+            return false;
         }
-        var candidateQuery = LibraryTrackAccess.Query(db, access);
-        var candidates = await candidateQuery.Where(item =>
-                item.BackendInstanceId == snapshot.BackendInstanceId)
+        var library = await LibraryTrackAccess.Query(song.Db, access)
+            .Where(item => item.BackendInstanceId == song.Snapshot.BackendInstanceId)
             .ToListAsync(cancellationToken);
-        if (existingSelection?.LibraryTrackId is { } existingLocalId &&
-            !await LocalLibraryAvailableAsync(db, snapshot, existingLocalId, access, candidates, cancellationToken))
-            return await LocalLibraryUnavailableAsync(db, snapshot, correlationId, policyVersion, cancellationToken);
+        song.Library = library;
+        return song.ExistingSelection?.LibraryTrackId is not { } existingLocalId ||
+            await LocalLibraryAvailableAsync(song.Db, song.Snapshot, existingLocalId, access, library, cancellationToken);
+    }
+
+    private async Task DescribeSourceAsync(RematchedSong song, CancellationToken cancellationToken)
+    {
+        var (db, snapshot, source) = (song.Db, song.Snapshot, song.SourceIdentity);
         var payload = ReadMetadata(snapshot.PayloadJson);
+        song.Isrc = payload.Isrc;
         var musicBrainzIsrcs = await LoadMusicBrainzIsrcsAsync(db, [payload.MusicBrainzRecordingId], cancellationToken);
-        var sourceTrack = new ExternalTrackMatchSnapshot(
+        song.Source = new ExternalTrackMatchSnapshot(
             snapshot.Id.ToString("N"),
             source?.ProviderId ?? snapshot.ProviderId,
             source?.ExternalId ?? snapshot.ExternalIdHash,
@@ -187,258 +290,187 @@ public sealed partial class TrackMatchCommandService
         };
         var ownerPolicy = effectivePolicies == null ? null :
             await effectivePolicies.ResolveForUserAsync(snapshot.OwnerUserId, cancellationToken);
-        var automaticSource = ownerPolicy?.IsAutomatic(sourceTrack.ProviderId) ??
-            await AutomaticSourceAsync(snapshot.OwnerUserId, sourceTrack.ProviderId, cancellationToken);
-        if (automaticSource && source != null)
+        song.AutomaticSource = ownerPolicy?.IsAutomatic(song.Source.ProviderId) ??
+            await AutomaticSourceAsync(snapshot.OwnerUserId, song.Source.ProviderId, cancellationToken);
+        if (!song.AutomaticSource || source == null) return;
+        var aliases = (await LoadCrossLinksAsync(db, [source.CanonicalRecordingId], cancellationToken))
+            .GetValueOrDefault(source.CanonicalRecordingId);
+        song.Source = song.Source with { ExactProviderAliases = FilterAutomaticCrossLinks(aliases, ownerPolicy) };
+    }
+
+    // Compares the song with the library, then with the music services if the library alone doesn't settle it.
+    // Returns an answer when the match the song has stays as it is.
+    private async Task<TrackRematchCommandResult?> DecideAsync(RematchedSong song, CancellationToken cancellationToken)
+    {
+        await PrepareLibraryCandidatesAsync(song, cancellationToken);
+        var snapshot = song.Snapshot;
+        var rejectsEveryCopy = song.Manual is { Decision: ManualOverrideDecision.Reject, LibraryTrackId: null };
+        var engine = await DecisionEngineAsync(cancellationToken, snapshot.OwnerUserId);
+        song.Decision = engine.Decide(song.Scope, song.Source, song.LocalCandidates, song.RejectedLibraryTrack);
+        var searchAgain = song.PolicyVersion is TrackRematchAllService.RolloutPolicyVersion or TrackRematchAllService.RolloutFallbackPolicyVersion &&
+                          song.ExistingSelection?.State != TrackMatchState.Accepted;
+        if (song.AutomaticSource && song.Execution != null && playableSearch != null &&
+            song.Manual?.Decision is not ManualOverrideDecision.Pin && !rejectsEveryCopy &&
+            song.Decision.State != TrackMatchReviewState.Pinned &&
+            (searchAgain || !engine.CanSkipProviderComparison(song.Decision)))
         {
-            var aliases = (await LoadCrossLinksAsync(db, [source.CanonicalRecordingId], cancellationToken))
-                .GetValueOrDefault(source.CanonicalRecordingId);
-            sourceTrack = sourceTrack with
-            {
-                ExactProviderAliases = FilterAutomaticCrossLinks(aliases, ownerPolicy)
-            };
+            song.Playable = await FindServiceCopiesAsync(song, playableSearch, song.Execution, searchAgain, cancellationToken);
+            song.Decision = song.Playable.Decision;
+            // A search that some services didn't answer, or that found no service copy of a song that had them,
+            // failed rather than proved the copies gone, so it can't replace a stronger match.
+            return song.RejectedLibraryTrack == null && song.ExistingSelection is { } previous &&
+                Strength(song.Decision.State) < Strength(previous.State) &&
+                (song.Playable.SearchIncomplete || !song.Decision.Candidates.Any(candidate => !candidate.IsLocal) &&
+                    StoredProviderEvidence(previous.CandidateResultsJson).Length > 0)
+                ? new(false, TrackMatchCommandFailure.ServicesUnavailable,
+                    "Some music services didn't answer, so the current match was kept. Try again in a minute.")
+                : null;
         }
-        var recordingIds = candidates.Where(item => item.CanonicalRecordingId.HasValue)
+        // When no service was asked, a match to a service copy cannot be judged, so it stays rather than looking unmatched.
+        return song.AutomaticSource && song.Manual?.Decision is not ManualOverrideDecision.Reject && song.RejectedLibraryTrack == null &&
+            song.LatestDecision is { LibraryTrackId: null } kept && Strength(song.Decision.State) < Strength(kept.State)
+            ? new(true, State: kept.State.ToString().ToLowerInvariant(), Confidence: kept.Confidence, DecisionVersion: song.LatestVersion)
+            : null;
+    }
+
+    private async Task PrepareLibraryCandidatesAsync(RematchedSong song, CancellationToken cancellationToken)
+    {
+        var (snapshot, library, manual) = (song.Snapshot, song.Library, song.Manual);
+        var recordingIds = library.Where(item => item.CanonicalRecordingId.HasValue)
             .Select(item => item.CanonicalRecordingId!.Value).Distinct().ToArray();
-        var explicitness = await db.CanonicalRecordings.AsNoTracking().Where(item => recordingIds.Contains(item.Id))
+        var explicitness = await song.Db.CanonicalRecordings.AsNoTracking().Where(item => recordingIds.Contains(item.Id))
             .ToDictionaryAsync(item => item.Id, item => item.IsExplicit, cancellationToken);
-        var localCandidates = decisionEngine.PrepareCandidates(automaticSource ? candidates.Select(item => ToLocalCandidate(item) with
+        song.LocalCandidates = decisionEngine.PrepareCandidates(song.AutomaticSource ? library.Select(item => ToLocalCandidate(item) with
         {
             IsExplicit = item.CanonicalRecordingId is { } recordingId ? explicitness.GetValueOrDefault(recordingId) : null
         }) : []);
-        var libraryIndexRevision = localCandidates.Revision;
-        var scope = new TrackMatchScope(
-
+        song.Scope = new TrackMatchScope(
             snapshot.OwnerUserId,
             snapshot.BackendInstanceId,
-
             snapshot.ProviderAccountId,
             2,
             snapshot.SnapshotVersion,
-            candidates.Select(item => item.BackendLibraryId).ToHashSet(StringComparer.Ordinal));
-        var rejectedOverride =
-            manual?.Decision == ManualOverrideDecision.Reject &&
-            manual.LibraryTrackId.HasValue &&
-            candidates.Any(item => item.Id == manual.LibraryTrackId.Value)
-                ? new ScopedTrackMatchOverride(
-
-                    snapshot.OwnerUserId,
-
-                    sourceTrack.ProviderId,
-                    sourceTrack.ExternalId,
-                    null,
-                    new HashSet<Guid> { manual.LibraryTrackId.Value })
+            library.Select(item => item.BackendLibraryId).ToHashSet(StringComparer.Ordinal));
+        song.RejectedLibraryTrack = manual is { Decision: ManualOverrideDecision.Reject, LibraryTrackId: { } rejected } &&
+            library.Any(item => item.Id == rejected)
+                ? new ScopedTrackMatchOverride(snapshot.OwnerUserId, song.Source.ProviderId, song.Source.ExternalId, null,
+                    new HashSet<Guid> { rejected })
                 : null;
-        var effectiveEngine = await DecisionEngineAsync(cancellationToken, snapshot.OwnerUserId);
-        var decision = effectiveEngine.Decide(scope, sourceTrack, localCandidates, rejectedOverride);
-        PlayableTrackMatch? playable = null;
-        var servicesAsked = false;
-        var unavailableIdentities = new HashSet<Guid>();
-        var searchAgain = (policyVersion is TrackRematchAllService.RolloutPolicyVersion or TrackRematchAllService.RolloutFallbackPolicyVersion) &&
-                          existingSelection?.State != TrackMatchState.Accepted;
-        if (automaticSource && execution != null &&
-            playableSearch != null &&
-            manual?.Decision is not ManualOverrideDecision.Pin &&
-            !(manual?.Decision == ManualOverrideDecision.Reject && !manual.LibraryTrackId.HasValue) &&
-            decision.State != TrackMatchReviewState.Pinned &&
-            (searchAgain || !effectiveEngine.CanSkipProviderComparison(decision)))
+    }
+
+    private static async Task<PlayableTrackMatch> FindServiceCopiesAsync(RematchedSong song, TrackMatchPlayableSearch search,
+        ProtocolExecutionContext execution, bool searchAgain, CancellationToken cancellationToken)
+    {
+        var source = song.SourceIdentity;
+        var knownCopies = source == null
+            ? []
+            : await song.Db.ProviderTrackIdentities.AsNoTracking()
+                .Where(item =>
+                    item.CanonicalRecordingId == source.CanonicalRecordingId &&
+                    item.Id != source.Id &&
+                    item.ResourceKind == ProviderResourceKind.Track &&
+                    item.VerificationMethod != "source-snapshot-hash" &&
+                    item.VerificationMethod != CatalogIdentityPolicy.SupersededVerificationMethod &&
+                    (item.Verification == ProviderIdentityVerification.Verified ||
+                     item.Verification == ProviderIdentityVerification.Pinned))
+                .ToArrayAsync(cancellationToken);
+        var reused = source == null || searchAgain
+            ? null
+            : await search.ReuseAsync(
+                execution, song.Source, song.Scope, knownCopies,
+                song.LocalCandidates.Select(song.Source), song.RejectedLibraryTrack, cancellationToken, song.UnavailableIdentities);
+        return reused ?? await search.MatchAsync(
+            execution,
+            song.Source,
+            song.Scope,
+            song.Library.Select(ToLocalCandidate).ToArray(),
+            song.RejectedLibraryTrack,
+            cancellationToken,
+            allowIncompleteSearch: song.PolicyVersion != TrackRematchAllService.RolloutPolicyVersion);
+    }
+
+    // Whether the song now plays from a service copy, not a library one.
+    private static bool IsServiceMatch(RematchedSong song) =>
+        song.Decision.State is TrackMatchReviewState.Accepted or TrackMatchReviewState.Suggested &&
+        song.Playable != null && song.SelectedTrack == null;
+
+    // The recording the decision belongs to; a service copy's id is linked to it. Null when that link was refused.
+    private async Task<Guid?> DecidedRecordingAsync(RematchedSong song, TrackMatchActor actor, CancellationToken cancellationToken)
+    {
+        if (!IsServiceMatch(song) || song.Playable!.SelectedExternal is not { } selectedExternal)
         {
-            servicesAsked = true;
-            var cachedRoutes = source == null
-                ? []
-                : await db.ProviderTrackIdentities.AsNoTracking()
-                    .Where(item =>
-                        item.CanonicalRecordingId == source.CanonicalRecordingId &&
-                        item.Id != source.Id &&
-                        item.ResourceKind == ProviderResourceKind.Track &&
-                        item.VerificationMethod != "source-snapshot-hash" &&
-                        item.VerificationMethod != CatalogIdentityPolicy.SupersededVerificationMethod &&
-                        (item.Verification == ProviderIdentityVerification.Verified ||
-                         item.Verification == ProviderIdentityVerification.Pinned))
-                    .ToArrayAsync(cancellationToken);
-            playable = source == null || searchAgain
-                ? null
-                : await playableSearch.ReuseAsync(
-                    execution, sourceTrack, scope, cachedRoutes,
-                    localCandidates.Select(sourceTrack), rejectedOverride, cancellationToken, unavailableIdentities);
-            playable ??= await playableSearch.MatchAsync(
-                execution,
-                sourceTrack,
-                scope,
-                candidates.Select(ToLocalCandidate).ToArray(),
-                rejectedOverride,
-                cancellationToken,
-                allowIncompleteSearch: policyVersion != TrackRematchAllService.RolloutPolicyVersion);
-            decision = playable.Decision;
-            // A search that some services didn't answer, or that found no service copy of a song that had them,
-            // failed rather than proved the copies gone, so it can't replace a stronger match.
-            if (rejectedOverride == null && existingSelection is { } previous &&
-                Strength(decision.State) < Strength(previous.State) &&
-                (playable.SearchIncomplete || !decision.Candidates.Any(candidate => !candidate.IsLocal) &&
-                    StoredProviderEvidence(previous.CandidateResultsJson).Length > 0))
-                return new(false, TrackMatchCommandFailure.ServicesUnavailable,
-                    "Some music services didn't answer, so the current match was kept. Try again in a minute.");
+            var selected = song.SelectedTrack;
+            return selected != null && song.ExistingSelection is { State: TrackMatchState.Accepted } existing &&
+                StoredProviderEvidence(existing.CandidateResultsJson).Length > 0
+                    ? existing.CanonicalRecordingId ?? song.SourceIdentity?.CanonicalRecordingId ?? selected.CanonicalRecordingId
+                    : selected?.CanonicalRecordingId ?? song.SourceIdentity?.CanonicalRecordingId;
         }
-        // When no service was asked, a match to a service copy cannot be judged, so it stays rather than looking unmatched.
-        if (!servicesAsked && automaticSource && manual?.Decision is not ManualOverrideDecision.Reject && rejectedOverride == null &&
-            latestDecision is { LibraryTrackId: null } kept && Strength(decision.State) < Strength(kept.State))
-            return new(true, State: kept.State.ToString().ToLowerInvariant(), Confidence: kept.Confidence, DecisionVersion: latestVersion);
-        var selected = decision.SelectedLibraryTrackId.HasValue
-            ? candidates.SingleOrDefault(item => item.Id == decision.SelectedLibraryTrackId.Value)
-            : null;
-        var externalRoutable =
-            (decision.State is TrackMatchReviewState.Accepted or TrackMatchReviewState.Suggested) &&
-            playable != null &&
-            selected == null;
-        var selectedExternal = externalRoutable ? playable!.SelectedExternal : null;
-        var retainedProviderEvidence = existingSelection == null ? [] : StoredProviderEvidence(existingSelection.CandidateResultsJson);
-        Guid? canonicalRecordingId = selected != null && retainedProviderEvidence.Length > 0 &&
-            existingSelection?.State == TrackMatchState.Accepted
-                ? existingSelection.CanonicalRecordingId ?? source?.CanonicalRecordingId ?? selected.CanonicalRecordingId
-                : selected?.CanonicalRecordingId ?? source?.CanonicalRecordingId;
-        try
-        {
-            if (externalRoutable && selectedExternal != null)
-            {
-                if (source == null)
-                {
-                    // A source whose ISRC a recording already carries is that recording, not a second one beside it.
-                    var code = string.IsNullOrWhiteSpace(payload.Isrc) ? null
-                        : payload.Isrc.Trim().Replace("-", "", StringComparison.Ordinal).ToUpperInvariant();
-                    var known = code == null ? null : await db.CanonicalRecordings.Where(item => item.MergedIntoId == null &&
-                            item.Identifiers.Any(identifier => identifier.Kind == RecordingIdentifierKinds.Isrc && identifier.Value == code))
-                        .Select(item => (Guid?)item.Id).FirstOrDefaultAsync(cancellationToken);
-                    if (known == null)
-                    {
-                        var canonical = TrackIdentityService.CreateProvisionalRecording(actor.UserId, clock.UtcNow, payload.Isrc);
-                        db.CanonicalRecordings.Add(canonical);
-                        known = canonical.Id;
-                    }
-                    source = AddSourceSnapshotIdentity(db, snapshot, known.Value, latestVersion + 1, clock.UtcNow);
-                }
-                // A service song under another code belongs to a recording of its own until a person says otherwise.
-                canonicalRecordingId = TrackMatchDecisionEngine.AwaitsConfirmation(decision)
-                    ? source.CanonicalRecordingId
-                    : await LinkExternalIdentitiesAsync(
-                        db,
-                        catalogActor,
-                        source,
-                        selectedExternal,
-                        playable!.RoutableExternalCandidates,
-                        unavailableIdentities,
-                        decision.State,
-                        latestVersion + 1,
-                        clock.UtcNow,
-                        cancellationToken);
-                if (!canonicalRecordingId.HasValue)
-                    return new(false, TrackMatchCommandFailure.Conflict,
-                        "The source recording has conflicting identity evidence; review the match before merging it.")
-                    { Lasting = true };
-            }
-        }
-        catch (InvalidOperationException) when (retriesRemaining > 0)
-        {
-            return await RematchSnapshotAsync(
-                actor,
-                externalSnapshotId,
-                correlationId,
-                policyVersion,
-                execution,
-                retriesRemaining - 1,
+        song.SourceIdentity ??= await AddSourceIdentityAsync(song, actor, cancellationToken);
+        // A service song under another code belongs to a recording of its own until a person says otherwise.
+        return TrackMatchDecisionEngine.AwaitsConfirmation(song.Decision)
+            ? song.SourceIdentity.CanonicalRecordingId
+            : await LinkExternalIdentitiesAsync(
+                song.Db,
+                CatalogActor(actor, song.Snapshot),
+                song.SourceIdentity,
+                selectedExternal,
+                song.Playable.RoutableExternalCandidates,
+                song.UnavailableIdentities,
+                song.Decision.State,
+                song.LatestVersion + 1,
+                clock.UtcNow,
                 cancellationToken);
+    }
+
+    private async Task<ProviderTrackIdentityRecord> AddSourceIdentityAsync(
+        RematchedSong song, TrackMatchActor actor, CancellationToken cancellationToken)
+    {
+        // A source whose ISRC a recording already carries is that recording, not a second one beside it.
+        var code = string.IsNullOrWhiteSpace(song.Isrc) ? null
+            : song.Isrc.Trim().Replace("-", "", StringComparison.Ordinal).ToUpperInvariant();
+        var known = code == null ? null : await song.Db.CanonicalRecordings.Where(item => item.MergedIntoId == null &&
+                item.Identifiers.Any(identifier => identifier.Kind == RecordingIdentifierKinds.Isrc && identifier.Value == code))
+            .Select(item => (Guid?)item.Id).FirstOrDefaultAsync(cancellationToken);
+        if (known == null)
+        {
+            var canonical = TrackIdentityService.CreateProvisionalRecording(actor.UserId, clock.UtcNow, song.Isrc);
+            song.Db.CanonicalRecordings.Add(canonical);
+            known = canonical.Id;
         }
-        var input = externalRoutable && canonicalRecordingId.HasValue
+        return AddSourceSnapshotIdentity(song.Db, song.Snapshot, known.Value, song.LatestVersion + 1, clock.UtcNow);
+    }
+
+    private static MatchDecisionInput DecisionInput(RematchedSong song, Guid? recordingId)
+    {
+        var (snapshot, version) = (song.Snapshot, song.LatestVersion + 1);
+        var input = IsServiceMatch(song) && recordingId.HasValue
             ? MatchDecisionInput.FromExternalDecision(
-                snapshot.Id,
-                canonicalRecordingId.Value,
-                decision,
-                latestVersion + 1,
-                snapshot.SnapshotVersion,
-                libraryIndexRevision,
-                policyVersion)
+                snapshot.Id, recordingId.Value, song.Decision, version, snapshot.SnapshotVersion, song.LocalCandidates.Revision, song.PolicyVersion)
             : MatchDecisionInput.FromDecision(
-                snapshot.Id,
-                canonicalRecordingId,
-                decision,
-                latestVersion + 1,
-                snapshot.SnapshotVersion,
-                libraryIndexRevision,
-                policyVersion);
-        if (selected != null && retainedProviderEvidence.Length > 0)
-            input = input with
-            {
-                CandidateResultsJson = JsonSerializer.Serialize(
-                decision.Candidates.Select(item => JsonSerializer.SerializeToElement(item)).Concat(retainedProviderEvidence))
-            };
-        var record = ToRecord(
-            input, snapshot.OwnerUserId,
-            correlationId, clock.UtcNow);
-        if (TrackRematchAllService.RequiresAuthorityGuard(policyVersion) &&
-            await HasManualAuthorityAsync(
-                db, snapshot, cancellationToken))
-            return new(
-                false,
-                TrackMatchCommandFailure.Conflict,
-                "A manual match became authoritative while the full rematch was running")
-            { Lasting = true };
-        db.TrackMatches.Add(record);
-        if (TrackRematchAllService.IsManagedPolicy(policyVersion))
-            db.AuditEvents.Add(TrackRematchAllService.SuccessAudit(
-
-                snapshot.OwnerUserId,
-                snapshot.Id,
-                correlationId,
-                record.DecisionVersion,
-                record.DecidedAt,
-                decision.State == TrackMatchReviewState.Accepted && selected != null &&
-                existingSelection?.State == TrackMatchState.Accepted && !existingSelection.LibraryTrackId.HasValue));
-        var renames = TrackIdentityService.PendingRenames(db);
-        try
+                snapshot.Id, recordingId, song.Decision, version, snapshot.SnapshotVersion, song.LocalCandidates.Revision, song.PolicyVersion);
+        var serviceCopies = song.ExistingSelection == null ? [] : StoredProviderEvidence(song.ExistingSelection.CandidateResultsJson);
+        return song.SelectedTrack == null || serviceCopies.Length == 0 ? input : input with
         {
-            await db.SaveChangesAsync(cancellationToken);
-            foreach (var (oldId, newId) in renames) nativeEvents?.Renamed(oldId, newId);
-        }
-        catch (DbUpdateException exception)
-        {
-            db.ChangeTracker.Clear();
-            var winner = await db.TrackMatches.AsNoTracking().SingleOrDefaultAsync(item =>
-                item.OwnerUserId == snapshot.OwnerUserId &&
-                item.ExternalSnapshotId == snapshot.Id &&
-                item.DecisionVersion == input.DecisionVersion,
-                cancellationToken);
-            var comparable = winner?.CanonicalRecordingId.HasValue == true &&
-                             input.CanonicalRecordingId.HasValue &&
-                             !input.LibraryTrackId.HasValue
-                ? input with { CanonicalRecordingId = winner.CanonicalRecordingId }
-                : input;
-            if (winner != null && MatchesImmutableDecision(winner, comparable))
-            {
-                record = winner;
-            }
-            else
-            {
-                if (retriesRemaining <= 0 || !IsConcurrentMatchWrite(exception))
-                    throw;
-                return await RematchSnapshotAsync(
-                    actor,
-                    externalSnapshotId,
-                    correlationId,
-                    policyVersion,
-                    execution,
-                    retriesRemaining - 1,
-                    cancellationToken);
-            }
-        }
+            CandidateResultsJson = JsonSerializer.Serialize(
+                song.Decision.Candidates.Select(item => JsonSerializer.SerializeToElement(item)).Concat(serviceCopies))
+        };
+    }
 
-        if (events != null) await events.MatchAsync(snapshot.Id, snapshot.OwnerUserId, automatic: true);
-        if (crossLinks != null && source != null)
-            await crossLinks.EnqueueAsync(snapshot.OwnerUserId, source.Id, correlationId, cancellationToken);
-        return new(
-            true,
-            State: decision.State.ToString().ToLowerInvariant(),
-            Confidence: decision.Confidence,
-            CandidateCount: decision.Candidates.Count,
-            DecisionVersion: record.DecisionVersion);
+    // The decision another request saved under the same version, when it says the same.
+    private static async Task<TrackMatchRecord?> SameDecisionSavedElsewhereAsync(AllstarrDbContext db,
+        ExternalMetadataSnapshotRecord snapshot, MatchDecisionInput input, CancellationToken cancellationToken)
+    {
+        var winner = await db.TrackMatches.AsNoTracking().SingleOrDefaultAsync(item =>
+            item.OwnerUserId == snapshot.OwnerUserId &&
+            item.ExternalSnapshotId == snapshot.Id &&
+            item.DecisionVersion == input.DecisionVersion,
+            cancellationToken);
+        var comparable = winner?.CanonicalRecordingId.HasValue == true &&
+                         input.CanonicalRecordingId.HasValue &&
+                         !input.LibraryTrackId.HasValue
+            ? input with { CanonicalRecordingId = winner.CanonicalRecordingId }
+            : input;
+        return winner != null && MatchesImmutableDecision(winner, comparable) ? winner : null;
     }
 
     private static int Strength(TrackMatchReviewState state) => state switch

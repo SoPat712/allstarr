@@ -1,6 +1,4 @@
-using System.Reflection;
 using System.Text.Json;
-using allstarr.Controllers;
 using allstarr.Core.Matching;
 using allstarr.Core.Storage;
 
@@ -63,15 +61,7 @@ public sealed class ManualAuthorityProjectionTests
     }
 
     private static JsonElement Row(ExternalMetadataSnapshotRecord snapshot, ManualTrackOverrideLayers layers,
-        Guid viewer, bool administrator)
-    {
-        var controller = typeof(TrackMatchesController);
-        var library = Activator.CreateInstance(controller.GetNestedType("RowLibrary", BindingFlags.NonPublic)!,
-            new Dictionary<Guid, LibraryTrackRecord>());
-        var row = controller.GetMethod("Row", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, [snapshot, null, layers, null, library, new Dictionary<Guid, ProviderTrackIdentityRecord[]>(),
-                new[] { "deezer" }, new HashSet<string>(StringComparer.Ordinal) { "deezer" }, viewer, administrator, null, null, null])!;
-        return JsonSerializer.SerializeToElement(TrackMatchReviewRows.Show(row),
-            new JsonSerializerOptions(JsonSerializerDefaults.Web));
-    }
+        Guid viewer, bool administrator) =>
+        JsonSerializer.SerializeToElement(ReviewRowDetails.Show(snapshot, null, layers, playableProviders: ["deezer"],
+            viewer: viewer, administrator: administrator), new JsonSerializerOptions(JsonSerializerDefaults.Web));
 }

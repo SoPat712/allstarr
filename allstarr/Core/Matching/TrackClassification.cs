@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using allstarr.Core.Capabilities;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
 
@@ -104,6 +105,16 @@ public sealed class TrackRouteLibrary(IEnumerable<LibraryTrackRecord> tracks)
 
 public static class TrackRouteProjector
 {
+    /// <summary>Whether a known service id is the very song this snapshot was read from.</summary>
+    internal static bool MatchesSource(ExternalMetadataSnapshotRecord snapshot, ProviderTrackIdentityRecord identity) =>
+        identity.ProviderId.Equals(snapshot.ProviderId, StringComparison.OrdinalIgnoreCase) &&
+        (identity.ProviderAccountId == snapshot.ProviderAccountId ||
+         identity.Scope == ProviderIdentityScope.Catalog && !identity.ProviderAccountId.HasValue) &&
+        identity.ResourceKind == ProviderResourceKind.Track &&
+        identity.Scope is ProviderIdentityScope.Catalog or ProviderIdentityScope.Account &&
+        identity.ExternalIdHash == snapshot.ExternalIdHash &&
+        identity.Verification is ProviderIdentityVerification.Verified or ProviderIdentityVerification.Pinned;
+
     // Deciding whether the library holds a song means scoring it against the library, the slow part of projecting
     // thousands of songs. The answer holds until the song, its identity, the library or the listener's policy changes.
     private readonly record struct LocalCopyKey(Guid SnapshotId, int SnapshotVersion, Guid? IdentityId, long IdentityRevision,
