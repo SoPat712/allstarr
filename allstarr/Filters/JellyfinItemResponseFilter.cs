@@ -12,7 +12,7 @@ using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace allstarr.Filters;
 
-public sealed partial class JellyfinItemResponseFilter(JellyfinProxyService proxy, IMediaAssetResolver? artwork = null,
+public sealed class JellyfinItemResponseFilter(JellyfinProxyService proxy, IMediaAssetResolver? artwork = null,
     FavoriteViewReader? favorites = null, ProviderUserDataStore? userData = null) : IAsyncResultFilter
 {
     public async Task OnResultExecutionAsync(ResultExecutingContext context, ResultExecutionDelegate next)
@@ -122,5 +122,65 @@ public sealed partial class JellyfinItemResponseFilter(JellyfinProxyService prox
             foreach (var child in array.OfType<JsonNode>())
                 foreach (var nested in BaseItems(child)) yield return nested;
         }
+    }
+
+    private static async Task HydrateSavedMembershipAsync(IEnumerable<JsonObject> items, HttpContext http)
+    {
+        var datedItems = items.Where(item => item["Type"]?.GetValue<string>() != "Playlist").ToArray();
+        if (datedItems.Length == 0 || !JellyfinItemFields.ForRequest(http).Includes("DateCreated")) return;
+        var reader = http.RequestServices?.GetService<SavedLibraryReader>();
+        if (reader == null) return;
+        var dates = await reader.ReadDatesForRequestAsync(http);
+        foreach (var item in datedItems)
+            if (item["Id"]?.GetValue<string>() is { } id && dates.TryGetValue(id, out var added))
+                item["DateCreated"] = added.ToString("O");
+    }
+
+    private async Task HydrateItemUserDataAsync(JsonObject[] items, HttpContext http)
+    {
+        if (userData == null) return;
+        var saved = await userData.ReadForRequestAsync(http, items.Select(item => item["Id"]!.GetValue<string>()));
+        foreach (var item in items)
+        {
+            var id = item["Id"]!.GetValue<string>();
+            if (ProviderUserDataStore.IsProviderItem(id) && item["UserData"] is JsonObject data)
+                MusicUserDataProjection.Jellyfin(data, saved.GetValueOrDefault(id) ?? new());
+        }
+    }
+
+    private async Task<bool> HydrateStandaloneUserDataAsync(JsonNode root, IActionResult result, HttpContext http)
+    {
+        if (userData == null || root is not JsonObject data || data["ItemId"] is not JsonValue value ||
+            !value.TryGetValue<string>(out var id) || !ProviderUserDataStore.IsProviderItem(id) ||
+            !data.ContainsKey("PlaybackPositionTicks") || !data.ContainsKey("IsFavorite")) return false;
+        var saved = await userData.ReadForRequestAsync(http, [id]);
+        MusicUserDataProjection.Jellyfin(data, saved.GetValueOrDefault(id) ?? new());
+        http.Response.Headers.CacheControl = "private, no-store";
+        http.Response.Headers.Remove("ETag");
+        http.Response.Headers.Remove("Last-Modified");
+        if (result is JsonResult json) json.Value = root;
+        else if (result is ContentResult content)
+            content.Content = NativeItemText.PreserveJson(content.Content!, root.ToJsonString(), "Id");
+        return true;
+    }
+
+    private static void FilterProviderFavorites(JsonNode node, bool favorite)
+    {
+        if (node is JsonObject root)
+        {
+            if (root["Items"] is JsonArray items)
+            {
+                var excluded = items.OfType<JsonObject>().Where(item =>
+                    item["Id"] is JsonValue id && id.TryGetValue<string>(out var value) &&
+                    FavoriteDisplaySnapshot.Resource(value) != null && item["UserData"] is JsonObject data &&
+                    data["IsFavorite"]?.GetValue<bool>() != favorite).ToArray();
+                foreach (var item in excluded) items.Remove(item);
+                if (root["TotalRecordCount"] is JsonValue count && count.TryGetValue<long>(out var total))
+                    root["TotalRecordCount"] = Math.Max(0, total - excluded.Length);
+            }
+            foreach (var child in root.Select(pair => pair.Value).OfType<JsonNode>()) FilterProviderFavorites(child, favorite);
+        }
+        else if (node is JsonArray array)
+            foreach (var child in array.OfType<JsonNode>()) FilterProviderFavorites(child, favorite);
     }
 }
