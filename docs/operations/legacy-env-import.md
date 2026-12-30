@@ -64,7 +64,7 @@ Old storage-engine, Redis/Valkey, mapping-file, cache-file, all-in-one and Compo
 
 ## Imported playlists
 
-The first sync of each imported playlist starts about 15 minutes after the import, one playlist every two minutes. After that, each follows its old schedule, read as UTC. Until its first sync, a playlist shows only the songs already in the media-server playlist. The **Playlists** page lists it under its version 2 name and says when the first sync is due. A sync writes the songs you own into that playlist; its name, description and cover stay as they are. A playlist whose Spotify account did not pass its check, or whose old file had the Spotify import switched off, is imported paused, with the reason in the result. See [your playlists](deployment-profiles.md#your-playlists).
+The first sync of each imported playlist starts about 15 minutes after the import, one playlist every two minutes. After that, each follows its old schedule, read as UTC. Until its first sync, a playlist shows only the songs already in the media-server playlist. The **Playlists** page lists it under its version 2 name and says when the first sync is due. A sync writes the songs you own into that playlist and takes out what the source has dropped; its name, description and cover stay as they are. Allstarr does this by itself, so switch off the schedule of Jellyfin's Spotify Import plugin if you used it with version 2. A playlist whose Spotify account did not pass its check, or whose old file had the Spotify import switched off, is imported paused, with the reason in the result. See [your playlists](deployment-profiles.md#your-playlists).
 
 ## Running the import again
 

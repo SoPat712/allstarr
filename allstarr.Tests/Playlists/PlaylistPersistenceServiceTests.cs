@@ -672,6 +672,38 @@ public sealed partial class PlaylistPersistenceServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PlaylistsImportedBeforeTheirLinksDroppedSongsNowDropWhatTheirSourceDrops()
+    {
+        var context = Context(_userA, "principal-a");
+        async Task<Guid> AddAsync(string source, string rules, DateTimeOffset created)
+        {
+            var id = (await _playlists.CreateLinkAsync(context, Link() with
+            {
+                SourcePlaylistId = source,
+                SourcePlaylistIdHash = Hash(source),
+                TargetPlaylistId = "target-" + source,
+                MirrorStaleEntries = false
+            })).Id;
+            await using var edit = await _factory.CreateDbContextAsync();
+            await edit.PlaylistLinks.Where(item => item.Id == id).ExecuteUpdateAsync(set => set
+                .SetProperty(item => item.RuleVersion, rules).SetProperty(item => item.CreatedAt, created));
+            return id;
+        }
+        var betas = new DateTimeOffset(2026, 12, 2, 0, 0, 0, TimeSpan.Zero);
+        var imported = await AddAsync("imported", "legacy-env-import-v5", betas);
+        var early = await AddAsync("early", "playlist-rules-v1", betas.AddMonths(-1));
+        var chosen = await AddAsync("chosen", "playlist-rules-v1", betas);
+        await using var db = await _factory.CreateDbContextAsync();
+        await db.GetService<IMigrator>().MigrateAsync("20261227180000_SongReplacements");
+        await db.Database.MigrateAsync();
+        db.ChangeTracker.Clear();
+        var rows = await db.PlaylistLinks.ToDictionaryAsync(item => item.Id);
+        Assert.True(rows[imported].MirrorStaleEntries);
+        Assert.True(rows[early].MirrorStaleEntries);
+        Assert.False(rows[chosen].MirrorStaleEntries);
+    }
+
+    [Fact]
     public async Task NewDestinationRequestNeverReusesAnExistingDestinationImport()
     {
         var context = Context(_userA, "principal-a");
