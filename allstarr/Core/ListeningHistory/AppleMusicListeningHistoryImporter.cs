@@ -1,9 +1,9 @@
 using System.Globalization;
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
+using static allstarr.Core.Intelligence.ListeningHistoryExportFields;
 
 namespace allstarr.Core.Intelligence;
 
@@ -17,7 +17,6 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
     private const string PlayActivityName = "Apple Music Play Activity.csv";
     private const string DailyTracksName = "Apple Music - Play History Daily Tracks.csv";
     private const string LibraryTracksName = "Apple Music Library Tracks.json";
-    private static readonly DateTimeOffset MinimumTimestamp = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private const long MaximumMillisecondsPlayed = 24L * 60 * 60 * 1000;
     private const int MaximumArchiveEntries = 4096;
     private const long MaximumExpandedBytes = 1024L * 1024 * 1024;
@@ -34,9 +33,7 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
         Func<ListeningHistoryImportRow, CancellationToken, ValueTask>? onRow = null,
         CancellationToken cancellationToken = default)
     {
-        if (context.MaximumRows is < 1 or > 10_000_000)
-            throw new ArgumentOutOfRangeException(nameof(context), "MaximumRows must be between 1 and 10000000.");
-        if (!source.CanSeek || !await IsZipAsync(source, cancellationToken)) return null;
+        if (!await IsZipAsync(source, cancellationToken)) return null;
         var budget = new ExpandedBudget();
         var files = new ExportFiles();
         try
@@ -44,42 +41,17 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
             using var archive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
             await CollectAsync(archive, files, budget, depth: 0, cancellationToken);
             if (files.PlayActivity == null) return null;
-            var state = new ScanState(Format);
+            var tally = new ListeningHistoryImportTally(context, onRow);
             var lookup = new ArtistLookup(files.DailyTracks, files.LibraryTracks);
-            var plays = ReadPlays(files.PlayActivity, context, state, cancellationToken);
+            var plays = ReadPlays(files.PlayActivity, context, tally, cancellationToken);
             // Plays are numbered in the order they are emitted, oldest first, so a resumed import continues where it stopped.
             long sequence = 0;
             foreach (var play in Merge(plays))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var row = Parse(play with { Sequence = ++sequence }, lookup, context.Now, state);
-                if (row == null) continue;
-                var occurrence = Hash($"{row.SourceUserKey}\u001f{row.ListenedAt.ToUnixTimeMilliseconds()}\u001f{row.SourceItemKey}");
-                if (!state.Occurrences.Add(occurrence))
-                {
-                    state.Duplicate++;
-                    AddReason(state.Reasons, "duplicate");
-                    continue;
-                }
-                state.MusicRows++;
-                if (row.ProviderTrackReference == null) state.RowsWithoutProviderIdentity++;
-                state.SourceUsers.Add(row.SourceUserKey);
-                state.IdentityKeys.Add(row.SourceItemKey);
-                state.Earliest = state.Earliest == null || row.ListenedAt < state.Earliest ? row.ListenedAt : state.Earliest;
-                state.Latest = state.Latest == null || row.ListenedAt > state.Latest ? row.ListenedAt : state.Latest;
-                switch (row.Classification)
-                {
-                    case ListeningHistoryImportClassification.Completed: state.Completed++; break;
-                    case ListeningHistoryImportClassification.Partial: state.Partial++; break;
-                    case ListeningHistoryImportClassification.Skipped: state.Skipped++; break;
-                }
-                AddReason(state.Reasons, row.ReasonCode);
-                if (onRow != null) await onRow(row, cancellationToken);
+                if (Parse(play with { Sequence = ++sequence }, lookup, tally) is { } row) await tally.AddAsync(row, cancellationToken);
             }
-            return new(
-                state.Format, state.Rows, state.MusicRows, state.Completed, state.Partial, state.Skipped, 0, state.NonTrack,
-                state.Malformed, state.Duplicate, state.RowsWithoutProviderIdentity, state.SourceUsers.Count,
-                state.IdentityKeys.Count, state.Earliest, state.Latest, state.Reasons);
+            return tally.ToScan(Format);
         }
         catch (JsonException exception)
         {
@@ -150,7 +122,7 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
         }
     }
 
-    private static List<Play> ReadPlays(string csv, ListeningHistoryImportScanContext context, ScanState state,
+    private static List<Play> ReadPlays(string csv, ListeningHistoryImportScanContext context, ListeningHistoryImportTally tally,
         CancellationToken cancellationToken)
     {
         using var reader = new StringReader(csv);
@@ -170,40 +142,33 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
         {
             cancellationToken.ThrowIfCancellationRequested();
             // The log also holds start and lyric events; a play is one PLAY_END row.
-            if (++lines > context.MaximumRows * 4L)
-                throw new ListeningHistoryImportException(
-                    "history_import_row_limit", $"The history file exceeds the {context.MaximumRows} row limit.");
+            if (++lines > context.MaximumRows * 4L) throw ListeningHistoryImportTally.RowLimit(context);
             if (Field(record, "Event Type") != "PLAY_END") continue;
-            state.Rows++;
-            if (state.Rows > context.MaximumRows)
-                throw new ListeningHistoryImportException(
-                    "history_import_row_limit", $"The history file exceeds the {context.MaximumRows} row limit.");
-            if (record.Any(field => field.Length > MaximumFieldLength)) { Malformed(state, "malformed_field"); continue; }
+            tally.CountRow();
+            if (record.Any(field => field.Length > MaximumFieldLength)) { tally.Malformed("malformed_field"); continue; }
             if (Field(record, "Media Type") is { } media && !media.Equals("AUDIO", StringComparison.OrdinalIgnoreCase))
             {
-                state.NonTrack++;
-                AddReason(state.Reasons, "video");
+                tally.NonTrack("video");
                 continue;
             }
             var song = Field(record, "Song Name");
             if (song == null)
             {
-                state.NonTrack++;
-                AddReason(state.Reasons, "non_track");
+                tally.NonTrack("non_track");
                 continue;
             }
             if (!TryTimestamp(Field(record, "Event Start Timestamp"), out var started))
             {
-                Malformed(state, "timestamp_invalid");
+                tally.Malformed("timestamp_invalid");
                 continue;
             }
             var played = TryInt64(Field(record, "Play Duration Milliseconds"), out var value) ? value : -1;
             DateTimeOffset ended;
             if (TryTimestamp(Field(record, "Event End Timestamp"), out var end)) ended = end;
             else if (played >= 0) ended = started.AddMilliseconds(played);
-            else { Malformed(state, "timestamp_invalid"); continue; }
+            else { tally.Malformed("timestamp_invalid"); continue; }
             if (played < 0) played = Math.Max(0, (long)(ended - started).TotalMilliseconds);
-            plays.Add(new(state.Rows, song, Field(record, "Album Name"), started, ended, played,
+            plays.Add(new(tally.Rows, song, Field(record, "Album Name"), started, ended, played,
                 TryInt64(Field(record, "Media Duration In Milliseconds"), out var duration) && duration > 0 ? duration : null,
                 TryInt64(Field(record, "Start Position In Milliseconds"), out var startPosition) ? startPosition : null,
                 TryInt64(Field(record, "End Position In Milliseconds"), out var endPosition) ? endPosition : null,
@@ -240,12 +205,12 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
         if (current != null) yield return current;
     }
 
-    private static ListeningHistoryImportRow? Parse(Play play, ArtistLookup lookup, DateTimeOffset now, ScanState state)
+    private static ListeningHistoryImportRow? Parse(Play play, ArtistLookup lookup, ListeningHistoryImportTally tally)
     {
-        if (play.Ended < MinimumTimestamp || play.Ended > now.AddDays(1)) return Malformed(state, "timestamp_invalid");
-        if (play.Played is < 0 or > MaximumMillisecondsPlayed) return Malformed(state, "milliseconds_played_invalid");
+        if (!tally.IsPlausible(play.Ended)) return tally.Malformed("timestamp_invalid");
+        if (play.Played is < 0 or > MaximumMillisecondsPlayed) return tally.Malformed("milliseconds_played_invalid");
         var found = lookup.Find(play);
-        if (found == null) return Malformed(state, "missing_track_metadata");
+        if (found == null) return tally.Malformed("missing_track_metadata");
         var (artist, appleId) = found.Value;
 
         ListeningHistoryImportClassification classification;
@@ -273,7 +238,7 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
         }
 
         var sourceItemKey = appleId == null
-            ? Hash($"{play.Song.ToUpperInvariant()}\u001f{artist.ToUpperInvariant()}\u001f{play.Album?.ToUpperInvariant()}")
+            ? SongKey(play.Song, artist, play.Album)
             : Hash("apple:" + appleId);
         return new(
             play.Sequence,
@@ -460,36 +425,9 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
     private static bool TryInt64(string? value, out long number) =>
         long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out number);
 
-    private static async Task<bool> IsZipAsync(Stream source, CancellationToken cancellationToken)
-    {
-        var position = source.Position;
-        var header = new byte[4];
-        var read = await source.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, cancellationToken);
-        source.Position = position;
-        return read == header.Length && header[0] == 'P' && header[1] == 'K' &&
-               (header[2], header[3]) is ((byte)3, (byte)4) or ((byte)5, (byte)6) or ((byte)7, (byte)8);
-    }
-
     private static ListeningHistoryImportException ArchiveLimit() => new(
         "history_import_archive_limit",
         "The Apple Music export exceeds the entry count or 1 GiB expanded-size limit.");
-
-    private static ListeningHistoryImportRow? Malformed(ScanState state, string reason)
-    {
-        state.Malformed++;
-        AddReason(state.Reasons, reason);
-        return null;
-    }
-
-    private static string Hash(string value) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
-
-    private static void AddReason(IDictionary<string, long> reasons, string reason, long count = 1)
-    {
-        if (count == 0) return;
-        reasons.TryGetValue(reason, out var current);
-        reasons[reason] = current + count;
-    }
 
     private sealed record Play(long Sequence, string Song, string? Album, DateTimeOffset Started, DateTimeOffset Ended,
         long Played, long? Duration, long? StartPosition, long? EndPosition, string? EndReason, string? User, string? Client);
@@ -504,25 +442,5 @@ public sealed class AppleMusicListeningHistoryImporter : IListeningHistoryImport
     private sealed class ExpandedBudget
     {
         public long Bytes { get; set; }
-    }
-
-    private sealed class ScanState(string format)
-    {
-        public string Format { get; } = format;
-        public long Rows { get; set; }
-        public long MusicRows { get; set; }
-        public long Completed { get; set; }
-        public long Partial { get; set; }
-        public long Skipped { get; set; }
-        public long NonTrack { get; set; }
-        public long Malformed { get; set; }
-        public long Duplicate { get; set; }
-        public long RowsWithoutProviderIdentity { get; set; }
-        public DateTimeOffset? Earliest { get; set; }
-        public DateTimeOffset? Latest { get; set; }
-        public HashSet<string> Occurrences { get; } = new(StringComparer.Ordinal);
-        public HashSet<string> SourceUsers { get; } = new(StringComparer.Ordinal);
-        public HashSet<string> IdentityKeys { get; } = new(StringComparer.Ordinal);
-        public Dictionary<string, long> Reasons { get; } = new(StringComparer.Ordinal);
     }
 }

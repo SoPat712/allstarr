@@ -679,7 +679,7 @@ public sealed class ListeningHistoryImportService(
                 "The history import preview changed. Refresh and try again.");
     }
 
-    private static AuditEventRecord Audit(
+    internal static AuditEventRecord Audit(
         ListeningHistoryImportRecord record,
         string action,
         string outcome,

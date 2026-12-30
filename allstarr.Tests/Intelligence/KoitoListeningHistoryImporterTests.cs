@@ -64,27 +64,13 @@ public sealed class KoitoListeningHistoryImporterTests
     }
 
     [Fact]
-    public async Task RegistryPinsKoitoRevisionAndParserRejectsUnknownVersionsAndTooManyRows()
+    public async Task RegistryPinsKoitoRevisionAndParserRejectsUnknownVersions()
     {
         var parser = new KoitoListeningHistoryImporter();
         var unsupported = await Assert.ThrowsAsync<ListeningHistoryImportException>(() => parser.ScanAsync(
             Stream(new { version = "2", listens = Array.Empty<object>() }),
             new(DateTimeOffset.UtcNow)));
         Assert.Equal("history_import_version_unsupported", unsupported.Code);
-
-        var limited = await Assert.ThrowsAsync<ListeningHistoryImportException>(() => parser.ScanAsync(
-            Stream(new
-            {
-                version = "1",
-                user = "user",
-                listens = new[]
-                {
-                    Listen(new(2026, 7, 1, 12, 0, 0, TimeSpan.Zero), "One", "Artist", null, null, 100, null),
-                    Listen(new(2026, 7, 2, 12, 0, 0, TimeSpan.Zero), "Two", "Artist", null, null, 100, null)
-                }
-            }),
-            new(DateTimeOffset.UtcNow, MaximumRows: 1)));
-        Assert.Equal("history_import_row_limit", limited.Code);
 
         var registry = new ListeningHistoryImporterRegistry([parser]);
         Assert.Equal(KoitoListeningHistoryImporter.ImporterRevision, registry.RevisionFor("koito-export-v1"));

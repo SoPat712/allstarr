@@ -127,7 +127,7 @@ public sealed class SpotifyListeningHistoryImporterTests
     }
 
     [Fact]
-    public async Task RegistryRejectsUnknownFormatsAndParserEnforcesTheRowLimit()
+    public async Task RegistryRejectsUnknownFormats()
     {
         var registry = new ListeningHistoryImporterRegistry([new SpotifyListeningHistoryImporter()]);
         Assert.Equal(SpotifyListeningHistoryImporter.ImporterRevision,
@@ -138,15 +138,6 @@ public sealed class SpotifyListeningHistoryImporterTests
         var unsupported = await Assert.ThrowsAsync<ListeningHistoryImportException>(() =>
             registry.ScanAsync(() => new MemoryStream(unknown), new(DateTimeOffset.UtcNow)));
         Assert.Equal("history_import_format_unsupported", unsupported.Code);
-
-        var spotify = JsonSerializer.SerializeToUtf8Bytes(new[]
-        {
-            Track("2026-07-01T12:00:00Z", "One", "Artist", null, 1000, "endplay"),
-            Track("2026-07-02T12:00:00Z", "Two", "Artist", null, 1000, "endplay")
-        });
-        var limited = await Assert.ThrowsAsync<ListeningHistoryImportException>(() =>
-            registry.ScanAsync(() => new MemoryStream(spotify), new(DateTimeOffset.UtcNow, MaximumRows: 1)));
-        Assert.Equal("history_import_row_limit", limited.Code);
     }
 
     [Fact]

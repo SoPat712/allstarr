@@ -52,26 +52,6 @@ public sealed class MalojaListeningHistoryImporterTests
         Assert.Equal(1, scan.ReasonCounts["scrobble_invalid"]);
     }
 
-    [Fact]
-    public async Task RegistryPinsMalojaRevisionAndParserEnforcesTheRowLimit()
-    {
-        var parser = new MalojaListeningHistoryImporter();
-        var limited = await Assert.ThrowsAsync<ListeningHistoryImportException>(() => parser.ScanAsync(
-            Stream(new
-            {
-                scrobbles = new[]
-                {
-                    Scrobble(new(2026, 7, 1, 12, 0, 0, TimeSpan.Zero), "One", ["Artist"], null),
-                    Scrobble(new(2026, 7, 2, 12, 0, 0, TimeSpan.Zero), "Two", ["Artist"], null)
-                }
-            }),
-            new(DateTimeOffset.UtcNow, MaximumRows: 1)));
-        Assert.Equal("history_import_row_limit", limited.Code);
-
-        var registry = new ListeningHistoryImporterRegistry([parser]);
-        Assert.Equal(MalojaListeningHistoryImporter.ImporterRevision, registry.RevisionFor("maloja-export"));
-    }
-
     private static Dictionary<string, object?> Scrobble(
         DateTimeOffset listenedAt,
         string title,

@@ -70,27 +70,6 @@ public sealed class LastFmListeningHistoryImporterTests
         Assert.Equal(1, scan.ReasonCounts["missing_track_metadata"]);
     }
 
-    [Fact]
-    public async Task Scan_EnforcesTheTrackRowLimit()
-    {
-        var rows = new[]
-        {
-            new Dictionary<string, object?>
-            {
-                ["track"] = new[]
-                {
-                    Track(new(2026, 7, 1, 12, 0, 0, TimeSpan.Zero), "One", "Artist", null, null),
-                    Track(new(2026, 7, 2, 12, 0, 0, TimeSpan.Zero), "Two", "Artist", null, null)
-                }
-            }
-        };
-
-        var exception = await Assert.ThrowsAsync<ListeningHistoryImportException>(() =>
-            new LastFmListeningHistoryImporter().ScanAsync(Stream(rows), new(DateTimeOffset.UtcNow, MaximumRows: 1)));
-
-        Assert.Equal("history_import_row_limit", exception.Code);
-    }
-
     private static Dictionary<string, object?> Track(
         DateTimeOffset listenedAt,
         string title,

@@ -1,14 +1,13 @@
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using static allstarr.Core.Intelligence.ListeningHistoryExportFields;
 
 namespace allstarr.Core.Intelligence;
 
 public sealed class ListenBrainzListeningHistoryImporter : IListeningHistoryImporter
 {
     public const string ImporterRevision = "listenbrainz-export-v1";
-    private static readonly DateTimeOffset MinimumTimestamp = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private const int MaximumArchiveEntries = 1024;
     private const long MaximumEntryBytes = 128L * 1024 * 1024;
@@ -26,35 +25,22 @@ public sealed class ListenBrainzListeningHistoryImporter : IListeningHistoryImpo
         Func<ListeningHistoryImportRow, CancellationToken, ValueTask>? onRow = null,
         CancellationToken cancellationToken = default)
     {
-        if (context.MaximumRows is < 1 or > 10_000_000)
-            throw new ArgumentOutOfRangeException(nameof(context), "MaximumRows must be between 1 and 10000000.");
-        if (source.CanSeek && await IsZipAsync(source, cancellationToken))
-            return await ScanArchiveAsync(source, context, onRow, cancellationToken);
-        return await ScanJsonLinesAsync(source, context, onRow, cancellationToken);
+        var tally = new ListeningHistoryImportTally(context, onRow);
+        if (await IsZipAsync(source, cancellationToken)) await ScanArchiveAsync(source, tally, cancellationToken);
+        else await ScanJsonLinesAsync(source, tally, cancellationToken);
+        return tally.Recognized ? tally.ToScan(Format) : null;
     }
 
-    private async Task<ListeningHistoryImportScan?> ScanArchiveAsync(
-        Stream source,
-        ListeningHistoryImportScanContext context,
-        Func<ListeningHistoryImportRow, CancellationToken, ValueTask>? onRow,
-        CancellationToken cancellationToken)
+    private static async Task ScanArchiveAsync(Stream source, ListeningHistoryImportTally tally, CancellationToken cancellationToken)
     {
         try
         {
             using var archive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
-            var entries = ValidateArchive(archive);
-            if (entries.Count == 0) return null;
-            var state = new ScanState();
-            foreach (var entry in entries.OrderBy(item => item.FullName, StringComparer.Ordinal))
+            foreach (var entry in ValidateArchive(archive).OrderBy(item => item.FullName, StringComparer.Ordinal))
             {
                 await using var stream = entry.Open();
-                await ScanLinesAsync(stream, context, state, onRow, cancellationToken);
+                await ScanLinesAsync(stream, tally, cancellationToken);
             }
-            return Finish(state);
-        }
-        catch (ListeningHistoryImportException)
-        {
-            throw;
         }
         catch (Exception exception) when (exception is InvalidDataException or DecoderFallbackException or IOException or NotSupportedException)
         {
@@ -65,45 +51,30 @@ public sealed class ListenBrainzListeningHistoryImporter : IListeningHistoryImpo
         }
     }
 
-    private async Task<ListeningHistoryImportScan?> ScanJsonLinesAsync(
-        Stream source,
-        ListeningHistoryImportScanContext context,
-        Func<ListeningHistoryImportRow, CancellationToken, ValueTask>? onRow,
-        CancellationToken cancellationToken)
+    private static async Task ScanJsonLinesAsync(Stream source, ListeningHistoryImportTally tally, CancellationToken cancellationToken)
     {
-        var state = new ScanState();
         try
         {
-            await ScanLinesAsync(source, context, state, onRow, cancellationToken);
+            await ScanLinesAsync(source, tally, cancellationToken);
         }
         catch (DecoderFallbackException exception)
         {
-            if (!state.Recognized) return null;
+            if (!tally.Recognized) return;
             throw new ListeningHistoryImportException(
                 "history_import_encoding_invalid",
                 "The ListenBrainz history file is not valid UTF-8.",
                 exception);
         }
-        return Finish(state);
     }
 
-    private async Task ScanLinesAsync(
-        Stream source,
-        ListeningHistoryImportScanContext context,
-        ScanState state,
-        Func<ListeningHistoryImportRow, CancellationToken, ValueTask>? onRow,
-        CancellationToken cancellationToken)
+    private static async Task ScanLinesAsync(Stream source, ListeningHistoryImportTally tally, CancellationToken cancellationToken)
     {
         using var reader = new StreamReader(source, StrictUtf8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
         while (await reader.ReadLineAsync(cancellationToken) is { } line)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(line)) continue;
-            state.Rows++;
-            if (state.Rows > context.MaximumRows)
-                throw new ListeningHistoryImportException(
-                    "history_import_row_limit",
-                    $"The history file exceeds the {context.MaximumRows} row limit.");
+            tally.CountRow();
             if (line.Length > MaximumLineCharacters)
                 throw new ListeningHistoryImportException(
                     "history_import_line_limit",
@@ -116,8 +87,7 @@ public sealed class ListenBrainzListeningHistoryImporter : IListeningHistoryImpo
             }
             catch (JsonException)
             {
-                if (state.Recognized) Malformed(state, "json_invalid");
-                else state.UnrecognizedRows++;
+                tally.Unrecognized("json_invalid");
                 continue;
             }
             using (document)
@@ -125,55 +95,27 @@ public sealed class ListenBrainzListeningHistoryImporter : IListeningHistoryImpo
                 var element = document.RootElement;
                 if (!LooksLikeListenBrainz(element))
                 {
-                    if (state.Recognized) Malformed(state, "schema_mismatch_row");
-                    else state.UnrecognizedRows++;
+                    tally.Unrecognized("schema_mismatch_row");
                     continue;
                 }
-                if (!state.Recognized)
-                {
-                    state.Recognized = true;
-                    state.Malformed += state.UnrecognizedRows;
-                    AddReason(state.Reasons, "schema_mismatch_row", state.UnrecognizedRows);
-                    state.UnrecognizedRows = 0;
-                }
-                var row = Parse(element, state.Rows, context.Now, state);
-                if (row == null) continue;
-                var occurrence = Hash($"{row.SourceUserKey}\u001f{row.ListenedAt.ToUnixTimeSeconds()}\u001f{row.SourceItemKey}");
-                if (!state.Occurrences.Add(occurrence))
-                {
-                    state.Duplicate++;
-                    AddReason(state.Reasons, "duplicate");
-                    continue;
-                }
-                state.MusicRows++;
-                state.Completed++;
-                state.RowsWithoutProviderIdentity++;
-                state.Earliest = state.Earliest == null || row.ListenedAt < state.Earliest ? row.ListenedAt : state.Earliest;
-                state.Latest = state.Latest == null || row.ListenedAt > state.Latest ? row.ListenedAt : state.Latest;
-                if (row.RecordingMusicBrainzId == null) state.LookupKeys.Add(row.SourceItemKey);
-                AddReason(state.Reasons, row.ReasonCode);
-                if (onRow != null) await onRow(row, cancellationToken);
+                tally.Recognize();
+                if (Parse(element, tally) is { } row) await tally.AddAsync(row, cancellationToken);
             }
         }
     }
 
-    private static ListeningHistoryImportRow? Parse(
-        JsonElement element,
-        long sequence,
-        DateTimeOffset now,
-        ScanState state)
+    private static ListeningHistoryImportRow? Parse(JsonElement element, ListeningHistoryImportTally tally)
     {
         if (!element.TryGetProperty("track_metadata", out var metadata) || metadata.ValueKind != JsonValueKind.Object ||
             !TryString(metadata, "track_name", 500, out var title) ||
             !TryString(metadata, "artist_name", 500, out var artist) ||
             !TryString(metadata, "release_name", 500, out var album) ||
             title == null || artist == null)
-            return Malformed(state, "missing_track_metadata");
-        if (!TryUnixTimestamp(element, "listened_at", out var listenedAt) ||
-            listenedAt < MinimumTimestamp || listenedAt > now.AddDays(1))
-            return Malformed(state, "timestamp_invalid");
+            return tally.Malformed("missing_track_metadata");
+        if (!TryUnixTimestamp(element, "listened_at", out var listenedAt) || !tally.IsPlausible(listenedAt))
+            return tally.Malformed("timestamp_invalid");
         if (!TryString(element, "recording_msid", 36, out var recordingMsid))
-            return Malformed(state, "recording_msid_invalid");
+            return tally.Malformed("recording_msid_invalid");
 
         string? recordingMbid = null;
         string? client = null;
@@ -185,7 +127,7 @@ public sealed class ListenBrainzListeningHistoryImporter : IListeningHistoryImpo
                 !TryString(additional, "media_player", 200, out var mediaPlayer) ||
                 !TryString(additional, "submission_client", 200, out var submissionClient) ||
                 !TryDuration(additional, out durationMilliseconds))
-                return Malformed(state, "additional_info_invalid");
+                return tally.Malformed("additional_info_invalid");
             client = mediaPlayer ?? submissionClient;
         }
         if (recordingMbid == null && metadata.TryGetProperty("mbid_mapping", out var mapping) &&
@@ -193,15 +135,15 @@ public sealed class ListenBrainzListeningHistoryImporter : IListeningHistoryImpo
         {
             if (mapping.ValueKind != JsonValueKind.Object ||
                 !TryString(mapping, "recording_mbid", 36, out recordingMbid))
-                return Malformed(state, "mbid_mapping_invalid");
+                return tally.Malformed("mbid_mapping_invalid");
         }
-        recordingMbid = Guid.TryParse(recordingMbid, out var parsedMbid) ? parsedMbid.ToString("D") : null;
+        recordingMbid = RecordingMbid(recordingMbid);
         var sourceItemKey = recordingMbid ??
                             (Guid.TryParse(recordingMsid, out var parsedMsid)
                                 ? Hash(parsedMsid.ToString("D"))
-                                : Hash($"{title.ToUpperInvariant()}\u001f{artist.ToUpperInvariant()}\u001f{album?.ToUpperInvariant()}"));
+                                : SongKey(title, artist, album));
         return new(
-            sequence,
+            tally.Rows,
             "listenbrainz",
             Hash("listenbrainz-export"),
             sourceItemKey,
@@ -246,42 +188,6 @@ public sealed class ListenBrainzListeningHistoryImporter : IListeningHistoryImpo
         return true;
     }
 
-    private static bool TryUnixTimestamp(JsonElement element, string name, out DateTimeOffset value)
-    {
-        value = default;
-        if (!element.TryGetProperty(name, out var property) || property.ValueKind != JsonValueKind.Number ||
-            !property.TryGetInt64(out var seconds)) return false;
-        try
-        {
-            value = DateTimeOffset.FromUnixTimeSeconds(seconds);
-            return true;
-        }
-        catch (ArgumentOutOfRangeException)
-        {
-            return false;
-        }
-    }
-
-    private static bool TryString(JsonElement element, string name, int maximum, out string? value)
-    {
-        value = null;
-        if (!element.TryGetProperty(name, out var property) || property.ValueKind == JsonValueKind.Null) return true;
-        if (property.ValueKind != JsonValueKind.String) return false;
-        value = property.GetString()?.Trim();
-        if (value?.Length == 0) value = null;
-        return value == null || value.Length <= maximum && !value.Any(char.IsControl);
-    }
-
-    private static async Task<bool> IsZipAsync(Stream source, CancellationToken cancellationToken)
-    {
-        var position = source.Position;
-        var header = new byte[4];
-        var read = await source.ReadAsync(header, cancellationToken);
-        source.Position = position;
-        return read == header.Length && header[0] == 'P' && header[1] == 'K' &&
-               (header[2], header[3]) is ((byte)3, (byte)4) or ((byte)5, (byte)6) or ((byte)7, (byte)8);
-    }
-
     private static List<ZipArchiveEntry> ValidateArchive(ZipArchive archive)
     {
         if (archive.Entries.Count is < 1 or > MaximumArchiveEntries)
@@ -319,60 +225,4 @@ public sealed class ListenBrainzListeningHistoryImporter : IListeningHistoryImpo
     private static ListeningHistoryImportException ArchiveInvalid() => new(
         "history_import_archive_invalid",
         "The ListenBrainz export archive contains an unsafe or oversized entry.");
-
-    private ListeningHistoryImportScan? Finish(ScanState state)
-    {
-        if (!state.Recognized) return null;
-        return new(
-            Format,
-            state.Rows,
-            state.MusicRows,
-            state.Completed,
-            0,
-            0,
-            0,
-            0,
-            state.Malformed,
-            state.Duplicate,
-            state.RowsWithoutProviderIdentity,
-            state.MusicRows > 0 ? 1 : 0,
-            state.LookupKeys.Count,
-            state.Earliest,
-            state.Latest,
-            state.Reasons);
-    }
-
-    private static ListeningHistoryImportRow? Malformed(ScanState state, string reason)
-    {
-        state.Malformed++;
-        AddReason(state.Reasons, reason);
-        return null;
-    }
-
-    private static string Hash(string value) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
-
-    private static void AddReason(IDictionary<string, long> reasons, string reason, long count = 1)
-    {
-        if (count == 0) return;
-        reasons.TryGetValue(reason, out var current);
-        reasons[reason] = current + count;
-    }
-
-    private sealed class ScanState
-    {
-        public bool Recognized { get; set; }
-        public long Rows { get; set; }
-        public long UnrecognizedRows { get; set; }
-        public long MusicRows { get; set; }
-        public long Completed { get; set; }
-        public long Malformed { get; set; }
-        public long Duplicate { get; set; }
-        public long RowsWithoutProviderIdentity { get; set; }
-        public DateTimeOffset? Earliest { get; set; }
-        public DateTimeOffset? Latest { get; set; }
-        public HashSet<string> Occurrences { get; } = new(StringComparer.Ordinal);
-        public HashSet<string> LookupKeys { get; } = new(StringComparer.Ordinal);
-        public Dictionary<string, long> Reasons { get; } = new(StringComparer.Ordinal);
-    }
 }

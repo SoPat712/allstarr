@@ -167,7 +167,7 @@ public sealed class ListeningHistoryImportJobHandler(
         record.CompletedAt = now;
         record.UpdatedAt = now;
         record.Revision++;
-        db.AuditEvents.Add(Audit(record, "completed", "success", now));
+        db.AuditEvents.Add(ListeningHistoryImportService.Audit(record, "completed", "success", now));
         // Earlier imports whose plays this one took over are empty now, and listing them would only suggest the plays are there twice.
         var earlier = await db.ListeningHistoryImports.Where(item => item.Id != record.Id && item.OwnerUserId == record.OwnerUserId &&
             item.Protocol == record.Protocol && item.BackendInstanceId == record.BackendInstanceId &&
@@ -178,7 +178,7 @@ public sealed class ListeningHistoryImportJobHandler(
             var prefix = $"history-import:{other.Id:N}:";
             if (await db.ListeningEvents.AnyAsync(item => item.OwnerUserId == other.OwnerUserId && item.ImportProvenance != null &&
                 item.ImportProvenance.StartsWith(prefix), cancellationToken)) continue;
-            db.AuditEvents.Add(Audit(other, "merged", "success", now));
+            db.AuditEvents.Add(ListeningHistoryImportService.Audit(other, "merged", "success", now));
             db.ListeningHistoryImports.Remove(other);
             merged.Add(other.Id);
         }
@@ -196,7 +196,7 @@ public sealed class ListeningHistoryImportJobHandler(
         record.CompletedAt = now;
         record.UpdatedAt = now;
         record.Revision++;
-        db.AuditEvents.Add(Audit(record, "cancelled", "success", now));
+        db.AuditEvents.Add(ListeningHistoryImportService.Audit(record, "cancelled", "success", now));
         await db.SaveChangesAsync(CancellationToken.None);
     }
 
@@ -214,7 +214,7 @@ public sealed class ListeningHistoryImportJobHandler(
         record.CompletedAt = now;
         record.UpdatedAt = now;
         record.Revision++;
-        db.AuditEvents.Add(Audit(record, "failed", code, now));
+        db.AuditEvents.Add(ListeningHistoryImportService.Audit(record, "failed", code, now));
         await db.SaveChangesAsync(cancellationToken);
     }
 
@@ -279,35 +279,6 @@ public sealed class ListeningHistoryImportJobHandler(
             Revision = 1
         };
     }
-
-    private static AuditEventRecord Audit(
-        ListeningHistoryImportRecord record,
-        string action,
-        string outcome,
-        DateTimeOffset now) => new()
-        {
-            Id = Guid.CreateVersion7(),
-            ActorUserId = record.OwnerUserId,
-            Category = "listening-history-import",
-            Action = action,
-            Outcome = outcome,
-            CorrelationId = record.Id.ToString("N"),
-            DetailsJson = JsonSerializer.Serialize(new
-            {
-                importId = record.Id,
-                record.ApplyGeneration,
-                record.NextSequence,
-                record.ImportedRows,
-                record.DuplicateRows,
-                record.ResolvedRows,
-                record.UnresolvedRows,
-                sourceProvider = record.Format,
-                runId = record.JobId,
-                durationMilliseconds = Math.Max(0L, (long)(now - record.CreatedAt).TotalMilliseconds),
-                reasonCode = outcome == "success" ? $"history_import_{action}" : outcome
-            }),
-            CreatedAt = now
-        };
 
     private sealed class ApplyAccumulator(
         IDbContextFactory<AllstarrDbContext> factory,
