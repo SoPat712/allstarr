@@ -62,14 +62,11 @@ public static class RuntimeEnvConfiguration
             ["SPOTIFY_IMPORT_SYNC_START_HOUR"] = ["SpotifyImport:SyncStartHour"],
             ["SPOTIFY_IMPORT_SYNC_START_MINUTE"] = ["SpotifyImport:SyncStartMinute"],
             ["SPOTIFY_IMPORT_SYNC_WINDOW_HOURS"] = ["SpotifyImport:SyncWindowHours"],
-            ["SPOTIFY_IMPORT_MATCHING_INTERVAL_HOURS"] = ["SpotifyImport:MatchingIntervalHours"],
             ["SPOTIFY_IMPORT_PLAYLISTS"] = ["SpotifyImport:Playlists"],
 
             ["SPOTIFY_API_SESSION_COOKIE"] = ["SpotifyApi:SessionCookie"],
             ["SPOTIFY_API_SESSION_COOKIE_SET_DATE"] = ["SpotifyApi:SessionCookieSetDate"],
             ["LYRICSPLUS_URL"] = ["LyricsPlus:BaseUrl"],
-            ["SPOTIFY_API_CACHE_DURATION_MINUTES"] = ["SpotifyApi:CacheDurationMinutes"],
-            ["SPOTIFY_API_PREFER_ISRC_MATCHING"] = ["SpotifyApi:PreferIsrcMatching"],
 
             ["SCROBBLING_ENABLED"] = ["Scrobbling:Enabled"],
             ["SCROBBLING_LOCAL_TRACKS_ENABLED"] = ["Scrobbling:LocalTracksEnabled"],
@@ -141,7 +138,6 @@ public static class RuntimeEnvConfiguration
         new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
         {
             ["EXPLICIT_FILTER"] = ["Subsonic:ExplicitFilter", "Jellyfin:ExplicitFilter"],
-            ["DOWNLOAD_MODE"] = ["Subsonic:DownloadMode", "Jellyfin:DownloadMode"],
             ["STORAGE_MODE"] = ["Subsonic:StorageMode", "Jellyfin:StorageMode"],
             ["CACHE_DURATION_HOURS"] = ["Subsonic:CacheDurationHours", "Jellyfin:CacheDurationHours"],
             ["ENABLE_EXTERNAL_PLAYLISTS"] = ["Subsonic:EnableExternalPlaylists", "Jellyfin:EnableExternalPlaylists"],

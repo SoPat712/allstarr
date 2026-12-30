@@ -58,7 +58,6 @@ export const settingHelp: Record<string, string> = {
     "Asks GitHub once a day which versions are out, without saying anything about this server. It never updates anything.",
   CLIENT_API_ENABLED: "Let apps made for Allstarr, such as Songbird, use song details, synced lyrics and mixes.",
   LISTENERS_CAN_CONNECT_OWN_ACCOUNTS: "Let listeners connect personal accounts. Existing connections stay usable.",
-  DOWNLOAD_MODE: "Save just the song, or its whole album.",
   PLAYBACK_START_PREFERENCE: "Balanced favors quality when starts stay under 3 seconds.",
   PLAYBACK_LASTFM_SIMILAR_ENABLED: "Use a connected Last.fm account when a service has no suggestions.",
   PLAYBACK_LISTENBRAINZ_SIMILAR_ENABLED: "Use ListenBrainz when the service and Last.fm have no suggestions.",

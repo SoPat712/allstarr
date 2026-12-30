@@ -141,6 +141,10 @@ public sealed partial class LegacyEnvMigrationServiceTests
         var service = CreateService();
         var preview = await service.PreviewAsync(Source("""
             SPOTIFY_API_RATE_LIMIT_DELAY_MS=100
+            SPOTIFY_API_CACHE_DURATION_MINUTES=60
+            SPOTIFY_API_PREFER_ISRC_MATCHING=true
+            SPOTIFY_IMPORT_MATCHING_INTERVAL_HOURS=24
+            DOWNLOAD_MODE=Album
             CACHE_PLAYLIST_IMAGES_HOURS=168
             DEBUG_REDACT_SENSITIVE_REQUEST_VALUES=false
             CACHE_LYRICS_DAYS=20

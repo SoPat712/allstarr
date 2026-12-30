@@ -105,7 +105,6 @@ public static class SpotifyPlaylistConfigParser
 public sealed class SpotifyImportSettings
 {
     public bool Enabled { get; set; }
-    public int MatchingIntervalHours { get; set; } = 24;
     public List<SpotifyPlaylistConfig> Playlists { get; set; } = new();
     public SpotifyPlaylistConfig? GetPlaylistByJellyfinId(string jellyfinPlaylistId) =>
         Playlists.FirstOrDefault(p => p.JellyfinId.Equals(jellyfinPlaylistId, StringComparison.OrdinalIgnoreCase));

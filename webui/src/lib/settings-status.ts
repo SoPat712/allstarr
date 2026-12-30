@@ -41,7 +41,6 @@ export function settingsSummary(
         join(
           fields.some(item => item.key === "BACKEND_MUSIC_LIBRARY_IDS") &&
             (libraries ? `${libraries} ${libraries === 1 ? "library" : "libraries"}` : "Every library"),
-          has("DOWNLOAD_MODE") && (value("DOWNLOAD_MODE") === "Album" ? "whole albums" : "single songs"),
         ) || "Libraries, downloads and folders"
       );
     }

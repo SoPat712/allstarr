@@ -204,9 +204,6 @@ public class ConfigController : ControllerBase
         var fallbackCacheDurationHours = useJellyfinSettings
             ? _jellyfinSettings.CacheDurationHours
             : _subsonicSettings.CacheDurationHours;
-        var fallbackDownloadMode = useJellyfinSettings
-            ? _jellyfinSettings.DownloadMode.ToString()
-            : _subsonicSettings.DownloadMode.ToString();
         var storageModeValue = values.String("Library:StorageMode", fallbackStorageMode);
         var isCacheStorageMode = storageModeValue.Equals(nameof(StorageMode.Cache), StringComparison.OrdinalIgnoreCase);
         var libraryDownloadRoot = _configuration["Library:DownloadPath"] ?? "./downloads";
@@ -218,8 +215,7 @@ public class ConfigController : ControllerBase
                 : Path.Combine(libraryDownloadRoot, "permanent"),
             keptPath = libraryKeptPath,
             storageMode = storageModeValue,
-            cacheDurationHours = values.Int("Library:CacheDurationHours", fallbackCacheDurationHours),
-            downloadMode = values.String("Library:DownloadMode", fallbackDownloadMode)
+            cacheDurationHours = values.Int("Library:CacheDurationHours", fallbackCacheDurationHours)
         };
         return (library,
             values.String("Library:PlaylistsDirectory", fallbackPlaylistsDirectory),
@@ -268,14 +264,12 @@ public class ConfigController : ControllerBase
             sessionCookie = AdminHelperService.MaskValue(effectiveSessionCookie, showLast: 8),
             sessionCookieSetDate = effectiveCookieSetDate ?? string.Empty,
             usingGlobalFallback = cookieStatus.UsingGlobalFallback,
-            cacheDurationMinutes = values.Int("SpotifyApi:CacheDurationMinutes", _spotifyApiSettings.CacheDurationMinutes),
             pathfinderEndpoint = values.String("SpotifyApi:PathfinderEndpoint", _spotifyApiSettings.PathfinderEndpoint),
             libraryQueryHash = values.String("SpotifyApi:LibraryQueryHash", _spotifyApiSettings.LibraryQueryHash),
             playlistQueryHash = values.String("SpotifyApi:PlaylistQueryHash", _spotifyApiSettings.PlaylistQueryHash),
             likedSongsQueryHash = values.String("SpotifyApi:LikedSongsQueryHash", _spotifyApiSettings.LikedSongsQueryHash),
             totpSecretsUrl = values.String("SpotifyApi:TotpSecretsUrl", _spotifyApiSettings.TotpSecretsUrl),
-            tokenEndpoint = values.String("SpotifyApi:TokenEndpoint", _spotifyApiSettings.TokenEndpoint),
-            preferIsrcMatching = values.Bool("SpotifyApi:PreferIsrcMatching", _spotifyApiSettings.PreferIsrcMatching)
+            tokenEndpoint = values.String("SpotifyApi:TokenEndpoint", _spotifyApiSettings.TokenEndpoint)
         };
     }
 
@@ -287,7 +281,6 @@ public class ConfigController : ControllerBase
         return new
         {
             enabled = values.Bool("SpotifyImport:Enabled", _spotifyImportSettings.Enabled),
-            matchingIntervalHours = values.Int("SpotifyImport:MatchingIntervalHours", _spotifyImportSettings.MatchingIntervalHours),
             playlists = playlists.Select(p => new
             {
                 name = p.Name,
@@ -512,7 +505,6 @@ public class ConfigController : ControllerBase
         "MusicBrainz:RateLimitMs",
         "Odesli:RateLimitMs",
         "ChallengeSolver:TimeoutSeconds",
-        "SpotifyImport:MatchingIntervalHours",
         "Extensions:AllowRemoteInstall"
     };
 

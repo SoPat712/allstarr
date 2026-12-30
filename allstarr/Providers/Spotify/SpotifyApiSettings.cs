@@ -22,7 +22,5 @@ public sealed class SpotifyApiSettings
     // Source policy controls availability; accept older binders without retaining a second switch.
     public bool Enabled { get => true; set { } }
     public string SessionCookie { get; set; } = string.Empty;
-    public int CacheDurationMinutes { get; set; } = 60;
-    public bool PreferIsrcMatching { get; set; } = true;
     public string? SessionCookieSetDate { get; set; }
 }

@@ -668,15 +668,15 @@ public sealed class DurableRuntimeSettingsTests : IAsyncLifetime
     public async Task ApplyBatch_UsesCreateOnlyAndOptimisticRevisionContracts()
     {
         var service = CreateService([]);
-        var created = await service.ApplyBatchAsync([new("SpotifyApi:PreferIsrcMatching", "false")], "webui", _userId);
+        var created = await service.ApplyBatchAsync([new("SpotifyImport:Enabled", "false")], "webui", _userId);
         Assert.Equal(1, Assert.Single(created.Settings).Revision);
         await Assert.ThrowsAsync<RuntimeSettingConflictException>(() => service.ApplyBatchAsync(
-            [new("SpotifyApi:PreferIsrcMatching", "true")], "webui", _userId));
+            [new("SpotifyImport:Enabled", "true")], "webui", _userId));
         await Assert.ThrowsAsync<RuntimeSettingConflictException>(() => service.ApplyBatchAsync(
-            [new("SpotifyApi:PreferIsrcMatching", "true", 99)], "webui", _userId));
+            [new("SpotifyImport:Enabled", "true", 99)], "webui", _userId));
         _clock.UtcNow = _clock.UtcNow.AddMinutes(1);
         var updated = await service.ApplyBatchAsync(
-            [new("SpotifyApi:PreferIsrcMatching", "true", 1)], "webui", _userId);
+            [new("SpotifyImport:Enabled", "true", 1)], "webui", _userId);
         var value = Assert.Single(updated.Settings);
         Assert.Equal(2, value.Revision); Assert.Equal(true, value.Value);
         Assert.Equal(_clock.UtcNow, value.UpdatedAt);
@@ -771,7 +771,7 @@ public sealed class DurableRuntimeSettingsTests : IAsyncLifetime
         await using var db = await _factory.CreateDbContextAsync();
         await using var transaction = await db.Database.BeginTransactionAsync();
         var staged = await service.StageBatchAsync(db,
-            [new("SpotifyApi:PreferIsrcMatching", "true")], "legacy-import", _userId);
+            [new("SpotifyImport:Enabled", "true")], "legacy-import", _userId);
         Assert.Single(staged);
         await db.SaveChangesAsync(); await transaction.RollbackAsync();
         Assert.False(await db.RuntimeSettings.AsNoTracking().AnyAsync());
@@ -860,7 +860,7 @@ public sealed class DurableRuntimeSettingsTests : IAsyncLifetime
             new("Cache:SearchResultsMinutes", "15"), new("Deezer:Quality", "FLAC"),
             new("Cache:SearchBudgetMilliseconds", "2000"), new("Cache:SearchBackgroundSeconds", "20"),
             new("Cache:SearchFailureCooldownSeconds", "120"),
-            new("Providers:StreamingOrder", "deezer,qobuz"), new("Library:DownloadMode", "Album"),
+            new("Providers:StreamingOrder", "deezer,qobuz"), new("Library:StorageMode", "Permanent"),
             new("AppleDownload:BaseUrl", "http://apple-gateway.lan/base"),
             new("AppleDownload:Quality", "alac-24-96"),
             new("Qobuz:Quality", "FLAC_24_LOW"),
@@ -908,7 +908,7 @@ public sealed class DurableRuntimeSettingsTests : IAsyncLifetime
         var discoveryResult = await discovery.DiscoverAsync();
         Assert.Equal(AppleDownloadEndpointState.Incompatible, discoveryResult.State);
         Assert.Equal("/api/capabilities", handler.RequestedPath);
-        Assert.Equal(DownloadMode.Album, jellyfin.DownloadMode); Assert.Equal(DownloadMode.Album, subsonic.DownloadMode);
+        Assert.Equal(StorageMode.Permanent, jellyfin.StorageMode); Assert.Equal(StorageMode.Permanent, subsonic.StorageMode);
     }
 
     [Fact]

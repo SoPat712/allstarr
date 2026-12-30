@@ -33,6 +33,8 @@ public sealed class StartupConfigurationTests
     [InlineData("Cache:MediaDirectory", RuntimeSettingValueType.String, "\"/app/data/my-cache\"")]
     [InlineData("Cache:PlaylistImagesHours", RuntimeSettingValueType.Integer, "24")]
     [InlineData("SpotifyApi:RateLimitDelayMs", RuntimeSettingValueType.Integer, "250")]
+    [InlineData("SpotifyImport:MatchingIntervalHours", RuntimeSettingValueType.Integer, "6")]
+    [InlineData("Library:DownloadMode", RuntimeSettingValueType.String, "\"Album\"")]
     public async Task Prepare_StartsWithASavedSettingThisVersionNoLongerHas(string key, RuntimeSettingValueType type, string saved)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();

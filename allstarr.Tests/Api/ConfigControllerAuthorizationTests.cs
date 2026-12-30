@@ -370,7 +370,6 @@ public class ConfigControllerAuthorizationTests : IAsyncLifetime
     [InlineData("Lyrics:Translation:Enabled", false)]
     [InlineData("Lyrics:WriteChosenToFile", false)]
     [InlineData("Deezer:MinRequestIntervalMs", false)]
-    [InlineData("SpotifyImport:MatchingIntervalHours", false)]
     [InlineData("Storage:BackupRetentionCount", false)]
     [InlineData("Operations:EventLog:RetentionDays", false)]
     [InlineData("Scrobbling:Enabled", false)]

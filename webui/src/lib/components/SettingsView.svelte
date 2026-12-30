@@ -263,7 +263,6 @@
   );
   const libraryGroups = $derived(
     [
-      group("downloads", "Downloads", pick("DOWNLOAD_MODE")),
       group("imported-playlists", "Imported playlists", sectionFor("spotify-import")),
       group("paths", "Folders", sectionFor("paths")),
     ].filter(item => item.fields.length),

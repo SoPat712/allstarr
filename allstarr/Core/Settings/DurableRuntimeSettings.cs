@@ -239,11 +239,9 @@ public static class RuntimeSettingCatalog
         Bool("Playback:ListenBrainzSimilarEnabled", "true");
         Bool("Playback:DeezerSimilarEnabled", "true");
         Bool("Lyrics:JellyfinWordGap", "true");
-        Text("Library:DownloadMode", choices: OneOf("Track", "Album"), bootstrap: "Jellyfin:DownloadMode");
         Text("Library:StorageMode", "Cache", OneOf("Cache", "Permanent"), bootstrap: "Jellyfin:StorageMode");
         Int("Library:CacheDurationHours", 1, 8760, "72", bootstrap: "Jellyfin:CacheDurationHours");
         Bool("ProviderAccounts:ListenersCanConnectOwnAccounts", "true");
-        Int("SpotifyApi:CacheDurationMinutes", 1, 10080);
         Text("SpotifyApi:PathfinderEndpoint", SpotifyApiSettings.DefaultPathfinderEndpoint,
             OneOf(SpotifyApiSettings.DefaultPathfinderEndpoint, "https://api-partner.spotify.com/pathfinder/v2/query"));
         Text("SpotifyApi:LibraryQueryHash", SpotifyApiSettings.DefaultLibraryQueryHash);
@@ -254,8 +252,7 @@ public static class RuntimeSettingCatalog
         Text("SpotifyApi:TotpSecretsUrl", SpotifyApiSettings.DefaultTotpSecretsUrl);
         Text("SpotifyApi:TokenEndpoint", SpotifyApiSettings.DefaultTokenEndpoint,
             OneOf(SpotifyApiSettings.DefaultTokenEndpoint, "https://api-partner.spotify.com/api/token"));
-        Bool("SpotifyApi:PreferIsrcMatching"); Bool("SpotifyImport:Enabled");
-        Int("SpotifyImport:MatchingIntervalHours", 0, 8760);
+        Bool("SpotifyImport:Enabled");
         Text("SpotifyImport:Playlists", maximumLength: 65536, allowEmpty: true);
         Bool("Scrobbling:Enabled"); Bool("Scrobbling:LocalTracksEnabled");
         Bool("Scrobbling:SyntheticLocalPlayedSignalEnabled"); Bool("Scrobbling:LastFm:Enabled");
@@ -1123,10 +1120,7 @@ public sealed class RuntimeSettingsLiveOptions
             case "SpotifyApi:HomeEndUserIntegration": _spotifyApi.HomeEndUserIntegration = (string)value; break;
             case "SpotifyApi:TotpSecretsUrl": _spotifyApi.TotpSecretsUrl = (string)value; break;
             case "SpotifyApi:TokenEndpoint": _spotifyApi.TokenEndpoint = (string)value; break;
-            case "SpotifyApi:CacheDurationMinutes": _spotifyApi.CacheDurationMinutes = (int)value; break;
-            case "SpotifyApi:PreferIsrcMatching": _spotifyApi.PreferIsrcMatching = (bool)value; break;
             case "SpotifyImport:Enabled": _spotifyImport.Enabled = (bool)value; break;
-            case "SpotifyImport:MatchingIntervalHours": _spotifyImport.MatchingIntervalHours = (int)value; break;
             case "SpotifyImport:Playlists": _spotifyImport.Playlists = SpotifyPlaylistConfigParser.Parse((string)value); break;
             case "Scrobbling:Enabled": _scrobbling.Enabled = (bool)value; break;
             case "Scrobbling:LocalTracksEnabled": _scrobbling.LocalTracksEnabled = (bool)value; break;
@@ -1138,7 +1132,6 @@ public sealed class RuntimeSettingsLiveOptions
             case "Playback:DeezerSimilarEnabled": _playback.DeezerSimilarEnabled = (bool)value; break;
             case "Library:EnableExternalPlaylists": SetBoth(item => item.EnableExternalPlaylists = (bool)value, item => item.EnableExternalPlaylists = (bool)value); break;
             case "Library:PlaylistsDirectory": SetBoth(item => item.PlaylistsDirectory = (string)value, item => item.PlaylistsDirectory = (string)value); break;
-            case "Library:DownloadMode": SetBoth(item => item.DownloadMode = Enum.Parse<DownloadMode>((string)value), item => item.DownloadMode = Enum.Parse<DownloadMode>((string)value)); break;
             case "Library:StorageMode": SetBoth(item => item.StorageMode = Enum.Parse<StorageMode>((string)value), item => item.StorageMode = Enum.Parse<StorageMode>((string)value)); break;
             case "Library:CacheDurationHours": SetBoth(item => item.CacheDurationHours = (int)value, item => item.CacheDurationHours = (int)value); break;
             // Library reads take the choice from configuration on every request, so it applies without a restart.

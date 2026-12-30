@@ -62,8 +62,6 @@ internal sealed class AdminUiProviders(
             Categories = ["playlist", "lyrics"],
             ConfigSchema =
             [
-                Field("SPOTIFY_API_CACHE_DURATION_MINUTES", "Cache minutes", "number", "spotifyApi.cacheDurationMinutes", min: 1),
-                Field("SPOTIFY_API_PREFER_ISRC_MATCHING", "Prefer ISRC matching", "toggle", "spotifyApi.preferIsrcMatching"),
                 Field("SPOTIFY_PATHFINDER_ENDPOINT", "Pathfinder endpoint", "text", "spotifyApi.pathfinderEndpoint", advanced: true, defaultValue: SpotifyApiSettings.DefaultPathfinderEndpoint),
                 Field("SPOTIFY_LIBRARY_QUERY_HASH", "Library query hash", "text", "spotifyApi.libraryQueryHash", advanced: true, defaultValue: SpotifyApiSettings.DefaultLibraryQueryHash),
                 Field("SPOTIFY_PLAYLIST_QUERY_HASH", "Playlist query hash", "text", "spotifyApi.playlistQueryHash", advanced: true, defaultValue: SpotifyApiSettings.DefaultPlaylistQueryHash),

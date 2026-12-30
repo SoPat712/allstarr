@@ -38,18 +38,6 @@ for (const width of [390, 1280]) {
                   ...provider,
                   connectionKind: "operator_managed",
                   configSchema: [
-                    {
-                      key: "SPOTIFY_API_CACHE_DURATION_MINUTES",
-                      label: "Cache minutes",
-                      type: "number",
-                      valuePath: "spotifyApi.cacheDurationMinutes",
-                    },
-                    {
-                      key: "SPOTIFY_API_PREFER_ISRC_MATCHING",
-                      label: "Prefer ISRC matching",
-                      type: "toggle",
-                      valuePath: "spotifyApi.preferIsrcMatching",
-                    },
                     ...overrides.map(([key, label, path, value]) => ({
                       key,
                       label,
@@ -76,8 +64,6 @@ for (const width of [390, 1280]) {
         json: {
           ...(responses["/api/admin/config"] as object),
           spotifyApi: {
-            cacheDurationMinutes: savedValues.SPOTIFY_API_CACHE_DURATION_MINUTES ?? 60,
-            preferIsrcMatching: true,
             ...Object.fromEntries(overrides.map(([key, , path]) => [path, savedValues[key] ?? "custom-override"])),
           },
         },
@@ -85,8 +71,6 @@ for (const width of [390, 1280]) {
     });
     await page.goto("#/integrations/services/spotify");
     const form = page.getByRole("form", { name: "Spotify settings" });
-    await expect(form.getByLabel("Cache minutes")).toBeVisible();
-    await expect(form.getByRole("checkbox", { name: "Prefer ISRC matching" })).toBeVisible();
     const advanced = form.locator("details");
     await expect(advanced).not.toHaveAttribute("open", "");
     await expect(form.getByLabel("Pathfinder endpoint", { exact: true })).toBeHidden();
@@ -98,12 +82,11 @@ for (const width of [390, 1280]) {
       await expect(form.getByRole("button", { name: `Reset ${label} to default`, exact: true })).toBeEnabled();
       await expect(form.locator(`input[name="${key}"]`)).toHaveValue(value);
     }
-    await expect.poll(() => saved).toBeDefined();
-    await form.getByLabel("Cache minutes").fill("45");
     if (width < 768) await expectContainedMobileGeometry(page);
-    await advanced.getByText("Advanced", { exact: true }).click();
-    await form.getByLabel("Cache minutes").press("Tab");
-    await expect.poll(() => saved).toEqual({ SPOTIFY_API_CACHE_DURATION_MINUTES: "45" });
+    const endpoint = form.getByLabel("Pathfinder endpoint", { exact: true });
+    await endpoint.fill("https://service.test/other");
+    await endpoint.press("Tab");
+    await expect.poll(() => saved).toEqual({ SPOTIFY_PATHFINDER_ENDPOINT: "https://service.test/other" });
   });
 }
 

@@ -33,11 +33,11 @@ public sealed class RuntimeEnvConfigurationTests : IDisposable
     public void MapEnvVarToConfiguration_MapsFlatKeyToNestedConfigKey()
     {
         var mappings = RuntimeEnvConfiguration
-            .MapEnvVarToConfiguration("SPOTIFY_IMPORT_MATCHING_INTERVAL_HOURS", "7")
+            .MapEnvVarToConfiguration("CACHE_LYRICS_DAYS", "7")
             .ToList();
 
         var mapping = Assert.Single(mappings);
-        Assert.Equal("SpotifyImport:MatchingIntervalHours", mapping.Key);
+        Assert.Equal("Cache:LyricsDays", mapping.Key);
         Assert.Equal("7", mapping.Value);
     }
 
@@ -93,6 +93,12 @@ public sealed class RuntimeEnvConfigurationTests : IDisposable
     [InlineData("Subsonic__MusicService", "SquidWTF")]
     [InlineData("SPOTIFY_API_RATE_LIMIT_DELAY_MS", "soon")]
     [InlineData("SpotifyApi__RateLimitDelayMs", "soon")]
+    [InlineData("SPOTIFY_API_CACHE_DURATION_MINUTES", "an hour")]
+    [InlineData("SPOTIFY_API_PREFER_ISRC_MATCHING", "maybe")]
+    [InlineData("SPOTIFY_IMPORT_MATCHING_INTERVAL_HOURS", "a day")]
+    [InlineData("DOWNLOAD_MODE", "Everything")]
+    [InlineData("Jellyfin__DownloadMode", "Everything")]
+    [InlineData("Subsonic__DownloadMode", "Everything")]
     [InlineData("CACHE_PLAYLIST_IMAGES_HOURS", "a week")]
     [InlineData("Cache__PlaylistImagesHours", "a week")]
     [InlineData("DEBUG_REDACT_SENSITIVE_REQUEST_VALUES", "false")]
@@ -107,6 +113,7 @@ public sealed class RuntimeEnvConfigurationTests : IDisposable
         AssertDefaults<JellyfinSettings>("Jellyfin");
         AssertDefaults<SubsonicSettings>("Subsonic");
         AssertDefaults<SpotifyApiSettings>("SpotifyApi");
+        AssertDefaults<SpotifyImportSettings>("SpotifyImport");
         Assert.Equal(20, configuration.GetSection("Cache").Get<CacheSettings>()!.LyricsDays);
 
         void AssertDefaults<T>(string section) where T : new() => Assert.Equal(
@@ -178,17 +185,17 @@ public sealed class RuntimeEnvConfigurationTests : IDisposable
     [Fact]
     public void AddDotEnvOverrides_OverridesEarlierConfigurationValues()
     {
-        File.WriteAllText(_envFilePath, "SPOTIFY_IMPORT_MATCHING_INTERVAL_HOURS=7\n");
+        File.WriteAllText(_envFilePath, "CACHE_LYRICS_DAYS=7\n");
 
         var configuration = new ConfigurationManager();
         configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["SpotifyImport:MatchingIntervalHours"] = "24"
+            ["Cache:LyricsDays"] = "24"
         });
 
         RuntimeEnvConfiguration.AddDotEnvOverrides(configuration, _envFilePath);
 
-        Assert.Equal(7, configuration.GetValue<int>("SpotifyImport:MatchingIntervalHours"));
+        Assert.Equal(7, configuration.GetValue<int>("Cache:LyricsDays"));
     }
 
     [Fact]

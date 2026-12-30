@@ -51,8 +51,6 @@ internal static class AdminUiConfigSections
                 helpText: "Allows listeners to add Personal provider accounts. Existing accounts remain usable and removable when turned off."),
             DeploymentField("BACKEND_TYPE", "Music server", "select", "backendType", ["Jellyfin", "Subsonic"]),
             Field("STORAGE_MODE", "Storage mode", "select", "library.storageMode", ["Permanent", "Cache"]),
-            Field("DOWNLOAD_MODE", "Downloads", "select", "library.downloadMode", ["Track", "Album"],
-                helpText: "What a download saves: just the song, or the whole album it is on."),
             Field("EXPLICIT_FILTER", "Explicit songs", "select", "explicitFilter", ["All", "ExplicitOnly", "CleanOnly"]),
             Field(
                 "MATCHING_LOCAL_PREFERENCE_PERCENT",
@@ -145,8 +143,7 @@ internal static class AdminUiConfigSections
         ]),
         Section("spotify-import", "Imported playlist matching",
         [
-            Field("SPOTIFY_IMPORT_ENABLED", "Enabled", "toggle", "spotifyImport.enabled"),
-            Field("SPOTIFY_IMPORT_MATCHING_INTERVAL_HOURS", "Matching interval hours", "number", "spotifyImport.matchingIntervalHours", min: 0)
+            Field("SPOTIFY_IMPORT_ENABLED", "Enabled", "toggle", "spotifyImport.enabled")
         ])
     ];
 

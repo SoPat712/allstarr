@@ -115,11 +115,12 @@ public sealed class AdminUiSourceSettingsTests
         var provider = Assert.Single(schema.Providers, item => item.Id == "spotify");
         Assert.Equal(expectedStatus, provider.Status);
         Assert.DoesNotContain(provider.ConfigSchema, field => field.Key == "SPOTIFY_API_ENABLED");
-        Assert.Equal(new[] { "SPOTIFY_API_CACHE_DURATION_MINUTES", "SPOTIFY_API_PREFER_ISRC_MATCHING" },
-            provider.ConfigSchema.Where(field => !field.Advanced).Select(field => field.Key));
-        var advanced = provider.ConfigSchema.Where(field => field.Advanced).ToArray();
-        Assert.Equal(6, advanced.Length);
-        Assert.All(advanced, field => Assert.False(string.IsNullOrWhiteSpace(JsonSerializer.Deserialize<string>(field.DefaultValueJson!))));
+        Assert.Equal(6, provider.ConfigSchema.Count);
+        Assert.All(provider.ConfigSchema, field =>
+        {
+            Assert.True(field.Advanced);
+            Assert.False(string.IsNullOrWhiteSpace(JsonSerializer.Deserialize<string>(field.DefaultValueJson!)));
+        });
         var musicBrainz = Assert.Single(schema.Providers, item => item.Id == "musicbrainz");
         Assert.Equal(mode == ProviderUseMode.Off ? "disabled" : "available", musicBrainz.Status);
         Assert.DoesNotContain(schema.Providers.SelectMany(item => item.ConfigSchema),

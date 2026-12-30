@@ -395,7 +395,6 @@ Settings save as you change them. Settings marked **Restarts Allstarr** restart 
 - **Libraries to use** picks which media-server libraries Allstarr reads. Changes apply without a restart.
 - **Prefer your own music when unsure** favors your library among matches that aren't certain. It never raises a match's confidence.
 - The [Adding to your library](#adding-to-your-library) settings live here too.
-- **Downloads**: **Just the song** or **Whole album**.
 - **Imported playlists** and **Folders** hold playlist matching and download paths.
 
 **Apps**

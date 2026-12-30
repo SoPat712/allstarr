@@ -19,7 +19,6 @@
   import { Switch } from "$lib/components/ui/switch";
   import { Button } from "$lib/components/ui/button";
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
-  import FilterSegments from "$lib/components/patterns/FilterSegments.svelte";
   import SelectField from "$lib/components/SelectField.svelte";
   import ThreeDetentSwitch from "$lib/components/ThreeDetentSwitch.svelte";
   import AudioQualityField from "$lib/components/AudioQualityField.svelte";
@@ -93,7 +92,7 @@
   const controlSize = (field: ConfigField): "compact" | "wide" | "block" =>
     field.type === "audio-quality" || (field.key === "BACKEND_MUSIC_LIBRARY_IDS" && libraries !== null)
       ? "block"
-      : field.key === "PLAYBACK_START_PREFERENCE" || field.key === "DOWNLOAD_MODE"
+      : field.key === "PLAYBACK_START_PREFERENCE"
         ? "wide"
         : "compact";
   const original = (field: ConfigField) => settingValue(config, field);
@@ -108,7 +107,6 @@
     saved[field.key] = false;
   }
   const options: Record<string, Record<string, string>> = {
-    DOWNLOAD_MODE: { Track: "Just the song", Album: "Whole album" },
     EXPLICIT_FILTER: { All: "Show everything", ExplicitOnly: "Hide clean/edited versions", CleanOnly: "Clean only" },
     STORAGE_MODE: { Cache: "Cache played songs", Permanent: "Do not cache playback" },
   };
@@ -413,15 +411,6 @@
               onchange={event => change(field, String(event.currentTarget.checked))}
             />
           </span>
-        {:else if field.key === "DOWNLOAD_MODE"}
-          <fieldset class="quality-control" disabled={busy}>
-            <FilterSegments
-              label={label(field)}
-              value={value(field)}
-              options={(field.options ?? []).map(next => ({ id: next, label: optionLabel(field, next) }))}
-              onchange={next => change(field, next)}
-            />
-          </fieldset>
         {:else if field.type === "select"}
           <SelectField
             name={field.key}
