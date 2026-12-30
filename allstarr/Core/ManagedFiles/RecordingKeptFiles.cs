@@ -88,15 +88,7 @@ public sealed partial class RecordingKeptFiles(
             new(new(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, false),
                 ProviderExplicitContentPolicy.Allow, true, true, true),
             "kept-publication", proof.CorrelationId, clock.UtcNow.AddMinutes(5), cancellationToken);
-        var link = await identities.ResolveAsync(execution,
-            new(source.ProviderId, ProviderResourceKind.Track, source.SourceExternalTrackId), cancellationToken);
-        if (link == null || link.Verification is not (ProviderIdentityVerification.Verified or ProviderIdentityVerification.Pinned) ||
-            link.VerificationMethod is "automatic-suggestion" or
-                ManualTrackAuthorityPolicy.ReleasedProviderVerificationMethod or ManualTrackAuthorityPolicy.ReplacedProviderVerificationMethod)
-            throw Denied();
-        var recording = await identities.ResolveRecordingAsync(actor, publication.RecordingId.ToString("D"), cancellationToken);
-        var sourceRecording = await identities.ResolveRecordingAsync(actor, link.CanonicalRecordingId.ToString("D"), cancellationToken);
-        if (recording == null || sourceRecording?.Id != recording.Id) throw Denied();
+        var (link, recording) = await ResolveSourceAsync(execution, source, publication.RecordingId, cancellationToken);
         await (audioVerifier ?? new allstarr.Core.Music.ProviderAudioVerifier()).VerifyFileAsync(source.SourcePath,
             new(source.MimeType ?? "application/octet-stream", source.Container ?? "unknown", source.Codec ?? "unknown",
                 source.Bitrate, source.SampleRate, source.BitDepth, source.Channels),
@@ -142,15 +134,7 @@ public sealed partial class RecordingKeptFiles(
                 await FenceFavoritePublicationAsync(db, publication, cancellationToken);
                 var refreshed = await AuthorizeAsync(publication, cancellationToken, proof.PlaylistAccess);
                 if (!SameSource(proof.Artifact, refreshed.Artifact)) throw Denied();
-                var currentLink = await db.ProviderTrackIdentities.AsNoTracking()
-                    .SingleOrDefaultAsync(item => item.Id == link.LinkId, cancellationToken);
-                if (currentLink == null || currentLink.Verification != link.Verification ||
-                    currentLink.VerificationMethod != link.VerificationMethod || currentLink.Scope != link.Scope ||
-                    currentLink.ProviderAccountId != link.ProviderAccountId || currentLink.ProviderId != source.ProviderId ||
-                    currentLink.ExternalId != source.SourceExternalTrackId) throw Denied();
-                var currentRecording = await identities.ResolveRecordingAsync(actor,
-                    currentLink.CanonicalRecordingId.ToString("D"), cancellationToken);
-                if (currentRecording?.Id != recording.Id) throw Denied();
+                await RequireUnchangedLinkAsync(db, actor, link, source, recording.Id, cancellationToken);
 
                 unavailable.Clear();
                 var winner = await FindCandidateAsync(db, files, records, recording.Id, true, cancellationToken,
@@ -233,6 +217,36 @@ public sealed partial class RecordingKeptFiles(
             if (provisional && prepared != null) await CleanupPendingAsync(prepared, pendingKey);
             throw;
         }
+    }
+
+    // The source's link to the recording it is published for; refused unless a person or the catalog confirmed it.
+    private async Task<(TrackIdentityResolution Link, CanonicalRecordingIdentity Recording)> ResolveSourceAsync(
+        ProviderExecutionContext execution, VerifiedProviderDownloadArtifact source, Guid recordingId, CancellationToken cancellationToken)
+    {
+        var link = await identities.ResolveAsync(execution,
+            new(source.ProviderId, ProviderResourceKind.Track, source.SourceExternalTrackId!), cancellationToken);
+        if (link == null || link.Verification is not (ProviderIdentityVerification.Verified or ProviderIdentityVerification.Pinned) ||
+            link.VerificationMethod is "automatic-suggestion" or
+                ManualTrackAuthorityPolicy.ReleasedProviderVerificationMethod or ManualTrackAuthorityPolicy.ReplacedProviderVerificationMethod)
+            throw Denied();
+        var recording = await identities.ResolveRecordingAsync(execution.Actor, recordingId.ToString("D"), cancellationToken);
+        var sourceRecording = await identities.ResolveRecordingAsync(execution.Actor, link.CanonicalRecordingId.ToString("D"), cancellationToken);
+        if (recording == null || sourceRecording?.Id != recording.Id) throw Denied();
+        return (link, recording);
+    }
+
+    private async Task RequireUnchangedLinkAsync(AllstarrDbContext db, ProviderActorContext actor, TrackIdentityResolution link,
+        VerifiedProviderDownloadArtifact source, Guid recordingId, CancellationToken cancellationToken)
+    {
+        var currentLink = await db.ProviderTrackIdentities.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.Id == link.LinkId, cancellationToken);
+        if (currentLink == null || currentLink.Verification != link.Verification ||
+            currentLink.VerificationMethod != link.VerificationMethod || currentLink.Scope != link.Scope ||
+            currentLink.ProviderAccountId != link.ProviderAccountId || currentLink.ProviderId != source.ProviderId ||
+            currentLink.ExternalId != source.SourceExternalTrackId) throw Denied();
+        var currentRecording = await identities.ResolveRecordingAsync(actor,
+            currentLink.CanonicalRecordingId.ToString("D"), cancellationToken);
+        if (currentRecording?.Id != recordingId) throw Denied();
     }
 
     public async Task<KeptRecordingFile?> FindBySourceAsync(ProviderActorContext actor,
