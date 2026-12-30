@@ -337,6 +337,10 @@ public sealed partial class LibraryPromotionService
         if (superseded != current) await jobs.RequestCancellationAsync(superseded, owner, token);
     }
 
+    /// <summary>One pass over an addition: what each of its steps reads and changes.</summary>
+    private sealed record AlbumPass(AllstarrDbContext Db, PromotionRunRecord Run, PromotionAlbumPlan Album, PromoteSongRequest Request,
+        ProtocolExecutionContext Owner, PromotionRoot Root, DurableJobExecutionContext Execution, CancellationToken Token);
+
     // The songs measured so far for the addition whose loudness is being measured. A review of one of its songs stops
     // the pass, and the next pass goes on from the next song instead of measuring a long album again. Passes take
     // turns, so only one touches it at a time.
@@ -352,291 +356,315 @@ public sealed partial class LibraryPromotionService
         var root = await roots.RequireAsync(request.RootId == Guid.Empty ? album.Profile.LibraryRootId ?? Guid.Empty : request.RootId,
             token, checkFreeSpace: false, backendLibraryId: request.BackendLibraryId);
         if (root.Path != run.RootPath) throw new PromotionException(PromotionFailure.PromotionChanged);
-        async Task Persist()
-        {
-            if (!await jobs.IsExecutionCurrentAsync(execution.Claim, token)) throw new OperationCanceledException();
-            run.PlanJson = JsonSerializer.Serialize(album);
-            run.Revision++;
-            await db.SaveChangesAsync(token);
-            await PublishRunAsync(run, token);
-        }
-        async Task Step(PromotionTrack track, string name, string outcome, string reason)
-        {
-            track.Step = name;
-            track.Reason = reason;
-            track.Steps.RemoveAll(item => item.Name == name);
-            track.Steps.Add(new(name, outcome, reason));
-            run.Step = name;
-            run.Reason = reason;
-            await Persist();
-            await execution.ReportProgressAsync(new(name, reason, album.Tracks.Count(item => item.Outcome is "Ready" or "Placed" or "Skipped"),
-                album.Tracks.Count, Track: track.Song.Title), token);
-        }
+        var pass = new AlbumPass(db, run, album, request, access.Context, root, execution, token);
         run.Outcome = "Running";
-        await Persist();
+        await PersistAsync(pass);
         foreach (var track in album.Tracks.Where(item => item.Outcome is not ("Skipped" or "Placed" or "Needs review")))
-        {
-            try
-            {
-                // The owner's access context lasts half a minute and a pass over an album can take far longer, so
-                // each song's lookups get a context of their own.
-                var owner = Renewed(access.Context, token);
-                if (track.PendingTags != null && track.PendingMetadataStep != null)
-                    await WriteTrackTagsAsync(run, track, track.PendingTags, Persist, token, track.PendingMetadataStep);
-                if (track.Outcome == "Ready") continue;
-                if (track.ArtifactId == null && await AlreadyInLibraryAsync(db, owner, request.BackendLibraryId, track, token))
-                {
-                    track.Outcome = "Skipped";
-                    await Step(track, "Dedupe", "Skipped", track.LibraryCopyItemId == null ? EarlierFileReason : "The recording is already in the backend library.");
-                    continue;
-                }
-                var workspace = TrackWorkspace(run.Id, track);
-                Directory.CreateDirectory(workspace);
-                PromotionRoots.RejectLinks(workspace);
-                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(workspace, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-                if (track.ArtifactId == null)
-                {
-                    var result = await promotionAcquisition.AcquireAsync(run.OwnerUserId, run.Id, track, album.Profile, token);
-                    track.WaitingUntil = result.WaitingUntil;
-                    if (result.Pending) { await Step(track, "Acquire", "Running", result.Reason); continue; }
-                    if (result.Artifact is not { } source)
-                    {
-                        track.Outcome = "Needs review";
-                        await Step(track, "Acquire", "Needs review", PromotionAudioFit.NoneFits(track) ?? result.Reason);
-                        continue;
-                    }
-                    if (!PromotionQuality.Accepts(album.Profile, source.Codec, source.BitDepth, source.SampleRate))
-                    {
-                        track.Outcome = "Needs review";
-                        await Step(track, "Acquire", "Needs review", "The acquired file is below the quality floor and cannot be approved.");
-                        continue;
-                    }
-                    // Another version than the one the tags describe is passed over like a source that failed.
-                    if (await DifferentVersionAsync(owner, track, source, token) is { } different)
-                    {
-                        track.Provider = source.ProviderId;
-                        track.ArtifactId = source.Id;
-                        track.Outcome = PromotionAudioFit.DifferentVersion;
-                        track.Reason = different;
-                        NextSource(track);
-                        await Step(track, "Acquire", "Running", different + " Trying the next source.");
-                        continue;
-                    }
-                    track.Extension = Path.GetExtension(source.SourcePath).ToLowerInvariant();
-                    track.WorkingFileName = "song" + track.Extension;
-                    track.Provider = source.ProviderId;
-                    track.Song.Codec = source.Codec;
-                    track.Song.BitDepth = source.BitDepth;
-                    track.Song.SampleRate = source.SampleRate;
-                    track.Lossy = !PromotionQuality.IsLossless(source.Codec);
-                    var destination = TrackPath(run.Id, track);
-                    await VerifyAsync(source.SourcePath, source.ContentSha256, source.Length, token);
-                    var partial = destination + ".partial";
-                    PromotionRoots.RejectLinks(partial);
-                    if (File.Exists(partial)) File.Delete(partial);
-                    await using (var input = File.OpenRead(source.SourcePath))
-                    await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                        await input.CopyToAsync(output, token);
-                    await VerifyAsync(partial, source.ContentSha256, source.Length, token);
-                    PromotionRoots.RejectLinks(destination);
-                    File.Move(partial, destination, true);
-                    track.ArtifactId = source.Id;
-                    track.ContentSha256 = source.ContentSha256;
-                    track.Length = source.Length;
-                    await Step(track, "Acquire", "Complete", result.Reason);
-                }
-                var path = TrackPath(run.Id, track);
-                if (!track.Steps.Any(item => item.Name == "Quality"))
-                {
-                    await VerifyAsync(path, track.ContentSha256!, track.Length, token);
-                    var quality = album.Profile.FakeLosslessCheck ? await analyzer.AnalyzeAsync(path, token) : null;
-                    track.QualityCheck = quality;
-                    // Only a finding holds a song. A screen that could not tell says nothing against the file, which
-                    // has already met the quality floor.
-                    var clean = quality == null || quality.Verdict is "standard" or "true-hi-res" or "unknown";
-                    if (!clean && track.ApprovedByUserId == null)
-                    {
-                        track.Outcome = "Needs review";
-                        await Step(track, "Quality", "Needs review", $"Audio quality screen: {quality!.Verdict}.");
-                        continue;
-                    }
-                    await Step(track, "Quality", "Complete", quality == null ? "Quality screen disabled by profile." : $"Audio quality screen: {quality.Verdict}.");
-                }
-                else if (track.Steps.Any(item => item.Name == "Quality" && item.Outcome == "Needs review"))
-                {
-                    await VerifyAsync(path, track.ContentSha256!, track.Length, token);
-                    if (track.ApprovedByUserId == null) { track.Outcome = "Needs review"; continue; }
-                    await Step(track, "Quality", "Complete", "Quality result accepted: " + track.ApprovalReason);
-                }
-                if (!track.Steps.Any(item => item.Name == "Ceiling"))
-                {
-                    track.Step = "Ceiling";
-                    await ConvertCeilingAsync(run, track, album.Profile, token);
-                    path = TrackPath(run.Id, track);
-                    await Step(track, "Ceiling", "Complete", "Audio is within the profile ceiling.");
-                }
-                if (!track.Steps.Any(item => item.Name == "Lyrics"))
-                {
-                    track.Step = "Lyrics";
-                    await VerifyAsync(path, track.ContentSha256!, track.Length, token);
-                    using (var file = TagLib.File.Create(path)) track.DurationMilliseconds = (long)file.Properties.Duration.TotalMilliseconds;
-                    var found = await PromotionLyricsAsync(owner, track, album.Profile, token);
-                    var lyricsStep = new PromotionTrackStep("Lyrics", found == null ? "None fits" : "Complete",
-                        found == null ? "No rank-1 lyrics version fits the measured file duration." : "Rank-1 lyrics fit the measured file duration.");
-                    if (found != null)
-                    {
-                        if (album.Profile.LyricsMode is "both" or ".lrc") await WritePrivateAsync(Path.ChangeExtension(path, ".lrc"), found, token);
-                    }
-                    // The tag everything reads as lyrics carries line times only. Word times go beside it in a tag of
-                    // their own, which Allstarr reads back from the file, and in the sidecar, which is read as written.
-                    var embedded = found != null && album.Profile.LyricsMode is "both" or "embedded" ? found : null;
-                    await WriteTrackTagsAsync(run, track, new()
-                    {
-                        ["lyrics"] = embedded == null ? "" : LyricsTiming.TagContent(embedded),
-                        ["wordlyrics"] = embedded != null && LyricsTiming.HasWordTimes(embedded) ? embedded : ""
-                    }, Persist, token, lyricsStep);
-                    await Step(track, lyricsStep.Name, lyricsStep.Outcome, lyricsStep.Reason);
-                }
-                if (!track.Steps.Any(item => item.Name == "Tags" && item.Outcome != "Running"))
-                {
-                    track.Step = "Tags";
-                    if (await AwaitMusicBrainzAsync(owner, request, album, Persist, token))
-                    {
-                        await Step(track, "Tags", "Running", MusicBrainzWaitReason);
-                        continue;
-                    }
-                    var tags = TrackTags(track, album.Profile);
-                    byte[]? coverBytes = null;
-                    if (artwork != null && album.Profile.CoverMode != "none" && track.Song.ExternalProvider != null && track.Song.ExternalId != null)
-                    {
-                        try { coverBytes = (await artwork.ResolveArtworkAsync($"ext-{track.Song.ExternalProvider}-song-{track.Song.ExternalId}", owner, token))?.Content; }
-                        // A cover that cannot be had in time leaves the file's own; it is no reason to fetch the song again.
-                        catch (Exception error) when (error is HttpRequestException or TimeoutException) { }
-                    }
-                    if (album.Profile.CoverMode != "none" && !PromotionCover.IsCover(coverBytes))
-                    {
-                        using var file = TagLib.File.Create(path);
-                        coverBytes = file.Tag.Pictures.FirstOrDefault()?.Data.Data;
-                    }
-                    // A file with no real cover gets none: a service's mark or a thumbnail is not written as one.
-                    if (PromotionCover.IsCover(coverBytes))
-                    {
-                        if (album.Profile.CoverMode is "both" or "embedded") tags["cover"] = Convert.ToBase64String(PromotionCover.Embedded(coverBytes, album.Profile.EmbeddedCoverSize));
-                        if (album.Profile.CoverMode is "both" or "cover.jpg" && PromotionCover.Jpeg(coverBytes) is { } jpeg)
-                            await WritePrivateBytesAsync(Path.Combine(workspace, "cover.jpg"), jpeg, token);
-                    }
-                    if (album.Profile.CoverMode is "none" or "cover.jpg" || !PromotionCover.IsCover(coverBytes)) tags["cover"] = "";
-                    // Says so when the names are the service's own: MusicBrainz had no release that agreed, or did not answer.
-                    var tagged = !album.Profile.MusicBrainzTags || track.Song.ProviderIds.ContainsKey("musicbrainz_releaseid")
-                        ? "Release metadata and profile artwork written."
-                        : "The service's own tags and profile artwork written; MusicBrainz gave no release for this song.";
-                    await WriteTrackTagsAsync(run, track, tags, Persist, token, new("Tags", "Complete", tagged));
-                    await Step(track, "Tags", "Complete", tagged);
-                }
-                track.Outcome = "Ready";
-                await Persist();
-            }
-            catch (Exception error) when (error is IOException or HttpRequestException or TimeoutException or
-                TagLib.CorruptFileException or TagLib.UnsupportedFormatException)
-            {
-                if (track.Provider != null)
-                {
-                    track.Reason = "The source could not be prepared; trying the next source.";
-                    NextSource(track);
-                    await Step(track, "Acquire", "Running", track.Reason);
-                }
-                else
-                {
-                    track.Outcome = "Needs review";
-                    await Step(track, track.Step, "Needs review", "This source could not be prepared; try another source or skip this song.");
-                }
-            }
-        }
+            await PrepareTrackAsync(pass, track);
         // An album reaches the library whole: while any song still has tries left, the ready ones wait in the addition's
         // own folder. Once every song is ready, or has had its tries, the ready ones are placed together.
-        if (album.Tracks.Any(item => item.Outcome == "Queued")) return await AwaitRemainingSongsAsync(run, album, Persist);
+        if (album.Tracks.Any(item => item.Outcome == "Queued")) return await AwaitRemainingSongsAsync(pass);
         var ready = album.Tracks.Where(item => item.Outcome == "Ready").ToArray();
-        var partialAlbum = album.Tracks.Any(item => item.Outcome is "Needs review" or "Placed");
         if (album.Profile.ReplayGain && ready.Any(item => !item.Steps.Any(step => step.Name == "ReplayGain")))
+            await WriteReplayGainAsync(pass, ready);
+        await PlaceReadyAsync(pass, ready);
+        await QueueHandoverAsync(pass);
+        run.ManagedFileId = album.Tracks.FirstOrDefault(item => item.ManagedFileId != null)?.ManagedFileId;
+        if (album.Tracks.Any(item => item.Outcome == "Needs review"))
         {
-            if (album.ReplayGainTags != null && ready.Any(item => !album.ReplayGainTags.ContainsKey(item.RecordingId)))
-                album.ReplayGainTags = null;
-            if (album.ReplayGainTags == null)
-            {
-                run.Step = "ReplayGain";
-                run.Reason = partialAlbum ? "Measuring track loudness and gain for the ready batch; the complete album is not available." : "Measuring track and album loudness and true peaks.";
-                foreach (var track in ready) track.Step = "ReplayGain";
-                await Persist();
-                foreach (var track in ready) await VerifyAsync(TrackPath(run.Id, track), track.ContentSha256!, track.Length, token);
-                if (measured.Run != run.Id) measured = (run.Id, []);
-                var gain = await (replayGain ?? new PromotionReplayGain(conversions)).AnalyzeAsync(ready.Select(track => TrackPath(run.Id, track)).ToArray(), token, measured.Songs);
-                measured = default;
-                album.ReplayGainTags = ready.Select((track, index) => (track.RecordingId, Tags: gain.Tracks[index].Tags.Concat(gain.AlbumTags).ToDictionary(item => item.Key, item => item.Value)))
-                    .ToDictionary(item => item.RecordingId, item => item.Tags);
-                await RememberTransitionsAsync(run.OwnerUserId, ready.Select(track => track.RecordingId).ToArray(), gain, token);
-                await Persist();
-            }
-            foreach (var track in ready.Where(item => !item.Steps.Any(step => step.Name == "ReplayGain")))
-            {
-                var gainReason = partialAlbum ? "Track gain and ready-batch group gain measured at the -18 LUFS reference with true peak; this is not complete album gain." :
-                    "Track and album gain measured at the -18 LUFS reference with true peak.";
-                await WriteTrackTagsAsync(run, track, album.ReplayGainTags[track.RecordingId], Persist, token,
-                    new("ReplayGain", "Complete", gainReason));
-                await Step(track, "ReplayGain", "Complete", gainReason);
-            }
-            album.ReplayGainComplete = true;
-            await Persist();
+            run.Outcome = "Needs review";
+            run.Reason = "Ready songs were placed; review the held songs individually. " +
+                MissingSongs(album.Tracks.Where(item => item.Outcome == "Needs review"));
+            await PersistAsync(pass);
+            return DurableJobCompletion.Success();
         }
-        var unplaced = ready.Where(item => item.ManagedFileId == null).ToArray();
-        if (unplaced.Length > 0) roots.RequireFreeSpace(root.Path, unplaced.Sum(item => item.Length));
-        async Task Hold(PromotionTrack track, Exception error)
+        run.Outcome = "Placed";
+        run.Step = "Refresh";
+        run.Reason = album.Tracks.All(item => item.Outcome == "Skipped") ? "All tracks were skipped." : "Placement complete; refresh and recording handover queued.";
+        await PersistAsync(pass);
+        Cleanup(run.Id);
+        return DurableJobCompletion.Success();
+    }
+
+    private async Task PersistAsync(AlbumPass pass)
+    {
+        if (!await jobs.IsExecutionCurrentAsync(pass.Execution.Claim, pass.Token)) throw new OperationCanceledException();
+        pass.Run.PlanJson = JsonSerializer.Serialize(pass.Album);
+        pass.Run.Revision++;
+        await pass.Db.SaveChangesAsync(pass.Token);
+        await PublishRunAsync(pass.Run, pass.Token);
+    }
+
+    private async Task StepAsync(AlbumPass pass, PromotionTrack track, string name, string outcome, string reason)
+    {
+        track.Step = name;
+        track.Reason = reason;
+        track.Steps.RemoveAll(item => item.Name == name);
+        track.Steps.Add(new(name, outcome, reason));
+        pass.Run.Step = name;
+        pass.Run.Reason = reason;
+        await PersistAsync(pass);
+        await pass.Execution.ReportProgressAsync(new(name, reason, pass.Album.Tracks.Count(item => item.Outcome is "Ready" or "Placed" or "Skipped"),
+            pass.Album.Tracks.Count, Track: track.Song.Title), pass.Token);
+    }
+
+    // Takes one song from its source to a checked, tagged file in the addition's own folder. A song that has to wait, is
+    // held or moves to its next source stops here; the pass goes on with the others.
+    private async Task PrepareTrackAsync(AlbumPass pass, PromotionTrack track)
+    {
+        try
         {
-            track.Outcome = "Needs review";
-            if (error is PromotionException held)
+            // The owner's access context lasts half a minute and a pass over an album can take far longer, so
+            // each song's lookups get a context of their own.
+            var owner = Renewed(pass.Owner, pass.Token);
+            if (track.PendingTags != null && track.PendingMetadataStep != null)
+                await WriteTrackTagsAsync(pass, track, track.PendingTags, track.PendingMetadataStep);
+            if (track.Outcome == "Ready") return;
+            if (track.ArtifactId == null && await AlreadyInLibraryAsync(pass.Db, owner, pass.Request.BackendLibraryId, track, pass.Token))
             {
-                await Step(track, "Placement", "Needs review", held.Message);
+                track.Outcome = "Skipped";
+                await StepAsync(pass, track, "Dedupe", "Skipped", track.LibraryCopyItemId == null ? EarlierFileReason : "The recording is already in the backend library.");
                 return;
             }
-            // What the folder answered, such as a network share that dropped or refused the write, says what to check.
-            var detail = SafeOperationalText.Sanitize(error.Message, 300)?.TrimEnd('.');
-            logger?.LogWarning("Addition {RunId} could not write a song to the library folder ({Kind}): {Detail}",
-                run.Id, error.GetType().Name, detail ?? "no detail");
-            await Step(track, "Placement", "Needs review", detail == null
-                ? "This song could not be written to the library folder. Check the folder, then resume the addition."
-                : $"This song could not be written to the library folder: {detail}. Check the folder, then resume the addition.");
+            var workspace = TrackWorkspace(pass.Run.Id, track);
+            Directory.CreateDirectory(workspace);
+            PromotionRoots.RejectLinks(workspace);
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(workspace, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            if (track.ArtifactId == null && !await AcquireTrackAsync(pass, track, owner)) return;
+            var path = TrackPath(pass.Run.Id, track);
+            if (!await PassesQualityAsync(pass, track, path)) return;
+            if (!track.Steps.Any(item => item.Name == "Ceiling"))
+            {
+                track.Step = "Ceiling";
+                await ConvertCeilingAsync(pass.Run, track, pass.Album.Profile, pass.Token);
+                path = TrackPath(pass.Run.Id, track);
+                await StepAsync(pass, track, "Ceiling", "Complete", "Audio is within the profile ceiling.");
+            }
+            if (!track.Steps.Any(item => item.Name == "Lyrics")) await WriteLyricsAsync(pass, track, owner, path);
+            if (!track.Steps.Any(item => item.Name == "Tags" && item.Outcome != "Running") && !await WriteReleaseTagsAsync(pass, track, owner, path)) return;
+            track.Outcome = "Ready";
+            await PersistAsync(pass);
         }
-        // One song the library folder will not take is held on its own; the others are still placed and the addition
-        // can be resumed once the folder is sorted out.
-        static bool Holdable(Exception error) => error is IOException || error is PromotionException
+        catch (Exception error) when (error is IOException or HttpRequestException or TimeoutException or
+            TagLib.CorruptFileException or TagLib.UnsupportedFormatException)
         {
-            Failure: PromotionFailure.DestinationChoiceRequired or PromotionFailure.ExistingAlbumLayoutMismatch or
-                PromotionFailure.NamingMetadataMissing or PromotionFailure.SourceChanged
-        };
+            if (track.Provider != null)
+            {
+                track.Reason = "The source could not be prepared; trying the next source.";
+                NextSource(track);
+                await StepAsync(pass, track, "Acquire", "Running", track.Reason);
+            }
+            else
+            {
+                track.Outcome = "Needs review";
+                await StepAsync(pass, track, track.Step, "Needs review", "This source could not be prepared; try another source or skip this song.");
+            }
+        }
+    }
+
+    // Copies the song's source into the addition's folder; false when it still has to be downloaded, nothing fits or the
+    // next source is up.
+    private async Task<bool> AcquireTrackAsync(AlbumPass pass, PromotionTrack track, ProtocolExecutionContext owner)
+    {
+        var result = await promotionAcquisition.AcquireAsync(pass.Run.OwnerUserId, pass.Run.Id, track, pass.Album.Profile, pass.Token);
+        track.WaitingUntil = result.WaitingUntil;
+        if (result.Pending) { await StepAsync(pass, track, "Acquire", "Running", result.Reason); return false; }
+        if (result.Artifact is not { } source)
+        {
+            track.Outcome = "Needs review";
+            await StepAsync(pass, track, "Acquire", "Needs review", PromotionAudioFit.NoneFits(track) ?? result.Reason);
+            return false;
+        }
+        if (!PromotionQuality.Accepts(pass.Album.Profile, source.Codec, source.BitDepth, source.SampleRate))
+        {
+            track.Outcome = "Needs review";
+            await StepAsync(pass, track, "Acquire", "Needs review", "The acquired file is below the quality floor and cannot be approved.");
+            return false;
+        }
+        // Another version than the one the tags describe is passed over like a source that failed.
+        if (await DifferentVersionAsync(owner, track, source, pass.Token) is { } different)
+        {
+            track.Provider = source.ProviderId;
+            track.ArtifactId = source.Id;
+            track.Outcome = PromotionAudioFit.DifferentVersion;
+            track.Reason = different;
+            NextSource(track);
+            await StepAsync(pass, track, "Acquire", "Running", different + " Trying the next source.");
+            return false;
+        }
+        track.Extension = Path.GetExtension(source.SourcePath).ToLowerInvariant();
+        track.WorkingFileName = "song" + track.Extension;
+        track.Provider = source.ProviderId;
+        track.Song.Codec = source.Codec;
+        track.Song.BitDepth = source.BitDepth;
+        track.Song.SampleRate = source.SampleRate;
+        track.Lossy = !PromotionQuality.IsLossless(source.Codec);
+        var destination = TrackPath(pass.Run.Id, track);
+        await VerifyAsync(source.SourcePath, source.ContentSha256, source.Length, pass.Token);
+        var partial = destination + ".partial";
+        PromotionRoots.RejectLinks(partial);
+        if (File.Exists(partial)) File.Delete(partial);
+        await using (var input = File.OpenRead(source.SourcePath))
+        await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            await input.CopyToAsync(output, pass.Token);
+        await VerifyAsync(partial, source.ContentSha256, source.Length, pass.Token);
+        PromotionRoots.RejectLinks(destination);
+        File.Move(partial, destination, true);
+        track.ArtifactId = source.Id;
+        track.ContentSha256 = source.ContentSha256;
+        track.Length = source.Length;
+        await StepAsync(pass, track, "Acquire", "Complete", result.Reason);
+        return true;
+    }
+
+    // False when the song is held for a review of its quality.
+    private async Task<bool> PassesQualityAsync(AlbumPass pass, PromotionTrack track, string path)
+    {
+        if (!track.Steps.Any(item => item.Name == "Quality"))
+        {
+            await VerifyAsync(path, track.ContentSha256!, track.Length, pass.Token);
+            var quality = pass.Album.Profile.FakeLosslessCheck ? await analyzer.AnalyzeAsync(path, pass.Token) : null;
+            track.QualityCheck = quality;
+            // Only a finding holds a song. A screen that could not tell says nothing against the file, which
+            // has already met the quality floor.
+            var clean = quality == null || quality.Verdict is "standard" or "true-hi-res" or "unknown";
+            if (!clean && track.ApprovedByUserId == null)
+            {
+                track.Outcome = "Needs review";
+                await StepAsync(pass, track, "Quality", "Needs review", $"Audio quality screen: {quality!.Verdict}.");
+                return false;
+            }
+            await StepAsync(pass, track, "Quality", "Complete", quality == null ? "Quality screen disabled by profile." : $"Audio quality screen: {quality.Verdict}.");
+        }
+        else if (track.Steps.Any(item => item.Name == "Quality" && item.Outcome == "Needs review"))
+        {
+            await VerifyAsync(path, track.ContentSha256!, track.Length, pass.Token);
+            if (track.ApprovedByUserId == null) { track.Outcome = "Needs review"; return false; }
+            await StepAsync(pass, track, "Quality", "Complete", "Quality result accepted: " + track.ApprovalReason);
+        }
+        return true;
+    }
+
+    private async Task WriteLyricsAsync(AlbumPass pass, PromotionTrack track, ProtocolExecutionContext owner, string path)
+    {
+        track.Step = "Lyrics";
+        await VerifyAsync(path, track.ContentSha256!, track.Length, pass.Token);
+        using (var file = TagLib.File.Create(path)) track.DurationMilliseconds = (long)file.Properties.Duration.TotalMilliseconds;
+        var found = await PromotionLyricsAsync(owner, track, pass.Album.Profile, pass.Token);
+        var lyricsStep = new PromotionTrackStep("Lyrics", found == null ? "None fits" : "Complete",
+            found == null ? "No rank-1 lyrics version fits the measured file duration." : "Rank-1 lyrics fit the measured file duration.");
+        if (found != null && pass.Album.Profile.LyricsMode is "both" or ".lrc") await WritePrivateAsync(Path.ChangeExtension(path, ".lrc"), found, pass.Token);
+        // The tag everything reads as lyrics carries line times only. Word times go beside it in a tag of
+        // their own, which Allstarr reads back from the file, and in the sidecar, which is read as written.
+        var embedded = found != null && pass.Album.Profile.LyricsMode is "both" or "embedded" ? found : null;
+        await WriteTrackTagsAsync(pass, track, new()
+        {
+            ["lyrics"] = embedded == null ? "" : LyricsTiming.TagContent(embedded),
+            ["wordlyrics"] = embedded != null && LyricsTiming.HasWordTimes(embedded) ? embedded : ""
+        }, lyricsStep);
+        await StepAsync(pass, track, lyricsStep.Name, lyricsStep.Outcome, lyricsStep.Reason);
+    }
+
+    // False while MusicBrainz is asked again for the names.
+    private async Task<bool> WriteReleaseTagsAsync(AlbumPass pass, PromotionTrack track, ProtocolExecutionContext owner, string path)
+    {
+        track.Step = "Tags";
+        if (await AwaitMusicBrainzAsync(pass, owner))
+        {
+            await StepAsync(pass, track, "Tags", "Running", MusicBrainzWaitReason);
+            return false;
+        }
+        var tags = TrackTags(track, pass.Album.Profile);
+        byte[]? coverBytes = null;
+        if (artwork != null && pass.Album.Profile.CoverMode != "none" && track.Song.ExternalProvider != null && track.Song.ExternalId != null)
+        {
+            try { coverBytes = (await artwork.ResolveArtworkAsync($"ext-{track.Song.ExternalProvider}-song-{track.Song.ExternalId}", owner, pass.Token))?.Content; }
+            // A cover that cannot be had in time leaves the file's own; it is no reason to fetch the song again.
+            catch (Exception error) when (error is HttpRequestException or TimeoutException) { }
+        }
+        if (pass.Album.Profile.CoverMode != "none" && !PromotionCover.IsCover(coverBytes))
+        {
+            using var file = TagLib.File.Create(path);
+            coverBytes = file.Tag.Pictures.FirstOrDefault()?.Data.Data;
+        }
+        // A file with no real cover gets none: a service's mark or a thumbnail is not written as one.
+        if (PromotionCover.IsCover(coverBytes))
+        {
+            if (pass.Album.Profile.CoverMode is "both" or "embedded") tags["cover"] = Convert.ToBase64String(PromotionCover.Embedded(coverBytes, pass.Album.Profile.EmbeddedCoverSize));
+            if (pass.Album.Profile.CoverMode is "both" or "cover.jpg" && PromotionCover.Jpeg(coverBytes) is { } jpeg)
+                await WritePrivateBytesAsync(Path.Combine(Path.GetDirectoryName(path)!, "cover.jpg"), jpeg, pass.Token);
+        }
+        if (pass.Album.Profile.CoverMode is "none" or "cover.jpg" || !PromotionCover.IsCover(coverBytes)) tags["cover"] = "";
+        // Says so when the names are the service's own: MusicBrainz had no release that agreed, or did not answer.
+        var tagged = !pass.Album.Profile.MusicBrainzTags || track.Song.ProviderIds.ContainsKey("musicbrainz_releaseid")
+            ? "Release metadata and profile artwork written."
+            : "The service's own tags and profile artwork written; MusicBrainz gave no release for this song.";
+        await WriteTrackTagsAsync(pass, track, tags, new("Tags", "Complete", tagged));
+        await StepAsync(pass, track, "Tags", "Complete", tagged);
+        return true;
+    }
+
+    private async Task WriteReplayGainAsync(AlbumPass pass, PromotionTrack[] ready)
+    {
+        var partialAlbum = pass.Album.Tracks.Any(item => item.Outcome is "Needs review" or "Placed");
+        if (pass.Album.ReplayGainTags != null && ready.Any(item => !pass.Album.ReplayGainTags.ContainsKey(item.RecordingId)))
+            pass.Album.ReplayGainTags = null;
+        if (pass.Album.ReplayGainTags == null)
+        {
+            pass.Run.Step = "ReplayGain";
+            pass.Run.Reason = partialAlbum ? "Measuring track loudness and gain for the ready batch; the complete album is not available." : "Measuring track and album loudness and true peaks.";
+            foreach (var track in ready) track.Step = "ReplayGain";
+            await PersistAsync(pass);
+            foreach (var track in ready) await VerifyAsync(TrackPath(pass.Run.Id, track), track.ContentSha256!, track.Length, pass.Token);
+            if (measured.Run != pass.Run.Id) measured = (pass.Run.Id, []);
+            var gain = await (replayGain ?? new PromotionReplayGain(conversions)).AnalyzeAsync(ready.Select(track => TrackPath(pass.Run.Id, track)).ToArray(), pass.Token, measured.Songs);
+            measured = default;
+            pass.Album.ReplayGainTags = ready.Select((track, index) => (track.RecordingId, Tags: gain.Tracks[index].Tags.Concat(gain.AlbumTags).ToDictionary(item => item.Key, item => item.Value)))
+                .ToDictionary(item => item.RecordingId, item => item.Tags);
+            await RememberTransitionsAsync(pass.Run.OwnerUserId, ready.Select(track => track.RecordingId).ToArray(), gain, pass.Token);
+            await PersistAsync(pass);
+        }
+        foreach (var track in ready.Where(item => !item.Steps.Any(step => step.Name == "ReplayGain")))
+        {
+            var gainReason = partialAlbum ? "Track gain and ready-batch group gain measured at the -18 LUFS reference with true peak; this is not complete album gain." :
+                "Track and album gain measured at the -18 LUFS reference with true peak.";
+            await WriteTrackTagsAsync(pass, track, pass.Album.ReplayGainTags[track.RecordingId],
+                new("ReplayGain", "Complete", gainReason));
+            await StepAsync(pass, track, "ReplayGain", "Complete", gainReason);
+        }
+        pass.Album.ReplayGainComplete = true;
+        await PersistAsync(pass);
+    }
+
+    private async Task PlaceReadyAsync(AlbumPass pass, PromotionTrack[] ready)
+    {
+        var unplaced = ready.Where(item => item.ManagedFileId == null).ToArray();
+        if (unplaced.Length > 0) roots.RequireFreeSpace(pass.Root.Path, unplaced.Sum(item => item.Length));
         var batch = new List<(PromotionTrack Track, PromotionPlacement Placement)>();
         foreach (var track in unplaced)
         {
             try
             {
-                var current = await libraryAccess.ResolveUserAsync(run.OwnerUserId, token);
-                if (current.Context == null || !current.Access.Allows(request.BackendLibraryId)) throw new UnauthorizedAccessException();
-                await VerifyAsync(TrackPath(run.Id, track), track.ContentSha256!, track.Length, token);
-                var destination = await PromotionDestinationNaming.ResolveAsync(db, current.Context, current.Access, root, album.Profile, track.Song, request.NamingYear, token);
+                var current = await libraryAccess.ResolveUserAsync(pass.Run.OwnerUserId, pass.Token);
+                if (current.Context == null || !current.Access.Allows(pass.Request.BackendLibraryId)) throw new UnauthorizedAccessException();
+                await VerifyAsync(TrackPath(pass.Run.Id, track), track.ContentSha256!, track.Length, pass.Token);
+                var destination = await PromotionDestinationNaming.ResolveAsync(pass.Db, current.Context, current.Access, pass.Root, pass.Album.Profile, track.Song, pass.Request.NamingYear, pass.Token);
                 if (destination.RequiresChoice) throw new PromotionException(PromotionFailure.DestinationChoiceRequired);
-                var relative = PromotionNaming.RenderForPromotion(album.Profile.NamingScript, PromotionSongFields.FromSong(track.Song, track.Extension, namingYear: request.NamingYear)).RelativePath
+                var relative = PromotionNaming.RenderForPromotion(pass.Album.Profile.NamingScript, PromotionSongFields.FromSong(track.Song, track.Extension, namingYear: pass.Request.NamingYear)).RelativePath
                     ?? throw new ArgumentException("The naming script does not produce a safe path.");
                 batch.Add((track, new(new(
-                    new(root.Id, root.Path, run.OwnerUserId), TrackPath(run.Id, track), album.Profile.NamingScript,
+                    new(pass.Root.Id, pass.Root.Path, pass.Run.OwnerUserId), TrackPath(pass.Run.Id, track), pass.Album.Profile.NamingScript,
                     new(track.Song.Title, track.Song.Artist, track.Song.Album, track.Song.AlbumArtist, Year: track.Song.Year, Track: track.Song.Track, Extension: track.Extension!),
-                    execution.Claim.JobId, ManagedFileScopeKey.Create(run.OwnerUserId, root.Id), true, false, track.ContentSha256!, track.Length)
-                { ReferenceKey = $"promotion:{run.Id:N}:{track.RecordingId:N}" }, relative)));
+                    pass.Execution.Claim.JobId, ManagedFileScopeKey.Create(pass.Run.OwnerUserId, pass.Root.Id), true, false, track.ContentSha256!, track.Length)
+                { ReferenceKey = $"promotion:{pass.Run.Id:N}:{track.RecordingId:N}" }, relative)));
             }
-            catch (Exception error) when (Holdable(error)) { await Hold(track, error); }
+            catch (Exception error) when (Holdable(error)) { await HoldAsync(pass, track, error); }
         }
         if (batch.Count > 0)
         {
             using var scope = scopes.CreateScope();
             var outcomes = await scope.ServiceProvider.GetRequiredService<FilePlacementService>()
-                .PlacePromotionBatchAsync(batch.Select(item => item.Placement).ToArray(), token);
+                .PlacePromotionBatchAsync(batch.Select(item => item.Placement).ToArray(), pass.Token);
             for (var index = 0; index < batch.Count; index++)
             {
                 if (outcomes[index].Result is { } placed)
@@ -645,48 +673,63 @@ public sealed partial class LibraryPromotionService
                     batch[index].Track.DestinationPath = placed.File.CanonicalPath;
                 }
             }
-            await Persist();
+            await PersistAsync(pass);
             for (var index = 0; index < batch.Count; index++)
-                if (outcomes[index].Error is { } error) await Hold(batch[index].Track, error);
+                if (outcomes[index].Error is { } error) await HoldAsync(pass, batch[index].Track, error);
         }
         foreach (var track in ready.Where(item => item.ManagedFileId != null && item.Outcome == "Ready"))
         {
             try
             {
-                await PlaceSidecarsAsync(run.Id, track, token);
+                await PlaceSidecarsAsync(pass.Run.Id, track, pass.Token);
                 track.Outcome = "Placed";
-                await Step(track, "Placement", "Complete", "Placed with a durable library reference.");
+                await StepAsync(pass, track, "Placement", "Complete", "Placed with a durable library reference.");
             }
-            catch (Exception error) when (Holdable(error)) { await Hold(track, error); }
+            catch (Exception error) when (Holdable(error)) { await HoldAsync(pass, track, error); }
         }
-        var handoverTracks = album.Tracks.Where(item => item.RefreshJobId == null &&
+    }
+
+    private async Task HoldAsync(AlbumPass pass, PromotionTrack track, Exception error)
+    {
+        track.Outcome = "Needs review";
+        if (error is PromotionException held)
+        {
+            await StepAsync(pass, track, "Placement", "Needs review", held.Message);
+            return;
+        }
+        // What the folder answered, such as a network share that dropped or refused the write, says what to check.
+        var detail = SafeOperationalText.Sanitize(error.Message, 300)?.TrimEnd('.');
+        logger?.LogWarning("Addition {RunId} could not write a song to the library folder ({Kind}): {Detail}",
+            pass.Run.Id, error.GetType().Name, detail ?? "no detail");
+        await StepAsync(pass, track, "Placement", "Needs review", detail == null
+            ? "This song could not be written to the library folder. Check the folder, then resume the addition."
+            : $"This song could not be written to the library folder: {detail}. Check the folder, then resume the addition.");
+    }
+
+    // One song the library folder will not take is held on its own; the others are still placed and the addition
+    // can be resumed once the folder is sorted out.
+    private static bool Holdable(Exception error) => error is IOException || error is PromotionException
+    {
+        Failure: PromotionFailure.DestinationChoiceRequired or PromotionFailure.ExistingAlbumLayoutMismatch or
+            PromotionFailure.NamingMetadataMissing or PromotionFailure.SourceChanged
+    };
+
+    // Asks the media server to look for what was placed, and moves playlists, hearts and history over once it has.
+    private async Task QueueHandoverAsync(AlbumPass pass)
+    {
+        var handoverTracks = pass.Album.Tracks.Where(item => item.RefreshJobId == null &&
             (item.Outcome == "Placed" || item.Steps.Any(step => step.Name == "Dedupe"))).ToArray();
         var handoverRecordings = handoverTracks.Select(item => item.RecordingId).Distinct().ToArray();
         if (handoverRecordings.Length > 0)
         {
             var batchHash = Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
                 string.Join('-', handoverRecordings.Order().Select(id => id.ToString("N"))))));
-            var batchKey = album.RefreshJobId == null ? $"promotion:{run.Id:N}" : $"promotion:{run.Id:N}:batch:{batchHash}";
+            var batchKey = pass.Album.RefreshJobId == null ? $"promotion:{pass.Run.Id:N}" : $"promotion:{pass.Run.Id:N}:batch:{batchHash}";
             var queued = await jobs.EnqueueAsync(new DurableJobEnqueueRequest<BackendLibraryRefreshJobPayload>("library.refresh",
-                batchKey, HandoverPayload(run, album, request, access.Context, handoverTracks), run.OwnerUserId), token);
-            album.RefreshJobId = queued.JobId;
+                batchKey, HandoverPayload(pass.Run, pass.Album, pass.Request, pass.Owner, handoverTracks), pass.Run.OwnerUserId), pass.Token);
+            pass.Album.RefreshJobId = queued.JobId;
             foreach (var track in handoverTracks) track.RefreshJobId = queued.JobId;
         }
-        run.ManagedFileId = album.Tracks.FirstOrDefault(item => item.ManagedFileId != null)?.ManagedFileId;
-        if (album.Tracks.Any(item => item.Outcome == "Needs review"))
-        {
-            run.Outcome = "Needs review";
-            run.Reason = "Ready songs were placed; review the held songs individually. " +
-                MissingSongs(album.Tracks.Where(item => item.Outcome == "Needs review"));
-            await Persist();
-            return DurableJobCompletion.Success();
-        }
-        run.Outcome = "Placed";
-        run.Step = "Refresh";
-        run.Reason = album.Tracks.All(item => item.Outcome == "Skipped") ? "All tracks were skipped." : "Placement complete; refresh and recording handover queued.";
-        await Persist();
-        Cleanup(run.Id);
-        return DurableJobCompletion.Success();
     }
 
     // Songs placed or found in the library are handed over by where their file is, or by the library's own id for a
@@ -705,8 +748,9 @@ public sealed partial class LibraryPromotionService
                 .GroupBy(item => item.RecordingId).ToDictionary(group => group.Key, group => group.First().LibraryCopyItemId!)
         };
 
-    private async Task<DurableJobCompletion> AwaitRemainingSongsAsync(PromotionRunRecord run, PromotionAlbumPlan album, Func<Task> persist)
+    private async Task<DurableJobCompletion> AwaitRemainingSongsAsync(AlbumPass pass)
     {
+        var (run, album) = (pass.Run, pass.Album);
         var waiting = album.Tracks.Where(item => item.Outcome == "Queued").ToArray();
         var naming = album.MusicBrainzUnansweredAt != null && waiting.All(item => item.Step == "Tags");
         run.Outcome = "Running";
@@ -714,7 +758,7 @@ public sealed partial class LibraryPromotionService
         var ready = album.Tracks.Count(item => item.Outcome == "Ready");
         run.Reason = naming ? MusicBrainzWaitReason : ready == 0 ? "Waiting for the managed downloads." :
             $"{ready} of {album.Tracks.Count(item => item.Outcome != "Skipped")} songs are ready; they go into the library together once the rest are.";
-        await persist();
+        await PersistAsync(pass);
         // Songs that wait their turn on a paced account start at known times; the addition checks back then without
         // spending its waiting budget, however long the turn. A turn that has come while its download has not started
         // yet is looked at again shortly: waiting for it would bring this pass straight back, again and again, while the
@@ -758,15 +802,15 @@ public sealed partial class LibraryPromotionService
     private const string MusicBrainzWaitReason = "MusicBrainz did not answer; asking it again before the tags are written.";
     internal static readonly TimeSpan MusicBrainzWait = TimeSpan.FromMinutes(10), MusicBrainzAskEvery = TimeSpan.FromMinutes(3);
 
-    private async Task<bool> AwaitMusicBrainzAsync(ProtocolExecutionContext context, PromoteSongRequest request, PromotionAlbumPlan album,
-        Func<Task> persist, CancellationToken token)
+    private async Task<bool> AwaitMusicBrainzAsync(AlbumPass pass, ProtocolExecutionContext context)
     {
+        var album = pass.Album;
         if (album.MusicBrainzUnansweredAt is not { } since) return false;
         var clock = time ?? TimeProvider.System;
         if (album.MusicBrainzAskedAt is { } asked && clock.GetUtcNow() - asked < MusicBrainzAskEvery && clock.GetUtcNow() - since < MusicBrainzWait)
             return true;
         IReadOnlyList<Song>? named = null;
-        try { named = await promotionCatalog.ResolveAsync(context, request.RecordingId, Unit(request, album.Profile), token); }
+        try { named = await promotionCatalog.ResolveAsync(context, pass.Request.RecordingId, Unit(pass.Request, album.Profile), pass.Token); }
         catch (Exception error) when (error is PromotionException or InvalidOperationException or KeyNotFoundException or HttpRequestException or TimeoutException) { }
         album.MusicBrainzAskedAt = clock.GetUtcNow();
         if (named != null && !PromotionCatalog.MusicBrainzUnanswered(named))
@@ -776,7 +820,7 @@ public sealed partial class LibraryPromotionService
             album.MusicBrainzUnansweredAt = null;
         }
         else if (clock.GetUtcNow() - since >= MusicBrainzWait) album.MusicBrainzUnansweredAt = null;
-        await persist();
+        await PersistAsync(pass);
         return album.MusicBrainzUnansweredAt != null;
     }
 
@@ -804,9 +848,9 @@ public sealed partial class LibraryPromotionService
         track.Step = "Acquire";
     }
 
-    private async Task WriteTrackTagsAsync(PromotionRunRecord run, PromotionTrack track, Dictionary<string, string> tags,
-        Func<Task> persist, CancellationToken token, PromotionTrackStep step)
+    private async Task WriteTrackTagsAsync(AlbumPass pass, PromotionTrack track, Dictionary<string, string> tags, PromotionTrackStep step)
     {
+        var (run, token) = (pass.Run, pass.Token);
         track.PendingTags ??= tags;
         track.PendingMetadataStep ??= step;
         tags = track.PendingTags;
@@ -814,7 +858,7 @@ public sealed partial class LibraryPromotionService
         track.Step = step.Name;
         run.Step = step.Name;
         run.Reason = step.Reason;
-        await persist();
+        await PersistAsync(pass);
         var operation = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(tags)));
         var result = await writer.WriteAsync(new(TrackPath(run.Id, track), track.ContentSha256!)
         { TargetRootPath = TrackWorkspace(run.Id, track), OperationFingerprint = operation }, tags, token);
@@ -825,7 +869,7 @@ public sealed partial class LibraryPromotionService
         track.Steps.Add(step);
         track.PendingTags = null;
         track.PendingMetadataStep = null;
-        await persist();
+        await PersistAsync(pass);
         if (lease != null) await lease.CommitAsync(token);
     }
 
