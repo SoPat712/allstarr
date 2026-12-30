@@ -33,12 +33,12 @@ public sealed partial class AdminUiActivityTests
     public async Task ActivityAssemblyPreparesLibraryOnceForAllMatchRows()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
             .AddInterceptors(new RequestTimingDbInterceptor()).Options);
         var owner = Guid.CreateVersion7();
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new() { Id = owner, DisplayName = "Listener", BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.Users.Add(TestRows.User(owner, owner.ToString("N"), "Listener", instance: "fixture"));
             await db.SaveChangesAsync();
         }
         var tracks = Enumerable.Range(0, 300).Select(index => new LibraryTrackRecord
@@ -104,7 +104,7 @@ public sealed partial class AdminUiActivityTests
     public async Task ActivityAssemblySeparatesPolicyWaitFromDatabaseTime()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
             .AddInterceptors(new RequestTimingDbInterceptor()).Options);
         var policy = new Mock<IEffectiveProviderPolicyResolver>();
         policy.Setup(item => item.ResolveAsync(It.IsAny<CancellationToken>())).Returns(async () =>
@@ -135,14 +135,14 @@ public sealed partial class AdminUiActivityTests
     public async Task ActivityAssemblyReusesPolicyWhileSettingsGateAndDatabaseWriterAreHeld()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
             .UseSqlite(database.ConnectionString, sqlite => sqlite.UseParameterizedCollectionMode(ParameterTranslationMode.Parameter))
             .AddInterceptors(new RequestTimingDbInterceptor()).Options);
         var owner = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new() { Id = owner, DisplayName = "Listener", BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.Users.Add(TestRows.User(owner, owner.ToString("N"), "Listener", instance: "fixture"));
             for (var index = 0; index < 2500; index++)
             {
                 var at = now.AddSeconds(-index);
@@ -257,7 +257,7 @@ public sealed partial class AdminUiActivityTests
         Assert.Equal(new[] { "qobuz", "deezer" }, changed.GetProviderOrder(ProviderCapabilityKind.Streaming));
     }
 
-    private static AdminUiController AssemblyController(Factory factory, IServiceProvider services, Guid owner,
+    private static AdminUiController AssemblyController(TestDbContextFactory factory, IServiceProvider services, Guid owner,
         IEffectiveProviderPolicyResolver policy, ITrackMatchRepository? repository = null)
     {
         var access = new Mock<IBackendLibraryAccessResolver>();
@@ -272,16 +272,7 @@ public sealed partial class AdminUiActivityTests
             Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
             null!, new ProviderAccountOptions(), matches, effectivePolicies: policy)
         { ControllerContext = new() { HttpContext = new DefaultHttpContext { RequestServices = services } } };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = owner.ToString("N"),
-            UserName = "Listener",
-            AllstarrUserId = owner,
-            IsAdministrator = true,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(owner, administrator: true, userId: owner.ToString("N"));
         return controller;
     }
 

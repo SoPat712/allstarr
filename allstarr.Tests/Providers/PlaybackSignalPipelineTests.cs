@@ -1,7 +1,6 @@
 using allstarr.Core.Identity;
 using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
-using allstarr.Core.Operations;
 using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
 using allstarr.Core.Protocols.Subsonic;
@@ -19,9 +18,9 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
 {
     private SqliteTestDatabase database = null!;
     private readonly Guid user = Guid.CreateVersion7();
-    private Factory factory = null!;
+    private TestDbContextFactory factory = null!;
     private DurableJobQueue jobs = null!;
-    private Clock clock = null!;
+    private TestClock clock = null!;
     private IPlaybackTrackResolver playbackTracks = null!;
 
     public async Task InitializeAsync()
@@ -59,7 +58,7 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
             UpdatedAt = now
         }); await db.SaveChangesAsync();
         playbackTracks = new PlaybackTrackResolver(factory, new TestBackendLibraryAccess(factory, "music"));
-        clock = new() { UtcNow = now }; var jobOptions = new DurableJobOptions(); jobs = new(factory, jobOptions, new JobPayloadPolicy(jobOptions), clock);
+        clock = new(now); var jobOptions = new DurableJobOptions(); jobs = new(factory, jobOptions, new JobPayloadPolicy(jobOptions), clock);
     }
 
     [Fact]
@@ -1075,8 +1074,6 @@ public sealed partial class PlaybackSignalPipelineTests : IAsyncLifetime
             UpdatedAt = now,
             LastSeenAt = now
         };
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext> { public AllstarrDbContext CreateDbContext() => new(options); public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken token = default) => Task.FromResult(new AllstarrDbContext(options)); }
-    private sealed class Clock : IPlatformClock { public DateTimeOffset UtcNow { get; set; } }
     private sealed class Scrobbles : IScopedPlaybackScrobbleDelivery { public int Calls; public int Successes; public bool FailFirst; public Task DeliverAsync(PlaybackSignalPayload p, CancellationToken c) { Calls++; if (FailFirst) { FailFirst = false; throw new IOException(); } Successes++; return Task.CompletedTask; } }
     private sealed class Lyrics : IPlaybackLyricsPrefetch { public int Calls; public Task PrefetchAsync(PlaybackSignalPayload p, CancellationToken c) { Calls++; return Task.CompletedTask; } }
     private sealed class RejectResolver : IPlaybackTrackResolver

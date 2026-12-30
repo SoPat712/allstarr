@@ -213,17 +213,7 @@ public sealed class DownloadActivityControllerTests
         var now = DateTimeOffset.UtcNow;
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Set<UserRecord>().Add(new UserRecord
-            {
-                Id = userId,
-                DisplayName = "Listener",
-                Enabled = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "primary",
-                BackendPrincipalId = "backend-user-1",
-                CreatedAt = now,
-                UpdatedAt = now
-            });
+            db.Set<UserRecord>().Add(TestRows.User(userId, "backend-user-1", "Listener", at: now, instance: "primary"));
             db.ListeningEvents.Add(new ListeningEventRecord
             {
                 Id = Guid.CreateVersion7(),
@@ -396,14 +386,5 @@ public sealed class DownloadActivityControllerTests
         public Task<PlaybackArtwork?> ResolveArtworkAsync(
             string itemId,
             CancellationToken cancellationToken) => Task.FromResult(artwork);
-    }
-
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
     }
 }

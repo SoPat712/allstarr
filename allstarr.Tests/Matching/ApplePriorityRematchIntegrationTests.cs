@@ -5,7 +5,6 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Routing;
 using allstarr.Core.Storage;
@@ -25,9 +24,9 @@ public sealed class ApplePriorityRematchIntegrationTests
     public async Task Force_rematch_selects_Apple_over_cached_Deezer_and_keeps_both_routes(string? isrc)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var now = DateTimeOffset.UtcNow;
-        var clock = new Clock(now);
+        var clock = new TestClock(now);
         var userId = Guid.CreateVersion7();
         var spotifyAccountId = Guid.CreateVersion7();
         var appleAccountId = Guid.CreateVersion7();
@@ -39,18 +38,7 @@ public sealed class ApplePriorityRematchIntegrationTests
         var snapshotId = Guid.CreateVersion7();
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = userId,
-                DisplayName = "Owner",
-                Enabled = true,
-                IsAdmin = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = userId.ToString("N"),
-                CreatedAt = now,
-                UpdatedAt = now
-            });
+            db.Users.Add(TestRows.User(userId, userId.ToString("N"), "Owner", at: now, admin: true));
             db.ProviderAccounts.AddRange(
                 Account(spotifyAccountId, userId, "spotify", now),
                 Account(appleAccountId, userId, "apple-musickit", now));
@@ -279,18 +267,6 @@ public sealed class ApplePriorityRematchIntegrationTests
 
     private static string Hash(string value) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
-
-    private sealed class DbFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
-    }
-
-    private sealed class Clock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow => now;
-    }
 
     private sealed class EmptyServices : IServiceProvider
     {

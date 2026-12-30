@@ -1,5 +1,4 @@
 using allstarr.Core.Jobs;
-using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,7 +11,7 @@ public sealed partial class DurableJobWorkerConcurrencyTests : IAsyncLifetime
     private readonly Guid _userId = Guid.CreateVersion7();
     private SqliteTestDatabase _database = null!;
     private TestDbContextFactory _factory = null!;
-    private FixtureClock _clock = null!;
+    private TestClock _clock = null!;
     private DurableJobOptions _options = null!;
     private DurableJobQueue _queue = null!;
     private DurableStorageState _storageState = null!;
@@ -26,18 +25,7 @@ public sealed partial class DurableJobWorkerConcurrencyTests : IAsyncLifetime
         var now = DateTimeOffset.UtcNow;
         await using (var context = await _factory.CreateDbContextAsync())
         {
-            context.Users.Add(new UserRecord
-            {
-                Id = _userId,
-                BackendType = "jellyfin",
-                BackendInstanceId = "worker-fixture",
-                BackendPrincipalId = "worker-user",
-                DisplayName = "Worker fixture",
-                Enabled = true,
-                CreatedAt = now,
-                UpdatedAt = now,
-                LastSeenAt = now
-            });
+            context.Users.Add(TestRows.User(_userId, "worker-user", "Worker fixture", at: now, instance: "worker-fixture"));
             await context.SaveChangesAsync();
         }
 
@@ -46,7 +34,7 @@ public sealed partial class DurableJobWorkerConcurrencyTests : IAsyncLifetime
             PollIntervalMilliseconds = 50,
             MaxPayloadBytes = 64 * 1024
         };
-        _clock = new FixtureClock(now);
+        _clock = new TestClock(now);
         _queue = new DurableJobQueue(
             _factory,
             _options,
@@ -407,20 +395,6 @@ public sealed partial class DurableJobWorkerConcurrencyTests : IAsyncLifetime
         }
 
         await _database.DisposeAsync();
-    }
-
-    private sealed class FixtureClock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; } = now;
-    }
-
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) => Task.FromResult(new AllstarrDbContext(options));
     }
 
     private sealed class FaultingDbContextFactory(

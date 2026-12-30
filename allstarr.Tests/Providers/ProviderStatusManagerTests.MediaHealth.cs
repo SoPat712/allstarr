@@ -97,7 +97,7 @@ public sealed partial class ProviderStatusManagerTests
     [InlineData("download")]
     public void MediaStatusRequiresThreeRecentFailuresAndSuccessfulActivityRecoversIt(string capability)
     {
-        var clock = new FakeClock(DateTimeOffset.UtcNow);
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var health = new ProviderRuntimeHealth(clock: clock);
         var manager = CreateManager(new Dictionary<string, string?>(), clock: clock, health: health);
         var key = ProviderRuntimeStatusKey.CreateAccountFree("deezer", capability);
@@ -130,7 +130,7 @@ public sealed partial class ProviderStatusManagerTests
     [Fact]
     public void AnOldIsolatedMediaFailureIsNotACurrentOutage()
     {
-        var clock = new FakeClock(DateTimeOffset.UtcNow);
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var manager = CreateManager(new Dictionary<string, string?>(), clock: clock);
         var key = ProviderRuntimeStatusKey.CreateAccountFree("deezer", "streaming");
         manager.RestoreCheckResult(key, null, new()
@@ -159,7 +159,7 @@ public sealed partial class ProviderStatusManagerTests
     public void ManualMediaTryReportsItsOutcomeWhileAutomaticHealthRequiresSustainedFailures(
         string capability, bool managed, bool previouslyHealthy)
     {
-        var clock = new FakeClock(DateTimeOffset.UtcNow);
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var health = new ProviderRuntimeHealth(clock: clock);
         var streaming = new Mock<IProviderStreamingCapability>();
         streaming.SetupGet(item => item.ProviderId).Returns("fixture");
@@ -217,7 +217,7 @@ public sealed partial class ProviderStatusManagerTests
     [Fact]
     public void AFailedStreamingCheckShowsOnTheSource_WhileRoutingWaitsForSustainedFailures()
     {
-        var clock = new FakeClock(DateTimeOffset.UtcNow);
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var health = new ProviderRuntimeHealth(clock: clock);
         var streaming = new Mock<IProviderStreamingCapability>();
         streaming.SetupGet(item => item.ProviderId).Returns("fixture");
@@ -290,7 +290,7 @@ public sealed partial class ProviderStatusManagerTests
     [InlineData("healthy", ProviderErrorKind.Unauthorized, ProviderHealthState.Degraded)]
     public void PlaylistRequestsThatFailedAWhileAgoGiveWayToTheLastCheck(string check, ProviderErrorKind error, ProviderHealthState later)
     {
-        var clock = new FakeClock(DateTimeOffset.Parse("2026-12-28T12:00:00Z"));
+        var clock = new TestClock(DateTimeOffset.Parse("2026-12-28T12:00:00Z"));
         var health = new ProviderRuntimeHealth(clock: clock);
         var manager = CreateManager(new Dictionary<string, string?>(), clock: clock, health: health);
         var account = new ProviderAccountContext(Guid.NewGuid(), "deezer", ProviderAccountScope.Shared, 7);
@@ -328,7 +328,7 @@ public sealed partial class ProviderStatusManagerTests
         public DateTimeOffset UtcNow => now += TimeSpan.FromMilliseconds(1);
     }
 
-    private static ProviderExecutionContext MediaContext(FakeClock clock) => new(
+    private static ProviderExecutionContext MediaContext(TestClock clock) => new(
         new(ProviderActorKind.Administrator, Guid.NewGuid(), new("jellyfin", "fixture", "admin")), "deezer", null,
         new(new(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true), ProviderExplicitContentPolicy.Allow,
             true, true, true, ["deezer"]), "playback", "media-health-test", clock.UtcNow.AddMinutes(1), default);

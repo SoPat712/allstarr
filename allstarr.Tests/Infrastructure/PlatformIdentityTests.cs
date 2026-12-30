@@ -110,7 +110,7 @@ public sealed class PlatformIdentityTests : IAsyncLifetime
     [Fact]
     public async Task RepeatedRequests_RecordLastSeenOncePerMinuteButApplyEveryChange()
     {
-        var clock = new MovingClock(new(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TestClock(new(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
         var resolver = new BackendIdentityResolver(_factory, _state, Options(), clock);
         var created = await resolver.ResolveAsync(new("jellyfin", "seen-listener", "Listener"));
         async Task<UserRecord> Stored()
@@ -137,11 +137,6 @@ public sealed class PlatformIdentityTests : IAsyncLifetime
         await resolver.ResolveAsync(new("jellyfin", "seen-listener"));
         for (var wait = 0; wait < 250 && (await Stored()).LastSeenAt != clock.UtcNow; wait++) await Task.Delay(20);
         Assert.Equal(clock.UtcNow, (await Stored()).LastSeenAt);
-    }
-
-    private sealed class MovingClock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = now;
     }
 
     [Fact]
@@ -305,7 +300,7 @@ public sealed class PlatformIdentityTests : IAsyncLifetime
         var personal = Account("musixmatch", ProviderAccountScope.Personal, user.UserId);
         var shared = Account("musixmatch", ProviderAccountScope.Shared, null);
         await AddAccounts(personal, shared);
-        var clock = new MovingClock(DateTimeOffset.UtcNow);
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var health = new allstarr.Core.Health.ProviderRuntimeHealth(new(), clock);
         var routes = new DurableProviderRouteAccountResolver(new ProviderAccountResolver(_factory), new RuntimeProviderRouteHealthSource(health));
         var request = new ProviderRouteAccountRequest(new ProviderActorContext(ProviderActorKind.User, user.UserId,
@@ -500,13 +495,4 @@ public sealed class PlatformIdentityTests : IAsyncLifetime
     }
 
     public async Task DisposeAsync() => await _database.DisposeAsync();
-
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) => Task.FromResult(new AllstarrDbContext(options));
-    }
 }

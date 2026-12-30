@@ -215,7 +215,7 @@ public sealed class ExtensionExecutionLimitTests : IDisposable
               fetch('https://catalog.example.test/search');
               return {items:[]};
             }});
-            """, new HandlerFactory(handler), logger,
+            """, new TestHttpClientFactory(handler), logger,
             new ExtensionRuntimePermissionSet(new HashSet<string>(["https://catalog.example.test/"]), new HashSet<string>(), new HashSet<string>()),
             runtimeStateDirectory: root, hookTimeout: timeout), ExtensionSdkV1.ParseManifest(manifest));
     }
@@ -261,11 +261,6 @@ public sealed class ExtensionExecutionLimitTests : IDisposable
             {
                 Content = new StringContent(payload, Encoding.UTF8, "application/json")
             });
-    }
-
-    private sealed class HandlerFactory(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 
     private sealed class WatchedHandler(Task? hold = null) : HttpMessageHandler

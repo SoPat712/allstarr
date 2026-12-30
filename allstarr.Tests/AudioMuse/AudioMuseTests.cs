@@ -178,18 +178,7 @@ public sealed class AudioMuseTests
                 ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
             };
             await using var db = factory.CreateDbContext();
-            db.Users.Add(new UserRecord
-            {
-                Id = actor.AllstarrUserId.Value,
-                BackendType = "jellyfin",
-                BackendInstanceId = "primary",
-                BackendPrincipalId = "listener",
-                Enabled = true,
-                IsAdmin = true,
-                DisplayName = "Listener",
-                CreatedAt = clock.UtcNow,
-                UpdatedAt = clock.UtcNow
-            });
+            db.Users.Add(TestRows.User(actor.AllstarrUserId.Value, "listener", "Listener", at: clock.UtcNow, admin: true, instance: "primary"));
             await db.SaveChangesAsync();
             return new(database, new(factory, ring, options, clock), factory, durable, actor);
         }

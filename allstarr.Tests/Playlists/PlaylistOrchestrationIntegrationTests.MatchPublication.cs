@@ -41,7 +41,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
             accepted[decision.ExternalSnapshotId] = current.Id;
         }
         var options = new DurableJobOptions();
-        var clock = new Clock(_now);
+        var clock = new TestClock(_now);
         var queue = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), clock);
         var publication = new PlaylistMatchPublication(_factory, queue, _service, clock);
         Assert.Equal(2, await publication.QueueAsync());
@@ -128,7 +128,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
             await legacy.ExternalMetadataSnapshots.ExecuteUpdateAsync(update => update.SetProperty(item => item.Protocol, "opensubsonic"));
         }
         var options = new DurableJobOptions();
-        var clock = new Clock(_now);
+        var clock = new TestClock(_now);
         var queue = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), clock);
         var publication = new PlaylistMatchPublication(_factory, queue, _service, clock);
         Assert.Equal(1, await publication.QueueAsync());
@@ -144,16 +144,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
             if (change == "account")
             {
                 var account = Guid.CreateVersion7();
-                db.ProviderAccounts.Add(new()
-                {
-                    Id = account,
-                    OwnerUserId = _user,
-                    ProviderId = "fixture",
-                    DisplayName = "Replacement account",
-                    Enabled = true,
-                    CreatedAt = _now,
-                    UpdatedAt = _now
-                });
+                db.ProviderAccounts.Add(TestRows.Account(account, _user, "fixture", "Replacement account", at: _now));
                 (await db.PlaylistLinks.SingleAsync()).ProviderAccountId = account;
             }
 

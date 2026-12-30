@@ -87,16 +87,7 @@ public sealed partial class ArtistGridProviderTests
         var factory = new ProviderCheckServiceTests.Factory(database.Options);
         await using (var db = factory.CreateDbContext())
         {
-            db.Users.Add(new()
-            {
-                Id = actor.UserId!.Value,
-                Enabled = true,
-                IsAdmin = true,
-                DisplayName = "Fixture",
-                BackendType = "jellyfin",
-                BackendInstanceId = "fixture",
-                BackendPrincipalId = "admin"
-            });
+            db.Users.Add(TestRows.User(actor.UserId!.Value, "admin", "Fixture", admin: true, instance: "fixture"));
             await db.SaveChangesAsync();
         }
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

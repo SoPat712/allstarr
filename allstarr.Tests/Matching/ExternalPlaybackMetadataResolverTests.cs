@@ -290,9 +290,4 @@ public sealed class ExternalPlaybackMetadataResolverTests
                 }
             });
     }
-
-    private sealed class TestClock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = now;
-    }
 }

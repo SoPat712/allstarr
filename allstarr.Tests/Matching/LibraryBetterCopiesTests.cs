@@ -5,7 +5,6 @@ using allstarr.Core.Enrichment;
 using allstarr.Core.Jobs;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Matching;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
@@ -32,7 +31,7 @@ public sealed class LibraryBetterCopiesTests : IAsyncLifetime
     private readonly FakeAudio _audio = new();
     private readonly FakeDownloads _downloads = new();
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private DurableJobQueue _jobs = null!;
     private LibraryBetterCopies _copies = null!;
     private ServiceProvider _services = null!;
@@ -65,7 +64,7 @@ public sealed class LibraryBetterCopiesTests : IAsyncLifetime
             DatabaseFileName = _database.StorageOptions.DatabaseFileName
         });
         state.Set(DurableStorageReadiness.Ready, "fixture");
-        var clock = new Clock(_now);
+        var clock = new TestClock(_now);
         var index = new LibraryIndexService(_factory, state, clock, new TrackIdentityService(_factory, state, clock),
             Mock.Of<IBackendLibraryAccessResolver>());
         var duplicates = new LibraryDuplicates(_factory, roots, index, clock);
@@ -504,15 +503,5 @@ public sealed class LibraryBetterCopiesTests : IAsyncLifetime
             await File.WriteAllTextAsync(path, "better flac " + request.ExternalId, token);
             return new(path);
         }
-    }
-
-    private sealed class Clock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; } = now;
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
     }
 }

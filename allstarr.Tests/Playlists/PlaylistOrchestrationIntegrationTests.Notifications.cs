@@ -12,7 +12,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
     {
         var notifications = new RecordingListenerNotifications();
         var service = new PlaylistOrchestrationService(_factory, _source, new FakeTargetResolver(_target), new PlaylistMaterializationPlanner(),
-            new TrackMatchDecisionEngine(), _trackMatches, new Clock(_now), new KeyedAsyncLock(), new TestBackendLibraryAccess(_factory, "music"),
+            new TrackMatchDecisionEngine(), _trackMatches, new TestClock(_now), new KeyedAsyncLock(), new TestBackendLibraryAccess(_factory, "music"),
             notifications: notifications);
         await SetLink(mode: PlaylistLinkMode.Virtual);
         _source.Snapshot = Snapshot("first", Entry(0, "entry-a", "source-1", "One"), Entry(1, "entry-b", "source-2", "Two"));

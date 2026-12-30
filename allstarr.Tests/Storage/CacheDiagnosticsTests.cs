@@ -1,12 +1,10 @@
 using allstarr.Core.Caching;
 using allstarr.Controllers;
-using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using allstarr.Services.Admin;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace allstarr.Tests;
@@ -26,7 +24,7 @@ public sealed class CacheDiagnosticsTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _database = await SqliteTestDatabase.CreateAsync();
-        var factory = new TestFactory(_database.Options);
+        var factory = new TestDbContextFactory(_database.Options);
         _clock = new TestClock(
             new DateTimeOffset(2026, 7, 24, 12, 0, 0, TimeSpan.Zero));
         _hot = new MemoryApplicationCache(_clock);
@@ -208,28 +206,8 @@ public sealed class CacheDiagnosticsTests : IAsyncLifetime
         await using (var database = new AllstarrDbContext(_database.Options))
         {
             database.AddRange(
-                new UserRecord
-                {
-                    Id = userId,
-                    DisplayName = "Cache scope",
-                    Enabled = true,
-                    BackendType = "jellyfin",
-                    BackendInstanceId = "fixture",
-                    BackendPrincipalId = userId.ToString("N"),
-                    CreatedAt = _clock.UtcNow,
-                    UpdatedAt = _clock.UtcNow
-                },
-                new ProviderAccountRecord
-                {
-                    Id = accountId,
-                    OwnerUserId = userId,
-                    ProviderId = "spotify",
-                    DisplayName = "Cache scope",
-                    Enabled = true,
-                    Revision = 2,
-                    CreatedAt = _clock.UtcNow,
-                    UpdatedAt = _clock.UtcNow
-                });
+                TestRows.User(userId, userId.ToString("N"), "Cache scope", at: _clock.UtcNow, instance: "fixture"),
+                TestRows.Account(accountId, userId, "spotify", "Cache scope", at: _clock.UtcNow, revision: 2));
             await database.SaveChangesAsync();
         }
 
@@ -343,19 +321,4 @@ public sealed class CacheDiagnosticsTests : IAsyncLifetime
         JellyfinAccessToken = "token",
         ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
     };
-
-    private sealed class TestFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
-    }
-
-    private sealed class TestClock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = now;
-    }
 }

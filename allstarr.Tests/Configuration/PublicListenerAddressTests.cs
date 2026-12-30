@@ -3,11 +3,9 @@ using allstarr.Core.Configuration;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
-using allstarr.Core.Storage;
 using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Moq;
 
@@ -80,19 +78,11 @@ public sealed class PublicListenerAddressTests
     public async Task BootstrapUsesCanonicalSessionAndExplicitGatewaySetting(string backend, string configured)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.NewGuid();
         await using (var db = factory.CreateDbContext())
         {
-            db.Users.Add(new()
-            {
-                Id = owner,
-                Enabled = true,
-                BackendType = backend.ToLowerInvariant(),
-                BackendInstanceId = "fixture",
-                BackendPrincipalId = "principal",
-                DisplayName = "Canonical listener"
-            });
+            db.Users.Add(TestRows.User(owner, "principal", "Canonical listener", backend: backend.ToLowerInvariant(), instance: "fixture"));
             await db.SaveChangesAsync();
         }
         var configuration = new ConfigurationManager();
@@ -104,18 +94,7 @@ public sealed class PublicListenerAddressTests
         var controller = new ProblemReportsController(reports, settings)
         { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
         controller.Request.Host = new HostString("spoofed.example.test", 5275);
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = "principal",
-            UserName = "Canonical listener",
-            IsAdministrator = false,
-            AllstarrUserId = owner,
-            BackendType = backend,
-            BackendInstanceId = "fixture",
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(owner, userId: "principal", name: "Canonical listener", backendType: backend, instance: "fixture");
         var context = Assert.IsType<ListenerContext>(Assert.IsType<OkObjectResult>(await controller.ListenerContext(default)).Value);
         Assert.Equal(backend, context.Backend);
         Assert.Equal("Canonical listener", context.Username);
@@ -132,8 +111,6 @@ public sealed class PublicListenerAddressTests
         Assert.Equal(401, (await Assert.ThrowsAsync<ProblemReportException>(() => reports.CreateAsync(session,
             new(Guid.NewGuid(), "other", "Fixture"), default))).StatusCode);
     }
-    private static DurableRuntimeSettingsService Settings(SqliteTestDatabase database) => new(new Factory(database.Options), new ConfigurationManager(),
+    private static DurableRuntimeSettingsService Settings(SqliteTestDatabase database) => new(new TestDbContextFactory(database.Options), new ConfigurationManager(),
         new SystemPlatformClock(), new RuntimeSettingsChangeSignal());
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    { public AllstarrDbContext CreateDbContext() => new(options); }
 }

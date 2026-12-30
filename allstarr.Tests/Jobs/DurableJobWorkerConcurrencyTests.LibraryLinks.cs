@@ -24,18 +24,7 @@ public sealed partial class DurableJobWorkerConcurrencyTests
         var secondListenerId = Guid.CreateVersion7();
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = secondListenerId,
-                BackendType = "jellyfin",
-                BackendInstanceId = "worker-fixture",
-                BackendPrincipalId = "second-listener",
-                DisplayName = "Second listener",
-                Enabled = true,
-                CreatedAt = _clock.UtcNow,
-                UpdatedAt = _clock.UtcNow,
-                LastSeenAt = _clock.UtcNow
-            });
+            db.Users.Add(TestRows.User(secondListenerId, "second-listener", "Second listener", at: _clock.UtcNow, instance: "worker-fixture"));
             await db.SaveChangesAsync();
         }
 

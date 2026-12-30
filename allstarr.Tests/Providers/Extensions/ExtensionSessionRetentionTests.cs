@@ -288,7 +288,7 @@ public sealed class ExtensionSessionRetentionTests : IDisposable
     private ExtensionSignedSessionClient Client(bool refresh = false, IDataProtector? protector = null) => new(
         new("fixture", new Uri("https://api.example.test/"), "1.0", "test", "fixture://callback", "sig", "X-Sig-", 30,
             new("/bootstrap", "/challenge", "/exchange", refresh ? "/refresh" : null)),
-        new Factory(_handler), protector ?? _protector, new HashSet<string> { "https://api.example.test/" }, _root, "signed-demo",
+        new TestHttpClientFactory(_handler), protector ?? _protector, new HashSet<string> { "https://api.example.test/" }, _root, "signed-demo",
         timeProvider: _clock, logSink: (level, code, message) => _logs.Add((level, code, message)));
 
     private string StatePath() => Assert.Single(Directory.GetFiles(_root, "*.protected"));
@@ -317,11 +317,6 @@ public sealed class ExtensionSessionRetentionTests : IDisposable
         public IDataProtector CreateProtector(string purpose) => this;
         public byte[] Protect(byte[] plaintext) => throw new InvalidOperationException();
         public byte[] Unprotect(byte[] protectedData) => throw new FileNotFoundException("private failure");
-    }
-
-    private sealed class Factory(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 
     private sealed class Handler : HttpMessageHandler

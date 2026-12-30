@@ -9,7 +9,6 @@ using allstarr.Services.Common;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -29,7 +28,7 @@ public sealed class ExtensionControllerControlPlaneTests : IAsyncLifetime
     {
         Directory.CreateDirectory(_root);
         _database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(_database.Options);
+        var factory = new TestDbContextFactory(_database.Options);
         await using var db = await factory.CreateDbContextAsync();
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -437,12 +436,5 @@ public sealed class ExtensionControllerControlPlaneTests : IAsyncLifetime
                 Content = new StringContent(registry, Encoding.UTF8, "application/json")
             });
         }
-    }
-
-    private sealed class DbFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
     }
 }

@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Json;
 using System.Diagnostics;
 using allstarr.Core.Enrichment;
-using allstarr.Core.Operations;
 using allstarr.Core.Providers.LastFm;
 using allstarr.Models.Settings;
 using allstarr.Services.MusicBrainz;
@@ -178,7 +177,7 @@ public sealed class SharedTagSourcesTests
         var readAccess = new LastFmReadAccess(clock);
         var source = new SharedTagSources(Mock.Of<IMusicBrainzCatalogClient>(), new ClientFactory(handler),
             new StaticOptionsMonitor<ScrobblingSettings>(new ScrobblingSettings { LastFm = new() { ApiKey = "household-key" } }),
-            new FixedClock(DateTimeOffset.UnixEpoch), readAccess: readAccess);
+            new TestClock(DateTimeOffset.UnixEpoch), readAccess: readAccess);
 
         Assert.Empty(await source.CollectArtistAsync(null, "Artist", default));
         Assert.Empty(await source.CollectArtistAsync(null, "Artist", default));
@@ -241,17 +240,12 @@ public sealed class SharedTagSourcesTests
     private static SharedTagSources Create(IMusicBrainzCatalogClient musicBrainz,
         ScrobblingSettings settings, IHttpClientFactory clients, DateTimeOffset now) =>
         new(musicBrainz, clients, new StaticOptionsMonitor<ScrobblingSettings>(settings),
-            new FixedClock(now));
+            new TestClock(now));
 
     private sealed class ManualTime(DateTimeOffset now) : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = now;
         public override DateTimeOffset GetUtcNow() => Now;
-    }
-
-    private sealed class FixedClock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow => now;
     }
 
     private sealed class StaticOptionsMonitor<T>(T value) : IOptionsMonitor<T>

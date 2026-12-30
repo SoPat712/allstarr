@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using allstarr.Core.Caching;
-using allstarr.Core.Operations;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit.Abstractions;
 
@@ -245,10 +244,5 @@ public sealed class FileMediaCacheUsageTests(ITestOutputHelper output) : IDispos
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
-    }
-
-    private sealed class TestClock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = now;
     }
 }

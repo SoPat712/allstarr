@@ -403,17 +403,7 @@ public sealed partial class PlaybackSignalPipelineTests
         await using (var other = await factory.CreateDbContextAsync())
         {
             other.Users.Add(User(foreignUser, "jellyfin", "backend", "other-listener", "Other listener", clock.UtcNow));
-            other.ProviderAccounts.Add(new()
-            {
-                Id = foreignAccount,
-                OwnerUserId = foreignUser,
-                ProviderId = "lastfm",
-                DisplayName = "Other account",
-                Revision = 1,
-                Enabled = true,
-                CreatedAt = clock.UtcNow,
-                UpdatedAt = clock.UtcNow
-            });
+            other.ProviderAccounts.Add(TestRows.Account(foreignAccount, foreignUser, "lastfm", "Other account", at: clock.UtcNow, revision: 1));
             await other.SaveChangesAsync();
         }
         var repair = new PlaybackScrobbleRepair(factory, jobs);
@@ -429,17 +419,7 @@ public sealed partial class PlaybackSignalPipelineTests
 
     private async Task<ProviderAccountRecord> AddScrobbleAccountAsync(string providerId = "lastfm")
     {
-        var account = new ProviderAccountRecord
-        {
-            Id = Guid.CreateVersion7(),
-            OwnerUserId = user,
-            ProviderId = providerId,
-            DisplayName = "Scrobble target",
-            Enabled = true,
-            Revision = 1,
-            CreatedAt = clock.UtcNow,
-            UpdatedAt = clock.UtcNow
-        };
+        var account = TestRows.Account(Guid.CreateVersion7(), user, providerId, "Scrobble target", at: clock.UtcNow, revision: 1);
         await using var db = await factory.CreateDbContextAsync();
         db.ProviderAccounts.Add(account);
         await db.SaveChangesAsync();

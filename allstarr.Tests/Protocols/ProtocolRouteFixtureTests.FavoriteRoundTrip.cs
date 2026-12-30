@@ -39,7 +39,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FavoriteRoundTrip_JellyfinMutationReturnsUserItemData(string kind, string clientName)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var gateway = HeartGateway();
         using var factory = HeartFactory("Jellyfin", storage, gateway.Object);
@@ -70,7 +70,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FavoriteRoundTrip_JellyfinRefreshHydratesEveryItemShape(string path, string kind)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var gateway = HeartGateway();
         using var factory = HeartFactory("Jellyfin", storage, gateway.Object);
@@ -96,7 +96,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FavoriteRoundTrip_JellyfinHydrationPreservesCachedArtworkAndExternalMetadata()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         using var factory = new ProtocolFactory("Jellyfin",
@@ -192,7 +192,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FavoriteRoundTrip_JellyfinScopesUseAcceptedMetadataWithoutProviderReads(string scope, bool matches)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var gateway = HeartGateway();
         using var factory = HeartFactory("Jellyfin", storage, gateway.Object);
@@ -236,7 +236,7 @@ public sealed partial class ProtocolRouteFixtureTests
         string kind, string endpoint, string query)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "subsonic");
         var gateway = HeartGateway();
         using var factory = HeartFactory("Subsonic", storage, gateway.Object);
@@ -268,7 +268,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FavoriteRoundTrip_ViewerStateIsIsolatedAndReadsNeverWrite(string backend, string format)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, backend.ToLowerInvariant());
         using var factory = HeartFactory(backend, storage, HeartGateway().Object);
         using var client = factory.CreateClient();
@@ -308,7 +308,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FavoriteRoundTrip_JellyfinFavoriteArtistIndexesIncludeSavedArtists(string path)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var gateway = HeartGateway();
         using var factory = HeartFactory("Jellyfin", storage, gateway.Object);
@@ -331,7 +331,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FavoriteRoundTrip_NativeReadsRemainByteExact(string backend, string format)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, backend.ToLowerInvariant());
         var native = backend == "Jellyfin"
             ? """{ "Id" : "native", "Type":"Audio", "UserData" : {"IsFavorite":true,"future":"<keep>"}, "Name":"Native" }"""
@@ -363,7 +363,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FavoriteRoundTrip_MixedFavoriteNativeItemsStayByteExact(string backend, string format, string endpoint)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, backend.ToLowerInvariant());
         var native = backend == "Jellyfin"
             ? """{ "Id" : "native", "Type":"Audio", "UserData" : {"IsFavorite":true,"future":"<keep>"}, "Name":"Native" }"""
@@ -398,7 +398,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FavoriteRoundTrip_JellyfinBooleanFilterTracksBothMutations(bool requestedFavorite)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         using var factory = HeartFactory("Jellyfin", storage, HeartGateway().Object);
         using var client = factory.CreateClient();
@@ -420,7 +420,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FavoriteRoundTrip_EmptyProviderScopePreservesPaging()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         using var factory = HeartFactory("Jellyfin", storage, gateway.Object);
@@ -442,7 +442,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FavoriteRoundTrip_SubsonicMergedContentHydratesOnlyMusicNodes(string format, string charset)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "subsonic");
         var http = new DefaultHttpContext();
         http.Items[ProtocolExecutionContextFactory.HttpContextItemKey] = new ProtocolExecutionContext(
@@ -565,7 +565,7 @@ public sealed partial class ProtocolRouteFixtureTests
         return gateway;
     }
 
-    private static ProtocolFactory HeartFactory(string backend, FavoriteViewFactory storage, IProtocolProviderGateway gateway) =>
+    private static ProtocolFactory HeartFactory(string backend, TestDbContextFactory storage, IProtocolProviderGateway gateway) =>
         new(backend, request =>
         {
             if (request.RequestUri!.AbsolutePath == "/Users/Me")
@@ -597,7 +597,7 @@ public sealed partial class ProtocolRouteFixtureTests
             services.AddSingleton<IFavoriteActionPipeline>(new FavoriteActionPipeline(storage, jobs, clock, metadata: gateway));
         });
 
-    private sealed class HeartViewerStartupFilter(FavoriteViewFactory storage) : IStartupFilter
+    private sealed class HeartViewerStartupFilter(TestDbContextFactory storage) : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {

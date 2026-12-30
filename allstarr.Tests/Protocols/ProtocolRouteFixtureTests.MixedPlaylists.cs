@@ -376,17 +376,8 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>();
         await using var db = await dbFactory.CreateDbContextAsync();
-        db.Users.Add(new UserRecord
-        {
-            Id = Guid.Parse("018f1f6e-8e9c-77f5-9a79-3d8a494d60cd"),
-            BackendType = protocol,
-            BackendInstanceId = "primary",
-            BackendPrincipalId = principal,
-            DisplayName = "Owner",
-            Enabled = true,
-            CreatedAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow
-        });
+        db.Users.Add(TestRows.User(Guid.Parse("018f1f6e-8e9c-77f5-9a79-3d8a494d60cd"), principal, "Owner", at: DateTimeOffset.UtcNow,
+            backend: protocol, instance: "primary"));
         await db.SaveChangesAsync();
     }
 }

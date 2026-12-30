@@ -21,7 +21,7 @@ public sealed class MonochromePlaybackSessionTests : IAsyncLifetime
     private readonly Clock _clock = new(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly List<string> _helperRequests = [];
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private EncryptedSecretStore _secrets = null!;
     private DurableJobQueue _queue = null!;
 
@@ -87,7 +87,7 @@ public sealed class MonochromePlaybackSessionTests : IAsyncLifetime
         await session.SaveAsync(Session, _clock.Now.AddHours(12), default);
         _clock.Now = _clock.Now.AddHours(2);
         var refusals = 0;
-        using var http = new HttpClient(new Stub(_ =>
+        using var http = new HttpClient(new StubHttpHandler(_ =>
         {
             refusals++;
             return new(HttpStatusCode.Unauthorized) { Content = new StringContent("""{"error":"SESSION_REQUIRED"}""", Encoding.UTF8, "application/json") };
@@ -144,7 +144,7 @@ public sealed class MonochromePlaybackSessionTests : IAsyncLifetime
     private ExtensionSessionVerificationClient Verifier(bool enabled)
     {
         var clients = new Mock<IHttpClientFactory>();
-        clients.Setup(item => item.CreateClient(ExtensionSessionVerificationClient.HttpClientName)).Returns(() => new HttpClient(new Stub(request =>
+        clients.Setup(item => item.CreateClient(ExtensionSessionVerificationClient.HttpClientName)).Returns(() => new HttpClient(new StubHttpHandler(request =>
         {
             using var body = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
             _helperRequests.Add(body.RootElement.GetProperty("verification_url").GetString()!);
@@ -184,17 +184,5 @@ public sealed class MonochromePlaybackSessionTests : IAsyncLifetime
     {
         public DateTimeOffset Now { get; set; } = now;
         public override DateTimeOffset GetUtcNow() => Now;
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-    }
-
-    private sealed class Stub(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(handler(request));
     }
 }

@@ -181,7 +181,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var owner = (await factory.Services.GetRequiredService<BackendIdentityResolver>().ResolveAsync(new("Jellyfin", "listener")))!.UserId;
         await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
         var user = await db.Users.SingleAsync(item => item.Id == owner);
-        var account = new ProviderAccountRecord { Id = Guid.NewGuid(), OwnerUserId = owner, ProviderId = "spotify", Enabled = true, Revision = 1 };
+        var account = TestRows.Account(Guid.NewGuid(), owner, "spotify", revision: 1);
         db.ProviderAccounts.Add(account);
         var card = new PersonalMix(Guid.NewGuid(), "external", "Discover Weekly", "From Spotify", 1, null,
             new(true, "Ready"), false, [])

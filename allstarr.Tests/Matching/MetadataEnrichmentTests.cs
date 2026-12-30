@@ -8,9 +8,7 @@ using allstarr.Core.Jobs;
 using allstarr.Core.Operations;
 using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Protocols;
-using allstarr.Core.Storage;
 using allstarr.Models.Settings;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
@@ -248,21 +246,11 @@ public sealed class MetadataEnrichmentTests
         try
         {
             await using var database = await SqliteTestDatabase.CreateAsync();
-            var factory = new DbFactory(database.Options);
+            var factory = new TestDbContextFactory(database.Options);
             var user = Guid.CreateVersion7();
             await using (var db = await factory.CreateDbContextAsync())
             {
-                db.Users.Add(new UserRecord
-                {
-                    Id = user,
-                    DisplayName = "Foreign",
-                    Enabled = true,
-                    BackendType = "jellyfin",
-                    BackendInstanceId = "backend",
-                    BackendPrincipalId = "other-principal",
-                    CreatedAt = DateTimeOffset.UtcNow,
-                    UpdatedAt = DateTimeOffset.UtcNow
-                });
+                db.Users.Add(TestRows.User(user, "other-principal", "Foreign", at: DateTimeOffset.UtcNow));
                 await db.SaveChangesAsync();
             }
             var fake = new FakeRefresher();
@@ -329,9 +317,4 @@ public sealed class MetadataEnrichmentTests
         private BackendLibraryRefreshResult Count() { Calls++; return new(true); }
     }
     private sealed class Clock : IPlatformClock { public DateTimeOffset UtcNow => new(2026, 7, 12, 8, 0, 0, TimeSpan.Zero); }
-    private sealed class DbFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-    }
 }

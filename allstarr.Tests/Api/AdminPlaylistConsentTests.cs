@@ -34,7 +34,7 @@ public sealed partial class AdminPlaylistConsentTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _database = await SqliteTestDatabase.CreateAsync();
-        _factory = new Factory(_database.Options);
+        _factory = new TestDbContextFactory(_database.Options);
         var jobOptions = new DurableJobOptions();
         _jobs = new(_factory, jobOptions, new JobPayloadPolicy(jobOptions), new SystemPlatformClock());
         _sessions = new(new MemoryAdminAuthSessionStore(), new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(),
@@ -187,7 +187,7 @@ public sealed partial class AdminPlaylistConsentTests : IAsyncLifetime
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["Backend:Type"] = backend }).Build();
         var controller = new AdminAuthController(Options.Create(new JellyfinSettings { Url = "http://backend.test" }),
-            Options.Create(new SubsonicSettings { Url = "http://backend.test" }), configuration, new Clients(_backend),
+            Options.Create(new SubsonicSettings { Url = "http://backend.test" }), configuration, new TestHttpClientFactory(_backend),
             _sessions, NullLogger<AdminAuthController>.Instance,
             new MediaAssetResolver(new TestMemoryApplicationCache(), NullLogger<MediaAssetResolver>.Instance),
             identityResolver: _identities, secrets: _secrets, jobs: _jobs)
@@ -197,16 +197,6 @@ public sealed partial class AdminPlaylistConsentTests : IAsyncLifetime
     }
 
     public async Task DisposeAsync() => await _database.DisposeAsync();
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-    }
-
-    private sealed class Clients(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
-    }
 
     private sealed class Backend : HttpMessageHandler
     {

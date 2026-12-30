@@ -21,7 +21,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
     public async Task ServedPlaylistPagesReuseSongDetailsAndReadCurrentMembership()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new ReadCacheFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var model = Model() with
         {
             Tracks = Enumerable.Range(0, 200).Select(index => Model().Tracks[2] with
@@ -56,7 +56,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
                     PreciseDuration = TimeSpan.FromMilliseconds(180123)
                 };
             });
-        var clock = new PlaylistReadClock();
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         using var cache = new MemoryApplicationCache(clock);
         var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service.Object, new StubMutationResolver(null),
             responseBuilder: new JellyfinResponseBuilder(), providerGateway: gateway.Object, readContexts: factory, readCache: cache);
@@ -145,7 +145,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
     public async Task ServedPlaylistSummariesInvalidateOnFeedSyncRemovalAndMixRefresh()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new ReadCacheFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         using var cache = new MemoryApplicationCache(new SystemPlatformClock());
         var reads = 0;
         var model = Model() with { Tracks = [], SummaryTrackCount = 200, SummaryDurationMilliseconds = 36000000 };
@@ -227,7 +227,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
         service.Setup(item => item.ReadAsync(It.IsAny<ProtocolExecutionContext>(), ProtocolId, It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult<VirtualPlaylistReadModel?>(model));
         var adapter = new JellyfinVirtualPlaylistProtocolAdapter(service.Object, new StubMutationResolver(null),
-            readContexts: new ReadCacheFactory(database.Options), readCache: cache);
+            readContexts: new TestDbContextFactory(database.Options), readCache: cache);
         var user = FeedReadsTests.User("principal");
         user.BackendInstanceId = "backend";
         var context = FeedReadsTests.Context(user);
@@ -243,7 +243,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
     public async Task VirtualPlaylistScreenReadsSurviveIndexBookkeepingAndPlaybackState()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new ReadCacheFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         await using var db = factory.CreateDbContext();
         var user = FeedReadsTests.User("principal");
         user.BackendInstanceId = "backend";
@@ -307,11 +307,4 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
         await adapter.ReadItemsAsync(context, ProtocolId, default);
         Assert.Equal(3, reads);
     }
-
-    private sealed class ReadCacheFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-    }
-
-    private sealed class PlaylistReadClock : IPlatformClock { public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UtcNow; }
 }

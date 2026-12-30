@@ -83,7 +83,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 new CanonicalRecordingRecord { Id = unknownRecording, CreatedByUserId = owner });
             foreach (var (provider, selection) in new[] { ("lastfm", "similar"), ("lastfm", "loved"), ("listenbrainz", "createdfor:weekly-exploration") })
             {
-                var account = new ProviderAccountRecord { Id = Guid.NewGuid(), OwnerUserId = owner, ProviderId = provider, Enabled = true };
+                var account = TestRows.Account(Guid.NewGuid(), owner, provider);
                 db.ProviderAccounts.Add(account);
                 var link = new PlaylistLinkRecord
                 {

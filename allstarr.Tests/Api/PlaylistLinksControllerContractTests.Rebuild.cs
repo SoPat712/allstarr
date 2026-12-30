@@ -13,24 +13,13 @@ public sealed partial class PlaylistLinksControllerContractTests
     public async Task PlaylistRebuildRejectsOneTimeImportsWithConflict(bool administrator)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         var id = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = owner,
-                BackendType = "jellyfin",
-                BackendInstanceId = "main",
-                BackendPrincipalId = "owner",
-                DisplayName = "Owner",
-                Enabled = true,
-                CreatedAt = now,
-                UpdatedAt = now,
-                LastSeenAt = now
-            });
+            db.Users.Add(TestRows.User(owner, "owner", "Owner", at: now, instance: "main"));
             db.PlaylistLinks.Add(new PlaylistLinkRecord
             {
                 Id = id,

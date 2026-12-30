@@ -340,18 +340,8 @@ public sealed partial class ListeningHistoryImportIntegrationTests
         var other = Guid.NewGuid();
         await using (var db = _factory.CreateDbContext())
         {
-            db.Users.Add(new()
-            {
-                Id = other,
-                DisplayName = "Other",
-                Enabled = true,
-                IsAdmin = true,
-                BackendType = _scope.Protocol,
-                BackendInstanceId = _scope.BackendInstanceId,
-                BackendPrincipalId = "other",
-                CreatedAt = _clock.UtcNow,
-                UpdatedAt = _clock.UtcNow
-            });
+            db.Users.Add(TestRows.User(other, "other", "Other", at: _clock.UtcNow, admin: true, backend: _scope.Protocol,
+                instance: _scope.BackendInstanceId));
             db.ListeningEvents.Add(ImportedEvent(preview.ImportId, new string('a', 64)));
             await db.SaveChangesAsync();
         }

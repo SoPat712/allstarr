@@ -1,7 +1,6 @@
 using System.Text.Json;
 using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
-using allstarr.Core.Operations;
 using allstarr.Core.Playback;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -15,7 +14,7 @@ public sealed partial class ListeningHistoryImportIntegrationTests : IAsyncLifet
         Path.GetTempPath(), "allstarr-history-import-tests", Guid.NewGuid().ToString("N"));
     private SqliteTestDatabase _database = null!;
     private TestDbContextFactory _factory = null!;
-    private FakeClock _clock = null!;
+    private TestClock _clock = null!;
     private DurableJobQueue _jobs = null!;
     private ListeningHistoryImporterRegistry _importers = null!;
     private ListeningHistoryImportArtifactStore _artifacts = null!;
@@ -26,22 +25,12 @@ public sealed partial class ListeningHistoryImportIntegrationTests : IAsyncLifet
     {
         _database = await SqliteTestDatabase.CreateAsync();
         _factory = new TestDbContextFactory(_database.Options);
-        _clock = new FakeClock(new DateTimeOffset(2026, 8, 1, 12, 0, 0, TimeSpan.Zero));
+        _clock = new TestClock(new DateTimeOffset(2026, 8, 1, 12, 0, 0, TimeSpan.Zero));
         _scope = new(Guid.NewGuid(), "jellyfin", "fixture-server");
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = _scope.OwnerUserId,
-
-                DisplayName = "History owner",
-                Enabled = true,
-                BackendType = _scope.Protocol,
-                BackendInstanceId = _scope.BackendInstanceId,
-                BackendPrincipalId = "history-owner",
-                CreatedAt = _clock.UtcNow,
-                UpdatedAt = _clock.UtcNow
-            });
+            db.Users.Add(TestRows.User(_scope.OwnerUserId, "history-owner", "History owner", at: _clock.UtcNow, backend: _scope.Protocol,
+                instance: _scope.BackendInstanceId));
             await db.SaveChangesAsync();
         }
         var jobOptions = new DurableJobOptions
@@ -582,17 +571,4 @@ public sealed partial class ListeningHistoryImportIntegrationTests : IAsyncLifet
         DetailsJson = "{}",
         UpdatedAt = _clock.UtcNow
     };
-
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
-    }
-
-    private sealed class FakeClock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = now;
-    }
 }

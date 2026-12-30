@@ -26,7 +26,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task UserData_RatingSurvivesRefreshAndIsViewerScoped(string format, string clientName, string kind)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "subsonic");
         using var factory = HeartFactory("Subsonic", storage, HeartGateway().Object);
         using var client = factory.CreateClient();
@@ -63,7 +63,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task UserData_PlayedMutationAndDetailReturnTheSameDto(string prefix, string query, string clientName)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         using var factory = HeartFactory("Jellyfin", storage, HeartGateway().Object);
         using var client = factory.CreateClient();
@@ -95,7 +95,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task UserData_HistorySortRunsBeforePaging(string scopeName, string sort)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         await SeedUserDataHistory(storage, "jellyfin");
         var gateway = HeartGateway();
@@ -128,7 +128,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task UserData_InvalidProviderRatingReturnsProtocolError(string rating)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "subsonic");
         using var factory = HeartFactory("Subsonic", storage, HeartGateway().Object);
         using var client = factory.CreateClient();
@@ -141,7 +141,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task UserData_PlayedMutationCannotTargetAnotherViewer()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         using var factory = HeartFactory("Jellyfin", storage, HeartGateway().Object);
         using var client = factory.CreateClient();
@@ -153,7 +153,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task UserData_JellyfinResumeTracksBackwardSeekAndClearsOnCompletion()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var now = DateTimeOffset.UtcNow;
         await using (var db = storage.CreateDbContext())
@@ -208,7 +208,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task UserData_NewListenAfterUnplayedIsVisibleAfterOldHistoryExpires()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         await SeedUserDataHistory(storage, "jellyfin");
         using var factory = HeartFactory("Jellyfin", storage, HeartGateway().Object);
@@ -246,7 +246,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task UserData_ManualPlayedStateClearsEarlierResume(bool played)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         await SeedUserDataHistory(storage, "jellyfin");
         await using (var db = storage.CreateDbContext())
@@ -270,7 +270,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task UserData_SearchAndFavoritesSortBothDirectionsBeforePaging(bool favorites)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         await SeedUserDataHistory(storage, "jellyfin");
         var gateway = HeartGateway();
@@ -312,7 +312,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task UserData_EverySubsonicCollectionProjectsCompletedOccurrencesWithoutChangingNativeItems(string format, string collection)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "subsonic");
         await SeedUserDataHistory(storage, "subsonic");
         using var factory = HeartFactory("Subsonic", storage, HeartGateway().Object);
@@ -361,7 +361,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM provider_user_data").SingleAsync());
     }
 
-    private static async Task SeedUserDataHistory(FavoriteViewFactory storage, string protocol)
+    private static async Task SeedUserDataHistory(TestDbContextFactory storage, string protocol)
     {
         await using var db = storage.CreateDbContext();
         var now = DateTimeOffset.Parse("2026-10-16T12:00:00Z");

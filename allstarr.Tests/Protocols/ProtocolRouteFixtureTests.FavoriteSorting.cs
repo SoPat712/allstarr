@@ -64,7 +64,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task JellyfinFavoriteMergedSortsWalkEveryItemOnceInKeyOrder(string sortBy, string sortOrder)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedSortedFavoritesAsync(storage);
         var observed = new List<Dictionary<string, string>>();
         using var factory = new ProtocolFactory("Jellyfin", request =>
@@ -109,7 +109,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task JellyfinFavoriteTitleSortFilesLeadingArticlesTogetherForBothKinds()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedSortedFavoritesAsync(storage);
         using var factory = SortedFavoriteBackend(storage);
         using var client = factory.CreateClient();
@@ -130,7 +130,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task JellyfinFavoriteReadsWithoutStreamedHeartsPassTheMediaServerPageThroughUntouched()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteListenerAsync(storage);
         const string native = """{"Items":[{"Id":"lib-09","Name":"Zed","Type":"Audio","SortName":"0001 - zed","future":7},{"Id":"lib-04","Name":"Alpha","Type":"Audio"}],"TotalRecordCount":40,"StartIndex":7,"future":9}""";
         var observed = new List<Dictionary<string, string>>();
@@ -162,7 +162,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task JellyfinFavoriteRowsCarryTheRecordedHeartTimeOrNone()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedSortedFavoritesAsync(storage);
         var streamedAt = new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.FromHours(2));
         var libraryAt = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
@@ -192,7 +192,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task JellyfinFavoriteReadsWithoutStreamedHeartsStillShowLibraryHeartTimes()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteListenerAsync(storage);
         await RecordSortedHeartAsync(storage, "lib-04", new DateTimeOffset(2026, 5, 6, 7, 8, 9, TimeSpan.Zero));
         const string native = """{"Items":[{"Id":"lib-09","Name":"Zed","Type":"Audio","future":7},{"Id":"lib-04","Name":"Alpha","Type":"Audio"}],"TotalRecordCount":40,"StartIndex":7}""";
@@ -213,14 +213,14 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FavoriteHeartTimesAreReadInOneQueryForAllRows()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteListenerAsync(storage);
         var at = new DateTimeOffset(2026, 2, 3, 4, 5, 6, TimeSpan.Zero);
         foreach (var id in new[] { "lib-01", "lib-02", "lib-03" }) await RecordSortedHeartAsync(storage, id, at);
         await RecordSortedHeartAsync(storage, "lib-04", at);
         await RecordSortedHeartAsync(storage, "lib-04", at.AddDays(1), FavoriteOperation.Unfavorite);
         var counter = new CommandCounter();
-        var counted = new FavoriteViewFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(counter).Options);
+        var counted = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(counter).Options);
         var execution = new ProtocolExecutionContext(ProtocolKind.Jellyfin, "primary", "user-1",
             new AllstarrPrincipal(FavoriteViewer, "jellyfin", "primary", "user-1", "Favorite viewer", false),
             "favorite-times", DateTimeOffset.UtcNow.AddMinutes(1), default);
@@ -275,7 +275,7 @@ public sealed partial class ProtocolRouteFixtureTests
     private static object LibraryRow(SortedFavorite item) =>
         new { item.Id, Name = item.Title, Type = "Audio", item.AlbumArtist, Artists = new[] { item.Artist }, item.Album };
 
-    private static ProtocolFactory SortedFavoriteBackend(FavoriteViewFactory storage) => new("Jellyfin", request =>
+    private static ProtocolFactory SortedFavoriteBackend(TestDbContextFactory storage) => new("Jellyfin", request =>
     {
         if (request.RequestUri!.AbsolutePath == "/Users/Me")
             return Json(200, """{"Id":"user-1","Name":"Fixture user","Policy":{"IsAdministrator":false}}""");
@@ -286,7 +286,7 @@ public sealed partial class ProtocolRouteFixtureTests
         return Json(200, JsonSerializer.Serialize(new { Items = rows, TotalRecordCount = LibraryFavorites.Length, StartIndex = skip }));
     }, services => ConfigureFavoriteViews(services, storage, new Mock<IProtocolProviderGateway>(MockBehavior.Strict).Object));
 
-    private static async Task SeedSortedFavoritesAsync(FavoriteViewFactory storage)
+    private static async Task SeedSortedFavoritesAsync(TestDbContextFactory storage)
     {
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         foreach (var item in StreamedFavorites.Skip(1))
@@ -309,25 +309,15 @@ public sealed partial class ProtocolRouteFixtureTests
         }
     }
 
-    private static async Task SeedFavoriteListenerAsync(FavoriteViewFactory storage)
+    private static async Task SeedFavoriteListenerAsync(TestDbContextFactory storage)
     {
         var now = DateTimeOffset.UtcNow;
         await using var db = storage.CreateDbContext();
-        db.Users.Add(new()
-        {
-            Id = FavoriteViewer,
-            BackendType = "jellyfin",
-            BackendInstanceId = "primary",
-            BackendPrincipalId = "user-1",
-            DisplayName = "Favorite viewer",
-            Enabled = true,
-            CreatedAt = now,
-            UpdatedAt = now
-        });
+        db.Users.Add(TestRows.User(FavoriteViewer, "user-1", "Favorite viewer", at: now, instance: "primary"));
         await db.SaveChangesAsync();
     }
 
-    private static async Task RecordSortedHeartAsync(FavoriteViewFactory storage, string itemId, DateTimeOffset at,
+    private static async Task RecordSortedHeartAsync(TestDbContextFactory storage, string itemId, DateTimeOffset at,
         FavoriteOperation operation = FavoriteOperation.Favorite)
     {
         var options = new DurableJobOptions();

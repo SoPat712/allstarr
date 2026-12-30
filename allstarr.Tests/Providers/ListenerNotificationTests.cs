@@ -20,7 +20,7 @@ namespace allstarr.Tests;
 public sealed class ListenerNotificationTests : IAsyncLifetime
 {
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private EncryptedSecretStore _secrets = null!;
     private DurableJobQueue _jobs = null!;
     private ProblemAlertService _alerts = null!;
@@ -47,16 +47,7 @@ public sealed class ListenerNotificationTests : IAsyncLifetime
         _service = new(_factory, _alerts, _clock.Object);
         await using var db = await _factory.CreateDbContextAsync();
         foreach (var id in new[] { _owner, _other, _admin })
-            db.Users.Add(new()
-            {
-                Id = id,
-                IsAdmin = id == _admin,
-                BackendType = "subsonic",
-                BackendInstanceId = "fixture",
-                BackendPrincipalId = id.ToString(),
-                DisplayName = "Listener",
-                Enabled = true
-            });
+            db.Users.Add(TestRows.User(id, id.ToString(), "Listener", admin: id == _admin, backend: "subsonic", instance: "fixture"));
         await db.SaveChangesAsync();
         await _alerts.SaveNetworkAsync(Session(_admin), ["notification-fixture"], 0, default);
     }
@@ -351,12 +342,6 @@ public sealed class ListenerNotificationTests : IAsyncLifetime
     }
 
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-    }
 
     private sealed class Transport : HttpMessageHandler
     {

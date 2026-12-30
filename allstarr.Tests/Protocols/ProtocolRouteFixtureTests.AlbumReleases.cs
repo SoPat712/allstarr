@@ -25,7 +25,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SavedAlbumCopiesKeepTheOldFavoriteIdAndReparentSongsWithoutChangingStoredHearts(string backend)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         var protocol = backend.ToLowerInvariant();
         await SeedFavoriteViewsAsync(storage, protocol);
         const string savedId = "ext-deezer-album-saved-release";

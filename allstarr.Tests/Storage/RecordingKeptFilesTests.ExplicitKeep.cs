@@ -31,16 +31,7 @@ public sealed partial class RecordingKeptFilesTests
             else if (change == "foreign-account")
             {
                 var foreign = Guid.CreateVersion7();
-                update.ProviderAccounts.Add(new()
-                {
-                    Id = foreign,
-                    OwnerUserId = other,
-                    ProviderId = "deezer",
-                    DisplayName = "Other account",
-                    Enabled = true,
-                    CreatedAt = DateTimeOffset.UtcNow,
-                    UpdatedAt = DateTimeOffset.UtcNow
-                });
+                update.ProviderAccounts.Add(TestRows.Account(foreign, other, "deezer", "Other account", at: DateTimeOffset.UtcNow));
                 var mapping = await update.DownloadedSongMappings.SingleAsync();
                 mapping.ProviderAccountId = foreign;
                 mapping.ScopeKey = new DownloadedSongMappingScope(foreign, mapping.AudioQuality).Key;
@@ -136,18 +127,8 @@ public sealed partial class RecordingKeptFilesTests
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["Library:DownloadPath"] = root }).Build();
         var http = new DefaultHttpContext();
-        if (linked) http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture-session",
-            UserId = owner.ToString("N"),
-            UserName = "Keeper",
-            IsAdministrator = true,
-            BackendType = backendType,
-            BackendInstanceId = "fixture",
-            AllstarrUserId = owner,
-            JellyfinAccessToken = string.Empty,
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        if (linked) http.SignIn(owner, administrator: true, userId: owner.ToString("N"), name: "Keeper", backendType: backendType,
+            instance: "fixture", token: "", sessionId: "fixture-session");
         return new(NullLogger<DownloadsController>.Instance, configuration, contextFactory: factory,
             protocolContexts: new AdminProtocolExecutionContextFactory(factory, new SystemPlatformClock()),
             kept: new(factory, artifacts, services.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(),

@@ -202,7 +202,7 @@ public sealed partial class ProtocolRouteFixtureTests
         await SeedMixedPlaylistUserAsync(factory, "jellyfin", "user-1");
         await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync())
         {
-            db.Users.Add(new() { Id = CountsOther, BackendType = "jellyfin", BackendInstanceId = "primary", BackendPrincipalId = "user-2", DisplayName = "Other", Enabled = true });
+            db.Users.Add(TestRows.User(CountsOther, "user-2", "Other", instance: "primary"));
             await db.SaveChangesAsync();
         }
         static ProtocolExecutionContext Context(Guid user, string principal, string instance) => new(ProtocolKind.Jellyfin, instance, principal,

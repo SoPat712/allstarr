@@ -17,7 +17,7 @@ namespace allstarr.Tests;
 public sealed class LyricsRefreshScheduleTests : IAsyncLifetime
 {
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private readonly TestClock _clock = new()
     {
         UtcNow = new(2026, 11, 6, 2, 0, 0, TimeSpan.Zero)
@@ -176,7 +176,7 @@ public sealed class LyricsRefreshScheduleTests : IAsyncLifetime
         await triggers.CheckSettingsAsync(default);
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.ProviderAccounts.Add(new() { Id = Guid.NewGuid(), OwnerUserId = owner, ProviderId = "lyricsplus", Enabled = true, Revision = 1 });
+            db.ProviderAccounts.Add(TestRows.Account(Guid.NewGuid(), owner, "lyricsplus", revision: 1));
             await db.SaveChangesAsync();
         }
         await triggers.CheckSettingsAsync(default);
@@ -212,13 +212,6 @@ public sealed class LyricsRefreshScheduleTests : IAsyncLifetime
         var options = new DurableJobOptions();
         return new(_factory, options, new JobPayloadPolicy(options), _clock,
             new DurableJobContextAuthorizer(_factory));
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AllstarrDbContext(options));
     }
 
     private sealed class TestClock : IPlatformClock

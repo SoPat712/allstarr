@@ -691,7 +691,7 @@ public class QobuzProviderTests
     public async Task GetArtistTracksAsync_PagesAlbumsAndTracksWithoutDuplicates()
     {
         var requests = new List<string>();
-        var handler = new StubHttpMessageHandler(request =>
+        var handler = new StubHttpHandler(request =>
         {
             var path = request.RequestUri!.PathAndQuery;
             requests.Add(path);
@@ -754,12 +754,6 @@ public class QobuzProviderTests
         Assert.Contains(requests, path => path.Contains("artist/get", StringComparison.Ordinal) && path.Contains("offset=2", StringComparison.Ordinal));
         Assert.Contains(requests, path => path.Contains("album_id=alpha", StringComparison.Ordinal) && path.Contains("offset=2", StringComparison.Ordinal));
         Assert.Equal(2, requests.Count(path => path.Contains("album_id=alpha", StringComparison.Ordinal)));
-    }
-
-    private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(handler(request));
     }
 
     private async Task<int> SearchCountAsync(string resultKind, CancellationToken cancellationToken) =>

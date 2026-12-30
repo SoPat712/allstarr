@@ -9,7 +9,6 @@ using allstarr.Core.Playback;
 using allstarr.Core.Playlists;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -375,7 +374,7 @@ public sealed partial class PlaybackSignalPipelineTests
             await db.SaveChangesAsync();
         }
         var capture = new RecoveryQueryCapture();
-        var queryFactory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(capture).Options);
+        var queryFactory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(capture).Options);
         var repair = new PlaybackScrobbleRepair(queryFactory, jobs, playbackTracks);
         if (startup)
             await new PlaybackSignalJobHandler(new Scrobbles(), new Lyrics(), queryFactory, playbackTracks, recoveryJobs: jobs).RecoverAsync(default);
@@ -438,16 +437,7 @@ public sealed partial class PlaybackSignalPipelineTests
     {
         var controller = new ScrobbleDeliveriesController(factory, new(factory, jobs, playbackTracks))
         { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = user.ToString(),
-            UserName = "Listener",
-            AllstarrUserId = user,
-            IsAdministrator = false,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(user, userId: user.ToString());
         var response = Assert.IsType<OkObjectResult>(await controller.List(attentionOnly: true));
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(response.Value));
         Assert.Empty(json.RootElement.GetProperty("items").EnumerateArray());
@@ -483,16 +473,7 @@ public sealed partial class PlaybackSignalPipelineTests
             Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
             status, new ProviderAccountOptions(), matches)
         { ControllerContext = new() { HttpContext = new DefaultHttpContext { RequestServices = services } } };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = user.ToString(),
-            UserName = "Listener",
-            AllstarrUserId = user,
-            IsAdministrator = false,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(user, userId: user.ToString());
         var response = Assert.IsType<OkObjectResult>(await controller.GetHome());
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(response.Value));
         Assert.Equal(2, json.RootElement.GetProperty("stats").GetProperty("scrobbleDeliveries").GetInt32());

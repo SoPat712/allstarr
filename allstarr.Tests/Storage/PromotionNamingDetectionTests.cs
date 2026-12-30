@@ -8,7 +8,6 @@ using allstarr.Core.Identity;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
-using allstarr.Core.Storage;
 using allstarr.Models.Settings;
 using allstarr.Services.Jellyfin;
 using Microsoft.AspNetCore.Http;
@@ -27,7 +26,7 @@ public sealed class PromotionNamingDetectionTests : IAsyncLifetime
     private readonly Guid rootId = Guid.CreateVersion7();
     private readonly Backend backend = new();
     private SqliteTestDatabase database = null!;
-    private Factory factory = null!;
+    private TestDbContextFactory factory = null!;
     private TestBackendLibraryAccess access = null!;
     private PromotionProfiles profiles = null!;
     private PromotionNamingDetectionService detection = null!;
@@ -63,15 +62,7 @@ public sealed class PromotionNamingDetectionTests : IAsyncLifetime
             new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance), configuration);
         detection = new(factory, profiles, roots, access, proxy, cache);
         await using var db = factory.CreateDbContext();
-        db.Users.Add(new()
-        {
-            Id = user,
-            Enabled = true,
-            BackendType = "jellyfin",
-            BackendInstanceId = "backend",
-            BackendPrincipalId = "listener",
-            DisplayName = "Listener"
-        });
+        db.Users.Add(TestRows.User(user, "listener", "Listener"));
         await db.SaveChangesAsync();
     }
 
@@ -296,12 +287,6 @@ public sealed class PromotionNamingDetectionTests : IAsyncLifetime
         proxy.Dispose();
         cache.Dispose();
         await database.DisposeAsync();
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 
     private sealed class Backend : HttpMessageHandler

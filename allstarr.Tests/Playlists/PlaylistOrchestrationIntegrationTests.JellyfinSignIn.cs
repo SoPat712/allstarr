@@ -26,7 +26,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         var options = new SecretStoreOptions { KeyRingPath = Path.Combine(_database.StorageOptions.DataDirectory, "playlist-keys.json") };
         var ring = new FileSecretKeyRingProvider(options);
         await ring.CreateIfMissingAsync(false);
-        var secrets = new EncryptedSecretStore(_factory, ring, options, new Clock(_now));
+        var secrets = new EncryptedSecretStore(_factory, ring, options, new TestClock(_now));
         if (granted) await secrets.StoreJellyfinPlaylistGrantAsync(Context().Principal!, "owner-fixture-token");
         var backend = new BackendPlaylistTargetTests.JellyfinFakeBackend("target-created", "Provider Mix", ["manual", "local-1"])
         { RejectSavedToken = rejected ? HttpStatusCode.Unauthorized : null };

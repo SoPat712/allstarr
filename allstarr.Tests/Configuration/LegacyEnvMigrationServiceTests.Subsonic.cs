@@ -1,7 +1,6 @@
 using allstarr.Core.Configuration;
 using allstarr.Core.Operations;
 using allstarr.Core.Settings;
-using allstarr.Core.Storage;
 using allstarr.Models.Settings;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -210,19 +209,8 @@ public sealed partial class LegacyEnvMigrationServiceTests
     {
         var id = Guid.CreateVersion7();
         await using var db = await _factory.CreateDbContextAsync();
-        db.Users.Add(new UserRecord
-        {
-            Id = id,
-            BackendType = "subsonic",
-            BackendInstanceId = "primary",
-            BackendPrincipalId = "subsonic-admin",
-            DisplayName = "Subsonic administrator",
-            IsAdmin = true,
-            Enabled = true,
-            CreatedAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow,
-            LastSeenAt = DateTimeOffset.UtcNow
-        });
+        db.Users.Add(TestRows.User(id, "subsonic-admin", "Subsonic administrator", at: DateTimeOffset.UtcNow, admin: true, backend: "subsonic",
+            instance: "primary"));
         await db.SaveChangesAsync();
         return id;
     }

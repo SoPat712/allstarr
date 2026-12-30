@@ -140,17 +140,7 @@ public sealed partial class RecordingKeptFilesTests
         {
             sourceAccount = Guid.CreateVersion7();
             sourceProvider = "spotify";
-            db.ProviderAccounts.Add(new()
-            {
-                Id = sourceAccount,
-                OwnerUserId = owner,
-                ProviderId = sourceProvider,
-                DisplayName = "Import account",
-                Enabled = true,
-                Revision = 3,
-                CreatedAt = now,
-                UpdatedAt = now
-            });
+            db.ProviderAccounts.Add(TestRows.Account(sourceAccount, owner, sourceProvider, "Import account", at: now, revision: 3));
             await db.SaveChangesAsync();
             await identities.LinkAsync(new ProviderExecutionContext(Actor(owner), sourceProvider,
                 new(sourceAccount, sourceProvider, ProviderAccountScope.Personal, 3, ownerUserId: owner), SourceContext().Policy,

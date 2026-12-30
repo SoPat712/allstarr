@@ -111,7 +111,7 @@ public class WebSocketProxyMiddlewareTests
     public async Task SocketOwner_UsesVerifiedCurrentUserAndNeverClaimedIdentity(int status, bool queryToken)
     {
         var paths = new List<string>();
-        var handler = new OwnerHandler(request =>
+        var handler = new StubHttpHandler(request =>
         {
             paths.Add(request.RequestUri!.AbsolutePath);
             if (queryToken) Assert.Contains("ApiKey=fixture", request.RequestUri.Query, StringComparison.Ordinal);
@@ -122,7 +122,7 @@ public class WebSocketProxyMiddlewareTests
         });
         var settings = Options.Create(new JellyfinSettings { Url = "http://localhost:8096" });
         var cache = new DisabledApplicationCache();
-        var proxy = new allstarr.Services.Jellyfin.JellyfinProxyService(new OwnerClients(handler), settings,
+        var proxy = new allstarr.Services.Jellyfin.JellyfinProxyService(new TestHttpClientFactory(handler), settings,
             new HttpContextAccessor(), Microsoft.Extensions.Logging.Abstractions.NullLogger<allstarr.Services.Jellyfin.JellyfinProxyService>.Instance,
             cache, new allstarr.Core.Artwork.MediaAssetResolver(cache,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<allstarr.Core.Artwork.MediaAssetResolver>.Instance),
@@ -145,17 +145,6 @@ public class WebSocketProxyMiddlewareTests
         http.Request.QueryString = new QueryString("?UserId=claimed-owner");
         Assert.Null(await middleware.ResolveSessionKeyAsync(http, "same-device"));
         Assert.Empty(paths);
-    }
-
-    private sealed class OwnerHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(respond(request));
-    }
-
-    private sealed class OwnerClients(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 
     private static WebSocketProxyMiddleware CreateMiddleware() => new(

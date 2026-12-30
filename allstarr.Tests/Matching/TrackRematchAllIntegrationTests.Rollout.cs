@@ -17,8 +17,8 @@ public sealed partial class TrackRematchAllIntegrationTests
     public async Task RematchScopeChangeBetweenBatchesOnlyFailsConfirmedRequests(bool force)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
-        var clock = new Clock(DateTimeOffset.UtcNow);
+        var factory = new TestDbContextFactory(database.Options);
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var owner = Guid.CreateVersion7();
         var account = Guid.CreateVersion7();
         var local = Guid.CreateVersion7();
@@ -96,8 +96,8 @@ public sealed partial class TrackRematchAllIntegrationTests
     public async Task AlgorithmRolloutRescansAfterTerminalJobsAndRestartThenStopsQueuingWhenCurrent(DurableJobState terminalState)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
-        var clock = new Clock(DateTimeOffset.UtcNow);
+        var factory = new TestDbContextFactory(database.Options);
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var owner = Guid.CreateVersion7();
         await SeedRolloutAsync(factory, owner, Guid.CreateVersion7(), Guid.CreateVersion7(), clock.UtcNow, 1);
         var rematches = new TrackRematchAllService(factory, Queue(factory, clock), clock);
@@ -164,8 +164,8 @@ public sealed partial class TrackRematchAllIntegrationTests
     public async Task AlgorithmRolloutQueuesOnlyOneOwnerAtATimeAndSkipsPinnedDecisions()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
-        var clock = new Clock(DateTimeOffset.UtcNow);
+        var factory = new TestDbContextFactory(database.Options);
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var first = Guid.CreateVersion7();
         var second = Guid.CreateVersion7();
         await SeedRolloutAsync(factory, first, Guid.CreateVersion7(), Guid.CreateVersion7(), clock.UtcNow, 2);
@@ -203,8 +203,8 @@ public sealed partial class TrackRematchAllIntegrationTests
     public async Task LibraryPrimaryRolloutReplacesTwoAutomaticDecisionsAndKeepsThePersonalProviderPin(bool newerSnapshot)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
-        var clock = new Clock(DateTimeOffset.UtcNow);
+        var factory = new TestDbContextFactory(database.Options);
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var owner = Guid.NewGuid();
         var account = Guid.NewGuid();
         var externalRecording = Guid.NewGuid();
@@ -301,7 +301,7 @@ public sealed partial class TrackRematchAllIntegrationTests
         Assert.Null(pin.RevokedAt);
     }
 
-    private static async Task SeedRolloutAsync(DbFactory factory, Guid owner, Guid account, Guid local,
+    private static async Task SeedRolloutAsync(TestDbContextFactory factory, Guid owner, Guid account, Guid local,
         DateTimeOffset now, int count)
     {
         await using var db = factory.CreateDbContext();

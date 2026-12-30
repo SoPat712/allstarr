@@ -5,11 +5,9 @@ using allstarr.Core.Downloads;
 using allstarr.Core.Identity;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Protocols;
-using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using allstarr.Models.Settings;
 using allstarr.Services.Local;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -377,7 +375,7 @@ public sealed class ManagedAudioCapacityTests
     private sealed class AudioFixture : IAsyncDisposable
     {
         private readonly SqliteTestDatabase database;
-        private readonly Factory factory;
+        private readonly TestDbContextFactory factory;
         private readonly IConfiguration configuration;
         public readonly ManualTimeProvider Clock = new();
         public readonly DownloadedSongMappingScope Scope = new(Guid.NewGuid(), ProviderAudioQuality.Any);
@@ -431,11 +429,6 @@ public sealed class ManagedAudioCapacityTests
             if (new DirectoryInfo(Service.OriginalAudioRoot).LinkTarget != null) Directory.Delete(Service.OriginalAudioRoot);
             else if (Directory.Exists(Service.OriginalAudioRoot)) Directory.Delete(Service.OriginalAudioRoot, true);
             await database.DisposeAsync();
-        }
-        private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-        {
-            public AllstarrDbContext CreateDbContext() => new(options);
-            public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken token = default) => Task.FromResult(CreateDbContext());
         }
     }
 }

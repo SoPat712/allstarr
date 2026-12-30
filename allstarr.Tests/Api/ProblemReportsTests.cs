@@ -147,7 +147,7 @@ public sealed class ProblemReportsTests
         if (account.HasValue)
         {
             await using var db = fixture.Factory.CreateDbContext();
-            db.ProviderAccounts.Add(new() { Id = account.Value, ProviderId = "spotify", OwnerUserId = owner, Enabled = true, DisplayName = "Fixture", Revision = 2 });
+            db.ProviderAccounts.Add(TestRows.Account(account.Value, owner, "spotify", "Fixture", revision: 2));
             await db.SaveChangesAsync();
         }
         var snapshot = await fixture.SnapshotAsync(owner, account);
@@ -229,7 +229,7 @@ public sealed class ProblemReportsTests
         var account = Guid.NewGuid();
         await using (var db = fixture.Factory.CreateDbContext())
         {
-            db.ProviderAccounts.Add(new() { Id = account, ProviderId = "qobuz", OwnerUserId = owner, DisplayName = "Private account", Enabled = true, Revision = 2 });
+            db.ProviderAccounts.Add(TestRows.Account(account, owner, "qobuz", "Private account", revision: 2));
             await db.SaveChangesAsync();
         }
         await fixture.SnapshotAsync(owner);
@@ -588,8 +588,8 @@ public sealed class ProblemReportsTests
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly SqliteTestDatabase database;
-        public Factory Factory { get; }
-        public Clock Clock { get; } = new();
+        public TestDbContextFactory Factory { get; }
+        public TestClock Clock { get; } = new(DateTimeOffset.UtcNow);
         public Mock<IBackendLibraryAccessResolver> Access { get; } = new(MockBehavior.Strict);
         public Mock<IPlaybackDeliveryActivitySource> Delivery { get; } = new();
         public Activity Activity { get; } = new();
@@ -612,16 +612,8 @@ public sealed class ProblemReportsTests
         {
             var fixture = new Fixture(await SqliteTestDatabase.CreateAsync());
             await using var db = fixture.Factory.CreateDbContext();
-            foreach (var session in new[] { fixture.Listener, fixture.Admin }) db.Users.Add(new()
-            {
-                Id = session.AllstarrUserId!.Value,
-                DisplayName = session.UserName,
-                Enabled = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "fixture",
-                BackendPrincipalId = session.UserId,
-                IsAdmin = session.IsAdministrator
-            });
+            foreach (var session in new[] { fixture.Listener, fixture.Admin }) db.Users.Add(TestRows.User(session.AllstarrUserId!.Value,
+                session.UserId, session.UserName, admin: session.IsAdministrator, instance: "fixture"));
             await db.SaveChangesAsync();
             return fixture;
         }
@@ -667,11 +659,6 @@ public sealed class ProblemReportsTests
         public ValueTask DisposeAsync() => database.DisposeAsync();
     }
 
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-    }
-    private sealed class Clock : IPlatformClock { public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UtcNow; }
     private sealed class Activity : IPlaybackActivitySource
     {
         public PlaybackActivityState[] States { get; set; } = [];

@@ -82,7 +82,7 @@ public sealed class LegacyMediaInventoryTests : IDisposable
             ["Legacy:KeptPath"] = Path.Combine(root, "kept"),
             ["Library:KeptPath"] = Path.Combine(root, "kept", "Allstarr")
         }).Build();
-        var plan = new LegacyMediaInventory(configuration, services.GetRequiredService<IServiceScopeFactory>(), new InventoryFactory(database.Options))
+        var plan = new LegacyMediaInventory(configuration, services.GetRequiredService<IServiceScopeFactory>(), new TestDbContextFactory(database.Options))
             .Preview(Document("STORAGE_MODE=Permanent"));
         Assert.Equal(["123", "789"], plan.Files.Select(item => item.ExternalId!).Order().ToArray());
         Assert.Equal("original fixture bytes", File.ReadAllText(managed));
@@ -216,11 +216,6 @@ public sealed class LegacyMediaInventoryTests : IDisposable
         Assert.Equal(2, entries.Count(item => item.Kind == LegacyMediaEntryKind.Skipped));
         Assert.Equal(Path.Combine(root, "kept", "Artist", "Album", "Song.flac"),
             Assert.Single(entries, item => item.Kind == LegacyMediaEntryKind.Audio).FullPath);
-    }
-
-    private sealed class InventoryFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
     }
 
     private string Create(string relative)

@@ -1,6 +1,5 @@
 using allstarr.Core.Protocols;
 using allstarr.Core.Protocols.Subsonic;
-using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Tests;
@@ -11,7 +10,7 @@ public sealed class SubsonicPlayQueueStoreTests
     public async Task QueueOwnershipUsesVerifiedUserAndBackendAcrossStoreRecreation()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var contexts = new QueueContexts(database.Options);
+        var contexts = new TestDbContextFactory(database.Options);
         var store = new SubsonicPlayQueueStore(contexts);
         var context = Context("one", "listener");
         var saved = new SubsonicSavedQueue([], null, 0, "listener", DateTimeOffset.UtcNow, "Tempo");
@@ -26,11 +25,4 @@ public sealed class SubsonicPlayQueueStoreTests
 
     private static ProtocolExecutionContext Context(string backend, string viewer) => new(
         ProtocolKind.Subsonic, backend, viewer, null, "fixture", DateTimeOffset.UtcNow.AddMinutes(1), default);
-
-    private sealed class QueueContexts(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
-    }
 }

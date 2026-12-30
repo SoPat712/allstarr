@@ -128,7 +128,7 @@ internal sealed class PromotionModelWorld : IAsyncDisposable
     private readonly DurableJobOptions options = new();
     private SqliteTestDatabase database = null!;
     private string connection = "";
-    private ModelDbFactory factory = null!;
+    private TestDbContextFactory factory = null!;
     private ServiceProvider services = null!;
     private HookedFiles files = null!;
     private HookedWriter writer = null!;
@@ -935,12 +935,6 @@ internal sealed class PromotionModelWorld : IAsyncDisposable
         {
             if (at > UtcNow) Interlocked.Exchange(ref ticks, at.UtcTicks);
         }
-    }
-
-    private sealed class ModelDbFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 }
 

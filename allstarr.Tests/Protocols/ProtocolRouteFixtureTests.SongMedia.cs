@@ -123,9 +123,9 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FeishinAndTempo_SavedSongMediaNeedsNoProviderCallsOrWrites(string endpoint, string collection)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "subsonic");
-        var readStorage = new FavoriteViewFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
+        var readStorage = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
             .AddInterceptors(new SongReadWriteGuard()).Options);
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         foreach (var format in new[] { "json", "xml" })
@@ -154,8 +154,8 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FeishinAndTempo_MixedPlaylistMediaNeedsNoProviderCallsOrWrites(string format)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        await SeedFavoriteViewsAsync(new FavoriteViewFactory(database.Options), "subsonic");
-        var storage = new FavoriteViewFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
+        await SeedFavoriteViewsAsync(new TestDbContextFactory(database.Options), "subsonic");
+        var storage = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
             .AddInterceptors(new SongReadWriteGuard()).Options);
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         const string native = """{"id":"native","title":"Native","contentType":"audio/flac","suffix":"flac","size":4500,"future":"kept"}""";

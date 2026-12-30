@@ -1,7 +1,6 @@
 using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Core.Capabilities;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 using allstarr.Core.Jobs;
@@ -25,33 +24,13 @@ public sealed partial class PlaylistLinksControllerContractTests
     public async Task FollowNewestCreationUsesTheScopedRouteAndPersistsAStableSubscription(string mode, string backend)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var user = Guid.NewGuid(); var account = Guid.NewGuid(); var now = DateTimeOffset.UtcNow;
         var clock = Mock.Of<allstarr.Core.Operations.IPlatformClock>(item => item.UtcNow == now);
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new()
-            {
-                Id = user,
-                BackendType = backend,
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "owner",
-                DisplayName = "Owner",
-                Enabled = true,
-                CreatedAt = now,
-                UpdatedAt = now,
-                LastSeenAt = now
-            });
-            db.ProviderAccounts.Add(new()
-            {
-                Id = account,
-                ProviderId = "listenbrainz",
-                OwnerUserId = user,
-                DisplayName = "ListenBrainz",
-                Enabled = true,
-                CreatedAt = now,
-                UpdatedAt = now
-            });
+            db.Users.Add(TestRows.User(user, "owner", "Owner", at: now, backend: backend));
+            db.ProviderAccounts.Add(TestRows.Account(account, user, "listenbrainz", "ListenBrainz", at: now));
             await db.SaveChangesAsync();
         }
         var adapter = new ListenBrainzPlaylistCapabilityAdapter(new HttpClient(new PlaylistImportHandler()), new PlaylistImportSecrets());
@@ -85,18 +64,7 @@ public sealed partial class PlaylistLinksControllerContractTests
         var queue = new DurableJobQueue(factory, options, new JobPayloadPolicy(options), clock);
         var controller = Controller(factory, persistence.Object, clock, new(factory, clock), registry, router.Object, jobs: queue);
         controller.HttpContext.TraceIdentifier = "playlist-import";
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            IsAdministrator = false,
-            SessionId = "session",
-            UserId = "owner",
-            UserName = "Owner",
-            BackendType = backend,
-            BackendInstanceId = "backend",
-            JellyfinAccessToken = "fixture-token",
-            AllstarrUserId = user,
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(user, userId: "owner", name: "Owner", backendType: backend, instance: "backend", token: "fixture-token");
         var response = Assert.IsType<CreatedAtActionResult>(await controller.Create(new(account, "listenbrainz",
             "11111111-1111-4111-8111-111111111111", backend, "backend", mode, "reconcile", FollowNewest: true), default));
         Assert.Equal("createdfor:weekly-jams", captured!.SourcePlaylistId);
@@ -127,16 +95,7 @@ public sealed partial class PlaylistLinksControllerContractTests
     public async Task FollowNewestRequiresALinkedListenBrainzAccount(string provider, string importMode, bool account)
     {
         var controller = Controller();
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            IsAdministrator = false,
-            SessionId = "session",
-            UserId = "owner",
-            UserName = "Owner",
-            JellyfinAccessToken = "fixture-token",
-            AllstarrUserId = Guid.NewGuid(),
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(Guid.NewGuid(), userId: "owner", name: "Owner", token: "fixture-token");
         var response = Assert.IsType<BadRequestObjectResult>(await controller.Create(new(
             account ? Guid.NewGuid() : null, provider, "11111111-1111-4111-8111-111111111111", "jellyfin", "backend",
             "hybrid", "reconcile", ImportMode: importMode, FollowNewest: true), default));
@@ -154,16 +113,7 @@ public sealed partial class PlaylistLinksControllerContractTests
                 ProviderAccountRequirement.None, "1", ["getPlaylistTracks"], supportsPublicRead: true,
                 supportsPlaylistDiscovery: false)], new(), entryPoint: "index.js"), [reader.Object])]);
         var controller = Controller(registry: registry);
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            IsAdministrator = false,
-            JellyfinAccessToken = "fixture-token",
-            SessionId = "session",
-            UserId = "user",
-            UserName = "Listener",
-            AllstarrUserId = Guid.CreateVersion7(),
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(Guid.CreateVersion7(), userId: "user", token: "fixture-token");
         var result = Assert.IsType<ConflictObjectResult>(await controller.BrowsePublicUserPlaylists("reader-fixture", "listener", null));
         Assert.Contains("playlist links only", JsonSerializer.Serialize(result.Value), StringComparison.Ordinal);
         reader.Verify(item => item.GetUserPlaylistsAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderUserPlaylistsRequest>()), Times.Never());
@@ -177,7 +127,7 @@ public sealed partial class PlaylistLinksControllerContractTests
     public async Task PastedLinksRequireASessionAndReturnAPreviewOrAnExplicitResourceError(string kind, int status, string? error)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var capability = new Mock<IProviderPlaylistCapability>();
         capability.SetupGet(item => item.ProviderId).Returns("spotify");
         capability.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Playlist);
@@ -190,18 +140,7 @@ public sealed partial class PlaylistLinksControllerContractTests
         var controller = Controller(factory, clock: Mock.Of<allstarr.Core.Operations.IPlatformClock>(item => item.UtcNow == DateTimeOffset.UtcNow), registry: registry, router: router.Object);
         var request = new ResolvePlaylistUrlRequest($"https://open.spotify.com/{kind}/mix");
         Assert.IsType<UnauthorizedObjectResult>(await controller.ResolveUrl(request, default));
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            IsAdministrator = false,
-            JellyfinAccessToken = "fixture-token",
-            BackendInstanceId = "fixture",
-            SessionId = "session",
-            UserId = "user",
-            UserName = "Listener",
-            AllstarrUserId = Guid.CreateVersion7(),
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1),
-            LastSeenUtc = DateTime.UtcNow
-        };
+        controller.HttpContext.SignIn(Guid.CreateVersion7(), userId: "user", instance: "fixture", token: "fixture-token");
         var result = Assert.IsAssignableFrom<ObjectResult>(await controller.ResolveUrl(request, default));
         Assert.Equal(status, result.StatusCode);
         var payload = JsonSerializer.Serialize(result.Value);

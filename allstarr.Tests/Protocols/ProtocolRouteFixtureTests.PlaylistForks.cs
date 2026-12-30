@@ -206,16 +206,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(ForkFixture.NativeId, row.GetProperty("originalTargetPlaylistId").GetString());
         Assert.Equal("Weekly", row.GetProperty("name").GetString());
         Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.ListPlaylistForks(ForkFixture.OtherOwner, default)).StatusCode);
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "admin-fixture",
-            UserId = "user-1",
-            UserName = "Owner",
-            IsAdministrator = true,
-            AllstarrUserId = ForkFixture.Owner,
-            JellyfinAccessToken = "",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(ForkFixture.Owner, administrator: true, userId: "user-1", name: "Owner", token: "", sessionId: "admin-fixture");
         var other = Assert.IsType<OkObjectResult>(await controller.ListPlaylistForks(ForkFixture.OtherOwner, default));
         Assert.Empty(JsonSerializer.SerializeToElement(other.Value).EnumerateArray());
     }
@@ -356,7 +347,7 @@ public sealed partial class ProtocolRouteFixtureTests
         {
             await SeedMixedPlaylistUserAsync(Factory, "jellyfin", "user-1");
             await using var db = await Factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
-            db.Users.Add(new() { Id = OtherOwner, BackendType = "jellyfin", BackendInstanceId = "primary", BackendPrincipalId = "user-2", DisplayName = "Other", Enabled = true });
+            db.Users.Add(TestRows.User(OtherOwner, "user-2", "Other", instance: "primary"));
             db.PlaylistLinks.Add(new()
             {
                 Id = Source.LinkId,

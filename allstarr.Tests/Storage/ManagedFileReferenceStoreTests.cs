@@ -18,17 +18,7 @@ public sealed class ManagedFileReferenceStoreTests : IAsyncLifetime
         options = database.Options;
         await using var db = new AllstarrDbContext(options);
         userId = Guid.CreateVersion7();
-        db.Users.Add(new UserRecord
-        {
-            Id = userId,
-            DisplayName = "Managed reference user",
-            Enabled = true,
-            BackendType = "jellyfin",
-            BackendInstanceId = "fixture",
-            BackendPrincipalId = userId.ToString("N"),
-            CreatedAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow
-        });
+        db.Users.Add(TestRows.User(userId, userId.ToString("N"), "Managed reference user", at: DateTimeOffset.UtcNow, instance: "fixture"));
         await db.SaveChangesAsync();
     }
 

@@ -13,7 +13,6 @@ using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Middleware;
 using allstarr.Models.Settings;
-using allstarr.Services.Admin;
 using allstarr.Services.Jellyfin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -30,7 +29,7 @@ public sealed class PromotionProfileTests : IAsyncLifetime
     private readonly Guid listener = Guid.CreateVersion7();
     private readonly Guid administrator = Guid.CreateVersion7();
     private SqliteTestDatabase database = null!;
-    private Factory factory = null!;
+    private TestDbContextFactory factory = null!;
     private PromotionProfiles profiles = null!;
     private TestBackendLibraryAccess access = null!;
 
@@ -408,19 +407,8 @@ public sealed class PromotionProfileTests : IAsyncLifetime
     private PromotionProfilesController Controller(Guid? user = null, PromotionNamingDetectionService? detection = null)
     {
         var http = new DefaultHttpContext();
-        if (user.HasValue) http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "profile-test",
-            UserId = user.Value.ToString(),
-            UserName = "Listener",
-            BackendType = "jellyfin",
-            BackendInstanceId = "backend",
-            AllstarrUserId = user,
-            IsAdministrator = user == administrator,
-            JellyfinAccessToken = "protected",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1),
-            LastSeenUtc = DateTime.UtcNow
-        };
+        if (user.HasValue) http.SignIn(user, administrator: user == administrator, userId: user.Value.ToString(), backendType: "jellyfin",
+            instance: "backend", token: "protected", sessionId: "profile-test");
         return new(profiles, new(factory, profiles, access), new(factory, new SystemPlatformClock()), detection)
         { ControllerContext = new() { HttpContext = http } };
     }
@@ -441,10 +429,4 @@ public sealed class PromotionProfileTests : IAsyncLifetime
     };
 
     public async Task DisposeAsync() => await database.DisposeAsync();
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-    }
 }

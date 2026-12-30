@@ -14,23 +14,14 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
     public async Task LastFmDisconnectedSourceKeepsItsConnectionReasonThroughCollection()
     {
         await using var db = await _factory.CreateDbContextAsync();
-        var account = new ProviderAccountRecord
-        {
-            Id = Guid.CreateVersion7(),
-            ProviderId = "lastfm",
-            OwnerUserId = _user,
-            DisplayName = "Last.fm",
-            Enabled = false,
-            CreatedAt = _now,
-            UpdatedAt = _now
-        };
+        var account = TestRows.Account(Guid.CreateVersion7(), _user, "lastfm", "Last.fm", at: _now, enabled: false);
         db.ProviderAccounts.Add(account);
         await db.SaveChangesAsync();
         var link = await db.PlaylistLinks.SingleAsync(item => item.Id == _link);
         link.SourceProviderId = "lastfm";
         link.ProviderAccountId = account.Id;
         var registry = new Mock<IProviderRegistry>(MockBehavior.Strict);
-        var gateway = new ProviderPlaylistSourceGateway(registry.Object, new ProviderPlaylistSnapshotCollector(), _factory, new Clock(_now));
+        var gateway = new ProviderPlaylistSourceGateway(registry.Object, new ProviderPlaylistSnapshotCollector(), _factory, new TestClock(_now));
 
         var failure = await Assert.ThrowsAsync<PlaylistSourceUnavailableException>(() => gateway.CollectAsync(Context(), link, default));
 
@@ -43,16 +34,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
     {
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            var account = new ProviderAccountRecord
-            {
-                Id = Guid.CreateVersion7(),
-                ProviderId = "lastfm",
-                OwnerUserId = _user,
-                DisplayName = "Last.fm",
-                Enabled = false,
-                CreatedAt = _now,
-                UpdatedAt = _now
-            };
+            var account = TestRows.Account(Guid.CreateVersion7(), _user, "lastfm", "Last.fm", at: _now, enabled: false);
             db.ProviderAccounts.Add(account);
             var link = await db.PlaylistLinks.SingleAsync(item => item.Id == _link);
             link.SourceProviderId = "lastfm";
@@ -80,7 +62,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
             .Returns(capability.Object);
         await using var db = await _factory.CreateDbContextAsync();
         var link = await db.PlaylistLinks.SingleAsync(item => item.Id == _link);
-        var gateway = new ProviderPlaylistSourceGateway(registry.Object, new ProviderPlaylistSnapshotCollector(), _factory, new Clock(_now));
+        var gateway = new ProviderPlaylistSourceGateway(registry.Object, new ProviderPlaylistSnapshotCollector(), _factory, new TestClock(_now));
 
         var failure = await Assert.ThrowsAsync<PlaylistSourceUnavailableException>(() => gateway.CollectAsync(Context(), link, default));
 
@@ -124,16 +106,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
     {
         var account = Guid.CreateVersion7();
         await using var db = await _factory.CreateDbContextAsync();
-        db.ProviderAccounts.Add(new ProviderAccountRecord
-        {
-            Id = account,
-            ProviderId = provider,
-            OwnerUserId = _user,
-            DisplayName = "Playlist source",
-            Enabled = true,
-            CreatedAt = _now,
-            UpdatedAt = _now
-        });
+        db.ProviderAccounts.Add(TestRows.Account(account, _user, provider, "Playlist source", at: _now));
         var link = await db.PlaylistLinks.SingleAsync(item => item.Id == _link);
         link.SourceProviderId = provider;
         link.ProviderAccountId = account;

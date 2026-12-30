@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.Json;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
-using allstarr.Core.Operations;
 using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Protocols;
 using allstarr.Models.Settings;
@@ -15,7 +14,7 @@ namespace allstarr.Tests;
 /// <summary>The regular library refresh asks the media server whether anything changed before it lists the library again.</summary>
 public sealed class LibraryListingChangesTests
 {
-    private readonly ManualClock _clock = new();
+    private readonly TestClock _clock = new(new(2026, 7, 12, 2, 0, 0, TimeSpan.Zero));
     private readonly MediaServer _server;
     private readonly Mock<ILibraryIndexService> _index = new();
 
@@ -168,13 +167,8 @@ public sealed class LibraryListingChangesTests
             authentication.Object, _index.Object, _clock);
     }
 
-    private sealed class ManualClock : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = new(2026, 7, 12, 2, 0, 0, TimeSpan.Zero);
-    }
-
     /// <summary>One music library whose songs are the times they were last saved.</summary>
-    private sealed class MediaServer(ManualClock clock) : HttpMessageHandler
+    private sealed class MediaServer(TestClock clock) : HttpMessageHandler
     {
         // A media server's clock is its own; the answers carry it.
         private static readonly TimeSpan ClockOffset = TimeSpan.FromHours(-3);

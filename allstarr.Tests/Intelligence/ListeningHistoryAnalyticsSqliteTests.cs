@@ -18,17 +18,7 @@ public sealed class ListeningHistoryAnalyticsSqliteTests
         var now = DateTimeOffset.Parse("2026-08-03T12:00:00Z");
         var nowTicks = now.UtcTicks;
 
-        db.Users.Add(new UserRecord
-        {
-            Id = user,
-            DisplayName = "Listener",
-            Enabled = true,
-            BackendType = "jellyfin",
-            BackendInstanceId = "main",
-            BackendPrincipalId = "listener",
-            CreatedAt = now,
-            UpdatedAt = now
-        });
+        db.Users.Add(TestRows.User(user, "listener", "Listener", at: now, instance: "main"));
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlInterpolatedAsync($$"""
             WITH RECURSIVE sequence(series) AS (SELECT 1 UNION ALL SELECT series + 1 FROM sequence WHERE series < 10000)

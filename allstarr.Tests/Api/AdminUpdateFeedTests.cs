@@ -12,7 +12,7 @@ namespace allstarr.Tests;
 public sealed class AdminUpdateFeedTests : IAsyncLifetime
 {
     private SqliteTestDatabase database = null!;
-    private TestFactory factory = null!;
+    private TestDbContextFactory factory = null!;
     private Guid userId;
     private Guid otherUserId;
     private DateTimeOffset startedAt;
@@ -20,7 +20,7 @@ public sealed class AdminUpdateFeedTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         database = await SqliteTestDatabase.CreateAsync();
-        factory = new TestFactory(database.Options);
+        factory = new TestDbContextFactory(database.Options);
         await using var context = await factory.CreateDbContextAsync();
 
         userId = Guid.CreateVersion7();
@@ -260,16 +260,7 @@ public sealed class AdminUpdateFeedTests : IAsyncLifetime
     public async Task Stream_RejectsUnauthorizedOrUnknownScope(string scope, bool administrator, int status)
     {
         var http = new DefaultHttpContext();
-        http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = "fixture",
-            UserName = "Owner",
-            JellyfinAccessToken = "fixture",
-            AllstarrUserId = userId,
-            IsAdministrator = administrator,
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        http.SignIn(userId, administrator, userId: "fixture", name: "Owner");
         var controller = new AdminUpdatesController(Feed(), null!) { ControllerContext = new() { HttpContext = http } };
         await controller.Stream(default, scope);
         Assert.Equal(status, http.Response.StatusCode);
@@ -377,14 +368,4 @@ public sealed class AdminUpdateFeedTests : IAsyncLifetime
             DetailsJson = details,
             CreatedAt = at
         };
-
-    private sealed class TestFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
-    }
 }

@@ -55,16 +55,11 @@ public sealed class UnfinishedMigrationTests
     {
         var storage = database.StorageOptions;
         var state = new DurableStorageState(storage);
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         await new DurableStorageInitializer(factory, storage, state, NullLogger<DurableStorageInitializer>.Instance,
                 new DurableBackupService(factory, storage, state,
                     new SecretStoreOptions { KeyRingPath = Path.Combine(storage.DataDirectory, "keyring.json") }))
             .StartAsync(CancellationToken.None);
         return state.GetSnapshot().Readiness;
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
     }
 }

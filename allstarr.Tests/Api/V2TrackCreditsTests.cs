@@ -4,7 +4,6 @@ using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Services.MusicBrainz;
-using Microsoft.EntityFrameworkCore;
 using Moq;
 
 namespace allstarr.Tests;
@@ -113,14 +112,14 @@ public sealed class V2TrackCreditsTests
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly SqliteTestDatabase database;
-        private readonly Factory factory;
+        private readonly TestDbContextFactory factory;
         private readonly Guid user;
 
         private Fixture(SqliteTestDatabase database, Guid user)
         {
             this.database = database;
             this.user = user;
-            factory = new Factory(database.Options);
+            factory = new TestDbContextFactory(database.Options);
             var principal = new AllstarrPrincipal(user, "jellyfin", "primary", "listener-1", "Listener", false);
             Execution = new ProtocolExecutionContext(ProtocolKind.Jellyfin, "primary", "listener-1", principal, "credits",
                 DateTimeOffset.UtcNow.AddMinutes(5), default);
@@ -138,7 +137,7 @@ public sealed class V2TrackCreditsTests
             var user = Guid.NewGuid();
             await using var db = new AllstarrDbContext(database.Options);
             var now = DateTimeOffset.UtcNow;
-            db.Users.Add(new() { Id = user, DisplayName = "Listener", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "primary", BackendPrincipalId = "listener-1", CreatedAt = now, UpdatedAt = now });
+            db.Users.Add(TestRows.User(user, "listener-1", "Listener", at: now, instance: "primary"));
             await db.SaveChangesAsync();
             return new(database, user);
         }
@@ -176,11 +175,5 @@ public sealed class V2TrackCreditsTests
         }
 
         public async ValueTask DisposeAsync() => await database.DisposeAsync();
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 }

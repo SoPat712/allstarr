@@ -43,7 +43,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
             memberships = await db.PlaylistTargetMemberships.CountAsync(item => item.Active);
         }
         var writes = _target.WriteCalls;
-        var persistence = new PlaylistPersistenceService(_factory, new(_factory), new Clock(_now), _trackMatches,
+        var persistence = new PlaylistPersistenceService(_factory, new(_factory), new TestClock(_now), _trackMatches,
             new TestBackendLibraryAccess(_factory, "music"));
         var controller = UnlinkController(persistence);
 
@@ -102,7 +102,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         Assert.Equal((2, 1), (plan.Total, plan.Skipped));
 
         var options = new DurableJobOptions();
-        var clock = new Clock(_now);
+        var clock = new TestClock(_now);
         var queue = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), clock);
         var added = new List<(string ItemId, string Key)>();
         var additions = new PlaylistLibraryAdditions(_factory, queue, clock, new TestBackendLibraryAccess(_factory, "music"),
@@ -131,7 +131,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
 
     private PlaylistLinksController UnlinkController(IPlaylistPersistenceService persistence)
     {
-        var clock = new Clock(_now);
+        var clock = new TestClock(_now);
         var options = new DurableJobOptions();
         var controller = new PlaylistLinksController(_factory, persistence,
             new(_factory, new TestBackendLibraryAccess(_factory, "music")), _trackMatches, _service,

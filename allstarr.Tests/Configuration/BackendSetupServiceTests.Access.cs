@@ -23,19 +23,7 @@ public sealed partial class BackendSetupServiceTests
         await Service().SaveAsync(Request(false), default);
         configuration["Backend:Type"] = "Jellyfin";
         configuration["Jellyfin:Url"] = "http://backend-fixture:8096";
-        var user = new UserRecord
-        {
-            Id = Guid.CreateVersion7(),
-            BackendType = "jellyfin",
-            BackendInstanceId = "primary",
-            BackendPrincipalId = "principal-fixture",
-            DisplayName = "Administrator",
-            IsAdmin = true,
-            Enabled = true,
-            CreatedAt = clock.UtcNow,
-            UpdatedAt = clock.UtcNow,
-            LastSeenAt = clock.UtcNow
-        };
+        var user = TestRows.User(Guid.CreateVersion7(), "principal-fixture", "Administrator", at: clock.UtcNow, admin: true, instance: "primary");
         await using var db = new AllstarrDbContext(database.Options);
         db.Users.Add(user);
         await db.SaveChangesAsync();

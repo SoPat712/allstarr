@@ -96,22 +96,13 @@ public sealed class AdminAuthSessionServiceTests
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
 
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var dataProtection = new EphemeralDataProtectionProvider();
         var identityOptions = new allstarr.Core.Identity.IdentityOptions { BackendInstanceId = "backend" };
         var userId = Guid.CreateVersion7();
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = userId,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "id",
-                DisplayName = "alice",
-                IsAdmin = true,
-                Enabled = true
-            });
+            db.Users.Add(TestRows.User(userId, "id", "alice", admin: true));
             await db.SaveChangesAsync();
         }
         var created = await new AdminAuthSessionService(
@@ -151,19 +142,11 @@ public sealed class AdminAuthSessionServiceTests
     public async Task NativeSession_RechecksActiveUserAndExactBackendIdentity(string change)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var user = Guid.CreateVersion7();
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = user,
-                Enabled = true,
-                DisplayName = "Listener",
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "listener"
-            });
+            db.Users.Add(TestRows.User(user, "listener", "Listener"));
             await db.SaveChangesAsync();
         }
         var store = new MemoryAdminAuthSessionStore();
@@ -289,15 +272,5 @@ public sealed class AdminAuthSessionServiceTests
             Exception? exception,
             Func<TState, Exception?, string> formatter) =>
             entries.Add((formatter(state, exception), exception));
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AllstarrDbContext(options));
     }
 }

@@ -3,7 +3,6 @@ using allstarr.Controllers;
 using allstarr.Core.Music;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
-using allstarr.Core.Storage;
 using allstarr.Models.Lyrics;
 using allstarr.Services.Admin;
 using allstarr.Services.Jellyfin;
@@ -24,7 +23,7 @@ public sealed class RecordingLyricsControllerTests : IAsyncLifetime
     private SqliteTestDatabase _database = null!;
     private readonly Guid _user = Guid.NewGuid();
     private readonly Guid _recording = Guid.NewGuid();
-    private Factory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private readonly Mock<IRecordingLyricsReview> _review = new(MockBehavior.Strict);
 
     public async Task InitializeAsync()
@@ -32,18 +31,7 @@ public sealed class RecordingLyricsControllerTests : IAsyncLifetime
         _database = await SqliteTestDatabase.CreateAsync();
         _factory = new(_database.Options);
         await using var db = _factory.CreateDbContext();
-        db.Users.Add(new UserRecord
-        {
-            Id = _user,
-            BackendType = "jellyfin",
-            BackendInstanceId = "fixture",
-            BackendPrincipalId = "listener",
-            DisplayName = "Listener",
-            Enabled = true,
-            CreatedAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow,
-            LastSeenAt = DateTimeOffset.UtcNow
-        });
+        db.Users.Add(TestRows.User(_user, "listener", "Listener", at: DateTimeOffset.UtcNow, instance: "fixture"));
         await db.SaveChangesAsync();
     }
 
@@ -213,13 +201,6 @@ public sealed class RecordingLyricsControllerTests : IAsyncLifetime
             SubsonicReadAuthentication = hasCredentials ? new() { ["u"] = "listener", ["p"] = "fixture-password" } : null,
             ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
         };
-        return new(_review.Object, new(_factory, new Clock()), jellyfin, subsonic) { ControllerContext = new() { HttpContext = http } };
-    }
-
-    private sealed class Clock : IPlatformClock { public DateTimeOffset UtcNow => DateTimeOffset.UtcNow; }
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
+        return new(_review.Object, new(_factory, new SystemPlatformClock()), jellyfin, subsonic) { ControllerContext = new() { HttpContext = http } };
     }
 }

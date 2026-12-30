@@ -1136,13 +1136,4 @@ public sealed partial class ProviderAccountsControllerTests : IAsyncLifetime
             Directory.Delete(_root, recursive: true);
         }
     }
-
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) => Task.FromResult(new AllstarrDbContext(options));
-    }
 }

@@ -121,7 +121,7 @@ public sealed class ServiceLyricsSearchTests
                 ? """{"result":{"songs":[{"name":"Walk","ar":[{"name":"Griff"}],"lyrics":["<b>something in the way that you walk</b>"]}]}}"""
                 : """{"data":{"lyric":{"list":[]}}}""";
         });
-        var search = new V2ServiceLyricsSearch(new Clients(handler), new TestMemoryApplicationCache(), null!, null!, null!, null!,
+        var search = new V2ServiceLyricsSearch(new TestHttpClientFactory(handler), new TestMemoryApplicationCache(), null!, null!, null!, null!,
             new LyricsSearchOrder(null!, new TestMemoryApplicationCache(), null!,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<LyricsSearchOrder>.Instance));
         var http = new DefaultHttpContext();
@@ -166,7 +166,7 @@ public sealed class ServiceLyricsSearchTests
                 asked = songs;
                 return songs.Where(song => song.ExternalProvider != "paused-source").ToArray();
             });
-        var search = new V2ServiceLyricsSearch(new Clients(new AnswerHandler(_ => "{}")), new TestMemoryApplicationCache(), null!,
+        var search = new V2ServiceLyricsSearch(new TestHttpClientFactory(new AnswerHandler(_ => "{}")), new TestMemoryApplicationCache(), null!,
             providers.Object, null!, null!, null!);
         var owner = Guid.CreateVersion7();
         var execution = new ProtocolExecutionContext(ProtocolKind.Jellyfin, "backend", owner.ToString("N"),
@@ -185,11 +185,6 @@ public sealed class ServiceLyricsSearchTests
     private static V2Track Track(string id, bool external, bool? explicitContent) => new(id, [], external, external ? null : id, null,
         new Dictionary<string, string>(), "Walk", [], [], [], null, null, null, null, null, explicitContent, null, null, null, null,
         false, null, null, new V2Keep("none", null), null, new V2LyricsAvailability(false, null, null));
-
-    private sealed class Clients(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
-    }
 
     private sealed class AnswerHandler(Func<HttpRequestMessage, string> answer) : HttpMessageHandler
     {

@@ -37,7 +37,7 @@ public sealed partial class EncryptedSecretStoreTests
         var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
         var history = new ProviderCheckHistory(_factory, time);
         using var handler = new ProviderCheckCredentialHandler { Valid = false };
-        ProviderStatusManager Manager() => new(configuration, new ProviderCheckHttpFactory(handler),
+        ProviderStatusManager Manager() => new(configuration, new TestHttpClientFactory(handler),
             NullLogger<ProviderStatusManager>.Instance, Options.Create(new SpotifyApiSettings()),
             Options.Create(new AppleDownloadSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()));
         ProviderAccountCheckRunner Runner(ProviderStatusManager status) => new(_factory, status, history,
@@ -93,7 +93,7 @@ public sealed partial class EncryptedSecretStoreTests
             ["ProviderChecks:PauseMilliseconds"] = "0"
         }).Build();
         using var handler = new ProviderCheckCredentialHandler();
-        var status = new ProviderStatusManager(configuration, new ProviderCheckHttpFactory(handler),
+        var status = new ProviderStatusManager(configuration, new TestHttpClientFactory(handler),
             NullLogger<ProviderStatusManager>.Instance, Options.Create(new SpotifyApiSettings()),
             Options.Create(new AppleDownloadSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()));
         configuration["MULTI_PROVIDER_DISABLED_PROVIDERS"] = string.Join(",", status.GetAllAccountFreeStatuses()
@@ -157,7 +157,7 @@ public sealed partial class EncryptedSecretStoreTests
         }
         var configuration = new ConfigurationBuilder().Build();
         using var handler = new ProviderCheckCredentialHandler();
-        var status = new ProviderStatusManager(configuration, new ProviderCheckHttpFactory(handler),
+        var status = new ProviderStatusManager(configuration, new TestHttpClientFactory(handler),
             NullLogger<ProviderStatusManager>.Instance, Options.Create(new SpotifyApiSettings()),
             Options.Create(new AppleDownloadSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()));
         var history = new ProviderCheckHistory(_factory, TimeProvider.System);
@@ -181,8 +181,6 @@ public sealed partial class EncryptedSecretStoreTests
         Assert.Empty(handler.Tokens);
     }
 
-    private sealed class ProviderCheckHttpFactory(HttpMessageHandler handler) : IHttpClientFactory
-    { public HttpClient CreateClient(string name) => new(handler, false); }
     private sealed class ProviderCheckCredentialHandler : HttpMessageHandler
     {
         public List<string> Tokens = [];

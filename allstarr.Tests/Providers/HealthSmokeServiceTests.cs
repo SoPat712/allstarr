@@ -26,7 +26,7 @@ namespace allstarr.Tests;
 public sealed class HealthSmokeServiceTests : IAsyncLifetime
 {
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private EncryptedSecretStore _secrets = null!;
     private DurableRuntimeSettingsService _settings = null!;
     private DurableJobQueue _jobs = null!;
@@ -70,23 +70,12 @@ public sealed class HealthSmokeServiceTests : IAsyncLifetime
         _serverProbe = new(_client, _jellyfinSettings, TimeProvider.System);
         await using var db = await _factory.CreateDbContextAsync();
         foreach (var (id, admin, principal) in new[] { (_listener, false, "fixture-principal"), (_administrator, true, "fixture-administrator") })
-            db.Users.Add(new()
-            {
-                Id = id,
-                IsAdmin = admin,
-                Enabled = true,
-                BackendType = "subsonic",
-                BackendInstanceId = "fixture",
-                BackendPrincipalId = principal,
-                DisplayName = admin ? "Administrator" : "Check listener",
-                CreatedAt = _now,
-                UpdatedAt = _now,
-                LastSeenAt = _now
-            });
+            db.Users.Add(TestRows.User(id, principal, admin ? "Administrator" : "Check listener", at: _now, admin: admin, backend: "subsonic",
+                instance: "fixture"));
         await db.SaveChangesAsync();
     }
 
-    private HealthSmokeService Service(Factory? factory = null) => new(factory ?? _factory, _secrets, _settings, _verifier.Object,
+    private HealthSmokeService Service(TestDbContextFactory? factory = null) => new(factory ?? _factory, _secrets, _settings, _verifier.Object,
         new(_backendType, _backendType.ToString(), "fixture", false, false, null), new() { BackendInstanceId = "fixture" },
         _clock.Object, _jobs, new EffectiveProviderPolicyResolver(_settings), new(_client, TimeProvider.System), _jellyfinSettings, _serverProbe, _problemAlerts);
 
@@ -223,9 +212,9 @@ public sealed class HealthSmokeServiceTests : IAsyncLifetime
         _now = _now.AddMinutes(30);
         var admission = new AdmissionReadInterceptor();
         var scheduler = new ScheduleTransactionInterceptor();
-        var manualFactory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>(_database.Options)
+        var manualFactory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(_database.Options)
             .AddInterceptors(admission).Options);
-        var scheduleFactory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>(_database.Options)
+        var scheduleFactory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(_database.Options)
             .AddInterceptors(scheduler).Options);
         var manual = Task.Run(() => Service(manualFactory).EnqueueAsync(default));
         await admission.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -884,12 +873,6 @@ public sealed class HealthSmokeServiceTests : IAsyncLifetime
     {
         _client.Dispose();
         await _database.DisposeAsync();
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken token = default) => Task.FromResult(CreateDbContext());
     }
 
     private sealed class AdmissionReadInterceptor : DbCommandInterceptor

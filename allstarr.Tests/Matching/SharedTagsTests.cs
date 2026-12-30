@@ -93,7 +93,7 @@ public sealed class SharedTagsTests
     public async Task Profiles_AreSharedAndArtistEvidenceIsReusedInBatchReads()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var clock = new Clock();
         var store = new SharedTagStore(factory, clock);
         var recording = Guid.NewGuid();
@@ -118,7 +118,7 @@ public sealed class SharedTagsTests
     public async Task Discovery_DeduplicatesAcrossCallsAndRefreshesAfterThirtyDays()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var clock = new Clock();
         var user = Guid.NewGuid();
         var recording = Guid.NewGuid();
@@ -173,7 +173,7 @@ public sealed class SharedTagsTests
     public async Task Discovery_KnownTagsAreNotFetchedAgainAfterExpiry()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var clock = new Clock();
         var owner = Guid.NewGuid();
         var recording = Guid.NewGuid();
@@ -195,7 +195,7 @@ public sealed class SharedTagsTests
     public async Task HistoryDiscovery_RevisitsFreshEmptyCacheOnceAndResumesWithoutDuplicates()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var clock = new Clock();
         var owner = Guid.NewGuid();
         var recording = Guid.NewGuid();
@@ -242,7 +242,7 @@ public sealed class SharedTagsTests
     public async Task AudioMuseHook_RetainsTopMoodsAndNumericEvidence()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var clock = new Clock();
         var store = new SharedTagStore(factory, clock);
         var id = Guid.NewGuid();
@@ -262,7 +262,7 @@ public sealed class SharedTagsTests
     public async Task Diagnostics_RequiresSessionAndAllowsAdministratorOrRecordingOwner()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var clock = new Clock();
         var owner = Guid.NewGuid();
         var recording = Guid.NewGuid();
@@ -310,12 +310,5 @@ public sealed class SharedTagsTests
     private sealed class Clock : IPlatformClock
     {
         public DateTimeOffset UtcNow { get; set; } = new(2026, 10, 1, 0, 0, 0, TimeSpan.Zero);
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
     }
 }

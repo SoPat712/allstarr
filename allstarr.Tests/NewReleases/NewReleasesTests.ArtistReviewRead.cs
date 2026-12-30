@@ -84,7 +84,7 @@ public sealed partial class NewReleasesTests
             if (values.Contains("Unrelated")) otherEntered = true;
             if (values.Contains("Second")) secondSawOther = otherEntered;
         };
-        var index = ArtistIndex(factory: new Factory(new DbContextOptionsBuilder<AllstarrDbContext>(_database.Options).AddInterceptors(probe).Options));
+        var index = ArtistIndex(factory: new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(_database.Options).AddInterceptors(probe).Options));
         await ArtistIdentityAsync(first, "first");
         await ArtistIdentityAsync(second, "second");
         var check = index.RecordCandidatesAsync(_first, ["First", "Second"],

@@ -1,7 +1,6 @@
 using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Core.Playback;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -190,16 +189,7 @@ public sealed partial class PlaybackSignalPipelineTests
         var repair = new PlaybackScrobbleRepair(factory, jobs, playbackTracks);
         var controller = new ScrobbleDeliveriesController(factory, repair)
         { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = user.ToString(),
-            UserName = "Listener",
-            AllstarrUserId = user,
-            IsAdministrator = false,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(user, userId: user.ToString());
         var response = Assert.IsType<OkObjectResult>(await controller.List(attentionOnly: true));
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(response.Value));
         var item = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());

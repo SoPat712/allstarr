@@ -5,7 +5,6 @@ using allstarr.Core.Favorites;
 using allstarr.Core.Operations;
 using allstarr.Core.Routing;
 using allstarr.Core.Storage;
-using Microsoft.EntityFrameworkCore;
 using Moq;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -17,26 +16,16 @@ public sealed class FavoriteDownloadRoutingTests : IAsyncLifetime
     private readonly Guid _userId = Guid.CreateVersion7();
     private readonly Guid _jobId = Guid.CreateVersion7();
     private SqliteTestDatabase _database = null!;
-    private TestFactory _factory = null!;
-    private FakeClock _clock = null!;
+    private TestDbContextFactory _factory = null!;
+    private TestClock _clock = null!;
 
     public async Task InitializeAsync()
     {
         _database = await SqliteTestDatabase.CreateAsync();
-        _factory = new TestFactory(_database.Options);
-        _clock = new FakeClock(new DateTimeOffset(2026, 7, 14, 20, 0, 0, TimeSpan.Zero));
+        _factory = new TestDbContextFactory(_database.Options);
+        _clock = new TestClock(new DateTimeOffset(2026, 7, 14, 20, 0, 0, TimeSpan.Zero));
         await using var db = await _factory.CreateDbContextAsync();
-        db.Users.Add(new UserRecord
-        {
-            Id = _userId,
-            DisplayName = "Route user",
-            Enabled = true,
-            BackendType = "jellyfin",
-            BackendInstanceId = "backend",
-            BackendPrincipalId = "principal",
-            CreatedAt = _clock.UtcNow,
-            UpdatedAt = _clock.UtcNow
-        });
+        db.Users.Add(TestRows.User(_userId, "principal", "Route user", at: _clock.UtcNow));
         db.Jobs.Add(new DurableJobRecord
         {
             Id = _jobId,
@@ -180,18 +169,4 @@ public sealed class FavoriteDownloadRoutingTests : IAsyncLifetime
         new ProviderPermissionDescriptor());
 
     public async Task DisposeAsync() => await _database.DisposeAsync();
-
-    private sealed class TestFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
-    }
-
-    private sealed class FakeClock(DateTimeOffset utcNow) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = utcNow;
-    }
 }

@@ -704,18 +704,8 @@ public sealed class HostCompositionTests
     private static ControllerContext Context(bool administrator)
     {
         var httpContext = new DefaultHttpContext();
-        httpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            AllstarrUserId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
-            BackendInstanceId = "primary",
-            UserId = "fixture",
-            UserName = "fixture",
-            IsAdministrator = administrator,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1),
-            LastSeenUtc = DateTime.UtcNow
-        };
+        httpContext.SignIn(Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), administrator, userId: "fixture", name: "fixture",
+            instance: "primary");
         return new ControllerContext { HttpContext = httpContext };
     }
 

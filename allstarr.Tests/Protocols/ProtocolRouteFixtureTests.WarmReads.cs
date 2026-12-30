@@ -159,7 +159,7 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         var reads = new WarmReadCommands();
-        var storage = new FavoriteViewFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(reads).Options);
+        var storage = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(reads).Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         using var cache = new MemoryApplicationCache(new SystemPlatformClock());
         var reader = new SavedLibraryReader(storage, cache: cache, readCoalescer: new(new()));
@@ -204,7 +204,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task ExternalAlbumSavedDatesRecheckNativeVisibilityAndSharedMembership()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         await using (var db = storage.CreateDbContext())
         {

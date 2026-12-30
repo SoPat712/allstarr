@@ -7,7 +7,6 @@ using allstarr.Core.Identity;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
-using allstarr.Core.Operations;
 using allstarr.Core.Playlists;
 using allstarr.Core.Playlists.Sources;
 using allstarr.Core.Playlists.Targets;
@@ -29,7 +28,7 @@ namespace allstarr.Tests;
 public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHelper output) : IAsyncLifetime
 {
     private SqliteTestDatabase _database = null!;
-    private DbFactory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private FakeSource _source = null!;
     private FakeTarget _target = null!;
     private PlaylistOrchestrationService _service = null!;
@@ -50,7 +49,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         _factory = new(_database.Options);
         _source = new FakeSource();
         _target = new FakeTarget();
-        var clock = new Clock(_now);
+        var clock = new TestClock(_now);
         var accountResolver = new ProviderAccountResolver(_factory);
         _trackMatches = new TrackMatchCommandService(
             _factory,
@@ -63,28 +62,8 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         await using var db = await _factory.CreateDbContextAsync();
         _canonical = Guid.CreateVersion7();
         _trackOne = Guid.CreateVersion7(); _trackTwo = Guid.CreateVersion7();
-        db.Users.Add(new UserRecord
-        {
-            Id = _user,
-            BackendType = "jellyfin",
-            BackendInstanceId = "backend",
-            BackendPrincipalId = "principal",
-            DisplayName = "Owner",
-            Enabled = true,
-            CreatedAt = _now,
-            UpdatedAt = _now,
-            LastSeenAt = _now
-        });
-        db.ProviderAccounts.Add(new ProviderAccountRecord
-        {
-            Id = _account,
-            OwnerUserId = _user,
-            ProviderId = "fixture",
-            DisplayName = "Fixture",
-            Enabled = true,
-            CreatedAt = _now,
-            UpdatedAt = _now
-        });
+        db.Users.Add(TestRows.User(_user, "principal", "Owner", at: _now));
+        db.ProviderAccounts.Add(TestRows.Account(_account, _user, "fixture", "Fixture", at: _now));
         db.CanonicalRecordings.Add(new CanonicalRecordingRecord
         {
             Id = _canonical,
@@ -279,7 +258,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         var registry = PublicPlaylistTestRegistry.Create("fixture");
         var service = new PlaylistOrchestrationService(_factory, _source, new FakeTargetResolver(_target),
             new PlaylistMaterializationPlanner(), new TrackMatchDecisionEngine(), _trackMatches,
-            new Clock(_now), new KeyedAsyncLock(), new TestBackendLibraryAccess(_factory, "music"), registry: registry);
+            new TestClock(_now), new KeyedAsyncLock(), new TestBackendLibraryAccess(_factory, "music"), registry: registry);
         var result = await service.RunAsync(Context(), new(_link, 1));
         Assert.True(result.State is PlaylistSyncState.Succeeded or PlaylistSyncState.PartiallySucceeded);
         Assert.Equal(1, _source.CollectCalls);
@@ -292,12 +271,12 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         Assert.Equal(_account, (await verify.ProviderAccounts.SingleAsync()).Id);
         if (oneTime) _source.FailureCode = "must-not-read-frozen-source";
         var options = new DurableJobOptions();
-        var queue = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), new Clock(_now));
+        var queue = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), new TestClock(_now));
         await queue.EnqueueAsync(new DurableJobEnqueueRequest<PlaylistMaterializationJobPayload>(
             "playlist.materialize", "public-replay", new(_link, 2), _user));
         var claim = Assert.IsType<DurableJobClaim>(await queue.ClaimNextAsync("public-worker"));
         Assert.Null(claim.ProviderAccountId);
-        var completion = await new PlaylistMaterializationJobHandler(_factory, service, new Clock(_now))
+        var completion = await new PlaylistMaterializationJobHandler(_factory, service, new TestClock(_now))
             .ExecuteAsync(new DurableJobExecutionContext(claim, EmptyServices.Instance), default);
         Assert.Equal(DurableJobCompletionKind.Succeeded, completion.Kind);
         Assert.Equal(oneTime ? 1 : 2, _source.CollectCalls);
@@ -313,7 +292,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             .UseSqlite(_database.ConnectionString)
             .AddInterceptors(new SqlitePragmaInterceptor(), commands)
             .Options;
-        var factory = new DbFactory(options);
+        var factory = new TestDbContextFactory(options);
         var service = new PlaylistOrchestrationService(
             factory,
             _source,
@@ -324,8 +303,8 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
                 factory,
                 new TrackMatchDecisionEngine(),
                 new ProviderAccountResolver(factory),
-                new Clock(_now), new TestBackendLibraryAccess(factory, "music")),
-            new Clock(_now), new KeyedAsyncLock(), new TestBackendLibraryAccess(_factory, "music"));
+                new TestClock(_now), new TestBackendLibraryAccess(factory, "music")),
+            new TestClock(_now), new KeyedAsyncLock(), new TestBackendLibraryAccess(_factory, "music"));
         var baselines = new List<(int Count, int Commands, long Allocated, long ElapsedTicks)>();
 
         foreach (var count in new[] { 100, 1_000 })
@@ -432,16 +411,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         var otherAccount = Guid.CreateVersion7();
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.ProviderAccounts.Add(new ProviderAccountRecord
-            {
-                Id = otherAccount,
-                OwnerUserId = _user,
-                ProviderId = "fixture",
-                DisplayName = "Other fixture account",
-                Enabled = true,
-                CreatedAt = _now,
-                UpdatedAt = _now
-            });
+            db.ProviderAccounts.Add(TestRows.Account(otherAccount, _user, "fixture", "Other fixture account", at: _now));
             var link = await db.PlaylistLinks.SingleAsync();
             link.ProviderAccountId = otherAccount;
             await db.SaveChangesAsync();
@@ -850,7 +820,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             JsonSerializer.SerializeToElement(new { }),
             "controlled-rematch");
         var handler = new PlaylistRematchJobHandler(
-            _factory, rematches, _trackMatches, _service, new Clock(_now));
+            _factory, rematches, _trackMatches, _service, new TestClock(_now));
         var completion = await handler.ExecuteAsync(
             new DurableJobExecutionContext(claim, EmptyServices.Instance), default);
         Assert.Equal(DurableJobCompletionKind.Succeeded, completion.Kind);
@@ -927,7 +897,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             JsonSerializer.SerializeToElement(new PlaylistRematchJobPayload(preview.ConfirmationId,
                 preview.ScopeFingerprint, preview.Targets, _link)), _user, null, null,
             JsonSerializer.SerializeToElement(new { }), "retry-local-library");
-        var handler = new PlaylistRematchJobHandler(_factory, rematches, _trackMatches, _service, new Clock(_now));
+        var handler = new PlaylistRematchJobHandler(_factory, rematches, _trackMatches, _service, new TestClock(_now));
 
         var result = await handler.ExecuteAsync(new(claim, EmptyServices.Instance), default);
 
@@ -1007,7 +977,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         Assert.DoesNotContain(otherSnapshotId, preview.Targets.Select(item => item.ExternalSnapshotId));
 
         var handler = new PlaylistRematchJobHandler(
-            _factory, rematches, _trackMatches, _service, new Clock(_now));
+            _factory, rematches, _trackMatches, _service, new TestClock(_now));
         var completion = await handler.ExecuteAsync(
             new DurableJobExecutionContext(
                 new DurableJobClaim(
@@ -1150,7 +1120,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             _factory,
             matcher,
             new ProviderAccountResolver(_factory),
-            new Clock(_now), new TestBackendLibraryAccess(_factory, "music"),
+            new TestClock(_now), new TestBackendLibraryAccess(_factory, "music"),
             new TrackMatchPlayableSearch(
                 gateway.Object,
                 matcher,
@@ -1202,20 +1172,20 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             ], []));
         var matcher = new TrackMatchDecisionEngine();
         var matches = new TrackMatchCommandService(_factory, matcher, new ProviderAccountResolver(_factory),
-            new Clock(_now), new TestBackendLibraryAccess(_factory, "music"),
+            new TestClock(_now), new TestBackendLibraryAccess(_factory, "music"),
             new TrackMatchPlayableSearch(gateway.Object, matcher, NullLogger<TrackMatchPlayableSearch>.Instance));
         var service = new PlaylistOrchestrationService(_factory, _source, new FakeTargetResolver(_target),
-            new PlaylistMaterializationPlanner(), matcher, matches, new Clock(_now), new KeyedAsyncLock(),
+            new PlaylistMaterializationPlanner(), matcher, matches, new TestClock(_now), new KeyedAsyncLock(),
             new TestBackendLibraryAccess(_factory, "music"), providerGateway: gateway.Object);
         var options = new DurableJobOptions();
-        var queue = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), new Clock(_now));
+        var queue = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), new TestClock(_now));
         await queue.EnqueueAsync(new DurableJobEnqueueRequest<PlaylistSyncScheduledPayload>(
             "playlist.materialize", "scheduled-refresh",
             new(Guid.CreateVersion7(), _link, _now, 1, "default", "default"),
             _user, ProviderAccountId: _account, Capability: "playlist"));
         var claim = Assert.IsType<DurableJobClaim>(await queue.ClaimNextAsync("scheduled-refresh-worker"));
 
-        var completion = await new PlaylistMaterializationJobHandler(_factory, service, new Clock(_now))
+        var completion = await new PlaylistMaterializationJobHandler(_factory, service, new TestClock(_now))
             .ExecuteAsync(new DurableJobExecutionContext(claim, EmptyServices.Instance), default);
 
         Assert.Equal(DurableJobCompletionKind.Succeeded, completion.Kind);
@@ -1298,7 +1268,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             _factory,
             matcher,
             new ProviderAccountResolver(_factory),
-            new Clock(_now), new TestBackendLibraryAccess(_factory, "music"),
+            new TestClock(_now), new TestBackendLibraryAccess(_factory, "music"),
             new TrackMatchPlayableSearch(
                 gateway.Object,
                 matcher,
@@ -1310,7 +1280,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             new PlaylistMaterializationPlanner(),
             matcher,
             trackMatches,
-            new Clock(_now), new KeyedAsyncLock(), new TestBackendLibraryAccess(_factory, "music"));
+            new TestClock(_now), new KeyedAsyncLock(), new TestBackendLibraryAccess(_factory, "music"));
 
         await service.RefreshAsync(Context(), _link);
         var claim = Assert.IsType<DurableJobClaim>(await RematchQueue().ClaimNextAsync("suggestion-worker"));
@@ -1365,12 +1335,12 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             }], []));
         var matcher = new TrackMatchDecisionEngine();
         var matches = new TrackMatchCommandService(
-            _factory, matcher, new ProviderAccountResolver(_factory), new Clock(_now), new TestBackendLibraryAccess(_factory, "music"),
+            _factory, matcher, new ProviderAccountResolver(_factory), new TestClock(_now), new TestBackendLibraryAccess(_factory, "music"),
             new TrackMatchPlayableSearch(
                 gateway.Object, matcher, NullLogger<TrackMatchPlayableSearch>.Instance));
         var service = new PlaylistOrchestrationService(
             _factory, _source, new FakeTargetResolver(_target), new PlaylistMaterializationPlanner(), matcher,
-            matches, new Clock(_now), new KeyedAsyncLock(), new TestBackendLibraryAccess(_factory, "music"));
+            matches, new TestClock(_now), new KeyedAsyncLock(), new TestBackendLibraryAccess(_factory, "music"));
 
         await service.RefreshAsync(Context(), _link);
         var claim = Assert.IsType<DurableJobClaim>(await RematchQueue().ClaimNextAsync("shared-provider-worker"));
@@ -1466,14 +1436,14 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
                 ], []);
             });
         var overlap = new ConcurrentIdentityLookup(Hash("apple-concurrent"));
-        var concurrentFactory = new DbFactory(new DbContextOptionsBuilder<AllstarrDbContext>(_database.Options)
+        var concurrentFactory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(_database.Options)
             .AddInterceptors(overlap).Options);
         var matcher = new TrackMatchDecisionEngine();
         var trackMatches = new TrackMatchCommandService(
             concurrentFactory,
             matcher,
             new ProviderAccountResolver(_factory),
-            new Clock(_now), new TestBackendLibraryAccess(concurrentFactory, "music"),
+            new TestClock(_now), new TestBackendLibraryAccess(concurrentFactory, "music"),
             new TrackMatchPlayableSearch(
                 gateway.Object,
                 matcher,
@@ -1531,7 +1501,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         try
         {
             var persistence = new PlaylistPersistenceService(_factory, new ProviderAccountResolver(_factory),
-                new Clock(_now), Mock.Of<ITrackMatchRepository>(), new TestBackendLibraryAccess(_factory, "music"));
+                new TestClock(_now), Mock.Of<ITrackMatchRepository>(), new TestBackendLibraryAccess(_factory, "music"));
             var link = await persistence.GetLinkAsync(Context(), _link);
             await persistence.UpdateLinkAsync(Context(), _link, new PlaylistLinkUpdate(link.Revision,
                 PlaylistLinkMode.Hybrid, PlaylistMaterializationMode.Reconcile, link.RuleVersion, link.PolicyVersion,
@@ -1561,7 +1531,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             await pending.SaveChangesAsync();
         }
         var persistence = new PlaylistPersistenceService(_factory, new ProviderAccountResolver(_factory),
-            new Clock(_now), Mock.Of<ITrackMatchRepository>(), new TestBackendLibraryAccess(_factory, "music"));
+            new TestClock(_now), Mock.Of<ITrackMatchRepository>(), new TestBackendLibraryAccess(_factory, "music"));
         var link = await persistence.GetLinkAsync(Context(), _link);
         await persistence.UpdateLinkAsync(Context(), _link, new PlaylistLinkUpdate(link.Revision,
             PlaylistLinkMode.Hybrid, PlaylistMaterializationMode.Reconcile, link.RuleVersion, link.PolicyVersion,
@@ -1772,11 +1742,11 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         }
         _source.FailureCode = "source-must-not-be-read";
         var options = new DurableJobOptions();
-        var queue = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), new Clock(_now));
+        var queue = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), new TestClock(_now));
         await queue.EnqueueAsync(new DurableJobEnqueueRequest<PlaylistMaterializationJobPayload>(
             "playlist.materialize", "frozen-replay", new(_link, 1022), _user));
         var claim = Assert.IsType<DurableJobClaim>(await queue.ClaimNextAsync("frozen-worker"));
-        var completion = await new PlaylistMaterializationJobHandler(_factory, _service, new Clock(_now))
+        var completion = await new PlaylistMaterializationJobHandler(_factory, _service, new TestClock(_now))
             .ExecuteAsync(new DurableJobExecutionContext(claim, EmptyServices.Instance), default);
         Assert.Equal(oneTime && imported ? DurableJobCompletionKind.Succeeded : DurableJobCompletionKind.Failed, completion.Kind);
         Assert.Equal(imported ? 1 : 0, _source.CollectCalls);
@@ -1999,18 +1969,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         var foreignUser = Guid.CreateVersion7();
         await using (var setup = await _factory.CreateDbContextAsync())
         {
-            setup.Users.Add(new UserRecord
-            {
-                Id = foreignUser,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "foreign",
-                DisplayName = "Foreign",
-                Enabled = true,
-                CreatedAt = _now,
-                UpdatedAt = _now,
-                LastSeenAt = _now
-            });
+            setup.Users.Add(TestRows.User(foreignUser, "foreign", "Foreign", at: _now));
             await setup.SaveChangesAsync();
         }
         var foreign = new ProtocolExecutionContext(ProtocolKind.Jellyfin, "backend", "foreign",
@@ -2286,18 +2245,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         var backendType = protocol.ToString().ToLowerInvariant();
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = viewer,
-                BackendType = backendType,
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "viewer",
-                DisplayName = "Viewer",
-                Enabled = true,
-                CreatedAt = _now,
-                UpdatedAt = _now,
-                LastSeenAt = _now
-            });
+            db.Users.Add(TestRows.User(viewer, "viewer", "Viewer", at: _now, backend: backendType));
             var link = await db.PlaylistLinks.SingleAsync();
             link.TargetProtocol = backendType;
             link.TargetPlaylistId = "shared-target";
@@ -2389,16 +2337,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         var ambiguousAccount = Guid.CreateVersion7();
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.ProviderAccounts.Add(new ProviderAccountRecord
-            {
-                Id = ambiguousAccount,
-                OwnerUserId = _user,
-                ProviderId = "fixture",
-                DisplayName = "Fixture duplicate",
-                Enabled = true,
-                CreatedAt = _now,
-                UpdatedAt = _now
-            });
+            db.ProviderAccounts.Add(TestRows.Account(ambiguousAccount, _user, "fixture", "Fixture duplicate", at: _now));
             db.PlaylistLinks.Add(new PlaylistLinkRecord
             {
                 Id = Guid.CreateVersion7(),
@@ -2532,7 +2471,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             _factory,
             options,
             new JobPayloadPolicy(options),
-            new Clock(_now));
+            new TestClock(_now));
         var requests = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
             queue.EnqueueAsync(new DurableJobEnqueueRequest<PlaylistMaterializationJobPayload>(
                 "playlist.materialize",
@@ -2547,7 +2486,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
         var handler = new PlaylistMaterializationJobHandler(
             _factory,
             _service,
-            new Clock(_now));
+            new TestClock(_now));
         var completion = await handler.ExecuteAsync(
             new DurableJobExecutionContext(claim, EmptyServices.Instance)
             {
@@ -2580,7 +2519,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
             Assert.Equal(2, result.DecisionVersion);
         });
 
-        var restartedFactory = new DbFactory(_database.Options);
+        var restartedFactory = new TestDbContextFactory(_database.Options);
         var projection = await new DurablePlaylistProjectionReader(restartedFactory, new TestBackendLibraryAccess(restartedFactory, "music"))
             .ReadByLinkIdAsync(_user, _link);
         Assert.NotNull(projection);
@@ -2778,12 +2717,6 @@ public sealed partial class PlaylistOrchestrationIntegrationTests(ITestOutputHel
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
 
     public async Task DisposeAsync() => await _database.DisposeAsync();
-    private sealed class Clock(DateTimeOffset now) : IPlatformClock { public DateTimeOffset UtcNow => now; }
-    private sealed class DbFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-    }
     private sealed class ConcurrentIdentityLookup(string externalHash) : DbCommandInterceptor
     {
         private readonly TaskCompletionSource bothLookups = new(TaskCreationOptions.RunContinuationsAsynchronously);

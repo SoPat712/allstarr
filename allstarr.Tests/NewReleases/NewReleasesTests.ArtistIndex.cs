@@ -386,7 +386,7 @@ public sealed partial class NewReleasesTests
         var account = Guid.CreateVersion7();
         await using (var db = _factory.CreateDbContext())
         {
-            db.ProviderAccounts.Add(new() { Id = account, OwnerUserId = _first, ProviderId = "deezer", DisplayName = "Private", Enabled = true });
+            db.ProviderAccounts.Add(TestRows.Account(account, _first, "deezer", "Private"));
             await db.SaveChangesAsync();
         }
         await ArtistIdentityAsync(first, "private-artist", accountId: account);

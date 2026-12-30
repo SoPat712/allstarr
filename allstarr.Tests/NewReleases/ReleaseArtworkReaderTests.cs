@@ -40,7 +40,7 @@ public sealed class ReleaseArtworkReaderTests(ITestOutputHelper output) : IDispo
         gateway.Setup(value => value.GetStoredAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "album"))
             .ReturnsAsync((Album?)null);
         using var handler = new CoverHandler(_ => throw new InvalidOperationException("Cached artwork must avoid HTTP"));
-        var reader = new ReleaseArtworkReader(gateway.Object, media, new CoverClients(handler),
+        var reader = new ReleaseArtworkReader(gateway.Object, media, new TestHttpClientFactory(handler),
             NullLogger<ReleaseArtworkReader>.Instance, cache);
         var actual = await Read(reader);
         Assert.NotNull(actual);
@@ -152,7 +152,7 @@ public sealed class ReleaseArtworkReaderTests(ITestOutputHelper output) : IDispo
         var cache = new TestMemoryApplicationCache();
         var metrics = new ApplicationCacheActivityMetrics();
         var resolver = new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance, metrics);
-        var reader = new ReleaseArtworkReader(gateway.Object, resolver, new CoverClients(handler),
+        var reader = new ReleaseArtworkReader(gateway.Object, resolver, new TestHttpClientFactory(handler),
             NullLogger<ReleaseArtworkReader>.Instance, cache);
 
         var first = Read(reader);
@@ -234,7 +234,7 @@ public sealed class ReleaseArtworkReaderTests(ITestOutputHelper output) : IDispo
         context.Policy == _protocol.Policy && context.IsReadOnly == _protocol.IsReadOnly;
 
     private ReleaseArtworkReader Reader(IProtocolProviderGateway gateway, IApplicationCache cache, HttpMessageHandler handler) =>
-        new(gateway, new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance), new CoverClients(handler),
+        new(gateway, new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance), new TestHttpClientFactory(handler),
             NullLogger<ReleaseArtworkReader>.Instance, cache);
 
     private FileMediaApplicationCache DiskCache() => new(new FileMediaCacheOptions(_root), new SystemPlatformClock(),
@@ -252,11 +252,6 @@ public sealed class ReleaseArtworkReaderTests(ITestOutputHelper output) : IDispo
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, true);
-    }
-
-    private sealed class CoverClients(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, false);
     }
 
     private sealed class CoverHandler(Func<Uri, byte[]> bytes, Func<CancellationToken, Task>? beforeResponse = null) : HttpMessageHandler

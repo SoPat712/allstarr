@@ -69,7 +69,7 @@ public sealed class ExtensionFetchTests
                 .Where(item => item.Kind == ExtensionPermissionKind.Network)
                 .Select(item => item.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var handler = new SearchHandler();
-            var sandbox = new ExtensionSandbox(root, manifest, script, new FetchClientFactory(handler),
+            var sandbox = new ExtensionSandbox(root, manifest, script, new TestHttpClientFactory(handler),
                 NullLogger.Instance, new ExtensionRuntimePermissionSet(origins, new HashSet<string>(), new HashSet<string>()), runtimeStateDirectory: root);
 
             using var response = JsonDocument.Parse(sandbox.InvokeJson("searchTracks", """{"query":"café fixture","page":{"limit":10}}""")!);
@@ -110,7 +110,7 @@ public sealed class ExtensionFetchTests
                 SecretResolver: _ => throw new FormatException(privateValue),
                 LogSink: (level, message) => events.Add((level, message)));
             var handler = new FailingHandler(privateValue);
-            var bridge = new ExtensionHostBridge(root, new FetchClientFactory(handler), logger, permissions,
+            var bridge = new ExtensionHostBridge(root, new TestHttpClientFactory(handler), logger, permissions,
                 extensionId: "fixture");
             var host = failure == "permission" ? "denied.example.test" : "api.example.test";
             var body = failure == "body" ? "{{allstarr-secret:token}}" : privateValue;
@@ -157,7 +157,7 @@ public sealed class ExtensionFetchTests
         var root = CreateRoot();
         try
         {
-            var bridge = new ExtensionHostBridge(root, new FetchClientFactory(new SearchHandler()), NullLogger.Instance,
+            var bridge = new ExtensionHostBridge(root, new TestHttpClientFactory(new SearchHandler()), NullLogger.Instance,
                 new ExtensionRuntimePermissionSet(new HashSet<string>(["https://na.mesk.skill.music.a2z.com/"]),
                     new HashSet<string>(), new HashSet<string>()));
 
@@ -193,11 +193,6 @@ public sealed class ExtensionFetchTests
             };
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(payload, Encoding.UTF8, "application/json") };
         }
-    }
-
-    private sealed class FetchClientFactory(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 
     private sealed class FailingHandler(string message) : HttpMessageHandler

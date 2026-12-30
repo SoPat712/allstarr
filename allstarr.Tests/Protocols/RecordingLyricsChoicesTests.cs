@@ -5,7 +5,6 @@ using Moq;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -18,7 +17,7 @@ public sealed class RecordingLyricsChoicesTests : IAsyncLifetime
     private TestDbContextFactory _factory = null!;
     private TrackIdentityService _identities = null!;
     private RecordingLyricsChoices _choices = null!;
-    private FakeClock _clock = null!;
+    private TestClock _clock = null!;
     private Guid _adminId;
     private Guid _userAId;
     private Guid _userBId;
@@ -31,7 +30,7 @@ public sealed class RecordingLyricsChoicesTests : IAsyncLifetime
         _userAId = Guid.CreateVersion7();
         _userBId = Guid.CreateVersion7();
         var now = new DateTimeOffset(2026, 10, 15, 15, 0, 0, TimeSpan.Zero);
-        _clock = new FakeClock(now);
+        _clock = new TestClock(now);
 
         await using (var db = await _factory.CreateDbContextAsync())
         {
@@ -457,18 +456,4 @@ public sealed class RecordingLyricsChoicesTests : IAsyncLifetime
             UpdatedAt = now,
             LastSeenAt = now
         };
-
-    private sealed class FakeClock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; } = now;
-    }
-
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) => Task.FromResult(new AllstarrDbContext(options));
-    }
 }

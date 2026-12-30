@@ -4,7 +4,6 @@ using System.Collections.Immutable;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
 using allstarr.Core.Music;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
@@ -22,8 +21,8 @@ namespace allstarr.Tests;
 public sealed class LyricsRefreshTests : IAsyncLifetime
 {
     private SqliteTestDatabase database = null!;
-    private Factory factory = null!;
-    private readonly Clock clock = new();
+    private TestDbContextFactory factory = null!;
+    private readonly TestClock clock = new(DateTimeOffset.Parse("2026-11-06T03:00:00Z"));
     private LyricsRefreshStore store = null!;
     private readonly Guid owner = Guid.NewGuid();
     private readonly Guid recording = Guid.NewGuid();
@@ -406,7 +405,7 @@ public sealed class LyricsRefreshTests : IAsyncLifetime
         var race = new FirstReadsMeet("recording_lyrics_refreshes", 2);
         var failures = new FailedSaves();
         var options = new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(race, failures).Options;
-        var racing = new LyricsRefreshStore(new Factory(options), clock);
+        var racing = new LyricsRefreshStore(new TestDbContextFactory(options), clock);
 
         await Task.WhenAll(
             Task.Run(() => racing.ObserveAsync(Context, Song, Lyrics("line"), 120_000)),
@@ -573,7 +572,7 @@ public sealed class LyricsRefreshTests : IAsyncLifetime
         var account = Guid.NewGuid();
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.ProviderAccounts.Add(new() { Id = account, OwnerUserId = owner, ProviderId = "lyricsplus", Enabled = true, Revision = 2 });
+            db.ProviderAccounts.Add(TestRows.Account(account, owner, "lyricsplus", revision: 2));
             await db.SaveChangesAsync();
         }
         var candidate = Lyrics("word");
@@ -609,11 +608,4 @@ public sealed class LyricsRefreshTests : IAsyncLifetime
     };
 
     public async Task DisposeAsync() => await database.DisposeAsync();
-    private sealed class Clock : IPlatformClock { public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.Parse("2026-11-06T03:00:00Z"); }
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AllstarrDbContext(options));
-    }
 }

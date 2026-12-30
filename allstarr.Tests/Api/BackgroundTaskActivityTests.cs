@@ -1,5 +1,4 @@
 using allstarr.Core.Operations;
-using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -11,7 +10,7 @@ public sealed class BackgroundTaskActivityTests
     public async Task MaintenanceObservation_UsesExistingLedgerAndRestoresLastRunAfterRestart()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var clock = new Clock();
         var activity = NewActivity();
         activity.Register("cleanup", "Cleanup", TimeSpan.FromHours(6), false);
@@ -41,7 +40,7 @@ public sealed class BackgroundTaskActivityTests
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         var clock = new Clock();
-        var activity = new BackgroundTaskActivity(new Factory(database.Options), clock, NullLogger<BackgroundTaskActivity>.Instance);
+        var activity = new BackgroundTaskActivity(new TestDbContextFactory(database.Options), clock, NullLogger<BackgroundTaskActivity>.Instance);
         activity.Register("library-index", "Library index refresh", TimeSpan.FromMinutes(15), initialDelay: TimeSpan.FromMinutes(3));
         Assert.Equal(clock.Now.AddMinutes(3), Assert.Single(await activity.ReadAsync(default)).NextRunAt);
         // The loop is late (busy, or waiting its turn): the task is due now, not "next" at a time already gone.
@@ -53,10 +52,5 @@ public sealed class BackgroundTaskActivityTests
     {
         public DateTimeOffset Now = new(2026, 10, 15, 0, 0, 0, TimeSpan.Zero);
         public override DateTimeOffset GetUtcNow() => Now;
-    }
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 }

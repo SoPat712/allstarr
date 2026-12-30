@@ -29,7 +29,7 @@ public sealed partial class ProtocolRouteFixtureTests
         const string firstPublicId = "ext-deezer-first";
         const string isrc = "USRC17607839";
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var contexts = new SearchIdentityDbFactory(database.Options);
+        var contexts = new TestDbContextFactory(database.Options);
         var state = new DurableStorageState(database.StorageOptions);
         state.Set(DurableStorageReadiness.Ready, "fixture");
         var clock = new SystemPlatformClock();
@@ -204,12 +204,5 @@ public sealed partial class ProtocolRouteFixtureTests
         capability.Setup(item => item.SearchArtistsAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
             .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderArtistMetadata>>.Success(new(provider, [])));
         return capability;
-    }
-
-    private sealed class SearchIdentityDbFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AllstarrDbContext(options));
     }
 }

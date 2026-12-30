@@ -20,12 +20,12 @@ public sealed partial class AdminUiActivityTests
         DurableJobState state, string? outcome, string progressState)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new() { Id = owner, DisplayName = "Listener", BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.Users.Add(TestRows.User(owner, owner.ToString("N"), "Listener", instance: "fixture"));
             var job = HistoryJob(owner, "track-match.rematch", state, outcome, now);
             job.LastErrorCode = outcome == "deferred" ? "track_rematch_batch_pending" : null;
             db.Jobs.Add(job);
@@ -138,12 +138,12 @@ public sealed partial class AdminUiActivityTests
     public async Task Activity_RematchCurrentRetryAppearsOnceWithCanonicalState(string outcome)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new() { Id = owner, DisplayName = "Listener", BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.Users.Add(TestRows.User(owner, owner.ToString("N"), "Listener", instance: "fixture"));
             var job = HistoryJob(owner, "track-match.rematch", DurableJobState.RetryScheduled, outcome, now);
             job.LastErrorCode = "track_rematch_rows_failed";
             db.Jobs.Add(job);

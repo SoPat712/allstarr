@@ -15,7 +15,6 @@ using allstarr.Core.Providers.ArtistGrid;
 using allstarr.Core.Routing;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -610,22 +609,11 @@ public sealed partial class ArtistGridProviderTests(ITestOutputHelper output) : 
     public async Task IndexEndpoints_StartDescribeAndDeleteForAnAdministratorOnly()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new IndexFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var administrator = Guid.CreateVersion7();
         await using (var db = factory.CreateDbContext())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = administrator,
-                DisplayName = "Ada",
-                Enabled = true,
-                IsAdmin = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "principal-ada",
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow
-            });
+            db.Users.Add(TestRows.User(administrator, "principal-ada", "Ada", at: DateTimeOffset.UtcNow, admin: true));
             await db.SaveChangesAsync();
         }
         var options = new DurableJobOptions();
@@ -721,26 +709,12 @@ public sealed partial class ArtistGridProviderTests(ITestOutputHelper output) : 
     private static ArtistGridIndexController IndexController(ArtistGridIndexService service, Guid user, bool isAdministrator, bool validToken = true)
     {
         var context = new DefaultHttpContext();
-        context.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "session",
-            UserId = user.ToString("N"),
-            UserName = "Fixture",
-            IsAdministrator = isAdministrator,
-            AllstarrUserId = user,
-            JellyfinAccessToken = "",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        context.SignIn(user, administrator: isAdministrator, userId: user.ToString("N"), name: "Fixture", token: "");
         var antiforgery = new Mock<IAntiforgery>();
         antiforgery.Setup(item => item.GetAndStoreTokens(It.IsAny<HttpContext>()))
             .Returns(new AntiforgeryTokenSet("csrf-fixture", "cookie-fixture", "field", "X-Allstarr-CSRF"));
         antiforgery.Setup(item => item.IsRequestValidAsync(It.IsAny<HttpContext>())).ReturnsAsync(validToken);
         return new(service, antiforgery.Object) { ControllerContext = new() { HttpContext = context } };
-    }
-
-    private sealed class IndexFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
     }
 
     /// <summary>A made-up ArtistGrid whose lists each hold one song called "Song" unless they are given others.</summary>

@@ -253,7 +253,7 @@ public sealed class LyricsTranslationTests
             .ReturnsAsync(new EffectiveRuntimeSetting("Lyrics:Translation:LibreTranslateUrl", RuntimeSettingValueType.String, libre, libre,
                 RuntimeSettingOrigin.Bootstrap, null, null, null, null));
         var factory = new Mock<IHttpClientFactory>();
-        factory.Setup(value => value.CreateClient(LyricsTranslation.HttpClientName)).Returns(() => new HttpClient(new Handler(respond)));
+        factory.Setup(value => value.CreateClient(LyricsTranslation.HttpClientName)).Returns(() => new HttpClient(new StubHttpHandler(respond)));
         return new(factory.Object, cache ?? new TestMemoryApplicationCache(), settings.Object,
             new ApplicationCacheRequestCoalescer(new()));
     }
@@ -262,10 +262,4 @@ public sealed class LyricsTranslationTests
         { new object?[] { new object?[] { text, null, null, null } }, null, from }));
 
     private static HttpResponseMessage Json(string text) => new(HttpStatusCode.OK) { Content = new StringContent(text) };
-
-    private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(respond(request));
-    }
 }

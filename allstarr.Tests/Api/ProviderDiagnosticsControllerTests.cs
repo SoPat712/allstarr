@@ -5,7 +5,6 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Health;
 using allstarr.Core.Routing;
 using allstarr.Core.Settings;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
@@ -55,16 +54,7 @@ public sealed class ProviderDiagnosticsControllerTests
             Mock.Of<IProviderOutcomeObserver>());
         var controller = new ProviderDiagnosticsController(factory, media, Mock.Of<IEffectiveProviderPolicyResolver>(), registry.Object)
         { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = "admin",
-            UserName = "Fixture",
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1),
-            IsAdministrator = true,
-            AllstarrUserId = Guid.NewGuid()
-        };
+        controller.HttpContext.SignIn(Guid.NewGuid(), administrator: true, userId: "admin", name: "Fixture");
 
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(
             Assert.IsType<OkObjectResult>(await controller.LatestDeepStream(default)).Value));

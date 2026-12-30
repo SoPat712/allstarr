@@ -23,7 +23,7 @@ public sealed class ProviderUseSearchTests
         ProtocolKind protocol, ProviderUseMode mode)
     {
         var requests = new List<string>();
-        using var client = new HttpClient(new SearchFixtureHandler(request =>
+        using var client = new HttpClient(new StubHttpHandler(request =>
         {
             var uri = request.RequestUri!.AbsoluteUri;
             requests.Add(uri);
@@ -177,10 +177,4 @@ public sealed class ProviderUseSearchTests
     {
         Content = new StringContent(body, Encoding.UTF8, mediaType)
     };
-
-    private sealed class SearchFixtureHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
-            CancellationToken cancellationToken) => Task.FromResult(respond(request));
-    }
 }

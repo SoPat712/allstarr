@@ -234,10 +234,10 @@ public sealed partial class RecordingKeptFilesTests
         Assert.Equal(1, await db.Jobs.CountAsync(item => item.Type == PlaylistTrackRetentionJobHandler.JobTypeName));
     }
 
-    private (InterestClock Clock, DurableJobQueue Jobs, RecordingKeptFiles Kept, PlaylistPersistenceService Persistence)
+    private (TestClock Clock, DurableJobQueue Jobs, RecordingKeptFiles Kept, PlaylistPersistenceService Persistence)
         PlaylistInterestServices()
     {
-        var clock = new InterestClock(DateTimeOffset.UtcNow);
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var options = new DurableJobOptions();
         var jobs = new DurableJobQueue(factory, options, new JobPayloadPolicy(options), clock);
         var access = new TestBackendLibraryAccess(factory, "music");

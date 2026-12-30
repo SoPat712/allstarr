@@ -440,18 +440,7 @@ public sealed class DownloadsControllerFactsTests
                 new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
                 { ["Library:DownloadPath"] = root, ["Library:KeptPath"] = root }).Build(), contextFactory: Factory)
             { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
-            Controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-            {
-                SessionId = "fixture",
-                UserId = Viewer.BackendPrincipalId,
-                UserName = "Viewer",
-                IsAdministrator = administrator,
-                BackendType = "Jellyfin",
-                BackendInstanceId = "home",
-                AllstarrUserId = Viewer.Id,
-                JellyfinAccessToken = "",
-                ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-            };
+            Controller.HttpContext.SignIn(Viewer.Id, administrator, userId: Viewer.BackendPrincipalId, name: "Viewer", instance: "home", token: "");
         }
 
         public async Task InitializeAsync()

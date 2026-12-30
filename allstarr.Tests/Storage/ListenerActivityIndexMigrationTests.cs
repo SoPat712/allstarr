@@ -19,17 +19,7 @@ public sealed class ListenerActivityIndexMigrationTests
         await migrator.MigrateAsync("20261107120000_HomeNotableActivity");
         var owner = Guid.CreateVersion7();
         var at = DateTimeOffset.UtcNow;
-        db.Users.Add(new UserRecord
-        {
-            Id = owner,
-            DisplayName = "Listener",
-            Enabled = true,
-            BackendType = "jellyfin",
-            BackendInstanceId = "backend",
-            BackendPrincipalId = owner.ToString(),
-            CreatedAt = at,
-            UpdatedAt = at
-        });
+        db.Users.Add(TestRows.User(owner, owner.ToString(), "Listener", at: at));
         db.ListeningEvents.Add(new ListeningEventRecord
         {
             Id = Guid.CreateVersion7(),

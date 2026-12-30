@@ -61,7 +61,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
             "playlist.materialize", "removed-mid-sync", new(_link, 1), _user,
             ProviderAccountId: _spotifyArtworkAccount, Capability: "playlist"));
         var claim = Assert.IsType<DurableJobClaim>(await queue.ClaimNextAsync("removed-worker"));
-        var handler = new PlaylistMaterializationJobHandler(_factory, _service, new Clock(_now));
+        var handler = new PlaylistMaterializationJobHandler(_factory, _service, new TestClock(_now));
 
         var completion = await handler.ExecuteAsync(new DurableJobExecutionContext(claim, EmptyServices.Instance), default);
 
@@ -100,7 +100,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
     private DurableJobQueue Queue()
     {
         var options = new DurableJobOptions();
-        return new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), new Clock(_now));
+        return new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), new TestClock(_now));
     }
 
     private async Task DeleteLinkAsync()
@@ -108,7 +108,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         long revision;
         await using (var db = await _factory.CreateDbContextAsync())
             revision = (await db.PlaylistLinks.AsNoTracking().SingleAsync(item => item.Id == _link)).Revision;
-        var persistence = new PlaylistPersistenceService(_factory, new(_factory), new Clock(_now), _trackMatches,
+        var persistence = new PlaylistPersistenceService(_factory, new(_factory), new TestClock(_now), _trackMatches,
             new TestBackendLibraryAccess(_factory, "music"));
         await persistence.DeleteLinkAsync(Context(), _link, revision);
     }

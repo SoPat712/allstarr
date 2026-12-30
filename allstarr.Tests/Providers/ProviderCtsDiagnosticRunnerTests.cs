@@ -41,7 +41,7 @@ public sealed class ProviderCtsDiagnosticRunnerTests
             .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("fixture",
                 [new(new("fixture", ProviderResourceKind.Track, "sample"), "Song", [new("Artist")])])));
         var registry = AccountFreeRegistry("fixture", ObservedProviderCapabilities.Wrap(streaming.Object, health), metadata.Object);
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var runner = new ProviderCtsDiagnosticRunner(registry.Object, Mock.Of<IProviderRouteAccountResolver>(), selector, health);
         var result = await runner.MeasureAsync(Actor(), "fixture", null, ProviderAudioQuality.Any, "local-capacity");
         Assert.False(result.Succeeded);
@@ -70,7 +70,7 @@ public sealed class ProviderCtsDiagnosticRunnerTests
             .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("fixture", Enumerable.Range(1, 3)
                 .Select(i => new ProviderTrackMetadata(new("fixture", ProviderResourceKind.Track, $"song-{i}"), "Song", [new("Artist")])).ToArray())));
         var registry = AccountFreeRegistry("fixture", ObservedProviderCapabilities.Wrap(streaming.Object, health), metadata.Object);
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var runner = new ProviderCtsDiagnosticRunner(registry.Object, Mock.Of<IProviderRouteAccountResolver>(), selector, health);
         var result = await runner.MeasureAsync(Actor(), "fixture", null, ProviderAudioQuality.Any, "sample-observation");
         Assert.Equal("sample-unavailable", result.ReasonCode);
@@ -106,7 +106,7 @@ public sealed class ProviderCtsDiagnosticRunnerTests
                     { Content = new ByteArrayContent([1, 2, 3, 4]) }))));
             });
         var registry = AccountFreeRegistry("fixture", streaming.Object, metadata.Object);
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var runner = new ProviderCtsDiagnosticRunner(registry.Object, Mock.Of<IProviderRouteAccountResolver>(), selector, Mock.Of<IProviderOutcomeObserver>());
         var result = await runner.MeasureAsync(Actor(), "fixture", null, ProviderAudioQuality.Any, "fresh-sample");
         Assert.True(result.Succeeded);
@@ -155,7 +155,7 @@ public sealed class ProviderCtsDiagnosticRunnerTests
                     { Content = new ByteArrayContent([1, 2, 3, 4]) }))));
             });
         var registry = AccountFreeRegistry("fixture", streaming.Object, Mock.Of<IProviderMetadataCapability>(MockBehavior.Strict));
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var runner = new ProviderCtsDiagnosticRunner(registry.Object, Mock.Of<IProviderRouteAccountResolver>(), selector, Mock.Of<IProviderOutcomeObserver>());
         for (var i = 0; i < 3; i++)
             Assert.True((await runner.MeasureAsync(Actor(), "fixture", null, ProviderAudioQuality.Any, "cached-sample")).Succeeded);
@@ -180,7 +180,7 @@ public sealed class ProviderCtsDiagnosticRunnerTests
                 return release.Task;
             });
         var registry = AccountFreeRegistry("fixture", Mock.Of<IProviderStreamingCapability>(), metadata.Object);
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var health = new ProviderRuntimeHealth();
         var runner = new ProviderCtsDiagnosticRunner(registry.Object, Mock.Of<IProviderRouteAccountResolver>(), selector, health, timeProvider: clock);
         var pending = runner.MeasureAsync(Actor(), "fixture", null, ProviderAudioQuality.Any, "selection-deadline");
@@ -250,7 +250,7 @@ public sealed class ProviderCtsDiagnosticRunnerTests
             .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("fixture", Enumerable.Range(1, 3)
                 .Select(index => new ProviderTrackMetadata(new("fixture", ProviderResourceKind.Track, $"sample-{index}"), "Song", [new("Artist")])).ToArray())));
         var registry = AccountFreeRegistry("fixture", streaming.Object, metadata.Object);
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var runner = new ProviderCtsDiagnosticRunner(registry.Object, Mock.Of<IProviderRouteAccountResolver>(), selector, Mock.Of<IProviderOutcomeObserver>());
         var result = await runner.MeasureAsync(Actor(), "fixture", null, ProviderAudioQuality.Any, "media-samples");
         Assert.Equal(succeeds, result.Succeeded);
@@ -269,7 +269,7 @@ public sealed class ProviderCtsDiagnosticRunnerTests
         // A built-in source plays the file a download would fetch; an extension downloads what it plays.
         var downloadBacked = downloads || sameFile;
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var streaming = new Mock<IProviderStreamingCapability>();
         if (downloads) streaming.As<IProviderDownloadStreamingCapability>();
         streaming.SetupGet(item => item.ProviderId).Returns("fixture");
@@ -395,7 +395,7 @@ public sealed class ProviderCtsDiagnosticRunnerTests
                 It.Is<ProviderStreamLeaseRequest>(request => request.TrackId.Value == "catalog-track")))
             .ReturnsAsync(ProviderOutcome<ProviderStreamLease>.Success(lease));
         var providers = AccountFreeRegistry(provider, streaming.Object, metadata.Object);
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var runner = new ProviderCtsDiagnosticRunner(providers.Object,
             Mock.Of<IProviderRouteAccountResolver>(MockBehavior.Strict), selector, Mock.Of<IProviderOutcomeObserver>());
 
@@ -687,42 +687,9 @@ public sealed class ProviderCtsDiagnosticRunnerTests
         await using (var db = new AllstarrDbContext(database.Options))
         {
             db.Users.AddRange(
-                new UserRecord
-                {
-                    Id = administratorId,
-                    BackendType = "jellyfin",
-                    BackendInstanceId = "fixture",
-                    BackendPrincipalId = "diagnostic-admin",
-                    DisplayName = "Diagnostic administrator",
-                    IsAdmin = true,
-                    Enabled = true,
-                    CreatedAt = now,
-                    UpdatedAt = now,
-                    LastSeenAt = now
-                },
-                new UserRecord
-                {
-                    Id = ownerId,
-                    BackendType = "jellyfin",
-                    BackendInstanceId = "fixture",
-                    BackendPrincipalId = "account-owner",
-                    DisplayName = "Account owner",
-                    Enabled = true,
-                    CreatedAt = now,
-                    UpdatedAt = now,
-                    LastSeenAt = now
-                });
-            db.ProviderAccounts.Add(new ProviderAccountRecord
-            {
-                Id = accountId,
-                OwnerUserId = ownerId,
-                ProviderId = "qobuz",
-                DisplayName = "Owner Qobuz",
-                Enabled = true,
-                Revision = 4,
-                CreatedAt = now,
-                UpdatedAt = now
-            });
+                TestRows.User(administratorId, "diagnostic-admin", "Diagnostic administrator", at: now, admin: true, instance: "fixture"),
+                TestRows.User(ownerId, "account-owner", "Account owner", at: now, instance: "fixture"));
+            db.ProviderAccounts.Add(TestRows.Account(accountId, ownerId, "qobuz", "Owner Qobuz", at: now, revision: 4));
             await db.SaveChangesAsync();
         }
 
@@ -756,17 +723,17 @@ public sealed class ProviderCtsDiagnosticRunnerTests
             It.IsAny<ProviderExecutionContext>(), ProviderCapabilityKind.Streaming, null,
             It.IsAny<TimeSpan>()));
         var accounts = new DurableProviderRouteAccountResolver(
-            new allstarr.Core.Identity.ProviderAccountResolver(new Factory(database.Options)),
+            new allstarr.Core.Identity.ProviderAccountResolver(new TestDbContextFactory(database.Options)),
             Mock.Of<IProviderRouteHealthSource>());
         observer.Setup(item => item.ObservePlaybackStart(It.IsAny<ProviderExecutionContext>(),
             ProviderAudioQuality.Lossless, It.IsAny<TimeSpan>(), It.IsAny<ProviderMediaFormat>()));
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var runner = new ProviderCtsDiagnosticRunner(
             providers.Object,
             accounts,
             selector,
             observer.Object,
-            new Factory(database.Options));
+            new TestDbContextFactory(database.Options));
         var actor = new ProviderActorContext(
             ProviderActorKind.Administrator,
             administratorId,
@@ -841,7 +808,7 @@ public sealed class ProviderCtsDiagnosticRunnerTests
             ProviderCapabilityKind.Streaming, null, It.IsAny<TimeSpan>()));
         observer.Setup(item => item.ObservePlaybackStart(It.IsAny<ProviderExecutionContext>(),
             ProviderAudioQuality.Lossless, It.IsAny<TimeSpan>(), It.IsAny<ProviderMediaFormat>()));
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var runner = new ProviderCtsDiagnosticRunner(
             providers.Object,
             Mock.Of<IProviderRouteAccountResolver>(MockBehavior.Strict),
@@ -911,7 +878,7 @@ public sealed class ProviderCtsDiagnosticRunnerTests
             ProviderCapabilityKind.Streaming, null, It.IsAny<TimeSpan>()));
         observer.Setup(item => item.ObservePlaybackStart(It.IsAny<ProviderExecutionContext>(),
             ProviderAudioQuality.Lossless, It.IsAny<TimeSpan>(), It.IsAny<ProviderMediaFormat>()));
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var runner = new ProviderCtsDiagnosticRunner(
             providers.Object, accounts.Object, selector, observer.Object);
 
@@ -1004,7 +971,7 @@ public sealed class ProviderCtsDiagnosticRunnerTests
             .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("amazon", [])));
         var providers = AccountFreeRegistry(
             "amazon", Mock.Of<IProviderStreamingCapability>(MockBehavior.Strict), metadata.Object);
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var runner = new ProviderCtsDiagnosticRunner(
             providers.Object,
             Mock.Of<IProviderRouteAccountResolver>(MockBehavior.Strict),
@@ -1144,7 +1111,7 @@ public sealed class ProviderCtsDiagnosticRunnerTests
             IProviderMetadataCapability? absent = null;
             registry.Setup(item => item.TryGetCapability<IProviderMetadataCapability>("fixture", ProviderCapabilityKind.Metadata, out absent)).Returns(false);
         }
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var runner = new ProviderCtsDiagnosticRunner(registry.Object, Mock.Of<IProviderRouteAccountResolver>(MockBehavior.Strict),
             selector, Mock.Of<IProviderOutcomeObserver>(), timeProvider: clock);
         var pending = runner.MeasureAsync(Actor(), "fixture", null, ProviderAudioQuality.Any, "recording-samples");
@@ -1213,15 +1180,7 @@ public sealed class ProviderCtsDiagnosticRunnerTests
             foreach (var owner in new[] { user, otherUser })
             {
                 var account = Guid.CreateVersion7();
-                db.ProviderAccounts.Add(new ProviderAccountRecord
-                {
-                    Id = account,
-                    ProviderId = "spotify",
-                    OwnerUserId = owner,
-                    DisplayName = "Private",
-                    CreatedAt = now,
-                    UpdatedAt = now
-                });
+                db.ProviderAccounts.Add(TestRows.Account(account, owner, "spotify", "Private", at: now, enabled: false));
                 var identity = new ProviderTrackIdentityRecord
                 {
                     Id = Guid.CreateVersion7(),
@@ -1273,7 +1232,7 @@ public sealed class ProviderCtsDiagnosticRunnerTests
         var registry = AccountFreeRegistry("fixture", streaming.Object, Mock.Of<IProviderMetadataCapability>(MockBehavior.Strict));
         IProviderMetadataCapability? absent = null;
         registry.Setup(item => item.TryGetCapability<IProviderMetadataCapability>("fixture", ProviderCapabilityKind.Metadata, out absent)).Returns(false);
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var runner = new ProviderCtsDiagnosticRunner(registry.Object, Mock.Of<IProviderRouteAccountResolver>(MockBehavior.Strict),
             selector, Mock.Of<IProviderOutcomeObserver>());
         var actor = new ProviderActorContext(ProviderActorKind.Administrator, user,
@@ -1309,15 +1268,6 @@ public sealed class ProviderCtsDiagnosticRunnerTests
         providers.Setup(item => item.GetRequired(providerId))
             .Returns(Descriptor(providerId, ProviderAccountRequirement.None));
         return providers;
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) => Task.FromResult(new AllstarrDbContext(options));
     }
 
     private static ProviderDescriptor Descriptor(

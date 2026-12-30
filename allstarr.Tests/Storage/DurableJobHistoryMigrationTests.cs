@@ -132,12 +132,5 @@ public sealed class DurableJobHistoryMigrationTests
         Assert.Equal(completeBeforeRollback ? "succeeded" : cancelBeforeRollback ? "cancelled" : "interrupted", saved.LastAttemptOutcome);
         Assert.Equal(2, saved.AttemptCount);
     }
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AllstarrDbContext(options));
-    }
 
 }

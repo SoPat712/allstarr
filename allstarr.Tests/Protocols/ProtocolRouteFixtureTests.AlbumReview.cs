@@ -5,7 +5,6 @@ using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -29,19 +28,7 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         var page = ActivatorUtilities.CreateInstance<AlbumLinksController>(services);
         page.ControllerContext = new() { HttpContext = new DefaultHttpContext { RequestServices = services } };
-        page.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = "listener",
-            UserName = "Listener",
-            AllstarrUserId = user,
-            BackendType = backend,
-            BackendInstanceId = "primary",
-            IsAdministrator = administrator,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1),
-            LastSeenUtc = DateTime.UtcNow
-        };
+        page.HttpContext.SignIn(user, administrator, backendType: backend, instance: "primary");
         return page;
     }
 

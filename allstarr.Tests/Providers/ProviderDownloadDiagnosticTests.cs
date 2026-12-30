@@ -34,7 +34,7 @@ public sealed class ProviderDownloadDiagnosticTests
         metadata.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
             .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new("fixture",
                 [Track("first"), Track("second")])));
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var runner = Runner(streaming.Object, metadata.Object, selector);
 
         var result = await runner.MeasureAsync(Actor(), "fixture", null, ProviderAudioQuality.Any, "sample-failure");
@@ -83,7 +83,7 @@ public sealed class ProviderDownloadDiagnosticTests
                 entered.TrySetResult();
                 return searchRelease.Task;
             });
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var options = new ProtocolExecutionOptions();
         if (configuredSeconds.HasValue) options.DownloadDiagnosticTimeoutSeconds = configuredSeconds.Value;
         var runner = Runner(streaming.Object, metadata.Object, selector, options, clock);
@@ -132,7 +132,7 @@ public sealed class ProviderDownloadDiagnosticTests
                 entered.TrySetResult();
                 return release.Task.WaitAsync(context.CancellationToken);
             });
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var runner = Runner(streaming.Object, metadata.Object, selector, clock: clock);
         var pending = runner.MeasureAsync(Actor(), "fixture", null, ProviderAudioQuality.Any, "shared-budget");
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -194,10 +194,4 @@ public sealed class ProviderDownloadDiagnosticTests
     private static ProviderStreamLease Lease() => new("lease", new("https://media.example.test/audio"), DateTimeOffset.UtcNow.AddMinutes(1),
         false, false, new("audio/flac", "flac", "flac"), ProviderStreamRetryBehavior.DoNotRetry,
         (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3, 4]) }));
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(new AllstarrDbContext(options));
-    }
 }

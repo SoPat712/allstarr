@@ -195,7 +195,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task JellyfinFinampAlbumFavorites_UsesCurrentViewerStateBeforeCounting(string scope, string favorite, int start, int limit)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var saved = QuerySong("saved", "Keep saved", 2020, "Rock");
         var foreign = QuerySong("foreign-track", "Keep foreign", 2020, "Rock");

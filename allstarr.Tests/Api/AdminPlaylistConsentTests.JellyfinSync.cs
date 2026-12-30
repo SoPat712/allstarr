@@ -18,7 +18,7 @@ public sealed partial class AdminPlaylistConsentTests
         await _secrets.StoreJellyfinPlaylistGrantAsync(alice, "alice-fixture-token");
         var backend = new BackendPlaylistTargetTests.JellyfinFakeBackend("p1", "Mix", ["b", "a", "stale"])
         { RejectSavedToken = rejection };
-        var target = new JellyfinPlaylistTarget(new Clients(backend), Options.Create(new JellyfinSettings
+        var target = new JellyfinPlaylistTarget(new TestHttpClientFactory(backend), Options.Create(new JellyfinSettings
         { Url = "http://backend.test", ApiKey = "server-key" }), _secrets);
         var result = await target.WriteAsync(new(alice.BackendInstanceId, "alice-id"), new(
             BackendPlaylistWriteMode.Reconcile, new("Mix"), ["a", "b", "new"], "saved-sync", "p1",
@@ -51,7 +51,7 @@ public sealed partial class AdminPlaylistConsentTests
         await _secrets.StoreJellyfinPlaylistGrantAsync(alice, "alice-fixture-token");
         var backend = new BackendPlaylistTargetTests.JellyfinFakeBackend("p1", "Existing", [])
         { RejectTokenAfterCreate = true };
-        var target = new JellyfinPlaylistTarget(new Clients(backend), Options.Create(new JellyfinSettings
+        var target = new JellyfinPlaylistTarget(new TestHttpClientFactory(backend), Options.Create(new JellyfinSettings
         { Url = "http://backend.test", ApiKey = "server-key" }), _secrets);
         var result = await target.WriteAsync(new(alice.BackendInstanceId, "alice-id"), new(
             BackendPlaylistWriteMode.Reconcile, new("Mix"), ["a", "b"], "new-copy"), default);
@@ -72,7 +72,7 @@ public sealed partial class AdminPlaylistConsentTests
         await _secrets.StoreJellyfinPlaylistGrantAsync(alice, "alice-fixture-token");
         if (bobGranted) await _secrets.StoreJellyfinPlaylistGrantAsync(bob, "bob-fixture-token");
         var backend = new BackendPlaylistTargetTests.JellyfinFakeBackend("p1", "Mix", ["b", "a", "stale"]);
-        var target = new JellyfinPlaylistTarget(new Clients(backend), Options.Create(new JellyfinSettings
+        var target = new JellyfinPlaylistTarget(new TestHttpClientFactory(backend), Options.Create(new JellyfinSettings
         { Url = "http://backend.test", ApiKey = "server-key" }), _secrets);
         var result = await target.WriteAsync(new(bob.BackendInstanceId, "bob-id"), new(
             BackendPlaylistWriteMode.Reconcile, new("Mix"), ["a", "b"], "bob-sync", "p1",

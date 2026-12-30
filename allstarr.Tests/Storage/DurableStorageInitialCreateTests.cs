@@ -14,7 +14,7 @@ public sealed class DurableStorageInitialCreateTests
     {
         await using var database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
         var logs = new CapturingLoggerFactory();
-        var factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).UseLoggerFactory(logs).Options);
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).UseLoggerFactory(logs).Options);
         var storage = database.StorageOptions;
         var state = new DurableStorageState(storage);
 
@@ -29,11 +29,6 @@ public sealed class DurableStorageInitialCreateTests
         // The notes are still written, at debug, so the change is a level and not a lost message.
         Assert.Contains(migrations, entry => entry.Level == LogLevel.Debug &&
             entry.EventId == RelationalEventId.NonTransactionalMigrationOperationWarning.Id);
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
     }
 
     private sealed record Entry(string Category, LogLevel Level, int EventId);

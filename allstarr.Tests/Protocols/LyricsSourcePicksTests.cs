@@ -3,10 +3,8 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
 using allstarr.Core.Music;
 using allstarr.Core.Protocols;
-using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using allstarr.Models.Lyrics;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
@@ -97,7 +95,7 @@ public sealed class LyricsSourcePicksTests
     public async Task RevokedPicksDoNotCount()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         await SeedAsync(factory, ("lrclib", false), ("lrclib:version-a", false), ("lrclib", false),
             ("musixmatch", false), ("musixmatch", false), ("musixmatch", true), ("musixmatch", true), ("musixmatch", true));
         var shares = await new LyricsSourcePicks(factory, new RecentValues(TimeProvider.System), NullLogger<LyricsSourcePicks>.Instance)
@@ -110,7 +108,7 @@ public sealed class LyricsSourcePicksTests
     public async Task AutomaticLyricsTurnToThePickedSourceOnATie()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var context = Context();
         var song = new Song { CanonicalRecordingId = Guid.CreateVersion7(), Title = "Fixture", Artist = "Artist", Album = "Album", Duration = 120 };
         var sources = new ProtocolLyricsSources(Backend: _ => Task.FromResult<LyricsInfo?>(Line()));
@@ -153,7 +151,7 @@ public sealed class LyricsSourcePicksTests
         "lyrics-picks", DateTimeOffset.UtcNow.AddMinutes(1), default);
 
     // Each pick is a household choice for its own song; a revoked one has been cleared.
-    private static async Task SeedAsync(Factory factory, params (string SourceId, bool Revoked)[] picks)
+    private static async Task SeedAsync(TestDbContextFactory factory, params (string SourceId, bool Revoked)[] picks)
     {
         await using var db = await factory.CreateDbContextAsync();
         var owner = Guid.CreateVersion7();
@@ -175,12 +173,5 @@ public sealed class LyricsSourcePicksTests
             });
         }
         await db.SaveChangesAsync();
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AllstarrDbContext(options));
     }
 }

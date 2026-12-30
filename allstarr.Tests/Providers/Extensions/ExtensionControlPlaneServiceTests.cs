@@ -4,7 +4,6 @@ using System.Text;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Extensions;
 using allstarr.Core.Downloads;
-using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using allstarr.Services.Common;
 using Microsoft.EntityFrameworkCore;
@@ -19,8 +18,9 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "allstarr-extension-control", Guid.NewGuid().ToString("N"));
     private readonly Guid _reviewer = Guid.CreateVersion7();
+    private static readonly DateTimeOffset Now = new(2026, 7, 12, 7, 0, 0, TimeSpan.Zero);
     private SqliteTestDatabase _database = null!;
-    private DbFactory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private ExtensionControlPlaneService _service = null!;
     private IConfiguration _configuration = null!;
 
@@ -30,11 +30,11 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
         _database = await SqliteTestDatabase.CreateAsync();
         _factory = new(_database.Options);
         await using var db = await _factory.CreateDbContextAsync();
-        db.Users.Add(new UserRecord { Id = _reviewer, DisplayName = "Reviewer", Enabled = true, IsAdmin = true, BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = "reviewer", CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow });
+        db.Users.Add(TestRows.User(_reviewer, "reviewer", "Reviewer", at: DateTimeOffset.UtcNow, admin: true, instance: "fixture"));
         await db.SaveChangesAsync();
         _configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["Extensions:Directory"] = Path.Combine(_root, "extensions") }).Build();
-        _service = new(_factory, new Clock(), _configuration);
+        _service = new(_factory, new TestClock(Now), _configuration);
     }
 
     [Fact]
@@ -1013,7 +1013,7 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
 
         foreach (var name in new[] { "old", "used", "fresh" }) Directory.CreateDirectory(Folder(name));
         File.WriteAllText(Path.Combine(Folder("used"), "package.zip"), "fixture");
-        var now = new Clock().UtcNow.UtcDateTime;
+        var now = Now.UtcDateTime;
         Directory.SetLastWriteTimeUtc(Folder("old"), now.AddDays(-2));
         Directory.SetLastWriteTimeUtc(Folder("used"), now.AddDays(-2));
         Directory.SetLastWriteTimeUtc(Folder("fresh"), now.AddHours(-1));
@@ -1147,16 +1147,5 @@ public sealed partial class ExtensionControlPlaneServiceTests : IAsyncLifetime
     {
         await _database.DisposeAsync();
         if (Directory.Exists(_root)) Directory.Delete(_root, true);
-    }
-
-    private sealed class Clock : IPlatformClock
-    {
-        public DateTimeOffset UtcNow => new(2026, 7, 12, 7, 0, 0, TimeSpan.Zero);
-    }
-
-    private sealed class DbFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 }

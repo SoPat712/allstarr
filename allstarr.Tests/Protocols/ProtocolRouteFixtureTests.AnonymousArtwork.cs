@@ -138,7 +138,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var owner = Guid.NewGuid();
         db.Users.Add(new() { Id = owner, BackendType = "jellyfin", BackendInstanceId = "primary", BackendPrincipalId = "cover-listener" });
         var account = Guid.NewGuid();
-        db.ProviderAccounts.Add(new() { Id = account, OwnerUserId = owner, ProviderId = "apple-musickit", Enabled = true });
+        db.ProviderAccounts.Add(TestRows.Account(account, owner, "apple-musickit"));
         var recording = Guid.Parse(AnonymousCoverId[18..]);
         db.CanonicalRecordings.Add(new() { Id = recording, CreatedByUserId = owner, PublicId = AnonymousCoverId });
         var identity = Guid.NewGuid();

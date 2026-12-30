@@ -104,7 +104,7 @@ public sealed class LinkServiceKeySettingsServiceTests
 
     private static async Task<(LinkServiceKeySettingsService Service, DurableRuntimeSettingsService Settings, AdminAuthSession Actor)> CreateAsync(SqliteTestDatabase database)
     {
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var configuration = new ConfigurationManager { ["Storage:DataDirectory"] = database.StorageOptions.DataDirectory };
         var options = new SecretStoreOptions { KeyRingPath = Path.Combine(database.StorageOptions.DataDirectory, "keyring.json") };
         var ring = new FileSecretKeyRingProvider(options);
@@ -124,24 +124,9 @@ public sealed class LinkServiceKeySettingsServiceTests
             ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
         };
         await using var db = new AllstarrDbContext(database.Options);
-        db.Users.Add(new UserRecord
-        {
-            Id = actor.AllstarrUserId.Value,
-            DisplayName = "Administrator",
-            Enabled = true,
-            IsAdmin = true,
-            BackendType = "jellyfin",
-            BackendInstanceId = "primary",
-            BackendPrincipalId = actor.UserId,
-            CreatedAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow
-        });
+        db.Users.Add(TestRows.User(actor.AllstarrUserId.Value, actor.UserId, "Administrator", at: DateTimeOffset.UtcNow, admin: true,
+            instance: "primary"));
         await db.SaveChangesAsync();
         return (new(factory, settings, new(factory, ring, options, clock), clock), settings, actor);
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
     }
 }

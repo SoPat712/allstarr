@@ -202,7 +202,7 @@ public class DownloadsControllerLyricsArchiveTests
             var controller = CreateController(
                 downloadsRoot,
                 new FakeKeptLyricsSidecarService(createSidecar: false),
-                new DbFactory(database.Options));
+                new TestDbContextFactory(database.Options));
 
             var result = await controller.DeleteDownload("Artist/track.mp3");
 
@@ -265,15 +265,6 @@ public class DownloadsControllerLyricsArchiveTests
         {
             Directory.Delete(root, recursive: true);
         }
-    }
-
-    private sealed class DbFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) => Task.FromResult(new AllstarrDbContext(options));
     }
 
     private sealed class FakeKeptLyricsSidecarService : IKeptLyricsSidecarService

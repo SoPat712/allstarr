@@ -12,7 +12,7 @@ public sealed class ExtensionFetchPauseTests : IDisposable
     private readonly Service service = new();
     private readonly ExtensionHostBridge bridge;
 
-    public ExtensionFetchPauseTests() => bridge = new(root, new Clients(service), NullLogger.Instance,
+    public ExtensionFetchPauseTests() => bridge = new(root, new TestHttpClientFactory(service), NullLogger.Instance,
         new ExtensionRuntimePermissionSet(new HashSet<string>(["https://api.example.test/"]), new HashSet<string>(), new HashSet<string>()),
         extensionId: "fixture", timeProvider: clock);
 
@@ -100,10 +100,5 @@ public sealed class ExtensionFetchPauseTests : IDisposable
             if (RetryAfter is { } wait) response.Headers.RetryAfter = new(wait);
             return Task.FromResult(response);
         }
-    }
-
-    private sealed class Clients(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 }

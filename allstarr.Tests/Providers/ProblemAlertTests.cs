@@ -23,7 +23,7 @@ namespace allstarr.Tests;
 public sealed class ProblemAlertTests : IAsyncLifetime
 {
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private EncryptedSecretStore _secrets = null!;
     private DurableJobQueue _jobs = null!;
     private ProblemAlertService _service = null!;
@@ -47,16 +47,7 @@ public sealed class ProblemAlertTests : IAsyncLifetime
         _service = Service();
         await using var db = await _factory.CreateDbContextAsync();
         foreach (var id in new[] { _owner, _other, _admin })
-            db.Users.Add(new()
-            {
-                Id = id,
-                IsAdmin = id == _admin,
-                BackendType = "subsonic",
-                BackendInstanceId = "fixture",
-                BackendPrincipalId = id.ToString(),
-                DisplayName = "Listener",
-                Enabled = true
-            });
+            db.Users.Add(TestRows.User(id, id.ToString(), "Listener", admin: id == _admin, backend: "subsonic", instance: "fixture"));
         await db.SaveChangesAsync();
         await _service.SaveNetworkAsync(Session(_admin), ["notification-fixture"], 0, default);
     }
@@ -526,7 +517,7 @@ public sealed class ProblemAlertTests : IAsyncLifetime
         var account = Guid.NewGuid();
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.ProviderAccounts.Add(new() { Id = account, ProviderId = "lastfm", OwnerUserId = _owner, Enabled = true, Revision = 1 });
+            db.ProviderAccounts.Add(TestRows.Account(account, _owner, "lastfm", revision: 1));
             await db.SaveChangesAsync();
         }
         var health = new ProviderRuntimeHealth(clock: _clock.Object);
@@ -572,7 +563,7 @@ public sealed class ProblemAlertTests : IAsyncLifetime
         var account = Guid.NewGuid();
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.ProviderAccounts.Add(new() { Id = account, ProviderId = "deezer", OwnerUserId = _owner, Enabled = true, Revision = 1 });
+            db.ProviderAccounts.Add(TestRows.Account(account, _owner, "deezer", revision: 1));
             await db.SaveChangesAsync();
         }
         var health = new ProviderRuntimeHealth(clock: _clock.Object);
@@ -672,14 +663,7 @@ public sealed class ProblemAlertTests : IAsyncLifetime
         await Channel(_owner);
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.ProviderAccounts.Add(new()
-            {
-                Id = Guid.Parse("11111111-1111-1111-1111-111111111111"),
-                ProviderId = "deezer",
-                OwnerUserId = _owner,
-                Enabled = true,
-                Revision = 1
-            });
+            db.ProviderAccounts.Add(TestRows.Account(Guid.Parse("11111111-1111-1111-1111-111111111111"), _owner, "deezer", revision: 1));
             await db.SaveChangesAsync();
         }
         var health = new ProviderRuntimeHealth(new() { CircuitOpenSeconds = 3600 }, _clock.Object);
@@ -738,12 +722,6 @@ public sealed class ProblemAlertTests : IAsyncLifetime
     }
 
     public async Task DisposeAsync() => await _database.DisposeAsync();
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-    }
 
     private sealed class Transport : HttpMessageHandler
     {

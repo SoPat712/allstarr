@@ -26,7 +26,7 @@ public sealed partial class LibraryPromotionTests : IAsyncLifetime
     private readonly Guid artifactId = Guid.CreateVersion7();
     private readonly Guid recordingId = Guid.CreateVersion7();
     private SqliteTestDatabase database = null!;
-    private Factory factory = null!;
+    private TestDbContextFactory factory = null!;
     private DurableJobQueue queue = null!;
     private ServiceProvider services = null!;
     private LibraryPromotionService service = null!;
@@ -303,12 +303,6 @@ public sealed partial class LibraryPromotionTests : IAsyncLifetime
         await services.DisposeAsync();
         await database.DisposeAsync();
         Directory.Delete(directory, true);
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 
     private sealed class Mutator : IManagedTagFileMutator

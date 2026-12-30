@@ -35,7 +35,7 @@ public sealed class BeforeUpdateBackupTests
         var storage = database.StorageOptions;
         var secrets = new SecretStoreOptions { KeyRingPath = Path.Combine(storage.DataDirectory, "keyring.json") };
         await new FileSecretKeyRingProvider(secrets).CreateIfMissingAsync(hasEncryptedSecrets: false);
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
 
         var (state, backups) = await StartAsync();
 
@@ -63,10 +63,5 @@ public sealed class BeforeUpdateBackupTests
                 .StartAsync(CancellationToken.None);
             return (started, service);
         }
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
     }
 }

@@ -1,7 +1,6 @@
 using allstarr.Core.Favorites;
 using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -14,42 +13,22 @@ public sealed partial class FavoriteActionPipelineTests : IAsyncLifetime
     private readonly Guid _userId = Guid.CreateVersion7();
     private readonly Guid _otherUserId = Guid.CreateVersion7();
     private SqliteTestDatabase _database = null!;
-    private TestFactory _factory = null!;
-    private FakeClock _clock = null!;
+    private TestDbContextFactory _factory = null!;
+    private TestClock _clock = null!;
     private DurableJobQueue _jobs = null!;
     private FavoriteActionPipeline _pipeline = null!;
 
     public async Task InitializeAsync()
     {
         _database = await SqliteTestDatabase.CreateAsync();
-        _factory = new TestFactory(_database.Options);
+        _factory = new TestDbContextFactory(_database.Options);
         await using var database = await _factory.CreateDbContextAsync();
         var now = new DateTimeOffset(2026, 7, 12, 12, 0, 0, TimeSpan.Zero);
         database.Users.AddRange(
-            new UserRecord
-            {
-                Id = _userId,
-                DisplayName = "Favorite user",
-                Enabled = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "jellyfin-main",
-                BackendPrincipalId = "backend-user",
-                CreatedAt = now,
-                UpdatedAt = now
-            },
-            new UserRecord
-            {
-                Id = _otherUserId,
-                DisplayName = "Other user",
-                Enabled = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "jellyfin-main",
-                BackendPrincipalId = "other-backend-user",
-                CreatedAt = now,
-                UpdatedAt = now
-            });
+            TestRows.User(_userId, "backend-user", "Favorite user", at: now, instance: "jellyfin-main"),
+            TestRows.User(_otherUserId, "other-backend-user", "Other user", at: now, instance: "jellyfin-main"));
         await database.SaveChangesAsync();
-        _clock = new FakeClock(now);
+        _clock = new TestClock(now);
         _jobs = CreateQueue();
         _pipeline = new FavoriteActionPipeline(_factory, _jobs, _clock);
     }
@@ -384,14 +363,6 @@ public sealed partial class FavoriteActionPipelineTests : IAsyncLifetime
 
     public async Task DisposeAsync() => await _database.DisposeAsync();
 
-    private sealed class TestFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AllstarrDbContext(options));
-    }
-
-    private sealed class FakeClock(DateTimeOffset now) : IPlatformClock { public DateTimeOffset UtcNow { get; set; } = now; }
     private sealed class EmptyServices : IServiceProvider
     {
         public static readonly EmptyServices Instance = new();

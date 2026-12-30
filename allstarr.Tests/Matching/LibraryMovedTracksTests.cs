@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text;
 using allstarr.Core.Matching;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;
@@ -13,8 +12,8 @@ namespace allstarr.Tests;
 public sealed class LibraryMovedTracksTests : IAsyncLifetime
 {
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
-    private readonly Clock _clock = new(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
+    private TestDbContextFactory _factory = null!;
+    private readonly TestClock _clock = new(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly Guid _hearted = Guid.CreateVersion7();
     private readonly Guid _other = Guid.CreateVersion7();
     private readonly FakeBackend _backend = new();
@@ -245,18 +244,8 @@ public sealed class LibraryMovedTracksTests : IAsyncLifetime
         }
     }
 
-    private sealed class Clock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = now;
-    }
-
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => respond(request);
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
     }
 }

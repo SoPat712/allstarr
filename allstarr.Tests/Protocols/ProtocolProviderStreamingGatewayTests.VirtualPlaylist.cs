@@ -12,7 +12,6 @@ using allstarr.Models.Domain;
 using allstarr.Services.Jellyfin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using Moq;
 
 namespace allstarr.Tests;
@@ -133,7 +132,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
     public async Task VirtualPlaylistThirtyThreeUniqueSongsReuseFinalDetailsPastOneMinuteWithoutProviderReads()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new VirtualPlaylistCacheFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var user = FeedReadsTests.User("principal");
         user.BackendInstanceId = "backend";
         await using (var seed = factory.CreateDbContext())
@@ -270,10 +269,5 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             items.Select(item => item.GetProperty("RunTimeTicks").GetInt64()));
         Mock.Get(metadata).Verify(item => item.GetTrackAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderTrackLookupRequest>()), Times.Never);
         searchOutput.WriteLine($"Served playlist 33 unique songs, real gateway, complete six-hour-old details with album titles and no album IDs, 800 ms fake provider: original selection {legacyMilliseconds:F1} ms; first page {firstMilliseconds:F1} ms; repeat {repeatMilliseconds:F1} ms; after 61 seconds {expiredWrapperMilliseconds:F1} ms; provider calls 0 throughout; metadata plans 33 + 33 then 0 + 0; exact response JSON and source order preserved.");
-    }
-
-    private sealed class VirtualPlaylistCacheFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
     }
 }

@@ -16,7 +16,7 @@ public sealed partial class RecordingKeptFilesTests
         var initial = PlaylistInterestServices();
         await initial.Persistence.UpdateLinkAsync(PlaylistContext(), playlist.PlaylistLinkId, RetentionUpdate(0, false));
         var barrier = new RetentionPreparationBarrier(armed: false);
-        factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>().UseSqlite(database.ConnectionString)
+        factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>().UseSqlite(database.ConnectionString)
             .AddInterceptors(new SqlitePragmaInterceptor(), barrier).Options);
         var (_, _, _, persistence) = PlaylistInterestServices();
         var (_, _, _, favorites) = CreateInterestPipeline();
@@ -69,7 +69,7 @@ public sealed partial class RecordingKeptFilesTests
             identity.Revision++;
             await change.SaveChangesAsync();
         });
-        factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>().UseSqlite(database.ConnectionString)
+        factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>().UseSqlite(database.ConnectionString)
             .AddInterceptors(new SqlitePragmaInterceptor(), boundary).Options);
         var (_, _, _, persistence) = PlaylistInterestServices();
 

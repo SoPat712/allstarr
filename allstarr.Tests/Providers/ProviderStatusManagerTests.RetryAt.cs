@@ -12,7 +12,7 @@ public sealed partial class ProviderStatusManagerTests
     [Fact]
     public async Task ARateLimitedCheckSaysWhenAllstarrUsesTheCapabilityAgain()
     {
-        var clock = new FakeClock(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TestClock(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
         var search = new Mock<IProviderMetadataCapability>();
         search.SetupGet(item => item.ProviderId).Returns("fixture-extension");
         search.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Metadata);
@@ -43,7 +43,7 @@ public sealed partial class ProviderStatusManagerTests
     [Fact]
     public void APauseForFailuresHasNoRetryTime()
     {
-        var clock = new FakeClock(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TestClock(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
         var health = new ProviderRuntimeHealth(clock: clock);
         var manager = CreateManager(new Dictionary<string, string?>(), clock: clock, health: health);
         var key = ProviderRuntimeStatusKey.CreateAccountFree("deezer", "metadata");

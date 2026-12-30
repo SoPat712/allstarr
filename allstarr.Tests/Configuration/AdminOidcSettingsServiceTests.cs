@@ -20,7 +20,7 @@ namespace allstarr.Tests;
 public sealed class AdminOidcSettingsServiceTests : IAsyncLifetime
 {
     private SqliteTestDatabase database = null!;
-    private Factory factory = null!;
+    private TestDbContextFactory factory = null!;
     private ConfigurationManager configuration = null!;
     private AdminOidcSettingsService service = null!;
     private DurableRuntimeSettingsService settings = null!;
@@ -50,18 +50,7 @@ public sealed class AdminOidcSettingsServiceTests : IAsyncLifetime
         settings = new(factory, configuration, clock, new RuntimeSettingsChangeSignal());
         service = new(factory, settings, new(factory, ring, options, clock), configuration, clock);
         await using var db = new AllstarrDbContext(database.Options);
-        db.Users.Add(new UserRecord
-        {
-            Id = userId,
-            BackendType = "jellyfin",
-            BackendInstanceId = "primary",
-            BackendPrincipalId = "admin-fixture",
-            DisplayName = "Administrator",
-            IsAdmin = true,
-            Enabled = true,
-            CreatedAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow
-        });
+        db.Users.Add(TestRows.User(userId, "admin-fixture", "Administrator", at: DateTimeOffset.UtcNow, admin: true, instance: "primary"));
         await db.SaveChangesAsync();
     }
 
@@ -257,7 +246,5 @@ public sealed class AdminOidcSettingsServiceTests : IAsyncLifetime
         public override void OnCompleted(Func<object, Task> callback, object state) => Callbacks.Add(() => callback(state));
     }
 
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    { public AllstarrDbContext CreateDbContext() => new(options); }
     public async Task DisposeAsync() { database.ClearHostPool(); await database.DisposeAsync(); }
 }

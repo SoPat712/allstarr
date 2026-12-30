@@ -64,28 +64,8 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         otherLink.SourcePlaylistIdHash = Hash("other-playlist");
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.Users.Add(new()
-            {
-                Id = other,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "other",
-                DisplayName = "Other listener",
-                Enabled = true,
-                CreatedAt = _now,
-                UpdatedAt = _now,
-                LastSeenAt = _now
-            });
-            db.ProviderAccounts.Add(new ProviderAccountRecord
-            {
-                Id = otherAccount,
-                OwnerUserId = other,
-                ProviderId = "fixture",
-                DisplayName = "Other fixture",
-                Enabled = true,
-                CreatedAt = _now,
-                UpdatedAt = _now
-            });
+            db.Users.Add(TestRows.User(other, "other", "Other listener", at: _now));
+            db.ProviderAccounts.Add(TestRows.Account(otherAccount, other, "fixture", "Other fixture", at: _now));
             db.PlaylistLinks.Add(otherLink);
             await db.SaveChangesAsync();
         }
@@ -95,7 +75,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         Guid[] links = [_link, otherLink.Id, Guid.CreateVersion7()];
 
         var commands = new SqlLog();
-        var factory = new DbFactory(new DbContextOptionsBuilder<AllstarrDbContext>()
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>()
             .UseSqlite(_database.ConnectionString)
             .AddInterceptors(new SqlitePragmaInterceptor(), commands).Options);
         var access = new TestBackendLibraryAccess(factory, "music");

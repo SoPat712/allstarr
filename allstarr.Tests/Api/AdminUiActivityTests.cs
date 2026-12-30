@@ -10,7 +10,6 @@ using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -31,13 +30,13 @@ public sealed partial class AdminUiActivityTests
     public async Task PromotionRequestActivity_IsVisibleToRequesterInHistoryAndHome(string action, string message)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         var other = Guid.CreateVersion7();
         await using (var db = await factory.CreateDbContextAsync())
         {
             foreach (var id in new[] { owner, other })
-                db.Users.Add(new() { Id = id, DisplayName = "Listener", BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = id.ToString("N") });
+                db.Users.Add(TestRows.User(id, id.ToString("N"), "Listener", instance: "fixture"));
             db.AuditEvents.Add(new()
             {
                 Id = Guid.CreateVersion7(),
@@ -71,12 +70,12 @@ public sealed partial class AdminUiActivityTests
     public async Task ADamagedLibraryFileIsShownByItsSongAndTheReadItselfIsRoutine()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         var message = allstarr.Core.Music.LibraryFileDamage.Sentence(new() { Title = "Song", Artist = "Artist" }, [new(21180, 29910)]);
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new() { Id = owner, DisplayName = "Listener", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.Users.Add(TestRows.User(owner, owner.ToString("N"), "Listener", instance: "fixture"));
             db.AuditEvents.Add(new()
             {
                 Id = Guid.CreateVersion7(),
@@ -111,11 +110,11 @@ public sealed partial class AdminUiActivityTests
     public async Task AnExtensionsOwnUpdateIsShownToEveryAdministratorAndToNobodyElse(string outcome, string label, string severity)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new() { Id = owner, DisplayName = "Listener", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.Users.Add(TestRows.User(owner, owner.ToString("N"), "Listener", instance: "fixture"));
             db.AuditEvents.Add(new()
             {
                 Id = Guid.CreateVersion7(),
@@ -143,16 +142,7 @@ public sealed partial class AdminUiActivityTests
         }
 
         var listener = Controller(factory, matches, owner);
-        listener.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "session",
-            UserId = owner.ToString("N"),
-            UserName = "Listener",
-            IsAdministrator = false,
-            AllstarrUserId = owner,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        listener.HttpContext.SignIn(owner, userId: owner.ToString("N"));
         using var hidden = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(await listener.GetDashboardActivity()).Value));
         Assert.Empty(hidden.RootElement.GetProperty("items").EnumerateArray());
     }
@@ -161,13 +151,13 @@ public sealed partial class AdminUiActivityTests
     public async Task Empty_playlist_source_attention_shows_kept_songs_message_in_activity()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         var linkId = Guid.CreateVersion7();
         const string message = "Last.fm returned an empty list, so the previous songs were kept. The next scheduled refresh will check again.";
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new() { Id = owner, DisplayName = "Listener", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.Users.Add(TestRows.User(owner, owner.ToString("N"), "Listener", instance: "fixture"));
             db.AuditEvents.Add(new()
             {
                 Id = Guid.CreateVersion7(),
@@ -199,7 +189,7 @@ public sealed partial class AdminUiActivityTests
     public async Task Activity_QueriesJobsAuditsDownloadsAndMatchesForTheViewer(bool administrator)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         var other = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
@@ -211,23 +201,8 @@ public sealed partial class AdminUiActivityTests
             {
                 var at = user == owner ? now : now.AddMinutes(1);
                 var ids = user == owner ? expected : foreign;
-                db.Users.Add(new UserRecord
-                {
-                    Id = user,
-                    DisplayName = user == owner ? "Owner" : "Other",
-                    Enabled = true,
-                    BackendType = "jellyfin",
-                    BackendInstanceId = "backend",
-                    BackendPrincipalId = user.ToString("N")
-                });
-                var account = new ProviderAccountRecord
-                {
-                    Id = Guid.CreateVersion7(),
-                    OwnerUserId = user,
-                    ProviderId = "deezer",
-                    DisplayName = "Fixture",
-                    Enabled = true
-                };
+                db.Users.Add(TestRows.User(user, user.ToString("N"), user == owner ? "Owner" : "Other"));
+                var account = TestRows.Account(Guid.CreateVersion7(), user, "deezer", "Fixture");
                 db.ProviderAccounts.Add(account);
                 var job = new DurableJobRecord
                 {
@@ -352,16 +327,7 @@ public sealed partial class AdminUiActivityTests
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { RequestServices = services } }
         };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "session",
-            UserId = "owner",
-            UserName = "Owner",
-            IsAdministrator = administrator,
-            AllstarrUserId = owner,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(owner, administrator, userId: "owner", name: "Owner");
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(
             Assert.IsType<OkObjectResult>(await controller.GetDashboardActivity()).Value));
         var items = json.RootElement.GetProperty("items").EnumerateArray().ToArray();
@@ -416,7 +382,7 @@ public sealed partial class AdminUiActivityTests
     public async Task Activity_PresentsJobAndHealthOutcomesWithExactOwnershipAndRecoveryContext()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         var foreign = Guid.CreateVersion7();
         var now = new DateTimeOffset(2026, 10, 26, 12, 0, 0, TimeSpan.Zero);
@@ -472,25 +438,8 @@ public sealed partial class AdminUiActivityTests
         await using (var db = await factory.CreateDbContextAsync())
         {
             db.Users.AddRange(
-                new UserRecord
-                {
-                    Id = owner,
-                    DisplayName = "Owner",
-                    Enabled = true,
-                    IsAdmin = true,
-                    BackendType = "jellyfin",
-                    BackendInstanceId = "backend",
-                    BackendPrincipalId = "owner"
-                },
-                new UserRecord
-                {
-                    Id = foreign,
-                    DisplayName = "Other",
-                    Enabled = true,
-                    BackendType = "jellyfin",
-                    BackendInstanceId = "backend",
-                    BackendPrincipalId = "other"
-                });
+                TestRows.User(owner, "owner", "Owner", admin: true),
+                TestRows.User(foreign, "other", "Other"));
             db.Jobs.AddRange(
                 Job(healthJobId, owner, "health.smoke", healthPayload, DurableJobState.Failed),
                 Job(collidingHealthJobId, owner, "health.smoke", healthPayload, DurableJobState.Failed),
@@ -651,7 +600,7 @@ public sealed partial class AdminUiActivityTests
     public async Task ActivityNamesMaintenanceAndDoesNotLinkUnrelatedOrNonexistentHealthJobs()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         var other = Guid.CreateVersion7();
         var foreignJob = Guid.CreateVersion7();
@@ -661,8 +610,8 @@ public sealed partial class AdminUiActivityTests
         var now = DateTimeOffset.UtcNow;
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.AddRange(new UserRecord { Id = owner, DisplayName = "Owner", Enabled = true, IsAdmin = true, BackendType = "jellyfin", BackendInstanceId = "backend", BackendPrincipalId = "owner" },
-                new UserRecord { Id = other, DisplayName = "Other", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "backend", BackendPrincipalId = "other" });
+            db.Users.AddRange(TestRows.User(owner, "owner", "Owner", admin: true),
+                TestRows.User(other, "other", "Other"));
             db.Jobs.Add(new() { Id = foreignJob, OwnerUserId = other, Type = "health.smoke", ScopeKey = other.ToString("N"), IdempotencyKey = "foreign", RequestFingerprint = new string('a', 64), State = DurableJobState.Succeeded, UpdatedAt = now });
             db.AuditEvents.AddRange(
                 new() { Id = configured, ActorUserId = owner, Category = "health-check", Action = "configured", Outcome = "success", SubjectType = "health-run", SubjectId = Guid.CreateVersion7().ToString("N"), CreatedAt = now },
@@ -689,7 +638,7 @@ public sealed partial class AdminUiActivityTests
     public async Task Activity_RedactsLegacyExtensionLogMessagesWithoutRewritingStorage()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var userId = Guid.CreateVersion7();
         var packageId = Guid.CreateVersion7();
         var logId = Guid.CreateVersion7();
@@ -697,16 +646,7 @@ public sealed partial class AdminUiActivityTests
             "Provider failed status=403 reason=network operation=searchTracks for https://fixture-user:fixture-password@provider.invalid/media?opaque=fixture-query&signature=fixture-signature#fixture-fragment response=upstream_failure";
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = userId,
-                DisplayName = "Owner",
-                Enabled = true,
-                IsAdmin = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "owner"
-            });
+            db.Users.Add(TestRows.User(userId, "owner", "Owner", admin: true));
             db.ExtensionPackages.Add(new ExtensionPackageRecord
             {
                 Id = packageId,
@@ -749,16 +689,7 @@ public sealed partial class AdminUiActivityTests
                 HttpContext = new DefaultHttpContext { RequestServices = services }
             }
         };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "session",
-            UserId = "owner",
-            UserName = "Owner",
-            IsAdministrator = true,
-            AllstarrUserId = userId,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(userId, administrator: true, userId: "owner", name: "Owner");
 
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(
             Assert.IsType<OkObjectResult>(await controller.GetDashboardActivity(scope: "everyone")).Value));
@@ -813,7 +744,7 @@ public sealed partial class AdminUiActivityTests
         Revision = 1
     };
 
-    private static AdminUiController Controller(Factory factory, TrackMatchCommandService matches, Guid userId)
+    private static AdminUiController Controller(TestDbContextFactory factory, TrackMatchCommandService matches, Guid userId)
     {
         var services = new ServiceCollection()
             .AddSingleton<IDbContextFactory<AllstarrDbContext>>(factory)
@@ -827,16 +758,7 @@ public sealed partial class AdminUiActivityTests
                 HttpContext = new DefaultHttpContext { RequestServices = services }
             }
         };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "session",
-            UserId = userId.ToString("N"),
-            UserName = "Owner",
-            IsAdministrator = true,
-            AllstarrUserId = userId,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(userId, administrator: true, userId: userId.ToString("N"), name: "Owner");
         return controller;
     }
 
@@ -844,7 +766,7 @@ public sealed partial class AdminUiActivityTests
     public async Task PlaylistActivityRetainsHistoricalRunsWithoutUsingAnotherOwnersMetadata()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         var other = Guid.CreateVersion7();
         var linkId = Guid.CreateVersion7();
@@ -853,7 +775,7 @@ public sealed partial class AdminUiActivityTests
         var now = DateTimeOffset.UtcNow;
         await using (var db = await factory.CreateDbContextAsync())
         {
-            foreach (var user in new[] { owner, other }) db.Users.Add(new() { Id = user, DisplayName = "Listener", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = user.ToString("N") });
+            foreach (var user in new[] { owner, other }) db.Users.Add(TestRows.User(user, user.ToString("N"), "Listener", instance: "fixture"));
             db.PlaylistLinks.Add(new() { Id = linkId, OwnerUserId = owner, SourceProviderId = "fixture", SourcePlaylistId = "mix", SourcePlaylistIdHash = new string('a', 64), TargetProtocol = "jellyfin", TargetBackendInstanceId = "fixture", RuleVersion = "rules", PolicyVersion = "policy" });
             var ownSnapshot = Guid.CreateVersion7();
             var foreignSnapshot = Guid.CreateVersion7();
@@ -881,14 +803,14 @@ public sealed partial class AdminUiActivityTests
     public async Task AttemptHistoryUsesItsRealJobContextWithoutRewritingAnEarlierFailure()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         var jobId = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
         Guid auditId;
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new() { Id = owner, DisplayName = "Listener", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.Users.Add(TestRows.User(owner, owner.ToString("N"), "Listener", instance: "fixture"));
             var job = new DurableJobRecord { Id = jobId, OwnerUserId = owner, ScopeKey = owner.ToString("N"), IdempotencyKey = "attempt", RequestFingerprint = new string('a', 64), Type = "library.index", CorrelationId = "attempt", State = DurableJobState.Failed, AvailableAt = now, CreatedAt = now, UpdatedAt = now, MaxAttempts = 3, MaxDeferrals = 3, AttemptCount = 1, LastAttemptOutcome = "failed", LastAttemptStartedAt = now.AddSeconds(-1), LastAttemptCompletedAt = now, LastErrorMessage = "Server unavailable token=fixture-private-attempt" };
             db.Jobs.Add(job);
             DurableJobHistory.Append(db, job, now);
@@ -929,7 +851,7 @@ public sealed partial class AdminUiActivityTests
     public async Task Activity_HidesRoutineWorkAndItsNonfailureAuditsWithoutRemovingRecords(string type)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
         var states = new[]
@@ -942,7 +864,7 @@ public sealed partial class AdminUiActivityTests
         };
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new() { Id = owner, DisplayName = "Listener", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.Users.Add(TestRows.User(owner, owner.ToString("N"), "Listener", instance: "fixture"));
             foreach (var (state, outcome) in states)
             {
                 var job = HistoryJob(owner, type, state, outcome, now);
@@ -993,14 +915,14 @@ public sealed partial class AdminUiActivityTests
     public async Task Activity_RetainsEarlierRoutineFailuresAfterTheCurrentJobRecovers(string outcome)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
         Guid jobId;
         Guid auditId;
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new() { Id = owner, DisplayName = "Listener", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.Users.Add(TestRows.User(owner, owner.ToString("N"), "Listener", instance: "fixture"));
             var job = HistoryJob(owner, "recording.tags.refresh", DurableJobState.RetryScheduled, outcome, now);
             jobId = job.Id;
             db.Jobs.Add(job);
@@ -1030,12 +952,12 @@ public sealed partial class AdminUiActivityTests
     public async Task Activity_RetainsCurrentRoutineFailures(DurableJobState state, string? outcome)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         Guid jobId;
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new() { Id = owner, DisplayName = "Listener", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.Users.Add(TestRows.User(owner, owner.ToString("N"), "Listener", instance: "fixture"));
             var job = HistoryJob(owner, "recording.tags.refresh", state, outcome, DateTimeOffset.UtcNow);
             jobId = job.Id;
             db.Jobs.Add(job);
@@ -1052,13 +974,13 @@ public sealed partial class AdminUiActivityTests
     public async Task Activity_PerSongIndexEventsFromEarlierVersionsDoNotBuryTheImport()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
         Guid importId;
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new() { Id = owner, DisplayName = "Listener", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.Users.Add(TestRows.User(owner, owner.ToString("N"), "Listener", instance: "fixture"));
             var import = new AuditEventRecord
             {
                 Id = Guid.CreateVersion7(),
@@ -1111,13 +1033,13 @@ public sealed partial class AdminUiActivityTests
     public async Task Activity_RoutineWorkCannotFillTheScanBeforeAnOlderVisibleEvent()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
         Guid visibleId;
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new() { Id = owner, DisplayName = "Listener", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.Users.Add(TestRows.User(owner, owner.ToString("N"), "Listener", instance: "fixture"));
             for (var index = 0; index < 8; index++)
             {
                 var job = HistoryJob(owner, "recording.tags.refresh", DurableJobState.Succeeded, "succeeded", now.AddMinutes(index));
@@ -1150,7 +1072,7 @@ public sealed partial class AdminUiActivityTests
     public async Task Activity_RoutinePolicyRequiresTheExactJobOwnerAndKeepsRequestedWork()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         var other = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
@@ -1160,7 +1082,7 @@ public sealed partial class AdminUiActivityTests
         await using (var db = await factory.CreateDbContextAsync())
         {
             foreach (var user in new[] { owner, other })
-                db.Users.Add(new() { Id = user, DisplayName = "Listener", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = user.ToString("N") });
+                db.Users.Add(TestRows.User(user, user.ToString("N"), "Listener", instance: "fixture"));
             var routine = HistoryJob(other, "recording.tags.refresh", DurableJobState.Succeeded, "succeeded", now);
             var requested = HistoryJob(owner, "recording.keep", DurableJobState.Succeeded, "succeeded", now);
             requestedId = requested.Id;
@@ -1255,11 +1177,5 @@ public sealed partial class AdminUiActivityTests
                 !string.IsNullOrWhiteSpace(value.GetString()))
                 return value.GetString()!;
         throw new Xunit.Sdk.XunitException($"Expected one of [{string.Join(", ", names)}] in {row}");
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 }

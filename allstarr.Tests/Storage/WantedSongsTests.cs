@@ -26,7 +26,7 @@ public sealed class WantedSongsTests : IAsyncLifetime
     private readonly RecordingListenerNotifications notices = new();
     private readonly List<(Guid Owner, Guid Run)> resumed = [];
     private SqliteTestDatabase database = null!;
-    private Factory factory = null!;
+    private TestDbContextFactory factory = null!;
     private DurableJobQueue queue = null!;
     private ProviderRuntimeHealth health = null!;
     private WantedSongs wanted = null!;
@@ -41,17 +41,7 @@ public sealed class WantedSongsTests : IAsyncLifetime
         await using (var db = factory.CreateDbContext())
         {
             foreach (var (id, name) in new[] { (listener, "Listener"), (other, "Other") })
-                db.Users.Add(new UserRecord
-                {
-                    Id = id,
-                    Enabled = true,
-                    BackendType = "jellyfin",
-                    BackendInstanceId = "backend",
-                    BackendPrincipalId = name.ToLowerInvariant(),
-                    DisplayName = name,
-                    CreatedAt = clock.UtcNow,
-                    UpdatedAt = clock.UtcNow
-                });
+                db.Users.Add(TestRows.User(id, name.ToLowerInvariant(), name, at: clock.UtcNow));
             await db.SaveChangesAsync();
         }
         wanted = new(factory, playlists, queue, new TestBackendLibraryAccess(factory, "music"), clock,
@@ -253,11 +243,6 @@ public sealed class WantedSongsTests : IAsyncLifetime
         await using var db = factory.CreateDbContext();
         (await db.Set<PromotionRunRecord>().SingleAsync(item => item.Id == id)).Outcome = outcome;
         await db.SaveChangesAsync();
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
     }
 
     private sealed class Clock(DateTimeOffset now) : IPlatformClock

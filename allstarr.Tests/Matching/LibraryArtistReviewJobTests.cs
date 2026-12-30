@@ -4,7 +4,6 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Routing;
 using allstarr.Core.Storage;
@@ -18,8 +17,8 @@ public sealed class LibraryArtistReviewJobTests : IAsyncLifetime
 {
     private readonly Guid _firstAdmin = Guid.CreateVersion7(), _secondAdmin = Guid.CreateVersion7();
     private SqliteTestDatabase _database = null!;
-    private TestFactory _factory = null!;
-    private readonly Clock _clock = new();
+    private TestDbContextFactory _factory = null!;
+    private readonly TestClock _clock = new(new(2026, 11, 11, 12, 0, 0, TimeSpan.Zero));
     private DurableJobQueue _jobs = null!;
 
     public async Task InitializeAsync()
@@ -28,19 +27,7 @@ public sealed class LibraryArtistReviewJobTests : IAsyncLifetime
         _factory = new(_database.Options);
         await using var db = _factory.CreateDbContext();
         foreach (var id in new[] { _firstAdmin, _secondAdmin })
-            db.Users.Add(new()
-            {
-                Id = id,
-                BackendType = "jellyfin",
-                BackendInstanceId = "fixture",
-                BackendPrincipalId = id.ToString("N"),
-                DisplayName = "Administrator",
-                IsAdmin = true,
-                Enabled = true,
-                CreatedAt = _clock.UtcNow,
-                UpdatedAt = _clock.UtcNow,
-                LastSeenAt = _clock.UtcNow
-            });
+            db.Users.Add(TestRows.User(id, id.ToString("N"), "Administrator", at: _clock.UtcNow, admin: true, instance: "fixture"));
         await db.SaveChangesAsync();
         var options = new DurableJobOptions();
         _jobs = new(_factory, options, new JobPayloadPolicy(options), _clock);
@@ -244,16 +231,4 @@ public sealed class LibraryArtistReviewJobTests : IAsyncLifetime
         null!, null!, null!, null!, null!, NullLogger<LibraryArtistReviewJob>.Instance);
 
     public async Task DisposeAsync() => await _database.DisposeAsync();
-
-    private sealed class Clock : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = new(2026, 11, 11, 12, 0, 0, TimeSpan.Zero);
-    }
-
-    private sealed class TestFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
-    }
 }

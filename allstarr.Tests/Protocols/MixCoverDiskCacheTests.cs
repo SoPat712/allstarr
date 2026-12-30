@@ -2,7 +2,6 @@ using allstarr.Core.Artwork;
 using allstarr.Core.Caching;
 using System.Diagnostics;
 using allstarr.Core.Music;
-using allstarr.Core.Operations;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -302,11 +301,6 @@ public sealed class MixCoverDiskCacheTests(ITestOutputHelper output) : IDisposab
         bitmap.Erase(SKColors.Blue);
         using var image = SKImage.FromBitmap(bitmap);
         return image.Encode(SKEncodedImageFormat.Png, 100).ToArray();
-    }
-
-    private sealed class TestClock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = now;
     }
 
     public void Dispose()

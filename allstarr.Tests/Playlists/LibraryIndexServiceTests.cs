@@ -10,7 +10,6 @@ using Moq.Protected;
 using allstarr.Core.Identity;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Matching;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -25,7 +24,7 @@ public sealed partial class LibraryIndexServiceTests : IAsyncLifetime
     private LibraryIndexService _service = null!;
     private Guid _userA;
     private Guid _userB;
-    private FakeClock _clock = null!;
+    private TestClock _clock = null!;
     private TrackIdentityService _identities = null!;
     private readonly Mock<IBackendLibraryAccessResolver> _libraryAccess = new(MockBehavior.Strict);
 
@@ -49,7 +48,7 @@ public sealed partial class LibraryIndexServiceTests : IAsyncLifetime
 
         var state = new DurableStorageState(options);
         state.Set(DurableStorageReadiness.Ready, "fixture");
-        _clock = new FakeClock(now);
+        _clock = new TestClock(now);
         _identities = new TrackIdentityService(_factory, state, _clock);
         _libraryAccess.Setup(service => service.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ProtocolExecutionContext context, CancellationToken _) =>
@@ -482,16 +481,7 @@ public sealed partial class LibraryIndexServiceTests : IAsyncLifetime
         await using var db = await _factory.CreateDbContextAsync();
         var accountId = Guid.CreateVersion7();
         var snapshotId = Guid.CreateVersion7();
-        db.ProviderAccounts.Add(new ProviderAccountRecord
-        {
-            Id = accountId,
-            ProviderId = "deezer",
-            DisplayName = "Fixture",
-            OwnerUserId = null,
-            Enabled = true,
-            CreatedAt = _clock.UtcNow,
-            UpdatedAt = _clock.UtcNow
-        });
+        db.ProviderAccounts.Add(TestRows.Account(accountId, null, "deezer", "Fixture", at: _clock.UtcNow));
         db.ExternalMetadataSnapshots.Add(new ExternalMetadataSnapshotRecord
         {
             Id = snapshotId,
@@ -841,18 +831,4 @@ public sealed partial class LibraryIndexServiceTests : IAsyncLifetime
     };
 
     public async Task DisposeAsync() => await _database.DisposeAsync();
-
-    private sealed class FakeClock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = now;
-    }
-
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) => Task.FromResult(new AllstarrDbContext(options));
-    }
 }

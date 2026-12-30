@@ -24,7 +24,7 @@ public sealed class SpotifyLikesImportTests : IAsyncLifetime
     private readonly Guid other = Guid.NewGuid();
     private readonly Guid account = Guid.NewGuid();
     private SqliteTestDatabase database = null!;
-    private Factory factory = null!;
+    private TestDbContextFactory factory = null!;
     private DurableJobQueue queue = null!;
     private FavoriteActionPipeline favorites = null!;
     private readonly Mock<IProviderPlaylistCapability> reader = new(MockBehavior.Strict);
@@ -39,15 +39,7 @@ public sealed class SpotifyLikesImportTests : IAsyncLifetime
         factory = new(database.Options);
         await using var db = factory.CreateDbContext();
         db.Users.AddRange(User(owner), User(other));
-        db.ProviderAccounts.Add(new()
-        {
-            Id = account,
-            OwnerUserId = owner,
-            ProviderId = "spotify",
-            Enabled = true,
-            Revision = 1,
-            DisplayName = "Spotify"
-        });
+        db.ProviderAccounts.Add(TestRows.Account(account, owner, "spotify", "Spotify", revision: 1));
         await db.SaveChangesAsync();
         var options = new DurableJobOptions();
         queue = new(factory, options, new(options), clock);
@@ -191,18 +183,8 @@ public sealed class SpotifyLikesImportTests : IAsyncLifetime
         var controller = new SpotifyLikesController(Service(), new(factory, clock))
         { ControllerContext = new() { HttpContext = http } };
         Assert.IsType<UnauthorizedObjectResult>(await controller.Get(run.JobId, default));
-        http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "session",
-            UserId = other.ToString("N"),
-            UserName = "Other",
-            IsAdministrator = true,
-            AllstarrUserId = other,
-            BackendType = "jellyfin",
-            BackendInstanceId = "main",
-            JellyfinAccessToken = "unused",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        http.SignIn(other, administrator: true, userId: other.ToString("N"), name: "Other", backendType: "jellyfin", instance: "main",
+            token: "unused");
         await using (var db = factory.CreateDbContext())
         {
             (await db.Users.SingleAsync(item => item.Id == other)).IsAdmin = true;
@@ -277,9 +259,4 @@ public sealed class SpotifyLikesImportTests : IAsyncLifetime
     private ProtocolExecutionContext Context(Guid id, string correlation = "run") => new(ProtocolKind.Jellyfin, "main", id.ToString("N"),
         new AllstarrPrincipal(id, "jellyfin", "main", id.ToString("N"), "Listener", false), correlation, clock.UtcNow.AddMinutes(5), default);
     public async Task DisposeAsync() => await database.DisposeAsync();
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-    }
 }

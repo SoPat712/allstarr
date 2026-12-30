@@ -24,21 +24,9 @@ public sealed partial class PlaylistLinksControllerContractTests
     public async Task ALinkOnlyTakesOverAPlaylistItsListenerMayEdit(bool create, string playlistId, bool administrator, bool allowed)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var now = DateTimeOffset.UtcNow;
-        var listener = new UserRecord
-        {
-            Id = Guid.CreateVersion7(),
-            BackendType = "jellyfin",
-            BackendInstanceId = "backend",
-            BackendPrincipalId = "listener-a",
-            DisplayName = "Listener A",
-            Enabled = true,
-            IsAdmin = administrator,
-            CreatedAt = now,
-            UpdatedAt = now,
-            LastSeenAt = now
-        };
+        var listener = TestRows.User(Guid.CreateVersion7(), "listener-a", "Listener A", at: now, admin: administrator);
         var link = new PlaylistLinkRecord
         {
             Id = Guid.CreateVersion7(),

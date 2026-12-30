@@ -60,7 +60,7 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
     }
 
     private SqliteTestDatabase database = null!;
-    private Factory factory = null!;
+    private TestDbContextFactory factory = null!;
     private readonly Clock clock = new();
     private readonly Guid owner = Guid.NewGuid(), other = Guid.NewGuid();
     private readonly Mock<IProtocolProviderGateway> gateway = new();
@@ -731,10 +731,5 @@ public sealed partial class PersonalMixServiceTests : IAsyncLifetime
     {
         public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.Parse("2026-10-29T12:00:00Z");
         public override DateTimeOffset GetUtcNow() => UtcNow;
-    }
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 }

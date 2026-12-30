@@ -12,7 +12,6 @@ using allstarr.Models.Search;
 using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using Moq;
 
 namespace allstarr.Tests;
@@ -23,24 +22,14 @@ public sealed class TrackMatchesProviderSearchTests : IAsyncLifetime
     private readonly Guid _snapshot = Guid.CreateVersion7();
     private readonly Mock<IProtocolProviderGateway> _gateway = new(MockBehavior.Strict);
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
+    private TestDbContextFactory _factory = null!;
 
     public async Task InitializeAsync()
     {
         _database = await SqliteTestDatabase.CreateAsync();
         _factory = new(_database.Options);
         await using var db = _factory.CreateDbContext();
-        db.Users.Add(new UserRecord
-        {
-            Id = _user,
-            BackendType = "jellyfin",
-            BackendInstanceId = "fixture",
-            BackendPrincipalId = "listener",
-            DisplayName = "Listener",
-            Enabled = true,
-            CreatedAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow
-        });
+        db.Users.Add(TestRows.User(_user, "listener", "Listener", at: DateTimeOffset.UtcNow, instance: "fixture"));
         db.ExternalMetadataSnapshots.Add(new ExternalMetadataSnapshotRecord
         {
             Id = _snapshot,
@@ -761,18 +750,7 @@ public sealed class TrackMatchesProviderSearchTests : IAsyncLifetime
     private TrackMatchesController Controller(ITrackMatchRepository? repository = null, IEffectiveProviderPolicyResolver? policies = null)
     {
         var http = new DefaultHttpContext();
-        http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = "listener",
-            UserName = "Listener",
-            IsAdministrator = false,
-            BackendType = "jellyfin",
-            BackendInstanceId = "fixture",
-            AllstarrUserId = _user,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        http.SignIn(_user, backendType: "jellyfin", instance: "fixture");
         return new TrackMatchesController(
             repository ?? Mock.Of<ITrackMatchRepository>(), _gateway.Object,
             new AdminProtocolExecutionContextFactory(_factory, new SystemPlatformClock()),
@@ -811,11 +789,5 @@ public sealed class TrackMatchesProviderSearchTests : IAsyncLifetime
             Assert.Equal(1, item.GetProperty("components").GetProperty("duration").GetDouble());
         }
         Assert.All(tracks, item => Assert.Equal("Ariana Grande", item.GetProperty("artist").GetString()));
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 }

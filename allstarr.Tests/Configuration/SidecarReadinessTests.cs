@@ -150,7 +150,7 @@ public sealed class SidecarReadinessTests : IAsyncLifetime
             Json("""{"api_version":"0.0.1","logged_in":true}"""),
             Json("""{"api_version":"0.0.2","logged_in":true}"""));
         var monitor = new SidecarHealthMonitor(
-            new HandlerFactory(handler),
+            new TestHttpClientFactory(handler),
             options,
             catalog,
             NullLogger<SidecarHealthMonitor>.Instance,
@@ -183,7 +183,7 @@ public sealed class SidecarReadinessTests : IAsyncLifetime
         var handler = new QueueHandler(Json("{}"));
         var catalog = new ProviderRuntimeHealth(sidecars: options);
         var monitor = new SidecarHealthMonitor(
-            new HandlerFactory(handler),
+            new TestHttpClientFactory(handler),
             options,
             catalog,
             NullLogger<SidecarHealthMonitor>.Instance,
@@ -215,7 +215,7 @@ public sealed class SidecarReadinessTests : IAsyncLifetime
             Json("{}"));
         var catalog = new ProviderRuntimeHealth(sidecars: options);
         var monitor = new SidecarHealthMonitor(
-            new HandlerFactory(handler),
+            new TestHttpClientFactory(handler),
             options,
             catalog,
             NullLogger<SidecarHealthMonitor>.Instance,
@@ -236,7 +236,7 @@ public sealed class SidecarReadinessTests : IAsyncLifetime
         var supported = new SidecarHealthOptions { ProbeIntervalSeconds = 10, ProbeTimeoutSeconds = 3 };
 
         _ = new SidecarHealthMonitor(
-            new HandlerFactory(new QueueHandler()),
+            new TestHttpClientFactory(new QueueHandler()),
             earlier,
             new ProviderRuntimeHealth(sidecars: earlier),
             NullLogger<SidecarHealthMonitor>.Instance,
@@ -330,7 +330,7 @@ public sealed class SidecarReadinessTests : IAsyncLifetime
             ]
         };
         var monitor = new SidecarHealthMonitor(
-            new HandlerFactory(new BlockingHandler()),
+            new TestHttpClientFactory(new BlockingHandler()),
             options,
             new ProviderRuntimeHealth(sidecars: options),
             NullLogger<SidecarHealthMonitor>.Instance,
@@ -407,11 +407,6 @@ public sealed class SidecarReadinessTests : IAsyncLifetime
             RequestCount++;
             return Task.FromResult(_responses.Dequeue());
         }
-    }
-
-    private sealed class HandlerFactory(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 
     private sealed class BlockingHandler : HttpMessageHandler

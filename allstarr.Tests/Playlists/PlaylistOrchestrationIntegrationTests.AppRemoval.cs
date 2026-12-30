@@ -58,7 +58,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         await using var before = await _factory.CreateDbContextAsync();
         var link = await before.PlaylistLinks.SingleAsync();
         await service.RemoveFromAppsAsync(Context(), _link, link.Revision);
-        var persistence = new PlaylistPersistenceService(_factory, new(_factory), new Clock(_now), _trackMatches,
+        var persistence = new PlaylistPersistenceService(_factory, new(_factory), new TestClock(_now), _trackMatches,
             new TestBackendLibraryAccess(_factory, "music"));
         var controller = AppController(service, persistence);
         var result = Assert.IsType<OkObjectResult>(await controller.Create(new(_account, "fixture", "playlist",
@@ -121,7 +121,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
 
     private PlaylistLinksController AppController(PlaylistOrchestrationService service, IPlaylistPersistenceService? persistence = null)
     {
-        var clock = new Clock(_now);
+        var clock = new TestClock(_now);
         var controller = new PlaylistLinksController(_factory, persistence!,
             new(_factory, new TestBackendLibraryAccess(_factory, "music")), _trackMatches, service,
             null!, null!, null!, null!, null!, null!, null!, clock, null!, new(_factory, clock), null!, null!, null!, null!);
@@ -173,18 +173,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
                 CreatedAt = _now,
                 UpdatedAt = _now
             });
-            db.Users.Add(new()
-            {
-                Id = other,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "other",
-                DisplayName = "Other listener",
-                Enabled = true,
-                CreatedAt = _now,
-                UpdatedAt = _now,
-                LastSeenAt = _now
-            });
+            db.Users.Add(TestRows.User(other, "other", "Other listener", at: _now));
             var copy = Link();
             copy.Id = otherLink;
             copy.OwnerUserId = other;
@@ -374,18 +363,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         copy.TargetPlaylistId = "shared";
         if (otherOwner)
         {
-            var user = new UserRecord
-            {
-                Id = Guid.CreateVersion7(),
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "other",
-                DisplayName = "Other",
-                Enabled = true,
-                CreatedAt = _now,
-                UpdatedAt = _now,
-                LastSeenAt = _now
-            };
+            var user = TestRows.User(Guid.CreateVersion7(), "other", "Other", at: _now);
             db.Users.Add(user);
             copy.OwnerUserId = user.Id;
             copy.ProviderAccountId = null;

@@ -512,7 +512,7 @@ public sealed partial class ExtensionProgressivePlaybackTests : IAsyncLifetime
         var normalized = SpotiFlacExtensionCompatibility.NormalizeManifest(manifestSource, script);
         var manifest = ExtensionSdkV1.ParseManifest(normalized);
         var factory = new Mock<IHttpClientFactory>();
-        factory.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(new Handler(request =>
+        factory.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(new StubHttpHandler(request =>
         {
             Interlocked.Increment(ref requests);
             HttpContent content = request.RequestUri!.AbsolutePath == "/first" ? new ByteArrayContent(prefix) : new StreamContent(source);
@@ -542,11 +542,6 @@ public sealed partial class ExtensionProgressivePlaybackTests : IAsyncLifetime
         foreach (var adapter in adapters) await adapter.DisposeAsync();
         source.Complete();
         if (Directory.Exists(root)) Directory.Delete(root, true);
-    }
-
-    private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(respond(request));
     }
 
     private sealed class PlaybackLogger : Microsoft.Extensions.Logging.ILogger

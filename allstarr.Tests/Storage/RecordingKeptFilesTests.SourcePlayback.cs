@@ -124,17 +124,7 @@ public sealed partial class RecordingKeptFilesTests
 
         await using (var db = new AllstarrDbContext(database.Options))
         {
-            db.ProviderAccounts.Add(new()
-            {
-                Id = secondAccount,
-                OwnerUserId = other,
-                ProviderId = "deezer",
-                DisplayName = "Other source",
-                Enabled = true,
-                Revision = 0,
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow
-            });
+            db.ProviderAccounts.Add(TestRows.Account(secondAccount, other, "deezer", "Other source", at: DateTimeOffset.UtcNow));
             await db.SaveChangesAsync();
         }
         await identities.LinkAsync(secondContext, new(secondRecording,

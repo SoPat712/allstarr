@@ -392,7 +392,7 @@ public sealed partial class ProtocolRouteFixtureTests
         {
             var source = await db.ExternalMetadataSnapshots.SingleAsync(item => item.Id == snapshot);
             var accountId = Guid.NewGuid();
-            db.ProviderAccounts.Add(new() { Id = accountId, ProviderId = "deezer", OwnerUserId = owner, Enabled = false, Revision = 1 });
+            db.ProviderAccounts.Add(TestRows.Account(accountId, owner, "deezer", revision: 1, enabled: false));
             db.ExternalMetadataSnapshots.Add(new() { Id = Guid.NewGuid(), OwnerUserId = owner, ProviderAccountId = accountId, BackendInstanceId = "primary", BackendPrincipalId = "listener", Protocol = "jellyfin", ProviderId = source.ProviderId, ResourceKind = "track", ExternalIdHash = source.ExternalIdHash, SnapshotVersion = 2, RetrievedAt = source.RetrievedAt.AddMinutes(1), PayloadJson = """{"Title":"Unavailable metadata","Artist":"Artist"}""", PayloadSha256 = ClientMatchPayloadHash("""{"Title":"Unavailable metadata","Artist":"Artist"}""") });
             await db.SaveChangesAsync();
         }

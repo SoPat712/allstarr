@@ -7,7 +7,6 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Downloads;
 using allstarr.Core.Extensions;
 using allstarr.Core.Jobs;
-using allstarr.Core.Operations;
 using allstarr.Core.Playback;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
@@ -25,13 +24,13 @@ public sealed class ExtensionAutomaticUpdateTests : IAsyncLifetime
     private const string Script = "registerExtension({ searchTracks: function() { return { items: [] }; }, getTrack: function() { return null; } });";
     private readonly string _root = Path.Combine(Path.GetTempPath(), "extension-own-updates", Guid.NewGuid().ToString("N"));
     private readonly Guid _reviewer = Guid.CreateVersion7();
-    private readonly Clock _clock = new();
+    private readonly TestClock _clock = new(new(2026, 12, 1, 5, 40, 0, TimeSpan.Zero));
     private readonly Catalogs _catalogs = new();
     private readonly Playing _playing = new();
     private readonly Mock<IPlaybackDeliveryActivitySource> _deliveries = new();
     private readonly Registrations _registry = new();
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private DurableRuntimeSettingsService _settings = null!;
     private ExtensionControlPlaneService _service = null!;
     private ExtensionManager _manager = null!;
@@ -65,16 +64,7 @@ public sealed class ExtensionAutomaticUpdateTests : IAsyncLifetime
         _check = new(_service, _manager, _jobs, _factory, _clock, NullLogger<ExtensionUpdateCheck>.Instance);
         _handler = new(_service, _manager, _runtime, _clock, NullLogger<ExtensionUpdateJobHandler>.Instance, [_playing], _deliveries.Object);
         await using var db = _factory.CreateDbContext();
-        db.Users.Add(new UserRecord
-        {
-            Id = _reviewer,
-            Enabled = true,
-            IsAdmin = true,
-            DisplayName = "Reviewer",
-            BackendType = "jellyfin",
-            BackendInstanceId = "fixture",
-            BackendPrincipalId = "reviewer"
-        });
+        db.Users.Add(TestRows.User(_reviewer, "reviewer", "Reviewer", admin: true, instance: "fixture"));
         await db.SaveChangesAsync();
         _catalog = await _service.AddRegistryAsync(new("Fixture catalog", "https://catalog.example.test/index.json"));
     }
@@ -692,11 +682,6 @@ public sealed class ExtensionAutomaticUpdateTests : IAsyncLifetime
         await _database.DisposeAsync();
         Directory.Delete(_root, true);
     }
-
-    private sealed class Clock : IPlatformClock { public DateTimeOffset UtcNow { get; set; } = new(2026, 12, 1, 5, 40, 0, TimeSpan.Zero); }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    { public AllstarrDbContext CreateDbContext() => new(options); }
 
     private sealed class Playing : IPlaybackActivitySource
     {

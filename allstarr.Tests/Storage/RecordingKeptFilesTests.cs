@@ -23,7 +23,7 @@ public sealed partial class RecordingKeptFilesTests : IAsyncLifetime
     private readonly string root = Path.Combine(Path.GetTempPath(), "allstarr-kept", Guid.NewGuid().ToString("N"));
     private readonly byte[] audio = "fLaCverified kept fixture audio"u8.ToArray();
     private SqliteTestDatabase database = null!;
-    private Factory factory = null!;
+    private TestDbContextFactory factory = null!;
     private ProviderDownloadArtifactResolver artifacts = null!;
     private TrackIdentityService identities = null!;
     private DurableJobQueue queue = null!;
@@ -42,17 +42,7 @@ public sealed partial class RecordingKeptFilesTests : IAsyncLifetime
         await using (var db = new AllstarrDbContext(database.Options))
         {
             db.Users.AddRange(User(owner), User(other));
-            db.ProviderAccounts.Add(new()
-            {
-                Id = account,
-                OwnerUserId = owner,
-                ProviderId = "deezer",
-                DisplayName = "Source",
-                Enabled = true,
-                Revision = 7,
-                CreatedAt = now,
-                UpdatedAt = now
-            });
+            db.ProviderAccounts.Add(TestRows.Account(account, owner, "deezer", "Source", at: now, revision: 7));
             await db.SaveChangesAsync();
         }
         var options = new DurableJobOptions();
@@ -560,11 +550,5 @@ public sealed partial class RecordingKeptFilesTests : IAsyncLifetime
             boundary(path);
             return found;
         }
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 }

@@ -13,7 +13,7 @@ public sealed class ProviderAccountNameTests
     public async Task StartupRenamesOnlyGeneratedLabelsAndDoesNotTouchCredentialsOrOwnership()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var now = DateTimeOffset.UtcNow.AddDays(-1);
         var names = new[] { "My lastfm", "Shared lastfm", "Legacy .env import", "Legacy .env import (current user)",
             "My Last.fm account", "Shared Last.fm account", "My Last.fm connection", "Last.fm", "Road trip",
@@ -31,14 +31,8 @@ public sealed class ProviderAccountNameTests
                 CreatedAt = now,
                 UpdatedAt = now
             }));
-            context.ProviderAccounts.Add(new ProviderAccountRecord
-            {
-                Id = Guid.CreateVersion7(),
-                ProviderId = "missing-extension",
-                DisplayName = "My missing-extension",
-                CreatedAt = now,
-                UpdatedAt = now
-            });
+            context.ProviderAccounts.Add(TestRows.Account(Guid.CreateVersion7(), null, "missing-extension", "My missing-extension", at: now,
+                enabled: false));
             await context.SaveChangesAsync();
         }
         var state = new DurableStorageState(new StorageOptions());
@@ -66,12 +60,5 @@ public sealed class ProviderAccountNameTests
         await normalizer.StartAsync(CancellationToken.None);
         Assert.Equal(snapshot, JsonSerializer.Serialize(await verify.ProviderAccounts.AsNoTracking().OrderBy(item => item.Id).ToListAsync()));
         Assert.Equal(auditCount, await verify.AuditEvents.CountAsync());
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
     }
 }

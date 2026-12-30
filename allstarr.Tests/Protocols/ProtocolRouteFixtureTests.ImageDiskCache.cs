@@ -101,7 +101,7 @@ public sealed partial class ProtocolRouteFixtureTests
             services.RemoveAll<IApplicationCache>();
             services.AddSingleton<IApplicationCache>(cache);
             services.RemoveAll<IHttpClientFactory>();
-            services.AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(new BudgetArtworkHandler(async token =>
+            services.AddSingleton<IHttpClientFactory>(new TestHttpClientFactory(new BudgetArtworkHandler(async token =>
             {
                 Interlocked.Increment(ref fetches);
                 if (fail) await Task.Delay(Timeout.Infinite, token);
@@ -219,7 +219,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 services.RemoveAll<IApplicationCache>();
                 services.AddSingleton<IApplicationCache>(disk);
                 services.RemoveAll<IHttpClientFactory>();
-                services.AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(new BudgetArtworkHandler(async token =>
+                services.AddSingleton<IHttpClientFactory>(new TestHttpClientFactory(new BudgetArtworkHandler(async token =>
                 {
                     Interlocked.Increment(ref fetches);
                     entered.TrySetResult();

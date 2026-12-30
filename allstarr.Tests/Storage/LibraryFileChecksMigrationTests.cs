@@ -15,17 +15,7 @@ public sealed class LibraryFileChecksMigrationTests
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261217090000_RemoveConcerts");
         var now = DateTimeOffset.UtcNow;
-        var listener = new UserRecord
-        {
-            Id = Guid.CreateVersion7(),
-            BackendType = "jellyfin",
-            BackendInstanceId = "primary",
-            BackendPrincipalId = "listener-one",
-            DisplayName = "Listener One",
-            Enabled = true,
-            CreatedAt = now,
-            UpdatedAt = now
-        };
+        var listener = TestRows.User(Guid.CreateVersion7(), "listener-one", "Listener One", at: now, instance: "primary");
         db.Users.Add(listener);
         await db.SaveChangesAsync();
         // Written in SQL, because later updates add columns that this version of the table doesn't have yet.

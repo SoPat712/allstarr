@@ -26,7 +26,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SharedHeartProjectionUsesOnlyLinkedProvenAliasesAndKeepsProviderAndExternalIdCaseDistinct(string protocol, string format, bool linked)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedSharedFavoriteViewAsync(storage, protocol, linked);
         var savedView = await new SavedLibraryReader(storage).ReadAsync(new(protocol == "jellyfin" ? ProtocolKind.Jellyfin : ProtocolKind.Subsonic,
             "primary", protocol == "jellyfin" ? "user-1" : "fixture", new(FavoriteViewer, protocol, "primary", protocol == "jellyfin" ? "user-1" : "fixture", "Viewer", false),
@@ -78,7 +78,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FavoriteQueryKeepsOpaqueExternalIdCaseExactForLinkedAndUnlinkedViews(bool linked)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedSharedFavoriteViewAsync(storage, "jellyfin", linked);
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<int>()))
@@ -100,20 +100,11 @@ public sealed partial class ProtocolRouteFixtureTests
         }
     }
 
-    private static async Task<(UserRecord Viewer, UserRecord Peer, FavoriteActionPipeline Pipeline)> SeedSharedFavoriteViewAsync(FavoriteViewFactory storage, string protocol, bool linked)
+    private static async Task<(UserRecord Viewer, UserRecord Peer, FavoriteActionPipeline Pipeline)> SeedSharedFavoriteViewAsync(TestDbContextFactory storage, string protocol, bool linked)
     {
         var now = DateTimeOffset.UtcNow;
-        var viewer = new UserRecord
-        {
-            Id = FavoriteViewer,
-            BackendType = protocol,
-            BackendInstanceId = "primary",
-            BackendPrincipalId = protocol == "jellyfin" ? "user-1" : "fixture",
-            DisplayName = "Viewer",
-            Enabled = true,
-            IsAdmin = true,
-            LastSeenAt = now
-        };
+        var viewer = TestRows.User(FavoriteViewer, protocol == "jellyfin" ? "user-1" : "fixture", "Viewer", at: now, admin: true, backend: protocol,
+            instance: "primary");
         var peer = FavoriteLinkTests.Fixture.Copy(viewer, Guid.NewGuid(), "linked-peer", protocol == "jellyfin" ? "subsonic" : "jellyfin", false);
         await using (var db = storage.CreateDbContext()) { db.Users.AddRange(viewer, peer); await db.SaveChangesAsync(); }
         var clock = new SystemPlatformClock();

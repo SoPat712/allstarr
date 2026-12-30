@@ -15,7 +15,7 @@ public sealed class ProviderCtsTrackSelectorTests
     public async Task Select_EmptyCatalogRequiresSearchDiscovery()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         Assert.Empty(await selector.SelectCandidatesAsync("monochrome", null, CancellationToken.None));
     }
 
@@ -40,16 +40,7 @@ public sealed class ProviderCtsTrackSelectorTests
                 Identity(selectedRecording, "selected", now),
                 Identity(otherRecording, "other-contributor", now.AddMinutes(1)));
             var account = Guid.CreateVersion7();
-            db.ProviderAccounts.Add(new ProviderAccountRecord
-            {
-                Id = account,
-                ProviderId = "deezer",
-                OwnerUserId = otherUser,
-                DisplayName = "Private account",
-                Enabled = true,
-                CreatedAt = now,
-                UpdatedAt = now
-            });
+            db.ProviderAccounts.Add(TestRows.Account(account, otherUser, "deezer", "Private account", at: now));
             var privateIdentity = Identity(otherRecording, "private-track", now);
             privateIdentity.Scope = ProviderIdentityScope.Account;
             privateIdentity.ProviderAccountId = account;
@@ -57,7 +48,7 @@ public sealed class ProviderCtsTrackSelectorTests
             await db.SaveChangesAsync();
         }
 
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var result = (await selector.SelectCandidatesAsync("deezer", null, CancellationToken.None))[0];
 
         Assert.Equal(2, result.CorpusSize);
@@ -94,7 +85,7 @@ public sealed class ProviderCtsTrackSelectorTests
             unsupported.ProviderId = "other";
             db.ProviderTrackIdentities.Add(unsupported);
             var account = Guid.CreateVersion7();
-            db.ProviderAccounts.Add(new ProviderAccountRecord { Id = account, ProviderId = "spotify", OwnerUserId = user, DisplayName = "Private" });
+            db.ProviderAccounts.Add(TestRows.Account(account, user, "spotify", "Private", enabled: false));
             var privateIdentity = Identity(recording, "private", now);
             privateIdentity.ProviderId = "spotify";
             privateIdentity.Scope = ProviderIdentityScope.Account;
@@ -115,7 +106,7 @@ public sealed class ProviderCtsTrackSelectorTests
             });
             await db.SaveChangesAsync();
         }
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var samples = await selector.SelectRecordingSamplesAsync(CancellationToken.None);
         var sample = Assert.Single(samples);
         Assert.Equal("Song", sample.Title);
@@ -172,7 +163,7 @@ public sealed class ProviderCtsTrackSelectorTests
             await db.SaveChangesAsync();
         }
 
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var sample = Assert.Single(await selector.SelectRecordingSamplesAsync(CancellationToken.None));
 
         Assert.Equal("Canonical title", sample.Title);
@@ -207,7 +198,7 @@ public sealed class ProviderCtsTrackSelectorTests
             await db.SaveChangesAsync();
         }
 
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var sample = Assert.Single(await selector.SelectRecordingSamplesAsync(CancellationToken.None));
 
         var id = Assert.Single(sample.ProviderIds);
@@ -246,7 +237,7 @@ public sealed class ProviderCtsTrackSelectorTests
             await db.SaveChangesAsync();
         }
 
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         Assert.Empty(await selector.SelectRecordingSamplesAsync(CancellationToken.None, user));
     }
 
@@ -270,7 +261,7 @@ public sealed class ProviderCtsTrackSelectorTests
             await db.SaveChangesAsync();
         }
 
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var sample = Assert.Single(await selector.SelectRecordingSamplesAsync(CancellationToken.None));
 
         Assert.Equal("Canonical title", sample.Title);
@@ -335,7 +326,7 @@ public sealed class ProviderCtsTrackSelectorTests
             await db.SaveChangesAsync();
         }
 
-        using var selector = new ProviderCtsTrackSelector(new Factory(database.Options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(database.Options));
         var sample = Assert.Single(await selector.SelectRecordingSamplesAsync(CancellationToken.None, user));
 
         Assert.Equal(catalogMetadata ? "Catalog title" : candidateMetadata ? "Candidate title" : "Own title", sample.Title);
@@ -370,7 +361,7 @@ public sealed class ProviderCtsTrackSelectorTests
         }
         var reads = new QueryCounter();
         var options = new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(reads).Options;
-        using var selector = new ProviderCtsTrackSelector(new Factory(options));
+        using var selector = new ProviderCtsTrackSelector(new TestDbContextFactory(options));
 
         var samples = await selector.SelectRecordingSamplesAsync(CancellationToken.None, user);
 
@@ -464,14 +455,5 @@ public sealed class ProviderCtsTrackSelectorTests
             Count++;
             return ValueTask.FromResult(result);
         }
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) => Task.FromResult(new AllstarrDbContext(options));
     }
 }

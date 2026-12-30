@@ -19,7 +19,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SavedAlbumWithoutSourceArt_ShowsASavedSongCover(bool songHasCover)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         await using (var db = storage.CreateDbContext())
         {
@@ -66,7 +66,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SavedAlbumWithoutSourceDetails_OpensToItsSavedSongs()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         await using (var db = storage.CreateDbContext())
         {

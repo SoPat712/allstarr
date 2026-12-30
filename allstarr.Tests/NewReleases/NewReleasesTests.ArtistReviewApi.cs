@@ -172,10 +172,10 @@ public sealed partial class NewReleasesTests
         permissions.Setup(value => value.CreateRequestAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new HttpRequestMessage(HttpMethod.Post, "https://library.example.test/rest/getMusicFolders.view")
             { Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["f"] = "json" }) });
-        var index = ArtistIndex(administrator: _first, factory: interceptor == null ? null : new Factory(
+        var index = ArtistIndex(administrator: _first, factory: interceptor == null ? null : new TestDbContextFactory(
             new DbContextOptionsBuilder<allstarr.Core.Storage.AllstarrDbContext>(_database.Options).AddInterceptors(interceptor).Options));
         return (new(index, registry, new TestBackendLibraryAccess(_factory, "music"), permissions.Object,
-            new CoverClients(handler ?? new ArtistReviewHttp()), new TestMemoryApplicationCache()), index, registry);
+            new TestHttpClientFactory(handler ?? new ArtistReviewHttp()), new TestMemoryApplicationCache()), index, registry);
     }
 
     private ProtocolExecutionContext ArtistReviewContext(Guid owner) => new(ProtocolKind.Subsonic, "main", owner.ToString(),

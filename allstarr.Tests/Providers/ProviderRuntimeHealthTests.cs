@@ -3,7 +3,6 @@ using allstarr.Core.Providers;
 using allstarr.Core.Providers.Lyrics;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Health;
-using allstarr.Core.Operations;
 using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using HealthState = allstarr.Core.Providers.ProviderHealthState;
@@ -206,7 +205,7 @@ public sealed partial class ProviderRuntimeHealthTests
             store.GetRouteStatus("apple-musickit", _account, ProviderCapabilityKind.Streaming).ReasonCode);
     }
 
-    private readonly FakeClock _clock = new(DateTimeOffset.UtcNow);
+    private readonly TestClock _clock = new(DateTimeOffset.UtcNow);
     private readonly Guid _account = Guid.CreateVersion7();
     private ProviderRuntimeStatusKey Key(string provider = "deezer", string capability = "streaming", Guid? account = null) =>
         ProviderRuntimeStatusKey.CreateManaged(provider, capability, account ?? _account);
@@ -608,6 +607,4 @@ public sealed partial class ProviderRuntimeHealthTests
         new ProviderExecutionPolicy(new(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true),
             ProviderExplicitContentPolicy.Allow, true, true, true, ["deezer"]),
         "test", "health-test", DateTimeOffset.UtcNow.AddMinutes(1), default);
-
-    private sealed class FakeClock(DateTimeOffset now) : IPlatformClock { public DateTimeOffset UtcNow { get; set; } = now; }
 }

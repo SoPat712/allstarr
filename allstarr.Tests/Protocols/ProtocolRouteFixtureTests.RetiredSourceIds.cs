@@ -209,17 +209,8 @@ public sealed partial class ProtocolRouteFixtureTests
         });
         factory.Services.GetRequiredService<DurableStorageState>().Set(DurableStorageReadiness.Ready);
         await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
-        db.Users.Add(new UserRecord
-        {
-            Id = Guid.Parse("018f1f6e-8e9c-77f5-9a79-3d8a494d60cd"),
-            BackendType = backend.ToLowerInvariant(),
-            BackendInstanceId = "primary",
-            BackendPrincipalId = backend == "Jellyfin" ? "user-1" : "fixture",
-            DisplayName = "Fixture User",
-            Enabled = true,
-            CreatedAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow
-        });
+        db.Users.Add(TestRows.User(Guid.Parse("018f1f6e-8e9c-77f5-9a79-3d8a494d60cd"), backend == "Jellyfin" ? "user-1" : "fixture", "Fixture User",
+            at: DateTimeOffset.UtcNow, backend: backend.ToLowerInvariant(), instance: "primary"));
         await db.SaveChangesAsync();
         return factory;
     }

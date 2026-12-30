@@ -19,7 +19,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FeishinFinampAndWeb_LibraryBrowseIsTheMediaServersOwnListWithoutSavedServiceItems(string path, string type, string id)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         const string native = """{"Id":"native","Type":"Audio","Name":"Native", "Future" : [1,true]}""";
@@ -45,7 +45,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task ParentBrowseWithoutSavedRowsSkipsLibraryAccessLookup(string favorite)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         await using (var db = storage.CreateDbContext())
         {
@@ -76,7 +76,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task RecentlyAddedListsOnlyWhatJoinedTheLibrary(string endpoint)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         using var factory = new ProtocolFactory("Jellyfin", request => request.RequestUri!.AbsolutePath == "/Users/Me"
             ? Json(200, """{"Id":"user-1"}""")
@@ -89,7 +89,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("native", Assert.Single(body.RootElement.EnumerateArray()).GetProperty("Id").GetString());
     }
 
-    private static async Task SetSavedSongMetadataAsync(FavoriteViewFactory storage)
+    private static async Task SetSavedSongMetadataAsync(TestDbContextFactory storage)
     {
         var display = new FavoriteDisplaySnapshot(1, "ext-deezer-song-saved", "song", "Saved song", ["Saved artist"], "Saved album", 180000, 2001)
         {

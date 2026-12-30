@@ -5,7 +5,6 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -25,9 +24,9 @@ public sealed partial class TrackRematchAllIntegrationTests
     public async Task AlgorithmRolloutPreservesAuthorityAddedAfterItWasQueued(bool household, bool targeted)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var now = DateTimeOffset.UtcNow;
-        var clock = new Clock(now);
+        var clock = new TestClock(now);
         var owner = Guid.NewGuid();
         var account = Guid.NewGuid();
         var snapshot = Guid.NewGuid();
@@ -87,9 +86,9 @@ public sealed partial class TrackRematchAllIntegrationTests
     public async Task AlgorithmRolloutSettlesASongThatWaitsForAPersonInsteadOfRetryingIt(bool lasting, DurableJobCompletionKind expected)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var now = DateTimeOffset.UtcNow;
-        var clock = new Clock(now);
+        var clock = new TestClock(now);
         var owner = Guid.NewGuid();
         var account = Guid.NewGuid();
         var snapshot = Guid.NewGuid();
@@ -137,7 +136,7 @@ public sealed partial class TrackRematchAllIntegrationTests
         var claim = new DurableJobClaim(Guid.NewGuid(), 1, TrackRematchJobHandler.Type, JsonSerializer.SerializeToElement(payload), payload.ScopeOwnerUserId,
             null, null, JsonSerializer.SerializeToElement(new { }), "retired-version");
         var repository = new Mock<ITrackMatchRepository>(MockBehavior.Strict);
-        var handler = new TrackRematchAllJobHandler(new DbFactory(database.Options), null!, repository.Object, new Clock(DateTimeOffset.UtcNow));
+        var handler = new TrackRematchAllJobHandler(new TestDbContextFactory(database.Options), null!, repository.Object, new TestClock(DateTimeOffset.UtcNow));
 
         var completion = await handler.ExecuteAsync(new(claim, EmptyServices.Instance), default);
 
@@ -151,7 +150,7 @@ public sealed partial class TrackRematchAllIntegrationTests
     public async Task Administrator_preview_includes_every_owner()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var now = new DateTimeOffset(2026, 8, 25, 12, 0, 0, TimeSpan.Zero);
         var firstUserId = Guid.CreateVersion7();
         var secondUserId = Guid.CreateVersion7();
@@ -179,9 +178,9 @@ public sealed partial class TrackRematchAllIntegrationTests
             factory,
             jobOptions,
             new JobPayloadPolicy(jobOptions),
-            new Clock(now),
+            new TestClock(now),
             new DurableJobContextAuthorizer(factory));
-        var rematches = new TrackRematchAllService(factory, queue, new Clock(now));
+        var rematches = new TrackRematchAllService(factory, queue, new TestClock(now));
 
         var householdPreview = await rematches.PreviewAsync(new(firstUserId, true), null);
         var ownerPreview = await rematches.PreviewAsync(new(firstUserId, true), firstUserId);
@@ -198,9 +197,9 @@ public sealed partial class TrackRematchAllIntegrationTests
     public async Task Force_rematch_replaces_resolved_and_unresolved_decisions_once_and_preserves_manual_authority()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var now = new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero);
-        var clock = new Clock(now);
+        var clock = new TestClock(now);
         var userId = Guid.CreateVersion7();
         var providerAccountId = Guid.CreateVersion7();
         var localOne = Guid.CreateVersion7();
@@ -212,16 +211,7 @@ public sealed partial class TrackRematchAllIntegrationTests
         await using (var db = await factory.CreateDbContextAsync())
         {
             db.Users.Add(User(userId, "Rematch owner", now));
-            db.ProviderAccounts.Add(new ProviderAccountRecord
-            {
-                Id = providerAccountId,
-                OwnerUserId = userId,
-                ProviderId = "spotify",
-                DisplayName = "Spotify",
-                Enabled = true,
-                CreatedAt = now,
-                UpdatedAt = now
-            });
+            db.ProviderAccounts.Add(TestRows.Account(providerAccountId, userId, "spotify", "Spotify", at: now));
             db.CanonicalRecordings.Add(new CanonicalRecordingRecord
             {
                 Id = manualCanonicalId,
@@ -426,9 +416,9 @@ public sealed partial class TrackRematchAllIntegrationTests
     public async Task Full_rematch_preserves_local_selection_until_library_is_available(string unavailable, bool force, bool newerSnapshot)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var now = new DateTimeOffset(2026, 8, 26, 12, 0, 0, TimeSpan.Zero);
-        var clock = new Clock(now);
+        var clock = new TestClock(now);
         var userId = Guid.CreateVersion7();
         var snapshotId = Guid.CreateVersion7();
         var access = new TestBackendLibraryAccess(factory, "music");
@@ -507,9 +497,9 @@ public sealed partial class TrackRematchAllIntegrationTests
     public async Task Snapshot_rematch_preserves_local_selection_until_library_is_available(string unavailable, bool withExecution, bool newerSnapshot)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var now = new DateTimeOffset(2026, 8, 26, 12, 0, 0, TimeSpan.Zero);
-        var clock = new Clock(now);
+        var clock = new TestClock(now);
         var userId = Guid.CreateVersion7();
         var snapshotId = Guid.CreateVersion7();
         var access = new TestBackendLibraryAccess(factory, "music");
@@ -549,9 +539,9 @@ public sealed partial class TrackRematchAllIntegrationTests
     public async Task A_song_whose_file_was_deleted_moves_to_the_copy_that_is_left(bool libraryAway, bool libraryRemoved)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var now = new DateTimeOffset(2026, 8, 26, 12, 0, 0, TimeSpan.Zero);
-        var clock = new Clock(now);
+        var clock = new TestClock(now);
         var (userId, snapshotId, keptId) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         var access = new TestBackendLibraryAccess(factory, "music");
         await SeedUnavailableLibraryAsync(factory, Queue(factory, clock), access, userId, snapshotId, "", now);
@@ -577,7 +567,7 @@ public sealed partial class TrackRematchAllIntegrationTests
         else Assert.Equal((keptId, TrackMatchState.Accepted), (latest.LibraryTrackId!.Value, latest.State));
     }
 
-    private static async Task<Guid> AddNewerSnapshotAsync(DbFactory factory, Guid originalId, DateTimeOffset now)
+    private static async Task<Guid> AddNewerSnapshotAsync(TestDbContextFactory factory, Guid originalId, DateTimeOffset now)
     {
         await using var db = await factory.CreateDbContextAsync();
         var previous = await db.ExternalMetadataSnapshots.SingleAsync(item => item.Id == originalId);
@@ -589,13 +579,13 @@ public sealed partial class TrackRematchAllIntegrationTests
         return newer.Id;
     }
 
-    private static DurableJobQueue Queue(DbFactory factory, Clock clock)
+    private static DurableJobQueue Queue(TestDbContextFactory factory, TestClock clock)
     {
         var options = new DurableJobOptions();
         return new(factory, options, new JobPayloadPolicy(options), clock, new DurableJobContextAuthorizer(factory));
     }
 
-    private static async Task<string> SeedUnavailableLibraryAsync(DbFactory factory, DurableJobQueue queue,
+    private static async Task<string> SeedUnavailableLibraryAsync(TestDbContextFactory factory, DurableJobQueue queue,
         TestBackendLibraryAccess access, Guid userId, Guid snapshotId, string unavailable, DateTimeOffset now)
     {
         var accountId = Guid.CreateVersion7();
@@ -738,21 +728,6 @@ public sealed partial class TrackRematchAllIntegrationTests
 
     private static string Hash(int index) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"track-{index}"))).ToLowerInvariant();
-
-    private sealed class DbFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
-    }
-
-    private sealed class Clock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = now;
-    }
 
     private sealed class EmptyServices : IServiceProvider
     {

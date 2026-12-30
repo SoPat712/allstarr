@@ -18,7 +18,6 @@ using allstarr.Core.Routing;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -31,7 +30,7 @@ namespace allstarr.Tests;
 public sealed class HomeEndpointPerformanceTests(ITestOutputHelper output) : IAsyncLifetime
 {
     private SqliteTestDatabase database = null!;
-    private Factory factory = null!;
+    private TestDbContextFactory factory = null!;
     private readonly Probe probe = new();
     private readonly Guid owner = Guid.NewGuid();
     private readonly IPlatformClock clock = new SystemPlatformClock();
@@ -248,7 +247,7 @@ public sealed class HomeEndpointPerformanceTests(ITestOutputHelper output) : IAs
             var account = Guid.NewGuid();
             var link = Guid.NewGuid();
             var published = Guid.NewGuid();
-            db.ProviderAccounts.Add(new() { Id = account, OwnerUserId = owner, ProviderId = "lastfm", Enabled = true });
+            db.ProviderAccounts.Add(TestRows.Account(account, owner, "lastfm"));
             db.PlaylistLinks.Add(new()
             {
                 Id = link,
@@ -373,18 +372,7 @@ public sealed class HomeEndpointPerformanceTests(ITestOutputHelper output) : IAs
     private ControllerContext Context()
     {
         var http = new DefaultHttpContext();
-        http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = "listener",
-            UserName = "Listener",
-            AllstarrUserId = owner,
-            IsAdministrator = true,
-            BackendType = "jellyfin",
-            BackendInstanceId = "fixture",
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        http.SignIn(owner, administrator: true, backendType: "jellyfin", instance: "fixture");
         return new() { HttpContext = http };
     }
 
@@ -392,10 +380,6 @@ public sealed class HomeEndpointPerformanceTests(ITestOutputHelper output) : IAs
     private static JsonElement Json(IActionResult result) => JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(result).Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
     private static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
     public Task DisposeAsync() => database.DisposeAsync().AsTask();
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-    }
 
     private sealed class Probe : DbCommandInterceptor
     {

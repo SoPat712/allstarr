@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -174,7 +173,7 @@ public sealed class ManualAuthorityIntegrationTests
 
     private sealed class Fixture(SqliteTestDatabase database) : IAsyncDisposable
     {
-        public DbFactory Factory { get; } = new(database.Options);
+        public TestDbContextFactory Factory { get; } = new(database.Options);
         public TrackMatchActor Admin { get; private set; } = null!;
         public TrackMatchActor Listener { get; private set; } = null!;
         public Guid SourceA { get; private set; }
@@ -191,30 +190,10 @@ public sealed class ManualAuthorityIntegrationTests
             await using var db = result.Factory.CreateDbContext();
             foreach (var actor in new[] { result.Admin, result.Listener })
             {
-                db.Users.Add(new UserRecord
-                {
-                    Id = actor.UserId,
-                    DisplayName = "Listener",
-                    Enabled = true,
-                    IsAdmin = actor.IsAdministrator,
-                    BackendType = "jellyfin",
-                    BackendInstanceId = "backend",
-                    BackendPrincipalId = actor.UserId.ToString("N"),
-                    CreatedAt = result._now,
-                    UpdatedAt = result._now
-                });
+                db.Users.Add(TestRows.User(actor.UserId, actor.UserId.ToString("N"), "Listener", at: result._now, admin: actor.IsAdministrator));
                 var accountId = Guid.CreateVersion7();
                 result._accounts[actor.UserId] = accountId;
-                db.ProviderAccounts.Add(new ProviderAccountRecord
-                {
-                    Id = accountId,
-                    OwnerUserId = actor.UserId,
-                    ProviderId = "spotify",
-                    DisplayName = "Source",
-                    Enabled = true,
-                    CreatedAt = result._now,
-                    UpdatedAt = result._now
-                });
+                db.ProviderAccounts.Add(TestRows.Account(accountId, actor.UserId, "spotify", "Source", at: result._now));
             }
             await db.SaveChangesAsync();
             result.SourceA = await result.AddSnapshot(result.Admin.UserId, 1);
@@ -224,7 +203,7 @@ public sealed class ManualAuthorityIntegrationTests
         }
 
         public TrackMatchCommandService NewService() => new(Factory, new TrackMatchDecisionEngine(),
-            new ProviderAccountResolver(Factory), new Clock(_now), new TestBackendLibraryAccess(Factory, "music"));
+            new ProviderAccountResolver(Factory), new TestClock(_now), new TestBackendLibraryAccess(Factory, "music"));
 
         public async Task<Guid> AddSnapshot(Guid ownerId, int version)
         {
@@ -268,10 +247,4 @@ public sealed class ManualAuthorityIntegrationTests
     }
 
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
-    private sealed class DbFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-    }
-    private sealed class Clock(DateTimeOffset now) : IPlatformClock { public DateTimeOffset UtcNow => now; }
 }

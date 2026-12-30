@@ -2,7 +2,6 @@ using allstarr.Core.Providers;
 using System.Net;
 using System.Text;
 using allstarr.Controllers;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -212,16 +211,7 @@ public sealed class ProviderTryMediaTests : IDisposable
         services.AddLogging();
         services.AddControllers();
         http.RequestServices = services.BuildServiceProvider();
-        http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "test",
-            UserId = "test",
-            UserName = "test",
-            IsAdministrator = administrator,
-            AllstarrUserId = user == Guid.Empty ? null : user ?? _user,
-            JellyfinAccessToken = "",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        http.SignIn(user == Guid.Empty ? null : user ?? _user, administrator, userId: "test", name: "test", token: "", sessionId: "test");
         return new ProviderTryMediaController(store, NullLogger<ProviderTryMediaController>.Instance)
         { ControllerContext = new ControllerContext { HttpContext = http } };
     }

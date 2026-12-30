@@ -3,7 +3,6 @@ using System.Text;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
-using allstarr.Core.Operations;
 using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
@@ -34,11 +33,11 @@ public sealed partial class PlaylistPersistenceServiceTests : IAsyncLifetime
         _userA = Guid.CreateVersion7(); _userB = Guid.CreateVersion7(); _accountA = Guid.CreateVersion7(); _localTrack = Guid.CreateVersion7();
         await using var db = await _factory.CreateDbContextAsync();
         db.Users.AddRange(User(_userA, "A"), User(_userB, "B"));
-        db.ProviderAccounts.Add(new ProviderAccountRecord { Id = _accountA, OwnerUserId = _userA, ProviderId = "fixture", DisplayName = "A", Enabled = true, CreatedAt = _now, UpdatedAt = _now });
+        db.ProviderAccounts.Add(TestRows.Account(_accountA, _userA, "fixture", "A", at: _now));
         db.LibraryTracks.Add(new LibraryTrackRecord { Id = _localTrack, OwnerUserId = _userA, BackendLibraryId = "music", Protocol = "jellyfin", BackendInstanceId = "backend", BackendItemId = "local-1", FilePath = "/media/Music/local.flac", Title = "Local", Artist = "Artist", DurationMilliseconds = 1000, ProviderIdsJson = "{}", IndexedAt = _now, SourceModifiedAt = _now, UpdatedAt = _now });
         await db.SaveChangesAsync();
         _access = new TestBackendLibraryAccess(_factory, "music");
-        var resolver = new ProviderAccountResolver(_factory); var clock = new PersistenceClock(_now);
+        var resolver = new ProviderAccountResolver(_factory); var clock = new TestClock(_now);
         _matches = new TrackMatchCommandService(_factory, new TrackMatchDecisionEngine(), resolver, clock, _access);
         _playlists = new PlaylistPersistenceService(_factory, resolver, clock, _matches, _access);
     }
@@ -49,16 +48,7 @@ public sealed partial class PlaylistPersistenceServiceTests : IAsyncLifetime
         var accountId = Guid.CreateVersion7();
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.ProviderAccounts.Add(new ProviderAccountRecord
-            {
-                Id = accountId,
-                OwnerUserId = _userA,
-                ProviderId = "spotify",
-                DisplayName = "Spotify",
-                Enabled = true,
-                CreatedAt = _now,
-                UpdatedAt = _now
-            });
+            db.ProviderAccounts.Add(TestRows.Account(accountId, _userA, "spotify", "Spotify", at: _now));
             await db.SaveChangesAsync();
         }
         var input = Link() with
@@ -101,8 +91,8 @@ public sealed partial class PlaylistPersistenceServiceTests : IAsyncLifetime
         var registry = PublicPlaylistTestRegistry.Create("fixture", "other");
         var resolver = new ProviderAccountResolver(_factory);
         var matches = new TrackMatchCommandService(_factory, new TrackMatchDecisionEngine(), resolver,
-            new PersistenceClock(_now), _access, registry: registry);
-        var playlists = new PlaylistPersistenceService(_factory, resolver, new PersistenceClock(_now), matches,
+            new TestClock(_now), _access, registry: registry);
+        var playlists = new PlaylistPersistenceService(_factory, resolver, new TestClock(_now), matches,
             _access, registry: registry);
         var context = Context(_userA, "principal-a");
         var input = Link() with { ProviderAccountId = null };
@@ -135,15 +125,7 @@ public sealed partial class PlaylistPersistenceServiceTests : IAsyncLifetime
         var accountId = Guid.CreateVersion7();
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.ProviderAccounts.Add(new ProviderAccountRecord
-            {
-                Id = accountId,
-                ProviderId = "lastfm",
-                DisplayName = "Last.fm",
-                Enabled = true,
-                CreatedAt = _now,
-                UpdatedAt = _now
-            });
+            db.ProviderAccounts.Add(TestRows.Account(accountId, null, "lastfm", "Last.fm", at: _now));
             await db.SaveChangesAsync();
         }
         var input = Link() with { ProviderAccountId = accountId, SourceProviderId = "lastfm" };
@@ -222,7 +204,7 @@ public sealed partial class PlaylistPersistenceServiceTests : IAsyncLifetime
             _factory,
             new TrackMatchDecisionEngine(),
             new ProviderAccountResolver(_factory),
-            new PersistenceClock(_now), new TestBackendLibraryAccess(_factory, "music"));
+            new TestClock(_now), new TestBackendLibraryAccess(_factory, "music"));
         Assert.Equal(
             decision.Id,
             (await restartedMatches.RecordDecisionAsync(context, decisionInput)).Id);
@@ -281,7 +263,7 @@ public sealed partial class PlaylistPersistenceServiceTests : IAsyncLifetime
     [Fact]
     public async Task SearchLocalTracks_MergesLiveResultsWithTheIndexRanksAndCapsSelectableTargets()
     {
-        var clock = new PersistenceClock(_now);
+        var clock = new TestClock(_now);
         var state = new DurableStorageState(_database.StorageOptions);
         state.Set(DurableStorageReadiness.Ready, "fixture");
         var index = new LibraryIndexService(_factory, state, clock, new TrackIdentityService(_factory, state, clock), _access);
@@ -465,16 +447,7 @@ public sealed partial class PlaylistPersistenceServiceTests : IAsyncLifetime
         if (variant is "account" or "foreign-owner")
         {
             account = Guid.CreateVersion7();
-            db.ProviderAccounts.Add(new ProviderAccountRecord
-            {
-                Id = account,
-                OwnerUserId = variant == "account" ? _userB : owner,
-                ProviderId = "fixture",
-                DisplayName = "Other account",
-                Enabled = true,
-                CreatedAt = _now,
-                UpdatedAt = _now
-            });
+            db.ProviderAccounts.Add(TestRows.Account(account, variant == "account" ? _userB : owner, "fixture", "Other account", at: _now));
         }
 
         var recording = new CanonicalRecordingRecord
@@ -834,11 +807,5 @@ public sealed partial class PlaylistPersistenceServiceTests : IAsyncLifetime
         {
             await _database.DisposeAsync();
         }
-    }
-    private sealed class PersistenceClock(DateTimeOffset now) : IPlatformClock { public DateTimeOffset UtcNow { get; } = now; }
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 }

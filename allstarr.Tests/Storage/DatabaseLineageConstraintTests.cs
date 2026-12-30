@@ -37,16 +37,7 @@ public sealed class DatabaseLineageConstraintTests : IAsyncLifetime
         db.Users.AddRange(
             User(_userA, "User A", now),
             User(_userB, "User B", now));
-        db.ProviderAccounts.Add(new ProviderAccountRecord
-        {
-            Id = _accountB,
-            OwnerUserId = _userB,
-            ProviderId = "lineage-provider",
-            DisplayName = "Listener B account",
-            Enabled = true,
-            CreatedAt = now,
-            UpdatedAt = now
-        });
+        db.ProviderAccounts.Add(TestRows.Account(_accountB, _userB, "lineage-provider", "Listener B account", at: now));
         db.Jobs.AddRange(
             Job(_jobA, _userA, "job-a", now),
             Job(_jobB, _userB, "job-b", now));
@@ -332,15 +323,6 @@ public sealed class DatabaseLineageConstraintTests : IAsyncLifetime
             PathValuesJson = "{}",
             CreatedAt = DateTimeOffset.UtcNow
         };
-
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AllstarrDbContext(options));
-    }
 
     public async Task DisposeAsync()
     {

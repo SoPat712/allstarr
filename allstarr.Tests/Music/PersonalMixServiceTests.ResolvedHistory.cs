@@ -229,7 +229,7 @@ public sealed partial class PersonalMixServiceTests
             if (identityScope == ProviderIdentityScope.Account)
             {
                 accountId = Guid.NewGuid();
-                db.ProviderAccounts.Add(new() { Id = accountId.Value, ProviderId = "deezer", OwnerUserId = other, Enabled = true });
+                db.ProviderAccounts.Add(TestRows.Account(accountId.Value, other, "deezer"));
             }
             db.ProviderTrackIdentities.Add(new()
             {

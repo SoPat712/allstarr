@@ -31,24 +31,16 @@ public sealed class ClientApiItemLyricsTests
     public async Task ExternalSongWithoutStoredSnapshotResolvesLyricsAndSources(string externalId, string title)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var fixture = new Fixture();
         await using (var db = factory.CreateDbContext())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = fixture.Context.Principal!.UserId,
-                BackendType = "jellyfin",
-                BackendInstanceId = "fixture",
-                BackendPrincipalId = "listener",
-                DisplayName = "Listener",
-                Enabled = true
-            });
+            db.Users.Add(TestRows.User(fixture.Context.Principal!.UserId, "listener", "Listener", instance: "fixture"));
             await db.SaveChangesAsync();
         }
         var storage = new DurableStorageState(database.StorageOptions);
         storage.Set(DurableStorageReadiness.Ready, "fixture");
-        var identities = new TrackIdentityService(factory, storage, new Clock());
+        var identities = new TrackIdentityService(factory, storage, new SystemPlatformClock());
         var itemId = $"ext-deezer-song-{externalId}";
         fixture.ExternalSong(itemId, "deezer", externalId, title);
         Assert.Null(await identities.ResolveRecordingAsync(fixture.Context.RequireActor(), itemId));
@@ -379,13 +371,6 @@ public sealed class ClientApiItemLyricsTests
                 : """{"Items":[{"Id":"native-song","Name":"Native song","Type":"Audio"}]}""";
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
         }
-    }
-
-    private sealed class Clock : IPlatformClock { public DateTimeOffset UtcNow => DateTimeOffset.UtcNow; }
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 
     private static object Ok(V2Result result)

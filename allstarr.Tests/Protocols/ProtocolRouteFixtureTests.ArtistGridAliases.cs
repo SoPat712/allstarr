@@ -52,7 +52,7 @@ public sealed partial class ProtocolRouteFixtureTests
         string[]? firstArtwork = null;
         for (var cycle = 0; cycle < 2; cycle++)
         {
-            using var catalogClient = new HttpClient(new StubHttpMessageHandler(request =>
+            using var catalogClient = new HttpClient(new StubHttpHandler(request =>
             {
                 Assert.Equal(0, cycle);
                 providerRequests.Add(request.RequestUri!.AbsolutePath);

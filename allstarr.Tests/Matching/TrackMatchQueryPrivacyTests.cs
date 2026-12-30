@@ -3,7 +3,6 @@ using System.Text;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
-using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
@@ -130,7 +129,7 @@ public sealed class TrackMatchQueryPrivacyTests
     {
         private static readonly DateTimeOffset Now = new(2026, 10, 25, 15, 0, 0, TimeSpan.Zero);
 
-        public DbFactory Factory { get; } = new(database.Options);
+        public TestDbContextFactory Factory { get; } = new(database.Options);
         public TrackMatchCommandService Service { get; private set; } = null!;
         public Guid Owner { get; } = Guid.CreateVersion7();
         public Guid Administrator { get; } = Guid.CreateVersion7();
@@ -208,7 +207,7 @@ public sealed class TrackMatchQueryPrivacyTests
                 fixture.Factory,
                 new TrackMatchDecisionEngine(),
                 new ProviderAccountResolver(fixture.Factory),
-                new Clock(),
+                new TestClock(new(2026, 10, 25, 15, 0, 0, TimeSpan.Zero)),
                 new TestBackendLibraryAccess(fixture.Factory, "music"));
             return fixture;
         }
@@ -293,16 +292,5 @@ public sealed class TrackMatchQueryPrivacyTests
         };
 
         private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
-    }
-
-    private sealed class DbFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-    }
-
-    private sealed class Clock : IPlatformClock
-    {
-        public DateTimeOffset UtcNow => new(2026, 10, 25, 15, 0, 0, TimeSpan.Zero);
     }
 }

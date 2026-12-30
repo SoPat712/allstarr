@@ -17,16 +17,7 @@ public sealed class SqliteTestDatabaseTests
         await using var reader = new AllstarrDbContext(second.Options);
         Assert.Equal(await writer.Database.GetAppliedMigrationsAsync(), await reader.Database.GetAppliedMigrationsAsync());
         Assert.Equal(reader.Database.GetMigrations(), await reader.Database.GetAppliedMigrationsAsync());
-        writer.Users.Add(new UserRecord
-        {
-            Id = Guid.CreateVersion7(),
-            BackendType = "jellyfin",
-            BackendInstanceId = "fixture",
-            BackendPrincipalId = "isolated",
-            DisplayName = "Isolated",
-            Enabled = true,
-            CreatedAt = DateTimeOffset.UtcNow
-        });
+        writer.Users.Add(TestRows.User(Guid.CreateVersion7(), "isolated", "Isolated", at: DateTimeOffset.UtcNow, instance: "fixture"));
         await writer.SaveChangesAsync();
         Assert.Single(await writer.Users.ToListAsync());
         Assert.Empty(await reader.Users.ToListAsync());

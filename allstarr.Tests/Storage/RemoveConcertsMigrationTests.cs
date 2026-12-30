@@ -16,18 +16,7 @@ public sealed class RemoveConcertsMigrationTests
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261214070000_LibraryBetterCopies");
         var now = DateTimeOffset.UtcNow;
-        var listener = new UserRecord
-        {
-            Id = Guid.CreateVersion7(),
-            BackendType = "jellyfin",
-            BackendInstanceId = "primary",
-            BackendPrincipalId = "listener-one",
-            DisplayName = "Listener One",
-            Enabled = true,
-            CreatedAt = now,
-            UpdatedAt = now,
-            LastSeenAt = now
-        };
+        var listener = TestRows.User(Guid.CreateVersion7(), "listener-one", "Listener One", at: now, instance: "primary");
         db.Users.Add(listener);
         RuntimeSettingRecord Setting(string key, string json) => new()
         {

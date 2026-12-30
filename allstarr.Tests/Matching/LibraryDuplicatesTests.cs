@@ -2,7 +2,6 @@ using System.Text.Json;
 using allstarr.Core.Enrichment;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Matching;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
@@ -22,7 +21,7 @@ public sealed class LibraryDuplicatesTests : IAsyncLifetime
     private readonly Guid _rootId = Guid.CreateVersion7();
     private readonly DateTimeOffset _now = new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private LibraryDuplicates _duplicates = null!;
     private string _music = null!;
 
@@ -34,29 +33,8 @@ public sealed class LibraryDuplicatesTests : IAsyncLifetime
         _factory = new(_database.Options);
         await using (var db = _factory.CreateDbContext())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = _owner,
-                DisplayName = "Ada",
-                Enabled = true,
-                IsAdmin = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "principal-ada",
-                CreatedAt = _now,
-                UpdatedAt = _now
-            });
-            db.Users.Add(new UserRecord
-            {
-                Id = _listener,
-                DisplayName = "Listener B",
-                Enabled = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "principal-b",
-                CreatedAt = _now,
-                UpdatedAt = _now
-            });
+            db.Users.Add(TestRows.User(_owner, "principal-ada", "Ada", at: _now, admin: true));
+            db.Users.Add(TestRows.User(_listener, "principal-b", "Listener B", at: _now));
             await db.SaveChangesAsync();
         }
         var settings = new Mock<IDurableRuntimeSettings>();
@@ -71,7 +49,7 @@ public sealed class LibraryDuplicatesTests : IAsyncLifetime
             DatabaseFileName = _database.StorageOptions.DatabaseFileName
         });
         state.Set(DurableStorageReadiness.Ready, "fixture");
-        var clock = new Clock(_now);
+        var clock = new TestClock(_now);
         var index = new LibraryIndexService(_factory, state, clock, new TrackIdentityService(_factory, state, clock),
             Mock.Of<IBackendLibraryAccessResolver>());
         _duplicates = new LibraryDuplicates(_factory, roots, index, clock);
@@ -351,15 +329,5 @@ public sealed class LibraryDuplicatesTests : IAsyncLifetime
         var file = await db.ManagedFiles.AsNoTracking().SingleAsync(item => item.CanonicalPath == path);
         return (await db.ManagedFileReferences.AsNoTracking().Where(item => item.ManagedFileId == file.Id && item.ReleasedAt == null)
             .Select(item => item.ReferenceKey).ToArrayAsync()).Order(StringComparer.Ordinal).ToArray();
-    }
-
-    private sealed class Clock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; } = now;
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
     }
 }

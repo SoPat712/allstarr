@@ -32,15 +32,7 @@ public sealed partial class PersonalMixServiceTests
             .Returns((Guid id, CancellationToken _) => Task.FromResult(new BackendLibraryAccessContext(Context(id), new(true, []))));
         gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(["deezer"]);
-        var account = new ProviderAccountRecord
-        {
-            Id = Guid.NewGuid(),
-            OwnerUserId = user,
-            ProviderId = source,
-            Enabled = true,
-            CreatedAt = clock.UtcNow,
-            UpdatedAt = clock.UtcNow
-        };
+        var account = TestRows.Account(Guid.NewGuid(), user, source, at: clock.UtcNow);
         var link = new PlaylistLinkRecord
         {
             Id = Guid.NewGuid(),

@@ -6,7 +6,6 @@ using allstarr.Core.Intelligence;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Releases;
 using allstarr.Core.Routing;
@@ -25,9 +24,9 @@ namespace allstarr.Tests;
 public sealed partial class ListeningHistoryResolutionTests(Xunit.Abstractions.ITestOutputHelper output) : IAsyncLifetime
 {
     private SqliteTestDatabase database = null!;
-    private Factory factory = null!;
+    private TestDbContextFactory factory = null!;
     private DurableJobQueue jobs = null!;
-    private readonly Clock clock = new();
+    private readonly TestClock clock = new(DateTimeOffset.Parse("2026-10-29T12:00:00Z"));
     private readonly Guid owner = Guid.NewGuid(), importId = Guid.NewGuid();
     private readonly Mock<IProtocolProviderGateway> gateway = new();
     private readonly Mock<IBackendLibraryAccessResolver> access = new();
@@ -219,7 +218,7 @@ public sealed partial class ListeningHistoryResolutionTests(Xunit.Abstractions.I
         {
             await using var db = factory.CreateDbContext();
             Guid? accountId = sharedAccount ? Guid.NewGuid() : null;
-            if (accountId != null) db.ProviderAccounts.Add(new() { Id = accountId.Value, ProviderId = "deezer", Enabled = true });
+            if (accountId != null) db.ProviderAccounts.Add(TestRows.Account(accountId.Value, null, "deezer"));
             song.CanonicalRecordingId = Guid.NewGuid();
             db.CanonicalRecordings.Add(new() { Id = song.CanonicalRecordingId.Value, CreatedByUserId = owner });
             db.ProviderTrackIdentities.Add(new()
@@ -679,10 +678,4 @@ public sealed partial class ListeningHistoryResolutionTests(Xunit.Abstractions.I
     }
 
     public async Task DisposeAsync() { services.Dispose(); await database.DisposeAsync(); }
-    private sealed class Clock : IPlatformClock { public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.Parse("2026-10-29T12:00:00Z"); }
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-    }
 }

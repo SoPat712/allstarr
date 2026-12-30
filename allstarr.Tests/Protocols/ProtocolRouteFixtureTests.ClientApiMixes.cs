@@ -235,7 +235,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var accountId = Guid.NewGuid();
         var snapshotId = Guid.NewGuid();
         await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
-        db.ProviderAccounts.Add(new() { Id = accountId, OwnerUserId = owner, ProviderId = "lastfm", Enabled = true });
+        db.ProviderAccounts.Add(TestRows.Account(accountId, owner, "lastfm"));
         db.PlaylistLinks.Add(new()
         {
             Id = linkId,

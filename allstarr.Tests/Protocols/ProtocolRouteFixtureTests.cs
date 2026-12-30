@@ -4731,7 +4731,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 services.RemoveAll<IApplicationCache>();
                 services.AddSingleton<IApplicationCache, TestMemoryApplicationCache>();
                 services.AddSingleton<IHttpClientFactory>(
-                    new StubHttpClientFactory(new StubHttpMessageHandler(GuardOwnLibraryReads)));
+                    new TestHttpClientFactory(new StubHttpHandler(GuardOwnLibraryReads)));
                 _configureServices?.Invoke(services);
             });
         }
@@ -4784,18 +4784,5 @@ public sealed partial class ProtocolRouteFixtureTests
                 throw new InvalidOperationException("Allstarr used the older user-scoped item routes: " + reads);
             }
         }
-    }
-
-    private sealed class StubHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
-    }
-
-    private sealed class StubHttpMessageHandler(
-        Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken) => Task.FromResult(responder(request));
     }
 }

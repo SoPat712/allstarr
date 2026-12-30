@@ -134,12 +134,6 @@ public sealed class ProviderHealthMigrationTests
         Assert.Equal("fixture-credential", restoredCredential.ReadUtf8());
     }
 
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-    }
-
     private const string StoredDocumentKindIndexName = "IX_external_metadata_snapshots_ResourceKind_ProviderId";
     private const string ProviderIdentityHashIndexName = "IX_provider_track_identities_ExternalIdHash";
 

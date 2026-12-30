@@ -7,7 +7,6 @@ using allstarr.Core.Jobs;
 using allstarr.Core.Playback;
 using allstarr.Core.Providers.Spotify;
 using allstarr.Core.Storage;
-using allstarr.Services.Admin;
 using allstarr.Services.Scrobbling;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -377,16 +376,7 @@ public sealed partial class PlaybackSignalPipelineTests
     {
         var controller = new ScrobbleDeliveriesController(factory, new(factory, jobs, playbackTracks))
         { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = user.ToString(),
-            UserName = "Listener",
-            AllstarrUserId = user,
-            IsAdministrator = false,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(user, userId: user.ToString());
         var response = Assert.IsType<OkObjectResult>(await controller.List(attentionOnly: true));
         return JsonDocument.Parse(JsonSerializer.Serialize(response.Value));
     }

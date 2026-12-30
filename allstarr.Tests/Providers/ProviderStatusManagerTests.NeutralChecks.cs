@@ -13,7 +13,7 @@ public sealed partial class ProviderStatusManagerTests
     [InlineData("probe_not_available")]
     public void NeutralTryResultsRemainInHistoryWithoutChangingHealthOrAutomaticUse(string reason)
     {
-        var clock = new FakeClock(DateTimeOffset.UtcNow);
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var health = new ProviderRuntimeHealth(clock: clock);
         var manager = CreateManager(new Dictionary<string, string?>(), clock: clock, health: health);
         var key = ProviderRuntimeStatusKey.CreateAccountFree("deezer", "metadata");

@@ -210,11 +210,7 @@ public sealed class StorageInvariantTests
         }),
         new("providers.unregistered-id", "account for a service no longer installed", (db, baseline) =>
         {
-            db.Add(new ProviderAccountRecord
-            {
-                Id = Guid.NewGuid(), OwnerUserId = baseline.User, ProviderId = "retired-service", DisplayName = "Old",
-                Enabled = true, CreatedAt = Now, UpdatedAt = Now, Revision = 1
-            });
+            db.Add(TestRows.Account(Guid.NewGuid(), baseline.User, "retired-service", "Old", at: Now, revision: 1));
         }),
         new("providers.download-account-mismatch", "pacing turn named by the catalog alias of its account's service", (db, baseline) =>
         {
@@ -256,29 +252,8 @@ public sealed class StorageInvariantTests
             var merged = Guid.NewGuid();
             await using var db = new AllstarrDbContext(database.Options);
             db.AddRange(
-                new UserRecord
-                {
-                    Id = user,
-                    DisplayName = "Listener",
-                    Enabled = true,
-                    BackendType = "jellyfin",
-                    BackendInstanceId = "home",
-                    BackendPrincipalId = "listener-a",
-                    CreatedAt = Now,
-                    UpdatedAt = Now,
-                    LastSeenAt = Now
-                },
-                new ProviderAccountRecord
-                {
-                    Id = account,
-                    OwnerUserId = user,
-                    ProviderId = "apple-musickit",
-                    DisplayName = "Listener",
-                    Enabled = true,
-                    CreatedAt = Now,
-                    UpdatedAt = Now,
-                    Revision = 1
-                },
+                TestRows.User(user, "listener-a", "Listener", at: Now, instance: "home"),
+                TestRows.Account(account, user, "apple-musickit", "Listener", at: Now, revision: 1),
                 NewRecording(recording, user),
                 new ExtensionPackageRecord
                 {

@@ -1,8 +1,6 @@
 using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Core.Playback;
-using allstarr.Core.Storage;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -22,27 +20,8 @@ public sealed partial class PlaybackSignalPipelineTests
         await using (var db = await factory.CreateDbContextAsync())
         {
             db.Users.Add(User(otherUser, "jellyfin", "backend", "status-other", "Other listener", clock.UtcNow));
-            db.ProviderAccounts.AddRange(new ProviderAccountRecord
-            {
-                Id = shared,
-                ProviderId = "lastfm",
-                DisplayName = "Shared",
-                Enabled = true,
-                Revision = 1,
-                CreatedAt = clock.UtcNow,
-                UpdatedAt = clock.UtcNow
-            },
-                new ProviderAccountRecord
-                {
-                    Id = foreign,
-                    OwnerUserId = otherUser,
-                    ProviderId = "lastfm",
-                    DisplayName = "Private",
-                    Enabled = true,
-                    Revision = 1,
-                    CreatedAt = clock.UtcNow,
-                    UpdatedAt = clock.UtcNow
-                });
+            db.ProviderAccounts.AddRange(TestRows.Account(shared, null, "lastfm", "Shared", at: clock.UtcNow, revision: 1),
+                TestRows.Account(foreign, otherUser, "lastfm", "Private", at: clock.UtcNow, revision: 1));
             db.PlaybackDeliveryCheckpoints.Add(new()
             {
                 Id = receipt,
@@ -58,18 +37,7 @@ public sealed partial class PlaybackSignalPipelineTests
         }
         var controller = new ScrobbleDeliveriesController(factory, new(factory, jobs))
         { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = user.ToString(),
-            UserName = "Listener",
-            IsAdministrator = true,
-            BackendType = "Jellyfin",
-            AllstarrUserId = user,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1),
-            LastSeenUtc = DateTime.UtcNow
-        };
+        controller.HttpContext.SignIn(user, administrator: true, userId: user.ToString());
         var response = Assert.IsType<OkObjectResult>(await controller.List(attentionOnly: true, targetId: "lastfm"));
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(response.Value));
         var item = Assert.Single(json.RootElement.GetProperty("items").EnumerateArray());

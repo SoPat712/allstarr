@@ -500,13 +500,4 @@ public sealed partial class EncryptedSecretStoreTests : IAsyncLifetime
         }
         if (_database is not null) await _database.DisposeAsync();
     }
-
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) => Task.FromResult(new AllstarrDbContext(options));
-    }
 }

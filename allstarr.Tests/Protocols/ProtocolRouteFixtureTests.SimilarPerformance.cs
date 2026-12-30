@@ -454,7 +454,7 @@ public sealed partial class ProtocolRouteFixtureTests
         services.RemoveAll<IProtocolProviderGateway>();
         services.AddSingleton(gateway.Object);
         services.RemoveAll<IHttpClientFactory>();
-        services.AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(new RequestTimingHandler(true) { InnerHandler = reads }));
+        services.AddSingleton<IHttpClientFactory>(new TestHttpClientFactory(new RequestTimingHandler(true) { InnerHandler = reads }));
         var access = new Mock<IBackendLibraryAccessResolver>();
         access.Setup(service => service.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => new BackendLibraryAccess(true, reads.VisibleLibraries));

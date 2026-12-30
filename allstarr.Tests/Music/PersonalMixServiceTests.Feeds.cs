@@ -69,15 +69,7 @@ public sealed partial class PersonalMixServiceTests
         ILibraryIndexService? local = null, ITrackIdentityService? identities = null, IPlaylistPersistenceService? store = null, DurableJobQueue? queue = null, MixCoverImageService? covers = null,
         TrackMatchPlayableSearch? search = null)
     {
-        var account = new ProviderAccountRecord
-        {
-            Id = Guid.NewGuid(),
-            OwnerUserId = listener ?? owner,
-            ProviderId = provider,
-            Enabled = true,
-            Revision = 1,
-            CreatedAt = clock.UtcNow
-        };
+        var account = TestRows.Account(Guid.NewGuid(), listener ?? owner, provider, at: clock.UtcNow, revision: 1);
         await using var db = factory.CreateDbContext();
         db.ProviderAccounts.Add(account);
         await db.SaveChangesAsync();

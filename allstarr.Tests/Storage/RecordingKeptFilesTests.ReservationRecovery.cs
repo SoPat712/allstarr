@@ -172,7 +172,7 @@ public sealed partial class RecordingKeptFilesTests
         $"pending:kept:{jobId:N}:{recordingId:N}:{attempt}:" +
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(sourceReference ?? Request().ReferenceKey)));
 
-    private async Task SetJobStateAsync(DurableJobState state, InterestClock clock)
+    private async Task SetJobStateAsync(DurableJobState state, TestClock clock)
     {
         await using var db = new AllstarrDbContext(database.Options);
         var job = await db.Jobs.SingleAsync(item => item.Id == jobId);

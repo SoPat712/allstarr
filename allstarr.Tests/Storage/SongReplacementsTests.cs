@@ -7,7 +7,6 @@ using allstarr.Core.Jobs;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
@@ -44,7 +43,7 @@ public sealed class SongReplacementsTests : IAsyncLifetime
         ExplicitContentLyrics = 1
     };
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private DurableJobQueue _jobs = null!;
     private SongReplacements _replacements = null!;
     private string _music = null!;
@@ -76,7 +75,7 @@ public sealed class SongReplacementsTests : IAsyncLifetime
         var identities = new Mock<ITrackIdentityService>();
         identities.Setup(item => item.ResolveRecordingAsync(It.IsAny<ProviderActorContext>(), "ext-service-song-explicit-1", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CanonicalRecordingIdentity(_newRecording, _admin, NewIsrc, null, 1));
-        var clock = new Clock(_now);
+        var clock = new TestClock(_now);
         var options = new DurableJobOptions();
         _jobs = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), clock);
         _replacements = new SongReplacements(_factory, _jobs, roots, new LibraryFileLyrics(roots), new PromotionProfiles(_factory, roots, access.Object),
@@ -591,15 +590,5 @@ public sealed class SongReplacementsTests : IAsyncLifetime
         {
             if (++_step == _failAt && _error != null) throw _error();
         }
-    }
-
-    private sealed class Clock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; } = now;
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
     }
 }

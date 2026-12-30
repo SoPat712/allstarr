@@ -75,16 +75,7 @@ public sealed class LyricsSearchOrderTests
         var listener = Guid.CreateVersion7();
         await using (var db = new AllstarrDbContext(database.Options))
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = listener,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "listener",
-                DisplayName = "Listener",
-                Enabled = true,
-                CreatedAt = DateTimeOffset.UtcNow
-            });
+            db.Users.Add(TestRows.User(listener, "listener", "Listener", at: DateTimeOffset.UtcNow));
             // Played under a decorated title: plays count by the song, not by how a service spells it.
             foreach (var occurrence in new[] { "first", "second" })
                 db.ListeningEvents.Add(new ListeningEventRecord

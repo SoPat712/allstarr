@@ -155,16 +155,8 @@ public sealed partial class ProtocolRouteFixtureTests
         await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync())
         {
             var mine = await db.Users.AsNoTracking().SingleAsync(item => item.Id == owner);
-            db.Users.Add(new UserRecord
-            {
-                Id = stranger,
-                BackendType = mine.BackendType,
-                BackendInstanceId = "another-household",
-                BackendPrincipalId = "stranger",
-                DisplayName = "Stranger",
-                Enabled = true,
-                CreatedAt = DateTimeOffset.UtcNow
-            });
+            db.Users.Add(TestRows.User(stranger, "stranger", "Stranger", at: DateTimeOffset.UtcNow, backend: mine.BackendType,
+                instance: "another-household"));
             await db.SaveChangesAsync();
         }
         var mixes = factory.Services.GetRequiredService<PersonalMixService>();

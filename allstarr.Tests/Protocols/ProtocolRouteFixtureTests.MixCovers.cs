@@ -72,7 +72,7 @@ public sealed partial class ProtocolRouteFixtureTests
             db.Users.Add(new() { Id = owner, Enabled = true, BackendType = "jellyfin", BackendInstanceId = "primary", BackendPrincipalId = "cover-owner" });
             if (storedLink)
             {
-                db.ProviderAccounts.Add(new() { Id = account, OwnerUserId = owner, ProviderId = "lastfm", Enabled = true });
+                db.ProviderAccounts.Add(TestRows.Account(account, owner, "lastfm"));
                 db.PlaylistLinks.Add(new()
                 {
                     Id = id,

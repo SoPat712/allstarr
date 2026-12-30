@@ -236,15 +236,7 @@ public sealed partial class ExtensionControlPlaneServiceTests
         var listener = Guid.CreateVersion7();
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = listener,
-                Enabled = true,
-                DisplayName = "Listener",
-                BackendType = "jellyfin",
-                BackendInstanceId = "fixture",
-                BackendPrincipalId = "listener"
-            });
+            db.Users.Add(TestRows.User(listener, "listener", "Listener", instance: "fixture"));
             await db.SaveChangesAsync();
         }
         var registry = new ProviderRegistry([]);

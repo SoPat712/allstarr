@@ -187,7 +187,7 @@ public sealed partial class ProtocolRouteFixtureTests
             PayloadSha256 = new('f', 64),
             PublishedAt = DateTimeOffset.UtcNow
         });
-        var account = new ProviderAccountRecord { Id = Guid.NewGuid(), OwnerUserId = owner, ProviderId = "lastfm", Enabled = true };
+        var account = TestRows.Account(Guid.NewGuid(), owner, "lastfm");
         db.ProviderAccounts.Add(account);
         var feed = new PlaylistLinkRecord
         {

@@ -14,7 +14,7 @@ namespace allstarr.Tests;
 public sealed class SongPlaylistMembershipReaderTests : IAsyncLifetime
 {
     private SqliteTestDatabase _database = null!;
-    private MembershipFactory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private readonly ReadCounter _reads = new();
     private readonly Guid _owner = Guid.NewGuid();
     private readonly Guid _other = Guid.NewGuid();
@@ -133,16 +133,7 @@ public sealed class SongPlaylistMembershipReaderTests : IAsyncLifetime
         await using (var db = await _factory.CreateDbContextAsync())
         {
             AddRecording(db, recording);
-            var account = new ProviderAccountRecord
-            {
-                Id = Guid.NewGuid(),
-                OwnerUserId = _other,
-                ProviderId = "spotify",
-                DisplayName = "Other account",
-                Enabled = true,
-                CreatedAt = _now,
-                UpdatedAt = _now
-            };
+            var account = TestRows.Account(Guid.NewGuid(), _other, "spotify", "Other account", at: _now);
             db.ProviderAccounts.Add(account);
             AddIdentity(db, recording, "spotify", "source-song", account.Id);
             AddPlaylist(db, _owner, "Unconnected", [AddSong(db, _owner, "spotify", "source-song")]);
@@ -159,16 +150,7 @@ public sealed class SongPlaylistMembershipReaderTests : IAsyncLifetime
         await using (var db = await _factory.CreateDbContextAsync())
         {
             AddRecording(db, recording);
-            var account = new ProviderAccountRecord
-            {
-                Id = Guid.NewGuid(),
-                OwnerUserId = _owner,
-                ProviderId = "spotify",
-                DisplayName = "Own account",
-                Enabled = true,
-                CreatedAt = _now,
-                UpdatedAt = _now
-            };
+            var account = TestRows.Account(Guid.NewGuid(), _owner, "spotify", "Own account", at: _now);
             db.ProviderAccounts.Add(account);
             AddIdentity(db, recording, "spotify", "source-song", account.Id);
             var source = AddSong(db, _owner, "spotify", "source-song");
@@ -389,12 +371,6 @@ public sealed class SongPlaylistMembershipReaderTests : IAsyncLifetime
 
     private static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
     public async Task DisposeAsync() => await _database.DisposeAsync();
-
-    private sealed class MembershipFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-    }
 
     private sealed class ReadCounter : DbCommandInterceptor
     {

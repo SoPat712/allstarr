@@ -11,10 +11,8 @@ using allstarr.Core.Health;
 using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -355,7 +353,7 @@ public sealed class ProviderTryServiceTests
         public ProviderTryMediaStore Tickets => tickets;
         private ProviderCtsTrackSelector selector = null!;
         private SqliteTestDatabase database = null!;
-        private Factory factory = null!;
+        private TestDbContextFactory factory = null!;
         private readonly Mock<IProviderRegistry> registry = new();
         public ProviderActorContext Actor { get; } = new(ProviderActorKind.Administrator, Guid.NewGuid(), new("jellyfin", "backend", "principal"));
 
@@ -366,16 +364,7 @@ public sealed class ProviderTryServiceTests
             fixture.factory = new(fixture.database.Options);
             await using (var db = await fixture.factory.CreateDbContextAsync())
             {
-                db.Users.Add(new()
-                {
-                    Id = fixture.Actor.UserId!.Value,
-                    Enabled = true,
-                    IsAdmin = true,
-                    DisplayName = "Administrator",
-                    BackendType = "jellyfin",
-                    BackendInstanceId = "backend",
-                    BackendPrincipalId = "principal"
-                });
+                db.Users.Add(TestRows.User(fixture.Actor.UserId!.Value, "principal", "Administrator", admin: true));
                 await db.SaveChangesAsync();
             }
             ProviderCapabilityDescriptor[] capabilities = [
@@ -430,18 +419,8 @@ public sealed class ProviderTryServiceTests
         {
             var controller = new ProviderTryController(registry.Object, Service, factory, NullLogger<ProviderTryController>.Instance)
             { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
-            controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-            {
-                SessionId = "session",
-                UserId = "principal",
-                UserName = "Administrator",
-                JellyfinAccessToken = "fixture",
-                ExpiresAtUtc = DateTime.UtcNow.AddHours(1),
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                IsAdministrator = true,
-                AllstarrUserId = Actor.UserId
-            };
+            controller.HttpContext.SignIn(Actor.UserId, administrator: true, userId: "principal", name: "Administrator", backendType: "jellyfin",
+                instance: "backend");
             return controller;
         }
         public static ProviderTrackMetadata Track() => new(new("fixture", ProviderResourceKind.Track, "track"), "Song", [new("Artist")]);
@@ -452,11 +431,5 @@ public sealed class ProviderTryServiceTests
             await database.DisposeAsync();
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 }

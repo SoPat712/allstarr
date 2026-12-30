@@ -31,7 +31,7 @@ public sealed class DownloadsControllerCacheRetentionTests
             await File.WriteAllTextAsync(path, "fixture-audio");
             var lastUsed = new DateTimeOffset(2026, 6, 12, 10, 0, 0, TimeSpan.Zero);
             File.SetLastWriteTimeUtc(path, lastUsed.AddDays(-3).UtcDateTime);
-            var factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>()
+            var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>()
                 .UseSqlite($"Data Source={Path.Combine(root, "test.db")};Pooling=False").Options);
             await using (var db = factory.CreateDbContext())
             {
@@ -80,10 +80,5 @@ public sealed class DownloadsControllerCacheRetentionTests
             }
         }
         finally { Directory.Delete(root, recursive: true); }
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
     }
 }

@@ -139,7 +139,7 @@ public sealed partial class JobsControllerTests
                 var schedule = Guid.CreateVersion7();
                 var account = Guid.CreateVersion7();
                 var now = DateTimeOffset.UtcNow;
-                db.ProviderAccounts.Add(new() { Id = account, OwnerUserId = owner, ProviderId = "spotify", Enabled = true, DisplayName = "Source", CreatedAt = now, UpdatedAt = now });
+                db.ProviderAccounts.Add(TestRows.Account(account, owner, "spotify", "Source", at: now));
                 db.JobSchedules.Add(new()
                 {
                     Id = schedule,

@@ -27,7 +27,7 @@ public sealed class BackendDiscoveryTests
                 "{\"ServerName\":\"Other\",\"Version\":\"4.9\",\"ProductName\":\"Emby Server\"}"),
             ["http://192.0.2.1:4747/rest/ping.view"] = (HttpStatusCode.OK, "<html>not a music server</html>")
         });
-        var discovery = new BackendDiscovery(new Factory(handler), () => RouteTable);
+        var discovery = new BackendDiscovery(new TestHttpClientFactory(handler), () => RouteTable);
 
         var found = await discovery.FindAsync(default);
 
@@ -43,7 +43,7 @@ public sealed class BackendDiscoveryTests
     public async Task DiscoveryProbesOnlyTheFixedListOfHostsAndPorts()
     {
         var handler = new FakeServers(new());
-        await new BackendDiscovery(new Factory(handler), () => RouteTable).FindAsync(default);
+        await new BackendDiscovery(new TestHttpClientFactory(handler), () => RouteTable).FindAsync(default);
         var authorities = handler.Requested.Select(url => new Uri(url).Authority).Distinct().ToHashSet();
         var expected = new[] { "jellyfin", "navidrome", "gonic", "host.docker.internal", "192.0.2.1" }
             .SelectMany(host => new[] { 8096, 8920, 4533, 4747 }.Select(port => $"{host}:{port}")).ToHashSet();
@@ -55,7 +55,7 @@ public sealed class BackendDiscoveryTests
     public async Task RepeatedDiscoveryWithinHalfAMinuteReusesTheLastSweep()
     {
         var handler = new FakeServers(new());
-        var discovery = new BackendDiscovery(new Factory(handler), () => null);
+        var discovery = new BackendDiscovery(new TestHttpClientFactory(handler), () => null);
         await discovery.FindAsync(default);
         var first = handler.Requested.Count;
         await discovery.FindAsync(default);
@@ -82,10 +82,5 @@ public sealed class BackendDiscoveryTests
                 throw new HttpRequestException("Name or service not known");
             return Task.FromResult(new HttpResponseMessage(answer.Status) { Content = new StringContent(answer.Body, Encoding.UTF8, "application/json") });
         }
-    }
-
-    private sealed class Factory(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 }

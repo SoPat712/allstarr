@@ -29,7 +29,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SubsonicStarredReadsIncludeSavedProviderFavoritesAndPreserveNativeNodes(string endpoint, string format)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "subsonic");
         var container = endpoint == "getStarred" ? "starred" : "starred2";
         var nativeJson = """{"subsonic-response":{"status":"ok","version":"1.16.1","future":{"keep":7},"CONTAINER":{"song":[{"id":"native-one","title":"Native favorite","future":{"value":9}}],"album":[],"artist":[]}}}"""
@@ -90,7 +90,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task JellyfinFavoriteBrowseIncludesSavedTracksWhileKeepingNativePayloads(string favoriteQuery)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         using var factory = new ProtocolFactory("Jellyfin", request =>
@@ -123,7 +123,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FavoriteViewUsesAcceptedDisplayMetadataWhenTheProviderLaterFails()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "snapshot"))
@@ -179,7 +179,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FavoriteOnAServiceSongThatNamesNothingIsRefusedAndNeverListed(string itemId)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var gateway = new Mock<IProtocolProviderGateway>();
         gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), It.IsAny<string>()))
@@ -204,7 +204,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FavoriteDisplayMetadataLookupDoesNotHoldTheFavoriteWriter()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -247,7 +247,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task JellyfinFavoritePagingUsesOneCombinedResult(string sort, int start, string first, string? second)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         await using (var db = storage.CreateDbContext())
             await db.Set<FavoriteStateRecord>().Where(item => item.ItemId == "ext-deezer-song-saved")
@@ -287,7 +287,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task JellyfinFavoriteTypesKeepTheirOwnShape(string type, string id)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         using var factory = new ProtocolFactory("Jellyfin", request =>
             request.RequestUri!.AbsolutePath == "/Users/Me"
@@ -314,7 +314,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task JellyfinFavoriteScopedReadsNeverInjectUnrelatedRows(string filter)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         const string native = """{"Items":[{"Id":"native-only","Type":"Audio","future":7}],"TotalRecordCount":1,"StartIndex":0,"future":9}""";
         using var factory = new ProtocolFactory("Jellyfin", request => request.RequestUri!.AbsolutePath == "/Users/Me"
@@ -334,7 +334,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SubsonicStarredReadsPreserveNativeFailures(string format, string body)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "subsonic");
         using var factory = new ProtocolFactory("Subsonic", request => request.RequestUri!.AbsolutePath == "/rest/ping.view"
             ? Json(200, """{"subsonic-response":{"status":"ok","version":"1.16.1"}}""") : CatalogNative(format, body, body),
@@ -350,7 +350,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task FavoriteDisplayUpgradePreservesLegacyStateAndDatabaseGuards()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         await using var db = storage.CreateDbContext();
         var before = await db.Set<FavoriteStateRecord>().AsNoTracking().OrderBy(item => item.Id)
@@ -375,7 +375,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SavedFavoriteReaderRequiresTheCurrentExactListener(string protocol, string mismatch)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, protocol);
         var principal = protocol == "jellyfin" ? "user-1" : "fixture";
         if (mismatch == "disabled")
@@ -400,7 +400,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SubsonicStarredFolderScopeAndConditionalHeadersRemainHonest(bool scoped)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "subsonic");
         const string native = """{"subsonic-response":{"status":"ok","starred2":{"song":[]}}}""";
         bool? observedValidator = null;
@@ -433,7 +433,7 @@ public sealed partial class ProtocolRouteFixtureTests
         }
     }
 
-    private static void ConfigureFavoriteViews(IServiceCollection services, FavoriteViewFactory storage,
+    private static void ConfigureFavoriteViews(IServiceCollection services, TestDbContextFactory storage,
         IProtocolProviderGateway gateway)
     {
         services.AddSingleton<IStartupFilter, SonicPrincipalStartupFilter>();
@@ -443,24 +443,15 @@ public sealed partial class ProtocolRouteFixtureTests
         services.AddSingleton(gateway);
     }
 
-    private static async Task SeedFavoriteViewsAsync(FavoriteViewFactory storage, string protocol)
+    private static async Task SeedFavoriteViewsAsync(TestDbContextFactory storage, string protocol)
     {
         var now = DateTimeOffset.UtcNow;
         var other = Guid.CreateVersion7();
         await using (var db = storage.CreateDbContext())
         {
             foreach (var user in new[] { FavoriteViewer, other })
-                db.Users.Add(new()
-                {
-                    Id = user,
-                    BackendType = protocol,
-                    BackendInstanceId = "primary",
-                    BackendPrincipalId = user == FavoriteViewer ? protocol == "jellyfin" ? "user-1" : "fixture" : "foreign",
-                    DisplayName = "Favorite viewer",
-                    Enabled = true,
-                    CreatedAt = now,
-                    UpdatedAt = now
-                });
+                db.Users.Add(TestRows.User(user, user == FavoriteViewer ? protocol == "jellyfin" ? "user-1" : "fixture" : "foreign",
+                    "Favorite viewer", at: now, backend: protocol, instance: "primary"));
             await db.SaveChangesAsync();
         }
         var options = new DurableJobOptions();
@@ -483,12 +474,5 @@ public sealed partial class ProtocolRouteFixtureTests
         await using var failed = storage.CreateDbContext();
         await failed.Set<FavoriteEventRecord>().Where(item => item.ItemId == "ext-deezer-song-saved")
             .ExecuteUpdateAsync(update => update.SetProperty(item => item.State, FavoriteEventState.Failed));
-    }
-
-    private sealed class FavoriteViewFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
     }
 }

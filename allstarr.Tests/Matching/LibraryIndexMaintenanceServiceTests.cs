@@ -6,7 +6,6 @@ using allstarr.Core.Configuration;
 using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Secrets;
 using allstarr.Core.Storage;
@@ -26,14 +25,14 @@ public sealed class LibraryIndexMaintenanceServiceTests : IAsyncLifetime
     private readonly DateTimeOffset _now = new(2026, 8, 26, 18, 0, 0, TimeSpan.Zero);
     private readonly TestClock _clock;
     private SqliteTestDatabase _database = null!;
-    private TestFactory _factory = null!;
+    private TestDbContextFactory _factory = null!;
 
     public LibraryIndexMaintenanceServiceTests() => _clock = new TestClock(_now);
 
     public async Task InitializeAsync()
     {
         _database = await SqliteTestDatabase.CreateAsync(useTemplate: false);
-        _factory = new TestFactory(_database.Options);
+        _factory = new TestDbContextFactory(_database.Options);
         await using var db = await _factory.CreateDbContextAsync();
         await db.Database.MigrateAsync();
     }
@@ -243,7 +242,7 @@ public sealed class LibraryIndexMaintenanceServiceTests : IAsyncLifetime
             await db.SaveChangesAsync();
         }
         var settings = new JellyfinSettings { Url = "https://backend.test", ApiKey = "service-fixture" };
-        var clients = new Clients(new CatalogHandler());
+        var clients = new TestHttpClientFactory(new CatalogHandler());
         var source = new BackendLibraryPermissionSource(new HttpContextAccessor { HttpContext = new DefaultHttpContext() },
             _factory, null!, Options.Create(settings), Options.Create(new SubsonicSettings()));
         using var cache = new MemoryApplicationCache(_clock);
@@ -627,19 +626,6 @@ public sealed class LibraryIndexMaintenanceServiceTests : IAsyncLifetime
 
     public async Task DisposeAsync() => await _database.DisposeAsync();
 
-    private sealed class TestFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
-    }
-
-    private sealed class TestClock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = now;
-    }
-
     private sealed class FailingScanner(bool missingServiceKey) : IBackendLibraryCatalogScanner
     {
         public ProtocolKind Protocol => ProtocolKind.Jellyfin;
@@ -656,11 +642,6 @@ public sealed class LibraryIndexMaintenanceServiceTests : IAsyncLifetime
         public ProtocolKind Protocol => ProtocolKind.Jellyfin;
         public Task<LibraryCatalogScanResult> ScanAsync(ProtocolExecutionContext context, LibraryCatalogScanRequest request,
             CancellationToken cancellationToken) => throw error;
-    }
-
-    private sealed class Clients(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 
     private sealed class CatalogHandler : HttpMessageHandler

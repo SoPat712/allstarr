@@ -1,7 +1,6 @@
 using System.Text.Json;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
-using allstarr.Core.Operations;
 using allstarr.Core.Playlists;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -23,27 +22,8 @@ public sealed partial class PlaylistTrackRetentionQueueTests : IAsyncLifetime
         _factory = new TestDbContextFactory(_database.Options);
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = _userId,
-                DisplayName = "Playlist retention owner",
-                Enabled = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "principal",
-                CreatedAt = _now,
-                UpdatedAt = _now
-            });
-            db.ProviderAccounts.Add(new ProviderAccountRecord
-            {
-                Id = _providerAccountId,
-                OwnerUserId = _userId,
-                ProviderId = "spotify",
-                DisplayName = "Personal Spotify",
-                Enabled = true,
-                CreatedAt = _now,
-                UpdatedAt = _now
-            });
+            db.Users.Add(TestRows.User(_userId, "principal", "Playlist retention owner", at: _now));
+            db.ProviderAccounts.Add(TestRows.Account(_providerAccountId, _userId, "spotify", "Personal Spotify", at: _now));
             await db.SaveChangesAsync();
         }
 
@@ -57,7 +37,7 @@ public sealed partial class PlaylistTrackRetentionQueueTests : IAsyncLifetime
             _factory,
             options,
             new JobPayloadPolicy(options),
-            new FixedClock(_now));
+            new TestClock(_now));
     }
 
     [Fact]
@@ -315,7 +295,7 @@ public sealed partial class PlaylistTrackRetentionQueueTests : IAsyncLifetime
         var state = new DurableStorageState(_database.StorageOptions);
         state.Set(DurableStorageReadiness.Ready);
         return new(_jobs, new DurablePlaylistProjectionReader(_factory, new TestBackendLibraryAccess(_factory, "music")),
-            _factory, new TrackIdentityService(_factory, state, new FixedClock(_now)));
+            _factory, new TrackIdentityService(_factory, state, new TestClock(_now)));
     }
 
     private PlaylistLinkRecord Link(PlaylistTrackRetention retention) => new()
@@ -391,24 +371,9 @@ public sealed partial class PlaylistTrackRetentionQueueTests : IAsyncLifetime
                 route.ExternalId)
         };
 
-    private sealed class FixedClock(DateTimeOffset utcNow) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; } = utcNow;
-    }
-
     private sealed class NullServices : IServiceProvider
     {
         public static readonly NullServices Instance = new();
         public object? GetService(Type serviceType) => null;
-    }
-
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AllstarrDbContext(options));
     }
 }

@@ -26,7 +26,7 @@ public sealed partial class RecordingKeptFilesTests
         await initialServices.Persistence.UpdateLinkAsync(PlaylistContext(), payload.PlaylistLinkId,
             RetentionUpdate(0, false));
         var barrier = new PlaylistWriteBarrier();
-        factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>()
+        factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>()
             .UseSqlite(database.ConnectionString)
             .AddInterceptors(new SqlitePragmaInterceptor(), barrier).Options);
         var (_, _, _, persistence) = PlaylistInterestServices();
@@ -83,7 +83,7 @@ public sealed partial class RecordingKeptFilesTests
             .UseSqlite(database.ConnectionString).AddInterceptors(new SqlitePragmaInterceptor(), probe).Options;
         var ready = new DurableStorageState(database.StorageOptions);
         ready.Set(DurableStorageReadiness.Ready);
-        ITrackIdentityService resolver = new TrackIdentityService(new Factory(options), ready, new SystemPlatformClock());
+        ITrackIdentityService resolver = new TrackIdentityService(new TestDbContextFactory(options), ready, new SystemPlatformClock());
 
         var resolved = await resolver.ResolveRecordingsAsync(Actor(owner), expected.Keys.ToArray());
 
@@ -134,7 +134,7 @@ public sealed partial class RecordingKeptFilesTests
         var options = new DbContextOptionsBuilder<AllstarrDbContext>()
             .UseSqlite(database.ConnectionString).AddInterceptors(new SqlitePragmaInterceptor(), probe).Options;
         var jobOptions = new DurableJobOptions();
-        var jobs = new DurableJobQueue(new Factory(options), jobOptions, new JobPayloadPolicy(jobOptions), new SystemPlatformClock());
+        var jobs = new DurableJobQueue(new TestDbContextFactory(options), jobOptions, new JobPayloadPolicy(jobOptions), new SystemPlatformClock());
         var requests = Enumerable.Range(0, 100).Select(index => new DurableJobEnqueueRequest<BatchQueuePayload>(
             "fixture.batch", $"batch:{index}", new(index), owner, CorrelationId: "batch")).ToArray();
         await using var db = new AllstarrDbContext(options);
@@ -251,7 +251,7 @@ public sealed partial class RecordingKeptFilesTests
         var options = new DbContextOptionsBuilder<AllstarrDbContext>().UseSqlite(database.ConnectionString)
             .AddInterceptors(new SqlitePragmaInterceptor(), probe).Options;
         var jobOptions = new DurableJobOptions();
-        var jobs = new DurableJobQueue(new Factory(options), jobOptions, new JobPayloadPolicy(jobOptions), new SystemPlatformClock());
+        var jobs = new DurableJobQueue(new TestDbContextFactory(options), jobOptions, new JobPayloadPolicy(jobOptions), new SystemPlatformClock());
         await using var db = new AllstarrDbContext(options);
         await using var transaction = await db.Database.BeginTransactionAsync();
         var user = await db.Users.SingleAsync(item => item.Id == owner);

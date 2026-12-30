@@ -33,16 +33,7 @@ public sealed class ProviderCoverageRunnerTests : IAsyncLifetime
         factory = new(new DbContextOptionsBuilder<AllstarrDbContext>().UseSqlite(connection).Options);
         await using var db = factory.CreateDbContext();
         await db.Database.EnsureCreatedAsync();
-        db.Users.Add(new()
-        {
-            Id = admin,
-            DisplayName = "Admin",
-            BackendType = "jellyfin",
-            BackendInstanceId = "main",
-            BackendPrincipalId = "admin",
-            Enabled = true,
-            IsAdmin = true
-        });
+        db.Users.Add(TestRows.User(admin, "admin", "Admin", admin: true, instance: "main"));
         await db.SaveChangesAsync();
         gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Streaming)).Returns(["has-it", "missing-it", "broken"]);
         gateway.Setup(item => item.GetProviderOrder(ProviderCapabilityKind.Lyrics)).Returns(["kept", "words"]);

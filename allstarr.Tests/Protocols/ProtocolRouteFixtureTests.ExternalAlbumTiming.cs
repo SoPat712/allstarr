@@ -99,7 +99,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task ExternalAlbumSavedProjectionPreservesReleaseChoicesAndEditionLabels()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         var user = FeedReadsTests.User("listener");
         var context = FeedReadsTests.Context(user);
         var displays = new[]
@@ -167,7 +167,7 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         var reads = new AppearanceReads();
-        var storage = new FavoriteViewFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(reads).Options);
+        var storage = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(reads).Options);
         var user = FeedReadsTests.User("listener");
         await using (var db = storage.CreateDbContext())
         {

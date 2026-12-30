@@ -59,7 +59,7 @@ public sealed class ExtensionStreamLeaseRedirectTests
     {
         var root = Path.Combine(Path.GetTempPath(), "allstarr-stream-redirect", Guid.NewGuid().ToString("N"));
         var manifest = ExtensionSdkV1.ParseManifest(Manifest);
-        var sandbox = new ExtensionSandbox(root, Manifest, Script, new Factory(handler), NullLogger.Instance,
+        var sandbox = new ExtensionSandbox(root, Manifest, Script, new TestHttpClientFactory(handler), NullLogger.Instance,
             new ExtensionRuntimePermissionSet(new HashSet<string>(["https://media.example.test/", "https://cdn.example.test/"]),
                 new HashSet<string>(), new HashSet<string>()), Path.Combine(root, "runtime"));
         var adapter = new ExtensionStreamingCapabilityAdapter(sandbox, manifest);
@@ -73,11 +73,6 @@ public sealed class ExtensionStreamLeaseRedirectTests
             new(new ProviderExternalResourceId(manifest.Id, ProviderResourceKind.Track, "track")));
         Assert.True(outcome.IsSuccess, outcome.Error?.Kind.ToString());
         return outcome.RequireValue();
-    }
-
-    private sealed class Factory(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 
     private sealed class RedirectHandler(string location) : HttpMessageHandler

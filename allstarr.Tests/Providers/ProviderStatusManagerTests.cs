@@ -268,7 +268,7 @@ public sealed partial class ProviderStatusManagerTests
     [Fact]
     public void RecordedCheckWinsTimestampTieWithPassiveObservation()
     {
-        var clock = new FakeClock(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TestClock(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
         var health = new ProviderRuntimeHealth(clock: clock);
         var manager = CreateManager(new Dictionary<string, string?>(), clock: clock, health: health);
         var key = ProviderRuntimeStatusKey.CreateAccountFree("deezer", ProviderCapabilities.Metadata);
@@ -300,7 +300,7 @@ public sealed partial class ProviderStatusManagerTests
     [InlineData(true)]
     public void APauseForBackgroundWorkIsNotShownAsAPauseOfTheService(bool listenersToo)
     {
-        var clock = new FakeClock(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TestClock(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
         var health = new ProviderRuntimeHealth(clock: clock);
         var manager = CreateManager(new Dictionary<string, string?>(), clock: clock, health: health);
         var key = ProviderRuntimeStatusKey.CreateAccountFree("deezer", ProviderCapabilities.Metadata);
@@ -325,7 +325,7 @@ public sealed partial class ProviderStatusManagerTests
     [Fact]
     public void RecordedPublicCheckCannotHideCurrentOpenCircuit()
     {
-        var clock = new FakeClock(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TestClock(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
         var health = new ProviderRuntimeHealth(clock: clock);
         var manager = CreateManager(new Dictionary<string, string?>(), clock: clock, health: health);
         var key = ProviderRuntimeStatusKey.CreateAccountFree("deezer", ProviderCapabilities.Metadata);
@@ -347,7 +347,7 @@ public sealed partial class ProviderStatusManagerTests
     [Fact]
     public void RecordedManagedCheckCannotHideCurrentOpenCircuitOrCrossCredentialRevision()
     {
-        var clock = new FakeClock(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TestClock(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
         var health = new ProviderRuntimeHealth(clock: clock);
         var manager = CreateManager(new Dictionary<string, string?>(), clock: clock, health: health);
         var accountId = Guid.CreateVersion7();
@@ -372,7 +372,7 @@ public sealed partial class ProviderStatusManagerTests
     [Fact]
     public void ExplicitSuccessClearsCurrentCircuitWithoutRestoringItForARevisionChange()
     {
-        var clock = new FakeClock(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TestClock(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
         var health = new ProviderRuntimeHealth(clock: clock);
         var manager = CreateManager(new Dictionary<string, string?>(), clock: clock, health: health);
         var accountId = Guid.CreateVersion7();
@@ -405,7 +405,7 @@ public sealed partial class ProviderStatusManagerTests
     [InlineData(false, false)]
     public void StatusUsesNewestEvidenceAfterRoutingSampleExpires(bool observationIsNewer, bool observationHealthy)
     {
-        var clock = new FakeClock(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TestClock(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
         var health = new ProviderRuntimeHealth(clock: clock);
         var manager = CreateManager(new Dictionary<string, string?>(), clock: clock, health: health);
         var key = ProviderRuntimeStatusKey.CreateAccountFree("deezer", ProviderCapabilities.Metadata);
@@ -457,7 +457,7 @@ public sealed partial class ProviderStatusManagerTests
     [InlineData("NeedsArtist")]
     public void TryResourceAndLocalOutcomesDoNotRecordHealth(string reason)
     {
-        var clock = new FakeClock(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TestClock(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
         var health = new ProviderRuntimeHealth(clock: clock);
         var manager = CreateManager(new Dictionary<string, string?>(), clock: clock, health: health);
         var key = ProviderRuntimeStatusKey.CreateAccountFree("deezer", ProviderCapabilities.Metadata);
@@ -716,7 +716,7 @@ public sealed partial class ProviderStatusManagerTests
     [Fact]
     public void AppleMediaReadinessUsesBackgroundDiscoveryEvenWithoutAnAccountTest()
     {
-        var clock = new FakeClock(DateTimeOffset.UtcNow);
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var health = new ProviderRuntimeHealth(clock: clock);
         health.AppleDownloadSnapshot = new(AppleDownloadEndpointState.NeedsAuthentication,
             "endpoint_authentication_required", "2.0.0", false, []);
@@ -1164,7 +1164,7 @@ public sealed partial class ProviderStatusManagerTests
     [Fact]
     public async Task MissingCatalogClient_RemainsUncheckedWithoutBlockingRetry()
     {
-        var clock = new FakeClock(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
+        var clock = new TestClock(new DateTimeOffset(2026, 8, 24, 12, 0, 0, TimeSpan.Zero));
         var discovery = new Mock<IAppleDownloadEndpointDiscovery>();
         discovery.Setup(item => item.DiscoverAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new AppleDownloadEndpointSnapshot(
@@ -1403,10 +1403,5 @@ public sealed partial class ProviderStatusManagerTests
 
             return Task.FromResult(response);
         }
-    }
-
-    private sealed class FakeClock(DateTimeOffset utcNow) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = utcNow;
     }
 }

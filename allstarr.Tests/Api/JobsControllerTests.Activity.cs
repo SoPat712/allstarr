@@ -385,7 +385,8 @@ public sealed partial class JobsControllerTests
             foreach (var job in await db.Jobs.Where(item => item.Id == _ownJobId || item.Id == _otherJobId).ToArrayAsync())
             {
                 var accountId = Guid.CreateVersion7();
-                db.ProviderAccounts.Add(new() { Id = accountId, OwnerUserId = job.OwnerUserId, ProviderId = "fixture", DisplayName = job.Id == _ownJobId ? "Own source" : "Personal source" });
+                db.ProviderAccounts.Add(TestRows.Account(accountId, job.OwnerUserId, "fixture",
+                    job.Id == _ownJobId ? "Own source" : "Personal source", enabled: false));
                 job.ProviderAccountId = accountId;
             }
             await db.SaveChangesAsync();

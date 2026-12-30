@@ -36,7 +36,7 @@ public sealed partial class ListeningHistoryResolutionTests
                   } catch (_) {}
                   return {items:[]};
                 }});
-                """, new HistoryFetchClientFactory(http), NullLogger.Instance,
+                """, new TestHttpClientFactory(http), NullLogger.Instance,
                 new ExtensionRuntimePermissionSet(new HashSet<string>(["https://catalog.example.test/"]),
                     new HashSet<string>(), new HashSet<string>()), runtimeStateDirectory: root);
             var adapter = new ExtensionMetadataCapabilityAdapter(sandbox, ExtensionSdkV1.ParseManifest(manifestJson));
@@ -93,11 +93,6 @@ public sealed partial class ListeningHistoryResolutionTests
         await using var read = factory.CreateDbContext();
         using var payload = JsonDocument.Parse((await read.Jobs.SingleAsync()).PayloadJson);
         Assert.Equal(2, payload.RootElement.GetProperty("Cursor").GetInt32());
-    }
-
-    private sealed class HistoryFetchClientFactory(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 
     private sealed class HistoryFetchHandler(string failure) : HttpMessageHandler

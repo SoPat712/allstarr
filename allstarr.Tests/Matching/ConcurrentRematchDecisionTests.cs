@@ -1,6 +1,5 @@
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
-using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,7 +12,7 @@ public sealed class ConcurrentRematchDecisionTests
     public async Task ConcurrentCommand_CoalescesDecisionAndSurvivesServiceRestart()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var userId = Guid.CreateVersion7();
         var providerAccountId = Guid.CreateVersion7();
         var libraryTrackId = Guid.CreateVersion7();
@@ -21,27 +20,8 @@ public sealed class ConcurrentRematchDecisionTests
         var now = new DateTimeOffset(2026, 7, 26, 12, 0, 0, TimeSpan.Zero);
         await using (var setup = await factory.CreateDbContextAsync())
         {
-            setup.Users.Add(new UserRecord
-            {
-                Id = userId,
-                DisplayName = "Concurrent owner",
-                Enabled = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "principal",
-                CreatedAt = now,
-                UpdatedAt = now
-            });
-            setup.ProviderAccounts.Add(new ProviderAccountRecord
-            {
-                Id = providerAccountId,
-                OwnerUserId = userId,
-                ProviderId = "spotify",
-                DisplayName = "Spotify",
-                Enabled = true,
-                CreatedAt = now,
-                UpdatedAt = now
-            });
+            setup.Users.Add(TestRows.User(userId, "principal", "Concurrent owner", at: now));
+            setup.ProviderAccounts.Add(TestRows.Account(providerAccountId, userId, "spotify", "Spotify", at: now));
             setup.LibraryTracks.Add(new LibraryTrackRecord
             {
                 Id = libraryTrackId,
@@ -115,26 +95,11 @@ public sealed class ConcurrentRematchDecisionTests
     }
 
     private static TrackMatchCommandService CreateService(
-        DbFactory factory,
+        TestDbContextFactory factory,
         DateTimeOffset now) =>
         new(
             factory,
             new TrackMatchDecisionEngine(),
             new ProviderAccountResolver(factory),
-            new Clock(now), new TestBackendLibraryAccess(factory, "music"));
-
-    private sealed class DbFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
-    }
-
-    private sealed class Clock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow => now;
-    }
+            new TestClock(now), new TestBackendLibraryAccess(factory, "music"));
 }

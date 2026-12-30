@@ -670,18 +670,7 @@ public sealed partial class ProtocolRouteFixtureTests
         if (admin)
         {
             var http = new DefaultHttpContext();
-            http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-            {
-                SessionId = "release-read",
-                UserId = "listener",
-                UserName = "Listener",
-                BackendType = "jellyfin",
-                BackendInstanceId = "primary",
-                AllstarrUserId = owner,
-                JellyfinAccessToken = "listener-token",
-                IsAdministrator = false,
-                ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-            };
+            http.SignIn(owner, backendType: "jellyfin", instance: "primary", token: "listener-token", sessionId: "release-read");
             http.Request.Headers["X-Emby-Token"] = "listener-token";
             var controller = new NewReleasesController(releases, factory.Services.GetRequiredService<AdminProtocolExecutionContextFactory>())
             { ControllerContext = new() { HttpContext = http } };
@@ -746,18 +735,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var client = CreateClientApiClient(factory);
         var owner = (await factory.Services.GetRequiredService<BackendIdentityResolver>().ResolveAsync(new("Jellyfin", "listener")))!.UserId;
         var http = new DefaultHttpContext();
-        http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "release-artwork",
-            UserId = "listener",
-            UserName = "Listener",
-            BackendType = "jellyfin",
-            BackendInstanceId = "primary",
-            AllstarrUserId = owner,
-            JellyfinAccessToken = "listener-token",
-            IsAdministrator = false,
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        http.SignIn(owner, backendType: "jellyfin", instance: "primary", token: "listener-token", sessionId: "release-artwork");
         var controller = new RecapArtworkController(factory.Services.GetRequiredService<AdminProtocolExecutionContextFactory>(),
             factory.Services.GetRequiredService<RecapArtworkReader>())
         { ControllerContext = new() { HttpContext = http } };

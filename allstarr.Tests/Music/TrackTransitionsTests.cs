@@ -2,7 +2,6 @@ using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Music;
-using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -122,14 +121,14 @@ public sealed class TrackTransitionsTests
     public async Task Transitions_measured_when_a_song_is_added_are_read_back_for_the_whole_household()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var adder = Guid.NewGuid();
         var recording = Guid.NewGuid();
         var other = Guid.NewGuid();
         var now = DateTimeOffset.Parse("2026-01-02T03:04:05Z", System.Globalization.CultureInfo.InvariantCulture);
         await using (var db = factory.CreateDbContext())
         {
-            db.Users.Add(new() { Id = adder, DisplayName = "Listener", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "primary", BackendPrincipalId = "listener-1", CreatedAt = now, UpdatedAt = now });
+            db.Users.Add(TestRows.User(adder, "listener-1", "Listener", at: now, instance: "primary"));
             await db.SaveChangesAsync();
         }
         var first = TrackTransitions.FromFrames(Song(), -14)!;
@@ -189,11 +188,5 @@ public sealed class TrackTransitionsTests
             var gain = time switch { < 1 => 0, < 2 => time - 1, < 5 => 1, < 6 => 6 - time, _ => 0 };
             wave.Write((short)(short.MaxValue * 0.5 * gain * gain * Math.Sin(2 * Math.PI * 1000 * index / rate)));
         }
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 }

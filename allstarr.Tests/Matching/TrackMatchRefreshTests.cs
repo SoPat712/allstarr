@@ -664,7 +664,7 @@ public sealed class TrackMatchRefreshTests(ITestOutputHelper output)
         var otherOwner = Guid.NewGuid();
         await using (var setup = fixture.Factory.CreateDbContext())
         {
-            setup.Users.Add(new UserRecord { Id = otherOwner, BackendType = "jellyfin", BackendInstanceId = "backend", BackendPrincipalId = "other", DisplayName = "Other", Enabled = true });
+            setup.Users.Add(TestRows.User(otherOwner, "other", "Other"));
             setup.LibraryTracks.Add(candidate);
             setup.ManualTrackOverrides.Add(new ManualTrackOverrideRecord
             {
@@ -910,7 +910,7 @@ public sealed class TrackMatchRefreshTests(ITestOutputHelper output)
     private sealed class Fixture(SqliteTestDatabase database) : IAsyncDisposable
     {
         public QueryCounter Reads { get; } = new();
-        public DbFactory Factory { get; private set; } = null!;
+        public TestDbContextFactory Factory { get; private set; } = null!;
         public Guid Owner { get; } = Guid.NewGuid();
         public Guid Recording { get; } = Guid.NewGuid();
         public Guid SnapshotId { get; private set; }
@@ -923,15 +923,7 @@ public sealed class TrackMatchRefreshTests(ITestOutputHelper output)
             fixture.Factory = new(new DbContextOptionsBuilder<AllstarrDbContext>(fixture.DatabaseOptions)
                 .AddInterceptors(fixture.Reads).Options);
             await using var db = fixture.Factory.CreateDbContext();
-            db.Users.Add(new UserRecord
-            {
-                Id = fixture.Owner,
-                DisplayName = "Owner",
-                Enabled = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "owner"
-            });
+            db.Users.Add(TestRows.User(fixture.Owner, "owner", "Owner"));
             db.CanonicalRecordings.Add(new CanonicalRecordingRecord { Id = fixture.Recording, CreatedByUserId = fixture.Owner });
             var source = new ProviderTrackIdentityRecord
             {
@@ -969,7 +961,7 @@ public sealed class TrackMatchRefreshTests(ITestOutputHelper output)
                 ? new FixedPolicyResolver(fixture.Owner, policyTargetMode ?? ProviderUseMode.Automatic, cleanOnly)
                 : null;
             fixture.Service = new(fixture.Factory, new TrackMatchDecisionEngine(),
-                new ProviderAccountResolver(fixture.Factory), new Clock(), new TestBackendLibraryAccess(fixture.Factory, "music"),
+                new ProviderAccountResolver(fixture.Factory), new SystemPlatformClock(), new TestBackendLibraryAccess(fixture.Factory, "music"),
                 gateway == null ? null : new TrackMatchPlayableSearch(gateway, new TrackMatchDecisionEngine(), NullLogger<TrackMatchPlayableSearch>.Instance),
                 effectivePolicies: policies);
             return fixture;
@@ -978,14 +970,6 @@ public sealed class TrackMatchRefreshTests(ITestOutputHelper output)
         private DbContextOptions<AllstarrDbContext> DatabaseOptions => database.Options;
         public ValueTask DisposeAsync() => database.DisposeAsync();
     }
-
-    private sealed class DbFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-    }
-
-    private sealed class Clock : IPlatformClock { public DateTimeOffset UtcNow => DateTimeOffset.UtcNow; }
 
     private sealed class FixedPolicyResolver(Guid owner, ProviderUseMode targetMode, bool cleanOnly = false) : IEffectiveProviderPolicyResolver
     {

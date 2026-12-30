@@ -35,7 +35,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
             { ProviderModes = ImmutableDictionary<string, ProviderUseMode>.Empty.Add("fixture", currentMode) });
         var service = new PlaylistOrchestrationService(_factory, _source, new FakeTargetResolver(_target),
             new PlaylistMaterializationPlanner(), new TrackMatchDecisionEngine(), _trackMatches,
-            new Clock(_now), new KeyedAsyncLock(), new TestBackendLibraryAccess(_factory, "music"),
+            new TestClock(_now), new KeyedAsyncLock(), new TestBackendLibraryAccess(_factory, "music"),
             effectivePolicies: policies.Object);
         if (previouslyOn)
         {
@@ -481,10 +481,10 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
     {
         var matcher = new TrackMatchDecisionEngine();
         var matches = new TrackMatchCommandService(_factory, matcher, new ProviderAccountResolver(_factory),
-            new Clock(_now), new TestBackendLibraryAccess(_factory, "music"),
+            new TestClock(_now), new TestBackendLibraryAccess(_factory, "music"),
             new TrackMatchPlayableSearch(gateway.Object, matcher, NullLogger<TrackMatchPlayableSearch>.Instance));
         var service = new PlaylistOrchestrationService(_factory, _source, new FakeTargetResolver(_target),
-            new PlaylistMaterializationPlanner(), matcher, matches, new Clock(_now), new KeyedAsyncLock(),
+            new PlaylistMaterializationPlanner(), matcher, matches, new TestClock(_now), new KeyedAsyncLock(),
             new TestBackendLibraryAccess(_factory, "music"), providerGateway: gateway.Object, jobs: RematchQueue());
         return (service, matches);
     }
@@ -492,7 +492,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
     private DurableJobQueue RematchQueue()
     {
         var options = new DurableJobOptions();
-        return new(_factory, options, new JobPayloadPolicy(options), new Clock(_now));
+        return new(_factory, options, new JobPayloadPolicy(options), new TestClock(_now));
     }
 
     private Task<DurableJobCompletion> ExecuteRefreshRematch(
@@ -501,6 +501,6 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
                 new PlaylistRematchService(_factory,
                     new DurablePlaylistProjectionReader(_factory, new TestBackendLibraryAccess(_factory, "music")),
                     new TrackMatchDecisionEngine(), new TestBackendLibraryAccess(_factory, "music")),
-                matches, service, new Clock(_now))
+                matches, service, new TestClock(_now))
             .ExecuteAsync(new DurableJobExecutionContext(claim, EmptyServices.Instance), CancellationToken.None);
 }

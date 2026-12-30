@@ -472,7 +472,7 @@ public sealed partial class ArtistGridProviderTests
     [Fact]
     public void Registration_DefaultsToManualAccountFreeMetadataAndStreaming()
     {
-        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+        using var client = new HttpClient(new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
         var catalog = new ArtistGridCatalog(client);
         var registration = ArtistGridProviderRegistration.CreateRegistration(
             new ArtistGridMetadataCapabilityAdapter(catalog),
@@ -507,7 +507,7 @@ public sealed partial class ArtistGridProviderTests
     }
 
     private static HttpClient Client(Func<HttpRequestMessage, HttpResponseMessage> handler) =>
-        new(new StubHandler(handler)) { Timeout = TimeSpan.FromSeconds(5) };
+        new(new StubHttpHandler(handler)) { Timeout = TimeSpan.FromSeconds(5) };
 
     private static ProviderExecutionContext Context() => new(
         new ProviderActorContext(ProviderActorKind.PublicRead, null),
@@ -573,12 +573,6 @@ public sealed partial class ArtistGridProviderTests
             if (disposing) stream.Dispose();
             base.Dispose(disposing);
         }
-    }
-
-    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(responder(request));
     }
 
     private sealed class TestTimeProvider(DateTimeOffset now) : TimeProvider

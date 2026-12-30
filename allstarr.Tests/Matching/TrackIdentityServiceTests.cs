@@ -589,16 +589,7 @@ public sealed partial class TrackIdentityServiceTests : IAsyncLifetime
         string providerId,
         Guid userId)
     {
-        var account = new ProviderAccountRecord
-        {
-            Id = Guid.CreateVersion7(),
-            OwnerUserId = userId,
-            ProviderId = providerId,
-            DisplayName = $"{providerId} personal",
-            Enabled = true,
-            CreatedAt = _clock.UtcNow,
-            UpdatedAt = _clock.UtcNow
-        };
+        var account = TestRows.Account(Guid.CreateVersion7(), userId, providerId, $"{providerId} personal", at: _clock.UtcNow);
         await using var context = await _factory.CreateDbContextAsync();
         context.ProviderAccounts.Add(account);
         await context.SaveChangesAsync();
@@ -693,14 +684,5 @@ public sealed partial class TrackIdentityServiceTests : IAsyncLifetime
         public DateTimeOffset UtcNow { get; private set; } = now;
 
         public void Advance(TimeSpan duration) => UtcNow += duration;
-    }
-
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) => Task.FromResult(new AllstarrDbContext(options));
     }
 }

@@ -26,7 +26,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
             }
             await setup.SaveChangesAsync();
         }
-        var clock = new Clock(_now);
+        var clock = new TestClock(_now);
         var state = new DurableStorageState(_database.StorageOptions);
         state.Set(DurableStorageReadiness.Ready, "fixture");
         var identities = new TrackIdentityService(_factory, state, clock);
@@ -71,11 +71,11 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         orchestration.Setup(item => item.RunAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<PlaylistOrchestrationRequest>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new PlaylistSourceUnavailableException(error.Code, error));
         var options = new DurableJobOptions();
-        var queue = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), new Clock(_now));
+        var queue = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), new TestClock(_now));
         await queue.EnqueueAsync(new DurableJobEnqueueRequest<PlaylistMaterializationJobPayload>(
             "playlist.materialize", "source-failure", new(_link, 1022), _user, ProviderAccountId: account, Capability: "playlist"));
         var claim = Assert.IsType<DurableJobClaim>(await queue.ClaimNextAsync("playlist-worker"));
-        var completion = await new PlaylistMaterializationJobHandler(_factory, orchestration.Object, new Clock(_now))
+        var completion = await new PlaylistMaterializationJobHandler(_factory, orchestration.Object, new TestClock(_now))
             .ExecuteAsync(new DurableJobExecutionContext(claim, EmptyServices.Instance), default);
         Assert.Equal(kind == ProviderErrorKind.RateLimited ? DurableJobCompletionKind.Retry : DurableJobCompletionKind.Failed, completion.Kind);
         Assert.Equal(error.Code, completion.ErrorCode);

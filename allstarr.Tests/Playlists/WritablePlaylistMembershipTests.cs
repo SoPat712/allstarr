@@ -35,7 +35,7 @@ public sealed class WritablePlaylistMembershipTests
     public async Task SyntheticCleanupRemovesOnlyTheConfirmedPlaylistAndKeepsOtherMembership()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var context = Context();
         await using (var db = factory.CreateDbContext())
         {
@@ -87,21 +87,11 @@ public sealed class WritablePlaylistMembershipTests
     public async Task Read_ReloadsPersistedOrderWithoutProviderCallsOrDatabaseWritesAndScopesBackend()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var context = Context();
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = context.Principal!.UserId,
-                BackendType = "jellyfin",
-                BackendInstanceId = "primary",
-                BackendPrincipalId = "owner",
-                DisplayName = "Owner",
-                Enabled = true,
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow
-            });
+            db.Users.Add(TestRows.User(context.Principal!.UserId, "owner", "Owner", at: DateTimeOffset.UtcNow, instance: "primary"));
             await db.SaveChangesAsync();
         }
         var providers = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
@@ -152,10 +142,4 @@ public sealed class WritablePlaylistMembershipTests
     private static ProtocolExecutionContext Context(string backend = "primary") => new(ProtocolKind.Jellyfin, backend, "owner",
         new AllstarrPrincipal(Guid.Parse("018f1f6e-8e9c-77f5-9a79-3d8a494d60cd"), "jellyfin", backend, "owner", "Owner", false),
         "playlist-contract", DateTimeOffset.UtcNow.AddMinutes(1), default);
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-    }
 }

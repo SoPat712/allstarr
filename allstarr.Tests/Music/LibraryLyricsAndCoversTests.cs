@@ -41,7 +41,7 @@ public sealed class LibraryLyricsAndCoversTests : IAsyncLifetime
     private readonly List<ProtocolExecutionContext> _lookups = [];
     private LyricsInfo? _found = new() { SyncedLyrics = Lines, Source = "lrclib" };
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private DurableJobQueue _jobs = null!;
     private TestBackendLibraryAccess _access = null!;
     private ChosenLyricsFiles _writer = null!;
@@ -735,18 +735,8 @@ public sealed class LibraryLyricsAndCoversTests : IAsyncLifetime
     private LibraryLyricsAndCoversController Controller(Guid user, bool administrator = true, bool validToken = true, string backend = "jellyfin")
     {
         var context = new DefaultHttpContext { TraceIdentifier = "lyrics-test" };
-        context.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "session",
-            UserId = user == _administrator ? "principal-ada" : user == _listener ? "principal-ben" : "principal-dov",
-            UserName = "Fixture",
-            BackendType = backend,
-            BackendInstanceId = "backend",
-            IsAdministrator = administrator,
-            AllstarrUserId = user,
-            JellyfinAccessToken = "",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        context.SignIn(user, administrator, userId: user == _administrator ? "principal-ada" : user == _listener ? "principal-ben" : "principal-dov",
+            name: "Fixture", backendType: backend, instance: "backend", token: "");
         var antiforgery = new Mock<IAntiforgery>();
         antiforgery.Setup(item => item.GetAndStoreTokens(It.IsAny<HttpContext>()))
             .Returns(new AntiforgeryTokenSet("csrf-fixture", "cookie-fixture", "field", "X-Allstarr-CSRF"));
@@ -756,11 +746,6 @@ public sealed class LibraryLyricsAndCoversTests : IAsyncLifetime
     }
 
     private static JsonElement Body(object? value) => JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web);
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-    }
 
     /// <summary>A clock that moves on by a set step at every look, so a lookup can take as long as a test wants.</summary>
     private sealed class Clock : TimeProvider

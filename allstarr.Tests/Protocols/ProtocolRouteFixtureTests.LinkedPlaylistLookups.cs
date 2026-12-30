@@ -225,7 +225,7 @@ public sealed partial class ProtocolRouteFixtureTests
         await SeedMixedPlaylistUserAsync(factory, "jellyfin", "user-1");
         await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
         var owner = (await db.Users.SingleAsync()).Id;
-        var account = new ProviderAccountRecord { Id = Guid.NewGuid(), OwnerUserId = owner, ProviderId = "spotify", Enabled = true };
+        var account = TestRows.Account(Guid.NewGuid(), owner, "spotify");
         db.ProviderAccounts.Add(account);
         foreach (var (id, name, count, seconds) in LinkedLookupPlaylists(playlistCount))
         {

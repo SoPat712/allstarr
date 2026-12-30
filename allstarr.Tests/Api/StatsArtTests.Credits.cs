@@ -18,7 +18,7 @@ public sealed partial class StatsArtTests
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         var reads = new CreditReads();
-        var factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(reads).Options);
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(reads).Options);
         var user = User();
         await SeedAsync(factory, user, "Song", DateTimeOffset.UtcNow);
         using var reader = new RecapArtworkReader(Gateway().Object,
@@ -55,7 +55,7 @@ public sealed partial class StatsArtTests
     public async Task AnArtistWithoutALibraryPhotoGetsTheServicesArtistPhotoBeforeAnAlbumCover()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var user = User();
         await SeedAsync(factory, user, "Song", DateTimeOffset.UtcNow, cover: true);
         var gateway = Gateway();
@@ -68,7 +68,7 @@ public sealed partial class StatsArtTests
         var cache = new TestMemoryApplicationCache();
         using var handler = new Covers();
         using var reader = new RecapArtworkReader(gateway.Object, new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance),
-            new Clients(handler), factory);
+            new TestHttpClientFactory(handler), factory);
 
         Assert.NotNull(await reader.ReadAsync(Execution(user), "Artist", null, null, default));
 
@@ -81,7 +81,7 @@ public sealed partial class StatsArtTests
     public async Task ThePictureOfAnArtistNobodyHasIsNotLookedForAgainEveryMinute()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var user = User();
         await SeedAsync(factory, user, "Song", DateTimeOffset.UtcNow);
         var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
@@ -152,7 +152,7 @@ public sealed partial class StatsArtTests
         using var stop = new CancellationTokenSource();
         var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
         var reads = new CreditReads { Cancel = budget ? () => time.Advance(TimeSpan.FromSeconds(30)) : stop.Cancel };
-        var factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(reads).Options);
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(reads).Options);
         var user = User();
         await SeedAsync(factory, user, "Song", DateTimeOffset.UtcNow, cover: true);
         using var reader = new RecapArtworkReader(Gateway().Object,

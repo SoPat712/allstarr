@@ -48,7 +48,7 @@ public sealed class AdminUiHomeCountTests
         var owner = Guid.CreateVersion7();
         var other = Guid.CreateVersion7();
         foreach (var id in new[] { owner, other })
-            db.Users.Add(new UserRecord { Id = id, BackendType = "Jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = id.ToString(), DisplayName = "Listener" });
+            db.Users.Add(TestRows.User(id, id.ToString(), "Listener", backend: "Jellyfin", instance: "fixture"));
         Assert.Equal((0, 0), await HomeCounts.ReadScrobbleCountsAsync(db.PlaybackDeliveryCheckpoints, now));
         var ignored = Delivery(owner, now);
         ignored.State = ScopedPlaybackScrobbleOutcome.Ignored;

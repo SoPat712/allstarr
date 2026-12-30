@@ -204,27 +204,8 @@ public class ConfigControllerAuthorizationTests : IAsyncLifetime
         });
         _storageState.Set(DurableStorageReadiness.Ready, "fixture");
         await using var context = await _factory.CreateDbContextAsync();
-        context.Users.Add(new UserRecord
-        {
-            Id = _userId,
-            DisplayName = "Test administrator",
-            Enabled = true,
-            IsAdmin = true,
-            BackendType = "jellyfin",
-            BackendInstanceId = "primary",
-            BackendPrincipalId = "administrator",
-            CreatedAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow
-        });
-        context.ProviderAccounts.Add(new ProviderAccountRecord
-        {
-            Id = _providerAccountId,
-            ProviderId = "deezer",
-            DisplayName = "Health fixture",
-            Enabled = true,
-            CreatedAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow
-        });
+        context.Users.Add(TestRows.User(_userId, "administrator", "Test administrator", at: DateTimeOffset.UtcNow, admin: true, instance: "primary"));
+        context.ProviderAccounts.Add(TestRows.Account(_providerAccountId, null, "deezer", "Health fixture", at: DateTimeOffset.UtcNow));
         await context.SaveChangesAsync();
     }
     [Fact]
@@ -955,7 +936,7 @@ public class ConfigControllerAuthorizationTests : IAsyncLifetime
         var accountId = Guid.NewGuid();
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.ProviderAccounts.Add(new() { Id = accountId, ProviderId = provider, DisplayName = "Lyrics fixture", Enabled = true });
+            db.ProviderAccounts.Add(TestRows.Account(accountId, null, provider, "Lyrics fixture"));
             await db.SaveChangesAsync();
         }
         var controller = CreateController(CreateHttpContextWithSession(isAdmin: true));
@@ -1119,7 +1100,7 @@ public class ConfigControllerAuthorizationTests : IAsyncLifetime
         using var selector = new ProviderCtsTrackSelector(_factory);
         var runner = new ProviderCtsDiagnosticRunner(registry.Object, accounts.Object, selector, healthStore);
         var controller = CreateController(CreateHttpContextWithSession(isAdmin: true),
-            httpClientFactory: new HandlerHttpClientFactory(new FixtureJsonHandler(
+            httpClientFactory: new TestHttpClientFactory(new FixtureJsonHandler(
                 """{"id":3135556,"results":{"USER":{"USER_ID":5}}}""")),
             healthStore: healthStore, secretStore: secretStore, diagnosticRunner: runner);
 
@@ -1157,7 +1138,7 @@ public class ConfigControllerAuthorizationTests : IAsyncLifetime
         }
         var handler = new FixtureJsonHandler("""{"data":[{"id":3135556}]}""");
         var controller = CreateController(CreateHttpContextWithSession(isAdmin: true),
-            httpClientFactory: new HandlerHttpClientFactory(handler), healthStore: CreateHealthStore(), secretStore: secretStore);
+            httpClientFactory: new TestHttpClientFactory(handler), healthStore: CreateHealthStore(), secretStore: secretStore);
 
         var result = Assert.IsType<OkObjectResult>(await Diagnostics(controller).TestProvider("deezer", null, _providerAccountId));
 
@@ -1354,21 +1335,6 @@ public class ConfigControllerAuthorizationTests : IAsyncLifetime
             DetailsJson = JsonSerializer.Serialize(new ProviderCheckResult(key, revision, status)),
             CreatedAt = createdAt
         };
-
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AllstarrDbContext(options));
-    }
-
-    private sealed class HandlerHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
-    }
 
     private sealed class FixtureJsonHandler(string json) : HttpMessageHandler
     {

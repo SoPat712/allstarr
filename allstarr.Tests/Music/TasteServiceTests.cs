@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using allstarr.Core.Intelligence;
 using allstarr.Core.Music;
-using allstarr.Core.Operations;
 using allstarr.Core.Playback;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
@@ -350,15 +349,7 @@ public sealed partial class TasteServiceTests
         Assert.IsType<OkObjectResult>(await controller.Reset(new(true), default));
         Assert.Single((await fixture.Service.GetAsync(fixture.OtherUser)).Nudges);
         Assert.IsType<BadRequestObjectResult>(await controller.PutNudge(new("tag", "unknown", "more"), default));
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "unlinked",
-            UserId = "listener",
-            UserName = "Listener",
-            JellyfinAccessToken = "",
-            IsAdministrator = false,
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(null, token: "", sessionId: "unlinked");
         Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.Get(default)).StatusCode);
     }
 
@@ -658,10 +649,10 @@ public sealed partial class TasteServiceTests
         Assert.Equal(before + 2, await Revision());
     }
 
-    private sealed class Fixture(SqliteTestDatabase database, Factory factory, Clock clock, Guid user, Guid other) : IAsyncDisposable
+    private sealed class Fixture(SqliteTestDatabase database, Factory factory, TestClock clock, Guid user, Guid other) : IAsyncDisposable
     {
         public Factory Factory { get; } = factory;
-        public Clock Clock { get; } = clock;
+        public TestClock Clock { get; } = clock;
         public Guid User { get; } = user;
         public Guid OtherUser { get; } = other;
         public SharedTagStore Tags { get; } = new(factory, clock);
@@ -671,11 +662,11 @@ public sealed partial class TasteServiceTests
         {
             var database = await SqliteTestDatabase.CreateAsync();
             var factory = new Factory(database.Options);
-            var clock = new Clock();
+            var clock = new TestClock(new(2026, 10, 1, 12, 0, 0, TimeSpan.Zero));
             var user = Guid.NewGuid();
             var other = Guid.NewGuid();
             await using var db = factory.CreateDbContext();
-            foreach (var id in new[] { user, other }) db.Users.Add(new() { Id = id, DisplayName = "Listener", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "primary", BackendPrincipalId = id.ToString(), CreatedAt = clock.UtcNow, UpdatedAt = clock.UtcNow });
+            foreach (var id in new[] { user, other }) db.Users.Add(TestRows.User(id, id.ToString(), "Listener", at: clock.UtcNow, instance: "primary"));
             await db.SaveChangesAsync();
             return new(database, factory, clock, user, other);
         }
@@ -700,10 +691,6 @@ public sealed partial class TasteServiceTests
             await Service.ObservePlaybackAsync(Payload(PlaybackTransition.Stop, seconds), Track(song, duration), default);
         }
         public ValueTask DisposeAsync() => database.DisposeAsync();
-    }
-    private sealed class Clock : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = new(2026, 10, 1, 12, 0, 0, TimeSpan.Zero);
     }
     private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
     {

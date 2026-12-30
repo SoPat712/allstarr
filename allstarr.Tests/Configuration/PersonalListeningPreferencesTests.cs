@@ -1,4 +1,3 @@
-using allstarr.Core.Operations;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -9,8 +8,8 @@ namespace allstarr.Tests;
 public sealed class PersonalListeningPreferencesTests : IAsyncLifetime
 {
     private SqliteTestDatabase _database = null!;
-    private TestFactory _factory = null!;
-    private FakeClock _clock = null!;
+    private TestDbContextFactory _factory = null!;
+    private TestClock _clock = null!;
     private Guid _userA;
     private Guid _userB;
     private Guid _disabledUser;
@@ -482,18 +481,5 @@ public sealed class PersonalListeningPreferencesTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         if (_database is not null) await _database.DisposeAsync();
-    }
-
-    private sealed class FakeClock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = now;
-    }
-
-    private sealed class TestFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AllstarrDbContext(options));
     }
 }

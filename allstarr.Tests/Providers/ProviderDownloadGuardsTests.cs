@@ -1,10 +1,7 @@
 using allstarr.Core.Capabilities;
 using allstarr.Core.Downloads;
-using allstarr.Core.Operations;
 using allstarr.Core.Providers.Deezer;
 using allstarr.Core.Providers.Qobuz;
-using allstarr.Core.Storage;
-using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Tests;
 
@@ -17,7 +14,7 @@ public sealed class ProviderDownloadGuardsTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         database = await SqliteTestDatabase.CreateAsync();
-        guards = new ProviderDownloadGuards(new Factory(database.Options), new Clock());
+        guards = new ProviderDownloadGuards(new TestDbContextFactory(database.Options), new TestClock(new(2026, 12, 7, 18, 0, 0, TimeSpan.Zero)));
     }
 
     public async Task DisposeAsync() => await database.DisposeAsync();
@@ -66,17 +63,5 @@ public sealed class ProviderDownloadGuardsTests : IAsyncLifetime
     public void DeezerStopsOnlyWhenTheAccountLostTheFormatItIsSetTo(string wanted, bool? lossless, bool? highQuality, string? code)
     {
         Assert.Equal(code, DeezerMediaClient.AccountDowngrade(wanted, lossless, highQuality)?.Code);
-    }
-
-    private sealed class Clock : IPlatformClock
-    {
-        public DateTimeOffset UtcNow => new(2026, 12, 7, 18, 0, 0, TimeSpan.Zero);
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
     }
 }

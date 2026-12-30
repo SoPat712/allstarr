@@ -146,7 +146,7 @@ public sealed class ExtensionEngineConcurrencyTests : IDisposable
               }
             });
             """;
-        var sandboxes = Enumerable.Range(0, 4).Select(_ => new ExtensionSandbox(root, Manifest, script, new Factory(handler), NullLogger.Instance,
+        var sandboxes = Enumerable.Range(0, 4).Select(_ => new ExtensionSandbox(root, Manifest, script, new TestHttpClientFactory(handler), NullLogger.Instance,
             runtimeStateDirectory: root, engines: 4)).ToArray();
 
         var answers = await Task.WhenAll(Enumerable.Range(0, 160).Select(call => Task.Run(() =>
@@ -170,7 +170,7 @@ public sealed class ExtensionEngineConcurrencyTests : IDisposable
     private ExtensionSandbox Create(int engines, TimeProvider? clock = null)
     {
         Directory.CreateDirectory(root);
-        return new ExtensionSandbox(root, Manifest, Script, new Factory(handler), NullLogger.Instance,
+        return new ExtensionSandbox(root, Manifest, Script, new TestHttpClientFactory(handler), NullLogger.Instance,
             new ExtensionRuntimePermissionSet(new HashSet<string>(["https://catalog.example.test/"]),
                 new HashSet<string>(["token"]), new HashSet<string>()),
             runtimeStateDirectory: root, engines: engines, timeProvider: clock);
@@ -180,11 +180,6 @@ public sealed class ExtensionEngineConcurrencyTests : IDisposable
     {
         handler.Release.TrySetResult();
         if (Directory.Exists(root)) Directory.Delete(root, true);
-    }
-
-    private sealed class Factory(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 
     private sealed class HoldingHandler : HttpMessageHandler

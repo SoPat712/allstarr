@@ -27,7 +27,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var owner = (await factory.Services.GetRequiredService<BackendIdentityResolver>().ResolveAsync(new("Jellyfin", "listener")))!.UserId;
         await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
         var user = await db.Users.SingleAsync(item => item.Id == owner);
-        var account = new ProviderAccountRecord { Id = Guid.NewGuid(), OwnerUserId = owner, ProviderId = "spotify", Enabled = true, Revision = 1 };
+        var account = TestRows.Account(Guid.NewGuid(), owner, "spotify", revision: 1);
         db.ProviderAccounts.Add(account);
         var feed = new PersonalMix(Guid.NewGuid(), "external", "Discover Weekly", "From Spotify", 1, null,
             new(true, "Open to see songs from your service."), false, [])
@@ -131,7 +131,7 @@ public sealed partial class ProtocolRouteFixtureTests
         });
         db.LibraryTracks.Add(new() { Id = Guid.NewGuid(), OwnerUserId = owner, Protocol = "jellyfin", BackendInstanceId = "primary", BackendItemId = "native-mix-song", BackendLibraryId = "library", Revision = 1 });
 
-        var account = new ProviderAccountRecord { Id = Guid.NewGuid(), OwnerUserId = owner, ProviderId = "spotify", Enabled = true, Revision = 1 };
+        var account = TestRows.Account(Guid.NewGuid(), owner, "spotify", revision: 1);
         db.ProviderAccounts.Add(account);
 
         var addedFeedId = Guid.NewGuid();

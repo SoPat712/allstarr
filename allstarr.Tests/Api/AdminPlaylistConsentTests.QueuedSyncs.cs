@@ -250,16 +250,7 @@ public sealed partial class AdminPlaylistConsentTests
         bool enabled = true, PlaylistImportMode mode = PlaylistImportMode.Linked, string protocol = "jellyfin")
     {
         var now = DateTimeOffset.UtcNow;
-        var account = new ProviderAccountRecord
-        {
-            Id = Guid.CreateVersion7(),
-            OwnerUserId = owner,
-            ProviderId = "spotify",
-            Enabled = true,
-            DisplayName = "Fixture",
-            CreatedAt = now,
-            UpdatedAt = now
-        };
+        var account = TestRows.Account(Guid.CreateVersion7(), owner, "spotify", "Fixture", at: now);
         var schedule = new JobScheduleRecord
         {
             Id = Guid.CreateVersion7(),

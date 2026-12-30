@@ -26,7 +26,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = new ProtocolFactory("Jellyfin", _ => throw new InvalidOperationException(), services =>
         {
             services.RemoveAll<IHttpClientFactory>();
-            services.AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(backend));
+            services.AddSingleton<IHttpClientFactory>(new TestHttpClientFactory(backend));
             services.RemoveAll<IProtocolProviderGateway>();
             services.AddSingleton(gateway.Object);
         });
@@ -54,7 +54,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = new ProtocolFactory("Jellyfin", _ => throw new InvalidOperationException(), services =>
         {
             services.RemoveAll<IHttpClientFactory>();
-            services.AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(backend));
+            services.AddSingleton<IHttpClientFactory>(new TestHttpClientFactory(backend));
         });
         using var client = factory.CreateClient();
         factory.Services.GetRequiredService<DurableStorageState>().Set(DurableStorageReadiness.Ready);
@@ -78,7 +78,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = new ProtocolFactory("Jellyfin", _ => throw new InvalidOperationException(), services =>
         {
             services.RemoveAll<IHttpClientFactory>();
-            services.AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(backend));
+            services.AddSingleton<IHttpClientFactory>(new TestHttpClientFactory(backend));
         });
         using var client = factory.CreateClient();
         factory.Services.GetRequiredService<DurableStorageState>().Set(DurableStorageReadiness.Ready);
@@ -182,7 +182,7 @@ public sealed partial class ProtocolRouteFixtureTests
         using var factory = new ProtocolFactory("Jellyfin", _ => throw new InvalidOperationException(), services =>
         {
             services.RemoveAll<IHttpClientFactory>();
-            services.AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(backend));
+            services.AddSingleton<IHttpClientFactory>(new TestHttpClientFactory(backend));
         });
         using var client = factory.CreateClient();
         factory.Services.GetRequiredService<DurableStorageState>().Set(DurableStorageReadiness.Ready);

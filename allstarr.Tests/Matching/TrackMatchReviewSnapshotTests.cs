@@ -289,7 +289,7 @@ public sealed class TrackMatchReviewSnapshotTests
         var foreign = Guid.CreateVersion7();
         var account = Guid.CreateVersion7();
         db.Users.Add(new() { Id = foreign, DisplayName = "Other listener", Enabled = true });
-        db.ProviderAccounts.Add(new() { Id = account, OwnerUserId = foreign, ProviderId = "spotify", Enabled = true });
+        db.ProviderAccounts.Add(TestRows.Account(account, foreign, "spotify"));
         var foreignTrack = fixture.Snapshot("track", "private", "{\"Title\":\"Private title\",\"Artist\":\"Private artist\"}");
         foreignTrack.OwnerUserId = foreign;
         db.ExternalMetadataSnapshots.Add(foreignTrack);
@@ -402,8 +402,8 @@ public sealed class TrackMatchReviewSnapshotTests
         {
             var other = Guid.CreateVersion7();
             db.Users.Add(new() { Id = other, DisplayName = "Other listener", Enabled = true });
-            db.ProviderAccounts.AddRange(new ProviderAccountRecord { Id = own, OwnerUserId = fixture.Owner, ProviderId = "spotify", Enabled = true },
-                new ProviderAccountRecord { Id = foreign, OwnerUserId = other, ProviderId = "spotify", Enabled = true });
+            db.ProviderAccounts.AddRange(TestRows.Account(own, fixture.Owner, "spotify"),
+                TestRows.Account(foreign, other, "spotify"));
             db.ExternalMetadataSnapshots.AddRange(ownCopy, foreignCopy);
             // A large library of songs nobody asked about, none of them from an account.
             for (var index = 0; index < 400; index++)
@@ -413,7 +413,7 @@ public sealed class TrackMatchReviewSnapshotTests
         }
         var reads = new SnapshotReads();
         // Lists go to SQLite as one JSON value, as the application sends them.
-        var factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>()
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>()
             .UseSqlite(fixture.Database.ConnectionString, sqlite => sqlite.UseParameterizedCollectionMode(ParameterTranslationMode.Parameter))
             .AddInterceptors(new SqlitePragmaInterceptor(), reads).Options);
         var service = new TrackMatchCommandService(factory, new TrackMatchDecisionEngine(), new ProviderAccountResolver(factory),
@@ -486,7 +486,7 @@ public sealed class TrackMatchReviewSnapshotTests
     private sealed class Fixture(SqliteTestDatabase database) : IAsyncDisposable
     {
         private static readonly DateTimeOffset Now = new(2026, 10, 28, 12, 0, 0, TimeSpan.Zero);
-        public Factory Factory { get; } = new(database.Options);
+        public TestDbContextFactory Factory { get; } = new(database.Options);
         public SqliteTestDatabase Database => database;
         public Guid Owner { get; } = Guid.CreateVersion7();
         public Guid TrackId { get; private set; }
@@ -500,7 +500,7 @@ public sealed class TrackMatchReviewSnapshotTests
         {
             var fixture = new Fixture(await SqliteTestDatabase.CreateAsync());
             await using var db = fixture.Factory.CreateDbContext();
-            db.Users.Add(new() { Id = fixture.Owner, BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = "listener", DisplayName = "Listener", Enabled = true });
+            db.Users.Add(TestRows.User(fixture.Owner, "listener", "Listener", instance: "fixture"));
             var track = fixture.Snapshot("track", "source", "{\"Title\":\"Retained title\",\"Artist\":\"Retained artist\"}", at: Now);
             fixture.TrackId = track.Id;
             var media = fixture.Snapshot("track-media", "source", "{\"Title\":\"diagnostic\",\"Artist\":\"diagnostic\",\"DurationSeconds\":244.22,\"Media\":{\"MimeType\":\"audio/flac\",\"Container\":\"flac\",\"Codec\":\"flac\"}}");
@@ -590,29 +590,13 @@ public sealed class TrackMatchReviewSnapshotTests
             var gateway = new Mock<IProtocolProviderGateway>();
             gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>())).ReturnsAsync(new[] { "qobuz" });
             var http = new DefaultHttpContext();
-            http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-            {
-                SessionId = "fixture",
-                UserId = "listener",
-                UserName = "Listener",
-                IsAdministrator = false,
-                AllstarrUserId = Owner,
-                BackendType = "jellyfin",
-                BackendInstanceId = "fixture",
-                JellyfinAccessToken = "fixture",
-                ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-            };
+            http.SignIn(Owner, backendType: "jellyfin", instance: "fixture");
             return new(Service, gateway.Object, new AdminProtocolExecutionContextFactory(Factory, new SystemPlatformClock()),
                 Factory, null!, null!, new TrackMatchDecisionEngine(), null!, applicationCache: cache)
             { ControllerContext = new() { HttpContext = http } };
         }
 
         public ValueTask DisposeAsync() => database.DisposeAsync();
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
     }
 
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();

@@ -216,9 +216,9 @@ public sealed partial class DurableBackupServiceTests
         Assert.Single(Directory.GetFiles(_options.BackupDirectory, "*.zip"));
     }
 
-    private (DurableBackupService Service, DurableJobQueue Queue, BackupClock Clock) ScheduledService(allstarr.Core.ManagedFiles.IManagedFileOperations? files = null)
+    private (DurableBackupService Service, DurableJobQueue Queue, TestClock Clock) ScheduledService(allstarr.Core.ManagedFiles.IManagedFileOperations? files = null)
     {
-        var clock = new BackupClock { UtcNow = new(2026, 12, 31, 2, 59, 0, TimeSpan.Zero) };
+        var clock = new TestClock(new(2026, 12, 31, 2, 59, 0, TimeSpan.Zero));
         var options = new DurableJobOptions();
         var queue = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), clock);
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -244,5 +244,4 @@ public sealed partial class DurableBackupServiceTests
         IsAdministrator = true,
         ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
     };
-    private sealed class BackupClock : IPlatformClock { public DateTimeOffset UtcNow { get; set; } }
 }

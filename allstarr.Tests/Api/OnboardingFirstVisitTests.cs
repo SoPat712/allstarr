@@ -4,7 +4,6 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Configuration;
 using allstarr.Core.Identity;
 using allstarr.Core.Intelligence;
-using allstarr.Core.Operations;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Services.Admin;
@@ -30,8 +29,8 @@ public sealed class OnboardingFirstVisitTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _database = await SqliteTestDatabase.CreateAsync();
-        _factory = new TestFactory(_database.Options);
-        _onboarding = new OnboardingStateService(_factory, new FixedClock());
+        _factory = new TestDbContextFactory(_database.Options);
+        _onboarding = new OnboardingStateService(_factory, new TestClock(Now));
         await using var db = await _factory.CreateDbContextAsync();
         db.Users.AddRange(User(_listener, "avery"), User(_other, "robin"));
         await db.SaveChangesAsync();
@@ -86,7 +85,7 @@ public sealed class OnboardingFirstVisitTests : IAsyncLifetime
             db.ProviderAccounts.RemoveRange(db.ProviderAccounts);
             await db.SaveChangesAsync();
         }
-        _onboarding = new OnboardingStateService(_factory, new FixedClock());
+        _onboarding = new OnboardingStateService(_factory, new TestClock(Now));
         var later = await ReadAsync();
         Assert.False(later.Show);
         Assert.Empty(later.Steps);
@@ -244,7 +243,7 @@ public sealed class OnboardingFirstVisitTests : IAsyncLifetime
     }
 
     private async Task PickArtistsAsync(params string[] names) =>
-        await new DurableRuntimeSettingsService(_factory, new ConfigurationBuilder().Build(), new FixedClock(), new RuntimeSettingsChangeSignal())
+        await new DurableRuntimeSettingsService(_factory, new ConfigurationBuilder().Build(), new TestClock(Now), new RuntimeSettingsChangeSignal())
             .UpdateStartingArtistsAsync(_listener, names);
 
     private async Task AddAsync(params object[] records)
@@ -332,14 +331,4 @@ public sealed class OnboardingFirstVisitTests : IAsyncLifetime
     };
 
     public async Task DisposeAsync() => await _database.DisposeAsync();
-
-    private sealed class TestFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-    }
-
-    private sealed class FixedClock : IPlatformClock
-    {
-        public DateTimeOffset UtcNow => Now;
-    }
 }

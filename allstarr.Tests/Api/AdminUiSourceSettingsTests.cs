@@ -33,8 +33,7 @@ public sealed class AdminUiSourceSettingsTests
             Options.Create(new QobuzSettings()), manager,
             new ProviderAccountOptions(), null!, providerRegistry: registry)
         { ControllerContext = new() { HttpContext = new DefaultHttpContext { RequestServices = services } } };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        { SessionId = "fixture", UserId = "fixture", UserName = "Fixture", JellyfinAccessToken = "fixture", IsAdministrator = true, AllstarrUserId = Guid.NewGuid(), ExpiresAtUtc = DateTime.UtcNow.AddHours(1) };
+        controller.HttpContext.SignIn(Guid.NewGuid(), administrator: true, userId: "fixture", name: "Fixture");
         var schema = Assert.IsType<AdminUiSchemaResponse>(Assert.IsType<OkObjectResult>(await controller.GetSchema()).Value);
         var source = Assert.Single(schema.Providers, item => item.Id == "spicylyrics");
         Assert.Equal("/images/providers/spicylyrics.ico", source.LogoUrl);
@@ -101,16 +100,7 @@ public sealed class AdminUiSourceSettingsTests
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { RequestServices = services } }
         };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = "fixture",
-            UserName = "Fixture",
-            JellyfinAccessToken = "fixture",
-            IsAdministrator = true,
-            AllstarrUserId = Guid.CreateVersion7(),
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(Guid.CreateVersion7(), administrator: true, userId: "fixture", name: "Fixture");
         var schema = Assert.IsType<AdminUiSchemaResponse>(Assert.IsType<OkObjectResult>(await controller.GetSchema()).Value);
         var provider = Assert.Single(schema.Providers, item => item.Id == "spotify");
         Assert.Equal(expectedStatus, provider.Status);

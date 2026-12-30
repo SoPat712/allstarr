@@ -3,7 +3,6 @@ using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Downloads;
 using allstarr.Core.Storage;
-using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Tests;
 
@@ -168,18 +167,7 @@ public sealed class ProviderDownloadArtifactBindingTests
 
             await using (var db = await factory.CreateDbContextAsync())
             {
-                db.Users.Add(new UserRecord
-                {
-                    Id = userId,
-                    BackendType = "subsonic",
-                    BackendInstanceId = "primary",
-                    BackendPrincipalId = userId.ToString("N"),
-                    DisplayName = "Binding fixture",
-                    Enabled = true,
-                    CreatedAt = now,
-                    UpdatedAt = now,
-                    LastSeenAt = now
-                });
+                db.Users.Add(TestRows.User(userId, userId.ToString("N"), "Binding fixture", at: now, backend: "subsonic", instance: "primary"));
                 var job = DatabaseLineageConstraintTests.Job(jobId, userId, "binding-job", now);
                 if (accountId.HasValue)
                 {
@@ -189,17 +177,7 @@ public sealed class ProviderDownloadArtifactBindingTests
                 db.Jobs.Add(job);
                 if (accountId.HasValue)
                 {
-                    db.ProviderAccounts.Add(new ProviderAccountRecord
-                    {
-                        Id = accountId.Value,
-                        OwnerUserId = userId,
-                        ProviderId = Provider,
-                        DisplayName = "Binding account",
-                        Enabled = true,
-                        Revision = 0,
-                        CreatedAt = now,
-                        UpdatedAt = now
-                    });
+                    db.ProviderAccounts.Add(TestRows.Account(accountId.Value, userId, Provider, "Binding account", at: now));
                 }
                 await db.SaveChangesAsync();
             }
@@ -243,14 +221,5 @@ public sealed class ProviderDownloadArtifactBindingTests
                 Directory.Delete(Root, recursive: true);
             await database.DisposeAsync();
         }
-    }
-
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AllstarrDbContext(options));
     }
 }

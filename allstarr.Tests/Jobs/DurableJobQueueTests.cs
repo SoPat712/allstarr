@@ -22,18 +22,7 @@ public sealed partial class DurableJobQueueTests : IAsyncLifetime
         _database = await SqliteTestDatabase.CreateAsync();
         _factory = new TestDbContextFactory(_database.Options);
         await using var context = await _factory.CreateDbContextAsync();
-        context.Users.Add(new UserRecord
-        {
-            Id = _userId,
-            BackendType = "jellyfin",
-            BackendInstanceId = "fixture",
-            BackendPrincipalId = "fixture-user",
-            DisplayName = "Fixture user",
-            Enabled = true,
-            CreatedAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow,
-            LastSeenAt = DateTimeOffset.UtcNow
-        });
+        context.Users.Add(TestRows.User(_userId, "fixture-user", "Fixture user", at: DateTimeOffset.UtcNow, instance: "fixture"));
         await context.SaveChangesAsync();
         _clock = new FakeClock(new DateTimeOffset(2026, 7, 10, 12, 0, 0, TimeSpan.Zero));
         _options = new DurableJobOptions
@@ -93,18 +82,7 @@ public sealed partial class DurableJobQueueTests : IAsyncLifetime
         var secondUserId = Guid.CreateVersion7();
         await using (var setup = await _factory.CreateDbContextAsync())
         {
-            setup.Users.Add(new UserRecord
-            {
-                Id = secondUserId,
-                BackendType = "jellyfin",
-                BackendInstanceId = "fixture",
-                BackendPrincipalId = "second-fixture-user",
-                DisplayName = "Second fixture user",
-                Enabled = true,
-                CreatedAt = _clock.UtcNow,
-                UpdatedAt = _clock.UtcNow,
-                LastSeenAt = _clock.UtcNow
-            });
+            setup.Users.Add(TestRows.User(secondUserId, "second-fixture-user", "Second fixture user", at: _clock.UtcNow, instance: "fixture"));
             await setup.SaveChangesAsync();
         }
 
@@ -835,18 +813,7 @@ public sealed partial class DurableJobQueueTests : IAsyncLifetime
         var otherUser = Guid.CreateVersion7();
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = otherUser,
-                BackendType = "jellyfin",
-                BackendInstanceId = "fixture",
-                BackendPrincipalId = "other-retry-user",
-                DisplayName = "Other",
-                Enabled = true,
-                CreatedAt = _clock.UtcNow,
-                UpdatedAt = _clock.UtcNow,
-                LastSeenAt = _clock.UtcNow
-            });
+            db.Users.Add(TestRows.User(otherUser, "other-retry-user", "Other", at: _clock.UtcNow, instance: "fixture"));
             db.SecretReferences.Add(new SecretReferenceRecord
             {
                 Id = secretId,
@@ -907,18 +874,7 @@ public sealed partial class DurableJobQueueTests : IAsyncLifetime
         var other = Guid.CreateVersion7();
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = other,
-                BackendType = "jellyfin",
-                BackendInstanceId = "fixture",
-                BackendPrincipalId = "foreign-account-user",
-                DisplayName = "Other",
-                Enabled = true,
-                CreatedAt = _clock.UtcNow,
-                UpdatedAt = _clock.UtcNow,
-                LastSeenAt = _clock.UtcNow
-            });
+            db.Users.Add(TestRows.User(other, "foreign-account-user", "Other", at: _clock.UtcNow, instance: "fixture"));
             await db.SaveChangesAsync();
         }
         var authorizer = new DurableJobContextAuthorizer(_factory);
@@ -965,16 +921,7 @@ public sealed partial class DurableJobQueueTests : IAsyncLifetime
 
     private async Task<ProviderAccountRecord> AddProviderAccount(string providerId, Guid ownerUserId)
     {
-        var account = new ProviderAccountRecord
-        {
-            Id = Guid.CreateVersion7(),
-            OwnerUserId = ownerUserId,
-            ProviderId = providerId,
-            DisplayName = $"{providerId} fixture",
-            Enabled = true,
-            CreatedAt = _clock.UtcNow,
-            UpdatedAt = _clock.UtcNow
-        };
+        var account = TestRows.Account(Guid.CreateVersion7(), ownerUserId, providerId, $"{providerId} fixture", at: _clock.UtcNow);
         await using var context = await _factory.CreateDbContextAsync();
         context.ProviderAccounts.Add(account);
         await context.SaveChangesAsync();
@@ -1081,14 +1028,5 @@ public sealed partial class DurableJobQueueTests : IAsyncLifetime
                 throw;
             }
         }
-    }
-
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) => Task.FromResult(new AllstarrDbContext(options));
     }
 }

@@ -99,7 +99,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task JellyfinUntypedItemsRootDoesNotReplaceNativeFoldersWithSavedMusicRows()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var observed = new List<string>();
         using var factory = new ProtocolFactory("Jellyfin", request =>

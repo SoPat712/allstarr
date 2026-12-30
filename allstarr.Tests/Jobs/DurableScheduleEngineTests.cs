@@ -1,7 +1,6 @@
 using System.Text.Json;
 using allstarr.Core.Health;
 using allstarr.Core.Jobs;
-using allstarr.Core.Operations;
 using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
@@ -16,29 +15,18 @@ public sealed class DurableScheduleEngineTests : IAsyncLifetime
     private readonly Guid _schedule = Guid.CreateVersion7();
     private readonly Guid _link = Guid.CreateVersion7();
     private SqliteTestDatabase _database = null!;
-    private TestFactory _factory = null!;
-    private FakeClock _clock = null!;
+    private TestDbContextFactory _factory = null!;
+    private TestClock _clock = null!;
     private DurableScheduleEngine _engine = null!;
 
     public async Task InitializeAsync()
     {
         _database = await SqliteTestDatabase.CreateAsync();
-        _factory = new TestFactory(_database.Options);
+        _factory = new TestDbContextFactory(_database.Options);
         await using var db = await _factory.CreateDbContextAsync();
         var now = new DateTimeOffset(2026, 7, 10, 12, 0, 0, TimeSpan.Zero);
-        db.Users.Add(new UserRecord
-        {
-            Id = _user,
-            BackendType = "subsonic",
-            BackendInstanceId = "navidrome-main",
-            BackendPrincipalId = "scheduled-owner",
-            DisplayName = "Owner",
-            Enabled = true,
-            CreatedAt = now,
-            UpdatedAt = now,
-            LastSeenAt = now
-        });
-        db.ProviderAccounts.Add(new ProviderAccountRecord { Id = _account, OwnerUserId = _user, ProviderId = "spotify", DisplayName = "Source", Enabled = true, CreatedAt = now, UpdatedAt = now });
+        db.Users.Add(TestRows.User(_user, "scheduled-owner", "Owner", at: now, backend: "subsonic", instance: "navidrome-main"));
+        db.ProviderAccounts.Add(TestRows.Account(_account, _user, "spotify", "Source", at: now));
         db.JobSchedules.Add(NewSchedule(now));
         db.PlaylistLinks.Add(new PlaylistLinkRecord
         {
@@ -59,7 +47,7 @@ public sealed class DurableScheduleEngineTests : IAsyncLifetime
             UpdatedAt = now
         });
         await db.SaveChangesAsync();
-        _clock = new FakeClock(now);
+        _clock = new TestClock(now);
         var jobOptions = new DurableJobOptions();
         var queue = new DurableJobQueue(_factory, jobOptions, new JobPayloadPolicy(jobOptions), _clock);
         _engine = new DurableScheduleEngine(_factory, queue, _clock);
@@ -248,18 +236,7 @@ public sealed class DurableScheduleEngineTests : IAsyncLifetime
         var other = Guid.CreateVersion7();
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = other,
-                BackendType = "subsonic",
-                BackendInstanceId = "navidrome-main",
-                BackendPrincipalId = "someone-else",
-                DisplayName = "Other",
-                Enabled = true,
-                CreatedAt = _clock.UtcNow,
-                UpdatedAt = _clock.UtcNow,
-                LastSeenAt = _clock.UtcNow
-            });
+            db.Users.Add(TestRows.User(other, "someone-else", "Other", at: _clock.UtcNow, backend: "subsonic", instance: "navidrome-main"));
             await db.SaveChangesAsync();
         }
         // Another listener's personal account: enqueueing is refused, which turning the account on won't fix.
@@ -444,13 +421,6 @@ public sealed class DurableScheduleEngineTests : IAsyncLifetime
     }
 
     public async Task DisposeAsync() => await _database.DisposeAsync();
-    private sealed class TestFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AllstarrDbContext(options));
-    }
-    private sealed class FakeClock(DateTimeOffset now) : IPlatformClock { public DateTimeOffset UtcNow { get; set; } = now; }
     private sealed class EmptyServiceProvider : IServiceProvider { public object? GetService(Type serviceType) => null; }
     private sealed class CapturingOrchestration : IPlaylistOrchestrationService
     {

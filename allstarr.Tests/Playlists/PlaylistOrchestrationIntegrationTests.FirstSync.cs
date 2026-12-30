@@ -117,7 +117,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
 
     private PlaylistLinksController FirstSyncController()
     {
-        var clock = new Clock(_now);
+        var clock = new TestClock(_now);
         var options = new DurableJobOptions();
         var persistence = new PlaylistPersistenceService(_factory, new(_factory), clock, _trackMatches,
             new TestBackendLibraryAccess(_factory, "music"));

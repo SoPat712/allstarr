@@ -13,10 +13,10 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
     public async Task PublicationAndRematchChecksReadDecisionsWithoutTheirCandidateLists()
     {
         var probe = new MatchColumnProbe();
-        var factory = new DbFactory(new DbContextOptionsBuilder<AllstarrDbContext>()
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>()
             .UseSqlite(_database.ConnectionString).AddInterceptors(new SqlitePragmaInterceptor(), probe).Options);
         var service = new PlaylistOrchestrationService(factory, _source, new FakeTargetResolver(_target),
-            new PlaylistMaterializationPlanner(), new TrackMatchDecisionEngine(), _trackMatches, new Clock(_now),
+            new PlaylistMaterializationPlanner(), new TrackMatchDecisionEngine(), _trackMatches, new TestClock(_now),
             new KeyedAsyncLock(), new TestBackendLibraryAccess(factory, "music"),
             new CollectingLogger<PlaylistOrchestrationService>(_logs));
         _source.Snapshot = Snapshot("slim-decisions",
@@ -58,7 +58,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
             Assert.Contains(await db.TrackMatches.AsNoTracking().ToListAsync(),
                 item => item.LibraryTrackId != null && item.CandidateResultsJson.Length > 2);
         var probe = new MatchColumnProbe();
-        var factory = new DbFactory(new DbContextOptionsBuilder<AllstarrDbContext>()
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>()
             .UseSqlite(_database.ConnectionString).AddInterceptors(new SqlitePragmaInterceptor(), probe).Options);
         var access = new TestBackendLibraryAccess(factory, "music");
         var reader = new DurablePlaylistProjectionReader(factory, access);

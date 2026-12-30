@@ -32,15 +32,7 @@ public sealed partial class MigrationWizardFlowTests
             var secret = Guid.NewGuid();
             db.SecretReferences.Add(new() { Id = secret, UserId = owner, Purpose = "fixture" });
             selected.SecretReferenceId = secret;
-            db.ProviderAccounts.Add(new()
-            {
-                Id = Guid.NewGuid(),
-                OwnerUserId = other,
-                ProviderId = "apple-musickit",
-                Enabled = true,
-                Revision = 1,
-                DisplayName = "Other listener"
-            });
+            db.ProviderAccounts.Add(TestRows.Account(Guid.NewGuid(), other, "apple-musickit", "Other listener", revision: 1));
             await db.SaveChangesAsync();
         }
         gateway.Setup(item => item.SearchMatchingSongsAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<string>(), 15))

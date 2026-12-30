@@ -14,7 +14,7 @@ public sealed class ListeningHistoryEditsTests : IAsyncLifetime
     private readonly IntelligenceScope _scope;
     private readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private ListeningHistoryEdits _edits = null!;
 
     public ListeningHistoryEditsTests() => _scope = new(_listener, "jellyfin", "main");
@@ -176,12 +176,5 @@ public sealed class ListeningHistoryEditsTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         if (_database != null) await _database.DisposeAsync();
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
     }
 }

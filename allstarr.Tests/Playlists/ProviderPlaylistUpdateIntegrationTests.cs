@@ -1,7 +1,6 @@
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Jobs;
-using allstarr.Core.Operations;
 using allstarr.Core.Playlists;
 using allstarr.Core.Playlists.Sources;
 using allstarr.Core.Playlists.Targets;
@@ -23,12 +22,12 @@ public sealed class ProviderPlaylistUpdateIntegrationTests : IAsyncLifetime
     private readonly Guid _canonicalA = Guid.CreateVersion7();
     private readonly Guid _canonicalB = Guid.CreateVersion7();
     private SqliteTestDatabase _database = null!;
-    private DbFactory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private StatefulPlaylistCapability _provider = null!;
     private StatefulTarget _target = null!;
     private FakeRouter _router = null!;
     private ProviderPlaylistUpdateService _service = null!;
-    private Clock _clock = null!;
+    private TestClock _clock = null!;
 
     public async Task InitializeAsync()
     {
@@ -502,18 +501,6 @@ public sealed class ProviderPlaylistUpdateIntegrationTests : IAsyncLifetime
             .ToLowerInvariant();
 
     public async Task DisposeAsync() => await _database.DisposeAsync();
-
-    private sealed class Clock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; } = now;
-    }
-
-    private sealed class DbFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
-    }
 
     private sealed class EmptyServices : IServiceProvider
     {

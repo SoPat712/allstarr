@@ -5,8 +5,6 @@ using allstarr.Controllers;
 using allstarr.Core.Jobs;
 using allstarr.Core.Operations;
 using allstarr.Core.Settings;
-using allstarr.Core.Storage;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -20,7 +18,7 @@ public sealed class NewVersionCheckTests : IAsyncLifetime
 {
     private const string Releases = "https://github.com/SoPat712/allstarr/releases";
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private readonly GitHub _gitHub = new();
     private readonly LogLines _log = new();
 
@@ -205,15 +203,7 @@ public sealed class NewVersionCheckTests : IAsyncLifetime
     {
         var context = new DefaultHttpContext();
         if (administrator is { } value)
-            context.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-            {
-                SessionId = "session",
-                UserId = "fixture",
-                UserName = "Fixture",
-                IsAdministrator = value,
-                JellyfinAccessToken = "",
-                ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-            };
+            context.SignIn(null, administrator: value, userId: "fixture", name: "Fixture", token: "");
         return new(Check("3.0.0")) { ControllerContext = new() { HttpContext = context } };
     }
 
@@ -261,12 +251,5 @@ public sealed class NewVersionCheckTests : IAsyncLifetime
         public bool IsEnabled(LogLevel logLevel) => true;
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
             Lines.Add($"{logLevel}: {formatter(state, exception)}");
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AllstarrDbContext(options));
     }
 }

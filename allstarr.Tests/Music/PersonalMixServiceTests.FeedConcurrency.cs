@@ -226,15 +226,7 @@ public sealed partial class PersonalMixServiceTests
                 BackendPrincipalId = Guid.NewGuid().ToString()
             };
             if (listener != 0) db.Users.Add(user);
-            var account = new ProviderAccountRecord
-            {
-                Id = Guid.NewGuid(),
-                OwnerUserId = user.Id,
-                ProviderId = "spotify",
-                Enabled = true,
-                Revision = 1,
-                CreatedAt = clock.UtcNow
-            };
+            var account = TestRows.Account(Guid.NewGuid(), user.Id, "spotify", at: clock.UtcNow, revision: 1);
             db.ProviderAccounts.Add(account);
             var scope = FeedSnapshotHash($"{user.Id}:{user.BackendType}:{user.BackendInstanceId}:{user.BackendPrincipalId}");
             var cards = Enumerable.Range(0, cardsPerAccount).Select(index => new PersonalMix(

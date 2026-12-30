@@ -171,15 +171,7 @@ public sealed partial class TrackIdentityServiceTests
 
     private async Task<ProviderAccountRecord> SeedSharedAccount(string providerId)
     {
-        var account = new ProviderAccountRecord
-        {
-            Id = Guid.CreateVersion7(),
-            ProviderId = providerId,
-            DisplayName = $"{providerId} shared",
-            Enabled = true,
-            CreatedAt = _clock.UtcNow,
-            UpdatedAt = _clock.UtcNow
-        };
+        var account = TestRows.Account(Guid.CreateVersion7(), null, providerId, $"{providerId} shared", at: _clock.UtcNow);
         await using var context = await _factory.CreateDbContextAsync();
         context.ProviderAccounts.Add(account);
         await context.SaveChangesAsync();

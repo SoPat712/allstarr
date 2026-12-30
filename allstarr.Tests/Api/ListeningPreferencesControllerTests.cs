@@ -1,6 +1,5 @@
 using allstarr.Controllers;
 using allstarr.Core.Settings;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
@@ -181,16 +180,7 @@ public sealed class ListeningPreferencesControllerTests
         Guid? user, bool administrator)
     {
         var http = new DefaultHttpContext();
-        http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = "backend-user",
-            UserName = "Listener",
-            IsAdministrator = administrator,
-            AllstarrUserId = user,
-            JellyfinAccessToken = "fixture-token",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        http.SignIn(user, administrator, userId: "backend-user", token: "fixture-token");
         return new(settings) { ControllerContext = new ControllerContext { HttpContext = http } };
     }
 }

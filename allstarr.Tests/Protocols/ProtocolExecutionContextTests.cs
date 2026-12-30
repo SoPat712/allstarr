@@ -1,6 +1,5 @@
 using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Filters;
 using allstarr.Middleware;
@@ -33,7 +32,7 @@ public sealed class ProtocolExecutionContextTests
         http.Request.Headers.Authorization = "Bearer must-not-enter-context";
         var factory = new ProtocolExecutionContextFactory(
             new ProtocolExecutionOptions { OperationTimeoutSeconds = 20 },
-            new FakeClock(now),
+            new TestClock(now),
             new IdentityOptions { BackendInstanceId = "primary" });
 
         var context = factory.Create(
@@ -62,7 +61,7 @@ public sealed class ProtocolExecutionContextTests
         var http = new DefaultHttpContext { TraceIdentifier = "trace-unlinked" };
         var context = new ProtocolExecutionContextFactory(
             new ProtocolExecutionOptions(),
-            new FakeClock(DateTimeOffset.UtcNow),
+            new TestClock(DateTimeOffset.UtcNow),
             new IdentityOptions { BackendInstanceId = "primary" }).Create(
             http,
             ProtocolKind.Subsonic,
@@ -146,7 +145,7 @@ public sealed class ProtocolExecutionContextTests
         var now = new DateTimeOffset(2026, 7, 11, 20, 0, 0, TimeSpan.Zero);
         var context = new ProtocolExecutionContextFactory(
             new ProtocolExecutionOptions(),
-            new FakeClock(now),
+            new TestClock(now),
             new IdentityOptions { BackendInstanceId = "primary" }).Create(
             new DefaultHttpContext(),
             ProtocolKind.Jellyfin,
@@ -202,7 +201,7 @@ public sealed class ProtocolExecutionContextTests
         var filter = new ProtocolExecutionContextFilter(
             new ProtocolExecutionContextFactory(
                 new ProtocolExecutionOptions(),
-                new FakeClock(new DateTimeOffset(2026, 7, 11, 19, 0, 0, TimeSpan.Zero)),
+                new TestClock(new DateTimeOffset(2026, 7, 11, 19, 0, 0, TimeSpan.Zero)),
                 new IdentityOptions { BackendInstanceId = "primary" }),
             NullLogger<ProtocolExecutionContextFilter>.Instance,
             Moq.Mock.Of<allstarr.Core.Settings.IEffectiveProviderPolicyResolver>(Moq.MockBehavior.Strict));
@@ -250,7 +249,7 @@ public sealed class ProtocolExecutionContextTests
             var filter = new ProtocolExecutionContextFilter(
                 new ProtocolExecutionContextFactory(
                     new ProtocolExecutionOptions(),
-                    new FakeClock(new DateTimeOffset(2026, 7, 11, 19, 0, 0, TimeSpan.Zero)),
+                    new TestClock(new DateTimeOffset(2026, 7, 11, 19, 0, 0, TimeSpan.Zero)),
                     new IdentityOptions { BackendInstanceId = "primary" }),
                 NullLogger<ProtocolExecutionContextFilter>.Instance,
                 Moq.Mock.Of<allstarr.Core.Settings.IEffectiveProviderPolicyResolver>(Moq.MockBehavior.Strict));
@@ -280,7 +279,7 @@ public sealed class ProtocolExecutionContextTests
         var filter = new ProtocolExecutionContextFilter(
             new ProtocolExecutionContextFactory(
                 new ProtocolExecutionOptions(),
-                new FakeClock(DateTimeOffset.UtcNow),
+                new TestClock(DateTimeOffset.UtcNow),
                 new IdentityOptions { BackendInstanceId = "primary" }),
             NullLogger<ProtocolExecutionContextFilter>.Instance,
             Moq.Mock.Of<allstarr.Core.Settings.IEffectiveProviderPolicyResolver>(Moq.MockBehavior.Strict));
@@ -313,7 +312,7 @@ public sealed class ProtocolExecutionContextTests
         var filter = new ProtocolExecutionContextFilter(
             new ProtocolExecutionContextFactory(
                 new ProtocolExecutionOptions(),
-                new FakeClock(DateTimeOffset.UtcNow),
+                new TestClock(DateTimeOffset.UtcNow),
                 new IdentityOptions { BackendInstanceId = "primary" }),
             NullLogger<ProtocolExecutionContextFilter>.Instance,
             Moq.Mock.Of<allstarr.Core.Settings.IEffectiveProviderPolicyResolver>(Moq.MockBehavior.Strict));
@@ -369,10 +368,5 @@ public sealed class ProtocolExecutionContextTests
             [],
             new Dictionary<string, object?>(),
             controller: new object());
-    }
-
-    private sealed class FakeClock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; } = now;
     }
 }

@@ -1,12 +1,9 @@
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
-using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using allstarr.Models.Search;
-using Microsoft.EntityFrameworkCore;
 using Moq;
 
 namespace allstarr.Tests;
@@ -16,28 +13,18 @@ public sealed class LibraryAlbumLinksTests : IAsyncLifetime
     private const string Album = "0f8fad5b-d9cb-469f-a165-70867728950e";
     private readonly Guid _administrator = Guid.CreateVersion7();
     private readonly Guid _listener = Guid.CreateVersion7();
-    private readonly Clock _clock = new();
+    private readonly TestClock _clock = new(new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
     private SqliteTestDatabase _database = null!;
     private LibraryAlbumLinks _links = null!;
 
     public async Task InitializeAsync()
     {
         _database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(_database.Options);
+        var factory = new TestDbContextFactory(_database.Options);
         await using (var db = factory.CreateDbContext())
         {
             foreach (var id in new[] { _administrator, _listener })
-                db.Users.Add(new()
-                {
-                    Id = id,
-                    Enabled = true,
-                    BackendType = "jellyfin",
-                    BackendInstanceId = "main",
-                    BackendPrincipalId = id.ToString(),
-                    DisplayName = "Listener",
-                    CreatedAt = _clock.UtcNow,
-                    UpdatedAt = _clock.UtcNow
-                });
+                db.Users.Add(TestRows.User(id, id.ToString(), "Listener", at: _clock.UtcNow, instance: "main"));
             await db.SaveChangesAsync();
         }
         var access = new Mock<IBackendLibraryAccessResolver>();
@@ -120,14 +107,4 @@ public sealed class LibraryAlbumLinksTests : IAsyncLifetime
 
     private ProtocolExecutionContext Context(Guid owner) => new(ProtocolKind.Jellyfin, "main", owner.ToString(),
         new AllstarrPrincipal(owner, "jellyfin", "main", owner.ToString(), "Listener", owner == _administrator), "album-links", _clock.UtcNow.AddMinutes(10), default);
-
-    private sealed class Clock : IPlatformClock
-    {
-        public DateTimeOffset UtcNow => new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-    }
 }

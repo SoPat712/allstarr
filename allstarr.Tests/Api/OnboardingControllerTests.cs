@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Core.Configuration;
-using allstarr.Core.Operations;
 using allstarr.Core.Secrets;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
@@ -25,7 +24,7 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
     private readonly Guid _firstUserId = Guid.CreateVersion7();
     private readonly Guid _secondUserId = Guid.CreateVersion7();
     private SqliteTestDatabase _database = null!;
-    private TestFactory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private DurableRuntimeSettingsService _settings = null!;
     private LegacyEnvMigrationService _migration = null!;
     private OnboardingStateService _onboarding = null!;
@@ -34,7 +33,7 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
     {
         Directory.CreateDirectory(_root);
         _database = await SqliteTestDatabase.CreateAsync();
-        _factory = new TestFactory(_database.Options);
+        _factory = new TestDbContextFactory(_database.Options);
         await using var db = await _factory.CreateDbContextAsync();
         var now = DateTimeOffset.Parse("2026-07-14T12:00:00Z");
         db.Users.AddRange(
@@ -42,7 +41,7 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
             User(_secondUserId, "second-admin", "Second admin", enabled: true, now: now));
         await db.SaveChangesAsync();
 
-        var clock = new FixedClock(now);
+        var clock = new TestClock(now);
         _settings = new DurableRuntimeSettingsService(
             _factory,
             new ConfigurationBuilder().Build(),
@@ -96,7 +95,7 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
         Assert.Equal(OnboardingStateService.SchemaVersion, state.SchemaVersion);
         Assert.Equal(1, await db.AuditEvents.CountAsync(item => item.Action == "onboarding.complete"));
 
-        var restarted = new OnboardingStateService(_factory, new FixedClock(
+        var restarted = new OnboardingStateService(_factory, new TestClock(
             DateTimeOffset.Parse("2026-07-14T13:00:00Z")));
         var afterRestart = await restarted.GetAsync(_firstUserId);
         Assert.True(afterRestart.Completed);
@@ -198,7 +197,7 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
         Assert.Contains("apps", skipped.SkippedSteps);
         Assert.Equal("reviewed", skipped.Steps.Single(item => item.Id == "sources").State);
         Assert.False(skipped.Completed);
-        var restarted = new OnboardingStateService(_factory, new FixedClock(DateTimeOffset.UtcNow));
+        var restarted = new OnboardingStateService(_factory, new TestClock(DateTimeOffset.UtcNow));
         var resumed = await restarted.GetAsync(_firstUserId);
         Assert.Equal(skipped.Revision, resumed.Revision);
         Assert.Equal("skipped", resumed.Steps.Single(item => item.Id == "apps").State);
@@ -312,7 +311,7 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Storage:LegacyLayout"] = "true" })
             .Build();
-        var onboarding = new OnboardingStateService(_factory, new FixedClock(DateTimeOffset.UtcNow), configuration);
+        var onboarding = new OnboardingStateService(_factory, new TestClock(DateTimeOffset.UtcNow), configuration);
         await AssertUpgradeGuide(onboarding);
 
         await EnableIdentity(_firstUserId);
@@ -329,10 +328,10 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
             environment.EnvironmentName == "Development" && environment.ContentRootPath == Path.Combine(_root, "app"));
         var readable = new MountedLegacyEnvironment(host, null, () => new Dictionary<string, string> { ["Cache__LyricsDays"] = "21" });
         Assert.True(readable.IsAvailable);
-        await AssertUpgradeGuide(new OnboardingStateService(_factory, new FixedClock(DateTimeOffset.UtcNow), null, readable));
+        await AssertUpgradeGuide(new OnboardingStateService(_factory, new TestClock(DateTimeOffset.UtcNow), null, readable));
 
         var nothing = new MountedLegacyEnvironment(host, null, () => new Dictionary<string, string>());
-        var fresh = await new OnboardingStateService(_factory, new FixedClock(DateTimeOffset.UtcNow), null, nothing).GetAsync(_firstUserId);
+        var fresh = await new OnboardingStateService(_factory, new TestClock(DateTimeOffset.UtcNow), null, nothing).GetAsync(_firstUserId);
         Assert.Equal(SetupGuide.NewInstallSteps.Count, fresh.Steps.Count);
     }
 
@@ -484,18 +483,5 @@ public sealed class OnboardingControllerTests : IAsyncLifetime
         {
             Directory.Delete(_root, recursive: true);
         }
-    }
-
-    private sealed class TestFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
-    }
-
-    private sealed class FixedClock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = now;
     }
 }

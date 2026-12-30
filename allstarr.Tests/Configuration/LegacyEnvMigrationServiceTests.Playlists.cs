@@ -1,6 +1,5 @@
 using allstarr.Core.Playlists;
 using allstarr.Core.Playlists.Targets;
-using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Tests;
@@ -67,17 +66,7 @@ public sealed partial class LegacyEnvMigrationServiceTests
         var spotifyAccountId = Guid.CreateVersion7();
         await using (var connect = await _factory.CreateDbContextAsync())
         {
-            connect.ProviderAccounts.Add(new ProviderAccountRecord
-            {
-                Id = spotifyAccountId,
-                ProviderId = "spotify",
-                DisplayName = "Spotify",
-                OwnerUserId = _userId,
-                Enabled = true,
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow,
-                Revision = 1
-            });
+            connect.ProviderAccounts.Add(TestRows.Account(spotifyAccountId, _userId, "spotify", "Spotify", at: DateTimeOffset.UtcNow, revision: 1));
             await connect.SaveChangesAsync();
         }
 
@@ -129,16 +118,7 @@ public sealed partial class LegacyEnvMigrationServiceTests
         {
             foreach (var (id, enabled, age) in new[] { (newerOn, true, 2), (oldestOff, false, 0), (olderOn, true, 1) })
             {
-                seed.ProviderAccounts.Add(new ProviderAccountRecord
-                {
-                    Id = id,
-                    ProviderId = "spotify",
-                    DisplayName = "Spotify",
-                    Enabled = enabled,
-                    CreatedAt = start.AddDays(age),
-                    UpdatedAt = start.AddDays(age),
-                    Revision = 1
-                });
+                seed.ProviderAccounts.Add(TestRows.Account(id, null, "spotify", "Spotify", at: start.AddDays(age), revision: 1, enabled: enabled));
             }
             await seed.SaveChangesAsync();
         }

@@ -82,7 +82,7 @@ public sealed partial class PersonalMixServiceTests
         Assert.Equal(25, preview.Songs.Count);
         Assert.Equal(4, tagReads);
         Assert.Equal(1, probe.FullHistoryReads);
-        var baselineFactory = new Factory(database.Options);
+        var baselineFactory = new TestDbContextFactory(database.Options);
         var baselineTags = new SharedTagStore(baselineFactory, clock);
         var expected = await new TasteService(baselineFactory, baselineTags, clock).ScoreAsync(owner, songs["1"]);
         Assert.Equal(expected.Score, Assert.Single(preview.Songs, row => row.Song.Id == songs["1"].Id).Score, 10);
@@ -142,7 +142,7 @@ public sealed partial class PersonalMixServiceTests
         await taste.GetAsync(owner);
         // A tag saved in another database, as by a test running alongside, must not expire this listener's cached taste.
         await using (var elsewhere = await SqliteTestDatabase.CreateAsync())
-            await new SharedTagStore(new Factory(elsewhere.Options), clock).SaveAsync(SharedTagStore.RecordingKey(Guid.NewGuid()),
+            await new SharedTagStore(new TestDbContextFactory(elsewhere.Options), clock).SaveAsync(SharedTagStore.RecordingKey(Guid.NewGuid()),
                 [new("provider", [new("rock")], clock.UtcNow)], [], false, default);
         var reading = false;
         var tagReads = 0;

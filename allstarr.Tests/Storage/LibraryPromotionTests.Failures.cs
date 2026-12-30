@@ -3,7 +3,6 @@ using allstarr.Controllers;
 using allstarr.Core.Enrichment;
 using allstarr.Core.Operations;
 using allstarr.Core.Settings;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -161,18 +160,7 @@ public sealed partial class LibraryPromotionTests
         LibraryPromotionService? promotions = null)
     {
         var http = new DefaultHttpContext();
-        http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            AllstarrUserId = owner,
-            UserId = "principal",
-            BackendType = "jellyfin",
-            BackendInstanceId = "backend",
-            SessionId = "failure-session",
-            UserName = "Owner",
-            IsAdministrator = false,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        http.SignIn(owner, userId: "principal", name: "Owner", backendType: "jellyfin", instance: "backend", sessionId: "failure-session");
         return new(promotions ?? service, roots, new(factory, new SystemPlatformClock()), logger)
         { ControllerContext = new() { HttpContext = http } };
     }

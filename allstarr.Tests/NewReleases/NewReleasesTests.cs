@@ -12,7 +12,6 @@ using allstarr.Core.Jobs;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Matching;
 using allstarr.Core.Music;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Releases;
 using allstarr.Core.Routing;
@@ -33,8 +32,8 @@ namespace allstarr.Tests;
 public sealed partial class NewReleasesTests : IAsyncLifetime
 {
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
-    private readonly Clock _clock = new();
+    private TestDbContextFactory _factory = null!;
+    private readonly TestClock _clock = new(new(2026, 10, 28, 12, 0, 0, TimeSpan.Zero));
     private readonly Guid _first = Guid.CreateVersion7();
     private readonly Guid _second = Guid.CreateVersion7();
     private readonly Mock<IProviderRouter> _router = new();
@@ -57,18 +56,7 @@ public sealed partial class NewReleasesTests : IAsyncLifetime
         _factory = new(_database.Options);
         await using var db = _factory.CreateDbContext();
         foreach (var id in new[] { _first, _second })
-            db.Users.Add(new()
-            {
-                Id = id,
-                Enabled = true,
-                BackendType = "subsonic",
-                BackendInstanceId = "main",
-                BackendPrincipalId = id.ToString(),
-                DisplayName = "Listener",
-                CreatedAt = _clock.UtcNow,
-                UpdatedAt = _clock.UtcNow,
-                LastSeenAt = _clock.UtcNow
-            });
+            db.Users.Add(TestRows.User(id, id.ToString(), "Listener", at: _clock.UtcNow, backend: "subsonic", instance: "main"));
         await db.SaveChangesAsync();
         _settings.Setup(value => value.GetPreferencesAsync(It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PersonalListeningPreferences(new(), new(), true, "1"));
@@ -782,18 +770,8 @@ public sealed partial class NewReleasesTests : IAsyncLifetime
     {
         var controller = new NewReleasesController(_service, new(_factory, _clock), gateway, mixes, kept, settings)
         { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "release-actions",
-            UserId = _first.ToString(),
-            UserName = "Listener",
-            IsAdministrator = administrator,
-            BackendType = "subsonic",
-            BackendInstanceId = "main",
-            AllstarrUserId = _first,
-            JellyfinAccessToken = "",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(_first, administrator, userId: _first.ToString(), backendType: "subsonic", instance: "main", token: "",
+            sessionId: "release-actions");
         return controller;
     }
 
@@ -824,7 +802,7 @@ public sealed partial class NewReleasesTests : IAsyncLifetime
 
     private ReleaseArtworkController Artwork(IProtocolProviderGateway gateway, AdminAuthSession? session)
     {
-        var controller = new ReleaseArtworkController(new(_factory, _clock), gateway, _covers, new CoverClients(_coverSource),
+        var controller = new ReleaseArtworkController(new(_factory, _clock), gateway, _covers, new TestHttpClientFactory(_coverSource),
             NullLogger<ReleaseArtworkController>.Instance, _coverCache);
         controller.ControllerContext = new() { HttpContext = new DefaultHttpContext() };
         if (session != null) controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = session;
@@ -845,11 +823,6 @@ public sealed partial class NewReleasesTests : IAsyncLifetime
     };
 
     public Task DisposeAsync() => _database.DisposeAsync().AsTask();
-    private sealed class Clock : IPlatformClock { public DateTimeOffset UtcNow { get; set; } = new(2026, 10, 28, 12, 0, 0, TimeSpan.Zero); }
-    private sealed class CoverClients(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, false);
-    }
     private sealed class CoverHandler : HttpMessageHandler
     {
         public List<Uri> Requests { get; } = [];
@@ -864,10 +837,5 @@ public sealed partial class NewReleasesTests : IAsyncLifetime
             content.Headers.ContentType = new("image/png");
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
         }
-    }
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 }

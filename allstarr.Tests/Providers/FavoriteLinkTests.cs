@@ -410,7 +410,7 @@ public sealed class FavoriteLinkTests
         public static async Task<Fixture> CreateAsync()
         {
             var f = new Fixture(await SqliteTestDatabase.CreateAsync());
-            f.Jellyfin = new UserRecord { Id = Guid.NewGuid(), BackendType = "jellyfin", BackendInstanceId = "home", BackendPrincipalId = "private-jellyfin-principal", DisplayName = "Same name", Enabled = true, IsAdmin = true, LastSeenAt = f.Start, CreatedAt = f.Start, UpdatedAt = f.Start };
+            f.Jellyfin = TestRows.User(Guid.NewGuid(), "private-jellyfin-principal", "Same name", at: f.Start, admin: true, instance: "home");
             f.Subsonic = Copy(f.Jellyfin, Guid.NewGuid(), "private-subsonic-principal", "subsonic", false);
             await using var db = f.Factory.CreateDbContext();
             db.Users.AddRange(f.Jellyfin, f.Subsonic);

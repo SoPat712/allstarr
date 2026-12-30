@@ -12,7 +12,6 @@ using allstarr.Core.Playlists;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -54,7 +53,7 @@ public sealed partial class AdminUiActivityTests : IClassFixture<AdminUiActivity
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         var reads = new HomeReads();
-        var factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
             .AddInterceptors(reads).Options);
         var owner = Guid.CreateVersion7();
         var now = DateTimeOffset.UtcNow;
@@ -64,7 +63,7 @@ public sealed partial class AdminUiActivityTests : IClassFixture<AdminUiActivity
             await File.WriteAllBytesAsync(Path.Combine(downloadRoot, "cache", $"{index}.flac"), []);
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new() { Id = owner, DisplayName = "Listener", BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.Users.Add(TestRows.User(owner, owner.ToString("N"), "Listener", instance: "fixture"));
             for (var index = 0; index < 30; index++)
             {
                 db.Jobs.Add(HistoryJob(owner, "favorite.process", DurableJobState.Succeeded, "succeeded", now.AddDays(-2).AddSeconds(-index)));
@@ -157,16 +156,7 @@ public sealed partial class AdminUiActivityTests : IClassFixture<AdminUiActivity
             Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
             status, new ProviderAccountOptions(), matches)
         { ControllerContext = new() { HttpContext = new DefaultHttpContext { RequestServices = services } } };
-        overview.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = owner.ToString("N"),
-            UserName = "Listener",
-            AllstarrUserId = owner,
-            IsAdministrator = true,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        overview.HttpContext.SignIn(owner, administrator: true, userId: owner.ToString("N"));
         for (var run = 0; run < 3; run++)
         {
             reads.Commands.Clear();
@@ -216,19 +206,10 @@ public sealed partial class AdminUiActivityTests : IClassFixture<AdminUiActivity
         var other = Guid.CreateVersion7();
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new() { Id = other, DisplayName = "Other listener", BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = other.ToString("N") });
+            db.Users.Add(TestRows.User(other, other.ToString("N"), "Other listener", instance: "fixture"));
             await db.SaveChangesAsync();
         }
-        overview.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "other",
-            UserId = other.ToString("N"),
-            UserName = "Other listener",
-            AllstarrUserId = other,
-            IsAdministrator = false,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        overview.HttpContext.SignIn(other, userId: other.ToString("N"), name: "Other listener", sessionId: "other");
         using var scoped = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(await overview.GetHome()).Value));
         Assert.Equal(0, scoped.RootElement.GetProperty("stats").GetProperty("currentWeekListens").GetInt32());
         Assert.Equal(0, scoped.RootElement.GetProperty("stats").GetProperty("scrobbleDeliveries").GetInt32());
@@ -241,11 +222,11 @@ public sealed partial class AdminUiActivityTests : IClassFixture<AdminUiActivity
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         var reads = new HomeReads();
-        var factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(reads).Options);
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(reads).Options);
         var owner = Guid.CreateVersion7();
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new() { Id = owner, BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = "listener", DisplayName = "Listener" });
+            db.Users.Add(TestRows.User(owner, "listener", "Listener", instance: "fixture"));
             await SeedHomePlaylistsAsync(db, owner);
         }
         var access = HomeLibraryAccess();
@@ -265,11 +246,11 @@ public sealed partial class AdminUiActivityTests : IClassFixture<AdminUiActivity
     public async Task HomeReadsItsSchemaPlaylistsAndActivityAtTheSameTime()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.CreateVersion7();
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new() { Id = owner, DisplayName = "Listener", BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = owner.ToString("N") });
+            db.Users.Add(TestRows.User(owner, owner.ToString("N"), "Listener", instance: "fixture"));
             await SeedHomePlaylistsAsync(db, owner);
         }
         // Each part waits at this meeting point; it only opens when all three are waiting together.
@@ -305,16 +286,7 @@ public sealed partial class AdminUiActivityTests : IClassFixture<AdminUiActivity
             Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
             status, new ProviderAccountOptions(), matches, effectivePolicies: policies.Object)
         { ControllerContext = new() { HttpContext = new DefaultHttpContext { RequestServices = services } } };
-        overview.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = owner.ToString("N"),
-            UserName = "Listener",
-            AllstarrUserId = owner,
-            IsAdministrator = true,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        overview.HttpContext.SignIn(owner, administrator: true, userId: owner.ToString("N"));
 
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(await overview.GetHome()).Value));
 

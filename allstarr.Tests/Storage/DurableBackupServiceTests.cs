@@ -7,7 +7,6 @@ using allstarr.Core.Operations;
 using allstarr.Core.Secrets;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
@@ -31,18 +30,7 @@ public sealed partial class DurableBackupServiceTests : IAsyncLifetime
         _factory = new TestDbContextFactory(_database.Options);
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = _userId,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backup-fixture",
-                BackendPrincipalId = "listener",
-                DisplayName = "Listener",
-                Enabled = true,
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow,
-                LastSeenAt = DateTimeOffset.UtcNow
-            });
+            db.Users.Add(TestRows.User(_userId, "listener", "Listener", at: DateTimeOffset.UtcNow, instance: "backup-fixture"));
             db.RuntimeSettings.Add(new RuntimeSettingRecord
             {
                 Id = Guid.CreateVersion7(),
@@ -296,18 +284,7 @@ public sealed partial class DurableBackupServiceTests : IAsyncLifetime
     {
         var controller = new StorageController(_state, service ?? Service(), _options) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
         if (administrator.HasValue)
-            controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-            {
-                SessionId = "fixture",
-                UserId = "listener",
-                BackendType = "Jellyfin",
-                BackendInstanceId = "backup-fixture",
-                AllstarrUserId = _userId,
-                UserName = "fixture",
-                IsAdministrator = administrator.Value,
-                JellyfinAccessToken = "fixture",
-                ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-            };
+            controller.HttpContext.SignIn(_userId, administrator: administrator.Value, name: "fixture", instance: "backup-fixture");
         return controller;
     }
     private DurableBackupService Service() => new(_factory, _options, _state, _secrets);
@@ -319,9 +296,4 @@ public sealed partial class DurableBackupServiceTests : IAsyncLifetime
         await stream.WriteAsync(bytes);
     }
     public async Task DisposeAsync() => await _database.DisposeAsync();
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(new AllstarrDbContext(options));
-    }
 }

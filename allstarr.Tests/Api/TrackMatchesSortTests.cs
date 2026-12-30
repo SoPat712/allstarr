@@ -5,10 +5,8 @@ using allstarr.Core.Matching;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using Moq;
 
 namespace allstarr.Tests;
@@ -20,7 +18,7 @@ public sealed class TrackMatchesSortTests : IAsyncLifetime
     private readonly Mock<ITrackMatchRepository> repository = new();
     private readonly Mock<IProtocolProviderGateway> gateway = new();
     private SqliteTestDatabase database = null!;
-    private Factory factory = null!;
+    private TestDbContextFactory factory = null!;
     private TrackMatchReviewData review = null!;
 
     private delegate bool TryGetProvider(string providerId, out ProviderDescriptor? descriptor);
@@ -31,15 +29,7 @@ public sealed class TrackMatchesSortTests : IAsyncLifetime
         factory = new(database.Options);
         await using (var db = factory.CreateDbContext())
         {
-            db.Users.Add(new()
-            {
-                Id = owner,
-                DisplayName = "Listener",
-                Enabled = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "fixture",
-                BackendPrincipalId = "listener"
-            });
+            db.Users.Add(TestRows.User(owner, "listener", "Listener", instance: "fixture"));
             await db.SaveChangesAsync();
         }
         var track = new LibraryTrackRecord
@@ -144,18 +134,7 @@ public sealed class TrackMatchesSortTests : IAsyncLifetime
     private TrackMatchesController Controller()
     {
         var http = new DefaultHttpContext();
-        http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = "listener",
-            UserName = "Listener",
-            IsAdministrator = false,
-            BackendType = "jellyfin",
-            BackendInstanceId = "fixture",
-            AllstarrUserId = owner,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        http.SignIn(owner, backendType: "jellyfin", instance: "fixture");
         var names = new Dictionary<string, string> { ["deezer"] = "Wave", ["qobuz"] = "Air" };
         var registry = new Mock<IProviderRegistry>();
         registry.Setup(item => item.TryGet(It.IsAny<string>(), out It.Ref<ProviderDescriptor?>.IsAny))
@@ -169,11 +148,5 @@ public sealed class TrackMatchesSortTests : IAsyncLifetime
         return new TrackMatchesController(repository.Object, gateway.Object, new(factory, new SystemPlatformClock()),
             factory, null!, null!, new TrackMatchDecisionEngine(), null!, providerRegistry: registry.Object)
         { ControllerContext = new() { HttpContext = http } };
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 }

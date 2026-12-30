@@ -23,18 +23,7 @@ public sealed class PlaybackTrackResolverReadTests : IAsyncLifetime
         var seeding = new Factory(database.Options, null);
         await using var db = await seeding.CreateDbContextAsync();
         var now = DateTimeOffset.UtcNow;
-        db.Users.Add(new()
-        {
-            Id = user,
-            BackendType = "jellyfin",
-            BackendInstanceId = "backend",
-            BackendPrincipalId = "principal",
-            DisplayName = "Listener",
-            Enabled = true,
-            CreatedAt = now,
-            UpdatedAt = now,
-            LastSeenAt = now
-        });
+        db.Users.Add(TestRows.User(user, "principal", "Listener", at: now));
         for (var index = 0; index < OtherSongs; index++)
             db.LibraryTracks.Add(Track(Guid.CreateVersion7(), $"other-{index:D4}", $"Other {index}",
                 $"{{\"deezer\":\"other-{index}\",\"spotify\":\"providerXtrack\"}}", now));

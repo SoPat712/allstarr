@@ -97,17 +97,7 @@ public sealed class ProviderAccountCheckRunnerTests
         var listener = Guid.CreateVersion7();
         await using (var db = factory.CreateDbContext())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = listener,
-                BackendType = "jellyfin",
-                BackendInstanceId = "fixture",
-                BackendPrincipalId = "listener-fixture",
-                DisplayName = "Fixture listener",
-                Enabled = true,
-                CreatedAt = time.GetUtcNow(),
-                UpdatedAt = time.GetUtcNow()
-            });
+            db.Users.Add(TestRows.User(listener, "listener-fixture", "Fixture listener", at: time.GetUtcNow(), instance: "fixture"));
             db.RuntimeSettings.Add(new RuntimeSettingRecord
             {
                 Id = Guid.CreateVersion7(),
@@ -476,16 +466,7 @@ public sealed class ProviderAccountCheckRunnerTests
         var account = managed ? Account("fixture-stream", true) : null;
         await using (var db = factory.CreateDbContext())
         {
-            db.Users.Add(new()
-            {
-                Id = user,
-                Enabled = true,
-                IsAdmin = true,
-                DisplayName = "Fixture",
-                BackendType = "jellyfin",
-                BackendInstanceId = "fixture",
-                BackendPrincipalId = "fixture"
-            });
+            db.Users.Add(TestRows.User(user, "fixture", "Fixture", admin: true, instance: "fixture"));
             if (account != null) db.ProviderAccounts.Add(account);
             db.CanonicalRecordings.Add(new() { Id = recording, CreatedByUserId = user, Revision = 1 });
             for (var i = 0; i < 3; i++)
@@ -560,16 +541,7 @@ public sealed class ProviderAccountCheckRunnerTests
         Assert.Equal("recorded", scheduled.Outcome);
         var controller = new ProviderDiagnosticsController(factory, media, Mock.Of<IEffectiveProviderPolicyResolver>(), registry)
         { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = "other-admin",
-            UserName = "Fixture",
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1),
-            IsAdministrator = true,
-            AllstarrUserId = Guid.NewGuid()
-        };
+        controller.HttpContext.SignIn(Guid.NewGuid(), administrator: true, userId: "other-admin", name: "Fixture");
         foreach (var provider in new[] { "lrcred", "lrclib", "lyricsplus", "musixmatch", "spotify", "fixture-metadata" })
             ledger.AuditEvents.Add(new()
             {
@@ -618,16 +590,7 @@ public sealed class ProviderAccountCheckRunnerTests
         var recording = Guid.CreateVersion7();
         await using (var db = factory.CreateDbContext())
         {
-            db.Users.Add(new()
-            {
-                Id = user,
-                Enabled = true,
-                IsAdmin = true,
-                DisplayName = "Fixture",
-                BackendType = "jellyfin",
-                BackendInstanceId = "fixture",
-                BackendPrincipalId = "fixture"
-            });
+            db.Users.Add(TestRows.User(user, "fixture", "Fixture", admin: true, instance: "fixture"));
             db.CanonicalRecordings.Add(new() { Id = recording, CreatedByUserId = user });
             db.ProviderTrackIdentities.Add(new()
             {
@@ -786,14 +749,12 @@ public sealed class ProviderAccountCheckRunnerTests
         var services = new ServiceCollection();
         if (registry != null) services.AddSingleton(registry);
         configureServices?.Invoke(services);
-        return new(config, new HttpFactory(handler), NullLogger<ProviderStatusManager>.Instance,
+        return new(config, new TestHttpClientFactory(handler), NullLogger<ProviderStatusManager>.Instance,
             Options.Create(new SpotifyApiSettings()), Options.Create(new AppleDownloadSettings()),
             Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
             services: services.BuildServiceProvider(), clock: new Clock(time));
     }
     private sealed class Clock(TimeProvider time) : IPlatformClock { public DateTimeOffset UtcNow => time.GetUtcNow(); }
-    private sealed class HttpFactory(HttpMessageHandler handler) : IHttpClientFactory
-    { public HttpClient CreateClient(string name) => new(handler, false); }
     private sealed class Handler : HttpMessageHandler
     {
         public bool Healthy = true;

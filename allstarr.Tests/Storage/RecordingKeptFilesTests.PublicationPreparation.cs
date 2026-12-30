@@ -18,7 +18,7 @@ public sealed partial class RecordingKeptFilesTests
     {
         var publication = await SeedRetentionPublicationAsync(10_000, rematch);
         var barrier = new RetentionPreparationBarrier();
-        factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>().UseSqlite(database.ConnectionString)
+        factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>().UseSqlite(database.ConnectionString)
             .AddInterceptors(new SqlitePragmaInterceptor(), barrier).Options);
         var orchestration = RetentionOrchestration();
         var (_, _, _, favorites) = CreateInterestPipeline();
@@ -68,7 +68,7 @@ public sealed partial class RecordingKeptFilesTests
             (await edit.TrackMatches.SingleAsync()).CanonicalRecordingId = recordingId;
             await edit.SaveChangesAsync();
         });
-        factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>().UseSqlite(database.ConnectionString)
+        factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>().UseSqlite(database.ConnectionString)
             .AddInterceptors(new SqlitePragmaInterceptor(), boundary, probe).Options);
 
         await PublishRetentionAsync(RetentionOrchestration(), publication, rematch, default);

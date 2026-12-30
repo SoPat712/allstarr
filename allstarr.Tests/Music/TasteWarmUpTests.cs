@@ -29,7 +29,7 @@ public sealed class TasteWarmUpTests
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         var gate = new FirstReadGate();
-        var factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(gate).Options);
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(gate).Options);
         var clock = new Clock(new ManualTimeProvider());
         var analysis = new AudioMuseDiscovery(factory, null!, null!, null!, null!, null!, null!, null!, null!, null!);
         var sound = new SoundProfileService(factory, new Mock<IEffectiveProviderPolicyResolver>().Object, clock, analysis);
@@ -54,7 +54,7 @@ public sealed class TasteWarmUpTests
         await using var database = await SqliteTestDatabase.CreateAsync();
         var time = new ManualTimeProvider(DateTimeOffset.Parse("2026-11-09T12:00:00Z"));
         var clock = new Clock(time);
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var recent = Guid.NewGuid();
         var boundary = Guid.NewGuid();
         var cutoff = clock.UtcNow.AddSeconds(1).AddDays(-14);
@@ -179,11 +179,11 @@ public sealed class TasteWarmUpTests
         await using var database = await SqliteTestDatabase.CreateAsync();
         var clock = new Clock(new ManualTimeProvider(DateTimeOffset.Parse("2026-11-09T12:00:00Z")));
         var snapshots = new SnapshotReads();
-        var factory = new Factory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(snapshots).Options);
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(snapshots).Options);
         var user = Guid.NewGuid();
         await using (var db = factory.CreateDbContext())
         {
-            db.Users.Add(new() { Id = user, BackendType = "jellyfin", BackendInstanceId = "main", BackendPrincipalId = "listener", DisplayName = "Listener", Enabled = true });
+            db.Users.Add(TestRows.User(user, "listener", "Listener", instance: "main"));
             db.PlaylistLinks.Add(new()
             {
                 Id = Guid.CreateVersion7(),
@@ -257,11 +257,6 @@ public sealed class TasteWarmUpTests
         new(user, "jellyfin", "main", user.ToString(), "Listener", false), "warm-test", clock.UtcNow.AddMinutes(5), default);
 
     private sealed class Clock(TimeProvider time) : IPlatformClock { public DateTimeOffset UtcNow => time.GetUtcNow(); }
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-    }
     private sealed class Lifetime : IHostApplicationLifetime, IDisposable
     {
         public CancellationTokenSource Started { get; } = new();

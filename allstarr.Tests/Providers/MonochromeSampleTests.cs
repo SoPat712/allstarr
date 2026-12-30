@@ -15,7 +15,7 @@ public sealed class MonochromeSampleTests
     {
         var searches = 0;
         var media = 0;
-        using var http = new HttpClient(new Handler(request =>
+        using var http = new HttpClient(new StubHttpHandler(request =>
         {
             if (request.RequestUri!.AbsolutePath == "/default/search/tracks")
             {
@@ -38,7 +38,7 @@ public sealed class MonochromeSampleTests
     public async Task Health_OutageKeepsSourceReasonAfterThreeSearches()
     {
         var calls = 0;
-        using var http = new HttpClient(new Handler(_ => { calls++; return new(HttpStatusCode.ServiceUnavailable); }));
+        using var http = new HttpClient(new StubHttpHandler(_ => { calls++; return new(HttpStatusCode.ServiceUnavailable); }));
         var result = await new MonochromeHealthCapabilityAdapter(new(http)).ProbeAsync(Context(), new(ProviderCapabilityKind.Streaming));
         Assert.Equal(ProviderProbeStatus.Unavailable, result.RequireValue().Status);
         Assert.Equal("transient-failure", result.RequireValue().SafeCode);
@@ -48,10 +48,4 @@ public sealed class MonochromeSampleTests
     private static ProviderExecutionContext Context() => new(new(ProviderActorKind.PublicRead, null), "monochrome", null,
         new(new(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true), ProviderExplicitContentPolicy.Allow,
             true, true, false, ["monochrome"]), "sample-check", "sample-check", DateTimeOffset.UtcNow.AddMinutes(1), default);
-
-    private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(respond(request));
-    }
 }

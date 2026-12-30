@@ -12,7 +12,6 @@ using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -57,18 +56,8 @@ public sealed partial class ProtocolRouteFixtureTests
         var user = await db.Users.SingleAsync(item => item.Id == link.OwnerUserId);
         var admin = ActivatorUtilities.CreateInstance<MixesController>(factory.Services);
         admin.ControllerContext = new() { HttpContext = new DefaultHttpContext { RequestServices = factory.Services } };
-        admin.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = user.BackendPrincipalId,
-            UserName = "Listener",
-            AllstarrUserId = user.Id,
-            BackendType = user.BackendType,
-            BackendInstanceId = user.BackendInstanceId,
-            IsAdministrator = user.IsAdmin,
-            JellyfinAccessToken = "listener-token",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        admin.HttpContext.SignIn(user.Id, administrator: user.IsAdmin, userId: user.BackendPrincipalId, backendType: user.BackendType,
+            instance: user.BackendInstanceId, token: "listener-token");
         var dashboard = JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(await admin.List()).Value)
             .EnumerateArray().Single(item => item.GetProperty("Id").GetGuid() == link.Id);
         Assert.Equal(expectedId, dashboard.GetProperty("playlistId").GetString());
@@ -222,7 +211,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var owner = (await factory.Services.GetRequiredService<BackendIdentityResolver>().ResolveAsync(new("Jellyfin", "listener")))!.UserId;
         await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
         var user = await db.Users.SingleAsync(item => item.Id == owner);
-        var account = new ProviderAccountRecord { Id = Guid.NewGuid(), OwnerUserId = owner, ProviderId = "spotify", Enabled = true, Revision = 1 };
+        var account = TestRows.Account(Guid.NewGuid(), owner, "spotify", revision: 1);
         db.ProviderAccounts.Add(account);
         var link = new PlaylistLinkRecord
         {

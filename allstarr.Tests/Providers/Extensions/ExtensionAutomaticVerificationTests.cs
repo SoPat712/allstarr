@@ -218,16 +218,11 @@ public sealed partial class ExtensionAutomaticVerificationTests : IDisposable
 
     private ExtensionSignedSessionClient Client(string appVersion = "fixture@1") => new(
             SessionConfig(appVersion),
-            new Factory(_handler), _protector, new HashSet<string>(["https://api.zarz.moe/"]), _root, "fixture", timeProvider: _clock);
+            new TestHttpClientFactory(_handler), _protector, new HashSet<string>(["https://api.zarz.moe/"]), _root, "fixture", timeProvider: _clock);
 
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, true);
-    }
-
-    private sealed class Factory(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, false);
     }
 
     private sealed class Handler : HttpMessageHandler

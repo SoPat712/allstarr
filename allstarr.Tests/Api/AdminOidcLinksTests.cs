@@ -29,7 +29,7 @@ public sealed class AdminOidcLinksTests
     public async Task LinkRequiresExactIdentity_RevalidatesBackend_AndRevokesSessions(string backendName)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        IDbContextFactory<AllstarrDbContext> factory = new Factory(database.Options);
+        IDbContextFactory<AllstarrDbContext> factory = new TestDbContextFactory(database.Options);
         var options = new IdentityOptions();
         var state = new DurableStorageState(new() { DataDirectory = database.StorageOptions.DataDirectory, DatabaseFileName = database.StorageOptions.DatabaseFileName });
         state.Set(DurableStorageReadiness.Ready);
@@ -52,7 +52,7 @@ public sealed class AdminOidcLinksTests
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Backend:Type"] = backendName }).Build();
             var jellyfin = new JellyfinSettings { Url = "http://native.test" };
             var subsonic = new SubsonicSettings { Url = "http://native.test" };
-            var native = new AdminOidcBackendAuthentication(configuration, Options.Create(jellyfin), Options.Create(subsonic), new Clients(handler));
+            var native = new AdminOidcBackendAuthentication(configuration, Options.Create(jellyfin), Options.Create(subsonic), new TestHttpClientFactory(handler));
             var sessions = new AdminAuthSessionService(new EfAdminAuthSessionStore(factory), new EphemeralDataProtectionProvider(),
                 NullLogger<AdminAuthSessionService>.Instance, factory, oidc, native, options);
             var links = new AdminOidcLinks(factory, secrets, options, native, identities, sessions);
@@ -111,7 +111,7 @@ public sealed class AdminOidcLinksTests
             };
             Assert.IsType<BadRequestObjectResult>(await oidcController.Unlink(default));
             var authController = new AdminAuthController(Options.Create(jellyfin), Options.Create(subsonic), configuration,
-                new Clients(handler), sessions, NullLogger<AdminAuthController>.Instance, null!, identities,
+                new TestHttpClientFactory(handler), sessions, NullLogger<AdminAuthController>.Instance, null!, identities,
                 oidcOptions: oidc, oidcLinks: links, antiforgery: csrf.Object)
             {
                 ControllerContext = new() { HttpContext = requestContext }
@@ -126,16 +126,6 @@ public sealed class AdminOidcLinksTests
             Assert.NotNull((await context.SecretReferences.SingleAsync()).RevokedAt);
         }
         finally { root.Delete(true); }
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-    }
-
-    private sealed class Clients(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, false);
     }
 
     private sealed class NativeHandler(string backend) : HttpMessageHandler

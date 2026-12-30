@@ -1,9 +1,7 @@
 using allstarr.Core.Providers.Lyrics;
 using System.Text.Json;
 using allstarr.Controllers;
-using allstarr.Services.Admin;
 using allstarr.Core.Storage;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
@@ -18,16 +16,7 @@ public sealed class ChallengeSolverControllerTests
     {
         var controller = new ChallengeSolverController(null!, null!)
         { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
-        if (signedIn) controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = "listener",
-            UserName = "Listener",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1),
-            JellyfinAccessToken = "fixture-token",
-            IsAdministrator = false,
-            AllstarrUserId = Guid.NewGuid()
-        };
+        if (signedIn) controller.HttpContext.SignIn(Guid.NewGuid(), token: "fixture-token");
         Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.Test(new("http://solver:8191", 60))).StatusCode);
     }
     [Theory]
@@ -57,20 +46,9 @@ public sealed class ChallengeSolverControllerTests
         var transport = new HealthHandler();
         var solver = new CloudflareChallengeSolver(new HttpClient(transport),
             _ => Task.FromResult(new ChallengeSolverOptions("", 60)));
-        var controller = new ChallengeSolverController(solver, new Factory(database.Options))
+        var controller = new ChallengeSolverController(solver, new TestDbContextFactory(database.Options))
         { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = "owner",
-            UserName = "Owner",
-            BackendType = "Jellyfin",
-            BackendInstanceId = "fixture",
-            JellyfinAccessToken = "fixture-token",
-            IsAdministrator = true,
-            AllstarrUserId = id,
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(id, administrator: true, userId: "owner", name: "Owner", instance: "fixture", token: "fixture-token");
         var result = await controller.Test(new("http://solver:8191", 60));
         if (active)
         {
@@ -86,10 +64,6 @@ public sealed class ChallengeSolverControllerTests
         Assert.Equal(active ? 1 : 0, transport.Calls);
     }
 
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-    }
     private sealed class HealthHandler : HttpMessageHandler
     {
         public int Calls;

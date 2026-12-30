@@ -177,14 +177,8 @@ public sealed class PlaylistUrlResolverTests
                 "1", ["getUserPlaylists", "getPlaylistTracks"], [ProviderAccountScope.Personal])], new()), [capability])]);
         var router = new Mock<IProviderRouter>(MockBehavior.Strict);
         var actor = Actor();
-        var account = new ProviderAccountRecord
-        {
-            Id = Guid.CreateVersion7(),
-            ProviderId = "deezer",
-            OwnerUserId = otherOwner ? Guid.CreateVersion7() : actor.EffectiveUserId,
-            Enabled = enabled,
-            DisplayName = "Fixture"
-        };
+        var account = TestRows.Account(Guid.CreateVersion7(), otherOwner ? Guid.CreateVersion7() : actor.EffectiveUserId, "deezer", "Fixture",
+            enabled: enabled);
         var result = await new PlaylistUrlResolver(registry, router.Object).ResolveAsync("https://deezer.com/playlist/42",
             actor, [account], "url-fixture");
         Assert.Equal("account-required", result.ErrorCode);

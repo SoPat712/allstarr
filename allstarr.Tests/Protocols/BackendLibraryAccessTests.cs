@@ -98,7 +98,7 @@ public sealed class BackendLibraryAccessTests
             return request;
         });
         using var cache = new MemoryApplicationCache(clock);
-        var resolver = new BackendLibraryAccessResolver(source, new Clients(handler), cache, clock, new ConfigurationBuilder().Build());
+        var resolver = new BackendLibraryAccessResolver(source, new TestHttpClientFactory(handler), cache, clock, new ConfigurationBuilder().Build());
         var a = Context(clock, protocol, "listener-a");
         var b = Context(clock, protocol, "listener-b");
 
@@ -210,7 +210,7 @@ public sealed class BackendLibraryAccessTests
         var clock = new Clock();
         using var cache = new MemoryApplicationCache(clock);
         var handler = new Handler(_ => throw new InvalidOperationException("Unexpected backend request"));
-        var resolver = new BackendLibraryAccessResolver(new Source(_ => null), new Clients(handler), cache,
+        var resolver = new BackendLibraryAccessResolver(new Source(_ => null), new TestHttpClientFactory(handler), cache,
             clock, new ConfigurationBuilder().Build());
 
         var access = await resolver.ResolveAsync(Context(clock, ProtocolKind.Jellyfin, "listener"));
@@ -222,7 +222,7 @@ public sealed class BackendLibraryAccessTests
 
     private static BackendLibraryAccessResolver Resolver(Handler handler, IApplicationCache cache, Clock clock,
         IConfiguration? configuration = null) => new(
-        new Source(_ => new(HttpMethod.Get, "https://backend.test/libraries")), new Clients(handler), cache, clock,
+        new Source(_ => new(HttpMethod.Get, "https://backend.test/libraries")), new TestHttpClientFactory(handler), cache, clock,
         configuration ?? new ConfigurationBuilder().Build());
 
     private static ProtocolExecutionContext Context(Clock clock, ProtocolKind protocol, string user, string backend = "primary") =>
@@ -250,11 +250,6 @@ public sealed class BackendLibraryAccessTests
     {
         public Task<HttpRequestMessage?> CreateRequestAsync(ProtocolExecutionContext context, CancellationToken cancellationToken) =>
             Task.FromResult(request(context));
-    }
-
-    private sealed class Clients(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> response) : HttpMessageHandler

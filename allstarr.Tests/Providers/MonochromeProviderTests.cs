@@ -335,10 +335,5 @@ public sealed partial class MonochromeProviderTests
         return response;
     }
 
-    private static HttpClient Client(Func<HttpRequestMessage, HttpResponseMessage> handler) => new(new Handler(handler));
-    private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> handler) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(handler(request));
-    }
+    private static HttpClient Client(Func<HttpRequestMessage, HttpResponseMessage> handler) => new(new StubHttpHandler(handler));
 }

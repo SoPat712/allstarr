@@ -2,7 +2,6 @@ using System.Text.Json;
 using allstarr.Core.Favorites;
 using allstarr.Core.Jobs;
 using allstarr.Core.ManagedFiles;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -185,10 +184,10 @@ public sealed partial class RecordingKeptFilesTests
         });
     }
 
-    private (InterestClock Clock, DurableJobQueue Jobs, RecordingKeptFiles Kept, FavoriteActionPipeline Pipeline)
+    private (TestClock Clock, DurableJobQueue Jobs, RecordingKeptFiles Kept, FavoriteActionPipeline Pipeline)
         CreateInterestPipeline()
     {
-        var clock = new InterestClock(DateTimeOffset.UtcNow);
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var options = new DurableJobOptions();
         var jobs = new DurableJobQueue(factory, options, new JobPayloadPolicy(options), clock);
         var kept = new RecordingKeptFiles(factory, artifacts,
@@ -199,9 +198,4 @@ public sealed partial class RecordingKeptFilesTests
     private FavoriteMutationRequest Mutation(Guid userId, string itemId,
         FavoriteOperation operation, string revision) =>
         new(PlaybackContext(ProtocolKind.Jellyfin, userId, itemId), itemId, operation, revision);
-
-    private sealed class InterestClock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = now;
-    }
 }

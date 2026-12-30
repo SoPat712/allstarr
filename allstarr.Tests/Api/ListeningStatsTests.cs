@@ -1,6 +1,5 @@
 using allstarr.Controllers;
 using allstarr.Core.Intelligence;
-using allstarr.Core.Operations;
 using allstarr.Core.Playback;
 using allstarr.Core.Storage;
 using allstarr.Core.Settings;
@@ -20,7 +19,7 @@ public sealed class ListeningStatsTests : IAsyncLifetime
     private SqliteTestDatabase database = null!;
     private Factory factory = null!;
     private ListeningStatsService stats = null!;
-    private readonly Clock clock = new() { UtcNow = DateTimeOffset.Parse("2026-10-28T16:00:00Z") };
+    private readonly TestClock clock = new(DateTimeOffset.Parse("2026-10-28T16:00:00Z"));
     private readonly Guid owner = Guid.CreateVersion7();
 
     public async Task InitializeAsync()
@@ -30,18 +29,7 @@ public sealed class ListeningStatsTests : IAsyncLifetime
         // Visits here wait for every read, so each sees the plays just added.
         stats = new(factory, clock) { FreshWait = TimeSpan.FromMinutes(1) };
         await using var db = factory.CreateDbContext();
-        db.Users.Add(new()
-        {
-            Id = owner,
-            BackendType = "jellyfin",
-            BackendInstanceId = "backend",
-            BackendPrincipalId = "listener",
-            DisplayName = "Listener",
-            Enabled = true,
-            CreatedAt = clock.UtcNow,
-            UpdatedAt = clock.UtcNow,
-            LastSeenAt = clock.UtcNow
-        });
+        db.Users.Add(TestRows.User(owner, "listener", "Listener", at: clock.UtcNow));
         await db.SaveChangesAsync();
     }
 
@@ -298,18 +286,7 @@ public sealed class ListeningStatsTests : IAsyncLifetime
         backend.BackendInstanceId = "other";
         await using (var db = factory.CreateDbContext())
         {
-            db.Users.Add(new()
-            {
-                Id = other.OwnerUserId,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "other",
-                DisplayName = "Other",
-                Enabled = true,
-                CreatedAt = clock.UtcNow,
-                UpdatedAt = clock.UtcNow,
-                LastSeenAt = clock.UtcNow
-            });
+            db.Users.Add(TestRows.User(other.OwnerUserId, "other", "Other", at: clock.UtcNow));
             (await db.Users.SingleAsync(user => user.Id == owner)).IsAdmin = administrator;
             await db.SaveChangesAsync();
         }
@@ -777,7 +754,6 @@ public sealed class ListeningStatsTests : IAsyncLifetime
         await database.DisposeAsync();
     }
 
-    private sealed class Clock : IPlatformClock { public DateTimeOffset UtcNow { get; set; } }
     private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
     {
         // Recap reads run apart from the visit that asked, so a test marks its visits and can hold the reads.

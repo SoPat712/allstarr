@@ -259,11 +259,4 @@ public sealed class LibraryIndexControllerTests : IAsyncLifetime
     };
 
     public async Task DisposeAsync() => await _database.DisposeAsync();
-
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AllstarrDbContext(options));
-    }
 }

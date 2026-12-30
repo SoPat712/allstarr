@@ -137,7 +137,7 @@ public sealed partial class ProtocolRouteFixtureTests
             services.RemoveAll<IProtocolProviderGateway>();
             services.AddSingleton(gateway.Object);
             services.RemoveAll<IHttpClientFactory>();
-            services.AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(new TimingBackend(Backend)));
+            services.AddSingleton<IHttpClientFactory>(new TestHttpClientFactory(new TimingBackend(Backend)));
         });
         using var client = factory.CreateClient();
         const string path = "/Items?searchTerm=Track&IncludeItemTypes=Audio&Limit=40&ApiKey=listener";

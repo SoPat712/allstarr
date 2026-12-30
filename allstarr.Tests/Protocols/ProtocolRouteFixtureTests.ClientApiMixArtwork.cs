@@ -54,7 +54,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var linkId = Guid.NewGuid();
         await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync())
         {
-            db.ProviderAccounts.Add(new() { Id = account, OwnerUserId = owner, ProviderId = "spotify", Enabled = true, Revision = 1 });
+            db.ProviderAccounts.Add(TestRows.Account(account, owner, "spotify", revision: 1));
             if (synced)
             {
                 db.PlaylistLinks.Add(new()

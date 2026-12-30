@@ -113,7 +113,7 @@ public sealed partial class ProtocolRouteFixtureTests
             services.RemoveAll<IProtocolProviderGateway>();
             services.AddSingleton(gateway.Object);
             services.RemoveAll<IHttpClientFactory>();
-            services.AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(new SearchWindowHttpHandler(Send)));
+            services.AddSingleton<IHttpClientFactory>(new TestHttpClientFactory(new SearchWindowHttpHandler(Send)));
         });
         using var client = factory.CreateClient();
         var currentWatch = System.Diagnostics.Stopwatch.StartNew();
@@ -274,7 +274,7 @@ public sealed partial class ProtocolRouteFixtureTests
             services.RemoveAll<IPlaylistVirtualizationService>();
             services.AddSingleton(summaries.Object);
             services.RemoveAll<IHttpClientFactory>();
-            services.AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(new SearchWindowHttpHandler(async request =>
+            services.AddSingleton<IHttpClientFactory>(new TestHttpClientFactory(new SearchWindowHttpHandler(async request =>
             {
                 var path = BackendRoute(request);
                 if (path == "/Users/Me") return Json(200, """{"Id":"user-1"}""");

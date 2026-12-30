@@ -84,14 +84,14 @@ public sealed class MediaAssetBlurHashTests
         var identity = Identity() with { Width = 2 };
         try
         {
-            using (var cache = new FileMediaApplicationCache(options, new Clock(), NullLogger<FileMediaApplicationCache>.Instance))
+            using (var cache = new FileMediaApplicationCache(options, new SystemPlatformClock(), NullLogger<FileMediaApplicationCache>.Instance))
             {
                 var resolver = new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance);
                 await resolver.ResolveAsync(identity,
                     _ => Task.FromResult<MediaAssetSource?>(new(BlackPng(), "image/png")), 1024);
             }
 
-            using var restartedCache = new FileMediaApplicationCache(options, new Clock(), NullLogger<FileMediaApplicationCache>.Instance);
+            using var restartedCache = new FileMediaApplicationCache(options, new SystemPlatformClock(), NullLogger<FileMediaApplicationCache>.Instance);
             var restarted = new MediaAssetResolver(restartedCache, NullLogger<MediaAssetResolver>.Instance);
             Assert.Equal("L00000fQfQfQfQfQfQfQfQfQfQfQ", await restarted.GetCachedBlurHashAsync(identity));
             Assert.Equal(await restarted.GetCachedBlurHashAsync(identity),
@@ -133,10 +133,5 @@ public sealed class MediaAssetBlurHashTests
         using var image = SKImage.FromBitmap(bitmap);
         using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
         return encoded.ToArray();
-    }
-
-    private sealed class Clock : IPlatformClock
-    {
-        public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
     }
 }

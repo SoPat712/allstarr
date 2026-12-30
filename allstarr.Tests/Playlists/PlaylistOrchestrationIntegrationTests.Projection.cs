@@ -202,7 +202,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         }
 
         var commands = new CommandCounter();
-        var factory = new DbFactory(new DbContextOptionsBuilder<AllstarrDbContext>()
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>()
             .UseSqlite(_database.ConnectionString)
             .AddInterceptors(new SqlitePragmaInterceptor(), commands).Options);
         var realAccess = new TestBackendLibraryAccess(factory, "music");
@@ -407,7 +407,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
     public async Task PlaylistRouteLibrary_IsBuiltOncePerLibraryRevisionForConcurrentReaders()
     {
         var libraryReads = new SlowLibraryReads();
-        var factory = new DbFactory(new DbContextOptionsBuilder<AllstarrDbContext>()
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>()
             .UseSqlite(_database.ConnectionString).AddInterceptors(new SqlitePragmaInterceptor(), libraryReads).Options);
         var access = new TestBackendLibraryAccess(factory, "music");
         var reader = new DurablePlaylistProjectionReader(factory, access);

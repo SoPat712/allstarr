@@ -112,17 +112,8 @@ public sealed partial class LegacyEnvMigrationServiceTests
 
         await using (var connect = await _factory.CreateDbContextAsync())
         {
-            connect.ProviderAccounts.Add(new ProviderAccountRecord
-            {
-                Id = Guid.CreateVersion7(),
-                ProviderId = "spotify",
-                DisplayName = "Spotify",
-                OwnerUserId = _userId,
-                Enabled = true,
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow,
-                Revision = 1
-            });
+            connect.ProviderAccounts.Add(TestRows.Account(Guid.CreateVersion7(), _userId, "spotify", "Spotify", at: DateTimeOffset.UtcNow,
+                revision: 1));
             await connect.SaveChangesAsync();
         }
         var again = await service.PreviewAsync(source, Actor(), sourceKind: LegacyEnvMigrationService.UploadSource);

@@ -21,7 +21,7 @@ public sealed partial class VirtualPlaylistProtocolAdapterTests
     public async Task PlaylistPageDoesNotWaitForAServiceThatHangs()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new ReadCacheFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         // More songs of the service that hangs than are asked for at once, all before the songs of the other one.
         var model = Model() with
         {

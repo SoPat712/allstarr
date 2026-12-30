@@ -61,15 +61,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             if (changed == "user")
             {
                 current = fixture.SessionFor(Guid.NewGuid(), "other-principal", "backend");
-                db.Users.Add(new()
-                {
-                    Id = current.AllstarrUserId!.Value,
-                    Enabled = true,
-                    BackendType = "jellyfin",
-                    BackendInstanceId = "backend",
-                    BackendPrincipalId = "other-principal",
-                    DisplayName = "Other"
-                });
+                db.Users.Add(TestRows.User(current.AllstarrUserId!.Value, "other-principal", "Other"));
             }
             if (changed == "principal")
             {
@@ -107,26 +99,10 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                 else
                 {
                     var other = Guid.NewGuid();
-                    db.Users.Add(new()
-                    {
-                        Id = other,
-                        Enabled = true,
-                        BackendType = "jellyfin",
-                        BackendInstanceId = "backend",
-                        BackendPrincipalId = "other",
-                        DisplayName = "Other"
-                    });
+                    db.Users.Add(TestRows.User(other, "other", "Other"));
                     account.OwnerUserId = other;
                 }
-                db.ProviderAccounts.Add(new()
-                {
-                    Id = Guid.NewGuid(),
-                    ProviderId = "deezer",
-                    OwnerUserId = fixture.Session.AllstarrUserId,
-                    Enabled = true,
-                    DisplayName = "Current account",
-                    Revision = 1
-                });
+                db.ProviderAccounts.Add(TestRows.Account(Guid.NewGuid(), fixture.Session.AllstarrUserId, "deezer", "Current account", revision: 1));
             }
             await db.SaveChangesAsync();
         }
@@ -166,7 +142,7 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         private readonly Mock<IProviderMetadataCapability> metadata = new(MockBehavior.Strict);
         private readonly Mock<IHttpClientFactory> http = new(MockBehavior.Strict);
         private readonly ReportCacheActivity activity = new();
-        public ReportCacheFactory Factory { get; }
+        public TestDbContextFactory Factory { get; }
         public TestMemoryApplicationCache Cache { get; } = new();
         public string SongKey { get; private set; } = "";
         public AdminAuthSession Session { get; }
@@ -199,24 +175,9 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
                 ownerUserId: context.Principal!.UserId) : null;
             await using (var db = fixture.Factory.CreateDbContext())
             {
-                db.Users.Add(new()
-                {
-                    Id = context.Principal!.UserId,
-                    Enabled = true,
-                    BackendType = "jellyfin",
-                    BackendInstanceId = "backend",
-                    BackendPrincipalId = "principal",
-                    DisplayName = "User"
-                });
-                if (account != null) db.ProviderAccounts.Add(new()
-                {
-                    Id = account.AccountId,
-                    OwnerUserId = account.OwnerUserId,
-                    ProviderId = "deezer",
-                    DisplayName = "Fixture account",
-                    Enabled = true,
-                    Revision = 1
-                });
+                db.Users.Add(TestRows.User(context.Principal!.UserId, "principal", "User"));
+                if (account != null) db.ProviderAccounts.Add(TestRows.Account(account.AccountId, account.OwnerUserId, "deezer", "Fixture account",
+                    revision: 1));
                 await db.SaveChangesAsync();
             }
             fixture.metadata.SetupGet(item => item.ProviderId).Returns("deezer");
@@ -281,6 +242,4 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         public PlaybackActivityState[] States { get; set; } = [];
         public IReadOnlyList<PlaybackActivityState> GetActivePlaybackStates(TimeSpan maxAge) => States;
     }
-    private sealed class ReportCacheFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    { public AllstarrDbContext CreateDbContext() => new(options); }
 }

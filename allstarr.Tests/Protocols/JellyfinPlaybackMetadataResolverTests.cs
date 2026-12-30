@@ -247,7 +247,7 @@ public sealed class JellyfinPlaybackMetadataResolverTests
 
     private JellyfinPlaybackMetadataResolver CreateResolver(Func<HttpRequestMessage, HttpResponseMessage> responder,
         ViewerLibraryAccess? access = null, ViewerPermissionSource? source = null) => new(
-        new StubHttpClientFactory(new HttpClient(new StubHttpMessageHandler(responder))),
+        new StubHttpClientFactory(new HttpClient(new StubHttpHandler(responder))),
         Options.Create(new JellyfinSettings { Url = "http://jellyfin.test", ApiKey = "configured-admin-key", UserId = "configured-admin" }),
         access ?? new ViewerLibraryAccess(), source ?? new ViewerPermissionSource(),
         NullLogger<JellyfinPlaybackMetadataResolver>.Instance);
@@ -310,11 +310,5 @@ public sealed class JellyfinPlaybackMetadataResolverTests
     private sealed class StubHttpClientFactory(HttpClient client) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => client;
-    }
-
-    private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(responder(request));
     }
 }

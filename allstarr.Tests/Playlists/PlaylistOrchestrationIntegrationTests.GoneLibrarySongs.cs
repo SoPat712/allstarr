@@ -109,7 +109,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
     }
 
     private LibraryGoneTracks GoneTracks(GoneServer server) => new(_factory,
-        new BackendLibraryCatalogScannerResolver([server]), new TestBackendLibraryAccess(_factory, "music"), new Clock(_now.AddMinutes(10)));
+        new BackendLibraryCatalogScannerResolver([server]), new TestBackendLibraryAccess(_factory, "music"), new TestClock(_now.AddMinutes(10)));
 
     // The next index pass lists the song again.
     private async Task ListedAgainAsync(params Guid[] ids)

@@ -23,7 +23,7 @@ public sealed partial class RecordingKeptFilesTests
             .UseSqlite(database.ConnectionString)
             .AddInterceptors(new SqlitePragmaInterceptor(), probe)
             .Options;
-        var boundedFactory = new Factory(options);
+        var boundedFactory = new TestDbContextFactory(options);
         var access = await new TestBackendLibraryAccess(boundedFactory, "music").ResolveUserAsync(owner);
         await using var db = new AllstarrDbContext(options);
         var reader = new DurablePlaylistProjectionReader(
@@ -49,7 +49,7 @@ public sealed partial class RecordingKeptFilesTests
         var options = new DbContextOptionsBuilder<AllstarrDbContext>()
             .UseSqlite(database.ConnectionString)
             .AddInterceptors(new SqlitePragmaInterceptor(), probe).Options;
-        factory = new Factory(options);
+        factory = new TestDbContextFactory(options);
         await services.DisposeAsync();
         var collection = new ServiceCollection();
         collection.AddDbContext<AllstarrDbContext>(builder => builder.UseSqlite(database.ConnectionString)

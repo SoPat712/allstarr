@@ -7,10 +7,8 @@ using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using Moq;
 
 namespace allstarr.Tests;
@@ -22,7 +20,7 @@ public sealed class TrackMatchesCurrentTargetTests : IAsyncLifetime
     private readonly Mock<IProtocolProviderGateway> gateway = new(MockBehavior.Strict);
     private readonly Mock<IApplicationCache> cache = new();
     private SqliteTestDatabase database = null!;
-    private Factory factory = null!;
+    private TestDbContextFactory factory = null!;
     private ExternalMetadataSnapshotRecord source = null!;
     private ManualTrackOverrideRecord authority = null!;
     private TrackMatchReviewData review = null!;
@@ -32,15 +30,7 @@ public sealed class TrackMatchesCurrentTargetTests : IAsyncLifetime
         database = await SqliteTestDatabase.CreateAsync();
         factory = new(database.Options);
         await using var db = factory.CreateDbContext();
-        db.Users.Add(new()
-        {
-            Id = owner,
-            DisplayName = "Listener",
-            Enabled = true,
-            BackendType = "jellyfin",
-            BackendInstanceId = "fixture",
-            BackendPrincipalId = "listener"
-        });
+        db.Users.Add(TestRows.User(owner, "listener", "Listener", instance: "fixture"));
         await db.SaveChangesAsync();
         source = new()
         {
@@ -276,18 +266,7 @@ public sealed class TrackMatchesCurrentTargetTests : IAsyncLifetime
     private TrackMatchesController Controller()
     {
         var http = new DefaultHttpContext();
-        http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = "listener",
-            UserName = "Listener",
-            IsAdministrator = false,
-            BackendType = "jellyfin",
-            BackendInstanceId = "fixture",
-            AllstarrUserId = owner,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        http.SignIn(owner, backendType: "jellyfin", instance: "fixture");
         return new TrackMatchesController(repository.Object, gateway.Object, new(factory, new SystemPlatformClock()),
             factory, null!, null!, new TrackMatchDecisionEngine(), null!, applicationCache: cache.Object)
         { ControllerContext = new() { HttpContext = http } };
@@ -306,10 +285,4 @@ public sealed class TrackMatchesCurrentTargetTests : IAsyncLifetime
         DecisionVersion = 1,
         VerificationMethod = "fixture"
     };
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-    }
 }

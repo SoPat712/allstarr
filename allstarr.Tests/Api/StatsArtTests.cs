@@ -17,7 +17,6 @@ using allstarr.Core.Storage;
 using allstarr.Models.Search;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SkiaSharp;
@@ -38,7 +37,7 @@ public sealed partial class StatsArtTests(ITestOutputHelper output)
         var cache = new HybridApplicationCache(memory, disk, clock: clock, writeObserver: writes);
         var gateway = Gateway();
         using var handler = new Covers();
-        var reader = new RecapArtworkReader(gateway.Object, new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance), new Clients(handler));
+        var reader = new RecapArtworkReader(gateway.Object, new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance), new TestHttpClientFactory(handler));
         using var warmer = new RecapArtworkWarmUp(reader, NullLogger<RecapArtworkWarmUp>.Instance);
         var user = User();
         var gate = (SemaphoreSlim)typeof(FileMediaApplicationCache).GetField("_gate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(disk)!;
@@ -67,7 +66,7 @@ public sealed partial class StatsArtTests(ITestOutputHelper output)
     public async Task BackgroundPreparationWritesTheExactSongAlbumAndArtistVariantsReadByRequests()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var user = User();
         await SeedAsync(factory, user, "Song", DateTimeOffset.UtcNow, cover: true);
         var gateway = Gateway();
@@ -78,7 +77,7 @@ public sealed partial class StatsArtTests(ITestOutputHelper output)
         var cache = new TestMemoryApplicationCache(writes);
         var media = new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance);
         using var handler = new Covers();
-        var reader = new RecapArtworkReader(gateway.Object, media, new Clients(handler), factory);
+        var reader = new RecapArtworkReader(gateway.Object, media, new TestHttpClientFactory(handler), factory);
         using var warmer = new RecapArtworkWarmUp(reader, NullLogger<RecapArtworkWarmUp>.Instance);
         var recap = Recap() with
         {
@@ -122,8 +121,8 @@ public sealed partial class StatsArtTests(ITestOutputHelper output)
     public async Task ComputedAndScheduledRecapsQueueOnlyTheirListenersAndSelectedPeriods()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
-        var clock = new Clock { UtcNow = DateTimeOffset.UtcNow };
+        var factory = new TestDbContextFactory(database.Options);
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var first = User();
         var second = User();
         await SeedAsync(factory, first, "Recent", clock.UtcNow);
@@ -140,7 +139,7 @@ public sealed partial class StatsArtTests(ITestOutputHelper output)
             });
         using var handler = new Covers();
         var reader = new RecapArtworkReader(gateway.Object,
-            new MediaAssetResolver(new TestMemoryApplicationCache(), NullLogger<MediaAssetResolver>.Instance), new Clients(handler), factory);
+            new MediaAssetResolver(new TestMemoryApplicationCache(), NullLogger<MediaAssetResolver>.Instance), new TestHttpClientFactory(handler), factory);
         using var warmer = new RecapArtworkWarmUp(reader, NullLogger<RecapArtworkWarmUp>.Instance);
         using var stats = new ListeningStatsService(factory, clock, artwork: warmer);
         var selected = await stats.GetAsync(Execution(first), "7d", null, default);
@@ -211,7 +210,7 @@ public sealed partial class StatsArtTests(ITestOutputHelper output)
             .Returns(release.Task);
         using var handler = new Covers();
         var reader = new RecapArtworkReader(gateway.Object,
-            new MediaAssetResolver(new TestMemoryApplicationCache(), NullLogger<MediaAssetResolver>.Instance), new Clients(handler));
+            new MediaAssetResolver(new TestMemoryApplicationCache(), NullLogger<MediaAssetResolver>.Instance), new TestHttpClientFactory(handler));
         var context = Execution(User());
         using var disconnect = new CancellationTokenSource();
         var first = reader.ReadAsync(context, "Artist", "Song", null, disconnect.Token);
@@ -239,7 +238,7 @@ public sealed partial class StatsArtTests(ITestOutputHelper output)
         using var handler = new Covers();
         var cache = new TestMemoryApplicationCache();
         var reader = new RecapArtworkReader(gateway.Object, new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance),
-            new Clients(handler), time: time);
+            new TestHttpClientFactory(handler), time: time);
         var user = User();
         var http = new DefaultHttpContext();
         http.Items[ProtocolExecutionContextFactory.HttpContextItemKey] = Execution(user);
@@ -275,7 +274,7 @@ public sealed partial class StatsArtTests(ITestOutputHelper output)
             .Returns(() => { entered.TrySetResult(); release.Wait(); finished.TrySetResult(); return Task.FromResult(Found()); });
         using var handler = new Covers();
         var reader = new RecapArtworkReader(gateway.Object,
-            new MediaAssetResolver(new TestMemoryApplicationCache(), NullLogger<MediaAssetResolver>.Instance), new Clients(handler), time: time);
+            new MediaAssetResolver(new TestMemoryApplicationCache(), NullLogger<MediaAssetResolver>.Instance), new TestHttpClientFactory(handler), time: time);
         var reading = Task.Run(() => reader.ReadAsync(Execution(User()), "Artist", "Song", null, default));
         try
         {
@@ -300,7 +299,7 @@ public sealed partial class StatsArtTests(ITestOutputHelper output)
         using var handler = new Covers();
         var writes = new Writes(1);
         var reader = new RecapArtworkReader(gateway.Object,
-            new MediaAssetResolver(new TestMemoryApplicationCache(writes), NullLogger<MediaAssetResolver>.Instance), new Clients(handler), time: time);
+            new MediaAssetResolver(new TestMemoryApplicationCache(writes), NullLogger<MediaAssetResolver>.Instance), new TestHttpClientFactory(handler), time: time);
         using var warmer = new RecapArtworkWarmUp(reader, NullLogger<RecapArtworkWarmUp>.Instance);
         var user = User();
         warmer.Queue(user, Recap() with { TopArtists = [], TopAlbums = [] });
@@ -342,7 +341,7 @@ public sealed partial class StatsArtTests(ITestOutputHelper output)
             });
         var cache = new TestMemoryApplicationCache();
         using var handler = new Covers();
-        var reader = new RecapArtworkReader(gateway.Object, new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance), new Clients(handler));
+        var reader = new RecapArtworkReader(gateway.Object, new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance), new TestHttpClientFactory(handler));
         var first = Execution(User());
         var second = Execution(User());
         await reader.ReadAsync(first, "Artist", "Song", null, default);
@@ -363,7 +362,7 @@ public sealed partial class StatsArtTests(ITestOutputHelper output)
         using var handler = new Covers();
         var user = User();
         RecapArtworkReader Reader(TestMemoryApplicationCache cache) => new(gateway.Object,
-            new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance), new Clients(handler));
+            new MediaAssetResolver(cache, NullLogger<MediaAssetResolver>.Instance), new TestHttpClientFactory(handler));
         var elapsed = Stopwatch.StartNew();
         var before = await Reader(new()).ReadAsync(Execution(user), "Artist", "Song", null, default);
         var cold = elapsed.Elapsed.TotalMilliseconds;
@@ -422,7 +421,7 @@ public sealed partial class StatsArtTests(ITestOutputHelper output)
         new(user.Id, user.BackendType, user.BackendInstanceId, user.BackendPrincipalId, user.DisplayName, user.IsAdmin),
         "stats-art-test", DateTimeOffset.UtcNow.AddMinutes(1), default);
 
-    private static async Task SeedAsync(Factory factory, UserRecord user, string title, DateTimeOffset at, bool addUser = true, bool cover = false)
+    private static async Task SeedAsync(TestDbContextFactory factory, UserRecord user, string title, DateTimeOffset at, bool addUser = true, bool cover = false)
     {
         await using var db = factory.CreateDbContext();
         if (addUser) db.Users.Add(user);
@@ -482,13 +481,6 @@ public sealed partial class StatsArtTests(ITestOutputHelper output)
         await db.SaveChangesAsync();
     }
 
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-    }
-    private sealed class Clock : IPlatformClock { public DateTimeOffset UtcNow { get; set; } }
-    private sealed class Clients(HttpMessageHandler handler) : IHttpClientFactory { public HttpClient CreateClient(string name) => new(handler, false); }
     private sealed class Covers(int delay = 0) : HttpMessageHandler
     {
         private int count;

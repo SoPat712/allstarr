@@ -504,15 +504,7 @@ public sealed class PlaybackStartTimingTests
         // Each record names its listener, so the listener must exist.
         await using (var db = factory.CreateDbContext())
         {
-            db.Users.Add(new()
-            {
-                Id = principal.UserId,
-                Enabled = true,
-                DisplayName = "Listener",
-                BackendType = "jellyfin",
-                BackendInstanceId = "primary",
-                BackendPrincipalId = "listener"
-            });
+            db.Users.Add(TestRows.User(principal.UserId, "listener", "Listener", instance: "primary"));
             await db.SaveChangesAsync();
         }
         return (new ProtocolExecutionContext(ProtocolKind.Jellyfin, "primary", "listener", principal, "fixture", clock.GetUtcNow().AddMinutes(1), default),

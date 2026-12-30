@@ -295,7 +295,7 @@ public sealed class PlayTracesTests
         var account = Guid.NewGuid();
         await using (var db = fixture.Factory.CreateDbContext())
         {
-            db.ProviderAccounts.Add(new() { Id = account, ProviderId = "deezer", DisplayName = "Shared music", Enabled = true, Revision = 1 });
+            db.ProviderAccounts.Add(TestRows.Account(account, null, "deezer", "Shared music", revision: 1));
             await db.SaveChangesAsync();
         }
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
@@ -694,7 +694,7 @@ public sealed class PlayTracesTests
     {
         public ProviderCheckServiceTests.Factory Factory { get; } = new(database.Options);
         public ManualTimeProvider Clock { get; } = new(DateTimeOffset.Parse("2026-10-28T00:00:00Z"));
-        public ProblemReportsTestsClock PlatformClock { get; } = new();
+        public TestClock PlatformClock { get; } = new(DateTimeOffset.Parse("2026-10-28T00:00:00Z"));
         public Mock<IBackendLibraryAccessResolver> Access { get; } = new(MockBehavior.Strict);
         public AdminAuthSession Listener { get; } = Session(protocol, false);
         public AdminAuthSession Admin { get; } = Session(protocol, true);
@@ -705,16 +705,9 @@ public sealed class PlayTracesTests
         {
             var fixture = new Fixture(await SqliteTestDatabase.CreateAsync(), protocol);
             await using var db = fixture.Factory.CreateDbContext();
-            foreach (var session in new[] { fixture.Listener, fixture.Admin }) db.Users.Add(new()
-            {
-                Id = session.AllstarrUserId!.Value,
-                Enabled = true,
-                DisplayName = session.UserName,
-                BackendType = protocol.ToString().ToLowerInvariant(),
-                BackendInstanceId = "fixture",
-                BackendPrincipalId = session.UserId,
-                IsAdmin = session.IsAdministrator
-            });
+            foreach (var session in new[] { fixture.Listener, fixture.Admin }) db.Users.Add(TestRows.User(session.AllstarrUserId!.Value,
+                session.UserId, session.UserName, admin: session.IsAdministrator, backend: protocol.ToString().ToLowerInvariant(),
+                instance: "fixture"));
             await db.SaveChangesAsync();
             return fixture;
         }
@@ -785,9 +778,5 @@ public sealed class PlayTracesTests
             JellyfinAccessToken = "private-token",
             ExpiresAtUtc = DateTime.Parse("2026-10-29T00:00:00Z").ToUniversalTime()
         };
-    }
-    private sealed class ProblemReportsTestsClock : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.Parse("2026-10-28T00:00:00Z");
     }
 }

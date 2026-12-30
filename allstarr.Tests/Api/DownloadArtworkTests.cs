@@ -6,7 +6,6 @@ using allstarr.Core.Downloads;
 using allstarr.Core.Storage;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -161,17 +160,7 @@ public sealed class DownloadArtworkTests
         {
             ControllerContext = new() { HttpContext = new DefaultHttpContext() }
         };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = "listener",
-            UserName = "Listener",
-            AllstarrUserId = Guid.NewGuid(),
-            IsAdministrator = false,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1),
-            LastSeenUtc = DateTime.UtcNow
-        };
+        controller.HttpContext.SignIn(Guid.NewGuid());
         var result = Assert.IsType<FileContentResult>(await controller.GetPlaybackArtwork($"ext-{Provider}-song-song", default));
         Assert.Equal(Cover, result.FileContents);
         Assert.Equal("private, max-age=604800", controller.Response.Headers.CacheControl);

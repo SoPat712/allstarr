@@ -38,19 +38,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         {
             var id = Guid.CreateVersion7();
             await using var adminDb = await _factory.CreateDbContextAsync();
-            adminDb.Users.Add(new UserRecord
-            {
-                Id = id,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "administrator",
-                DisplayName = "Administrator",
-                IsAdmin = true,
-                Enabled = true,
-                CreatedAt = _now,
-                UpdatedAt = _now,
-                LastSeenAt = _now
-            });
+            adminDb.Users.Add(TestRows.User(id, "administrator", "Administrator", at: _now, admin: true));
             await adminDb.SaveChangesAsync();
             context = new(ProtocolKind.Jellyfin, "backend", "administrator",
                 new(id, "jellyfin", "backend", "administrator", "Administrator", true), "rebuild-admin",
@@ -137,7 +125,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         var resolver = new Mock<IBackendPlaylistTargetResolver>();
         resolver.Setup(item => item.Resolve("jellyfin")).Returns(target);
         return new(factory ?? _factory, _source, resolver.Object, new PlaylistMaterializationPlanner(),
-            new allstarr.Core.Matching.TrackMatchDecisionEngine(), _trackMatches, new Clock(_now + _elapsed),
+            new allstarr.Core.Matching.TrackMatchDecisionEngine(), _trackMatches, new TestClock(_now + _elapsed),
             new KeyedAsyncLock(), new TestBackendLibraryAccess(_factory, "music"));
     }
 }

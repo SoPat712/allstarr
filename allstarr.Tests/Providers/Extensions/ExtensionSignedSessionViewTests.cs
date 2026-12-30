@@ -485,18 +485,13 @@ public sealed class ExtensionSignedSessionViewTests : IDisposable
             origins ?? new HashSet<string>(["https://api.example.test/"]), new HashSet<string>(), new HashSet<string>());
         runtime ??= Path.Combine(_root, Guid.NewGuid().ToString("N"));
         var manifest = refresh ? Manifest.Replace("\"appVersion\":\"demo@1.0.0\"", "\"appVersion\":\"demo@1.0.0\",\"endpoints\":{\"refresh\":\"/refresh\"}", StringComparison.Ordinal) : Manifest;
-        return new ExtensionSandbox(runtime, manifest, script ?? Script, new Factory(handler), NullLogger.Instance,
+        return new ExtensionSandbox(runtime, manifest, script ?? Script, new TestHttpClientFactory(handler), NullLogger.Instance,
             permissions, Path.Combine(runtime, "state"), _protector, sessionState);
     }
 
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, true);
-    }
-
-    private sealed class Factory(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 
     private sealed class SessionHandler : HttpMessageHandler

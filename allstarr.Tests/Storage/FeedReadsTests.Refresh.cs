@@ -6,7 +6,6 @@ using allstarr.Core.ClientApi;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
-using Microsoft.EntityFrameworkCore;
 using Xunit.Abstractions;
 
 namespace allstarr.Tests;
@@ -43,7 +42,7 @@ public sealed partial class FeedReadsTests
     public async Task LibraryChurnRefreshesOnceAndStopsServingStaleAtSixtySeconds()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new FeedFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         await using var db = factory.CreateDbContext();
         var owner = User("listener");
         db.Users.Add(owner);
@@ -88,7 +87,7 @@ public sealed partial class FeedReadsTests
     public async Task OwnChangeBypassesHeldRefreshAndCannotBeOverwrittenByIt()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new FeedFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         await using var db = factory.CreateDbContext();
         var owner = User("listener");
         db.Users.Add(owner);
@@ -126,7 +125,7 @@ public sealed partial class FeedReadsTests
     public async Task PollsEveryThreeSecondsStayCachedWhileMatchingWritesEveryTwoSeconds()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new FeedFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         await using var db = factory.CreateDbContext();
         var owner = User("listener");
         var source = Snapshot(owner.Id, "track");
@@ -207,7 +206,7 @@ public sealed partial class FeedReadsTests
     public async Task FailedRefreshDoesNotExtendTheStaleWindow()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new FeedFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var context = Context(User("listener"));
         var clock = new FeedClock();
         using var cache = new MemoryApplicationCache(clock);
@@ -245,9 +244,5 @@ public sealed partial class FeedReadsTests
             get => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
             set => Interlocked.Exchange(ref _ticks, value.UtcTicks);
         }
-    }
-    private sealed class FeedFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
     }
 }

@@ -113,17 +113,7 @@ public sealed class SourceIdentityReconciliationTests
         var user = Guid.CreateVersion7();
         var origin = Guid.CreateVersion7();
         var target = Guid.CreateVersion7();
-        db.Users.Add(new UserRecord
-        {
-            Id = user,
-            DisplayName = "Owner",
-            Enabled = true,
-            BackendType = "jellyfin",
-            BackendInstanceId = "backend",
-            BackendPrincipalId = "owner",
-            CreatedAt = now,
-            UpdatedAt = now
-        });
+        db.Users.Add(TestRows.User(user, "owner", "Owner", at: now));
         var originRecording = new CanonicalRecordingRecord
         {
             Id = origin,

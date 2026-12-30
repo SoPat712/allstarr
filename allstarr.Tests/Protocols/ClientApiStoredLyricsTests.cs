@@ -10,7 +10,6 @@ using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Core.Identity;
 using allstarr.Core.Protocols.Jellyfin;
-using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using Moq;
 
@@ -24,14 +23,7 @@ public sealed class ClientApiStoredLyricsTests
     public async Task StoredAccountLyricsKeepWordTimingThroughSerializationAndSelection(bool personal)
     {
         var owner = Guid.NewGuid();
-        var account = new ProviderAccountRecord
-        {
-            Id = Guid.NewGuid(),
-            ProviderId = "musixmatch",
-            OwnerUserId = personal ? owner : null,
-            Revision = 3,
-            Enabled = true
-        };
+        var account = TestRows.Account(Guid.NewGuid(), personal ? owner : null, "musixmatch", revision: 3);
         var stored = new ProviderLyricsResult(ProviderLyricsAvailabilityState.Available, "musixmatch", ProviderLyricsFormat.WordTimed,
             "[00:01.000]café 世界", timedLines: [new("café 世界", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2),
                 [new("café ", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1)),

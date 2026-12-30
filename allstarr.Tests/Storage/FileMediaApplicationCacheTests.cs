@@ -1,5 +1,4 @@
 using allstarr.Core.Caching;
-using allstarr.Core.Operations;
 using allstarr.Core.Capabilities;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Text.Json.Nodes;
@@ -321,10 +320,5 @@ public sealed class FileMediaApplicationCacheTests : IAsyncLifetime
         }
 
         return Task.CompletedTask;
-    }
-
-    private sealed class TestClock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = now;
     }
 }

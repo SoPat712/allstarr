@@ -53,7 +53,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SearchSavedIdentityProjectionResolvesMatchesInOneBatch()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         await SetSavedSongMetadataAsync(storage);
         var recording = Guid.NewGuid();

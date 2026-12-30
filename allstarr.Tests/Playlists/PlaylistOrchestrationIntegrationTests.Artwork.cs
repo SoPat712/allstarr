@@ -43,7 +43,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         _source.Artwork = ProviderOutcome<ProviderPlaylistArtwork>.Success(new([7, 8, 9], "image/jpeg"));
 
         var options = new DurableJobOptions();
-        var queue = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), new Clock(_now));
+        var queue = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), new TestClock(_now));
         var old = await queue.EnqueueAsync(new DurableJobEnqueueRequest<PlaylistMaterializationJobPayload>(
             "playlist.materialize", "spotify-artwork-repair:v2:" + _link, new(_link, 1, ArtworkOnly: true), _user,
             ProviderAccountId: _spotifyArtworkAccount, Capability: "playlist"));
@@ -53,7 +53,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
             failed.State = DurableJobState.Failed;
             await previous.SaveChangesAsync();
         }
-        var scheduler = new DurableScheduleEngine(_factory, queue, new Clock(_now),
+        var scheduler = new DurableScheduleEngine(_factory, queue, new TestClock(_now),
             playlists: _service);
         await scheduler.TickAsync();
         await scheduler.TickAsync();
@@ -63,7 +63,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         var payload = System.Text.Json.JsonSerializer.Deserialize<PlaylistMaterializationJobPayload>(job.PayloadJson)!;
         Assert.True(payload.ArtworkOnly);
         var claim = Assert.IsType<DurableJobClaim>(await queue.ClaimNextAsync("cover-repair"));
-        var completion = await new PlaylistMaterializationJobHandler(_factory, _service, new Clock(_now))
+        var completion = await new PlaylistMaterializationJobHandler(_factory, _service, new TestClock(_now))
             .ExecuteAsync(new(claim, EmptyServices.Instance), default);
 
         Assert.Equal(DurableJobCompletionKind.Succeeded, completion.Kind);
@@ -196,16 +196,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         link.SyncArtwork = enabled;
         // A link without a target playlist yet is one that makes its own playlist.
         link.DestinationMode = PlaylistDestinationMode.New;
-        db.ProviderAccounts.Add(new ProviderAccountRecord
-        {
-            Id = _spotifyArtworkAccount,
-            OwnerUserId = _user,
-            ProviderId = "spotify",
-            DisplayName = "Spotify",
-            Enabled = true,
-            CreatedAt = _now,
-            UpdatedAt = _now
-        });
+        db.ProviderAccounts.Add(TestRows.Account(_spotifyArtworkAccount, _user, "spotify", "Spotify", at: _now));
         await db.SaveChangesAsync();
     }
 }

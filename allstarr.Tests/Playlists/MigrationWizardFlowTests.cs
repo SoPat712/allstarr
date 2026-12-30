@@ -12,7 +12,6 @@ using allstarr.Core.Protocols;
 using allstarr.Core.Routing;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -55,15 +54,7 @@ public sealed partial class MigrationWizardFlowTests : IAsyncLifetime
         await using (var db = factory.CreateDbContext())
         {
             db.Users.AddRange(User(owner), User(other));
-            db.ProviderAccounts.Add(new()
-            {
-                Id = account,
-                OwnerUserId = owner,
-                ProviderId = "spotify",
-                Enabled = true,
-                Revision = revision,
-                DisplayName = "Spotify"
-            });
+            db.ProviderAccounts.Add(TestRows.Account(account, owner, "spotify", "Spotify", revision: revision));
             db.LibraryTracks.Add(new()
             {
                 Id = localOne,
@@ -385,18 +376,7 @@ public sealed partial class MigrationWizardFlowTests : IAsyncLifetime
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Service().StatusAsync(Context(other), run, default));
         await using (var db = factory.CreateDbContext()) { (await db.Users.SingleAsync(item => item.Id == other)).IsAdmin = true; await db.SaveChangesAsync(); }
         var http = new DefaultHttpContext();
-        http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "session",
-            AllstarrUserId = other,
-            BackendType = "jellyfin",
-            BackendInstanceId = "main",
-            UserId = other.ToString("N"),
-            UserName = "Listener",
-            IsAdministrator = true,
-            JellyfinAccessToken = "unused",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        http.SignIn(other, administrator: true, userId: other.ToString("N"), backendType: "jellyfin", instance: "main", token: "unused");
         var controller = new CollectionMigrationsController(Service(), new(factory, clock), factory) { ControllerContext = new() { HttpContext = http } };
         Assert.IsType<ForbidResult>(await controller.Status(run, null, default));
         Assert.IsType<OkObjectResult>(await controller.Status(run, owner, default));

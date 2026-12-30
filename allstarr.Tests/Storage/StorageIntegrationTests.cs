@@ -156,16 +156,7 @@ public sealed class StorageIntegrationTests
         var now = clock.UtcNow;
         await using (var seedSchedule = await factory.CreateDbContextAsync())
         {
-            seedSchedule.ProviderAccounts.Add(new ProviderAccountRecord
-            {
-                Id = accountId,
-                OwnerUserId = principal.UserId,
-                ProviderId = "spotify",
-                DisplayName = "Schedule source",
-                Enabled = true,
-                CreatedAt = now,
-                UpdatedAt = now
-            });
+            seedSchedule.ProviderAccounts.Add(TestRows.Account(accountId, principal.UserId, "spotify", "Schedule source", at: now));
             seedSchedule.JobSchedules.Add(new JobScheduleRecord
             {
                 Id = scheduleId,
@@ -403,7 +394,7 @@ public sealed class StorageIntegrationTests
         var factory = new TestDbContextFactory(database.Options);
 
         var now = new DateTimeOffset(2026, 7, 24, 17, 0, 0, TimeSpan.Zero);
-        var clock = new FixedClock(now);
+        var clock = new TestClock(now);
         var userId = Guid.CreateVersion7();
         var accountId = Guid.CreateVersion7();
         var recordingId = Guid.CreateVersion7();
@@ -418,16 +409,7 @@ public sealed class StorageIntegrationTests
             seed.AddRange(
                 User(userId, "principal", "Cache owner", now,
                     backendType: "jellyfin", backendInstanceId: "home"),
-                new ProviderAccountRecord
-                {
-                    Id = accountId,
-                    OwnerUserId = userId,
-                    ProviderId = "fixture",
-                    DisplayName = "Fixture",
-                    Enabled = true,
-                    CreatedAt = now,
-                    UpdatedAt = now
-                },
+                TestRows.Account(accountId, userId, "fixture", "Fixture", at: now),
                 new CanonicalRecordingRecord
                 {
                     Id = recordingId,
@@ -589,18 +571,4 @@ public sealed class StorageIntegrationTests
             UpdatedAt = now,
             LastSeenAt = now
         };
-
-    private sealed class FixedClock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; } = now;
-    }
-
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) => Task.FromResult(new AllstarrDbContext(options));
-    }
 }

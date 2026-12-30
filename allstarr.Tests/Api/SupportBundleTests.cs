@@ -10,7 +10,6 @@ using allstarr.Core.Storage;
 using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -97,15 +96,7 @@ public sealed class SupportBundleTests
         {
             ControllerContext = new() { HttpContext = new DefaultHttpContext() }
         };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = "listener",
-            UserName = "Listener",
-            IsAdministrator = false,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(null);
         var result = Assert.IsType<ObjectResult>(await controller.Download(default));
         Assert.Equal(403, result.StatusCode);
         Assert.IsType<NotFoundObjectResult>(await AsAdministrator(controller).Part("passwords.txt", default));
@@ -165,7 +156,7 @@ public sealed class SupportBundleTests
         public static async Task<Fixture> CreateAsync()
         {
             var database = await SqliteTestDatabase.CreateAsync();
-            var factory = new Factory(database.Options);
+            var factory = new TestDbContextFactory(database.Options);
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Backend:Type"] = "Jellyfin",
@@ -246,10 +237,5 @@ public sealed class SupportBundleTests
         }
 
         public ValueTask DisposeAsync() => database.DisposeAsync();
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
     }
 }

@@ -49,7 +49,7 @@ public sealed partial class ProtocolRouteFixtureTests
             {
                 var account = Guid.NewGuid();
                 var provider = id == external ? "lastfm" : "spotify";
-                db.ProviderAccounts.Add(new() { Id = account, OwnerUserId = user.Id, ProviderId = provider, Enabled = true });
+                db.ProviderAccounts.Add(TestRows.Account(account, user.Id, provider));
                 db.PlaylistLinks.Add(new()
                 {
                     Id = id,

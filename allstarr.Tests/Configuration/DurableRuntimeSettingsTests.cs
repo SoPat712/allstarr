@@ -1,7 +1,6 @@
 using allstarr.Core.Playback;
 using allstarr.Core.Providers;
 using System.Text.Json;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
@@ -19,11 +18,11 @@ namespace allstarr.Tests;
 public sealed class DurableRuntimeSettingsTests : IAsyncLifetime
 {
     private SqliteTestDatabase _database = null!;
-    private TestFactory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private Guid _userId;
     private Guid _userB;
     private Guid _disabledUser;
-    private FakeClock _clock = null!;
+    private TestClock _clock = null!;
 
     [Theory]
     [InlineData("Jellyfin")]
@@ -46,7 +45,7 @@ public sealed class DurableRuntimeSettingsTests : IAsyncLifetime
     {
         // What a first start on a full disk leaves behind: a database file without any table.
         var path = Path.Combine(_database.StorageOptions.DataDirectory, "without-tables.db");
-        var factory = new TestFactory(new DbContextOptionsBuilder<AllstarrDbContext>().UseSqlite($"Data Source={path};Pooling=False").Options);
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>().UseSqlite($"Data Source={path};Pooling=False").Options);
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Cache:LyricsDays"] = "21" }).Build();
         var service = new DurableRuntimeSettingsService(factory, configuration, _clock, new RuntimeSettingsChangeSignal());
 
@@ -991,7 +990,6 @@ public sealed class DurableRuntimeSettingsTests : IAsyncLifetime
         if (_database is not null) await _database.DisposeAsync();
     }
 
-    private sealed class FakeClock(DateTimeOffset now) : IPlatformClock { public DateTimeOffset UtcNow { get; set; } = now; }
     private sealed class RecordingFactory(HttpClient client) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => client;
@@ -1004,10 +1002,5 @@ public sealed class DurableRuntimeSettingsTests : IAsyncLifetime
             RequestedPath = request.RequestUri?.AbsolutePath;
             return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
         }
-    }
-    private sealed class TestFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(new AllstarrDbContext(options));
     }
 }

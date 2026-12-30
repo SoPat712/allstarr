@@ -21,7 +21,7 @@ public sealed partial class SmartPlaylistServiceTests : IAsyncLifetime
 {
     private const string Forgotten = """{"all":[{"is":{"loved":true}},{"notInTheLast":{"lastPlayed":90}}]}""";
     private SqliteTestDatabase database = null!;
-    private Factory factory = null!;
+    private TestDbContextFactory factory = null!;
     private readonly Clock clock = new();
     private readonly Guid owner = Guid.NewGuid(), other = Guid.NewGuid();
     private readonly Mock<IEffectiveProviderPolicyResolver> policies = new();
@@ -37,8 +37,7 @@ public sealed partial class SmartPlaylistServiceTests : IAsyncLifetime
         factory = new(database.Options);
         await using (var db = factory.CreateDbContext())
         {
-            foreach (var id in new[] { owner, other }) db.Users.Add(new()
-            { Id = id, BackendType = protocol, BackendInstanceId = "main", BackendPrincipalId = id.ToString(), DisplayName = "Listener" });
+            foreach (var id in new[] { owner, other }) db.Users.Add(TestRows.User(id, id.ToString(), "Listener", backend: protocol, instance: "main"));
             await db.SaveChangesAsync();
         }
         access.Setup(item => item.ResolveAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<CancellationToken>()))
@@ -355,11 +354,5 @@ public sealed partial class SmartPlaylistServiceTests : IAsyncLifetime
     {
         public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.Parse("2026-12-07T12:00:00Z");
         public override DateTimeOffset GetUtcNow() => UtcNow;
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 }

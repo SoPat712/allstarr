@@ -94,7 +94,7 @@ public sealed class HistoryRequestBudgetTests
               fetch('https://catalog.example.test/two');
               return {items:[]};
             }});
-            """, new BudgetClientFactory(transport), NullLogger.Instance,
+            """, new TestHttpClientFactory(transport), NullLogger.Instance,
             new ExtensionRuntimePermissionSet(new HashSet<string>(["https://catalog.example.test/"]),
                 new HashSet<string>(), new HashSet<string>()), runtimeStateDirectory: root);
         var adapter = new ExtensionMetadataCapabilityAdapter(sandbox, ExtensionSdkV1.ParseManifest(manifest));
@@ -123,11 +123,6 @@ public sealed class HistoryRequestBudgetTests
             sandbox.Cleanup();
             Directory.Delete(root, true);
         }
-    }
-
-    private sealed class BudgetClientFactory(HttpMessageHandler transport) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(transport, disposeHandler: false);
     }
 
     private sealed class Outbound(TimeProvider clock, bool rateLimited = false, bool absolute = false) : HttpMessageHandler

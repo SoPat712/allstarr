@@ -22,7 +22,7 @@ public sealed class MonochromeDiagnosticTests
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         var requests = new List<string>();
-        using var http = new HttpClient(new Handler(request =>
+        using var http = new HttpClient(new StubHttpHandler(request =>
         {
             Assert.Equal("apiv2.monochrome.st", request.RequestUri!.Host);
             Assert.Equal($"/default/track/{"154008664334667776"}", request.RequestUri.AbsolutePath);
@@ -65,11 +65,5 @@ public sealed class MonochromeDiagnosticTests
         Assert.Null(result.Media.SampleRate);
         Assert.Null(result.Media.Channels);
         Assert.NotNull(result.QualityDowngradeReason);
-    }
-
-    private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(respond(request));
     }
 }

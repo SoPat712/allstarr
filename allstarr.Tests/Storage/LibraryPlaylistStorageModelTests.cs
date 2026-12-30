@@ -27,8 +27,8 @@ public sealed class LibraryPlaylistStorageModelTests
         const string hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
         context.AddRange(
-            new UserRecord { Id = userId, DisplayName = "User", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "home", BackendPrincipalId = "principal", CreatedAt = now, UpdatedAt = now },
-            new ProviderAccountRecord { Id = accountId, OwnerUserId = userId, ProviderId = "spotify", DisplayName = "Mine", Enabled = true, CreatedAt = now, UpdatedAt = now },
+            TestRows.User(userId, "principal", "User", at: now, instance: "home"),
+            TestRows.Account(accountId, userId, "spotify", "Mine", at: now),
             new CanonicalRecordingRecord { Id = recordingId, CreatedByUserId = userId, CreatedAt = now, UpdatedAt = now });
         await context.SaveChangesAsync();
 
@@ -255,7 +255,7 @@ public sealed class LibraryPlaylistStorageModelTests
         var user = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow;
         context.AddRange(
-            new UserRecord { Id = user, DisplayName = "User", Enabled = true, BackendType = "jellyfin", BackendInstanceId = "home", BackendPrincipalId = "principal", CreatedAt = now, UpdatedAt = now });
+            TestRows.User(user, "principal", "User", at: now, instance: "home"));
         await context.SaveChangesAsync();
 
         context.TrackMatches.Add(new TrackMatchRecord

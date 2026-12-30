@@ -253,7 +253,7 @@ public sealed partial class FavoriteActionPipelineTests
             Assert.Equal(1, await _jobs.RecoverInterruptedAsync());
             Assert.Equal(2, (await _jobs.ClaimNextAsync("save-after-recovery"))!.AttemptNumber);
         });
-        var factory = new TestFactory(new DbContextOptionsBuilder<AllstarrDbContext>(_database.Options)
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(_database.Options)
             .AddInterceptors(interceptor).Options);
         var handler = new FavoriteActionJobHandler(factory, [], _clock);
 
@@ -288,7 +288,7 @@ public sealed partial class FavoriteActionPipelineTests
             job.Revision++;
             await db.SaveChangesAsync();
         });
-        var factory = new TestFactory(new DbContextOptionsBuilder<AllstarrDbContext>(_database.Options)
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(_database.Options)
             .AddInterceptors(interceptor).Options);
         var handler = new FavoriteActionJobHandler(factory, [], _clock);
 

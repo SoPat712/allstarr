@@ -40,7 +40,7 @@ public sealed partial class PlaylistLinksControllerContractTests
     public async Task MissingSongExportUsesThePublishedOwnerSnapshotAndRejectsOtherListeners(string format)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var userId = Guid.CreateVersion7();
         var linkId = Guid.CreateVersion7();
         var snapshotId = Guid.CreateVersion7();
@@ -48,18 +48,7 @@ public sealed partial class PlaylistLinksControllerContractTests
         var now = DateTimeOffset.UtcNow;
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = userId,
-                BackendType = "jellyfin",
-                BackendInstanceId = "main",
-                BackendPrincipalId = "owner",
-                DisplayName = "Owner",
-                Enabled = true,
-                CreatedAt = now,
-                UpdatedAt = now,
-                LastSeenAt = now
-            });
+            db.Users.Add(TestRows.User(userId, "owner", "Owner", at: now, instance: "main"));
             db.PlaylistLinks.Add(new PlaylistLinkRecord
             {
                 Id = linkId,
@@ -119,30 +108,10 @@ public sealed partial class PlaylistLinksControllerContractTests
         }
         var controller = Controller(factory, projections: new(factory, new TestBackendLibraryAccess(factory, "music")));
         Assert.IsType<UnauthorizedObjectResult>(await controller.ExportMissingSongs(linkId, format));
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "session",
-            UserId = "backend-owner",
-            UserName = "Owner",
-            IsAdministrator = false,
-            JellyfinAccessToken = "fixture-token",
-            AllstarrUserId = Guid.CreateVersion7(),
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1),
-            LastSeenUtc = DateTime.UtcNow
-        };
+        controller.HttpContext.SignIn(Guid.CreateVersion7(), userId: "backend-owner", name: "Owner", token: "fixture-token");
         var forbidden = Assert.IsType<ObjectResult>(await controller.ExportMissingSongs(linkId, format));
         Assert.Equal(403, forbidden.StatusCode);
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "session",
-            UserId = "backend-owner",
-            UserName = "Owner",
-            IsAdministrator = false,
-            JellyfinAccessToken = "fixture-token",
-            AllstarrUserId = userId,
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1),
-            LastSeenUtc = DateTime.UtcNow
-        };
+        controller.HttpContext.SignIn(userId, userId: "backend-owner", name: "Owner", token: "fixture-token");
         var file = Assert.IsType<FileContentResult>(await controller.ExportMissingSongs(linkId, format));
         Assert.Equal($"missing-songs.{format}", file.FileDownloadName);
         Assert.Contains("Missing title", System.Text.Encoding.UTF8.GetString(file.FileContents), StringComparison.Ordinal);
@@ -181,17 +150,7 @@ public sealed partial class PlaylistLinksControllerContractTests
         var controller = Controller(clock: Mock.Of<IPlatformClock>(item => item.UtcNow == DateTimeOffset.UtcNow),
             registry: registry, router: router.Object);
         Assert.IsType<UnauthorizedObjectResult>(await controller.BrowsePublicUserPlaylists("spotify", "profile-owner", null));
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "session",
-            UserId = "backend-user",
-            UserName = "User",
-            IsAdministrator = administrator,
-            JellyfinAccessToken = "fixture-token",
-            AllstarrUserId = Guid.CreateVersion7(),
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1),
-            LastSeenUtc = DateTime.UtcNow
-        };
+        controller.HttpContext.SignIn(Guid.CreateVersion7(), administrator, userId: "backend-user", name: "User", token: "fixture-token");
         var result = Assert.IsType<OkObjectResult>(await controller.BrowsePublicUserPlaylists("spotify", "spotify:user:profile-owner", "1", 500));
         Assert.Contains("public-mix", JsonSerializer.Serialize(result.Value), StringComparison.Ordinal);
         Assert.Equal(ProviderActorKind.PublicRead, invokedContext!.Actor.Kind);
@@ -213,17 +172,7 @@ public sealed partial class PlaylistLinksControllerContractTests
         string mode, string materialization, string projection, bool mirror, bool preserve)
     {
         var controller = Controller();
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "session",
-            UserId = "backend-user",
-            UserName = "User",
-            IsAdministrator = false,
-            JellyfinAccessToken = "fixture-token",
-            AllstarrUserId = Guid.NewGuid(),
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1),
-            LastSeenUtc = DateTime.UtcNow
-        };
+        controller.HttpContext.SignIn(Guid.NewGuid(), userId: "backend-user", name: "User", token: "fixture-token");
         var result = await controller.Create(new CreatePlaylistLinkRequest(Guid.NewGuid(), "fixture", "playlist",
             "jellyfin", "backend", mode, materialization, ProjectionMode: projection,
             MirrorStaleEntries: mirror, PreserveManualEntries: preserve), default);
@@ -270,16 +219,7 @@ public sealed partial class PlaylistLinksControllerContractTests
         var controller = Controller();
         Assert.IsType<UnauthorizedObjectResult>(await controller.List(CancellationToken.None));
 
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "session",
-            UserId = "backend-user",
-            UserName = "User",
-            IsAdministrator = false,
-            JellyfinAccessToken = "not-used-by-playlist-api",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1),
-            LastSeenUtc = DateTime.UtcNow
-        };
+        controller.HttpContext.SignIn(null, userId: "backend-user", name: "User", token: "not-used-by-playlist-api");
         var forbidden = Assert.IsType<ObjectResult>(await controller.List(CancellationToken.None));
         Assert.Equal(StatusCodes.Status403Forbidden, forbidden.StatusCode);
     }
@@ -305,21 +245,10 @@ public sealed partial class PlaylistLinksControllerContractTests
     public async Task Update_SubsonicLinkUsesOwnersConsentOnlyForAuthorizedManagement(string scenario, int expectedStatus)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var now = DateTimeOffset.UtcNow;
-        var administrator = new UserRecord
-        {
-            Id = Guid.CreateVersion7(),
-            BackendType = "subsonic",
-            BackendInstanceId = "backend",
-            BackendPrincipalId = "administrator-a",
-            DisplayName = "Administrator A",
-            Enabled = true,
-            IsAdmin = scenario != "listener",
-            CreatedAt = now,
-            UpdatedAt = now,
-            LastSeenAt = now
-        };
+        var administrator = TestRows.User(Guid.CreateVersion7(), "administrator-a", "Administrator A", at: now, admin: scenario != "listener",
+            backend: "subsonic");
         var owner = new UserRecord
         {
             Id = Guid.CreateVersion7(),
@@ -332,16 +261,7 @@ public sealed partial class PlaylistLinksControllerContractTests
             UpdatedAt = now,
             LastSeenAt = now
         };
-        var account = new ProviderAccountRecord
-        {
-            Id = Guid.CreateVersion7(),
-            OwnerUserId = owner.Id,
-            ProviderId = "spotify",
-            DisplayName = "Owner source",
-            Enabled = true,
-            CreatedAt = now,
-            UpdatedAt = now
-        };
+        var account = TestRows.Account(Guid.CreateVersion7(), owner.Id, "spotify", "Owner source", at: now);
         var grant = new SecretReferenceRecord
         {
             Id = Guid.CreateVersion7(),
@@ -590,14 +510,6 @@ public sealed partial class PlaylistLinksControllerContractTests
             contextFactory!, playlists!, projections!, null!, null!, jobs!, null!, registry!, router!, targets!, null!, null!, clock!, null!, protocolContexts!, null!, null!, null!, null!, null!);
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         return controller;
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
     }
 
 

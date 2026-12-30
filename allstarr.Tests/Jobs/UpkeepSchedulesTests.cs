@@ -1,5 +1,4 @@
 using allstarr.Core.Jobs;
-using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -10,8 +9,8 @@ namespace allstarr.Tests;
 public sealed class UpkeepSchedulesTests : IAsyncLifetime
 {
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
-    private readonly TestClock _clock = new() { UtcNow = new(2026, 11, 6, 2, 10, 0, TimeSpan.Zero) };
+    private TestDbContextFactory _factory = null!;
+    private readonly TestClock _clock = new(new(2026, 11, 6, 2, 10, 0, TimeSpan.Zero));
 
     public async Task InitializeAsync()
     {
@@ -206,17 +205,5 @@ public sealed class UpkeepSchedulesTests : IAsyncLifetime
             Runs++;
             return Error == null ? Task.CompletedTask : Task.FromException(Error);
         }
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AllstarrDbContext(options));
-    }
-
-    private sealed class TestClock : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; }
     }
 }

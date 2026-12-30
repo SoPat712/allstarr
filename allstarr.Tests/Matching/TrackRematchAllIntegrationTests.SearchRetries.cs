@@ -24,9 +24,9 @@ public sealed partial class TrackRematchAllIntegrationTests
         int failures, int deferrals, int attempt, bool exhausted, bool preferredAccepted)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var now = DateTimeOffset.UtcNow;
-        var clock = new Clock(now);
+        var clock = new TestClock(now);
         var owner = Guid.NewGuid();
         var account = Guid.NewGuid();
         var snapshot = Guid.NewGuid();
@@ -88,9 +88,9 @@ public sealed partial class TrackRematchAllIntegrationTests
     public async Task ASongAServiceNeverAnswersForKeepsItsMatchAndWaitsADay(bool lastTry)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var now = DateTimeOffset.UtcNow;
-        var clock = new Clock(now);
+        var clock = new TestClock(now);
         var (owner, account, snapshot) = (Guid.CreateVersion7(), Guid.NewGuid(), Guid.NewGuid());
         await using (var setup = factory.CreateDbContext())
         {
@@ -145,9 +145,9 @@ public sealed partial class TrackRematchAllIntegrationTests
     public async Task ARematchThatFindsNoServiceCopyKeepsTheStrongerMatch(bool incomplete, bool found)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var now = DateTimeOffset.UtcNow;
-        var clock = new Clock(now);
+        var clock = new TestClock(now);
         var owner = Guid.CreateVersion7();
         var account = Guid.NewGuid();
         var snapshot = Guid.NewGuid();
@@ -201,9 +201,9 @@ public sealed partial class TrackRematchAllIntegrationTests
     public async Task ASongPinnedToAServiceCopyIsLeftAsItIs()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var now = DateTimeOffset.UtcNow;
-        var clock = new Clock(now);
+        var clock = new TestClock(now);
         var owner = Guid.CreateVersion7();
         var account = Guid.NewGuid();
         var snapshot = Guid.NewGuid();

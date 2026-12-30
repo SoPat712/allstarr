@@ -145,15 +145,7 @@ public sealed partial class LibraryPromotionTests
         await using (var db = factory.CreateDbContext())
         {
             var other = Guid.NewGuid();
-            db.Users.Add(new()
-            {
-                Id = other,
-                Enabled = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "scanner",
-                DisplayName = "Scanner"
-            });
+            db.Users.Add(TestRows.User(other, "scanner", "Scanner"));
             db.LibraryTracks.Add(new()
             {
                 Id = Guid.NewGuid(),
@@ -192,15 +184,7 @@ public sealed partial class LibraryPromotionTests
         const string external = "ext-deezer-song-track";
         await using (var db = factory.CreateDbContext())
         {
-            db.Users.Add(new()
-            {
-                Id = other,
-                Enabled = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "other",
-                DisplayName = "Other"
-            });
+            db.Users.Add(TestRows.User(other, "other", "Other"));
             db.LibraryTracks.Add(new()
             {
                 Id = localId,
@@ -260,15 +244,7 @@ public sealed partial class LibraryPromotionTests
         {
             await using var db = factory.CreateDbContext();
             var shared = Guid.NewGuid();
-            var peer = new UserRecord
-            {
-                Id = Guid.NewGuid(),
-                Enabled = true,
-                BackendType = "subsonic",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "linked-peer",
-                DisplayName = "Linked peer"
-            };
+            var peer = TestRows.User(Guid.NewGuid(), "linked-peer", "Linked peer", backend: "subsonic");
             db.Users.Add(peer);
             var listener = await db.Users.SingleAsync(item => item.Id == owner);
             db.Add(new ProviderFavoriteLinkRecord
@@ -384,15 +360,7 @@ public sealed partial class LibraryPromotionTests
         var other = Guid.NewGuid();
         await using (var db = factory.CreateDbContext())
         {
-            db.Users.Add(new()
-            {
-                Id = other,
-                Enabled = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "other",
-                DisplayName = "Other"
-            });
+            db.Users.Add(TestRows.User(other, "other", "Other"));
             await db.SaveChangesAsync();
         }
         var foreign = new ProtocolExecutionContext(ProtocolKind.Jellyfin, "backend", "other",
@@ -427,7 +395,7 @@ public sealed partial class LibraryPromotionTests
     [InlineData(true)]
     public async Task PromotionLibraryLink_IndexesTheSelectedLibraryAndBoundsConfirmation(bool timeout)
     {
-        var clock = new LinkClock();
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var scanner = new Mock<IBackendLibraryCatalogScanner>();
         scanner.SetupGet(item => item.Protocol).Returns(ProtocolKind.Jellyfin);
         scanner.Setup(item => item.ScanAsync(It.IsAny<ProtocolExecutionContext>(),
@@ -486,7 +454,7 @@ public sealed partial class LibraryPromotionTests
     [InlineData(false)]
     public async Task PromotionLibraryLink_ASongAddedAgainTakesOverFromTheCopyThatWasDeleted(bool arrived)
     {
-        var clock = new LinkClock();
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var deleted = Guid.NewGuid();
         var added = Guid.NewGuid();
         LibraryTrackRecord Copy(Guid id, string item, string path, Guid? recording, DateTimeOffset indexed) => new()
@@ -590,7 +558,7 @@ public sealed partial class LibraryPromotionTests
     [InlineData(true, false)]
     public async Task PromotionLibraryLink_AFilePairedWithAnotherIdentityOfTheSongIsStillTheSongThatWasAdded(bool apart, bool placed)
     {
-        var clock = new LinkClock();
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var added = Guid.NewGuid();
         var other = Guid.NewGuid();
         var scanner = new Mock<IBackendLibraryCatalogScanner>();
@@ -666,7 +634,7 @@ public sealed partial class LibraryPromotionTests
     [InlineData(false)]
     public async Task PromotionLibraryLink_AFileThisAddPlacedIsPairedWithTheSongWhenTheLibraryCannotPairIt(bool readable)
     {
-        var clock = new LinkClock();
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var added = Guid.NewGuid();
         var scanner = new Mock<IBackendLibraryCatalogScanner>();
         scanner.SetupGet(item => item.Protocol).Returns(ProtocolKind.Jellyfin);
@@ -740,7 +708,7 @@ public sealed partial class LibraryPromotionTests
     [InlineData(true)]
     public async Task PromotionLibraryLink_ACopyTheLibraryHeldAlreadyConfirmsTheAddWhileItStaysApart(bool gone)
     {
-        var clock = new LinkClock();
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var found = Guid.NewGuid();
         await using (var db = factory.CreateDbContext())
         {
@@ -864,11 +832,6 @@ public sealed partial class LibraryPromotionTests
         var batch = BatchService(catalog.Object, new Mock<IPromotionAcquisition>().Object);
 
         Assert.EndsWith("Song-AAC 16-48.m4a", (await batch.PreviewAsync(Context, Request() with { Unit = "song" })).DestinationPath);
-    }
-
-    private sealed class LinkClock : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.UtcNow;
     }
 
     private sealed class LinkLogger : ILogger<LibraryRecordingLinkJobHandler>

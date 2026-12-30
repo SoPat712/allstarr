@@ -93,7 +93,7 @@ public sealed class ProviderTargetProjectionTests
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         var reads = new QueryCounter();
-        var factory = new DbFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
             .AddInterceptors(reads).Options);
         var owner = Guid.NewGuid();
         var recording = Guid.NewGuid();
@@ -101,15 +101,7 @@ public sealed class ProviderTargetProjectionTests
         var source = Identity(recording, "spotify", "source");
         await using (var db = factory.CreateDbContext())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = owner,
-                DisplayName = "Owner",
-                Enabled = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "owner"
-            });
+            db.Users.Add(TestRows.User(owner, "owner", "Owner"));
             db.CanonicalRecordings.Add(new CanonicalRecordingRecord
             {
                 Id = recording,
@@ -172,21 +164,13 @@ public sealed class ProviderTargetProjectionTests
     public async Task Entirely_missing_metadata_queues_existing_enrichment_once_and_returns_known_identity()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var owner = Guid.NewGuid();
         var recording = Guid.NewGuid();
         var identity = Identity(recording, "apple-musickit", "6792960885");
         await using (var db = factory.CreateDbContext())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = owner,
-                DisplayName = "Owner",
-                Enabled = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "owner"
-            });
+            db.Users.Add(TestRows.User(owner, "owner", "Owner"));
             db.CanonicalRecordings.Add(new CanonicalRecordingRecord { Id = recording, CreatedByUserId = owner });
             db.ProviderTrackIdentities.Add(identity);
             await db.SaveChangesAsync();
@@ -263,11 +247,6 @@ public sealed class ProviderTargetProjectionTests
         }, decision, sourceIdentity: source,
             identities: new Dictionary<Guid, ProviderTrackIdentityRecord[]> { [source.CanonicalRecordingId] = identities },
             playableProviders: ["apple-musickit"], administrator: true), new JsonSerializerOptions(JsonSerializerDefaults.Web));
-
-    private sealed class DbFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-    }
 
     private sealed class QueryCounter : DbCommandInterceptor
     {

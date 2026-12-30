@@ -285,7 +285,7 @@ public sealed class AppleMusicControllerTests
         Func<HttpRequestMessage, HttpResponseMessage> responder,
         string? uploadDirectory = null)
     {
-        var client = new HttpClient(new StubHttpMessageHandler(responder));
+        var client = new HttpClient(new StubHttpHandler(responder));
         var factory = new Mock<IHttpClientFactory>();
         factory.Setup(value => value.CreateClient("AppleMusic")).Returns(client);
 
@@ -306,12 +306,4 @@ public sealed class AppleMusicControllerTests
         {
             Content = new StringContent(content, Encoding.UTF8, "text/plain")
         };
-
-    private sealed class StubHttpMessageHandler(
-        Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken) => Task.FromResult(responder(request));
-    }
 }

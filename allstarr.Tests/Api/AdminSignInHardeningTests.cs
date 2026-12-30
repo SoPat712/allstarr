@@ -420,7 +420,7 @@ internal sealed partial class SignInFixture : IAsyncDisposable
             PublicUrl = "https://music.example.com"
         };
         Policy = new AdminPasswordSignInPolicy(_configuration, Oidc);
-        var clients = new Clients(Native);
+        var clients = new TestHttpClientFactory(Native);
         var backend = new AdminOidcBackendAuthentication(_configuration, Options.Create(_jellyfin),
             Options.Create(new SubsonicSettings()), clients);
         Sessions = new AdminAuthSessionService(new EfAdminAuthSessionStore(Factory), new EphemeralDataProtectionProvider(),
@@ -471,7 +471,7 @@ internal sealed partial class SignInFixture : IAsyncDisposable
         var csrf = new Mock<IAntiforgery>();
         csrf.Setup(item => item.IsRequestValidAsync(It.IsAny<HttpContext>())).ReturnsAsync(() => FormTokenValid);
         return new AdminAuthController(Options.Create(_jellyfin), Options.Create(new SubsonicSettings()), _configuration,
-            new Clients(Native), Sessions, NullLogger<AdminAuthController>.Instance, null!, _identities,
+            new TestHttpClientFactory(Native), Sessions, NullLogger<AdminAuthController>.Instance, null!, _identities,
             oidcOptions: Oidc, oidcLinks: Links, antiforgery: csrf.Object, secrets: _secrets, passwordSignIn: Policy,
             attempts: _attempts)
         {
@@ -529,11 +529,6 @@ internal sealed partial class SignInFixture : IAsyncDisposable
     {
         await _database.DisposeAsync();
         _keys.Delete(true);
-    }
-
-    private sealed class Clients(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, false);
     }
 
     /// <summary>A Jellyfin server with two accounts: alice (an administrator) and bob.</summary>

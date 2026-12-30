@@ -449,7 +449,7 @@ public sealed partial class ListeningHistoryResolutionTests
             var account = Guid.NewGuid();
             db.CanonicalRecordings.AddRange(new CanonicalRecordingRecord { Id = first, CreatedByUserId = owner },
                 new CanonicalRecordingRecord { Id = preferred, CreatedByUserId = owner });
-            db.ProviderAccounts.Add(new() { Id = account, ProviderId = "deezer", OwnerUserId = owner, Enabled = true });
+            db.ProviderAccounts.Add(TestRows.Account(account, owner, "deezer"));
             db.ProviderTrackIdentities.AddRange(new ProviderTrackIdentityRecord
             {
                 Id = Guid.Parse("10000000-0000-0000-0000-000000000001"),

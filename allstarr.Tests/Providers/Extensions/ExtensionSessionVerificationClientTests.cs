@@ -101,7 +101,7 @@ public sealed class ExtensionSessionVerificationClientTests
     {
         var clients = new Mock<IHttpClientFactory>();
         clients.Setup(item => item.CreateClient(ExtensionSessionVerificationClient.HttpClientName))
-            .Returns(() => new HttpClient(new Stub(respond)));
+            .Returns(() => new HttpClient(new StubHttpHandler(respond)));
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["Extensions:SessionVerification:BaseUrl"] = "http://session-verifier.example.test:8000" }).Build();
         return new(clients.Object, configuration);
@@ -109,10 +109,4 @@ public sealed class ExtensionSessionVerificationClientTests
 
     private static HttpResponseMessage Json(string body) =>
         new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
-
-    private sealed class Stub(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(respond(request));
-    }
 }

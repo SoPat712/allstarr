@@ -12,7 +12,6 @@ using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -32,11 +31,11 @@ public sealed class LibraryFileDamageTests : IAsyncLifetime
     private readonly Guid _listener = Guid.CreateVersion7();
     private readonly Guid _outsider = Guid.CreateVersion7();
     private readonly Guid _other = Guid.CreateVersion7();
-    private readonly Clock _clock = new() { UtcNow = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero) };
+    private readonly TestClock _clock = new(new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
     private readonly MediaServer _server = new();
     private readonly MediaConversionGate _conversions = new();
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private DurableJobQueue _jobs = null!;
     private TestBackendLibraryAccess _access = null!;
     private LibraryFileDamage _damage = null!;
@@ -521,16 +520,7 @@ public sealed class LibraryFileDamageTests : IAsyncLifetime
     private LibraryDamagedFilesController Controller(Guid user, bool administrator, bool validToken = true)
     {
         var context = new DefaultHttpContext();
-        context.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "session",
-            UserId = user.ToString("N"),
-            UserName = "Fixture",
-            IsAdministrator = administrator,
-            AllstarrUserId = user,
-            JellyfinAccessToken = "",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        context.SignIn(user, administrator, userId: user.ToString("N"), name: "Fixture", token: "");
         var antiforgery = new Mock<IAntiforgery>();
         antiforgery.Setup(item => item.GetAndStoreTokens(It.IsAny<HttpContext>()))
             .Returns(new AntiforgeryTokenSet("csrf-fixture", "cookie-fixture", "field", "X-Allstarr-CSRF"));
@@ -539,16 +529,6 @@ public sealed class LibraryFileDamageTests : IAsyncLifetime
     }
 
     private static JsonElement Body(object? value) => JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web);
-
-    private sealed class Clock : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; }
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-    }
 
     internal sealed record MediaServerRequest(string Route, string? Range, string Authorization, string Body);
 

@@ -183,7 +183,7 @@ public sealed class AdminBackendSessionValidationTests
             """{"Id":"alice","Name":"Alice","Policy":{"IsDisabled":false,"IsAdministrator":true}}"""));
         var validator = new AdminOidcBackendAuthentication(configuration.Object,
             Options.Create(new JellyfinSettings { Url = "http://jellyfin.invalid" }),
-            Options.Create(new SubsonicSettings { Url = "http://subsonic.invalid" }), new FixtureClients(handler));
+            Options.Create(new SubsonicSettings { Url = "http://subsonic.invalid" }), new TestHttpClientFactory(handler));
 
         var result = await validator.ValidateSessionAsync(JellyfinSession(true), default);
 
@@ -236,7 +236,7 @@ public sealed class AdminBackendSessionValidationTests
         var jellyfin = new JellyfinSettings { Url = "http://backend.invalid" };
         var subsonic = new SubsonicSettings { Url = "http://backend.invalid" };
         return new AdminOidcBackendAuthentication(
-            configuration, Options.Create(jellyfin), Options.Create(subsonic), new FixtureClients(handler));
+            configuration, Options.Create(jellyfin), Options.Create(subsonic), new TestHttpClientFactory(handler));
     }
 
     private static AdminAuthSession JellyfinSession(bool administrator) => new()
@@ -269,11 +269,6 @@ public sealed class AdminBackendSessionValidationTests
     {
         Content = new StringContent(body, Encoding.UTF8, "application/json")
     };
-
-    private sealed class FixtureClients(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
-    }
 
     private sealed class FixtureHandler(
         Func<HttpRequestMessage, HttpResponseMessage> response) : HttpMessageHandler

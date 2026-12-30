@@ -216,17 +216,7 @@ public sealed partial class ExtensionControlPlaneServiceTests
         var fixture = await AutomaticVerificationFixtureAsync(expire: false);
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            var account = new ProviderAccountRecord
-            {
-                Id = Guid.NewGuid(),
-                ProviderId = fixture.Package.ExtensionId,
-                DisplayName = "Personal",
-                Enabled = true,
-                OwnerUserId = _reviewer,
-                Revision = 1,
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow
-            };
+            var account = TestRows.Account(Guid.NewGuid(), _reviewer, fixture.Package.ExtensionId, "Personal", at: DateTimeOffset.UtcNow, revision: 1);
             db.ProviderAccounts.Add(account);
             await db.SaveChangesAsync();
             await fixture.Runtime.CompleteSignedSessionGrantAsync(fixture.Package.Id, fixture.Package.Revision, "personal-grant", accountId: account.Id);

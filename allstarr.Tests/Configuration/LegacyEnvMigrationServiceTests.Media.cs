@@ -278,17 +278,7 @@ public sealed partial class LegacyEnvMigrationServiceTests
         await using (var db = await _factory.CreateDbContextAsync())
         {
             adopted = (await db.Set<LegacyMediaAdoptionRecord>().SingleAsync()).CanonicalRecordingId!.Value;
-            db.Users.Add(new UserRecord
-            {
-                Id = other,
-                BackendType = "jellyfin",
-                BackendInstanceId = "primary",
-                BackendPrincipalId = "other-listener",
-                DisplayName = "Listener",
-                Enabled = true,
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow
-            });
+            db.Users.Add(TestRows.User(other, "other-listener", "Listener", at: DateTimeOffset.UtcNow, instance: "primary"));
             await db.SaveChangesAsync();
         }
         var merged = await media.Identities.MergeRecordingsAsync(actor, older.Recording.Id, adopted, "merge-original");

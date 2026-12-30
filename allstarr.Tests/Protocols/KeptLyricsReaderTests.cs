@@ -4,7 +4,6 @@ using allstarr.Core.Identity;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 
 namespace allstarr.Tests;
@@ -584,17 +583,7 @@ public sealed partial class KeptLyricsReaderTests
         public async Task AddAccountAsync(Guid id, string providerId, Guid? owner, bool enabled = true)
         {
             await using var db = await Factory.CreateDbContextAsync();
-            db.ProviderAccounts.Add(new ProviderAccountRecord
-            {
-                Id = id,
-                ProviderId = providerId,
-                OwnerUserId = owner,
-                DisplayName = providerId,
-                Enabled = enabled,
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow,
-                Revision = 1
-            });
+            db.ProviderAccounts.Add(TestRows.Account(id, owner, providerId, providerId, at: DateTimeOffset.UtcNow, revision: 1, enabled: enabled));
             await db.SaveChangesAsync();
         }
 
@@ -677,15 +666,5 @@ public sealed partial class KeptLyricsReaderTests
                 directory.ResolveLinkTarget(returnFinalTarget: true)?.FullName ??
                 (directory.Parent == null ? directory.FullName : Path.Combine(Resolve(directory.Parent), directory.Name));
         }
-    }
-
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AllstarrDbContext(options));
     }
 }

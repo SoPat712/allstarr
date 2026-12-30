@@ -1,5 +1,4 @@
 using allstarr.Core.Downloads;
-using allstarr.Core.Operations;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -12,13 +11,13 @@ public sealed class DownloadPacingTests : IAsyncLifetime
     private static readonly Guid Account = Guid.Parse("0f0c3c8e-49a1-4f52-9a7e-1d2f5b6c7a01");
     private static readonly Guid OtherAccount = Guid.Parse("0f0c3c8e-49a1-4f52-9a7e-1d2f5b6c7a02");
     private SqliteTestDatabase database = null!;
-    private Factory factory = null!;
-    private readonly Clock clock = new(new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero));
+    private TestDbContextFactory factory = null!;
+    private readonly TestClock clock = new(new DateTimeOffset(2026, 12, 7, 18, 0, 0, TimeSpan.Zero));
 
     public async Task InitializeAsync()
     {
         database = await SqliteTestDatabase.CreateAsync();
-        factory = new Factory(database.Options);
+        factory = new TestDbContextFactory(database.Options);
     }
 
     public async Task DisposeAsync() => await database.DisposeAsync();
@@ -236,18 +235,7 @@ public sealed class DownloadPacingTests : IAsyncLifetime
     {
         var id = Guid.NewGuid();
         await using var db = await factory.CreateDbContextAsync();
-        db.Users.Add(new()
-        {
-            Id = id,
-            BackendType = "jellyfin",
-            BackendInstanceId = "backend",
-            BackendPrincipalId = name,
-            DisplayName = name,
-            Enabled = true,
-            CreatedAt = clock.UtcNow,
-            UpdatedAt = clock.UtcNow,
-            LastSeenAt = clock.UtcNow
-        });
+        db.Users.Add(TestRows.User(id, name, name, at: clock.UtcNow));
         await db.SaveChangesAsync();
         return id;
     }
@@ -305,17 +293,5 @@ public sealed class DownloadPacingTests : IAsyncLifetime
             .ReturnsAsync(new EffectiveRuntimeSetting(DownloadPacingSettings.SettingKey, RuntimeSettingValueType.String, saved ?? "{}",
                 saved ?? "{}", RuntimeSettingOrigin.Durable, saved == null ? null : 1, null, null, null));
         return new DownloadPacing(factory, clock, settings.Object);
-    }
-
-    private sealed class Clock(DateTimeOffset now) : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = now;
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(CreateDbContext());
     }
 }

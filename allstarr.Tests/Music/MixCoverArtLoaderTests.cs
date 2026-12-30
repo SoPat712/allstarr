@@ -22,7 +22,7 @@ public sealed class MixCoverArtLoaderTests
     public async Task LocalAlbumItemsLoadAndLocalCopiesDoNotSendServiceAlbumIdsToTheLibrary()
     {
         var paths = new List<string>();
-        using var client = new HttpClient(new CoverHandler(request =>
+        using var client = new HttpClient(new StubHttpHandler(request =>
         {
             paths.Add(request.RequestUri!.AbsolutePath);
             var color = request.RequestUri.AbsolutePath switch
@@ -73,7 +73,7 @@ public sealed class MixCoverArtLoaderTests
         logger.Setup(item => item.Log(Microsoft.Extensions.Logging.LogLevel.Information, It.IsAny<Microsoft.Extensions.Logging.EventId>(),
             It.IsAny<It.IsAnyType>(), It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()))
             .Callback(new InvocationAction(call => messages.Add(call.Arguments[2].ToString()!)));
-        using var client = new HttpClient(new CoverHandler(_ => throw new HttpRequestException("https://user:secret@covers.example.test/?token=secret")));
+        using var client = new HttpClient(new StubHttpHandler(_ => throw new HttpRequestException("https://user:secret@covers.example.test/?token=secret")));
         var clients = new Mock<IHttpClientFactory>();
         clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(client);
         var service = new MixCoverImageService(new MixCoverArtLoader(null!, clients.Object, gateway.Object, logger.Object));
@@ -104,7 +104,7 @@ public sealed class MixCoverArtLoaderTests
         foreach (var song in songs)
             gateway.Setup(item => item.GetPublicArtworkUriAsync("deezer", ProviderResourceKind.Track, song.ExternalId!,
                 It.IsAny<CancellationToken>(), false, false)).ReturnsAsync(new Uri($"https://covers.example.test/{song.ExternalId}.jpg"));
-        using var client = new HttpClient(new CoverHandler(request => new(HttpStatusCode.OK)
+        using var client = new HttpClient(new StubHttpHandler(request => new(HttpStatusCode.OK)
         {
             Content = new ByteArrayContent(Picture(shades[int.Parse(request.RequestUri!.AbsolutePath[1..^4])]))
             { Headers = { ContentType = new("image/jpeg") } }
@@ -142,7 +142,7 @@ public sealed class MixCoverArtLoaderTests
             It.IsAny<CancellationToken>(), false, false)).Returns(() => available
                 ? Task.FromResult<Uri?>(new("https://covers.example.test/42.jpg"))
                 : Task.FromException<Uri?>(new HttpRequestException("Cover unavailable")));
-        using var client = new HttpClient(new CoverHandler(_ => new(HttpStatusCode.OK)
+        using var client = new HttpClient(new StubHttpHandler(_ => new(HttpStatusCode.OK)
         { Content = new ByteArrayContent(Picture(SKColors.Blue)) { Headers = { ContentType = new("image/jpeg") } } }));
         var clients = new Mock<IHttpClientFactory>();
         clients.Setup(item => item.CreateClient(It.IsAny<string>())).Returns(client);
@@ -167,10 +167,5 @@ public sealed class MixCoverArtLoaderTests
         bitmap.Erase(color);
         using var image = SKImage.FromBitmap(bitmap);
         return image.Encode(SKEncodedImageFormat.Jpeg, 100).ToArray();
-    }
-
-    private sealed class CoverHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(respond(request));
     }
 }

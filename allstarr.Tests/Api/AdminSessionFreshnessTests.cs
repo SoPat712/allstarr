@@ -31,16 +31,7 @@ public sealed class AdminSessionFreshnessTests
         var userId = Guid.CreateVersion7();
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = userId,
-                BackendType = backendType.ToLowerInvariant(),
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "backend-user",
-                DisplayName = "Listener",
-                IsAdmin = true,
-                Enabled = true
-            });
+            db.Users.Add(TestRows.User(userId, "backend-user", "Listener", admin: true, backend: backendType.ToLowerInvariant()));
             await db.SaveChangesAsync();
         }
 
@@ -50,7 +41,7 @@ public sealed class AdminSessionFreshnessTests
             new Dictionary<string, string?> { ["Backend:Type"] = backendType }).Build();
         var backend = new AdminOidcBackendAuthentication(configuration,
             Options.Create(new JellyfinSettings { Url = endpoint }),
-            Options.Create(new SubsonicSettings { Url = endpoint }), new Clients(handler));
+            Options.Create(new SubsonicSettings { Url = endpoint }), new TestHttpClientFactory(handler));
         var material = backendType == "Jellyfin" ? "fixture-session-token" : "fixture-password";
         var demoted = await backend.ValidateAsync(new(backendType.ToLowerInvariant(), endpoint,
             "backend-user", material), CancellationToken.None);
@@ -103,7 +94,7 @@ public sealed class AdminSessionFreshnessTests
             configuration,
             Options.Create(settings),
             Options.Create(new SubsonicSettings { Url = settings.Url }),
-            new Clients(handler));
+            new TestHttpClientFactory(handler));
         var session = await fixture.CreateSessionAsync(
             "backend-user", "Listener", true, backendType: "Jellyfin");
         var service = fixture.CreateService(oidcBackend: backend, backendSessionValidator: backend);
@@ -128,7 +119,7 @@ public sealed class AdminSessionFreshnessTests
             new Dictionary<string, string?> { ["Backend:Type"] = "Jellyfin" }).Build();
         using var handler = new BackendHandler("Jellyfin");
         var backend = new AdminOidcBackendAuthentication(configuration, Options.Create(settings),
-            Options.Create(new SubsonicSettings { Url = settings.Url }), new Clients(handler));
+            Options.Create(new SubsonicSettings { Url = settings.Url }), new TestHttpClientFactory(handler));
         var session = await fixture.CreateSessionAsync("backend-user", "Listener", true);
         var store = new TransitionStore(fixture.Store, () => settings.Url = "http://replacement.invalid");
         var service = fixture.CreateService(store, oidcBackend: backend);
@@ -157,7 +148,7 @@ public sealed class AdminSessionFreshnessTests
             }).Build();
         var backend = new AdminOidcBackendAuthentication(configuration,
             Options.Create(new JellyfinSettings { Url = "http://backend.invalid" }),
-            Options.Create(new SubsonicSettings { Url = "http://backend.invalid" }), new Clients(handler));
+            Options.Create(new SubsonicSettings { Url = "http://backend.invalid" }), new TestHttpClientFactory(handler));
         var session = await fixture.CreateSessionAsync("backend-user", "Listener", true);
         var record = fixture.Store.Records[session.SessionId];
         var originalPayload = record.ProtectedPayload;
@@ -264,11 +255,6 @@ public sealed class AdminSessionFreshnessTests
                 Content = new StringContent(json, Encoding.UTF8, "application/json")
             });
         }
-    }
-
-    private sealed class Clients(HttpMessageHandler handler) : IHttpClientFactory
-    {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
     }
 
     private sealed class HeldBackendHandler : HttpMessageHandler

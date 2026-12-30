@@ -103,7 +103,7 @@ public sealed class PlaylistFilesTests : IAsyncLifetime
 {
     private readonly Guid _listener = Guid.CreateVersion7();
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private PlaylistFiles _files = null!;
     private readonly Mock<IPlaylistPersistenceService> _playlists = new();
     private PlaylistLinkInput? _created;
@@ -115,18 +115,7 @@ public sealed class PlaylistFilesTests : IAsyncLifetime
         await using (var db = await _factory.CreateDbContextAsync())
         {
             var now = DateTimeOffset.UtcNow;
-            db.Users.Add(new UserRecord
-            {
-                Id = _listener,
-                BackendType = "jellyfin",
-                BackendInstanceId = "main",
-                BackendPrincipalId = "listener",
-                DisplayName = "Listener",
-                Enabled = true,
-                CreatedAt = now,
-                UpdatedAt = now,
-                LastSeenAt = now
-            });
+            db.Users.Add(TestRows.User(_listener, "listener", "Listener", at: now, instance: "main"));
             await db.SaveChangesAsync();
         }
         var clock = new SystemPlatformClock();
@@ -207,11 +196,5 @@ public sealed class PlaylistFilesTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         if (_database != null) await _database.DisposeAsync();
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 }

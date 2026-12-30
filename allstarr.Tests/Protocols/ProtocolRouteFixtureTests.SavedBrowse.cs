@@ -14,7 +14,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SubsonicStarredAlbumsKeepHeartedServiceAlbums(string mode, string filter, string expected)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedSavedBrowseAsync(storage);
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
         using var factory = new ProtocolFactory("Subsonic", request => request.RequestUri!.AbsolutePath == "/rest/ping.view"
@@ -30,7 +30,7 @@ public sealed partial class ProtocolRouteFixtureTests
         gateway.VerifyNoOtherCalls();
     }
 
-    private static async Task SeedSavedBrowseAsync(FavoriteViewFactory storage)
+    private static async Task SeedSavedBrowseAsync(TestDbContextFactory storage)
     {
         await SeedFavoriteViewsAsync(storage, "subsonic");
         await using var db = storage.CreateDbContext();

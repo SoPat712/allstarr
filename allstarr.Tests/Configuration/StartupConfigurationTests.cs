@@ -18,7 +18,7 @@ public sealed class StartupConfigurationTests
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         var configuration = Configuration(database);
-        var store = new DurableRuntimeSettingsService(new Factory(database.Options), configuration,
+        var store = new DurableRuntimeSettingsService(new TestDbContextFactory(database.Options), configuration,
             new SystemPlatformClock(), new RuntimeSettingsChangeSignal());
         await store.ApplyBatchAsync([new("Backend:Type", "Jellyfin"),
             new("Backend:Url", "http://backend-fixture:8096")], "fixture");
@@ -33,7 +33,7 @@ public sealed class StartupConfigurationTests
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         var configuration = Configuration(database);
-        var store = new DurableRuntimeSettingsService(new Factory(database.Options), configuration,
+        var store = new DurableRuntimeSettingsService(new TestDbContextFactory(database.Options), configuration,
             new SystemPlatformClock(), new RuntimeSettingsChangeSignal());
         await store.ApplyBatchAsync([new("Cache:LyricsDays", "35")], "fixture");
         await using (var db = new AllstarrDbContext(database.Options))
@@ -63,7 +63,7 @@ public sealed class StartupConfigurationTests
     public async Task Prepare_LoadsSavedHouseholdValuesBeforeCompositionAndNeverPersonalOverrides()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var settings = Configuration(database);
         var store = new DurableRuntimeSettingsService(factory, settings, new SystemPlatformClock(), new RuntimeSettingsChangeSignal());
         await store.ApplyBatchAsync([
@@ -73,17 +73,7 @@ public sealed class StartupConfigurationTests
         await using (var personal = new AllstarrDbContext(database.Options))
         {
             var userId = Guid.CreateVersion7();
-            personal.Users.Add(new UserRecord
-            {
-                Id = userId,
-                BackendType = "jellyfin",
-                BackendInstanceId = "saved-instance",
-                BackendPrincipalId = "listener-fixture",
-                DisplayName = "Fixture listener",
-                Enabled = true,
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow
-            });
+            personal.Users.Add(TestRows.User(userId, "listener-fixture", "Fixture listener", at: DateTimeOffset.UtcNow, instance: "saved-instance"));
             personal.RuntimeSettings.Add(new RuntimeSettingRecord
             {
                 Id = Guid.CreateVersion7(),
@@ -135,7 +125,7 @@ public sealed class StartupConfigurationTests
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         var settings = Configuration(database);
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var options = new SecretStoreOptions { KeyRingPath = Path.Combine(database.StorageOptions.DataDirectory, "keyring.json") };
         var ring = new FileSecretKeyRingProvider(options);
         await ring.CreateIfMissingAsync(false);
@@ -171,7 +161,7 @@ public sealed class StartupConfigurationTests
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         var configuration = Configuration(database);
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var options = new SecretStoreOptions { KeyRingPath = Path.Combine(database.StorageOptions.DataDirectory, "keyring.json") };
         var ring = new FileSecretKeyRingProvider(options);
         await ring.CreateIfMissingAsync(false);
@@ -215,7 +205,7 @@ public sealed class StartupConfigurationTests
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
         var settings = Configuration(database);
-        var factory = new Factory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var options = new SecretStoreOptions { KeyRingPath = Path.Combine(database.StorageOptions.DataDirectory, "keyring.json") };
         var ring = new FileSecretKeyRingProvider(options);
         await ring.CreateIfMissingAsync(false);
@@ -243,9 +233,5 @@ public sealed class StartupConfigurationTests
         settings["Storage:DataDirectory"] = database.StorageOptions.DataDirectory;
         settings["Storage:DatabaseFileName"] = database.StorageOptions.DatabaseFileName;
         return settings;
-    }
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
     }
 }

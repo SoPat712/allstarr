@@ -21,25 +21,8 @@ public sealed partial class PlaylistPersistenceServiceTests
         await using (var db = await _factory.CreateDbContextAsync())
         {
             db.ProviderAccounts.AddRange(
-                new ProviderAccountRecord
-                {
-                    Id = personal,
-                    ProviderId = "listenbrainz",
-                    OwnerUserId = _userA,
-                    DisplayName = "Personal",
-                    Enabled = true,
-                    CreatedAt = _now,
-                    UpdatedAt = _now
-                },
-                new ProviderAccountRecord
-                {
-                    Id = shared,
-                    ProviderId = "listenbrainz",
-                    DisplayName = "Shared",
-                    Enabled = true,
-                    CreatedAt = _now,
-                    UpdatedAt = _now
-                });
+                TestRows.Account(personal, _userA, "listenbrainz", "Personal", at: _now),
+                TestRows.Account(shared, null, "listenbrainz", "Shared", at: _now));
             await db.SaveChangesAsync();
         }
         var input = Link() with
@@ -80,7 +63,7 @@ public sealed partial class PlaylistPersistenceServiceTests
             "1", "1", [new(ProviderCapabilityKind.Playlist, ProviderCapabilitySupportState.Supported,
                 ProviderAccountRequirement.None, "1", ["getPlaylistTracks"], supportsPublicRead: true,
                 supportsPlaylistDiscovery: false)], new(), entryPoint: "index.js"), [capability])]);
-        var clock = new PersistenceClock(DateTimeOffset.UtcNow);
+        var clock = new TestClock(DateTimeOffset.UtcNow);
         var accounts = new ProviderAccountResolver(_factory);
         var matches = new TrackMatchCommandService(_factory, new TrackMatchDecisionEngine(), accounts, clock,
             _access, registry: registry);

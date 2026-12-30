@@ -271,7 +271,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 DecisionVersion = 1,
                 Revision = 1
             });
-            db.ProviderAccounts.Add(new() { Id = accountId, ProviderId = "spicylyrics", DisplayName = "Shared lyrics", Enabled = true, Revision = 1 });
+            db.ProviderAccounts.Add(TestRows.Account(accountId, null, "spicylyrics", "Shared lyrics", revision: 1));
             db.RecordingLyricsChoices.Add(new() { Id = Guid.NewGuid(), CanonicalRecordingId = recording, OwnerUserId = principal.UserId, SourceId = "spicylyrics", Revision = 1 });
             await db.SaveChangesAsync();
         }

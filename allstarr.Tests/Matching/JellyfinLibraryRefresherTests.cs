@@ -6,9 +6,7 @@ using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
-using allstarr.Core.Storage;
 using allstarr.Models.Settings;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace allstarr.Tests;
@@ -169,21 +167,11 @@ public sealed class JellyfinLibraryRefresherTests
     public async Task TheRefreshJob_NamesTheNewFilesOnlyWhenItKnowsThemAll()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var factory = new DbFactory(database.Options);
+        var factory = new TestDbContextFactory(database.Options);
         var user = Guid.CreateVersion7();
         await using (var db = factory.CreateDbContext())
         {
-            db.Users.Add(new UserRecord
-            {
-                Id = user,
-                DisplayName = "Owner",
-                Enabled = true,
-                BackendType = "jellyfin",
-                BackendInstanceId = "backend",
-                BackendPrincipalId = "principal",
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow
-            });
+            db.Users.Add(TestRows.User(user, "principal", "Owner", at: DateTimeOffset.UtcNow));
             await db.SaveChangesAsync();
         }
         var refresher = new NotingRefresher();
@@ -306,11 +294,5 @@ public sealed class JellyfinLibraryRefresherTests
             Last = request;
             return Task.FromResult(new BackendLibraryRefreshResult(true));
         }
-    }
-
-    private sealed class DbFactory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
     }
 }

@@ -33,19 +33,7 @@ public sealed partial class LegacyEnvMigrationServiceTests : IAsyncLifetime
         _database = await SqliteTestDatabase.CreateAsync();
         _factory = new TestDbContextFactory(_database.Options);
         await using var db = await _factory.CreateDbContextAsync();
-        db.Users.Add(new UserRecord
-        {
-            Id = _userId,
-            BackendType = "jellyfin",
-            BackendInstanceId = "primary",
-            BackendPrincipalId = "jellyfin-user-id",
-            DisplayName = "Administrator",
-            IsAdmin = true,
-            Enabled = true,
-            CreatedAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow,
-            LastSeenAt = DateTimeOffset.UtcNow
-        });
+        db.Users.Add(TestRows.User(_userId, "jellyfin-user-id", "Administrator", at: DateTimeOffset.UtcNow, admin: true, instance: "primary"));
         await db.SaveChangesAsync();
     }
 
@@ -293,17 +281,7 @@ public sealed partial class LegacyEnvMigrationServiceTests : IAsyncLifetime
         var linkId = Guid.CreateVersion7();
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.ProviderAccounts.Add(new ProviderAccountRecord
-            {
-                Id = spotifyAccountId,
-                ProviderId = "spotify",
-                DisplayName = "Spotify",
-                OwnerUserId = _userId,
-                Enabled = true,
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow,
-                Revision = 1
-            });
+            db.ProviderAccounts.Add(TestRows.Account(spotifyAccountId, _userId, "spotify", "Spotify", at: DateTimeOffset.UtcNow, revision: 1));
             db.PlaylistLinks.Add(new PlaylistLinkRecord
             {
                 Id = linkId,
@@ -639,15 +617,7 @@ public sealed partial class LegacyEnvMigrationServiceTests : IAsyncLifetime
     {
         await using (var db = await _factory.CreateDbContextAsync())
         {
-            db.ProviderAccounts.Add(new ProviderAccountRecord
-            {
-                Id = Guid.CreateVersion7(),
-                ProviderId = "deezer",
-                DisplayName = "Existing",
-                Enabled = true,
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow
-            });
+            db.ProviderAccounts.Add(TestRows.Account(Guid.CreateVersion7(), null, "deezer", "Existing", at: DateTimeOffset.UtcNow));
             await db.SaveChangesAsync();
         }
 
@@ -897,13 +867,5 @@ public sealed partial class LegacyEnvMigrationServiceTests : IAsyncLifetime
         {
             Directory.Delete(_root, recursive: true);
         }
-    }
-
-    private sealed class TestDbContextFactory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-        public Task<AllstarrDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AllstarrDbContext(options));
     }
 }

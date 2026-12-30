@@ -6,7 +6,6 @@ using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Services.Subsonic;
-using Microsoft.EntityFrameworkCore;
 using Moq;
 
 namespace allstarr.Tests;
@@ -14,7 +13,7 @@ namespace allstarr.Tests;
 public sealed class SubsonicPlaylistMutationTests : IAsyncLifetime
 {
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private Guid _ownerId;
     private Guid _otherUserId;
     private Guid _accountId;
@@ -22,7 +21,7 @@ public sealed class SubsonicPlaylistMutationTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _database = await SqliteTestDatabase.CreateAsync();
-        _factory = new Factory(_database.Options);
+        _factory = new TestDbContextFactory(_database.Options);
         _ownerId = Guid.CreateVersion7();
         _otherUserId = Guid.CreateVersion7();
         _accountId = Guid.CreateVersion7();
@@ -32,16 +31,7 @@ public sealed class SubsonicPlaylistMutationTests : IAsyncLifetime
         db.Users.AddRange(
             User(_ownerId, "Owner", now),
             User(_otherUserId, "Other", now));
-        db.ProviderAccounts.Add(new ProviderAccountRecord
-        {
-            Id = _accountId,
-            OwnerUserId = _ownerId,
-            ProviderId = "spotify",
-            DisplayName = "Source",
-            Enabled = true,
-            CreatedAt = now,
-            UpdatedAt = now
-        });
+        db.ProviderAccounts.Add(TestRows.Account(_accountId, _ownerId, "spotify", "Source", at: now));
         await db.SaveChangesAsync();
     }
 
@@ -312,13 +302,4 @@ public sealed class SubsonicPlaylistMutationTests : IAsyncLifetime
         SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
 
     public async Task DisposeAsync() => await _database.DisposeAsync();
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options)
-        : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-
-        public Task<AllstarrDbContext> CreateDbContextAsync(
-            CancellationToken cancellationToken = default) => Task.FromResult(CreateDbContext());
-    }
 }

@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Models.Settings;
-using allstarr.Services.Admin;
 using allstarr.Services.Jellyfin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -77,15 +76,7 @@ public sealed class DiagnosticsControllerTests
             .AddSingleton(proxy)
             .BuildServiceProvider();
         var controller = CreateController(settings, services);
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "session-1",
-            UserId = "user-1",
-            UserName = "fixture",
-            IsAdministrator = true,
-            JellyfinAccessToken = "player-token",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(null, administrator: true, userId: "user-1", name: "fixture", token: "player-token", sessionId: "session-1");
 
         var result = Assert.IsType<OkObjectResult>(
             await controller.ProbeMediaPipeline());
@@ -112,15 +103,7 @@ public sealed class DiagnosticsControllerTests
     public async Task PlaybackStartsRequiresAdministratorBeforeReadingStorage(bool signedIn)
     {
         var controller = CreateController();
-        if (signedIn) controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "listener-session",
-            UserId = "listener",
-            UserName = "Listener",
-            IsAdministrator = false,
-            JellyfinAccessToken = "unused",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        if (signedIn) controller.HttpContext.SignIn(null, token: "unused", sessionId: "listener-session");
         Assert.Equal(403, Assert.IsType<StatusCodeResult>(await controller.PlaybackStarts()).StatusCode);
     }
 
@@ -135,15 +118,7 @@ public sealed class DiagnosticsControllerTests
         await store.RecordAsync(new(Guid.CreateVersion7(), clock.GetUtcNow(), "completed", "deezer", "Song", "Artist",
             "Shared", false, 100, 90, 100, [], 0));
         var controller = CreateController(requestServices: new ServiceCollection().AddSingleton(store).BuildServiceProvider());
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "admin-session",
-            UserId = "admin",
-            UserName = "Administrator",
-            IsAdministrator = true,
-            JellyfinAccessToken = "unused",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(null, administrator: true, userId: "admin", name: "Administrator", token: "unused", sessionId: "admin-session");
         var result = Assert.IsType<OkObjectResult>(await controller.PlaybackStarts(int.MaxValue));
         var json = JsonSerializer.Serialize(result.Value);
         Assert.Contains("Song", json, StringComparison.Ordinal);
@@ -163,15 +138,7 @@ public sealed class DiagnosticsControllerTests
         var controller = CreateController(requestServices: new ServiceCollection().AddSingleton(checker).BuildServiceProvider());
         Assert.Equal(403, Assert.IsType<StatusCodeResult>(await controller.StorageInvariantReport()).StatusCode);
 
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "admin-session",
-            UserId = "admin",
-            UserName = "Administrator",
-            IsAdministrator = true,
-            JellyfinAccessToken = "unused",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        controller.HttpContext.SignIn(null, administrator: true, userId: "admin", name: "Administrator", token: "unused", sessionId: "admin-session");
         var result = Assert.IsType<OkObjectResult>(await controller.StorageInvariantReport());
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(result.Value));
         Assert.True(json.RootElement.GetProperty("passed").GetBoolean());

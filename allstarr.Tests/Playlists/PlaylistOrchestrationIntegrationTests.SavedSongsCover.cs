@@ -101,7 +101,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         var backend = new BackendPlaylistTargetTests.JellyfinFakeBackend("someone-else", "Road Trip", [])
         { UseArtworkHashTag = true };
         _source.Snapshot = Snapshot("liked-1", Entry(0, "one", "source-1", "One")) with { ArtworkReferenceKey = null };
-        var failing = new DbFactory(new DbContextOptionsBuilder<AllstarrDbContext>(_database.Options).AddInterceptors(new CoverRecordFailure()).Options);
+        var failing = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(_database.Options).AddInterceptors(new CoverRecordFailure()).Options);
 
         var result = await JellyfinService(backend, factory: failing).RunAsync(Context(), new(_link, ++_generation));
 

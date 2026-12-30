@@ -8,7 +8,6 @@ using allstarr.Core.Downloads;
 using allstarr.Core.Extensions;
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;
-using allstarr.Services.Admin;
 using allstarr.Services.Common;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -24,7 +23,7 @@ public sealed class ExtensionRetryTests : IAsyncLifetime
     private readonly string _root = Path.Combine(Path.GetTempPath(), "extension-retry", Guid.NewGuid().ToString("N"));
     private readonly Guid _reviewer = Guid.CreateVersion7();
     private SqliteTestDatabase _database = null!;
-    private Factory _factory = null!;
+    private TestDbContextFactory _factory = null!;
     private IConfiguration _configuration = null!;
     private ExtensionControlPlaneService _service = null!;
     private ExtensionManager _manager = null!;
@@ -35,7 +34,7 @@ public sealed class ExtensionRetryTests : IAsyncLifetime
     {
         Directory.CreateDirectory(_root);
         _database = await SqliteTestDatabase.CreateAsync();
-        _factory = new Factory(_database.Options);
+        _factory = new TestDbContextFactory(_database.Options);
         _configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         { ["Extensions:Directory"] = Path.Combine(_root, "extensions") }).Build();
         _service = new ExtensionControlPlaneService(_factory, new SystemPlatformClock(), _configuration);
@@ -44,16 +43,7 @@ public sealed class ExtensionRetryTests : IAsyncLifetime
         _clients = clients.Object;
         _manager = new ExtensionManager(_clients, NullLogger<ExtensionManager>.Instance, _configuration, _service);
         await using var db = _factory.CreateDbContext();
-        db.Users.Add(new UserRecord
-        {
-            Id = _reviewer,
-            Enabled = true,
-            IsAdmin = true,
-            DisplayName = "Reviewer",
-            BackendType = "jellyfin",
-            BackendInstanceId = "fixture",
-            BackendPrincipalId = "reviewer"
-        });
+        db.Users.Add(TestRows.User(_reviewer, "reviewer", "Reviewer", admin: true, instance: "fixture"));
         await db.SaveChangesAsync();
     }
 
@@ -217,16 +207,7 @@ public sealed class ExtensionRetryTests : IAsyncLifetime
     private ExtensionController Controller(bool? administrator)
     {
         var context = new DefaultHttpContext(); context.Connection.RemoteIpAddress = IPAddress.Loopback;
-        if (administrator.HasValue) context.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "fixture",
-            UserId = "reviewer",
-            UserName = "Reviewer",
-            IsAdministrator = administrator.Value,
-            AllstarrUserId = _reviewer,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        if (administrator.HasValue) context.SignIn(_reviewer, administrator: administrator.Value, userId: "reviewer", name: "Reviewer");
         return new(_manager, _service, null, NullLogger<ExtensionController>.Instance)
         { ControllerContext = new ControllerContext { HttpContext = context } };
     }
@@ -237,9 +218,6 @@ public sealed class ExtensionRetryTests : IAsyncLifetime
         await _database.DisposeAsync();
         Directory.Delete(_root, true);
     }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    { public AllstarrDbContext CreateDbContext() => new(options); }
 
     private sealed class PackageHandler : HttpMessageHandler
     {

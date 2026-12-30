@@ -58,10 +58,10 @@ public sealed partial class ProviderAccountsControllerTests
     {
         var accounts = new[]
         {
-            new ProviderAccountRecord { Id = Guid.NewGuid(), ProviderId = "listenbrainz", DisplayName = "Shared", Enabled = true, Revision = 1 },
-            new ProviderAccountRecord { Id = Guid.NewGuid(), ProviderId = "listenbrainz", DisplayName = "Own", OwnerUserId = _userId, Enabled = true, Revision = 1 },
-            new ProviderAccountRecord { Id = Guid.NewGuid(), ProviderId = "listenbrainz", DisplayName = "Other", OwnerUserId = _otherUserId, Enabled = true, Revision = 1 },
-            new ProviderAccountRecord { Id = Guid.NewGuid(), ProviderId = "listenbrainz", DisplayName = "Unchecked", Enabled = true, Revision = 1 }
+            TestRows.Account(Guid.NewGuid(), null, "listenbrainz", "Shared", revision: 1),
+            TestRows.Account(Guid.NewGuid(), _userId, "listenbrainz", "Own", revision: 1),
+            TestRows.Account(Guid.NewGuid(), _otherUserId, "listenbrainz", "Other", revision: 1),
+            TestRows.Account(Guid.NewGuid(), null, "listenbrainz", "Unchecked", revision: 1)
         };
         await using (var db = await _factory.CreateDbContextAsync())
         {

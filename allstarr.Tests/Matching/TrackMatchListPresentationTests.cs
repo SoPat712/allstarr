@@ -212,7 +212,7 @@ public sealed class TrackMatchListPresentationTests
 
     private sealed class Fixture(SqliteTestDatabase database) : IAsyncDisposable
     {
-        public Factory Factory { get; } = new(database.Options);
+        public TestDbContextFactory Factory { get; } = new(database.Options);
         public Guid Owner { get; } = Guid.CreateVersion7();
         public DateTimeOffset Now { get; } = new(2026, 10, 28, 12, 0, 0, TimeSpan.Zero);
         public Guid RetainedId { get; private set; }
@@ -222,7 +222,7 @@ public sealed class TrackMatchListPresentationTests
         {
             var fixture = new Fixture(await SqliteTestDatabase.CreateAsync());
             await using var db = fixture.Factory.CreateDbContext();
-            db.Users.Add(new() { Id = fixture.Owner, BackendType = "jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = "listener", DisplayName = "Listener", Enabled = true });
+            db.Users.Add(TestRows.User(fixture.Owner, "listener", "Listener", instance: "fixture"));
             var retained = Snapshot(fixture, "track", "retained", "{\"Title\":\"Retained title\",\"Artist\":\"Retained artist\"}", at: fixture.Now);
             var suggested = Snapshot(fixture, "track", "suggested", "{\"Title\":\"Suggested title\",\"Artist\":\"Suggested artist\"}", at: fixture.Now.AddMinutes(-2));
             var older = Snapshot(fixture, "track", "older", "{\"Title\":\"Older title\",\"Artist\":\"Older artist\"}", at: fixture.Now.AddMinutes(-1));
@@ -383,18 +383,7 @@ public sealed class TrackMatchListPresentationTests
             gateway.Setup(item => item.GetPlayableProviderOrderAsync(It.IsAny<ProviderActorContext>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(Array.Empty<string>());
             var http = new DefaultHttpContext();
-            http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-            {
-                SessionId = "fixture",
-                UserId = "listener",
-                UserName = "Listener",
-                IsAdministrator = false,
-                AllstarrUserId = Owner,
-                BackendType = "jellyfin",
-                BackendInstanceId = "fixture",
-                JellyfinAccessToken = "fixture",
-                ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-            };
+            http.SignIn(Owner, backendType: "jellyfin", instance: "fixture");
             var service = new TrackMatchCommandService(Factory, new TrackMatchDecisionEngine(), new ProviderAccountResolver(Factory),
                 new SystemPlatformClock(), new TestBackendLibraryAccess(Factory, "music"));
             return new(service, gateway.Object, new AdminProtocolExecutionContextFactory(Factory, new SystemPlatformClock()),
@@ -403,11 +392,6 @@ public sealed class TrackMatchListPresentationTests
         }
 
         public ValueTask DisposeAsync() => database.DisposeAsync();
-    }
-
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
     }
 
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();

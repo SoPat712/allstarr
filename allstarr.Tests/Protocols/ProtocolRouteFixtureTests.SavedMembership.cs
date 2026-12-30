@@ -20,7 +20,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SavedMembership_UsesContinuousUnionOfHeartsAndPlaylistSnapshots()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         await SetSavedSongMetadataAsync(storage);
         var start = new DateTimeOffset(2024, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -87,7 +87,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SavedMembership_LeavesLibrarySongsToTheMediaServerAndOffersOthersAsTheirRecording()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var added = new DateTimeOffset(2023, 7, 1, 0, 0, 0, TimeSpan.Zero);
         var key = SavedMembershipHash("private-track");
@@ -257,7 +257,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SavedMembership_ImportsPublishedSourceSongsWithoutWritesOrProviderLookups()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var added = new DateTimeOffset(2023, 7, 1, 0, 0, 0, TimeSpan.Zero);
         await using (var db = storage.CreateDbContext())
@@ -332,7 +332,7 @@ public sealed partial class ProtocolRouteFixtureTests
             });
             await db.SaveChangesAsync();
         }
-        var readOnly = new FavoriteViewFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
+        var readOnly = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
             .AddInterceptors(new SongReadWriteGuard()).Options);
         var rows = await new SavedLibraryReader(readOnly).ReadAsync(SavedMembershipContext());
         var song = Assert.Single(rows, row => row.ItemId == "ext-deezer-song-source-song");
@@ -395,7 +395,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SavedMembership_FeedAndFollowedPlaylistsStayOutOfTheLibraryUnlessChosen(string? kind, bool? choice, bool expected)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var added = new DateTimeOffset(2023, 7, 1, 0, 0, 0, TimeSpan.Zero);
         await using (var db = storage.CreateDbContext())
@@ -486,7 +486,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SavedMembership_SongsSharedByPublishedVersionsKeepTheirAddedDates()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var added = new DateTimeOffset(2023, 7, 1, 0, 0, 0, TimeSpan.Zero);
         await using (var db = storage.CreateDbContext())
@@ -587,7 +587,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SavedMembership_PreservesDistinctAlbumArtistIdentityAndName()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         await using (var db = storage.CreateDbContext())
         {
@@ -611,7 +611,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SavedMembership_UsesNativeVisibilityForSharedPlaylistsAndKeepsHeartsPrivate(bool visible)
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         await using (var db = storage.CreateDbContext())
         {
@@ -645,7 +645,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SavedMembership_CurrentAcceptedHeartWinsWhenEventTimestampsTie()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         var at = new DateTimeOffset(2024, 1, 2, 0, 0, 0, TimeSpan.Zero);
         await using (var db = storage.CreateDbContext())
@@ -682,7 +682,7 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SavedMembership_InferredAlbumRetainsGenresFromEveryMemberSong()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         await using (var db = storage.CreateDbContext())
         {

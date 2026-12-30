@@ -4,7 +4,6 @@ using System.Reflection;
 using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApi;
 using allstarr.Core.Identity;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,7 +14,7 @@ namespace allstarr.Tests;
 public sealed class DiskMetadataCacheTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), $"allstarr-metadata-{Guid.NewGuid():N}");
-    private readonly Clock clock = new();
+    private readonly TestClock clock = new(DateTimeOffset.Parse("2026-11-10T12:00:00Z"));
     private readonly List<IDisposable> stores = [];
     private readonly Guid listener = Guid.NewGuid();
     private const string Body = "{\"Items\":[{\"Id\":\"second\"},{\"Id\":\"first\"}],\"TotalRecordCount\":2}";
@@ -361,10 +360,5 @@ public sealed class DiskMetadataCacheTests : IDisposable
     {
         foreach (var store in stores) store.Dispose();
         if (Directory.Exists(root)) Directory.Delete(root, true);
-    }
-
-    private sealed class Clock : IPlatformClock
-    {
-        public DateTimeOffset UtcNow { get; set; } = DateTimeOffset.Parse("2026-11-10T12:00:00Z");
     }
 }

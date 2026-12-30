@@ -24,7 +24,7 @@ public sealed class LyricsSearchCacheTests
         var root = Path.Combine(Path.GetTempPath(), "lyrics-cache-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var clock = new Clock();
+            var clock = new SystemPlatformClock();
             using var metadata = new MemoryApplicationCache(clock);
             using var media = new FileMediaApplicationCache(new FileMediaCacheOptions(root, MaximumBytes: 65536, MaximumEntryBytes: 16384),
                 clock, NullLogger<FileMediaApplicationCache>.Instance);
@@ -46,10 +46,5 @@ public sealed class LyricsSearchCacheTests
             Assert.Empty(changes.TakeSongs());
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
-    }
-
-    private sealed class Clock : IPlatformClock
-    {
-        public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
     }
 }

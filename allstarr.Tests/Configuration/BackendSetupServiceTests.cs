@@ -22,7 +22,7 @@ namespace allstarr.Tests;
 public sealed partial class BackendSetupServiceTests : IAsyncLifetime
 {
     private SqliteTestDatabase database = null!;
-    private Factory factory = null!;
+    private TestDbContextFactory factory = null!;
     private ConfigurationManager configuration = null!;
     private DurableRuntimeSettingsService settings = null!;
     private EncryptedSecretStore secrets = null!;
@@ -250,9 +250,5 @@ public sealed partial class BackendSetupServiceTests : IAsyncLifetime
         public override void OnCompleted(Func<object, Task> callback, object state) => Callbacks.Add(() => callback(state));
     }
 
-    private sealed class Factory(DbContextOptions<AllstarrDbContext> options) : IDbContextFactory<AllstarrDbContext>
-    {
-        public AllstarrDbContext CreateDbContext() => new(options);
-    }
     public async Task DisposeAsync() { database.ClearHostPool(); await database.DisposeAsync(); }
 }

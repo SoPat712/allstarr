@@ -183,7 +183,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
             _user, ProviderAccountId: _account, Capability: "playlist"));
         var claim = Assert.IsType<DurableJobClaim>(await queue.ClaimNextAsync("source-worker"));
 
-        var completion = await new PlaylistMaterializationJobHandler(_factory, _service, new Clock(_now))
+        var completion = await new PlaylistMaterializationJobHandler(_factory, _service, new TestClock(_now))
             .ExecuteAsync(new DurableJobExecutionContext(claim, EmptyServices.Instance), default);
 
         Assert.Equal(DurableJobCompletionKind.Retry, completion.Kind);
@@ -210,7 +210,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
             _user, ProviderAccountId: _account, Capability: "playlist"));
         var claim = Assert.IsType<DurableJobClaim>(await queue.ClaimNextAsync("source-worker"));
 
-        var completion = await new PlaylistMaterializationJobHandler(_factory, _service, new Clock(_now))
+        var completion = await new PlaylistMaterializationJobHandler(_factory, _service, new TestClock(_now))
             .ExecuteAsync(new DurableJobExecutionContext(claim, EmptyServices.Instance), default);
 
         Assert.Equal(DurableJobCompletionKind.Failed, completion.Kind);
@@ -248,7 +248,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
 
     private PlaylistOrchestrationService SourceServiceAt(DateTimeOffset at) => new(
         _factory, _source, new FakeTargetResolver(_target), new PlaylistMaterializationPlanner(),
-        new TrackMatchDecisionEngine(), _trackMatches, new Clock(at), new KeyedAsyncLock(),
+        new TrackMatchDecisionEngine(), _trackMatches, new TestClock(at), new KeyedAsyncLock(),
         new TestBackendLibraryAccess(_factory, "music"), new CollectingLogger<PlaylistOrchestrationService>(_logs));
 
     private async Task AssertPublishedSourceAsync(Guid expected, int count)

@@ -30,17 +30,17 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SearchSavedLibraryJoinsWarmUpAndKeepsIdenticalProjection()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         await SetSavedSongMetadataAsync(storage);
         var coldReads = new SavedSearchReadGate();
-        var coldReader = new SavedLibraryReader(new FavoriteViewFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
+        var coldReader = new SavedLibraryReader(new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
             .AddInterceptors(coldReads).Options));
         var baseline = new[] { WarmUpSong() };
         await coldReader.PreferSavedIdsAsync(SavedMembershipContext(), baseline, [], default);
         Assert.Equal(1, coldReads.Reads);
         var gate = new SavedSearchReadGate { Block = true };
-        var reader = new SavedLibraryReader(new FavoriteViewFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
+        var reader = new SavedLibraryReader(new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
             .AddInterceptors(gate).Options));
         using var stop = new CancellationTokenSource();
         var warming = reader.WarmSearchAsync(SavedMembershipContext(), stop.Token);
@@ -65,11 +65,11 @@ public sealed partial class ProtocolRouteFixtureTests
     public async Task SearchSavedLibraryWarmUpStillInvalidatesWhenAHeartChanges()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();
-        var storage = new FavoriteViewFactory(database.Options);
+        var storage = new TestDbContextFactory(database.Options);
         await SeedFavoriteViewsAsync(storage, "jellyfin");
         await SetSavedSongMetadataAsync(storage);
         var reads = new SavedSearchReadGate();
-        var reader = new SavedLibraryReader(new FavoriteViewFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
+        var reader = new SavedLibraryReader(new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options)
             .AddInterceptors(reads).Options));
         await reader.WarmSearchAsync(SavedMembershipContext());
         Assert.Equal(1, reads.Reads);

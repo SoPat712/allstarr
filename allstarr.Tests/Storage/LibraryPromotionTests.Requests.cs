@@ -382,18 +382,7 @@ public sealed partial class LibraryPromotionTests
     {
         await SetPromotionRoleAsync(false, false);
         var http = new DefaultHttpContext();
-        http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            AllstarrUserId = owner,
-            UserId = "principal",
-            BackendType = "jellyfin",
-            BackendInstanceId = "backend",
-            SessionId = "request-session",
-            UserName = "Owner",
-            IsAdministrator = false,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        http.SignIn(owner, userId: "principal", name: "Owner", backendType: "jellyfin", instance: "backend", sessionId: "request-session");
         var controller = new LibraryPromotionsController(RequestService(), roots, new(factory, new SystemPlatformClock()))
         { ControllerContext = new() { HttpContext = http } };
         var accepted = Assert.IsType<AcceptedResult>(await controller.Promote(Request(), default));
@@ -411,18 +400,8 @@ public sealed partial class LibraryPromotionTests
     {
         await SetPromotionRoleAsync(administrator, !administrator);
         var http = new DefaultHttpContext();
-        http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            AllstarrUserId = owner,
-            UserId = "principal",
-            BackendType = "jellyfin",
-            BackendInstanceId = "backend",
-            SessionId = "request-session",
-            UserName = "Owner",
-            IsAdministrator = administrator,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
-        };
+        http.SignIn(owner, administrator, userId: "principal", name: "Owner", backendType: "jellyfin", instance: "backend",
+            sessionId: "request-session");
         var controller = new LibraryPromotionsController(RequestService(), roots, new(factory, new SystemPlatformClock()))
         { ControllerContext = new() { HttpContext = http } };
         using (var direct = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<AcceptedResult>(await controller.Promote(Request(), default)).Value)))
@@ -473,15 +452,7 @@ public sealed partial class LibraryPromotionTests
         var id = Guid.CreateVersion7();
         var principal = id.ToString("N");
         await using var db = factory.CreateDbContext();
-        db.Users.Add(new()
-        {
-            Id = id,
-            BackendType = "jellyfin",
-            BackendInstanceId = "backend",
-            BackendPrincipalId = principal,
-            DisplayName = "Other",
-            IsAdmin = admin
-        });
+        db.Users.Add(TestRows.User(id, principal, "Other", admin: admin));
         await db.SaveChangesAsync();
         return new(ProtocolKind.Jellyfin, "backend", principal,
             new allstarr.Core.Identity.AllstarrPrincipal(id, "jellyfin", "backend", principal, "Other", admin),

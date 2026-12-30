@@ -21,10 +21,10 @@ public sealed class ListeningStatsCpuTests
             db.Users.Add(new() { Id = user, BackendType = "subsonic", BackendInstanceId = "fixture", BackendPrincipalId = user.ToString(), Enabled = true });
         var accounts = new[]
         {
-            new ProviderAccountRecord { Id = Guid.NewGuid(), ProviderId = "deezer", OwnerUserId = owner, Enabled = true },
-            new ProviderAccountRecord { Id = Guid.NewGuid(), ProviderId = "deezer", Enabled = true },
-            new ProviderAccountRecord { Id = Guid.NewGuid(), ProviderId = "deezer", OwnerUserId = other, Enabled = true },
-            new ProviderAccountRecord { Id = Guid.NewGuid(), ProviderId = "deezer", OwnerUserId = owner, Enabled = false }
+            TestRows.Account(Guid.NewGuid(), owner, "deezer"),
+            TestRows.Account(Guid.NewGuid(), null, "deezer"),
+            TestRows.Account(Guid.NewGuid(), other, "deezer"),
+            TestRows.Account(Guid.NewGuid(), owner, "deezer", enabled: false)
         };
         db.ProviderAccounts.AddRange(accounts);
         var recording = Guid.NewGuid();
