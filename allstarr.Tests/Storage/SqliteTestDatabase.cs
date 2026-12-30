@@ -104,7 +104,8 @@ internal sealed class SqliteTestDatabase : IAsyncDisposable
 
     private static DbContextOptions<AllstarrDbContext> BuildOptions(string connectionString) =>
         new DbContextOptionsBuilder<AllstarrDbContext>()
-            .UseSqlite(connectionString)
+            // As DurableStorageRegistration sets it, so tests run the queries the application runs.
+            .UseSqlite(connectionString, sqlite => sqlite.UseParameterizedCollectionMode(ParameterTranslationMode.Parameter))
             .AddInterceptors(new SqlitePragmaInterceptor())
             // The first rows of an unordered query can be any rows, and the running server logs a warning for each.
             .ConfigureWarnings(warnings => warnings.Throw(CoreEventId.RowLimitingOperationWithoutOrderByWarning))
