@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using allstarr.Core.Storage;
+using Microsoft.Data.Sqlite;
 
 namespace allstarr.Core.Operations;
 
@@ -116,6 +118,9 @@ internal sealed partial class RedactingConsoleLogger(
             ["fields"] = fields.Count == 0 ? null : fields,
             ["exceptionType"] = exception?.GetType().Name
         };
+        // The message of a database error can quote values. Its number can't, and tells a busy database from a damaged one.
+        if (exception != null && DbErrors.Chain(exception).OfType<SqliteException>().FirstOrDefault() is { } database)
+            payload["sqliteCode"] = database.SqliteExtendedErrorCode;
         var writer = logLevel >= LogLevel.Warning ? error : output;
         var line = JsonSerializer.Serialize(payload);
         lock (WriteGate)

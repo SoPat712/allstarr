@@ -147,6 +147,23 @@ public sealed class OperationalObservabilityTests
     }
 
     [Fact]
+    public void RuntimeLogger_NamesADatabaseErrorByItsNumberAndNeverQuotesItsMessage()
+    {
+        var error = new StringWriter();
+        using var provider = new RedactingConsoleLoggerProvider(new ConfigurationBuilder().Build(), TextWriter.Null, error);
+        var logger = provider.CreateLogger("allstarr.fixture");
+
+        logger.LogError(new InvalidOperationException("outer",
+            new Microsoft.Data.Sqlite.SqliteException("near 'private-value'", 5, 261)), "Query failed");
+        logger.LogError(new InvalidOperationException("other"), "Something else failed");
+
+        var lines = error.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Contains("\"sqliteCode\":261", lines[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("private-value", lines[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("sqliteCode", lines[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void RuntimeLogger_KeepsTheDeliberatelyUnencryptedCookieKeysOutOfTheWarningsAndOtherKeyWarningsIn()
     {
         var output = new StringWriter();

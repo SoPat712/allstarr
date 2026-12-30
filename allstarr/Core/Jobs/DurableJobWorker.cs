@@ -117,6 +117,7 @@ public sealed class DurableJobWorker : BackgroundService
             catch (Exception exception)
             {
                 _logger.LogError(
+                    exception,
                     "Durable job worker loop failed ({ExceptionType})",
                     exception.GetType().Name);
                 try
