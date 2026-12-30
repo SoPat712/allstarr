@@ -5,10 +5,9 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Services.Admin;
 
 /// <summary>
-/// Whether the dashboard accepts media-server passwords. It only ever turns off while single sign-on is running, so a
-/// server whose identity provider settings are missing or broken falls back to passwords on its own. The container
-/// value ADMIN_PASSWORD_SIGN_IN wins over the saved choice, which is the way back in when the identity provider fails.
-/// Music apps never pass through here.
+/// Whether the dashboard accepts media-server passwords. It turns off only while single sign-on runs, and
+/// ADMIN_PASSWORD_SIGN_IN wins over the saved choice: the way back in when the identity provider fails. Music apps never
+/// pass through here.
 /// </summary>
 public sealed class AdminPasswordSignInPolicy
 {
@@ -71,8 +70,8 @@ public sealed class AdminPasswordSignInSettingsService(
     }
 
     /// <summary>
-    /// Saves the choice. Turning passwords off needs working single sign-on and an administrator who came in through
-    /// it just now; every session that started with a password then ends.
+    /// Turning passwords off needs working single sign-on and an administrator who came in through it just now; it ends every
+    /// session that started with a password.
     /// </summary>
     public async Task<AdminPasswordSignInSnapshot> SaveAsync(AdminAuthSession actor, bool passwordSignIn,
         long? expectedRevision, CancellationToken token)

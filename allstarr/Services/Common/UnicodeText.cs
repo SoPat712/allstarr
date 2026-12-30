@@ -6,10 +6,8 @@ namespace allstarr.Services.Common;
 public static class UnicodeText
 {
     /// <summary>
-    /// Normalizes text that may not be valid Unicode. string.Normalize refuses a whole string for one code point it
-    /// cannot normalize, such as the U+FFFE a UTF-16 tag read with the wrong byte order begins with, or an unpaired
-    /// surrogate. Such text is normalized a code point at a time and each refused code point becomes
-    /// <paramref name="replacement"/>.
+    /// string.Normalize refuses a whole string for one invalid code point, such as an unpaired surrogate or the U+FFFE of a tag read
+    /// in the wrong byte order. Here only those become <paramref name="replacement"/>.
     /// </summary>
     public static string Normalize(string value, NormalizationForm form, string replacement = "�")
     {
@@ -37,10 +35,8 @@ public static class UnicodeText
     }
 
     /// <summary>
-    /// Removes the accents that ordinary spelling may leave out, so "Beyoncé" and "Beyonce" fold together: the combining
-    /// diacritics of Latin, Greek and Cyrillic letters, and the optional vowel points of Hebrew and Arabic. Marks that
-    /// are letters of their script stay, such as Devanagari, Bengali and Tamil vowel signs, Thai vowels and tone
-    /// marks and the kana voicing marks, so "कम" and "कमी" or "か" and "が" stay different. The result is composed (NFC).
+    /// Removes the accents spelling may leave out ("Beyoncé", "Beyonce") from Latin, Greek and Cyrillic letters, and Hebrew and
+    /// Arabic vowel points. Marks that are letters of their script stay: "कम" and "कमी", or "か" and "が", are different words.
     /// </summary>
     public static string FoldAccents(string value)
     {
@@ -83,11 +79,8 @@ public static class UnicodeText
         return builder.ToString();
     }
 
-    /// <summary>
-    /// Search text folded for comparison: accents removed (<see cref="FoldAccents"/>), lowercase, and every run of
-    /// characters that is not part of a word turned into one space. With <paramref name="ampersandAsAnd"/>, "&amp;"
-    /// reads as the word "and".
-    /// </summary>
+    /// <summary>Text folded for comparison: no accents (<see cref="FoldAccents"/>), lower case, one space between words. With</summary>
+    /// <paramref name="ampersandAsAnd"/>, "&amp;" reads as "and".
     public static string FoldWords(string value, bool ampersandAsAnd = false)
     {
         var builder = new StringBuilder(value.Length);

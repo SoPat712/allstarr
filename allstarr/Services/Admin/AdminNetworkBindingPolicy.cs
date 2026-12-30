@@ -12,18 +12,15 @@ public static class AdminNetworkBindingPolicy
     private const string TrustedSubnetsKey = "Admin:TrustedSubnets";
     private const string LegacyLayoutKey = "Storage:LegacyLayout";
 
-    /// <summary>
-    /// Returns whether the admin listener should bind to all interfaces.
-    /// Default is false (localhost-only).
-    /// </summary>
+    /// <summary>Off by default: the dashboard then answers this computer only.</summary>
     public static bool ShouldBindAdminAnyIp(IConfiguration configuration)
     {
         return configuration.GetValue<bool>(BindAnyIpKey);
     }
 
     /// <summary>
-    /// Container listeners must bind to the container interface so a host-published
-    /// loopback port can reach them. The request allowlist remains a separate check.
+    /// In a container the listener has to use the container's interface, or the published port can't reach it. The allowlist is
+    /// checked separately.
     /// </summary>
     public static bool ShouldListenAdminAnyIp(IConfiguration configuration)
     {
@@ -32,10 +29,8 @@ public static class AdminNetworkBindingPolicy
     }
 
     /// <summary>
-    /// A version 2 compose file publishes the dashboard port, and with its default settings the listener stayed
-    /// inside the container, so a browser found a dead port and no hint. In that layout the listener answers, and
-    /// the allowlist refuses everyone but the container itself with the lines to set. Nobody gains access:
-    /// trusted subnets keep applying only once ADMIN_BIND_ANY_IP is on, as in version 2.
+    /// A version 2 Compose file publishes the port while the listener stays inside the container, so a browser found a dead port.
+    /// The listener answers there, but only with the lines to set: the allowlist still refuses everyone outside the container.
     /// </summary>
     public static bool AnswersOnlyWithGuidance(IConfiguration configuration) =>
         configuration[LegacyLayoutKey] == "true" && !ShouldBindAdminAnyIp(configuration) &&
@@ -156,10 +151,7 @@ public static class AdminNetworkBindingPolicy
         return networks;
     }
 
-    /// <summary>
-    /// Checks whether a remote IP should be allowed to access the admin listener.
-    /// Loopback is always allowed.
-    /// </summary>
+    /// <summary>This computer is always allowed.</summary>
     public static bool IsRemoteIpAllowed(IPAddress? remoteIp, IReadOnlyCollection<IPNetwork> trustedSubnets)
     {
         if (remoteIp == null)
@@ -192,9 +184,8 @@ public static class AdminNetworkBindingPolicy
         address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
 
     /// <summary>
-    /// The network to list in ADMIN_TRUSTED_SUBNETS so a refused address is let in: the container's own network
-    /// when the address is on it, the /24 around a private IPv4 address, the /64 around a private IPv6 address.
-    /// Null for a public address, which should never be suggested for the dashboard.
+    /// What to add to ADMIN_TRUSTED_SUBNETS to let a refused address in: its container network, or the /24 (IPv4) or /64 (IPv6)
+    /// around a private one. Null for a public address, which is never suggested.
     /// </summary>
     public static string? SuggestTrustedSubnet(IPAddress remote, IReadOnlyCollection<IPNetwork> containerNetworks)
     {

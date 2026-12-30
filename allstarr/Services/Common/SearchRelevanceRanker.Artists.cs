@@ -22,20 +22,15 @@ public static partial class SearchRelevanceRanker
     }
 
     /// <summary>
-    /// The artist whose name was typed, when the songs found bear it out. Each service has one vote: it takes the word for a
-    /// name when at least three of the songs it answers with are by that artist, and at least half as many as other artists
-    /// have songs of that title. Services fill their answer with an artist's songs then, so "queen" and "journey" are the
-    /// bands, while "halo" and "poison" stay titles, though bands are called that too. Of a longer name ("charli" for "Charli
-    /// XCX") a third of a service's songs have to be the artist's. "The" may be left out: "beatles" is The Beatles.
-    /// Half of the services have to say so. A little-known artist called "Redbone" has a page of songs at a few of them, and
-    /// alone would push the song everybody means down the list.
+    /// The artist whose name was typed, when half of the services' songs bear it out: at least three by that artist, and half as many
+    /// as others have songs of that title, or a third for a part of a longer name. So "queen" is the band and "halo" stays a title.
+    /// "The" may be left out.
     /// </summary>
     public static string? NamedArtist(string query, IEnumerable<FoundName> songs) => NamedArtist(query, songs, OtherSongsForEach);
 
     /// <summary>
-    /// The artist whose name was typed, for an answer that has albums and no songs. Many small artists have an album called
-    /// "Queen", so a quarter as many of the artist's own is enough: a service lists "News of the World" only when it takes
-    /// the word for the band.
+    /// The same for an answer with albums and no songs. Many small artists have an album called "Queen", so a quarter as many of the
+    /// artist's own is enough.
     /// </summary>
     public static string? ArtistNamedByAlbums(string query, IEnumerable<FoundName> albums) => NamedArtist(query, albums, OtherAlbumsForEach);
 
@@ -49,9 +44,8 @@ public static partial class SearchRelevanceRanker
     }
 
     /// <summary>
-    /// Whether an album was meant rather than the artist of that name: two thirds of the services list one that is called
-    /// that, by somebody else, before anything by the artist. "Currents" is a band, but every service starts with the album
-    /// by Tame Impala.
+    /// Whether an album was meant rather than the artist of that name: two thirds of the services list somebody else's album of that
+    /// title before anything by the artist, as for "Currents" by Tame Impala.
     /// </summary>
     /// <param name="albums">The albums found, each service's in its own order.</param>
     public static bool AlbumMeant(string query, IEnumerable<FoundName> albums)
@@ -117,12 +111,10 @@ public static partial class SearchRelevanceRanker
         .Select(provider => Core.Matching.ServiceCatalog.Of(provider!)).Distinct(StringComparer.Ordinal).ToArray();
 
     /// <summary>
-    /// A song or album the artist has no part in steps back when an artist was named. Their own keep their score, so they
-    /// don't pass the artist in a list of both.
+    /// Moves others' songs and albums back when an artist was named. The artist's own keep their score, so they don't pass the
+    /// artist in a list of both.
     /// </summary>
-    /// <param name="asTyped">
-    /// One of the library titled exactly as typed (<see cref="IsTitled"/>) stays too: with one at home, it may be what was meant.
-    /// </param>
+    /// <param name="asTyped">One of the library titled exactly as typed (<see cref="IsTitled"/>) stays too.</param>
     public static double ForNamedArtist(double score, string? named, string? artist, string? albumArtist, bool asTyped = false) =>
         named == null || asTyped || MainArtist(artist, albumArtist) == named ||
         FuzzyMatcher.SplitCredits(artist).Any(credit => Name(credit) == named)

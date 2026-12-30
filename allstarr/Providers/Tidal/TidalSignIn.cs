@@ -10,9 +10,8 @@ public sealed record TidalSignInResult(byte[]? Secret, string? Error)
 }
 
 /// <summary>
-/// Turns what a listener pastes into the Tidal account form into the stored credential. A sign-in address is
-/// exchanged with the PKCE verifier Allstarr created when it sent that listener to Tidal; a refresh token is
-/// checked by renewing it once. Pending sign-ins live in memory for ten minutes, one per dashboard user.
+/// Turns what a listener pastes into the stored sign-in: the address Tidal sent them to, exchanged with the verifier kept for
+/// ten minutes per dashboard user, or a refresh token, checked by renewing it once.
 /// </summary>
 public sealed class TidalSignIn(TidalAuthClient auth, TimeProvider? time = null)
 {

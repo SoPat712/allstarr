@@ -23,9 +23,8 @@ public sealed record TidalTokenGrant(string AccessToken, string? RefreshToken, T
 }
 
 /// <summary>
-/// Owns Tidal's OAuth token endpoint and the in-memory access tokens of each account revision. Access tokens are
-/// renewed from the account's refresh token ten minutes before they expire, one renewal at a time per account;
-/// a rejected token is evicted only from its own account. Nothing here is persisted or logged.
+/// Gets Tidal access tokens and keeps them in memory per account revision. They are renewed ten minutes early, one renewal at
+/// a time per account; a rejected one is dropped only for its own account.
 /// </summary>
 public sealed class TidalAuthClient
 {

@@ -12,10 +12,7 @@ namespace allstarr.Core.Providers.Deezer;
 // Adapted from V1ck3s/octo-fiesta, revision 6841a2ea9c227b212157d81acc4aafa5965419b2.
 // Modified 2026-10-08; see docs/architecture/reference-projects.md#deezer-implementation-notice.
 
-/// <summary>
-/// C# port of the DeezerDownloader JavaScript.
-/// Resolves Deezer media using credentials supplied for the current operation.
-/// </summary>
+/// <summary>Resolves and decrypts Deezer songs with the sign-in given for each call. Ported from the DeezerDownloader script.</summary>
 public sealed class DeezerMediaClient(DeezerHttpClient http, ILogger<DeezerMediaClient> logger)
 {
     private const string ApiBase = "https://api.deezer.com";

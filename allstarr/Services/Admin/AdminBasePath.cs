@@ -15,10 +15,7 @@ public sealed class AdminBasePath
 
     public string Value { get; }
 
-    /// <summary>
-    /// Normalizes an admin prefix to either the empty string or a slash-prefixed
-    /// path made up of safe ASCII segments.
-    /// </summary>
+    /// <summary>The prefix with a leading slash and only safe characters, or empty.</summary>
     public static string Normalize(string? configured)
     {
         if (string.IsNullOrEmpty(configured))

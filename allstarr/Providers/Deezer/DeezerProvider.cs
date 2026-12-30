@@ -291,10 +291,8 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
 
         if (track.TryGetProperty("error", out _)) return null;
 
-        // For an individual track, get full metadata
         var song = ParseDeezerTrackFull(track);
 
-        // Get additional info from album (genre, total track count, label, copyright)
         if (track.TryGetProperty("album", out var albumRef) &&
             albumRef.TryGetProperty("id", out var albumIdEl))
         {
@@ -312,26 +310,22 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
                     if (song.AlbumArtists.Count == 0)
                         song.AlbumArtists = CatalogDescriptiveMetadata.AlbumArtists(albumData, "deezer");
 
-                    // Genre
                     if (DeezerGenres(albumData) is { Count: > 0 } genres)
                     {
                         song.Genres = genres;
                         song.Genre = genres[0];
                     }
 
-                    // Total track count
                     if (albumData.TryGetProperty("nb_tracks", out var nbTracks))
                     {
                         song.TotalTracks = nbTracks.GetInt32();
                     }
 
-                    // Label
                     if (albumData.TryGetProperty("label", out var label))
                     {
                         song.Label = label.GetString();
                     }
 
-                    // Cover art XL if not already set
                     if (string.IsNullOrEmpty(song.CoverArtUrlLarge))
                     {
                         if (albumData.TryGetProperty("cover_xl", out var coverXl))
@@ -347,7 +341,7 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                // If we can't get the album, continue with track info only
+                // The song is complete enough without its album's details.
             }
         }
 
@@ -376,10 +370,8 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
 
         void AddTrack(JsonElement track, List<Song> songs)
         {
-            // Pass the album artist to ensure proper folder organization
+            // Songs inside an album answer don't carry the album themselves.
             var song = ParseDeezerTrack(track, trackIndex, album.Artist);
-
-            // Ensure album metadata is set (tracks in album response may not have full album object)
             song.Album = album.Title;
             song.AlbumId = album.Id;
             song.AlbumArtist = album.Artist;
@@ -880,7 +872,6 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
 
             var songs = new List<Song>();
 
-            // Get playlist name for album field
             var playlistName = playlistElement.TryGetProperty("title", out var titleEl)
                 ? titleEl.GetString() ?? "Unknown Playlist"
                 : "Unknown Playlist";
@@ -889,14 +880,9 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
 
             void AddTrack(JsonElement track, List<Song> tracks)
             {
-                // For playlists, use the track's own artist (not a single album artist)
                 var song = ParseDeezerTrack(track, trackIndex);
-
-                // Override album name to be the playlist name
                 song.Album = playlistName;
-
-                // Playlists should not have disc numbers - always set to null.
-                // This prevents Jellyfin from splitting the playlist into multiple "discs".
+                // Jellyfin splits a playlist whose songs have disc numbers.
                 song.DiscNumber = null;
 
                 tracks.Add(song);
@@ -1044,7 +1030,6 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
     {
         var externalId = playlist.GetProperty("id").GetInt64().ToString(CultureInfo.InvariantCulture);
 
-        // Get curator/creator name
         string? curatorName = null;
         if (playlist.TryGetProperty("user", out var user) &&
             user.TryGetProperty("name", out var userName))
@@ -1057,7 +1042,6 @@ public sealed partial class DeezerProvider(DeezerHttpClient http) : ProviderCata
             curatorName = creatorName.GetString();
         }
 
-        // Get creation date
         DateTime? createdDate = null;
         if (playlist.TryGetProperty("creation_date", out var creationDateEl))
         {

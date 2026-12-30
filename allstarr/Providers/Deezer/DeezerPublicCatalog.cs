@@ -14,9 +14,8 @@ public sealed record DeezerPublicTrack(long Id, string Title, string Artist, str
 public sealed record DeezerPublicPlaylist(long Id, string Title, int TrackCount);
 
 /// <summary>
-/// Deezer's public catalog API, which answers without an account: artist radio, genre charts and public playlists.
-/// It is shared by every listener on one address, so requests are paced below Deezer's limit of about 50 per
-/// 5 seconds, answers are cached, and nothing about the listener is sent.
+/// Deezer's public API, which needs no account: artist radio, genre charts and public playlists. Requests are paced and
+/// answers cached, because everybody on one address shares its limit.
 /// </summary>
 public sealed class DeezerPublicCatalog(IHttpClientFactory clients, IApplicationCache? cache = null,
     ILogger<DeezerPublicCatalog>? logger = null) : IDisposable

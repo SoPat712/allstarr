@@ -85,9 +85,8 @@ public sealed partial class ExtensionRuntimeCoordinator
         [.. _sandboxes.Where(item => ReferenceEquals(item.Value.SharedSignIn?.SignIn, shared.SignIn))];
 
     /// <summary>
-    /// After one extension was verified, the service's others that share its sign-in are signed in too, without a
-    /// verification of their own. One that can't be right now does so itself when it next needs to, and one that is signed
-    /// in keeps its sign-in, which can be a supporter's.
+    /// Signs the service's other extensions in with the sign-in one of them just got. One that is signed in keeps its own,
+    /// which can be a supporter's; one that can't be signed in now does so when it next needs to.
     /// </summary>
     private async Task ShareSignInAsync(Guid packageId, ExtensionSandbox sandbox, Guid accountId, CancellationToken cancellationToken)
     {
@@ -176,9 +175,8 @@ public sealed partial class ExtensionRuntimeCoordinator
     }
 
     /// <summary>
-    /// A download refused because its sign-in needs verifying: asks the helper, then waits, until <paramref name="until"/>
-    /// at most, for its verification to finish. True when the helper signed the connection in, now or moments ago.
-    /// Work waiting out a retry or a back-off would not finish in time, so it is not waited for.
+    /// Asks the helper to verify a sign-in a download was refused for, and waits until <paramref name="until"/> at most. True when
+    /// it is signed in, now or moments ago. Work waiting out a back-off would not finish in time, so it isn't waited for.
     /// </summary>
     internal async Task<bool> WaitForSessionVerificationAsync(Guid packageId, Guid accountId, DateTimeOffset until,
         CancellationToken cancellationToken)

@@ -434,10 +434,8 @@ public sealed class ProviderRouter(
     }
 
     /// <summary>
-    /// Whether a song may play from the id it has at another source of the same service. That id may have a link of its
-    /// own: when it was released, replaced or given to another recording by hand, that decision holds and the id is not
-    /// used. An automatic link to another recording does not refuse it: a service's two sources often index one song as
-    /// two recordings before these are merged.
+    /// Whether a song may play from its id at another source of the same service. A link somebody set by hand holds; an
+    /// automatic one to another recording doesn't count, since two sources often index one song as two recordings.
     /// </summary>
     private async Task<bool> MayStandInAsync(ProviderExecutionContext context, ProviderExternalResourceId track, Guid? recording,
         CancellationToken cancellationToken)

@@ -4,9 +4,8 @@ using System.Text;
 namespace allstarr.Core.Capabilities;
 
 /// <summary>
-/// Some services name an artist without giving an id for them, and an app that lists artists by id then shows none. The
-/// stand-in id carries the name, so opening it finds the service's own artist of exactly that name. Older stand-ins held
-/// only a hash of the name and can't be opened.
+/// A stand-in id for an artist a service names without an id. It carries the name, so opening it finds the service's own
+/// artist of exactly that name. Older stand-ins held only a hash and can't be opened.
 /// </summary>
 public static class ProviderArtistCreditId
 {

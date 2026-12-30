@@ -13,16 +13,13 @@ public interface IProviderCheckSessions
     Task<bool> IsSignedInAsync(string provider, Guid? accountId, CancellationToken token);
 
     /// <summary>
-    /// Why a connection that isn't signed in can't be checked, when signing in wouldn't help: a connection left over from
-    /// an older catalog or a removed one keeps no sign-in Allstarr reads. Null means it needs a sign-in.
+    /// Why signing in wouldn't help a connection that isn't signed in: it is left over from an older or removed catalog. Null
+    /// means it needs a sign-in.
     /// </summary>
     Task<string?> NotSignedInReasonAsync(string provider, Guid? accountId, CancellationToken token) => Task.FromResult<string?>(null);
 }
 
-/// <summary>
-/// The one sign-in rule for checks of a signed-in service: the account test, the test of one capability, scheduled
-/// checks and Try all ask it before contacting the service.
-/// </summary>
+/// <summary>Whether an account is signed in, asked before every check and Try contacts the service.</summary>
 public static class ProviderCheckSignIn
 {
     public const string NeedsSignIn = "account-needs-reauthentication";

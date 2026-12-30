@@ -10,11 +10,7 @@ using allstarr.Models.Settings;
 
 namespace allstarr.Core.Providers.Spotify;
 
-/// <summary>
-/// Spotify playlist transport backed by persisted web-player queries and public
-/// profile reads. The typed playlist capability supplies scoped authentication
-/// for each operation.
-/// </summary>
+/// <summary>Reads playlists the way Spotify's web player does: its stored queries, and public profile pages.</summary>
 public sealed partial class SpotifyPathfinderPlaylistClient
 {
     internal const string LibraryOperation = "libraryV3";

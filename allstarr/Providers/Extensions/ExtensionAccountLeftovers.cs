@@ -6,10 +6,8 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Extensions;
 
 /// <summary>
-/// Finds extension connections the installed package no longer uses: one left behind when a signed extension moved to
-/// another catalog (its sign-in belongs to the old catalog and is never read again), a removed connection, or one whose
-/// extension was uninstalled. Checks and session renewals skip them. One that Allstarr made itself for an older catalog
-/// is removed when the extension starts; the others stay until an administrator removes them.
+/// Finds connections no installed extension uses: from an earlier catalog, a removed connection or an uninstalled extension.
+/// Checks and renewals skip them. Those Allstarr made itself are removed when the extension starts, the rest by a person.
 /// </summary>
 public static class ExtensionAccountLeftovers
 {
@@ -66,10 +64,7 @@ public static class ExtensionAccountLeftovers
 
     internal static string SessionSource(Guid? registryId) => registryId?.ToString("N") ?? "local";
 
-    /// <summary>
-    /// A connection Allstarr made by itself for an installed extension, to hold its sign-in: it carries a session
-    /// source but nobody created it and it has no stored settings. Once a person creates or configures it, it is theirs.
-    /// </summary>
+    /// <summary>A connection Allstarr made to hold an extension's sign-in, until a person configures it.</summary>
     public static bool IsAutomatic(ProviderAccountRecord account) =>
         account.CreatedByUserId == null && account.SecretReferenceId == null &&
         ProviderAccountSettings.ReadText(account.SettingsJson, SessionSourceSetting) != null;

@@ -248,7 +248,6 @@ public sealed class QobuzProvider : ProviderCatalogMetadata
             int offset = 0;
             const int limit = 500;
 
-            // Qobuz requires pagination for artist albums
             while (true)
             {
                 var url = $"{BaseUrl}artist/get?artist_id={Uri.EscapeDataString(externalId)}&app_id={appId}&limit={limit}&offset={offset}&extra=albums";

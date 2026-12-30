@@ -123,13 +123,9 @@ public sealed record SearchTopCandidate(SearchTopKind Kind, SearchTopName Name, 
 }
 
 /// <summary>
-/// The top result's rule. Whatever it picks is a sure match for what was typed, a name spelled nearly so, or nothing: a
-/// line of lyrics or a jumble of letters has no top result.
-///
-/// Most well-known titles are also the name of an artist hardly anybody knows, so the best-fitting name alone led
-/// "hotel california" with a stranger. The rest of the answer tells them apart. Services order their answers by what
-/// people listen to: of the songs found for an artist people know, most are theirs, and a stranger who shares a song's
-/// title has none of them. A song or album that many services list is the one people mean; an upload or a leak is on one.
+/// Picks a sure match for what was typed, a name spelled nearly so, or nothing. The names alone can't say which: most well-known
+/// titles are also some stranger's artist name. So the rest of the answer decides: an artist people know has most of the songs
+/// found for the name, and a song or album people mean is on many services.
 /// </summary>
 public static class SearchTopResult
 {
@@ -149,8 +145,8 @@ public static class SearchTopResult
     }
 
     /// <summary>
-    /// What fits the typed words best by its names alone, to propose to <see cref="Pick"/>: an artist called exactly that, else
-    /// one called nearly that, else whatever scores highest, the library's own first.
+    /// What fits best by its names alone, for <see cref="Pick"/>: an artist called exactly that, else nearly that, else the highest
+    /// score, the library's own first.
     /// </summary>
     /// <param name="of">An artist's name, or null for another kind; how well the row fits; whether it is the library's.</param>
     /// <param name="least">A row that scores less is not proposed.</param>

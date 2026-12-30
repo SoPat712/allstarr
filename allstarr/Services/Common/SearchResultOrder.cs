@@ -1,8 +1,8 @@
 namespace allstarr.Services.Common;
 
 /// <summary>
-/// How many services list a song, album or artist for a search, and how high. Ten artists have a song called "Hello"; the
-/// one that every service lists near the top is the one people mean. Services' own scores can't be compared, their order can.
+/// How many services list a song, album or artist for a search, and how high. Services' own scores can't be compared, but the
+/// "Hello" that all of them list near the top is the one people mean.
 /// </summary>
 internal sealed class SearchVotes
 {
@@ -28,10 +28,7 @@ internal sealed class SearchVotes
     /// <summary>Whether at least half of the services that answered, and more than one, have it at the very top.</summary>
     internal bool Agreed(string? key) => Within(key, Top) is > 1 and var votes && votes * 2 >= answered.Count;
 
-    /// <summary>
-    /// How many services start their answer with it. Several can be near the top everywhere: each service has two albums
-    /// called "Discovery" there, and nearly all of them start with the one by Daft Punk.
-    /// </summary>
+    /// <summary>How many services start their answer with it; several albums called "Discovery" are near the top everywhere.</summary>
     internal int Starts(string? key) => Within(key, 1);
 
     private int Within(string? key, int places) => key != null && listed.TryGetValue(key, out var found) ? found.Values.Count(place => place < places) : 0;
@@ -49,11 +46,8 @@ internal sealed class SearchVotes
 /// <param name="Votes">What <see cref="SearchVotes.For"/> says about it.</param>
 /// <param name="Copies">How many services' copies are joined in the row.</param>
 /// <param name="Place">The listener's order of services, then the service's own order.</param>
-/// <param name="Song">What tells songs apart whichever copy it is, or null for a row that repeats nothing.</param>
-/// <param name="Agreed">
-/// Most services have it at the top (<see cref="SearchVotes.Agreed"/>). That makes up for one step of fit: "All Too Well (10
-/// Minute Version) (Taylor's Version)" is the one, though a cover is called exactly what was typed.
-/// </param>
+/// <param name="Song">Tells songs apart whichever copy it is; null for a row that repeats nothing.</param>
+/// <param name="Agreed">Most services have it at the top, which makes up for one step of fit.</param>
 /// <param name="Plays">How often the listener played this one of their library.</param>
 internal readonly record struct SearchStanding(double Score, bool Library, double Votes = 0, int Copies = 1,
     (int Service, int Index) Place = default, string? Song = null, double? Seconds = null, bool Agreed = false, int Plays = 0)
@@ -63,9 +57,8 @@ internal readonly record struct SearchStanding(double Score, bool Library, doubl
 }
 
 /// <summary>
-/// The order of search rows that fit what was typed about equally well: the listener's library, with what they play often
-/// first, then what the services agree on, then the listener's order of services. It depends only on the rows, so the same
-/// answers always make the same list.
+/// The order of rows that fit about equally well: the listener's library, most played first, then what the services agree on,
+/// then the listener's order of services. The same answers always make the same list.
 /// </summary>
 internal static class SearchResultOrder
 {
@@ -110,8 +103,8 @@ internal static class SearchResultOrder
     }
 
     /// <summary>
-    /// One list of several kinds, each already in order. Of rows that fit equally well, songs whose recording is known come
-    /// first, then the kinds in the order given.
+    /// One list of several ordered kinds. Of rows that fit equally well, songs whose recording is known come first, then the kinds
+    /// in the order given.
     /// </summary>
     internal static List<T> Together<T>(IEnumerable<IEnumerable<T>> kinds, Func<T, (double Score, bool Agreed, bool Library, bool IsSong)> standing)
     {

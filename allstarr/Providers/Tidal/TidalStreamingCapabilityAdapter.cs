@@ -13,9 +13,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace allstarr.Core.Providers.Tidal;
 
 /// <summary>
-/// Streams a Tidal track with the selected listener's account at the best quality it allows. Lossless and lossy
-/// tiers arrive as one signed file and keep real byte ranges; hi-res FLAC arrives as DASH segments, which are
-/// relayed in order as one fragmented MP4 with its length filled in, like other sequential sources.
+/// Streams a Tidal song at the best quality the account allows. Lossless and lossy are one file with byte ranges; hi-res
+/// arrives as DASH segments, relayed in order as one fragmented MP4 with its length filled in.
 /// </summary>
 public sealed class TidalStreamingCapabilityAdapter : IProviderStreamingCapability, IProviderAudioFormatSource
 {

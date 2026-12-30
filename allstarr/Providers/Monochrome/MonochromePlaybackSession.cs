@@ -22,9 +22,8 @@ public interface IMonochromeSessionSource
 }
 
 /// <summary>
-/// Monochrome's streams need a playback session that a browser earns by passing its Turnstile check. Monochrome needs
-/// no account, so one session serves the whole deployment: it is stored encrypted as a shared secret, and the session
-/// helper renews it through the same durable job extensions use for their sign-in checks.
+/// The playback session Monochrome's streams need, earned by passing its browser check. It needs no account, so the whole
+/// deployment shares one, stored encrypted and renewed by the sign-in helper.
 /// </summary>
 public sealed class MonochromePlaybackSession : IMonochromeSessionSource
 {

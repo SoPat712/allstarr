@@ -30,9 +30,8 @@ public sealed record ProviderAccountSession(string State, string? ExpiresAt, boo
 }
 
 /// <summary>
-/// One account's checks summed up in a word, with the capabilities that work and those that don't. RetryAt is set when
-/// the service rate-limited the account and nothing else is failing: the soonest time Allstarr uses a paused capability
-/// again.
+/// One account's checks summed up. RetryAt is set when the service rate-limited the account and nothing else is failing: the
+/// soonest time a paused capability is used again.
 /// </summary>
 public sealed record ProviderAccountOverview(
     string Summary,

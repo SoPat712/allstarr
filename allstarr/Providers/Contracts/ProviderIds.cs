@@ -1,15 +1,10 @@
 namespace allstarr.Core.Capabilities;
 
 /// <summary>
-/// The provider ids code compares against by name, and the one place their older spellings are mapped.
+/// The provider ids code compares by name, and the one place their older spellings are mapped. Apple has two that must stay
+/// apart: <see cref="AppleMusicKit"/> is the catalog and account, <see cref="AppleDownload"/> names songs in managed copies,
+/// tag keys and playback streams, and is also an older spelling of the catalog id.
 /// </summary>
-/// <remarks>
-/// Apple has two identities that must stay apart. <see cref="AppleMusicKit"/> is the catalog and account identity:
-/// the id the provider is registered, routed, configured, rate-limited and shown under. <see cref="AppleDownload"/>
-/// is the download identity: managed copies, shared tag keys, playback stream keys and sign-in alerts name a
-/// catalog song by it, and older stored rows and links also carry it as a spelling of the catalog id. Readers that
-/// map spellings do so with different reach on purpose, so each mapping below is named for what it reads.
-/// </remarks>
 public static class ProviderIds
 {
     /// <summary>The Apple Music catalog and account identity, and the registered provider id.</summary>
@@ -37,20 +32,14 @@ public static class ProviderIds
     public const string Deezer = "deezer";
     public const string Qobuz = "qobuz";
 
-    /// <summary>
-    /// The valid ids the provider registry resolves to <see cref="AppleMusicKit"/>; every one of them is mapped by
-    /// <see cref="Canonical"/>. <see cref="AppleMusicUnderscored"/> is left out because it is not a valid id.
-    /// </summary>
+    /// <summary>The valid ids the registry resolves to <see cref="AppleMusicKit"/>; <see cref="AppleMusicUnderscored"/> isn't a valid one.</summary>
     public static readonly IReadOnlyList<string> AppleMusicKitAliases = [AppleDownload, AppleMusicLegacy, AppleMusicHyphenated];
 
     /// <summary>Every older spelling stored rows may carry for an <see cref="AppleMusicKit"/> identity.</summary>
     public static readonly IReadOnlyList<string> AppleMusicKitStoredSpellings =
         [AppleDownload, AppleMusicLegacy, AppleMusicHyphenated, AppleMusicUnderscored];
 
-    /// <summary>
-    /// Trims and lower-cases a provider id and maps every older Apple spelling to <see cref="AppleMusicKit"/>.
-    /// A null or blank id becomes the empty string. Used for registry, routing and runtime-status keys.
-    /// </summary>
+    /// <summary>The registry, routing and status key: trimmed, lower case, older Apple spellings mapped, empty for a blank id.</summary>
     public static string Canonical(string? providerId)
     {
         var normalized = string.IsNullOrWhiteSpace(providerId) ? string.Empty : providerId.Trim().ToLowerInvariant();
@@ -59,27 +48,19 @@ public static class ProviderIds
             : normalized;
     }
 
-    /// <summary>
-    /// True for the two spellings older managed file names and external item ids were written with
-    /// (<see cref="AppleMusicLegacy"/> and <see cref="AppleDownload"/>), which their readers map to
-    /// <see cref="AppleMusicKit"/>. Exact and case-sensitive: callers fold case themselves where they did before.
-    /// </summary>
+    /// <summary>The two spellings older managed file names and item ids were written with. Exact: callers fold case themselves.</summary>
     public static bool IsLegacyAppleFileSpelling(string? providerId) => providerId is AppleMusicLegacy or AppleDownload;
 
     /// <summary>True for the Apple catalog id or the Apple download id (exact, case-sensitive).</summary>
     public static bool IsAppleMusicKitOrDownload(string? providerId) => providerId is AppleMusicKit or AppleDownload;
 
-    /// <summary>
-    /// True for the spellings an Apple song's source provider arrives with when it is looked up by its Apple song id
-    /// (<see cref="AppleMusicLegacy"/>, <see cref="AppleMusicKit"/> and <see cref="AppleDownload"/>; exact).
-    /// </summary>
+    /// <summary>The spellings a song looked up by its Apple id may name as its source (exact).</summary>
     public static bool IsAppleSongSource(string? providerId) =>
         providerId is AppleMusicLegacy or AppleMusicKit or AppleDownload;
 
     /// <summary>
-    /// A compact comparison key: lower-cased, trimmed, without hyphens or underscores, with the Apple catalog
-    /// spellings folded to <see cref="AppleDownloadCompactKey"/>, the key the Apple download service compacts to.
-    /// Used where providers are matched against download and playback service names.
+    /// Compares providers with the names download and playback services use: no case, hyphens or underscores, and every Apple
+    /// catalog spelling as <see cref="AppleDownloadCompactKey"/>.
     /// </summary>
     public static string CompactKey(string? providerId)
     {

@@ -64,9 +64,8 @@ internal sealed class ArtistGridTitleIndex
     }
 
     /// <summary>
-    /// The artists whose lists have a song with every word of the query: first those with a title that is the whole
-    /// query, then those with one that starts with it, as "Glass Harbor [V2]" does, then those with one that has its words
-    /// side by side, then those with more matching songs, then the ones ArtistGrid marks as best, then by name.
+    /// The artists with a song that has every word of the query: first a title that is the whole query, then one that starts with
+    /// it, then one with its words side by side, then by number of songs, best-marked artists and name.
     /// </summary>
     public IReadOnlyList<ArtistGridArtist> Find(IReadOnlyList<string> queryWords, int maximum)
     {

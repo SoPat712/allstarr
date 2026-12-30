@@ -252,10 +252,7 @@ public sealed record ProviderPlaylistMutationSupport(
     public static ProviderPlaylistMutationSupport None { get; } = new(false, false);
 }
 
-/// <summary>
-/// A provider-neutral mutation intent reserved for host-controlled playlist materialization.
-/// It is not an SDK v1 extension hook.
-/// </summary>
+/// <summary>A playlist change Allstarr makes itself; extensions have no hook for it.</summary>
 public sealed record ProviderPlaylistMutationRequest
 {
     public ProviderPlaylistMutationRequest(

@@ -5,9 +5,8 @@ using System.Text.Json;
 namespace allstarr.Core.Extensions;
 
 /// <summary>
-/// Signs a supporter in with their Ko-fi or Patreon email. The service's sign-in page asks for the email, sends a code
-/// there and takes the code; these are its two requests, so the person needn't leave the dashboard. The email and the
-/// code go to the service only and never into a log.
+/// Signs a supporter in by email with the two requests the service's own page makes, without leaving the dashboard. The email
+/// and the code go to the service only, never into a log.
 /// </summary>
 internal sealed partial class ExtensionSignedSessionClient
 {

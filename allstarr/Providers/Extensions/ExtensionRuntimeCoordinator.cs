@@ -558,8 +558,8 @@ public sealed partial class ExtensionRuntimeCoordinator : IHostedService, IAsync
     }
 
     /// <summary>
-    /// Signs a connection in. While the sign-in helper can do it, the helper takes the verification and the administrator
-    /// waits; only <paramref name="manual"/>, after the helper could not, opens the verification page for them instead.
+    /// Signs a connection in through the helper; with <paramref name="manual"/>, after the helper could not, through the
+    /// verification page, opened for the administrator.
     /// </summary>
     /// <param name="supporter">Opens the service's page for a supporter's email, also while the connection is signed in.</param>
     public async Task<ExtensionSessionView> StartSignedSessionVerificationAsync(

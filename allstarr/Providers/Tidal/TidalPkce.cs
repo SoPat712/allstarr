@@ -10,9 +10,8 @@ namespace allstarr.Core.Providers.Tidal;
 public sealed record TidalPkceChallenge(string CodeVerifier, string CodeChallenge, string ClientUniqueKey);
 
 /// <summary>
-/// Authorization-code sign-in with PKCE as the public Tidal web player client. That client has no secret and
-/// is the one entitled to lossless and hi-res streams; Tidal's login page sits behind a bot check, so the
-/// listener signs in in their own browser and pastes back the address Tidal redirects to.
+/// Sign-in with PKCE as Tidal's public web player, which has no secret. Its login page has a bot check, so the listener signs
+/// in in their own browser and pastes back the address Tidal sends them to.
 /// </summary>
 public static class TidalPkce
 {

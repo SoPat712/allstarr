@@ -96,9 +96,8 @@ internal sealed partial class ExtensionSignedSessionClient
     internal ExtensionSharedSignInUse? Shared { get; set; }
 
     /// <summary>
-    /// Called when a signed request finds the sign-in needs verifying again (the service refused or dropped it, or there
-    /// is none), so the sign-in helper is asked at once rather than at the next renewal check. It runs while this
-    /// client's gate is held, so it must only start work, never wait on this client.
+    /// Asks the sign-in helper as soon as a signed request finds the sign-in needs verifying. It runs while this client's gate is
+    /// held, so it may only start work, never wait on this client.
     /// </summary>
     internal Action? VerificationNeeded { get; set; }
 
@@ -1225,10 +1224,8 @@ internal sealed partial class ExtensionSignedSessionClient
         }
     }
 
-    // A stored session that can't be decrypted or parsed (most often one restored without the keys that protected it)
-    // can never be used again. It is moved aside once, so later reads don't fail on it, and the service starts over
-    // signed out: the dashboard asks for a new sign-in and automatic sign-in can run. The moved copy stays readable
-    // with the original keys.
+    // Most often restored without its keys. Moving it aside once lets later reads and a new sign-in go on; the original keys
+    // can still read the copy.
     private SessionRecord SetAsideUnreadable(string protectedContents, string reason)
     {
         lock (_setAsideGate)

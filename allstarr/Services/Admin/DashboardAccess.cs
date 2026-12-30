@@ -7,9 +7,8 @@ using Microsoft.AspNetCore.DataProtection;
 namespace allstarr.Services.Admin;
 
 /// <summary>
-/// Lets one browser through the dashboard's network check where a version 2 Compose file leaves it closed to every
-/// other computer. On request a code is written to the container log; whoever can read the log enters it once, and
-/// that browser keeps a signed pass. The pass replaces only the network check: sign-in stays as it is.
+/// Lets one browser through the dashboard's network check where a version 2 Compose file leaves it closed. Whoever can read the
+/// container log enters the code written there once, and that browser keeps a signed pass. Sign-in stays as it is.
 /// </summary>
 public sealed class DashboardAccess
 {
@@ -47,10 +46,7 @@ public sealed class DashboardAccess
         }
     }
 
-    /// <summary>
-    /// Writes a new code to the log. While an unused code is waiting nothing is written: a stranger pressing the
-    /// button can neither replace the code someone is about to enter nor fill the log.
-    /// </summary>
+    /// <summary>Writes nothing while a code is waiting, so a stranger pressing the button can't replace it or fill the log.</summary>
     public void WriteCode(IPAddress askedFrom)
     {
         string code;

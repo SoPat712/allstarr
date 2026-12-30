@@ -443,9 +443,8 @@ public sealed partial class ArtistGridMetadataCapabilityAdapter : IProviderMetad
             .ToHashSet(StringComparer.Ordinal).IsSupersetOf(tokens);
 
     /// <summary>
-    /// How well a song fits the words of a search, and whether it does so by another title of it: 0 when a title is just
-    /// those words, 1 when one has them side by side, 2 when the title it is shown by has one more word between them, and
-    /// <see cref="Scattered"/> when they are only somewhere in its titles.
+    /// How well a song's titles fit the searched words, and whether another title than the shown one does: 0 for just those
+    /// words, 1 when they stand side by side, 2 with one more word between them, <see cref="Scattered"/> otherwise.
     /// </summary>
     private static (int Fit, bool Other) TitleFit(ArtistGridRawTrack track, string artist, IReadOnlyList<string> words)
     {

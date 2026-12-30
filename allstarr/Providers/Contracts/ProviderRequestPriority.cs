@@ -1,9 +1,8 @@
 namespace allstarr.Core.Capabilities;
 
 /// <summary>
-/// Whether somebody waits for the requests made in the calling flow. A source that spaces its requests lets the ones a
-/// listener waits for go ahead of background work, which could otherwise keep its queue full for minutes. Only what an app
-/// or the dashboard asked for counts, and only until it is answered: everything else is background work without saying so.
+/// Whether somebody waits for the requests made in the calling flow, so a source that spaces its requests lets those go
+/// first. It counts only for what an app or the dashboard asked for, and until that is answered.
 /// </summary>
 public static class ProviderRequestPriority
 {
@@ -27,10 +26,7 @@ public static class ProviderRequestPriority
         return pause;
     }
 
-    /// <summary>
-    /// Work that is started apart from the request it is for, with none of its flow, stays waited for as long as that
-    /// request is.
-    /// </summary>
+    /// <summary>Keeps work started outside the request's own flow waited for, as long as the request is.</summary>
     public static Func<Task<T>> StillWaitedFor<T>(Func<Task<T>> work)
     {
         var waiting = Listener.Value;

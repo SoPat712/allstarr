@@ -6,9 +6,8 @@ using System.Text.Json;
 namespace allstarr.Core.Providers.LastFm;
 
 /// <summary>
-/// Since 1 December 2026 Last.fm answers read methods only for API keys whose owner has Last.fm Pro; it refuses
-/// the rest with error 33. Scrobbling, love and sign-in are not affected. A refused key is remembered for a few
-/// hours so reads that cannot succeed are not sent, and any later successful read forgets the refusal.
+/// Since 1 December 2026 Last.fm refuses reads (error 33) for API keys whose owner has no Last.fm Pro. The refusal is kept for
+/// a few hours, so reads that can't succeed aren't sent. Scrobbling, love and sign-in still work.
 /// </summary>
 public sealed class LastFmReadAccess(TimeProvider? time = null, ILogger<LastFmReadAccess>? logger = null)
 {

@@ -8,8 +8,7 @@ using Org.BouncyCastle.Crypto.Signers;
 
 namespace allstarr.Core.Extensions;
 
-/// <summary>What a service's supporter sign-in (its Ko-fi or Patreon email) gives a connection. The service marks only the
-/// connection it was made for: one signed in with the shared sign-in's receipt is an ordinary one.</summary>
+/// <summary>What a supporter's sign-in gives a connection. Connections signed in with the shared receipt are ordinary ones.</summary>
 /// <param name="Until">When the service ends it, if it said.</param>
 /// <param name="Ended">It was active before and the service no longer grants it.</param>
 /// <param name="Email">The email it was made with, mostly hidden; null when none is kept.</param>
@@ -25,9 +24,8 @@ public sealed record ExtensionSupporterCode(string Email, DateTimeOffset ResendA
 internal sealed record ExtensionSharedSignInUse(ExtensionSharedSignIn SignIn, string PackageSha256, string PackageVersion);
 
 /// <summary>
-/// Extensions of one service can share a sign-in: this server proves itself with a key of its own, and after one
-/// verification the service's receipt signs the other extensions in. The key and the receipt stay with Allstarr;
-/// extension scripts see neither. Adapted from Mornye (LGPL-3.0), rust_backend/crates/extensions/src/signed_session/device.rs.
+/// One service's extensions sharing a sign-in: this server has a key of its own, and the receipt of one verification signs the
+/// others in. Scripts see neither. Adapted from Mornye (LGPL-3.0), rust_backend/crates/extensions/src/signed_session/device.rs.
 /// </summary>
 internal sealed class ExtensionSharedSignIn
 {

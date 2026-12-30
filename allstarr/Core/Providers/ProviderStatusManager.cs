@@ -24,9 +24,8 @@ public sealed record ProviderRuntimeEvidenceSnapshot(
 public sealed record ProviderConnectionTestResult(bool Healthy, IReadOnlyList<ProviderRuntimeStatus> Statuses, bool SignInProven = false);
 
 /// <summary>
-/// Current status for built-in providers. Reads are side-effect free. Explicit
-/// probes and normal activity share account, revision and capability observations.
-/// The latest evidence remains visible after volatile routing samples expire.
+/// The status of built-in providers. Reading it asks no service; checks and normal use write to the same record, and the
+/// latest result stays visible after the short-lived routing samples expire.
 /// </summary>
 public class ProviderStatusManager
 {
@@ -130,10 +129,7 @@ public class ProviderStatusManager
             .Select(item => item.AccountRequirement)
             .ToList();
 
-    /// <summary>
-    /// Returns only capabilities whose typed contract permits execution without
-    /// a provider account. Account-bound status is available through the managed APIs.
-    /// </summary>
+    /// <summary>What works without an account; the rest is listed per account.</summary>
     public IReadOnlyList<ProviderRuntimeStatus> GetAllAccountFreeStatuses() =>
         RuntimeCapabilities()
             .Where(item => item.AccountRequirement != ProviderAccountRequirement.Required)
@@ -146,11 +142,7 @@ public class ProviderStatusManager
             .Select(key => GetStatusCore(key, BuildBaselineStatus(key)))
             .ToList();
 
-    /// <summary>
-    /// Returns the capabilities for one managed provider account. Credential
-    /// configuration is evaluated from that account's decrypted, in-memory view;
-    /// it never falls back to another account's deployment-global credential.
-    /// </summary>
+    /// <summary>The capabilities of one account, judged by its own sign-in and never by the deployment-wide one.</summary>
     public IReadOnlyList<ProviderRuntimeStatus> GetAllManagedStatuses(
         string provider,
         Guid providerAccountId,
@@ -422,10 +414,7 @@ public class ProviderStatusManager
         return observation.Health;
     }
 
-    /// <summary>
-    /// Explicitly probes one capability/account key. Status is observable as Testing
-    /// while the request is in flight.
-    /// </summary>
+    /// <summary>Checks one capability now; its status reads as Testing meanwhile.</summary>
     public async Task<ProviderRuntimeStatus> TestAccountFreeProviderCapabilityAsync(
         string provider,
         string capability,

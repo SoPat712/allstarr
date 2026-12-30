@@ -20,9 +20,8 @@ public sealed class AppleWebTokenLease
     public long Generation { get; }
 
     /// <summary>
-    /// The other unexpired bearers the same web player script publishes, in the order it lists them. Apple can refuse a
-    /// request with one of them (its catalog search answers the first one "Too Many Requests" for hours) while another
-    /// is accepted, so a refused request may be retried with these.
+    /// The web player script's other unexpired bearers, in its order. Apple can refuse one of them for hours while another
+    /// works, so a refused request may be retried with these.
     /// </summary>
     public IReadOnlyList<string> Alternates { get; }
 

@@ -9,9 +9,8 @@ namespace allstarr.Core.Providers.Deezer;
 // Modified 2026-10-08; see docs/architecture/reference-projects.md#deezer-implementation-notice.
 
 /// <summary>
-/// Keeps the requests to each of Deezer's hosts within its limit and bounds retries for transient provider throttling.
-/// Deezer takes 50 requests in five seconds on its public API. Background work sends them evenly and leaves room; what a
-/// listener waits for (a search, a page) uses more of that room at once, and a play has some no search can use up.
+/// Keeps the requests to each Deezer host within its limit of 50 in five seconds and retries passing refusals. Background
+/// work leaves room for what a listener waits for, and a play has some that no search can use up.
 /// </summary>
 public sealed class DeezerHttpClient
 {

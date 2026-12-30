@@ -6,9 +6,8 @@ namespace allstarr.Services.Admin;
 public static class AdminFormToken
 {
     /// <summary>
-    /// A response carrying a form token must not be cached, so antiforgery sets these headers itself and logs a warning
-    /// each time it has to replace another value. Setting them first keeps that warning for a response that really
-    /// asked to be cached.
+    /// Antiforgery sets these headers itself and warns when it has to replace a value; setting them first keeps that warning for
+    /// a response that really asked to be cached.
     /// </summary>
     public static string? Issue(IAntiforgery antiforgery, HttpContext context)
     {

@@ -11,10 +11,9 @@ using allstarr.Core.Providers.Deezer;
 namespace allstarr.Core.Providers.Charts;
 
 /// <summary>
-/// Public music charts a synced playlist can follow with no account: Deezer's chart playlists (worldwide and per
-/// country) and genre charts, and Apple Music's most-played songs per storefront. Playlist ids are
-/// <c>deezer:&lt;playlist id&gt;</c>, <c>deezer-genre:&lt;genre id&gt;</c> (0 is the overall chart) and
-/// <c>apple:&lt;storefront&gt;</c>. Listing with source user "deezer" or "apple" shows that service's charts.
+/// Public charts a synced playlist can follow without an account: Deezer's playlists and genre charts and Apple Music's
+/// most-played songs. Ids are <c>deezer:&lt;playlist id&gt;</c>, <c>deezer-genre:&lt;genre id&gt;</c> (0 is every genre) and
+/// <c>apple:&lt;storefront&gt;</c>.
 /// </summary>
 public sealed class PublicChartsPlaylistCapabilityAdapter(DeezerPublicCatalog deezer, IHttpClientFactory clients,
     IApplicationCache? cache = null) : IProviderPlaylistCapability

@@ -468,9 +468,8 @@ public class ExtensionSandbox
     internal const int RestAfterCalls = 25;
 
     /// <summary>
-    /// Starts the first engine anew and lets the others go once nobody has used them for a while. A script keeps the
-    /// answers it was given, hundreds of them and up to a hundred megabytes for one extension, and drops an old one only
-    /// when it is asked for it again.
+    /// Starts the first engine anew and lets the others go once nobody has used them for a while: a script keeps the answers it
+    /// was given, up to a hundred megabytes, and drops an old one only when it is asked for it again.
     /// </summary>
     internal int RestIdleEngines()
     {

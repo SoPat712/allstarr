@@ -3,10 +3,9 @@ using allstarr.Models.Domain;
 namespace allstarr.Services.Common;
 
 /// <summary>
-/// What the services took a misspelt search for. Each of them corrects "olivia rodrgio" in its own way, and the songs they
-/// answer with say how: a typed word is corrected to one that is a letter or two away when more services put that one first.
-/// A word that was typed right leads their answers itself, so it isn't corrected; one that only turns up further down is what
-/// somebody else misspelt too ("weekend blinding lights" also finds uploads by "The Weekend").
+/// What the services took a misspelt search for ("olivia rodrgio"): a typed word becomes one a letter or two away that more
+/// services put first. A word that leads their answers itself was typed right; one found only further down is somebody else's
+/// mistake.
 /// </summary>
 internal static class SearchSpelling
 {

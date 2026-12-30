@@ -5,9 +5,8 @@ using allstarr.Core.Storage;
 namespace allstarr.Core.Routing;
 
 /// <summary>
-/// What the routes of one listing share. A page plans a route for every song it names, and each plan would read the same
-/// accounts again and ask every source for a link that most recordings do not have. The batch reads the accounts once
-/// and the recordings' linked sources in one step. It belongs to a single listener's request and is dropped with it.
+/// What the routes of one listing share: the accounts and the recordings' linked sources, read once instead of per song.
+/// It belongs to one listener's request.
 /// </summary>
 public sealed class ProviderRouteBatch(IReadOnlyCollection<Guid> recordings)
 {

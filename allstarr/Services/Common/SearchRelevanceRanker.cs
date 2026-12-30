@@ -94,9 +94,8 @@ public static partial class SearchRelevanceRanker
     private const double Scattered = 20;
 
     /// <summary>
-    /// The words of a search that is all little words, or none. "You for me" is what a song is called; in "You Never Do a
-    /// Thing for Me" the words only happen to be there. "Thinking loud" still says which song is meant, and so do short
-    /// words in scripts that need few letters.
+    /// The words of a search that is all little words, or none. "You for me" is a title; in "You Never Do a Thing for Me" the words
+    /// only happen to be there. Short words in scripts that need few letters still count.
     /// </summary>
     private static string[] LittleWords(string query) =>
         WordsInOrder(query) is { Length: > 1 } words && words.All(word => word.Length <= 3 && System.Text.Ascii.IsValid(word)) ? words : [];
@@ -201,9 +200,8 @@ public static partial class SearchRelevanceRanker
     }
 
     /// <summary>
-    /// What was typed beside the song's artists, once for every credit of the main artist that was typed in full, or else
-    /// beside its guests ("umbrella jay z"). Only complete credits supply artist context; title annotations cannot supply it.
-    /// "The" may be left out of an artist's name.
+    /// What was typed beside each credit of the main artist that was typed in full, or else beside the guests ("umbrella jay z").
+    /// "The" may be left out.
     /// </summary>
     private static List<TypedTitle> TypedBesideCredits(IReadOnlySet<string> queryTokens, string? artist, string? albumArtist,
         IReadOnlyCollection<HashSet<string>> guests)
@@ -275,9 +273,8 @@ public static partial class SearchRelevanceRanker
     }
 
     /// <summary>
-    /// Whether this is what was typed: every word of it is in the title or the artists, the last one perhaps not finished
-    /// yet, and it isn't a live, demo or other version nobody asked for. The album doesn't count: tribute albums carry the
-    /// name of the artist they cover.
+    /// Whether every typed word is in the title or the artists, the last one perhaps unfinished, and it isn't a live, demo or other
+    /// version nobody asked for. The album doesn't count: tribute albums carry the name of the artist they cover.
     /// </summary>
     public static bool Fits(string query, string name, string? artist = null, string? albumArtist = null)
     {

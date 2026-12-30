@@ -6,10 +6,9 @@ using allstarr.Services.Subsonic;
 namespace allstarr.Services.Admin;
 
 /// <summary>
-/// Signs in the administrator who has just connected the media server, so the dashboard doesn't ask for the same account
-/// again once Allstarr is back from setup's restart. Nothing new is trusted: the password setup has just verified opens
-/// the dashboard's own media-server session for that same administrator, and once Allstarr is back the session is checked
-/// against the media server like any other. If any of it fails, the administrator signs in as before.
+/// Signs in the administrator who just connected the media server, with the password setup verified, so the dashboard doesn't
+/// ask again after setup's restart. The session is then checked against the media server like any other; if anything fails,
+/// they sign in as usual.
 /// </summary>
 public sealed class AdminSetupSignIn(
     IBackendConnectionVerifier verifier,

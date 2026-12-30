@@ -15,9 +15,8 @@ public sealed partial record TidalCredential(
     [property: JsonPropertyName("countryCode")] string? CountryCode = null)
 {
     /// <summary>
-    /// The public client id of Tidal's web player. It identifies the application, not the listener, ships in
-    /// Tidal's own web page, carries no secret, and is the client entitled to lossless and hi-res streams.
-    /// An account can name another client when Tidal retires this one.
+    /// The public client id Tidal's web page ships: no secret, and the client that gets lossless and hi-res streams. An account
+    /// can name another one when Tidal retires it.
     /// </summary>
     public const string WebPlayerClientId = "49YxDN9a2aFV6RTG";
 

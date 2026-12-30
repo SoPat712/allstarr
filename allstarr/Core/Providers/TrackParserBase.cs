@@ -3,10 +3,7 @@ using System.Globalization;
 
 namespace allstarr.Core.Providers;
 
-/// <summary>
-/// Shared helpers for provider-specific track/album/artist parsers.
-/// Keeps ID and date parsing behavior consistent across metadata services.
-/// </summary>
+/// <summary>The ids and dates every catalog parser reads the same way.</summary>
 public abstract class TrackParserBase
 {
     protected static string BuildExternalSongId(string provider, string externalId)

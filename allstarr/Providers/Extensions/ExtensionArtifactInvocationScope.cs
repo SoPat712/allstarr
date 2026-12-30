@@ -3,10 +3,7 @@ using allstarr.Core.Downloads;
 
 namespace allstarr.Core.Extensions;
 
-/// <summary>
-/// Binds the artifact bridge to one authorized download invocation. Extension code
-/// never selects a filesystem path or another workspace.
-/// </summary>
+/// <summary>The one download a script may write files for; it can't choose the folder or reach another download's.</summary>
 public sealed class ExtensionArtifactInvocationScope : IDisposable
 {
     private static readonly AsyncLocal<ExtensionArtifactInvocationScope?> Ambient = new();

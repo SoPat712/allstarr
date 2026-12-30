@@ -129,9 +129,8 @@ public static class AdminSignInRateLimiting
 internal sealed class NativeSignInFallbackAttribute : Attribute { }
 
 /// <summary>
-/// Counts failed dashboard password sign-ins for each username, so guessing one account's password from many addresses
-/// still stops. Ten failures within fifteen minutes refuse that username until the window ends. Music apps' own
-/// sign-in doesn't come through here.
+/// Refuses a username after ten failed dashboard passwords in fifteen minutes, whatever address they came from. Music apps'
+/// own sign-in isn't counted.
 /// </summary>
 public sealed class AdminSignInAttemptLimiter(TimeProvider time)
 {
