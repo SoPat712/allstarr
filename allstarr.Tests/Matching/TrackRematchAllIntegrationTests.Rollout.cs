@@ -1,9 +1,11 @@
+using System.Data.Common;
 using System.Text.Json;
 using allstarr.Core.Identity;
 using allstarr.Core.Jobs;
 using allstarr.Core.Matching;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace allstarr.Tests;
@@ -298,6 +300,47 @@ public sealed partial class TrackRematchAllIntegrationTests
         Assert.Equal("instrumental", pin.TargetExternalId);
         Assert.Equal(1, pin.Revision);
         Assert.Null(pin.RevokedAt);
+    }
+
+    // The check runs every ten minutes over every listener's matches, and other writes wait while a transaction is open.
+    [Fact]
+    [Trait("Category", "Sqlite")]
+    public async Task AlgorithmRolloutChecksWithoutHoldingTheDatabaseUnlessASongNeedsIt()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        await SeedRolloutAsync(new TestDbContextFactory(database.Options), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), clock.UtcNow, 2);
+        await using (var db = new AllstarrDbContext(database.Options))
+        {
+            foreach (var decision in await db.TrackMatches.ToArrayAsync()) decision.MatcherVersion = TrackMatchDecisionEngine.AlgorithmVersion;
+            await db.SaveChangesAsync();
+        }
+        var transactions = new TransactionCount();
+        var factory = new TestDbContextFactory(new DbContextOptionsBuilder<AllstarrDbContext>(database.Options).AddInterceptors(transactions).Options);
+        var rematches = new TrackRematchAllService(factory, Queue(factory, clock), clock);
+
+        Assert.Equal(0, await rematches.QueueAlgorithmUpgradesAsync());
+        Assert.Equal(0, transactions.Started);
+
+        await using (var db = new AllstarrDbContext(database.Options))
+        {
+            (await db.TrackMatches.OrderBy(item => item.Id).FirstAsync()).MatcherVersion = "retired-v1";
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(1, await rematches.QueueAlgorithmUpgradesAsync());
+        Assert.Equal(1, transactions.Started);
+    }
+
+    private sealed class TransactionCount : DbTransactionInterceptor
+    {
+        public int Started { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(DbConnection connection,
+            TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result, CancellationToken cancellationToken = default)
+        {
+            Started++;
+            return ValueTask.FromResult(result);
+        }
     }
 
     private static async Task SeedRolloutAsync(TestDbContextFactory factory, Guid owner, Guid account, Guid local,

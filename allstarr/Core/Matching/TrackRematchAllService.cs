@@ -97,16 +97,38 @@ public sealed class TrackRematchAllService(
     public async Task<int> QueueAlgorithmUpgradesAsync(
         CancellationToken cancellationToken = default)
     {
-        var cutoff = clock.UtcNow;
         await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
+        // Reading every listener's matches takes seconds and nearly always finds nothing, so it looks before it holds up
+        // everybody else's writes. What it finds is read again under the lock.
+        if (await FindRolloutAsync(db, cancellationToken) == null) return 0;
         await using var transaction = await db.Database.BeginTransactionAsync(
             IsolationLevel.Serializable, cancellationToken);
+        if (await FindRolloutAsync(db, cancellationToken) is not var (ownerUserId, scope, outdated)) return 0;
+        var result = await EnqueueAsync(
+            ownerUserId,
+            $"algorithm:{TrackMatchDecisionEngine.AlgorithmVersion}:{Guid.CreateVersion7():N}",
+            scope.SnapshotCutoff,
+            scope.SnapshotFingerprint,
+            ownerUserId,
+            outdated,
+            false,
+            cancellationToken,
+            db);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return result.Created ? 1 : 0;
+    }
+
+    // The first listener with songs an earlier version matched, unless work for some is already waiting.
+    private async Task<(Guid OwnerUserId, TrackRematchScope Scope, int Outdated)?> FindRolloutAsync(AllstarrDbContext db, CancellationToken cancellationToken)
+    {
+        var cutoff = clock.UtcNow;
         if (await db.Jobs.AsNoTracking().AnyAsync(item =>
                 item.Type == TrackRematchJobHandler.Type &&
                 item.IdempotencyKey.StartsWith("track-rematch-all:algorithm:") &&
                 (item.State == DurableJobState.Pending || item.State == DurableJobState.Running ||
                  item.State == DurableJobState.RetryScheduled), cancellationToken))
-            return 0;
+            return null;
         var owners = await db.ExternalMetadataSnapshots.AsNoTracking()
             .Where(item => item.ResourceKind == "track")
             .Select(item => item.OwnerUserId)
@@ -125,24 +147,9 @@ public sealed class TrackRematchAllService(
             // A song this version could not decide, because that takes a person, is not tried again every ten minutes.
             if (targets.Length > 0 && await ReadSettledRowsAsync(db, ownerUserId, cutoff - UnansweredWait, cancellationToken) is { Count: > 0 } settled)
                 targets = targets.Where(item => !settled.Contains(RowHash(item.Snapshot.Id))).ToArray();
-            if (targets.Length == 0) continue;
-            var requestKey =
-                $"algorithm:{TrackMatchDecisionEngine.AlgorithmVersion}:{Guid.CreateVersion7():N}";
-            var result = await EnqueueAsync(
-                ownerUserId,
-                requestKey,
-                scope.SnapshotCutoff,
-                scope.SnapshotFingerprint,
-                ownerUserId,
-                targets.Length,
-                false,
-                cancellationToken,
-                db);
-            await db.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return result.Created ? 1 : 0;
+            if (targets.Length > 0) return (ownerUserId, scope, targets.Length);
         }
-        return 0;
+        return null;
     }
 
     internal async Task<TrackRematchWork> ReadWorkAsync(
@@ -278,11 +285,11 @@ public sealed class TrackRematchAllService(
                 ExternalSnapshotId = group.Key,
                 DecisionVersion = group.Max(item => item.DecisionVersion)
             });
-        var decisions = await decisionQuery.Join(
+        var decisions = await Core.Playlists.PlaylistMatchReads.WithoutCandidates(decisionQuery.Join(
                 versions,
                 item => new { item.ExternalSnapshotId, item.DecisionVersion },
                 version => new { version.ExternalSnapshotId, version.DecisionVersion },
-                (item, _) => item)
+                (item, _) => item))
             .ToArrayAsync(cancellationToken);
         var decisionsBySnapshot = decisions.ToDictionary(item => item.ExternalSnapshotId);
         var protectedSnapshots = await ManualTrackOverrides.ProtectedSnapshotIdsAsync(db, snapshotIds, cancellationToken);
