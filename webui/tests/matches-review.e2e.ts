@@ -194,6 +194,10 @@ for (const width of [390, 1280])
         "true",
       );
       await expect(page.locator(".mapping-row")).toHaveCount(3);
+      await expect(page.locator(".mapping-pagination")).toHaveCount(0);
+      await expect(
+        page.locator(".match-title").getByRole("button", { name: "Rematch songs", exact: true }),
+      ).toBeVisible();
       for (const id of ["One", "Two"]) {
         const pill = page.locator(`.mapping-row[data-snapshot="${id}"] .state-pill`);
         await expect(pill).toHaveText("97%");

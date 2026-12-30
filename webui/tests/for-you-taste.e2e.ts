@@ -7,6 +7,7 @@ for (const width of [390, 1280])
       const state = await mockForYou(page);
       await page.goto("/#/for-you?section=taste");
       await expect(page.getByText("Lately you've been into", { exact: false })).toBeVisible();
+      await expect(page.locator(".taste-details > summary")).toHaveText("See the details");
       await page.getByRole("button", { name: "Steer R&B", exact: true }).click();
       await page.getByRole("button", { name: "More", exact: true }).click();
       await expect.poll(() => state.taste.nudges[0]?.mode).toBe("more");

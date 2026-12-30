@@ -32,6 +32,11 @@ for (const width of [390, 1280])
         const sheet = (await dialog.boundingBox())!;
         expect(Math.round(sheet.x)).toBe(0);
         expect(Math.round(sheet.width)).toBe(390);
+        await dialog.getByLabel("Mix name").focus();
+        await page.keyboard.press("Tab");
+        const apps = dialog.getByRole("switch", { name: "Add to apps", exact: true });
+        await expect(apps).toBeFocused();
+        await expect(apps).toBeInViewport({ ratio: 1 });
       }
       await capture(page, "preview", width, theme);
       await dialog.getByLabel("Mix name").fill("Evening listening");

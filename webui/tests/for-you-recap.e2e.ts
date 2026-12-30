@@ -8,6 +8,16 @@ for (const width of [390, 1280])
       await mockForYou(page);
       await page.goto("/#/for-you?section=recap");
       await expect(page.getByRole("heading", { name: "Your listening", exact: true })).toBeAttached();
+      await expect(page.getByRole("radiogroup", { name: "Stats period", exact: true }).getByRole("radio")).toHaveCount(
+        5,
+      );
+      if (width === 1280)
+        expect(
+          await page
+            .locator(".stats-lists")
+            .evaluate(element => getComputedStyle(element).gridTemplateColumns.split(" ").length),
+        ).toBe(2);
+      await expect(page.locator(".recap-imports")).not.toHaveAttribute("open");
       await page.locator(".recap-imports > summary").click();
       await expect(page.getByLabel("History file")).toHaveAttribute("multiple", "");
       await page.getByRole("radio", { name: "Past years", exact: true }).click();

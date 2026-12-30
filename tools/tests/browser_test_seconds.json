@@ -52,7 +52,6 @@
     "tests/library-duplicates.e2e.ts": 13.3,
     "tests/library-facts.e2e.ts": 11.7,
     "tests/library-playlists.e2e.ts": 25.7,
-    "tests/library-presentation.e2e.ts": 22.7,
     "tests/library-promotion-settings.e2e.ts": 53.3,
     "tests/library-promotions.e2e.ts": 24.3,
     "tests/library-requests.e2e.ts": 17.1,

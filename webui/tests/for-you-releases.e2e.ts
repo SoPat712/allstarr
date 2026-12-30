@@ -14,6 +14,11 @@ for (const width of [390, 1280])
       await expect(page.getByText("Just Dropped collects these every Friday.")).toBeVisible();
       await capture(page, "releases", width, theme);
       await page.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(page.getByRole("link", { name: "Open Just Dropped", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Refresh releases", exact: true })).toHaveCount(0);
+      const cover = (await page.locator(".release-art").first().boundingBox())!,
+        menu = (await page.locator(".release-card-menu").first().boundingBox())!;
+      expect(menu.y).toBeGreaterThanOrEqual(cover.y + cover.height);
       await page.getByRole("button", { name: "Following (1)" }).click();
       await expect(page.getByRole("dialog")).toBeVisible();
     });

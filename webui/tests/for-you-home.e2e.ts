@@ -178,7 +178,12 @@ test("Shelf Add is one click, keeps card height, and the card opens separately",
       button => button.closest(".cover") === button.closest(".cover")?.querySelector(".mix-open")?.parentElement,
     ),
   ).toBe(true);
-  const height = (await card.boundingBox())!.height;
+  // It starts the card's last line, lined up with the title, and takes up less than half of it.
+  const cardBox = (await card.boundingBox())!,
+    addBox = (await add.boundingBox())!;
+  expect(Math.abs(addBox.x - cardBox.x)).toBeLessThan(1);
+  expect(addBox.width).toBeLessThan(cardBox.width / 2);
+  const height = cardBox.height;
   await add.click();
   // A mix in your apps shows a check that removes it, in the same place the Add button was.
   await expect(card.getByRole("button", { name: /^Remove .+ from apps$/ })).toHaveAttribute("title", "In your apps");

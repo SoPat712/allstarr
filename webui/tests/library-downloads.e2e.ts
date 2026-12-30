@@ -301,6 +301,8 @@ for (const viewport of [
           table.getByRole("columnheader", { name: storage === "cached" ? "Leaves cache" : "Kept by", exact: true }),
         ).toBeVisible();
         await expect(table.getByRole("columnheader", { name: "Size", exact: true })).toBeVisible();
+        await expect(table.locator(".library-download-actions").first()).toHaveCSS("display", "table-cell");
+        await expect(table.locator(".song-title > strong").first()).toHaveCSS("white-space", "nowrap");
       }
       await expect(table.locator("tbody > .download-row")).toHaveCount(3);
       await page.getByRole("button", { name: "Show 2 copies of Nicole Kidman" }).click();
@@ -446,10 +448,14 @@ for (const viewport of [
     await expectPageSurface(list);
     await expect(list.locator(".kept-song-group")).toHaveCount(3);
     await expect(list.getByRole("button", { name: "Choose songs to add", exact: true })).toBeVisible();
-    if (viewport.width === 1280)
+    await expect(page.getByRole("button", { name: /^Remove all/ })).toHaveCount(0);
+    if (viewport.width === 1280) {
       expect((await list.getByRole("button", { name: "Choose songs to add", exact: true }).boundingBox())!.height).toBe(
         32,
       );
+      await expect(list.getByRole("button", { name: "Actions for Take On Me", exact: true })).toBeVisible();
+      await expect(list.locator(".song-title > strong").first()).toHaveCSS("white-space", "nowrap");
+    }
     await page.getByRole("button", { name: "Show 2 copies of Nicole Kidman", exact: true }).click();
     const copies = page.getByRole("table", { name: "Copies of Nicole Kidman", exact: true });
     await expect(copies.locator(".library-download-row")).toHaveCount(2);
