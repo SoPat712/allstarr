@@ -163,6 +163,17 @@ public sealed class DurableJobContextAuthorizer
             JsonSerializer.Serialize(snapshot));
     }
 
+    // Jobs that belong to nobody and use no account. Each runs only under the exact policy that was saved with it.
+    private static readonly (Func<string, bool> Runs, DurableJobPolicySnapshot Policy, string Refusal)[] HouseholdJobs =
+    [
+        (type => type == DurableBackupService.JobType, new(SnapshotVersion, "household_backup", null, null, null),
+            "The backup policy does not match this exact job."),
+        (type => type == ManagedStorageRecovery.JobType, StorageSnapshot(), "The storage maintenance policy does not match this exact job."),
+        (type => type == LyricsRefreshService.Type, LyricsRefreshSnapshot(), "The lyrics refresh policy does not match this exact job."),
+        (type => type == ExtensionUpdateJobHandler.Type, ExtensionUpdateSnapshot(), "The extension update policy does not match this exact job."),
+        (UpkeepSchedules.IsUpkeep, UpkeepSnapshot(), "The housekeeping policy does not match this exact job.")
+    ];
+
     public async Task<DurableJobContextAuthorization> ReauthorizeAsync(
         DurableJobClaim claim,
         CancellationToken cancellationToken = default)
@@ -209,35 +220,12 @@ public sealed class DurableJobContextAuthorizer
                 : DurableJobContextAuthorization.Deny("job_provider_account_unauthorized", "The sign-in connection changed before verification completed.");
         }
 
-        if (claim.Type == DurableBackupService.JobType || savedSnapshot.AuthorizationRule == "household_backup")
-            return claim.Type == DurableBackupService.JobType && claim.OwnerUserId == null && claim.ProviderAccountId == null &&
-                claim.ProviderCapability == null && savedSnapshot == new DurableJobPolicySnapshot(SnapshotVersion, "household_backup", null, null, null)
-                ? DurableJobContextAuthorization.Allow()
-                : DurableJobContextAuthorization.Deny("job_policy_snapshot_mismatch", "The backup policy does not match this exact job.");
-
-        if (claim.Type == ManagedStorageRecovery.JobType || savedSnapshot.AuthorizationRule == "managed_storage_verification")
-            return claim.Type == ManagedStorageRecovery.JobType && savedSnapshot == StorageSnapshot() &&
-                claim.OwnerUserId == null && claim.ProviderAccountId == null && claim.ProviderCapability == null
-                ? DurableJobContextAuthorization.Allow()
-                : DurableJobContextAuthorization.Deny("job_policy_snapshot_mismatch", "The storage maintenance policy does not match this exact job.");
-
-        if (claim.Type == LyricsRefreshService.Type || savedSnapshot.AuthorizationRule == "household_lyrics_refresh")
-            return claim.Type == LyricsRefreshService.Type && savedSnapshot == LyricsRefreshSnapshot() &&
-                claim.OwnerUserId == null && claim.ProviderAccountId == null && claim.ProviderCapability == null
-                ? DurableJobContextAuthorization.Allow()
-                : DurableJobContextAuthorization.Deny("job_policy_snapshot_mismatch", "The lyrics refresh policy does not match this exact job.");
-
-        if (claim.Type == ExtensionUpdateJobHandler.Type || savedSnapshot.AuthorizationRule == "household_extension_update")
-            return claim.Type == ExtensionUpdateJobHandler.Type && savedSnapshot == ExtensionUpdateSnapshot() &&
-                claim.OwnerUserId == null && claim.ProviderAccountId == null && claim.ProviderCapability == null
-                ? DurableJobContextAuthorization.Allow()
-                : DurableJobContextAuthorization.Deny("job_policy_snapshot_mismatch", "The extension update policy does not match this exact job.");
-
-        if (UpkeepSchedules.IsUpkeep(claim.Type) || savedSnapshot.AuthorizationRule == "household_upkeep")
-            return UpkeepSchedules.IsUpkeep(claim.Type) && savedSnapshot == UpkeepSnapshot() &&
-                claim.OwnerUserId == null && claim.ProviderAccountId == null && claim.ProviderCapability == null
-                ? DurableJobContextAuthorization.Allow()
-                : DurableJobContextAuthorization.Deny("job_policy_snapshot_mismatch", "The housekeeping policy does not match this exact job.");
+        foreach (var household in HouseholdJobs)
+            if (household.Runs(claim.Type) || savedSnapshot.AuthorizationRule == household.Policy.AuthorizationRule)
+                return household.Runs(claim.Type) && savedSnapshot == household.Policy &&
+                    claim.OwnerUserId == null && claim.ProviderAccountId == null && claim.ProviderCapability == null
+                    ? DurableJobContextAuthorization.Allow()
+                    : DurableJobContextAuthorization.Deny("job_policy_snapshot_mismatch", household.Refusal);
 
         if (claim.OwnerUserId is not { } recordedOwner || recordedOwner == Guid.Empty)
             return DurableJobContextAuthorization.Deny("job_context_missing", "The durable job does not contain an initiating user.");
