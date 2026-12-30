@@ -63,6 +63,7 @@ public sealed class ExtensionSignedRequestTimeoutTests : IDisposable
         }
         else
             await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await pending.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal("provider_unavailable", (await sandbox.SignedSessionStatusAsync()).LastRenewalFailure);
     }
 
     [Theory]
@@ -167,6 +168,8 @@ public sealed class ExtensionSignedRequestTimeoutTests : IDisposable
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.True(handler.Canceled.Task.IsCompleted);
+        // The service was still working on it, so its sign-in isn't shown as failing.
+        Assert.Null((await sandbox.SignedSessionStatusAsync()).LastRenewalFailure);
     }
 
     [Theory]

@@ -936,7 +936,9 @@ internal sealed partial class ExtensionSignedSessionClient
                 }
                 catch (OperationCanceledException exception)
                 {
-                    RetainSession(record, "signed_fetch", ExceptionReason(exception));
+                    // A search that has enough answers stops the rest: that says nothing about the service or its sign-in.
+                    if (ExtensionInvocationBudget.Current?.StoppedByCaller != true)
+                        RetainSession(record, "signed_fetch", ExceptionReason(exception));
                     throw;
                 }
                 catch (Exception exception) when (exception is HttpRequestException or IOException)
