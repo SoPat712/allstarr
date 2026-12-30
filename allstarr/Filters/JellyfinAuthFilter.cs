@@ -58,57 +58,14 @@ public class JellyfinAuthFilter : IAsyncActionFilter
                 var verified = cachedActor ?? cache.Find(credential, fallbackPath);
                 if (verified == null)
                 {
-                    var (body, statusCode) = await _proxyService.GetJsonAsync(
-                        BuildCurrentUserEndpoint(request), null, request.Headers, request.HttpContext.RequestAborted);
-                    var actorBound = true;
-                    var unboundNativeFileRelay = false;
-                    if (statusCode is StatusCodes.Status400BadRequest or StatusCodes.Status404NotFound)
+                    var (answer, actorBound, refusal) = await AskJellyfinAsync(request, explicitUserEndpoint, cache);
+                    if (answer == null)
                     {
-                        if (explicitUserEndpoint != null)
-                        {
-                            body?.Dispose();
-                            (body, statusCode) = await _proxyService.GetJsonAsync(
-                                explicitUserEndpoint, null, request.Headers, request.HttpContext.RequestAborted);
-                            actorBound = false;
-                        }
-                        else if (IsNativeFileRelayRequest(request))
-                        {
-                            body?.Dispose();
-                            (body, statusCode) = await _proxyService.GetJsonAsync(
-                                AddQueryCredentials("System/Info", request), null, request.Headers, request.HttpContext.RequestAborted);
-                            unboundNativeFileRelay = true;
-                        }
+                        context.Result = refusal;
+                        return;
                     }
-
-                    using (body)
-                    {
-                        if (statusCode < StatusCodes.Status200OK || statusCode >= StatusCodes.Status300MultipleChoices)
-                        {
-                            context.Result = CreateVerificationFailure(body, statusCode);
-                            return;
-                        }
-
-                        string? principalId = null;
-                        string? displayName = null;
-                        var isAdministrator = false;
-                        AllstarrPrincipal? principal = null;
-                        if (!unboundNativeFileRelay)
-                        {
-                            if (!TryGetPrincipal(body, out principalId, out displayName, out isAdministrator))
-                            {
-                                _logger.LogWarning("Jellyfin Users/Me returned {StatusCode} without a stable principal ID", statusCode);
-                                context.Result = new StatusCodeResult(StatusCodes.Status502BadGateway);
-                                return;
-                            }
-                            if (actorBound)
-                                principal = await _identityResolver.ResolveAsync(
-                                    new BackendIdentityDescriptor("Jellyfin", principalId, displayName, isAdministrator),
-                                    request.HttpContext.RequestAborted);
-                        }
-                        verified = new JellyfinVerificationCache.Verification(
-                            principalId, displayName, isAdministrator, principal, cache.UtcNow);
-                        credential.Paths[unboundNativeFileRelay || !actorBound ? fallbackPath : "actor"] = verified;
-                    }
+                    verified = answer;
+                    credential.Paths[actorBound ? "actor" : fallbackPath] = verified;
                 }
                 else if (cachedActor is { Principal: null, PrincipalId: { } actorId })
                 {
@@ -174,6 +131,43 @@ public class JellyfinAuthFilter : IAsyncActionFilter
         }
 
         await next();
+    }
+
+    // Asks Jellyfin whose credentials these are. A server that can't say answers for the user the address names, or for a
+    // file request only that the credentials work; neither of those is bound to the actor.
+    private async Task<(JellyfinVerificationCache.Verification? Verified, bool ActorBound, IActionResult? Refusal)> AskJellyfinAsync(
+        HttpRequest request, string? explicitUserEndpoint, JellyfinVerificationCache cache)
+    {
+        var (body, statusCode) = await _proxyService.GetJsonAsync(
+            BuildCurrentUserEndpoint(request), null, request.Headers, request.HttpContext.RequestAborted);
+        var actorBound = true;
+        var fileOnly = false;
+        if (statusCode is StatusCodes.Status400BadRequest or StatusCodes.Status404NotFound)
+        {
+            fileOnly = explicitUserEndpoint == null && IsNativeFileRelayRequest(request);
+            if (explicitUserEndpoint != null || fileOnly)
+            {
+                body?.Dispose();
+                (body, statusCode) = await _proxyService.GetJsonAsync(
+                    explicitUserEndpoint ?? AddQueryCredentials("System/Info", request), null, request.Headers, request.HttpContext.RequestAborted);
+                actorBound = false;
+            }
+        }
+
+        using (body)
+        {
+            if (statusCode < StatusCodes.Status200OK || statusCode >= StatusCodes.Status300MultipleChoices)
+                return (null, actorBound, CreateVerificationFailure(body, statusCode));
+            if (fileOnly) return (new(null, null, false, null, cache.UtcNow), actorBound, null);
+            if (!TryGetPrincipal(body, out var principalId, out var displayName, out var isAdministrator))
+            {
+                _logger.LogWarning("Jellyfin Users/Me returned {StatusCode} without a stable principal ID", statusCode);
+                return (null, actorBound, new StatusCodeResult(StatusCodes.Status502BadGateway));
+            }
+            var principal = !actorBound ? null : await _identityResolver.ResolveAsync(
+                new BackendIdentityDescriptor("Jellyfin", principalId, displayName, isAdministrator), request.HttpContext.RequestAborted);
+            return (new(principalId, displayName, isAdministrator, principal, cache.UtcNow), actorBound, null);
+        }
     }
 
     private static bool IsPublicBootstrapRequest(HttpRequest request)
