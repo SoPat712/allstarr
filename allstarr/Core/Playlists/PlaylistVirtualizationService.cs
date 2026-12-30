@@ -344,22 +344,8 @@ public sealed class PlaylistVirtualizationService(
         var actor = context.Actor;
         if (personalMixes != null) await personalMixes.RepairExternalAppsAsync(context, cancellationToken);
         await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
-        var backendType = context.Protocol.ToString().ToLowerInvariant();
-        if (!await db.Users.AsNoTracking().AnyAsync(user => user.Id == actor.EffectiveUserId && user.Enabled &&
-                user.BackendType == backendType && user.BackendInstanceId == context.BackendInstanceId &&
-                user.BackendPrincipalId == context.VerifiedBackendPrincipalId, cancellationToken))
+        if (await CandidateLinksAsync(db, context, actor.EffectiveUserId, virtualId ? linkId : null, protocolId, cancellationToken) is not { } selected)
             return null;
-        var links = await db.PlaylistLinks.AsNoTracking().Where(item =>
-            (virtualId ? item.Id == linkId : item.TargetPlaylistId == protocolId) &&
-            (item.OwnerUserId == actor.EffectiveUserId || item.TargetPlaylistId != null) &&
-            item.TargetBackendInstanceId == context.BackendInstanceId &&
-            (context.Protocol == ProtocolKind.Jellyfin
-                ? item.TargetProtocol == "jellyfin"
-                : item.TargetProtocol == "subsonic" || item.TargetProtocol == "opensubsonic" || item.TargetProtocol == "navidrome") &&
-            item.Enabled && (item.Mode == PlaylistLinkMode.Virtual || item.Mode == PlaylistLinkMode.Hybrid ||
-                context.Protocol == ProtocolKind.Jellyfin)).ToArrayAsync(cancellationToken);
-        var owned = links.Where(item => item.OwnerUserId == actor.EffectiveUserId).ToArray();
-        var selected = owned.Length > 0 ? owned : links;
         if (selected.Length == 0 && virtualId && (personalMixes != null || smartPlaylists != null))
             return (personalMixes == null ? null : (await personalMixes.PublishedAsync(context, cancellationToken, linkId)).SingleOrDefault(item => item.LinkId == linkId))
                 ?? (smartPlaylists == null ? null : (await smartPlaylists.PublishedAsync(context, cancellationToken, linkId)).SingleOrDefault(item => item.LinkId == linkId));
@@ -454,25 +440,55 @@ public sealed class PlaylistVirtualizationService(
             : targetSnapshot.ArtworkReference;
         if (context.Protocol == ProtocolKind.Jellyfin && authorizedTarget?.ArtworkReference is { } nativeArtwork)
             artwork = nativeArtwork;
-        var result = new VirtualPlaylistReadModel(CreateProtocolId(link.Id), link.Id, projection.SnapshotId,
-            DisplayName(link.SourceProviderId, name), description, artwork, link.SourceProviderId,
-            link.SourcePlaylistId, snapshot.ProviderRevision, link.Mode, tracks, selectedMode,
-            link.TargetPlaylistId)
+        var kind = PlaylistSourceKinds.Label((await PlaylistSourceKinds.LatestAsync(db, [link.Id], cancellationToken)).GetValueOrDefault(link.Id));
+        var result = Model(link, snapshot, DisplayName(link.SourceProviderId, name), description, artwork, tracks, selectedMode) with
         {
-            CreatedAt = link.CreatedAt,
-            UpdatedAt = snapshot.PublishedAt,
-            PlaylistKind = PlaylistSourceKinds.Label((await PlaylistSourceKinds.LatestAsync(db, [link.Id], cancellationToken)).GetValueOrDefault(link.Id)),
+            PlaylistKind = kind,
             BackendOwner = link.Mode == PlaylistLinkMode.Virtual ? null : authorizedTarget?.Owner,
-            BackendPublic = link.Mode == PlaylistLinkMode.Virtual ? null : authorizedTarget?.IsPublic,
-            MixCover = externalMix
-                ? new(link.Id.ToString(), snapshot.SnapshotVersion, "external", Source: link.SourceProviderId,
-                    SourcePlaylistId: link.SourcePlaylistId, Name: DisplayName(link.SourceProviderId, name), Count: tracks.Count) : null,
-            Mix = externalMix
-                ? new("external", "yourServices", link.SourceProviderId, snapshot.PublishedAt) : null
+            BackendPublic = link.Mode == PlaylistLinkMode.Virtual ? null : authorizedTarget?.IsPublic
         };
         return externalMix && personalMixes != null
             ? await WithExternalMixAsync(personalMixes, context, link, result, publishedProjection == null ? projection : null, cancellationToken)
             : result;
+    }
+
+    // The enabled playlists this id names for the listener, their own before anyone else's; null when they may not read any.
+    private static async Task<PlaylistLinkRecord[]?> CandidateLinksAsync(AllstarrDbContext db, ProtocolExecutionContext context,
+        Guid? userId, Guid? linkId, string targetPlaylistId, CancellationToken cancellationToken)
+    {
+        var backendType = context.Protocol.ToString().ToLowerInvariant();
+        if (!await db.Users.AsNoTracking().AnyAsync(user => user.Id == userId && user.Enabled &&
+                user.BackendType == backendType && user.BackendInstanceId == context.BackendInstanceId &&
+                user.BackendPrincipalId == context.VerifiedBackendPrincipalId, cancellationToken))
+            return null;
+        var links = await db.PlaylistLinks.AsNoTracking().Where(item =>
+            (linkId != null ? item.Id == linkId : item.TargetPlaylistId == targetPlaylistId) &&
+            (item.OwnerUserId == userId || item.TargetPlaylistId != null) &&
+            item.TargetBackendInstanceId == context.BackendInstanceId &&
+            (context.Protocol == ProtocolKind.Jellyfin
+                ? item.TargetProtocol == "jellyfin"
+                : item.TargetProtocol == "subsonic" || item.TargetProtocol == "opensubsonic" || item.TargetProtocol == "navidrome") &&
+            item.Enabled && (item.Mode == PlaylistLinkMode.Virtual || item.Mode == PlaylistLinkMode.Hybrid ||
+                context.Protocol == ProtocolKind.Jellyfin)).ToArrayAsync(cancellationToken);
+        var owned = links.Where(item => item.OwnerUserId == userId).ToArray();
+        return owned.Length > 0 ? owned : links;
+    }
+
+    private static VirtualPlaylistReadModel Model(PlaylistLinkRecord link, PlaylistSourceSnapshotRecord snapshot, string name,
+        string? description, string? artwork, IReadOnlyList<VirtualPlaylistTrack> tracks, PlaylistProjectionMode mode)
+    {
+        var externalMix = PersonalMixService.IsExternalLink(link);
+        return new(CreateProtocolId(link.Id), link.Id, snapshot.Id, name, description, artwork, link.SourceProviderId,
+            link.SourcePlaylistId, snapshot.ProviderRevision, link.Mode, tracks, mode, link.TargetPlaylistId)
+        {
+            CreatedAt = link.CreatedAt,
+            UpdatedAt = snapshot.PublishedAt,
+            MixCover = externalMix
+                ? new(link.Id.ToString(), snapshot.SnapshotVersion, "external", Source: link.SourceProviderId,
+                    SourcePlaylistId: link.SourcePlaylistId, Name: name, Count: tracks.Count) : null,
+            Mix = externalMix
+                ? new("external", "yourServices", link.SourceProviderId, snapshot.PublishedAt) : null
+        };
     }
 
     // Null when the media server doesn't answer for each of the ids exactly once.

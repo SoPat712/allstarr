@@ -635,20 +635,7 @@ public sealed class DurablePlaylistProjectionReader(
         if (snapshot == null || snapshot.Id != expectedCurrentSnapshotId)
             return new Dictionary<Guid, DurablePlaylistEntryProjection>();
 
-        var link = await database.PlaylistLinks.AsNoTracking()
-            .SingleOrDefaultAsync(item => item.Id == playlistLinkId && item.OwnerUserId == ownerUserId &&
-                item.ProviderAccountId == snapshot.ProviderAccountId, cancellationToken);
-        var user = await database.Users.AsNoTracking()
-            .SingleOrDefaultAsync(item => item.Id == ownerUserId && item.Enabled, cancellationToken);
-        var principal = access.Context?.Principal;
-        if (link == null || user == null ||
-            user.BackendType != link.TargetProtocol ||
-            user.BackendInstanceId != link.TargetBackendInstanceId ||
-            principal != null &&
-            (principal.UserId != ownerUserId ||
-             principal.BackendType != link.TargetProtocol ||
-             principal.BackendInstanceId != link.TargetBackendInstanceId ||
-             principal.BackendPrincipalId != user.BackendPrincipalId))
+        if (await RetentionLinkAsync(database, ownerUserId, playlistLinkId, snapshot, access, cancellationToken) is not var (link, user))
             return new Dictionary<Guid, DurablePlaylistEntryProjection>();
 
         var requestedIds = sourceEntryIds.Distinct().ToArray();
@@ -745,25 +732,42 @@ public sealed class DurablePlaylistProjectionReader(
             var entryIdentities = effectiveCanonicalId is { } canonicalId
                 ? identitiesByCanonical.GetValueOrDefault(canonicalId) ?? []
                 : Array.Empty<ProviderTrackIdentityRecord>();
-            var entryLibrary = new Dictionary<Guid, LibraryTrackRecord>();
-            if (match?.LibraryTrackId is { } matchLibraryId && library.TryGetValue(matchLibraryId, out var matchLibrary))
-                entryLibrary[matchLibrary.Id] = matchLibrary;
-            if (layers.Effective?.LibraryTrackId is { } manualLibraryId && library.TryGetValue(manualLibraryId, out var manualLibrary))
-                entryLibrary[manualLibrary.Id] = manualLibrary;
-            if (sourceIdentity?.CanonicalRecordingId is { } sourceCanonical &&
-                libraryByCanonical.TryGetValue(sourceCanonical, out var sourceLibraries))
-                foreach (var item in sourceLibraries) entryLibrary[item.Id] = item;
-            if (match?.CanonicalRecordingId is { } matchCanonical &&
-                libraryByCanonical.TryGetValue(matchCanonical, out var matchLibraries))
-                foreach (var item in matchLibraries) entryLibrary[item.Id] = item;
+            // The copies this one song can use: the matched or pinned one, and every file of its recordings.
+            var copies = new Guid?[] { match?.LibraryTrackId, layers.Effective?.LibraryTrackId }
+                .Select(id => id is { } known ? library.GetValueOrDefault(known) : null).OfType<LibraryTrackRecord>()
+                .Concat(new[] { sourceIdentity?.CanonicalRecordingId, match?.CanonicalRecordingId }
+                    .SelectMany(id => id is { } known ? libraryByCanonical.GetValueOrDefault(known) ?? [] : []))
+                .DistinctBy(item => item.Id);
             var sourceMap = sourceIdentity == null
                 ? new Dictionary<Guid, ProviderTrackIdentityRecord>()
                 : new Dictionary<Guid, ProviderTrackIdentityRecord> { [row.External.Id] = sourceIdentity };
             projected[row.Entry.Id] = ProjectEntry(row.Entry, row.External, sourceMap,
                 entryIdentities, providerOrder, match,
-                new Dictionary<Guid, ManualTrackOverrideLayers> { [row.External.Id] = layers }, new TrackRouteLibrary(entryLibrary.Values), providerPolicy);
+                new Dictionary<Guid, ManualTrackOverrideLayers> { [row.External.Id] = layers }, new TrackRouteLibrary(copies), providerPolicy);
         }
         return projected;
+    }
+
+    // The playlist and its owner, when the playlist still belongs to the account and media server sign-in it was read for.
+    private static async Task<(PlaylistLinkRecord Link, UserRecord User)?> RetentionLinkAsync(AllstarrDbContext database, Guid ownerUserId,
+        Guid playlistLinkId, PlaylistSourceSnapshotRecord snapshot, BackendLibraryAccessContext access, CancellationToken cancellationToken)
+    {
+        var link = await database.PlaylistLinks.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.Id == playlistLinkId && item.OwnerUserId == ownerUserId &&
+                item.ProviderAccountId == snapshot.ProviderAccountId, cancellationToken);
+        var user = await database.Users.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.Id == ownerUserId && item.Enabled, cancellationToken);
+        var principal = access.Context?.Principal;
+        if (link == null || user == null ||
+            user.BackendType != link.TargetProtocol ||
+            user.BackendInstanceId != link.TargetBackendInstanceId ||
+            principal != null &&
+            (principal.UserId != ownerUserId ||
+             principal.BackendType != link.TargetProtocol ||
+             principal.BackendInstanceId != link.TargetBackendInstanceId ||
+             principal.BackendPrincipalId != user.BackendPrincipalId))
+            return null;
+        return (link, user);
     }
 
     // Reads the entries as they will be once the publication is saved.

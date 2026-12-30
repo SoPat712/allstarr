@@ -510,23 +510,7 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
                            item.BackendInstanceId == link.TargetBackendInstanceId &&
                            targetProtocols.Contains(item.Protocol))
             .ToDictionary(item => item.Id);
-        var sourceIdentities = resolution.ProviderIdentities.ToDictionary(item => item.Id);
-        var sourceIdentityLookup = resolution.ProviderIdentities
-            .Where(item => item.ResourceKind == ProviderResourceKind.Track)
-            .ToLookup(item => (item.ProviderId.ToLowerInvariant(), item.ExternalIdHash));
-        var linkedSourceIdentityByExternalId = snapshots.Values.ToDictionary(
-            external => external.Id,
-            external =>
-                external.ProviderTrackIdentityId is { } identityId &&
-                sourceIdentities.TryGetValue(identityId, out var identity) &&
-                MatchesSourceIdentity(external, identity)
-                    ? identity
-                    : null);
-        var sourceIdentityByExternalId = snapshots.Values.ToDictionary(
-            external => external.Id,
-            external => linkedSourceIdentityByExternalId[external.Id] ??
-                sourceIdentityLookup[(external.ProviderId.ToLowerInvariant(), external.ExternalIdHash)]
-                    .FirstOrDefault(identity => MatchesSourceIdentity(external, identity)));
+        var (linkedSourceIdentityByExternalId, sourceIdentityByExternalId) = SourceIdentities(snapshots.Values, resolution.ProviderIdentities);
         var identitiesByCanonical = resolution.ProviderIdentities
             .Where(item => item.ResourceKind == ProviderResourceKind.Track)
             .GroupBy(item => item.CanonicalRecordingId)
@@ -594,27 +578,9 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
         var decisionsByEntry = decisions.ToDictionary(item => item.SourceEntryId);
         var result = plan.Entries.Select(item =>
         {
-            decisionsByEntry.TryGetValue(item.SourceEntryId, out var decision);
-            var sourceEntry = sourceEntriesById[item.SourceEntryId];
-            manualOverrides.TryGetValue(sourceEntry.ExternalSnapshotId, out var manual);
-            return new PersistedPlaylistPreviewEntry(
-                item.SourcePosition,
-                sourceEntry.ExternalSnapshotId,
-                // The plan holds back an accepted match when another recording in the playlist already has its file.
-                item.Status == PlaylistPreviewEntryStatus.Suggested ? TrackMatchState.Suggested
-                    : ToTrackMatchState(decision?.State ?? TrackMatchReviewState.Unresolved),
-                item.LibraryTrackId,
-                manual?.Effective?.Decision,
-                item.SourceEntryId,
-                item.SourceTrackReference,
-                item.SourceIdentity,
-                item.SourceMetadata,
-                item.ResolvedRoute,
-                item.TargetEligible,
-                item.OutcomeCode,
-                item.TargetPosition,
-                item.Status,
-                item.DuplicateOfSourceEntryId);
+            var externalId = sourceEntriesById[item.SourceEntryId].ExternalSnapshotId;
+            return PreviewEntry(item, externalId, decisionsByEntry.GetValueOrDefault(item.SourceEntryId)?.State,
+                manualOverrides.GetValueOrDefault(externalId)?.Effective?.Decision);
         }).ToArray();
         return new PlaylistPreview(link.Id, snapshot.Id, snapshot.Name, snapshot.Description, snapshot.ArtworkReferenceKey, result)
         {
@@ -623,6 +589,42 @@ public sealed class PlaylistPersistenceService : IPlaylistPersistenceService
             TargetBackendInstanceId = link.TargetBackendInstanceId
         };
     }
+
+    // For each stored song the identity it was saved with, and the one to use: that same one or else any that fits it.
+    private static (Dictionary<Guid, ProviderTrackIdentityRecord?> Linked, Dictionary<Guid, ProviderTrackIdentityRecord?> Used) SourceIdentities(
+        IReadOnlyCollection<ExternalMetadataSnapshotRecord> snapshots, IReadOnlyList<ProviderTrackIdentityRecord> identities)
+    {
+        var byId = identities.ToDictionary(item => item.Id);
+        var bySource = identities.Where(item => item.ResourceKind == ProviderResourceKind.Track)
+            .ToLookup(item => (item.ProviderId.ToLowerInvariant(), item.ExternalIdHash));
+        var linked = snapshots.ToDictionary(external => external.Id, external =>
+            external.ProviderTrackIdentityId is { } identityId && byId.TryGetValue(identityId, out var identity) &&
+            MatchesSourceIdentity(external, identity) ? identity : null);
+        var used = snapshots.ToDictionary(external => external.Id, external => linked[external.Id] ??
+            bySource[(external.ProviderId.ToLowerInvariant(), external.ExternalIdHash)]
+                .FirstOrDefault(identity => MatchesSourceIdentity(external, identity)));
+        return (linked, used);
+    }
+
+    private static PersistedPlaylistPreviewEntry PreviewEntry(PlaylistPreviewEntry item, Guid externalSnapshotId,
+        TrackMatchReviewState? decision, ManualOverrideDecision? manual) => new(
+            item.SourcePosition,
+            externalSnapshotId,
+            // The plan holds back an accepted match when another recording in the playlist already has its file.
+            item.Status == PlaylistPreviewEntryStatus.Suggested ? TrackMatchState.Suggested
+                : ToTrackMatchState(decision ?? TrackMatchReviewState.Unresolved),
+            item.LibraryTrackId,
+            manual,
+            item.SourceEntryId,
+            item.SourceTrackReference,
+            item.SourceIdentity,
+            item.SourceMetadata,
+            item.ResolvedRoute,
+            item.TargetEligible,
+            item.OutcomeCode,
+            item.TargetPosition,
+            item.Status,
+            item.DuplicateOfSourceEntryId);
 
     private static ImmutablePlaylistSourceEntry SourceEntry(PlaylistSourceEntryRecord entry, ExternalMetadataSnapshotRecord? external,
         ProviderTrackIdentityRecord? identity)
