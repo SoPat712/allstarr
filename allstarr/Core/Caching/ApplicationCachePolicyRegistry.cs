@@ -210,6 +210,11 @@ public static class ApplicationCachePolicyRegistry
         };
     }
 
-    private static bool StartsWithAny(string key, params string[] prefixes) =>
-        prefixes.Any(prefix => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+    // Every cache read and write asks this for each kind of key, so the prefixes stay off the heap.
+    private static bool StartsWithAny(string key, params ReadOnlySpan<string> prefixes)
+    {
+        foreach (var prefix in prefixes)
+            if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
 }
