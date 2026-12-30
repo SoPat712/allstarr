@@ -113,19 +113,7 @@ public sealed partial class RecordingKeptFiles(
             if (existing != null) prepared = existing.File;
             else
             {
-                var extension = Path.GetExtension(source.SourcePath);
-                var placementRequest = new ManagedFilePlacementRequest(
-                    new(placement.RootId, Path.GetFullPath(placement.RootPath), null), source.SourcePath,
-                    KeptPathTemplate(placement.PathTemplate, track), track with { Extension = string.IsNullOrWhiteSpace(extension) ? ".bin" : extension },
-                    null, ManagedFileScopeKey.Create(null, placement.RootId), true, true, source.ContentSha256, source.Length)
-                {
-                    ReferenceKey = pendingKey,
-                    DestinationIsImmutable = true
-                };
-                var placed = unavailable.Count == 0
-                    ? await files.PlaceAsync(placementRequest, cancellationToken)
-                    : await files.PlaceFreshHouseholdAsync(placementRequest, cancellationToken);
-                prepared = placed.File;
+                prepared = await PlaceAsync(files, source, track, pendingKey, fresh: unavailable.Count > 0, cancellationToken);
                 provisional = true;
             }
             KeptRecordingFile result;
@@ -149,57 +137,12 @@ public sealed partial class RecordingKeptFiles(
                 await ownership.AddReferenceAsync(serving.Id, new(Guid.CreateVersion7(), serving.Id, null,
                     serving.ScopeKey, publication.ReferenceKey, clock.UtcNow), cancellationToken);
                 foreach (var fileId in new[] { prepared.Id, serving.Id }.Distinct())
-                {
-                    var pending = await db.ManagedFileReferences.AsNoTracking().Where(item =>
-                        item.ManagedFileId == fileId && item.ReleasedAt == null &&
-                        item.ReferenceKey.StartsWith(pendingPrefix)).Select(item => item.ReferenceKey).ToArrayAsync(cancellationToken);
-                    foreach (var key in pending)
-                        await ownership.ReleaseReferenceAsync(fileId, key, cancellationToken);
-                }
+                    await ReleasePendingAsync(db, ownership, fileId, pendingPrefix, cancellationToken);
                 if (winner == null || replacement.CanonicalReplaced)
-                {
-                    var route = await db.Set<RecordingKeptRouteEntity>()
-                        .SingleOrDefaultAsync(item => item.CanonicalRecordingId == recording.Id, cancellationToken);
-                    if (route == null)
-                    {
-                        route = new() { CanonicalRecordingId = recording.Id, CreatedAt = clock.UtcNow };
-                        db.Add(route);
-                    }
-                    route.ManagedFileId = serving.Id;
-                    route.PublishedByUserId = winner?.Route?.PublishedByUserId ?? publication.InitiatingUserId;
-                    route.PublicationJobId = winner?.Route?.PublicationJobId ?? publication.DurableJobId;
-                    route.SourceArtifactId = winner?.Route?.SourceArtifactId ?? publication.SourceArtifactId;
-                    var qualityJson = await db.Set<ProviderDownloadArtifactEntity>().Where(item => item.Id == route.SourceArtifactId)
-                        .Select(item => item.QualityCheckJson).SingleAsync(cancellationToken);
-                    route.DisplayMetadataJson = AudioQualityCheckJobHandler.WithCheck(metadata, AudioQualityCheckJobHandler.ReadCheck(qualityJson));
-                    route.UpdatedAt = clock.UtcNow;
-                    route.Revision++;
-                    db.AuditEvents.Add(new()
-                    {
-                        Id = Guid.CreateVersion7(),
-                        ActorUserId = publication.InitiatingUserId,
-                        Category = "kept-recording",
-                        Action = "published",
-                        Outcome = "success",
-                        CorrelationId = proof.CorrelationId,
-                        SubjectType = "recording",
-                        SubjectId = recording.Id.ToString("D"),
-                        CreatedAt = clock.UtcNow,
-                        DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { recordingId = recording.Id, managedFileId = serving.Id })
-                    });
-                    await db.SaveChangesAsync(cancellationToken);
-                }
+                    await SaveRouteAsync(db, recording.Id, serving.Id, winner?.Route, publication, metadata, proof.CorrelationId, cancellationToken);
                 await CancelCleanupAsync(db, serving.Id, clock.UtcNow, cancellationToken);
                 foreach (var fileId in replacement.RetiredFiles)
-                {
-                    if (jobs == null) throw new InvalidOperationException("The kept cleanup queue is unavailable.");
-                    await CancelCleanupAsync(db, fileId, clock.UtcNow, cancellationToken);
-                    await jobs.EnqueueInExistingTransactionAsync(db,
-                        new DurableJobEnqueueRequest<KeptRecordingCleanupPayload>(KeptCleanupJobType,
-                            $"kept:{fileId:N}:replacement:{publication.DurableJobId:N}",
-                            new(recording.Id, fileId), publication.InitiatingUserId,
-                            CorrelationId: proof.CorrelationId), cancellationToken);
-                }
+                    await QueueRetiredCleanupAsync(db, recording.Id, fileId, publication, proof.CorrelationId, cancellationToken);
                 if (jobs != null)
                     await jobs.EnqueueInExistingTransactionAsync(db,
                         AudioQualityCheckJobHandler.Request(source.Id, publication.InitiatingUserId), cancellationToken);
@@ -217,6 +160,83 @@ public sealed partial class RecordingKeptFiles(
             if (provisional && prepared != null) await CleanupPendingAsync(prepared, pendingKey);
             throw;
         }
+    }
+
+    // Puts the download in the kept folder; fresh writes a new copy because the household's earlier one can't be used.
+    private async Task<ManagedFileRecord> PlaceAsync(FilePlacementService files, VerifiedProviderDownloadArtifact source,
+        ManagedTrackPathValues track, string pendingKey, bool fresh, CancellationToken cancellationToken)
+    {
+        var extension = Path.GetExtension(source.SourcePath);
+        var request = new ManagedFilePlacementRequest(
+            new(placement.RootId, Path.GetFullPath(placement.RootPath), null), source.SourcePath,
+            KeptPathTemplate(placement.PathTemplate, track), track with { Extension = string.IsNullOrWhiteSpace(extension) ? ".bin" : extension },
+            null, ManagedFileScopeKey.Create(null, placement.RootId), true, true, source.ContentSha256, source.Length)
+        {
+            ReferenceKey = pendingKey,
+            DestinationIsImmutable = true
+        };
+        var placed = fresh
+            ? await files.PlaceFreshHouseholdAsync(request, cancellationToken)
+            : await files.PlaceAsync(request, cancellationToken);
+        return placed.File;
+    }
+
+    private static async Task ReleasePendingAsync(AllstarrDbContext db, IManagedFileOwnershipStore ownership, Guid fileId,
+        string pendingPrefix, CancellationToken cancellationToken)
+    {
+        var pending = await db.ManagedFileReferences.AsNoTracking().Where(item =>
+            item.ManagedFileId == fileId && item.ReleasedAt == null &&
+            item.ReferenceKey.StartsWith(pendingPrefix)).Select(item => item.ReferenceKey).ToArrayAsync(cancellationToken);
+        foreach (var key in pending)
+            await ownership.ReleaseReferenceAsync(fileId, key, cancellationToken);
+    }
+
+    // The recording plays from this file from now on. A replaced copy keeps who published it and from which download.
+    private async Task SaveRouteAsync(AllstarrDbContext db, Guid recordingId, Guid fileId, RecordingKeptRouteEntity? earlier,
+        KeptRecordingPublication publication, string metadata, string correlationId, CancellationToken cancellationToken)
+    {
+        var route = await db.Set<RecordingKeptRouteEntity>()
+            .SingleOrDefaultAsync(item => item.CanonicalRecordingId == recordingId, cancellationToken);
+        if (route == null)
+        {
+            route = new() { CanonicalRecordingId = recordingId, CreatedAt = clock.UtcNow };
+            db.Add(route);
+        }
+        route.ManagedFileId = fileId;
+        route.PublishedByUserId = earlier?.PublishedByUserId ?? publication.InitiatingUserId;
+        route.PublicationJobId = earlier?.PublicationJobId ?? publication.DurableJobId;
+        route.SourceArtifactId = earlier?.SourceArtifactId ?? publication.SourceArtifactId;
+        var qualityJson = await db.Set<ProviderDownloadArtifactEntity>().Where(item => item.Id == route.SourceArtifactId)
+            .Select(item => item.QualityCheckJson).SingleAsync(cancellationToken);
+        route.DisplayMetadataJson = AudioQualityCheckJobHandler.WithCheck(metadata, AudioQualityCheckJobHandler.ReadCheck(qualityJson));
+        route.UpdatedAt = clock.UtcNow;
+        route.Revision++;
+        db.AuditEvents.Add(new()
+        {
+            Id = Guid.CreateVersion7(),
+            ActorUserId = publication.InitiatingUserId,
+            Category = "kept-recording",
+            Action = "published",
+            Outcome = "success",
+            CorrelationId = correlationId,
+            SubjectType = "recording",
+            SubjectId = recordingId.ToString("D"),
+            CreatedAt = clock.UtcNow,
+            DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { recordingId, managedFileId = fileId })
+        });
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task QueueRetiredCleanupAsync(AllstarrDbContext db, Guid recordingId, Guid fileId, KeptRecordingPublication publication,
+        string correlationId, CancellationToken cancellationToken)
+    {
+        if (jobs == null) throw new InvalidOperationException("The kept cleanup queue is unavailable.");
+        await CancelCleanupAsync(db, fileId, clock.UtcNow, cancellationToken);
+        await jobs.EnqueueInExistingTransactionAsync(db,
+            new DurableJobEnqueueRequest<KeptRecordingCleanupPayload>(KeptCleanupJobType,
+                $"kept:{fileId:N}:replacement:{publication.DurableJobId:N}",
+                new(recordingId, fileId), publication.InitiatingUserId,
+                CorrelationId: correlationId), cancellationToken);
     }
 
     // The source's link to the recording it is published for; refused unless a person or the catalog confirmed it.
