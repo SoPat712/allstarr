@@ -203,7 +203,7 @@ public sealed partial class LibraryArtistIndex
         // What an artist's albums showed: a proof, nothing, or null when its service didn't say enough to tell.
         var answers = new Dictionary<string, SavedLink?>(StringComparer.Ordinal);
         if (own.Length > 0)
-            foreach (var artist in asked) await AskAsync(artist, CompareWithLibraryAsync);
+            foreach (var artist in asked) await AskAsync(artist, source => CompareWithLibraryAsync(service, own, source, now));
         // The library's own albums come first, so an artist they tie on one service can speak for the others right away.
         var standing = Proof([.. songLinks, .. saved.Where(link => link.ComparedAt != null && !answers.ContainsKey(link.Key)), .. answers.Values.OfType<SavedLink>()], fixes);
         var tiedArtists = Apply(standing.Songs, fixes).Where(link => CanProve(link.ProviderId) && standing.Firsthand.Contains(ServiceCatalog.Key(link.ProviderId, link.ArtistId)))
@@ -212,7 +212,7 @@ public sealed partial class LibraryArtistIndex
         var settled = tiedArtists.Select(link => ServiceCatalog.Of(link.ProviderId)).ToHashSet(StringComparer.Ordinal);
         if (tiedArtists.Length > 0)
             foreach (var artist in asked.Where(artist => answers.GetValueOrDefault(artist.Key)?.Album == null && !settled.Contains(ServiceCatalog.Of(artist.First().ProviderId))))
-                await AskAsync(artist, CompareWithTiedAsync);
+                await AskAsync(artist, source => CompareWithTiedAsync(service, artistKey, tiedArtists, source, now));
         var compared = answers.Values.OfType<SavedLink>().Select(link => tiedArtists.Length == 0 && link.Album == null ? link with { Alone = true } : link).ToArray();
         if (compared.Length == 0) return all;
         await Gate.WaitAsync(token);
@@ -242,76 +242,76 @@ public sealed partial class LibraryArtistIndex
             }
             answers[artist.Key] = null;
         }
+    }
 
-        SavedLink Compared(LibraryArtistEvidence artist, DateTimeOffset at) =>
-            new(NormalizeProvider(artist.ProviderId), artist.ArtistId) { ComparedAt = at, Rule = AlbumRule };
+    private SavedLink Compared(LibraryArtistEvidence artist, DateTimeOffset at) =>
+        new(NormalizeProvider(artist.ProviderId), artist.ArtistId) { ComparedAt = at, Rule = AlbumRule };
 
-        async Task<SavedLink?> CompareWithLibraryAsync(LibraryArtistEvidence artist)
+    private async Task<SavedLink?> CompareWithLibraryAsync(AlbumReader service, OwnAlbum[] own, LibraryArtistEvidence artist, DateTimeOffset now)
+    {
+        if (await service.AlbumsAsync(artist.ProviderId, artist.ArtistId) is not { } albums) return null;
+        var alike = albums
+            .Select(album => (Album: album, Own: own.Where(mine => MusicCatalogMerge.IsSameAlbum(album.Title, mine.Title)).MaxBy(mine => mine.Songs.Count)))
+            .Where(pair => pair.Own != null && (pair.Album.SongCount is not > 0 || pair.Album.SongCount >= Math.Min(pair.Own.Songs.Count, ProofSongs)))
+            // Albums before releases with a few songs, each kind with reads of its own. The edition closest to the
+            // library's first, then the album with the most songs to go by.
+            .GroupBy(pair => pair.Own!.Songs.Count < ProofSongs).OrderBy(kind => kind.Key)
+            .SelectMany(kind => kind.OrderBy(pair => Math.Abs((pair.Album.SongCount ?? pair.Own!.Songs.Count) - pair.Own!.Songs.Count))
+                .ThenByDescending(pair => pair.Own!.Songs.Count).Take(ProofAlbumsPerArtist)).ToArray();
+        var unread = false;
+        foreach (var (album, mine) in alike)
         {
-            if (await service.AlbumsAsync(artist.ProviderId, artist.ArtistId) is not { } albums) return null;
-            var alike = albums
-                .Select(album => (Album: album, Own: own.Where(mine => MusicCatalogMerge.IsSameAlbum(album.Title, mine.Title)).MaxBy(mine => mine.Songs.Count)))
-                .Where(pair => pair.Own != null && (pair.Album.SongCount is not > 0 || pair.Album.SongCount >= Math.Min(pair.Own.Songs.Count, ProofSongs)))
-                // Albums before releases with a few songs, each kind with reads of its own. The edition closest to the
-                // library's first, then the album with the most songs to go by.
-                .GroupBy(pair => pair.Own!.Songs.Count < ProofSongs).OrderBy(kind => kind.Key)
-                .SelectMany(kind => kind.OrderBy(pair => Math.Abs((pair.Album.SongCount ?? pair.Own!.Songs.Count) - pair.Own!.Songs.Count))
-                    .ThenByDescending(pair => pair.Own!.Songs.Count).Take(ProofAlbumsPerArtist)).ToArray();
-            var unread = false;
-            foreach (var (album, mine) in alike)
-            {
-                if (await service.SongsAsync(album, artist.ProviderId, artist.ArtistId) is not { } full) unread = true;
-                else if ((mine!.Songs.Count < ProofSongs ? Exact(mine, full) : Agreed(mine.Songs, mine.Title, full)) is { Count: > 0 } shared)
-                    return Compared(artist, now) with { Album = mine.Title, Songs = [.. shared.Take(ProofPrints).Select(pair => Print(mine, pair.Own))] };
-            }
-            return unread ? null : Compared(artist, now);
+            if (await service.SongsAsync(album, artist.ProviderId, artist.ArtistId) is not { } full) unread = true;
+            else if ((mine!.Songs.Count < ProofSongs ? Exact(mine, full) : Agreed(mine.Songs, mine.Title, full)) is { Count: > 0 } shared)
+                return Compared(artist, now) with { Album = mine.Title, Songs = [.. shared.Take(ProofPrints).Select(pair => Print(mine, pair.Own))] };
         }
+        return unread ? null : Compared(artist, now);
+    }
 
-        async Task<SavedLink?> CompareWithTiedAsync(LibraryArtistEvidence artist)
+    private async Task<SavedLink?> CompareWithTiedAsync(AlbumReader service, string artistKey, LibraryArtistLink[] tiedArtists,
+        LibraryArtistEvidence artist, DateTimeOffset now)
+    {
+        if (await service.AlbumsAsync(artist.ProviderId, artist.ArtistId) is not { } albums) return null;
+        var unread = false;
+        foreach (var tie in tiedArtists.Take(TiedArtists))
         {
-            if (await service.AlbumsAsync(artist.ProviderId, artist.ArtistId) is not { } albums) return null;
-            var unread = false;
-            foreach (var tie in tiedArtists.Take(TiedArtists))
+            if (await service.AlbumsAsync(tie.ProviderId, tie.ArtistId) is not { } theirs)
             {
-                if (await service.AlbumsAsync(tie.ProviderId, tie.ArtistId) is not { } theirs)
-                {
+                unread = true;
+                continue;
+            }
+            var alike = SharedTitles(artistKey, theirs, albums);
+            if (alike.Count < SharedReleases) continue;
+            foreach (var (first, second) in alike.Where(pair => pair.First.SongCount is not (> 0 and < ProofSongs) && pair.Second.SongCount is not (> 0 and < ProofSongs))
+                         // One already read for another service costs nothing, then the closest editions and the most songs.
+                         .OrderByDescending(pair => service.HasSongs(pair.First, tie.ProviderId))
+                         .ThenBy(pair => Math.Abs((pair.First.SongCount ?? 0) - (pair.Second.SongCount ?? pair.First.SongCount ?? 0)))
+                         .ThenByDescending(pair => pair.First.SongCount ?? 0).Take(ProofAlbumsPerArtist).ToArray())
+            {
+                if (await service.SongsAsync(first, tie.ProviderId, tie.ArtistId) is not { } known || await service.SongsAsync(second, artist.ProviderId, artist.ArtistId) is not { } full)
                     unread = true;
-                    continue;
-                }
-                var alike = SharedTitles(artistKey, theirs, albums);
-                if (alike.Count < SharedReleases) continue;
-                foreach (var (first, second) in alike.Where(pair => pair.First.SongCount is not (> 0 and < ProofSongs) && pair.Second.SongCount is not (> 0 and < ProofSongs))
-                             // One already read for another service costs nothing, then the closest editions and the most songs.
-                             .OrderByDescending(pair => service.HasSongs(pair.First, tie.ProviderId))
-                             .ThenBy(pair => Math.Abs((pair.First.SongCount ?? 0) - (pair.Second.SongCount ?? pair.First.SongCount ?? 0)))
-                             .ThenByDescending(pair => pair.First.SongCount ?? 0).Take(ProofAlbumsPerArtist).ToArray())
-                {
-                    if (await service.SongsAsync(first, tie.ProviderId, tie.ArtistId) is not { } known || await service.SongsAsync(second, artist.ProviderId, artist.ArtistId) is not { } full)
-                        unread = true;
-                    else if (Agreed([.. known.Songs.Where(song => song.Duration is > 0).Select(song => new AlbumSongs.LibrarySong(song.Title, song.Artist, song.Duration!.Value * 1000L))],
-                                 known.Title, full).Count > 0)
-                        return Compared(artist, now) with { Album = known.Title, Via = ServiceCatalog.Key(tie.ProviderId, tie.ArtistId) };
-                }
+                else if (Agreed([.. known.Songs.Where(song => song.Duration is > 0).Select(song => new AlbumSongs.LibrarySong(song.Title, song.Artist, song.Duration!.Value * 1000L))],
+                             known.Title, full).Count > 0)
+                    return Compared(artist, now) with { Album = known.Title, Via = ServiceCatalog.Key(tie.ProviderId, tie.ArtistId) };
             }
-            return unread ? null : Compared(artist, now);
         }
+        return unread ? null : Compared(artist, now);
+    }
 
-        // The songs both have, when there are enough of them to prove the album. Without its length a song agrees by its
-        // artists' names, which is the very thing in question here.
-        static IReadOnlyList<(AlbumSongs.LibrarySong Own, Song Song)> Agreed(IReadOnlyList<AlbumSongs.LibrarySong> mine, string title, Album full)
-        {
-            var shared = AlbumSongs.Shared(mine, title, full.Songs.Where(song => song.Duration is > 0), full.Title);
-            return shared.Count >= ProofSongs && AlbumSongs.Prove(shared.Count, mine.Count, full) ? shared : [];
-        }
+    // The songs both have, when there are enough of them to prove the album. Without its length a song agrees by its
+    // artists' names, which is the very thing in question here.
+    private static IReadOnlyList<(AlbumSongs.LibrarySong Own, Song Song)> Agreed(IReadOnlyList<AlbumSongs.LibrarySong> mine, string title, Album full)
+    {
+        var shared = AlbumSongs.Shared(mine, title, full.Songs.Where(song => song.Duration is > 0), full.Title);
+        return shared.Count >= ProofSongs && AlbumSongs.Prove(shared.Count, mine.Count, full) ? shared : [];
+    }
 
-        // All the library has of a release, when it is too little for the rule above.
-        static IReadOnlyList<(AlbumSongs.LibrarySong Own, Song Song)> Exact(OwnAlbum mine, Album full)
-        {
-            var shared = AlbumSongs.Shared(mine.Songs, mine.Title, full.Songs.Where(song => song.Duration is > 0), full.Title);
-            return shared.Count == mine.Songs.Count &&
-                shared.All(pair => Math.Abs(pair.Own.Milliseconds!.Value - pair.Song.Duration!.Value * 1000L) <= ExactSeconds * 1000L) ? shared : [];
-        }
-
+    // All the library has of a release, when it is too little for the rule above.
+    private static IReadOnlyList<(AlbumSongs.LibrarySong Own, Song Song)> Exact(OwnAlbum mine, Album full)
+    {
+        var shared = AlbumSongs.Shared(mine.Songs, mine.Title, full.Songs.Where(song => song.Duration is > 0), full.Title);
+        return shared.Count == mine.Songs.Count &&
+            shared.All(pair => Math.Abs(pair.Own.Milliseconds!.Value - pair.Song.Duration!.Value * 1000L) <= ExactSeconds * 1000L) ? shared : [];
     }
 
     // What the services said during one comparison, within the reads it may cost them.
