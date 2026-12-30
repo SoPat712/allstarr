@@ -3,6 +3,7 @@ using allstarr.Services.Local;
 using allstarr.Providers.Contracts;
 using allstarr.Core.Playlists.Sources;
 using allstarr.Core.Storage;
+using allstarr.Services.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Matching;
@@ -69,12 +70,10 @@ public sealed partial class TrackIdentityService
             try
             {
                 using var document = JsonDocument.Parse(snapshot.PayloadJson);
-                static JsonElement Property(JsonElement value, string name) => value.ValueKind == JsonValueKind.Object
-                    ? value.EnumerateObject().FirstOrDefault(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Value : default;
                 static string? Text(JsonElement value) => value.ValueKind == JsonValueKind.String ? value.GetString() : null;
                 var root = document.RootElement;
-                var cover = Text(Property(root, kind == "artist" ? "ImageUrl" : "CoverArtUrl")) ??
-                    Text(Property(root, "ArtworkUrl")) ?? Text(Property(Property(root, "Artwork"), "PublicUri"));
+                var cover = Text(root.Property(kind == "artist" ? "ImageUrl" : "CoverArtUrl")) ??
+                    Text(root.Property("ArtworkUrl")) ?? Text(root.Property("Artwork").Property("PublicUri"));
                 if (Uri.TryCreate(cover, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https") return uri;
                 if (kind != "track") continue;
                 var album = LocalLibraryService.ParseExternalResource(ReadDisplaySong(snapshot.PayloadJson, snapshot.ProviderId, resource.Value)?.AlbumId ?? "");

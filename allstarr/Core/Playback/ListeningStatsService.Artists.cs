@@ -7,6 +7,7 @@ using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Services.Jellyfin;
 using allstarr.Services.Local;
+using allstarr.Services.Common;
 using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 
@@ -57,18 +58,18 @@ public sealed partial class ListeningStatsService
                 catch (OperationCanceledException) when (!token.IsCancellationRequested) { continue; }
                 using (body)
                 {
-                    if (status != 200 || body == null || Field(body.RootElement, "Items") is not { ValueKind: JsonValueKind.Array } items) continue;
+                    if (status != 200 || body == null || body.RootElement.Property("Items") is not { ValueKind: JsonValueKind.Array } items) continue;
                     foreach (var item in items.EnumerateArray())
                     {
                         var id = Text(item, "Id");
                         if (id == null || !batch.Contains(id, StringComparer.OrdinalIgnoreCase)) continue;
                         var cover = Text(item, "AlbumId") ?? id;
                         nativeCovers[id] = cover;
-                        var credits = Field(item, "ArtistItems");
+                        var credits = item.Property("ArtistItems");
                         native[id] = credits.ValueKind == JsonValueKind.Array ? credits.EnumerateArray()
                             .Where(credit => !string.IsNullOrWhiteSpace(Text(credit, "Name")))
                             .Select(credit => new ListeningArtist(Text(credit, "Name")!, Text(credit, "Id"), cover)).ToArray() : [];
-                        if (native[id].Length == 0 && Field(item, "Artists") is { ValueKind: JsonValueKind.Array } names)
+                        if (native[id].Length == 0 && item.Property("Artists") is { ValueKind: JsonValueKind.Array } names)
                             native[id] = names.EnumerateArray().Where(name => name.ValueKind == JsonValueKind.String)
                                 .Select(name => new ListeningArtist(name.GetString()!, LibraryCover: cover)).ToArray();
                     }
@@ -100,7 +101,7 @@ public sealed partial class ListeningStatsService
                     if (TrackIdentityService.ReadDisplaySong(saved.Snapshot.PayloadJson, saved.Snapshot.ProviderId, saved.Identity.ExternalId) is { } song)
                     {
                         coverUrl = song.CoverArtUrlLarge ?? song.CoverArtUrl;
-                        if (Field(document.RootElement, "Artists") is { ValueKind: JsonValueKind.Array } artists && artists.GetArrayLength() > 0)
+                        if (document.RootElement.Property("Artists") is { ValueKind: JsonValueKind.Array } artists && artists.GetArrayLength() > 0)
                             credits = song.Artists.Select((name, index) =>
                             {
                                 var id = song.ArtistIds.ElementAtOrDefault(index) ?? (index == 0 ? song.ArtistId : null);
@@ -116,9 +117,9 @@ public sealed partial class ListeningStatsService
                 try
                 {
                     using var facts = JsonDocument.Parse(source.MusicBrainzFactsJson);
-                    var names = Field(facts.RootElement, "artist-credit");
+                    var names = facts.RootElement.Property("artist-credit");
                     if (names.ValueKind == JsonValueKind.Array) credits = names.EnumerateArray()
-                        .Select(item => Text(item, "name") ?? Text(Field(item, "artist"), "name"))
+                        .Select(item => Text(item, "name") ?? Text(item.Property("artist"), "name"))
                         .OfType<string>().Select(name => new ListeningArtist(name)).ToArray();
                 }
                 catch (JsonException) { }
@@ -264,7 +265,5 @@ public sealed partial class ListeningStatsService
             .Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    private static JsonElement Field(JsonElement value, string name) => value.ValueKind == JsonValueKind.Object
-        ? value.EnumerateObject().FirstOrDefault(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Value : default;
-    private static string? Text(JsonElement value, string name) => Field(value, name) is { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
+    private static string? Text(JsonElement value, string name) => value.Property(name) is { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
 }

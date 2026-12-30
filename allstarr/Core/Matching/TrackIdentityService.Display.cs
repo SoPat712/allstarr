@@ -3,6 +3,7 @@ using allstarr.Providers.Contracts;
 using allstarr.Core.Storage;
 using allstarr.Models.Domain;
 using allstarr.Services.Local;
+using allstarr.Services.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Matching;
@@ -166,11 +167,8 @@ public sealed partial class TrackIdentityService
     {
         using var document = JsonDocument.Parse(payload);
         var root = document.RootElement;
-        static JsonElement Property(JsonElement value, params string[] names) => value.ValueKind == JsonValueKind.Object
-            ? value.EnumerateObject().FirstOrDefault(item => names.Contains(item.Name, StringComparer.OrdinalIgnoreCase)).Value
-            : default;
         static string? Text(JsonElement value) => value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-        string? Field(params string[] names) => Text(Property(root, names));
+        string? Field(params ReadOnlySpan<string> names) => Text(root.Property(names));
         if (Field("ExternalProvider") != null && JsonSerializer.Deserialize<Song>(payload, DisplayJson) is { } retained &&
             !string.IsNullOrWhiteSpace(retained.Title) && !string.IsNullOrWhiteSpace(retained.Artist))
         {
@@ -181,42 +179,42 @@ public sealed partial class TrackIdentityService
             retained.CoverArtUrlLarge ??= retained.CoverArtUrl;
             return retained;
         }
-        long? Number(params string[] names) => Property(root, names) is { ValueKind: JsonValueKind.Number } value &&
+        long? Number(params ReadOnlySpan<string> names) => root.Property(names) is { ValueKind: JsonValueKind.Number } value &&
             value.TryGetInt64(out var number) ? number : null;
         string? Resource(JsonElement value, string kind)
         {
-            var id = Text(value) ?? Text(Property(value, "Value"));
+            var id = Text(value) ?? Text(value.Property("Value"));
             if (string.IsNullOrWhiteSpace(id)) return null;
             return id.StartsWith("ext-", StringComparison.Ordinal) ? id : $"ext-{provider}-{kind}-{id}";
         }
         var title = Field("Title");
         var artists = new List<string>();
         var artistIds = new List<string>();
-        if (Property(root, "Artists") is { ValueKind: JsonValueKind.Array } credits)
+        if (root.Property("Artists") is { ValueKind: JsonValueKind.Array } credits)
             foreach (var credit in credits.EnumerateArray())
             {
-                var name = Text(credit) ?? Text(Property(credit, "Name"));
+                var name = Text(credit) ?? Text(credit.Property("Name"));
                 if (string.IsNullOrWhiteSpace(name)) continue;
                 artists.Add(name);
-                artistIds.Add(Resource(Property(credit, "ArtistId"), "artist") ?? string.Empty);
+                artistIds.Add(Resource(credit.Property("ArtistId"), "artist") ?? string.Empty);
             }
         var artist = Field("Artist") ?? artists.FirstOrDefault();
         if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(artist)) return null;
         if (artists.Count == 0) artists.Add(artist);
-        if (Property(root, "ArtistIds") is { ValueKind: JsonValueKind.Array } ids)
+        if (root.Property("ArtistIds") is { ValueKind: JsonValueKind.Array } ids)
             artistIds = ids.EnumerateArray().Select(id => Resource(id, "artist") ?? string.Empty).ToList();
         var duration = Number("DurationMilliseconds", "DurationMs") / 1000 ?? Number("Duration");
         var preciseDuration = TimeSpan.TryParse(Field("Duration"), System.Globalization.CultureInfo.InvariantCulture, out var parsedDuration) &&
             parsedDuration > TimeSpan.Zero && parsedDuration < TimeSpan.FromDays(1) ? (TimeSpan?)parsedDuration : null;
         duration ??= preciseDuration.HasValue ? (long)preciseDuration.Value.TotalSeconds : null;
         var artwork = Field("CoverArtUrl", "ArtworkUrl", "ArtworkReference") ??
-            Text(Property(Property(root, "Artwork"), "PublicUri"));
+            Text(root.Property("Artwork").Property("PublicUri"));
         artwork ??= allstarr.Core.Artwork.ProviderArtworkFallback.CoverPath(provider);
-        List<string> Strings(string name) => Property(root, name) is { ValueKind: JsonValueKind.Array } values
+        List<string> Strings(string name) => root.Property(name) is { ValueKind: JsonValueKind.Array } values
             ? values.EnumerateArray().Select(Text).Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value!).ToList() : [];
-        var media = Property(root, "Media");
-        string? MediaText(string name) => Text(Property(media, name));
-        int? MediaNumber(string name) => Property(media, name) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt32(out var number) && number > 0 ? number : null;
+        var media = root.Property("Media");
+        string? MediaText(string name) => Text(media.Property(name));
+        int? MediaNumber(string name) => media.Property(name) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt32(out var number) && number > 0 ? number : null;
         return new Song
         {
             ExternalProvider = provider,
@@ -226,13 +224,13 @@ public sealed partial class TrackIdentityService
             Artists = artists,
             ArtistAliases = Strings("ArtistAliases"),
             ArtistIds = artistIds,
-            ArtistId = Resource(Property(root, "ArtistId"), "artist") ?? artistIds.FirstOrDefault(),
+            ArtistId = Resource(root.Property("ArtistId"), "artist") ?? artistIds.FirstOrDefault(),
             Album = Field("Album", "AlbumTitle") ?? string.Empty,
-            AlbumId = Resource(Property(root, "AlbumId"), "album"),
+            AlbumId = Resource(root.Property("AlbumId"), "album"),
             AlbumArtist = Field("AlbumArtist"),
-            AlbumArtists = Property(root, "AlbumArtists") is { ValueKind: JsonValueKind.Array } albumCredits
-                ? albumCredits.EnumerateArray().Where(credit => Text(Property(credit, "Name")) != null)
-                    .Select(credit => new Artist { Name = Text(Property(credit, "Name"))!, Id = Resource(Property(credit, "ArtistId"), "artist") ?? string.Empty }).ToList() : [],
+            AlbumArtists = root.Property("AlbumArtists") is { ValueKind: JsonValueKind.Array } albumCredits
+                ? albumCredits.EnumerateArray().Where(credit => Text(credit.Property("Name")) != null)
+                    .Select(credit => new Artist { Name = Text(credit.Property("Name"))!, Id = Resource(credit.Property("ArtistId"), "artist") ?? string.Empty }).ToList() : [],
             Year = (int?)Number("Year"),
             CoverArtUrl = artwork,
             CoverArtUrlLarge = Field("CoverArtUrlLarge") ?? artwork,
@@ -252,12 +250,12 @@ public sealed partial class TrackIdentityService
             Bpm = (int?)Number("Bpm"),
             Genres = Strings("Genres"),
             Contributors = Strings("Contributors"),
-            ReplayGain = Property(root, "ReplayGain") is { ValueKind: JsonValueKind.Object } gain
+            ReplayGain = root.Property("ReplayGain") is { ValueKind: JsonValueKind.Object } gain
                 ? JsonSerializer.Deserialize<ProviderReplayGain>(gain.GetRawText(), DisplayJson) : null,
-            ProviderIds = Property(root, "ProviderIds") is { ValueKind: JsonValueKind.Object } identifiers
+            ProviderIds = root.Property("ProviderIds") is { ValueKind: JsonValueKind.Object } identifiers
                 ? identifiers.EnumerateObject().Where(item => item.Value.ValueKind == JsonValueKind.String)
                     .ToDictionary(item => item.Name, item => item.Value.GetString()!) : [],
-            IsBestVersion = Property(root, "IsBestVersion").ValueKind == JsonValueKind.True,
+            IsBestVersion = root.Property("IsBestVersion").ValueKind == JsonValueKind.True,
             Genre = Field("Genre"),
             ReleaseDate = Field("ReleaseDate"),
             Bitrate = MediaNumber("Bitrate") ?? (int?)Number("Bitrate"),
@@ -268,7 +266,7 @@ public sealed partial class TrackIdentityService
             BitDepth = MediaNumber("BitDepth") ?? (int?)Number("BitDepth"),
             Channels = MediaNumber("Channels") ?? (int?)Number("Channels"),
             ExplicitContentLyrics = (int?)Number("ExplicitContentLyrics") ??
-                (Property(root, "IsExplicit").ValueKind switch { JsonValueKind.True => 1, JsonValueKind.False => 0, _ => (int?)null })
+                (root.Property("IsExplicit").ValueKind switch { JsonValueKind.True => 1, JsonValueKind.False => 0, _ => (int?)null })
         };
     }
 }

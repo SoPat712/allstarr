@@ -1,6 +1,7 @@
 using System.Text.Json;
 using allstarr.Providers.Contracts;
 using allstarr.Core.Storage;
+using allstarr.Services.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Matching;
@@ -175,17 +176,15 @@ public sealed partial class TrackIdentityService
             {
                 using var document = JsonDocument.Parse(snapshot.PayloadJson);
                 var root = document.RootElement;
-                JsonElement Property(string name, JsonElement element) => element.ValueKind == JsonValueKind.Object
-                    ? element.EnumerateObject().FirstOrDefault(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Value : default;
-                string? Text(string name) => Property(name, root) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
-                long? Number(string name) => Property(name, root) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt64(out var number) ? number : null;
+                string? Text(string name) => root.Property(name) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
+                long? Number(string name) => root.Property(name) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt64(out var number) ? number : null;
                 var artists = new List<string>();
                 if (Text("artist") is { Length: > 0 } artist) artists.Add(artist);
-                if (Property("artists", root) is { ValueKind: JsonValueKind.Array } credits)
+                if (root.Property("artists") is { ValueKind: JsonValueKind.Array } credits)
                     foreach (var credit in credits.EnumerateArray())
                     {
                         var name = credit.ValueKind == JsonValueKind.String ? credit.GetString() :
-                            Property("name", credit) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
+                            credit.Property("name") is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
                         if (!string.IsNullOrWhiteSpace(name)) artists.Add(name);
                     }
                 var title = string.IsNullOrWhiteSpace(recording.Title) ? Text("title") : recording.Title;

@@ -2,15 +2,14 @@ using System.Text.Json;
 using allstarr.Providers.Contracts;
 using allstarr.Services.Local;
 using allstarr.Providers.Apple;
+using allstarr.Services.Common;
 
 namespace allstarr.Core.Enrichment;
 
 internal sealed record SharedTagMetadata(string Title, string Artist, IReadOnlyList<string> ArtistKeys,
     IReadOnlyList<SharedTagBatch> Batches, IReadOnlyList<string> ArtistNames, string? Isrc)
 {
-    internal static JsonElement Property(JsonElement root, string name) => root.ValueKind == JsonValueKind.Object
-        ? root.EnumerateObject().FirstOrDefault(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Value : default;
-    internal static string? Text(JsonElement root, string name) => Property(root, name) is { ValueKind: JsonValueKind.String } value
+    internal static string? Text(JsonElement root, string name) => root.Property(name) is { ValueKind: JsonValueKind.String } value
         ? value.GetString() : null;
 
     public static SharedTagMetadata Read(string provider, string json, DateTimeOffset fetchedAt)
@@ -19,7 +18,7 @@ internal sealed record SharedTagMetadata(string Title, string Artist, IReadOnlyL
         var root = document.RootElement;
         var genres = new List<string>();
         if (Text(root, "genre") is { Length: > 0 } genre) genres.Add(genre);
-        if (Property(root, "genres") is { ValueKind: JsonValueKind.Array } values)
+        if (root.Property("genres") is { ValueKind: JsonValueKind.Array } values)
             genres.AddRange(values.EnumerateArray().Where(value => value.ValueKind == JsonValueKind.String)
                 .Select(value => value.GetString()!));
         var artist = Text(root, "artist");
@@ -27,15 +26,15 @@ internal sealed record SharedTagMetadata(string Title, string Artist, IReadOnlyL
         if (!string.IsNullOrWhiteSpace(artist)) names.Add(artist);
         var keys = new List<string>();
         if (Text(root, "artistId") is { Length: > 0 } artistId) keys.Add(ArtistIdentity(provider, artistId));
-        if (Property(root, "artistIds") is { ValueKind: JsonValueKind.Array } artistIds)
+        if (root.Property("artistIds") is { ValueKind: JsonValueKind.Array } artistIds)
             keys.AddRange(artistIds.EnumerateArray().Where(value => value.ValueKind == JsonValueKind.String)
                 .Select(value => ArtistIdentity(provider, value.GetString()!)));
-        if (Property(root, "artists") is { ValueKind: JsonValueKind.Array } credits)
+        if (root.Property("artists") is { ValueKind: JsonValueKind.Array } credits)
             foreach (var credit in credits.EnumerateArray())
             {
                 var name = credit.ValueKind == JsonValueKind.String ? credit.GetString() : Text(credit, "name");
                 if (!string.IsNullOrWhiteSpace(name)) names.Add(name);
-                var id = Property(credit, "artistId");
+                var id = credit.Property("artistId");
                 if (Text(id, "value") is { Length: > 0 } value)
                     keys.Add(ArtistIdentity(Text(id, "providerId") ?? provider, value));
             }

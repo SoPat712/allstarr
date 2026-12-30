@@ -450,15 +450,13 @@ public sealed partial class TrackIdentityService
         {
             using var document = JsonDocument.Parse(payload);
             var root = document.RootElement;
-            static JsonElement Field(JsonElement value, params string[] names) => value.ValueKind == JsonValueKind.Object
-                ? value.EnumerateObject().FirstOrDefault(item => names.Contains(item.Name, StringComparer.OrdinalIgnoreCase)).Value : default;
             static string? Text(JsonElement value) => value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-            var title = Text(Field(root, "Title", "Name"));
+            var title = Text(root.Property("Title", "Name"));
             if (string.IsNullOrWhiteSpace(title)) return null;
             var credits = new List<HashSet<string>>();
             void Add(JsonElement value, HashSet<string> names)
             {
-                var name = Text(value) ?? Text(Field(value, "Name"));
+                var name = Text(value) ?? Text(value.Property("Name"));
                 if (!string.IsNullOrWhiteSpace(name)) names.Add(LinkText(name));
             }
             void Aliases(JsonElement value, HashSet<string> names)
@@ -466,30 +464,30 @@ public sealed partial class TrackIdentityService
                 if (value.ValueKind == JsonValueKind.Array)
                     foreach (var alias in value.EnumerateArray()) Add(alias, names);
             }
-            if (Field(root, "Artists", "ArtistCredit", "artist-credit") is { ValueKind: JsonValueKind.Array } artists)
+            if (root.Property("Artists", "ArtistCredit", "artist-credit") is { ValueKind: JsonValueKind.Array } artists)
                 foreach (var artist in artists.EnumerateArray())
                 {
                     var names = new HashSet<string>(StringComparer.Ordinal);
                     Add(artist, names);
-                    Aliases(Field(artist, "Aliases"), names);
-                    var creditedArtist = Field(artist, "Artist");
+                    Aliases(artist.Property("Aliases"), names);
+                    var creditedArtist = artist.Property("Artist");
                     Add(creditedArtist, names);
-                    Aliases(Field(creditedArtist, "Aliases"), names);
+                    Aliases(creditedArtist.Property("Aliases"), names);
                     if (names.Count > 0) credits.Add(names);
                 }
-            if (credits.Count == 0 && Text(Field(root, "Artist")) is { } artistName)
+            if (credits.Count == 0 && Text(root.Property("Artist")) is { } artistName)
                 credits.AddRange(FuzzyMatcher.SplitCredits(artistName).Select(name => new HashSet<string>(StringComparer.Ordinal) { LinkText(name) }));
-            if (credits.Count == 1) Aliases(Field(root, "ArtistAliases"), credits[0]);
-            long? Number(params string[] fields) => Field(root, fields) is { ValueKind: JsonValueKind.Number } value &&
+            if (credits.Count == 1) Aliases(root.Property("ArtistAliases"), credits[0]);
+            long? Number(params ReadOnlySpan<string> fields) => root.Property(fields) is { ValueKind: JsonValueKind.Number } value &&
                 value.TryGetInt64(out var number) ? number : null;
             var duration = Number("DurationMilliseconds", "DurationMs", "Length") ?? Number("Duration") * 1000;
-            if (duration == null && TimeSpan.TryParse(Text(Field(root, "Duration")), CultureInfo.InvariantCulture, out var precise))
+            if (duration == null && TimeSpan.TryParse(Text(root.Property("Duration")), CultureInfo.InvariantCulture, out var precise))
                 duration = (long)precise.TotalMilliseconds;
             if (duration is <= 0 or > 86400000) duration = null;
-            return new(LibraryLinkTitle(title, string.Join(", ", credits.SelectMany(item => item))), credits.ToArray(), duration, NormalizeLibraryIsrc(Text(Field(root, "Isrc"))),
-                LibraryMbid(Text(Field(root, "MusicBrainzRecordingId"))), title,
-                Field(root, "Album") is var album && Text(album) is { } name ? name : Text(Field(album, "Title", "Name")),
-                Field(root, "ExplicitContentLyrics") is { ValueKind: JsonValueKind.Number } rating && rating.TryGetInt32(out var rated)
+            return new(LibraryLinkTitle(title, string.Join(", ", credits.SelectMany(item => item))), credits.ToArray(), duration, NormalizeLibraryIsrc(Text(root.Property("Isrc"))),
+                LibraryMbid(Text(root.Property("MusicBrainzRecordingId"))), title,
+                root.Property("Album") is var album && Text(album) is { } name ? name : Text(album.Property("Title", "Name")),
+                root.Property("ExplicitContentLyrics") is { ValueKind: JsonValueKind.Number } rating && rating.TryGetInt32(out var rated)
                     ? rated switch { 1 => true, 0 or 3 => false, _ => null } : null);
         }
         catch (JsonException) { return null; }

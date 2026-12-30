@@ -2,6 +2,7 @@ using System.Text.Json;
 using allstarr.Providers.Contracts;
 using allstarr.Core.Matching;
 using allstarr.Core.Storage;
+using allstarr.Services.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -209,7 +210,7 @@ public sealed class ProviderCtsTrackSelector(
             DurationMilliseconds ??= Number(root, "durationMilliseconds") ?? Number(root, "durationMs") ??
                                       Number(root, "durationSeconds") * 1000;
             if (Artists.Length > 0) return;
-            if (Property(root, "artists") is { ValueKind: JsonValueKind.Array } credits)
+            if (root.Property("artists") is { ValueKind: JsonValueKind.Array } credits)
                 Artists = credits.EnumerateArray()
                     .Select(item => item.ValueKind == JsonValueKind.String ? Nonempty(item.GetString()) : Text(item, "name"))
                     .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -217,14 +218,11 @@ public sealed class ProviderCtsTrackSelector(
                 Artists = [artist];
         }
 
-        private static JsonElement Property(JsonElement root, string name) => root.ValueKind == JsonValueKind.Object
-            ? root.EnumerateObject().FirstOrDefault(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Value : default;
-
         private static string? Text(JsonElement root, string name) =>
-            Property(root, name) is { ValueKind: JsonValueKind.String } value ? Nonempty(value.GetString()) : null;
+            root.Property(name) is { ValueKind: JsonValueKind.String } value ? Nonempty(value.GetString()) : null;
 
         private static long? Number(JsonElement root, string name) =>
-            Property(root, name) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt64(out var number) && number > 0
+            root.Property(name) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt64(out var number) && number > 0
                 ? number : null;
     }
 
