@@ -122,7 +122,23 @@ public sealed class ItemDetailsReader(
         // The snapshots behind these songs are found through their hash, their linked identity or a decision naming the
         // recording. Each is an indexed lookup; asking all three per snapshot scanned every snapshot the listener has.
         var linkedIdentities = recordingIds.Length == 0 ? [] : await db.ProviderTrackIdentities.AsNoTracking()
-            .Where(link => recordingIds.Contains(link.CanonicalRecordingId)).Select(link => link.Id).ToArrayAsync(token);
+            .Where(link => recordingIds.Contains(link.CanonicalRecordingId)).Select(link => new
+            {
+                link.Id,
+                Link = new ProviderTrackIdentityRecord
+                {
+                    CanonicalRecordingId = link.CanonicalRecordingId,
+                    ProviderId = link.ProviderId,
+                    ResourceKind = link.ResourceKind,
+                    Verification = link.Verification,
+                    VerificationMethod = link.VerificationMethod
+                }
+            }).ToArrayAsync(token);
+        var linkedIds = linkedIdentities.Select(item => item.Id).ToArray();
+        // Sources that only know songs, such as a playlist service, don't play them.
+        var playedFrom = linkedIdentities.Select(item => item.Link).Where(link => link.ResourceKind == ProviderResourceKind.Track &&
+            CatalogIdentityPolicy.IsPlaybackEligible(link) && registry.DeliversAudio(link.ProviderId))
+            .ToLookup(link => link.CanonicalRecordingId, link => ServiceCatalog.Of(link.ProviderId));
         var decidedSnapshots = recordingIds.Length == 0 ? [] : await db.TrackMatches.AsNoTracking()
             .Where(match => match.OwnerUserId == owner && match.CanonicalRecordingId.HasValue && recordingIds.Contains(match.CanonicalRecordingId.Value))
             .Select(match => match.ExternalSnapshotId).Distinct().ToArrayAsync(token);
@@ -136,9 +152,9 @@ public sealed class ItemDetailsReader(
         var found = new List<ExternalMetadataSnapshotRecord>();
         if (hashes.Length > 0)
             found.AddRange(await Visible(db.ExternalMetadataSnapshots.AsNoTracking().Where(item => hashes.Contains(item.ExternalIdHash))).Select(WithoutPayload).ToArrayAsync(token));
-        if (linkedIdentities.Length > 0)
+        if (linkedIds.Length > 0)
             found.AddRange(await Visible(db.ExternalMetadataSnapshots.AsNoTracking()
-                .Where(item => item.ProviderTrackIdentityId.HasValue && linkedIdentities.Contains(item.ProviderTrackIdentityId.Value))).Select(WithoutPayload).ToArrayAsync(token));
+                .Where(item => item.ProviderTrackIdentityId.HasValue && linkedIds.Contains(item.ProviderTrackIdentityId.Value))).Select(WithoutPayload).ToArrayAsync(token));
         if (decidedSnapshots.Length > 0)
             found.AddRange(await Visible(db.ExternalMetadataSnapshots.AsNoTracking().Where(item => decidedSnapshots.Contains(item.Id))).Select(WithoutPayload).ToArrayAsync(token));
         var snapshots = found.DistinctBy(item => item.Id).ToArray();
@@ -507,12 +523,15 @@ public sealed class ItemDetailsReader(
                 SameNativeId(item.Key.TrackReference, localIds.GetValueOrDefault(id) ?? id)).ToArray();
             Interlocked.Add(ref countTicks, System.Diagnostics.Stopwatch.GetElapsedTime(countStarted).Ticks);
             var isSong = song != null || local != null || native.GetValueOrDefault(id)?.IsSong == true;
+            var provider = song == null ? libraryProvider : ServiceProvider(id, song);
             return new ItemDetails(id, song != null, recordingId?.ToString("D"), identity?.Isrc ?? song?.Isrc ?? local?.Isrc ?? identifiers.FirstOrDefault(item => item.RecordingId == recordingId)?.Value,
-                song == null ? libraryProvider : ServiceProvider(id, song), audio, explicitContent,
+                provider, audio, explicitContent,
                 song == null ? native[id].Saved : saved.Contains(id), keep, match, lyrics)
             {
                 PlayCount = isSong ? counted.Sum(item => item.Count) : null,
-                LastPlayedAt = isSong ? counted.Select(item => item.Last).Max() : null
+                LastPlayedAt = isSong ? counted.Select(item => item.Last).Max() : null,
+                OnlyAtProvider = song != null && local == null && provider != null && recordingId is { } played &&
+                    playedFrom[played].Distinct(StringComparer.Ordinal).ToArray() is [var service] && service == ServiceCatalog.Of(provider.Id)
             };
         }
     }

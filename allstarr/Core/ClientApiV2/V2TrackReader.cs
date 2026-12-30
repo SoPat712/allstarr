@@ -247,7 +247,7 @@ public sealed class V2TrackReader(
                 item.Audio is { } audio ? FormatOf(null, audio.Codec, audio.Bitrate, audio.SampleRate, audio.BitDepth, null) : null,
                 item.Explicit, item.Saved, item.PlayCount, V2TrackShape.Timestamp(item.LastPlayedAt), Keep(item.Keep), Match(item.Match), Lyrics(item.Lyrics),
                 Finite(songs.GetValueOrDefault(ReadAs(source))?.ReplayGain?.TrackGain), Finite(songs.GetValueOrDefault(ReadAs(source))?.ReplayGain?.AlbumGain))
-            { FileDamage = V2FileDamage.From(damaged?.GetValueOrDefault(ReadAs(source))) });
+            { FileDamage = V2FileDamage.From(damaged?.GetValueOrDefault(ReadAs(source))), OnlyAtProvider = OnlyAtProvider(item, copy) });
         }
         return new(tracks, missing);
     }
@@ -271,8 +271,10 @@ public sealed class V2TrackReader(
             externalIds, title!, artists, albumArtists, Featuring(artists, albumArtists), album, disc, track, durationMs, year,
             item.Explicit, artwork, format,
             Finite(trackGain), Finite(albumGain), item.Saved, item.PlayCount, item.LastPlayedAt, Keep(item.Keep), Match(item.Match), Lyrics(item.Lyrics))
-        { CanonicalRecordingId = item.CanonicalRecordingId });
+        { CanonicalRecordingId = item.CanonicalRecordingId, OnlyAtProvider = OnlyAtProvider(item, libraryItemId) });
     }
+
+    private static bool? OnlyAtProvider(ItemDetails item, string? libraryItemId) => item.OnlyAtProvider && libraryItemId == null ? true : null;
 
     private static V2Provider? Provider(ItemDetailsProvider? source)
     {

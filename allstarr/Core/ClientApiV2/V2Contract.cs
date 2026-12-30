@@ -45,6 +45,11 @@ public sealed record V2Track(
     [JsonPropertyName("canonicalRecordingId"), Description("The recording identity, when known, shared by library and service copies.")]
     public string? CanonicalRecordingId { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("onlyAtProvider"), Description(OnlyAtProviderMeaning)]
+    public bool? OnlyAtProvider { get; init; }
+
+    internal const string OnlyAtProviderMeaning = "True when no other service is known to have this recording and the library has no copy, so `provider` is where it plays from; absent otherwise.";
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("transitions"),
      Description("Where the song fades in and out and how loud its first and last seconds are, once Allstarr has measured a complete copy; absent until then.")]
     public V2TrackTransitions? Transitions { get; init; }
@@ -527,6 +532,9 @@ public sealed record V2TrackFacts(
     [property: JsonPropertyName("trackGainDb"), Description("A service song's measured gain at the −18 LUFS reference, or null; library songs carry their media server's own.")] double? TrackGainDb = null,
     [property: JsonPropertyName("albumGainDb")] double? AlbumGainDb = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("onlyAtProvider"), Description(V2Track.OnlyAtProviderMeaning)]
+    public bool? OnlyAtProvider { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull), JsonPropertyName("fileDamage"), Description(V2FileDamage.Meaning)]
     public V2FileDamage? FileDamage { get; init; }
 }

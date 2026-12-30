@@ -50,6 +50,62 @@ public sealed partial class ProtocolRouteFixtureTests
             Assert.True(JsonNode.DeepEquals(track["format"]![name], facts["format"]![name]), "facts.format." + name);
     }
 
+    /// <summary>
+    /// An app shows a song's service on its row only when it can't play from another one. A second way to the same service
+    /// isn't another one, and neither is a link that was given up or one of a service that plays nothing.
+    /// </summary>
+    [Fact]
+    public async Task ClientApiV2_ASongSaysWhenOnlyItsOwnServiceHasIt()
+    {
+        var gateway = V2BatchGateway();
+        using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
+            ? Json(200, """{"Id":"listener"}""") : Json(200, """{"Items":[]}"""), services =>
+            {
+                services.RemoveAll<IProtocolProviderGateway>();
+                services.AddSingleton(gateway.Object);
+            });
+        using var client = CreateClientApiClient(factory);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
+        var recording = await SeedV2DetailsAsync(factory, "listener", "facts", personal: false);
+
+        Assert.True(await SameEverywhereAsync());
+        await LinkAsync("apple-download", "given-up", CatalogIdentityPolicy.SupersededVerificationMethod);
+        await LinkAsync("apple-download", "a-guess", "automatic-suggestion");
+        await LinkAsync("musicbrainz", "no-audio", "isrc");
+        Assert.True(await SameEverywhereAsync());
+        await LinkAsync("apple-download", "found", "isrc");
+        Assert.Null(await SameEverywhereAsync());
+
+        async Task<bool?> SameEverywhereAsync()
+        {
+            var track = (await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/" + V2Ids.Track(recording)))["track"]!;
+            var facts = (await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/facts?ids=" + V2Ids.Track(recording)))["tracks"]![0]!;
+            Assert.Equal("deezer", facts["provider"]!["id"]!.GetValue<string>());
+            Assert.Equal(track["onlyAtProvider"]?.GetValue<bool>(), facts["onlyAtProvider"]?.GetValue<bool>());
+            return facts["onlyAtProvider"]?.GetValue<bool>();
+        }
+
+        async Task LinkAsync(string provider, string externalId, string method)
+        {
+            await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
+            db.ProviderTrackIdentities.Add(new()
+            {
+                Id = Guid.NewGuid(),
+                CanonicalRecordingId = recording,
+                ProviderId = provider,
+                ExternalId = externalId,
+                ExternalIdHash = CanonicalCatalogKeys.Hash(externalId),
+                ResourceKind = ProviderResourceKind.Track,
+                Scope = ProviderIdentityScope.Catalog,
+                Verification = ProviderIdentityVerification.Verified,
+                VerificationMethod = method,
+                DecisionVersion = 1,
+                Revision = 1
+            });
+            await db.SaveChangesAsync();
+        }
+    }
+
     [Fact]
     public async Task ClientApiV2_TrackFactsDoNotExposeAnotherListenersStoredTrack()
     {

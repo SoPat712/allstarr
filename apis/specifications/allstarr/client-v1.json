@@ -17323,6 +17323,13 @@
             ],
             "description": "The recording identity, when known, shared by library and service copies."
           },
+          "onlyAtProvider": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "True when no other service is known to have this recording and the library has no copy, so \u0060provider\u0060 is where it plays from; absent otherwise."
+          },
           "transitions": {
             "type": [
               "null",
@@ -17554,6 +17561,13 @@
               "number"
             ],
             "format": "double"
+          },
+          "onlyAtProvider": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "True when no other service is known to have this recording and the library has no copy, so \u0060provider\u0060 is where it plays from; absent otherwise."
           },
           "fileDamage": {
             "type": [

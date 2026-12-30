@@ -25,6 +25,9 @@ public sealed record ItemDetails(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public long? PlayCount { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public DateTimeOffset? LastPlayedAt { get; init; }
+
+    /// <summary>The song's recording is linked to one service, the one named as its provider, and to no file of the listener's.</summary>
+    internal bool OnlyAtProvider { get; init; }
 }
 
 public sealed record ItemDetailsProvider(
