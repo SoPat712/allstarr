@@ -5,8 +5,8 @@ namespace allstarr.Core.Operations;
 public static partial class SafeOperationalText
 {
     /// <summary>
-    /// Text with secrets taken out. For a log message template, <paramref name="template"/> keeps a placeholder after a
-    /// word such as "token:" ("expired token: {DeviceId}"): it names a field, whose value is redacted on its own.
+    /// Text with secrets taken out. In a log message template (<paramref name="template"/>) a placeholder such as
+    /// "expired token: {DeviceId}" stays: it names a field whose value is redacted on its own.
     /// </summary>
     public static string? Sanitize(string? value, int maxLength = 1000, bool template = false)
     {

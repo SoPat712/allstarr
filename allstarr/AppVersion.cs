@@ -1,9 +1,6 @@
 namespace allstarr;
 
-/// <summary>
-/// Single source of truth for application version.
-/// Update this value when releasing a new version.
-/// </summary>
+/// <summary>The version shown everywhere. Change it for a release.</summary>
 public static class AppVersion
 {
     /// <summary>

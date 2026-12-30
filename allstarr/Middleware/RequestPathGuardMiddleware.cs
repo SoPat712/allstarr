@@ -3,10 +3,8 @@ using allstarr.Core.ClientApi;
 namespace allstarr.Middleware;
 
 /// <summary>
-/// Refuses a request path that would not mean the same thing to the media server as it does here. A relayed
-/// address is put together from the decoded path, where a backslash folds like a slash, a decoded "?" or "#"
-/// ends the path early and a decoded "%" is decoded a second time. A path the music-only policy read as one
-/// route could then reach another. No client sends these characters in a path.
+/// Refuses a path that still holds a backslash, "?", "#" or an encoded "%" once decoded. The media server would read it as
+/// another path, past the music-only policy that checked this one. No client sends them.
 /// </summary>
 public sealed class RequestPathGuardMiddleware(RequestDelegate next)
 {

@@ -5,9 +5,8 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Storage.Invariants;
 
 /// <summary>
-/// One state the database should never hold, with the query that finds it. Foreign keys and triggers already guard
-/// most ownership; these cover what they cannot: work records whose durable job ended, references kept by convention,
-/// and service names only the provider registry can resolve.
+/// A state the database should never hold, with the query that finds it. These cover what foreign keys and triggers can't:
+/// jobs that ended, references kept by convention and service names.
 /// </summary>
 public sealed record StorageInvariant(
     string Id,
@@ -31,10 +30,7 @@ public sealed record StorageInvariantResult(
     public bool Passed => Count == 0 && Error == null;
 }
 
-/// <summary>
-/// What a check reads: the database, the time it treats as now, and whether a service id is registered (aliases
-/// included). Without a registry the service-name check reports itself skipped.
-/// </summary>
+/// <summary>What a check reads. Without a registry (<paramref name="isRegisteredProvider"/>) the service-name check is skipped.</summary>
 public sealed class StorageInvariantScope(AllstarrDbContext db, DateTimeOffset now, Func<string, bool>? isRegisteredProvider = null)
 {
     public AllstarrDbContext Db { get; } = db;
@@ -68,10 +64,7 @@ public static class StorageInvariants
         return results;
     }
 
-    /// <summary>
-    /// The newest durable job change, which stands in for now when checking a copy of a database: ages are measured
-    /// from when the copy was taken, not from when it is read.
-    /// </summary>
+    /// <summary>The newest job change, which stands in for now when checking a copy of a database.</summary>
     public static async Task<DateTimeOffset?> LatestActivityAsync(AllstarrDbContext db, CancellationToken token) =>
         await db.Jobs.AsNoTracking().MaxAsync(job => (DateTimeOffset?)job.UpdatedAt, token);
 

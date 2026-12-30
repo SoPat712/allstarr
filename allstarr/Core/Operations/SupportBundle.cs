@@ -17,8 +17,8 @@ public sealed record SupportBundlePart(string Name, string Description, long Byt
 public sealed record SupportBundlePreview(DateTimeOffset CreatedAt, IReadOnlyList<SupportBundlePart> Parts, long TotalBytes);
 
 /// <summary>
-/// Builds the archive an operator attaches to a bug report. Every part is projected from an allowlist and then passed
-/// through <see cref="SupportBundleRedaction"/>, so a value that slips through a projection still loses its secrets.
+/// The archive an operator attaches to a bug report. Every part comes from an allowlist and then passes through
+/// <see cref="SupportBundleRedaction"/>.
 /// </summary>
 public sealed class SupportBundleService(
     IDbContextFactory<AllstarrDbContext> factory,
@@ -218,8 +218,8 @@ public sealed class SupportBundleService(
 public static partial class SupportBundleRedaction
 {
     /// <summary>
-    /// Only values that cannot carry a secret are copied as they are: switches, numbers and fixed choices. Free text
-    /// is described (default, empty, custom, or the kind of address it points to) and never copied.
+    /// Switches, numbers and fixed choices are copied. Free text is only described (default, empty, custom or the kind of
+    /// address it points to).
     /// </summary>
     public static object? SettingValue(RuntimeSettingDefinition definition, EffectiveRuntimeSetting setting)
     {

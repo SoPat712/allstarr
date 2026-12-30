@@ -104,8 +104,8 @@ public static class LegacyComposeEnvironment
     }
 
     /// <summary>
-    /// Returns KEY=value lines in version 2 names, or null when the environment holds no name the import knows.
-    /// A plain version 2 name wins over the compose variable that maps to it; absent variables are not written.
+    /// KEY=value lines in version 2 names, or null when the environment has none. A plain version 2 name wins over the
+    /// compose variable that maps to it.
     /// </summary>
     public static byte[]? BuildDocument(IReadOnlyDictionary<string, string> environment)
     {

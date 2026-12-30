@@ -6,10 +6,8 @@ namespace allstarr.Core.Jobs;
 
 public sealed partial class DurableJobQueue
 {
-    // Work that a run redoes in full for one listener's service account, such as preparing its service playlists,
-    // needs only one job waiting at a time. A request joins the job already waiting instead of queuing a copy beside
-    // it; a running job can still have one waiting behind it, which is how it carries on. An idempotency key that was
-    // already used returns its job, as with any other enqueue.
+    // For work each run redoes in full, one waiting job per account is enough, so a request joins the one already waiting. A
+    // running job can still have one waiting behind it.
     internal async Task<DurableJobEnqueueResult> EnqueueOneWaitingPerAccountAsync<T>(
         DurableJobEnqueueRequest<T> request, CancellationToken cancellationToken = default)
     {

@@ -4,9 +4,8 @@ using allstarr.Core.ClientApiV2;
 namespace allstarr.Middleware;
 
 /// <summary>
-/// Prepares native client API requests: the token travels in the Authorization header, as a Bearer token or the media
-/// server's own form, never in the url where logs and proxies keep it, and artwork is handed to the existing image route so
-/// resizing, caching and access checks stay in one place. Runs after the client API checks and before routing.
+/// Prepares client API requests before routing: the token travels in the Authorization header, never in the URL where logs
+/// keep it, and artwork goes to the existing image route.
 /// </summary>
 public sealed class V2RequestMiddleware(RequestDelegate next)
 {

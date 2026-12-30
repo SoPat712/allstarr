@@ -4,9 +4,8 @@ using Microsoft.Data.Sqlite;
 namespace allstarr.Core.Storage;
 
 /// <summary>
-/// A note beside the database that says Allstarr closed it properly. Looking for damage means reading the whole file,
-/// which takes ten seconds and more at every start of a large installation. Damage comes from a crash, a power cut or a
-/// failing disk, so after a clean stop the look is only taken once a week.
+/// A note beside the database that it was closed properly. Damage comes from a crash or a failing disk and reading the
+/// whole file takes ten seconds or more, so after a clean stop that check runs only once a week.
 /// </summary>
 internal static class DatabaseCleanStop
 {
@@ -15,8 +14,8 @@ internal static class DatabaseCleanStop
     internal static string PathOf(StorageOptions options) => options.DatabasePath + ".closed";
 
     /// <summary>
-    /// When the database was last read in full, if it's still the file that was closed properly and that isn't too long ago.
-    /// The note counts for one start: a start that is cut short leaves none behind.
+    /// When the database was last read in full, or null when that must happen again. The note counts for one start: a start
+    /// that is cut short leaves none behind.
     /// </summary>
     internal static DateTimeOffset? Take(StorageOptions options, DateTimeOffset now)
     {

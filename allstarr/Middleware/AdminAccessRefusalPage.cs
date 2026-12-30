@@ -5,8 +5,8 @@ using allstarr.Services.Admin;
 namespace allstarr.Middleware;
 
 /// <summary>
-/// What a browser sees when the dashboard refuses its address: who was refused and the ways to be let in.
-/// The page says nothing about the installation; the visitor learns only their own address.
+/// What a browser sees when the dashboard refuses its address. It tells the visitor only their own address and the ways to
+/// be let in, nothing about the installation.
 /// </summary>
 public static class AdminAccessRefusalPage
 {

@@ -5,10 +5,7 @@ using allstarr.Services.Admin;
 
 namespace allstarr.Middleware;
 
-/// <summary>
-/// Middleware that only serves static files on the admin port (5275).
-/// This keeps the admin UI isolated from the main proxy port.
-/// </summary>
+/// <summary>Serves the dashboard's files on the dashboard's port only.</summary>
 public class AdminStaticFilesMiddleware
 {
     private const long MaxIndexBytes = 4 * 1024 * 1024;
@@ -135,7 +132,6 @@ public class AdminStaticFilesMiddleware
             }
         }
 
-        // Not admin port or file not found - continue pipeline
         await _next(context);
     }
 
@@ -144,8 +140,8 @@ public class AdminStaticFilesMiddleware
         context.Items[AdminResponseHeadersMiddleware.ScriptSourcesItemKey] = PageScriptSources(html);
 
     /// <summary>
-    /// 'self' and the hash of each inline script the page itself carries. The page's meta policy cannot cover the
-    /// theme script placed before it, so the header names every one of the page's own scripts and nothing else inline.
+    /// 'self' and the hash of each inline script in the page. The page's own meta policy can't cover the theme script, which
+    /// comes before it.
     /// </summary>
     internal static string PageScriptSources(string html) =>
         string.Join(' ', InlineScript.Matches(html).Cast<Match>()

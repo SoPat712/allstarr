@@ -132,13 +132,9 @@ public sealed partial class JobPayloadPolicy
                !string.IsNullOrEmpty(uri.UserInfo);
     }
 
-    // Song titles and file names use "bearer" as an ordinary word ("47 - Bearer of the curse.flac", "Ring Bearer
-    // Waltz.flac"), so only a token-shaped value after it counts. A value that is nothing but "Bearer <token>" is an
-    // Authorization header, where a word of 8 or more characters with digits or token punctuation counts. Inside
-    // longer text the token must look generated: a run of 20 or more characters including a digit between dots and
-    // slashes, as in an opaque token or each part of a JWT. Words joined by dots, folder separators, hyphens or
-    // underscores are not one ("Bearer Vol.2.Live", "/music/Ring Bearer Greatest-Hits_Collection_2004/01.flac"). A
-    // sentence's closing period and a file extension are not part of a token.
+    // Titles use "bearer" as an ordinary word ("Ring Bearer Waltz.flac"), so only a token-shaped value after it counts: any
+    // with digits or token punctuation when the value is just "Bearer <token>", and inside longer text only a generated-looking
+    // run of 20 or more characters with a digit.
     private static bool HasBearerToken(string value)
     {
         var header = BearerHeaderPattern().IsMatch(value);
@@ -197,10 +193,9 @@ public sealed partial class JobPayloadPolicy
         }
     }
 
-    // A "key=value" pair as web addresses, cookies and connection strings write it. The key is made of name
-    // characters only, so a web address whose path holds a title word ("/album/secret-garden/1?i=2") is not a key,
-    // and nothing separates it from the "=", so a title such as "Secret = Love" is not one either. Short cookie
-    // names count only as the whole key or its last part, since "arl" also sits inside names such as "Marley".
+    // "key=value" as addresses, cookies and connection strings write it: name characters only, nothing before the "=", so
+    // a title such as "Secret = Love" or a path such as "/secret-garden/1?i=2" doesn't match. Short cookie names count only
+    // as the whole key or its last part ("arl" also sits in "Marley").
     [GeneratedRegex(
         @"(?i)(?:^|[?&#;,\s])(?:[a-z0-9_.-]*(?:password|passphrase|credential|secret|token|cookie|authorization|api[_-]?key|private[_-]?key|session[_-]?(?:key|token|cookie))[a-z0-9_.-]*|(?:[a-z0-9_.-]*[_.-])?(?:arl|sp_?dc))=[^\s,;&]+",
         RegexOptions.CultureInvariant)]

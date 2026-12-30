@@ -21,10 +21,9 @@ public sealed record WantedSong(Guid Id, string Kind, string Cause, string Reaso
     DateTimeOffset? LastTriedAt, DateTimeOffset NextTryAt, string? WaitingOn);
 
 /// <summary>
-/// Every song Allstarr could not play or add for a listener, tried again on a fixed ladder: at once, after 4 hours,
-/// 24 hours, 7 days, then weekly. The list is worked out from the owners that know: published playlist projections
-/// and library additions. A try asks those owners again (the playlist rematch, the addition's resume); a try that
-/// falls due while a service is failing waits for it instead of counting, so an outage never reads as "not found".
+/// The songs Allstarr couldn't play or add for a listener, tried again after 4 hours, 24 hours, 7 days, then weekly. The
+/// list comes from their owners: playlist projections and library additions. A try that falls due while a service is
+/// failing waits for it, so an outage never reads as "not found".
 /// </summary>
 public sealed class WantedSongs
 {
@@ -337,10 +336,7 @@ public sealed class WantedSongs
     };
 }
 
-/// <summary>
-/// One listener's retries. It also starts their additions that waited for their allowance, so both come back by
-/// themselves on the same wake-up.
-/// </summary>
+/// <summary>One listener's retries. It also resumes additions that waited for the listener's allowance.</summary>
 public sealed class WantedSongsJobHandler(WantedSongs wanted, IDbContextFactory<AllstarrDbContext> factory, IPlatformClock clock,
     LibraryPromotionService? promotions = null) : IDurableJobHandler
 {

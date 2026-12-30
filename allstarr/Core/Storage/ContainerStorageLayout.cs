@@ -92,9 +92,8 @@ public static partial class ContainerStorageLayout
     }
 
     /// <summary>
-    /// The folder for temporary files, emptied, or null to leave the system's own. A container's /tmp is usually a small
-    /// disk in memory, and what waits there can be large: a backup being uploaded, or a high-resolution song that is
-    /// decrypted, checked, converted or played from a later position.
+    /// The emptied folder for temporary files, or null to keep the system's own. A container's /tmp is usually a small disk in
+    /// memory, too small for a backup upload or a high-resolution song.
     /// </summary>
     public static string? PrepareTemporaryDirectory(IConfiguration configuration, bool containerized)
     {

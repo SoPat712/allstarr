@@ -3,10 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace allstarr.Core.Operations;
 
-/// <summary>
-/// Something that keeps what it worked out to answer the next request sooner. Asked each minute the server is quiet, it
-/// lets go of what has expired or hasn't been used for a while.
-/// </summary>
+/// <summary>Keeps worked-out answers in memory and, asked each quiet minute, lets go of those not used for a while.</summary>
 public interface IQuietMemoryHolder
 {
     /// <summary>Whether that was so much that it is worth collecting right away.</summary>
@@ -150,8 +147,8 @@ public sealed class RuntimeStallMonitor(ILogger<RuntimeStallMonitor> logger, IEn
 }
 
 /// <summary>
-/// Says when memory is worth giving back: a busy stretch left something behind, and it has been over for two minutes, so
-/// hardly anybody waits for the pause it takes.
+/// Says when to give memory back: a busy stretch left something behind and has been over for two minutes, so hardly
+/// anybody waits for the pause.
 /// </summary>
 internal sealed class QuietMemoryRelease
 {

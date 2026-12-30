@@ -3,8 +3,8 @@ using System.Net;
 namespace allstarr.Middleware;
 
 /// <summary>
-/// The page a browser gets where the dashboard itself can't answer: one column in the dashboard's colors, light or dark,
-/// with nothing to load. Callers encode what they put into <c>body</c>.
+/// A plain page in the dashboard's colors for where the dashboard can't answer. Callers encode what they put into
+/// <c>body</c>.
 /// </summary>
 public static class StandalonePage
 {

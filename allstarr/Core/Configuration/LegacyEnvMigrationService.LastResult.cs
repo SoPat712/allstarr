@@ -8,8 +8,8 @@ namespace allstarr.Core.Configuration;
 public sealed record LegacyPlaylistSummary(string Name, string Outcome, bool Enabled, string? Reason);
 
 /// <summary>
-/// What an applied import did, kept with its receipt so the dashboard can show it again after a restart. It holds
-/// counts, check results and plain reasons only; no setting value, credential or file content.
+/// What an applied import did, kept with its receipt for the dashboard. It holds counts, check results and reasons,
+/// never a setting value, credential or file content.
 /// </summary>
 public sealed record LegacyEnvMigrationLastResult(
     int SettingsImported,
@@ -104,11 +104,8 @@ public sealed partial class LegacyEnvMigrationService
         return receipt.ToJsonString(JsonOptions);
     }
 
-    // An import that changed nothing does not hide the one before it. Receipts saved before summaries were kept have
-    // none and are passed over, so an install imported only before then shows no last result.
-    // Account checks are gathered from every import, newest first, one per service: on Subsonic the household's accounts
-    // (Deezer, Spotify) are checked by the import on the first start and one listener's (Last.fm, ListenBrainz) by an
-    // administrator's later import, whose result alone would leave the household accounts without their reason.
+    // Account checks are gathered from every import, newest first, one per service: on Subsonic the first start checks the
+    // household's accounts and an administrator's later import one listener's, so the last import alone is not enough.
     private const int MaximumEarlierImports = 5;
 
     private static async Task<(LegacyEnvMigrationLastResult? Last, IReadOnlyList<LegacyAccountCheck> AccountChecks,
@@ -148,8 +145,8 @@ public sealed partial class LegacyEnvMigrationService
     }
 
     /// <summary>
-    /// Marks an import's result as read by an administrator, so the dashboard stops pointing at it. The mark is kept
-    /// with the import's own receipt; marking it again keeps the first time. Returns false when the import is unknown.
+    /// Marks an import's result as read, so the dashboard stops pointing at it; marking it again keeps the first time.
+    /// False when the import is unknown.
     /// </summary>
     public async Task<bool> AcknowledgeAsync(Guid importId, Guid administratorUserId, CancellationToken cancellationToken = default)
     {

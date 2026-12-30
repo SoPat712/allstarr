@@ -4,17 +4,16 @@ using System.Text;
 namespace allstarr.Core.Operations;
 
 /// <summary>
-/// Starts Allstarr again inside its running container after it stopped on purpose, such as after the import on the
-/// first start. Leaving the restart to Docker works only with a restart policy, and an installation made with a plain
-/// "docker run" or from a NAS template often has none: it would stay stopped with nobody looking.
+/// Starts Allstarr again inside its container after it stopped on purpose, such as after the first start's import. A
+/// container made without a restart policy would otherwise stay stopped.
 /// </summary>
 internal static class ContainerRestart
 {
     public const string Notice = "Allstarr starts again inside the same container.";
 
     /// <summary>
-    /// Replaces this process with a new one that has the same command, variables and process id, so it does not return
-    /// when it works. When it returns, the process ends as before and Docker's restart policy decides.
+    /// Replaces this process with a new one that has the same command, variables and process id, so it only returns when
+    /// that failed. Docker's restart policy then decides.
     /// </summary>
     public static void StartAgain()
     {

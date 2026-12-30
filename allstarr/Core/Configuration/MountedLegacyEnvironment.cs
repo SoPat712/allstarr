@@ -15,8 +15,8 @@ public sealed class MountedLegacyEnvironment(IHostEnvironment environment, Func<
     public bool IsAvailable => AvailableSource != null;
 
     /// <summary>
-    /// "file" when a bounded .env file is mounted; "environment" when no file is mounted but the container
-    /// environment carries version 2 settings; otherwise null. A mounted, non-empty file always wins.
+    /// "file" when a non-empty .env file is mounted (it always wins), "environment" when only the container environment
+    /// carries version 2 settings, otherwise null.
     /// </summary>
     public string? AvailableSource
     {

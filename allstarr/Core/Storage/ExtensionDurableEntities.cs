@@ -52,10 +52,7 @@ public sealed class ExtensionPackageRecord
     /// Set on the package an update replaced: its files stay, so an administrator can go back to it. Only the last one is kept.
     /// </summary>
     public DateTimeOffset? KeptAt { get; set; }
-    /// <summary>
-    /// The version that isn't offered again until a newer one appears: the one an administrator went back from, or one
-    /// that didn't work when the extension updated itself to it.
-    /// </summary>
+    /// <summary>Not offered again until a newer version appears: an administrator went back from it, or updating to it failed.</summary>
     public string? HeldVersion { get; set; }
     /// <summary>Whether <see cref="HeldVersion"/> is held because it didn't work.</summary>
     public bool HeldVersionFailed { get; set; }

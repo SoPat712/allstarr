@@ -4,8 +4,8 @@ using System.Numerics;
 namespace allstarr.Core.Operations;
 
 /// <summary>
-/// A version as releases and extensions name it, such as "3.0.0" or "v3.0.0-beta.10". Numbers compare as numbers, and
-/// every pre-release comes before its finished version: beta.9, beta.10, rc.1, then the release itself.
+/// A version such as "3.0.0" or "v3.0.0-beta.10". Every pre-release sorts before its finished version: beta.9, beta.10,
+/// rc.1, then the release.
 /// </summary>
 public sealed class ReleaseVersion : IComparable<ReleaseVersion>
 {

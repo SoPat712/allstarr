@@ -6,10 +6,8 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Health;
 
 /// <summary>
-/// How fast each source starts a song is learned in memory, and the server restarts every night. Real starts and source
-/// checks already keep each start they learned from, so once storage is ready the last half day is read back once and the
-/// first plays after a restart choose their source as they would have before it. Which sources delivered is read back from
-/// the last two days of plays.
+/// How fast each source starts a song, and which ones delivered, is learned in memory. Reading the last starts and plays
+/// back once after a restart keeps the first plays from choosing blindly.
 /// </summary>
 public sealed class PlaybackStartMemoryRestore(IDbContextFactory<AllstarrDbContext> factory, ProviderRuntimeHealth health,
     DurableStorageState storage, TimeProvider time, ILogger<PlaybackStartMemoryRestore> logger) : BackgroundService

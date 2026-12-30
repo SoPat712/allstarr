@@ -8,16 +8,15 @@ namespace allstarr.Core.Operations;
 internal sealed record PublishedRelease(string Tag, bool PreRelease);
 
 /// <summary>
-/// The running version and the newest one meant for it. <paramref name="Newest"/> is null until a check got an answer,
-/// and while the check is off. <paramref name="Notice"/> says whether Home shows it.
+/// <paramref name="Newest"/> is null until a check got an answer and while the check is off. <paramref name="Notice"/>
+/// says whether Home shows it.
 /// </summary>
 public sealed record NewVersionStatus(bool Enabled, string Running, string RunningUrl, string? Newest, string? NewestUrl,
     bool Newer, bool Notice);
 
 /// <summary>
-/// Asks GitHub once a day which versions of Allstarr are out, so administrators hear about a new one. The request is the
-/// same for everybody and says nothing about this installation, and nothing is ever downloaded or installed. An answer
-/// that can't be used leaves everything as it was.
+/// Asks GitHub once a day which versions are out, to tell administrators. The request says nothing about this
+/// installation, and nothing is downloaded or installed.
 /// </summary>
 public sealed class NewVersionCheck(IHttpClientFactory clients, IDurableRuntimeSettings settings, ILogger<NewVersionCheck> logger)
     : IUpkeepTask

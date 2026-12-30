@@ -1,9 +1,6 @@
 namespace allstarr.Core.Operations;
 
-/// <summary>
-/// A non-queuing concurrency gate for expensive, user-triggered operations.
-/// Callers can reject excess work immediately and leases release exactly once.
-/// </summary>
+/// <summary>Limits how many expensive operations run at once. Extra callers are turned away at once instead of queued.</summary>
 public sealed class BoundedOperationGate
 {
     private readonly Func<int> capacity;

@@ -2,10 +2,7 @@ namespace allstarr.Core.Operations;
 
 public sealed record RecentLogLine(DateTimeOffset Timestamp, LogLevel Level, string Category, string? Template, string Line);
 
-/// <summary>
-/// The last lines the redacting console logger wrote, kept in memory for the support bundle. Lines arrive already
-/// redacted; nothing is written to disk and the buffer empties on restart.
-/// </summary>
+/// <summary>The last redacted log lines, kept in memory only, for the support bundle.</summary>
 public sealed class RecentLogLines(int lineCapacity = 1000, int problemCapacity = 2000)
 {
     public static RecentLogLines Shared { get; } = new();

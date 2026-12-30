@@ -371,19 +371,16 @@ builder.Services.AddHttpClient("AppleDownloadDiscovery", client =>
         MaxConnectionsPerServer = 4,
         PooledConnectionLifetime = TimeSpan.FromMinutes(2)
     });
-// The default transport for clients that choose none. Defaults run before each client's own configuration, so a client
-// that refuses redirects or checks the addresses it connects to (webhooks, extensions, scrobble services) keeps that
-// transport; a host-wide override here once replaced them all for clients registered above it.
+// The default transport for clients that choose none. It runs before each client's own configuration, so clients that
+// refuse redirects or check addresses keep theirs.
 builder.Services.ConfigureHttpClientDefaults(client => client.ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
 {
     AllowAutoRedirect = true,
     MaxAutomaticRedirections = 5
 }));
 builder.Services.ConfigureAll<HttpClientFactoryOptions>(options => options.SuppressHandlerScope = true);
-// Registries and package archives an administrator adds are often served through redirects (release downloads). Their
-// addresses must be public, and a registry is someone else's server, so every hop connects only to public addresses: a
-// redirect or a name can't point a catalog or package fetch into the local network. An extension's own requests use
-// ExtensionSdkV1, which follows no redirect by itself.
+// A registry is someone else's server and its downloads are often redirected, so every hop connects only to public
+// addresses: neither a redirect nor a name can point a fetch into the local network.
 builder.Services.AddHttpClient(allstarr.Services.Common.ExtensionManager.PackageHttpClientName)
     .ConfigurePrimaryHttpMessageHandler(allstarr.Core.Operations.OutboundRequestGuard.CreateMetadataHandler);
 
@@ -900,9 +897,8 @@ else if (SetupPendingMusicPortMiddleware.State(builder.Configuration) == SetupPe
     app.Logger.LogInformation("Allstarr isn't set up yet. Open http://localhost:5275 on this computer to start. From another " +
         "computer, run \"ssh -L 5275:127.0.0.1:5275 you@your-server\" there first and open the same address.");
 }
-// The keys that sign dashboard cookies and form tokens sit unencrypted in the data folder on purpose: encrypting them
-// would need another key kept in that same folder, and backups copy them as they are. Said once here, where the framework
-// would warn about it on every new key.
+// These keys sit unencrypted in the data folder on purpose: encrypting them would need another key in the same folder. Said
+// once here instead of the framework's warning at every new key.
 app.Logger.LogInformation("Dashboard sign-in cookies are protected with keys kept in {KeyDirectory} inside the data folder. " +
     "They are not encrypted there on purpose; stored passwords and tokens are encrypted with Allstarr's own key ring.",
     dataProtectionKeysDirectory.FullName);

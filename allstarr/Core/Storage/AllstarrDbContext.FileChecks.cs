@@ -3,8 +3,8 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Storage;
 
 /// <summary>
-/// What Allstarr found when it read one library song's file for damage. It is a fact about the media server's file, not
-/// about a listener: one row per media-server item, shared by the household, replaced when the file changes.
+/// What a damage check found in one library song's file: one row per media-server item, shared by the household and
+/// replaced when the file changes.
 /// </summary>
 public sealed class LibraryFileCheckRecord
 {

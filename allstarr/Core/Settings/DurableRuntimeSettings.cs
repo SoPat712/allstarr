@@ -863,10 +863,7 @@ public sealed partial class DurableRuntimeSettingsService : BackgroundService, I
 
     internal static void ValidateRawValue(string key, string raw) => Normalize(RuntimeSettingCatalog.Require(key), raw);
 
-    /// <summary>
-    /// A value typed into the dashboard is taken as written: a number with padding, a sign or a trailing control
-    /// character is refused, although the stored value would have come out clean.
-    /// </summary>
+    /// <summary>Refuses a typed number with padding, a sign or a trailing control character, although it would parse.</summary>
     internal static void ValidateTypedValue(string key, string raw)
     {
         var definition = RuntimeSettingCatalog.Require(key);

@@ -44,9 +44,8 @@ public sealed class BackendIdentityResolver(
     }
 
     /// <param name="sameAccount">
-    /// For a principal not seen before: asks the backend whether a known principal that differs only in letter case is
-    /// the same account. Servers that ignore case would otherwise give one listener a second user without their own
-    /// settings, such as a clean-only lock.
+    /// Asks the backend whether a known principal that differs only in letter case is the same account, so a server that
+    /// ignores case doesn't give one listener a second user without their settings.
     /// </param>
     public async Task<AllstarrPrincipal?> ResolveAsync(
         BackendIdentityDescriptor descriptor,
@@ -176,8 +175,7 @@ public sealed class BackendIdentityResolver(
         });
         var renamed = !string.IsNullOrWhiteSpace(descriptor.DisplayName) && user.DisplayName != descriptor.DisplayName.Trim();
         var role = descriptor.IsAdministrator is { } changedRole && user.IsAdmin != changedRole;
-        // Every request of a listener resolves them; when only the time they were last seen would change, and it changed
-        // a moment ago, the write would only compete with the writes that matter.
+        // Every request resolves its listener, so a write for the last-seen time alone is skipped when that changed a moment ago.
         // A time still ahead (the server's clock was set back) is put right.
         if (!renamed && !role && user.LastSeenAt <= now && now - user.LastSeenAt < LastSeenPrecision) return ToPrincipal(user);
         db.Database.SetCommandTimeout(1);

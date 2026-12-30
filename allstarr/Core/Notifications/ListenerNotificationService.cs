@@ -19,9 +19,8 @@ public sealed record ListenerNotificationMessage(int Version, string Type, Guid 
 public sealed record ListenerNotificationItem(string? Title, string? Artist, int Count, int Removed);
 
 /// <summary>
-/// Good news shares the alert channels, their encrypted destinations, the delivery table, the durable delivery job and
-/// its retry rules with problem alerts; this class adds only what problems don't need: per-event choices and batching
-/// into one delivery. Messages use the built-in wording of each event.
+/// Good news, sent through the same channels, delivery table and retries as problem alerts. This class adds the per-event
+/// choices and batches several events into one delivery.
 /// </summary>
 public sealed partial class ListenerNotificationService(IDbContextFactory<AllstarrDbContext> factory, ProblemAlertService alerts,
     IPlatformClock clock, IDurableRuntimeSettings? settings = null, ILogger<ListenerNotificationService>? logger = null) : IListenerNotifications
@@ -85,10 +84,7 @@ public sealed partial class ListenerNotificationService(IDbContextFactory<Allsta
         await transaction.CommitAsync(token);
     }
 
-    /// <summary>
-    /// Builds the message for a good-news delivery, or null when nothing is left to say. A test delivery is filled
-    /// with example values so a channel can be checked without waiting for real news.
-    /// </summary>
+    /// <summary>The message for a delivery, or null when nothing is left to say. A test delivery uses example values.</summary>
     internal async Task<NotificationText?> RenderAsync(AllstarrDbContext db, NotificationDeliveryRecord row, CancellationToken token)
     {
         if (NotificationEvents.Find(row.Kind) is not { Template: not null } info) return null;

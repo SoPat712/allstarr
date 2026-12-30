@@ -3,8 +3,8 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Storage;
 
 /// <summary>
-/// One library song an administrator replaces with a version from a service: the new file waits outside the library until it
-/// was compared and approved, and the old one is held in its library folder afterwards, until it is put back or deleted.
+/// A library song an administrator replaces. The new file waits outside the library until it is approved; the old one is
+/// held in its library folder until it is put back or deleted.
 /// </summary>
 public sealed class SongReplacementRecord
 {

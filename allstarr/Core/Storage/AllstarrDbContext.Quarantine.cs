@@ -3,8 +3,8 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Storage;
 
 /// <summary>
-/// A duplicate copy Allstarr placed in the library and has since moved to a hidden holding folder in the same library
-/// folder. The file is kept, not deleted, and can be put back where it was.
+/// A duplicate copy Allstarr placed and later moved to the library folder's hidden holding folder, from where it can be
+/// put back.
 /// </summary>
 public sealed class LibraryQuarantineRecord
 {

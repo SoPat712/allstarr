@@ -3,8 +3,8 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Storage;
 
 /// <summary>
-/// The recording code (ISRC) in one library song's own file, for media servers that don't pass it on. It is a fact about
-/// the media server's file: one row per media-server item, shared by the household, replaced when the file changes.
+/// The ISRC in a library song's own file, for media servers that don't pass it on: one row per media-server item, replaced
+/// when the file changes.
 /// </summary>
 public sealed class LibraryFileCodeRecord
 {

@@ -5,10 +5,7 @@ using System.Globalization;
 
 namespace allstarr.Middleware;
 
-/// <summary>
-/// Middleware that logs all incoming HTTP requests when debug logging is enabled.
-/// Useful for debugging client issues and seeing what requests are being made.
-/// </summary>
+/// <summary>Logs each request when debug logging is on.</summary>
 public class RequestLoggingMiddleware
 {
     private static int _inflight;
@@ -25,7 +22,6 @@ public class RequestLoggingMiddleware
         _logger = logger;
         _configuration = configuration;
 
-        // Log initialization status
         var initialValue = _configuration.GetValue<bool>("Debug:LogAllRequests");
         _logger.LogInformation("RequestLoggingMiddleware initialized - LogAllRequests={LogAllRequests}", initialValue);
 
@@ -107,7 +103,6 @@ public class RequestLoggingMiddleware
 
     private async Task InvokeLoggedAsync(HttpContext context)
     {
-        // Check configuration on every request to allow dynamic toggling
         var logAllRequests = _configuration.GetValue<bool>("Debug:LogAllRequests");
         if (!logAllRequests)
         {
@@ -119,7 +114,6 @@ public class RequestLoggingMiddleware
         var request = context.Request;
         var queryStringForLog = BuildMaskedQueryString(request.QueryString.Value);
 
-        // Log request details
         var requestLog = new StringBuilder();
         var requestUrlForLog = $"{request.Scheme}://{request.Host}{SafeOperationalText.Sanitize(request.Path.Value)}{queryStringForLog}";
         requestLog.AppendLine(CultureInfo.InvariantCulture, $"📥 HTTP {request.Method} {requestUrlForLog}");
@@ -127,7 +121,6 @@ public class RequestLoggingMiddleware
         requestLog.AppendLine(CultureInfo.InvariantCulture, $"   Content-Type: {request.ContentType ?? "(none)"}");
         requestLog.AppendLine(CultureInfo.InvariantCulture, $"   Content-Length: {request.ContentLength?.ToString(CultureInfo.InvariantCulture) ?? "(none)"}");
 
-        // Log important headers
         if (request.Headers.ContainsKey("User-Agent"))
         {
             requestLog.AppendLine(CultureInfo.InvariantCulture, $"   User-Agent: {request.Headers["User-Agent"]}");
@@ -163,7 +156,6 @@ public class RequestLoggingMiddleware
 
             stopwatch.Stop();
 
-            // Log response
             _logger.LogInformation(
                 "📤 HTTP {Method} {Url} → {StatusCode} ({ElapsedMs}ms)",
                 request.Method,
@@ -189,10 +181,7 @@ public class RequestLoggingMiddleware
     // An app that stops waiting for a server has waited longer than this; sooner, it only moved on.
     private static readonly TimeSpan MovedOn = TimeSpan.FromSeconds(1);
 
-    /// <summary>
-    /// Set by an answer that refuses on purpose with a 5xx status, such as the music port's "finish setup first" while
-    /// setup is unfinished: whoever answers that way logs it once itself, so here it is a debug line, not a warning.
-    /// </summary>
+    /// <summary>Set by an answer that refuses on purpose with a 5xx status and logs that itself, so it isn't a warning here.</summary>
     internal const string ExpectedRefusalItem = "allstarr.request-logging.expected-refusal";
 
     // Requests that answer slowly, fail, or that the client gives up on before any answer are always noted (path only,
@@ -223,11 +212,9 @@ public class RequestLoggingMiddleware
 
     private static string MaskAuthHeader(string authHeader)
     {
-        // Mask tokens in auth headers for security
         if (string.IsNullOrEmpty(authHeader))
             return "(empty)";
 
-        // For MediaBrowser format: MediaBrowser Client="...", Token="..."
         if (authHeader.Contains("Token=", StringComparison.OrdinalIgnoreCase))
         {
             var parts = authHeader.Split(',');
@@ -246,13 +233,11 @@ public class RequestLoggingMiddleware
             return string.Join(", ", masked);
         }
 
-        // For Bearer tokens
         if (authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
         {
             return "Bearer ***";
         }
 
-        // For other formats, just mask everything after first 10 chars
         if (authHeader.Length > 10)
         {
             return authHeader.Substring(0, 10) + "***";

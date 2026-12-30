@@ -57,9 +57,8 @@ public static class AuthHeaderHelper
             : authorization;
 
     /// <summary>
-    /// Jellyfin 12 turns legacy authorization off by default, which refuses the old "Emby" scheme; the parameters
-    /// are the same, so only the scheme name changes. The media server reads no Bearer token either, which apps of the
-    /// client API send to every route, so that token is sent in the media server's own form.
+    /// Jellyfin 12 refuses the old "Emby" scheme by default, and no Jellyfin reads the Bearer token client API apps send, so
+    /// both are sent on in the media server's own form.
     /// </summary>
     public static string NormalizeScheme(string authorization)
     {
@@ -83,10 +82,8 @@ public static class AuthHeaderHelper
         MediaBrowserAuthorization(headers) is { } value ? ExtractDeviceIdFromAuthString(value) : null;
 
     /// <summary>
-    /// Players that fetch audio by URL (Feishin's player, mpv) send only a query credential, and apps of the client API
-    /// only a Bearer token, so a device ID falls back to the query's deviceId and then to a hash of the access token,
-    /// keeping the opening and later range requests of one playback, and the app's later reads of it, on the same
-    /// identity without exposing the token.
+    /// Players that fetch audio by URL send only a query credential, and client API apps only a Bearer token. The query's
+    /// deviceId, then a hash of the token, stands in, so all requests of one playback share an identity.
     /// </summary>
     public static string? ExtractDeviceId(HttpRequest request)
     {

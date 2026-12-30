@@ -9,14 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Operations;
 
-/// <summary>
-/// Keeps the operator-facing event log useful without allowing high-volume
-/// playback and matching activity to grow the operational database forever.
-/// Referenced audit events are retained because they are part of another
-/// durable record's evidence chain. Finished routine jobs expire on the same
-/// schedule: every progress report is its own job, and listening history keeps
-/// its own duplicate protection once the job is gone.
-/// </summary>
+/// <summary>Deletes old audit events, except those another record refers to, and finished routine jobs on the same schedule.</summary>
 public sealed class AuditEventRetentionService(
     IServiceScopeFactory scopeFactory,
     IConfiguration configuration,

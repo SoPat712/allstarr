@@ -135,12 +135,9 @@ internal sealed partial class RedactingConsoleLogger(
 
     internal const string Antiforgery = "Microsoft.AspNetCore.Antiforgery.DefaultAntiforgery";
 
-    // Framework messages about something expected, not a fault:
-    // - a warning about a choice this deployment makes on purpose, explained once at start instead: the dashboard's
-    //   cookie keys are kept unencrypted inside the data folder (see Program);
-    // - antiforgery's error for a browser's form cookie it cannot read, left from before the cookie keys changed (a
-    //   reinstall, or another Allstarr earlier at the same address). It issues a new cookie on the same answer, and a
-    //   form sent with the old one is refused as usual, so it is information, not an error.
+    // Two framework messages about something expected are logged at a lower level: the warning that the cookie keys are kept
+    // unencrypted in the data folder (Program explains it once), and antiforgery's error for a form cookie from before those
+    // keys changed, which it replaces in the same answer.
     internal static LogLevel ExpectedLevel<TState>(string category, LogLevel level, TState state) =>
         level == LogLevel.Warning && category == DataProtectionKeyManager &&
         Format(state)?.StartsWith("No XML encryptor configured", StringComparison.Ordinal) == true

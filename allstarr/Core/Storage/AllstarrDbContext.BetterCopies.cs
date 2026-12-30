@@ -3,9 +3,8 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Storage;
 
 /// <summary>
-/// A better copy of a library song that a service the household uses can supply: lossless for a lossy file, or more
-/// bits or a higher sample rate for a lossless one. It is only a proposal. Nothing in the library changes until the
-/// person it belongs to approves it; the swap then keeps the original in the library's holding folder.
+/// A proposed better copy of a library song: lossless for a lossy file, or more bits or a higher sample rate. Nothing
+/// changes until its owner approves it, and the swap keeps the original in the holding folder.
 /// </summary>
 public sealed class LibraryBetterCopyRecord
 {

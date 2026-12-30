@@ -73,8 +73,8 @@ public sealed record UnreferencedMediaPayloadPreview(
     bool ScanLimitReached);
 
 /// <summary>
-/// Bounded disk cache for artwork and other reconstructable media payloads.
-/// Cache keys are hashed before becoming paths and original keys live only in sidecars.
+/// A bounded disk cache for artwork and other media that can be fetched again. File names are hashes; the original
+/// keys are only in the sidecars.
 /// </summary>
 public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisposable
 {
@@ -137,8 +137,8 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
         await ReadStoredAsync(key) is { } entry ? (entry.Text ?? Encoding.UTF8.GetString(entry.Bytes.Span), entry.Remaining) : null;
 
     /// <summary>
-    /// An entry as it waits to be written (<c>Text</c>), or as its file holds it (<c>Bytes</c>). Covers of several
-    /// megabytes are read here all day, so a stored entry is checked and parsed from its bytes, never through a string.
+    /// An entry waiting to be written (<c>Text</c>) or as stored (<c>Bytes</c>). Covers can be several megabytes, so
+    /// stored entries are parsed from bytes and never become a string.
     /// </summary>
     private async Task<(string? Text, ReadOnlyMemory<byte> Bytes, TimeSpan Remaining)?> ReadStoredAsync(string key)
     {
@@ -421,8 +421,8 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
     }
 
     /// <summary>
-    /// Removes what has expired and what is over the limits, from the index alone. The full cleanup reads every
-    /// sidecar, with writes waiting, to find what the index can't know: leftovers and files changed behind the cache.
+    /// Removes expired and over-quota entries using the index alone. The full cleanup reads every sidecar, with writes
+    /// waiting, to find what the index can't know.
     /// </summary>
     internal async Task<int> RemoveExpiredAsync(CancellationToken cancellationToken)
     {

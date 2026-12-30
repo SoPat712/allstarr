@@ -33,16 +33,11 @@ public class CacheSettings
     public TimeSpan SearchBudget => TimeSpan.FromMilliseconds(Math.Clamp(SearchBudgetMilliseconds, 100, 30000));
     public TimeSpan SearchAppWait => TimeSpan.FromMilliseconds(Math.Clamp(SearchAppWaitMilliseconds, 0, 30000));
     /// <summary>
-    /// How long, at most, an app's search keeps waiting for the first music service with results when the library has no
-    /// full page and no service has answered within <see cref="SearchAppWait"/>: finding what the listener doesn't own is
-    /// what search is for, so a cold first search isn't answered from the library alone. As long as the search budget's
-    /// default: a cold service often takes two to three and a half seconds for its first answer.
+    /// The longest an app's search waits for the first service with results when the library has no full page. A cold service
+    /// often takes two to three and a half seconds, and a first search shouldn't be answered from the library alone.
     /// </summary>
     public static readonly TimeSpan SearchAppColdWait = TimeSpan.FromMilliseconds(3500);
-    /// <summary>
-    /// How much longer an app's search waits when the services that have answered had other songs than the one typed: most
-    /// services answer within a second. A misspelled search, which fits nothing, takes this much longer too.
-    /// </summary>
+    /// <summary>How much longer an app's search waits when the answers so far hold other songs than the one typed.</summary>
     public static readonly TimeSpan SearchAppFitWait = TimeSpan.FromMilliseconds(600);
     public TimeSpan SearchFirstAnswer => TimeSpan.FromMilliseconds(Math.Clamp(SearchFirstAnswerMilliseconds, 100, 30000));
     public TimeSpan SearchBackgroundWindow => TimeSpan.FromSeconds(Math.Clamp(SearchBackgroundSeconds, 1, 120));

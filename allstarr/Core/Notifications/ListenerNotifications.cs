@@ -17,9 +17,8 @@ public enum ListenerNotificationKind
 }
 
 /// <summary>
-/// One piece of good news. <paramref name="UserId"/> is the listener it is about; null means the whole household.
-/// Only display text and counts travel: never a path, address, token or provider id. <paramref name="Key"/> makes a
-/// repeated raise for the same change harmless (for example "library-request:{id}:approved").
+/// One piece of good news about a listener, or the whole household when <paramref name="UserId"/> is null. It never holds a
+/// path, address, token or provider id. Raising the same <paramref name="Key"/> twice sends it once.
 /// </summary>
 public sealed record ListenerNotification(ListenerNotificationKind Kind, Guid? UserId, string? Title = null,
     string? Artist = null, int? Count = null, int? Removed = null, string? Key = null);

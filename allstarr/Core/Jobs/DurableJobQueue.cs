@@ -244,9 +244,8 @@ public sealed partial class DurableJobQueue
                         }
                         var cancelled = job.CancellationRequestedAt.HasValue;
                         var exhausted = previous.Exhausted;
-                        // A restart does not spend the failure budget, but work that keeps being
-                        // interrupted without ever finishing an attempt (for example because it
-                        // takes the process down) must stop instead of looping on every restart.
+                        // A restart does not spend the failure budget, but work that is interrupted every time (it may be what takes the
+                        // process down) must stop in the end.
                         job.LastAttemptStartedAt ??= job.StartedAt ?? job.UpdatedAt;
                         job.LastAttemptCompletedAt = now;
                         job.LastAttemptOutcome = cancelled ? "cancelled" : "interrupted";

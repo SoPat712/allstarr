@@ -10,9 +10,8 @@ public sealed partial class DurableBackupService
     private const string BeforeUpdateNote = ".before-update";
 
     /// <summary>
-    /// Saves the database and key ring as they are before an update changes them, as an ordinary backup file, and removes
-    /// the one from the update before. Older versions refuse a database a newer one has changed, so this is the way back.
-    /// Null when the copy for this update is already there.
+    /// Backs up the database and key ring before an update changes them and removes the copy from the update before. Older
+    /// versions refuse a changed database, so this is the way back. Null when this update's copy already exists.
     /// </summary>
     internal async Task<string?> CreateBeforeUpdateAsync(AllstarrDbContext source, DurableSchemaCompatibilitySnapshot schema, CancellationToken token)
     {

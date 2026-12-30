@@ -3,18 +3,11 @@ using allstarr.Models.Settings;
 
 namespace allstarr.Core.Caching;
 
-/// <summary>
-/// Extension methods for cache TTL management.
-/// Provides centralized access to configurable cache durations.
-/// </summary>
 public static class CacheExtensions
 {
     private static CacheSettings? _cacheSettings;
     private static readonly object _lock = new();
 
-    /// <summary>
-    /// Initialize cache settings (called once at startup).
-    /// </summary>
     public static void InitializeCacheSettings(IServiceProvider serviceProvider)
     {
         lock (_lock)
@@ -29,10 +22,7 @@ public static class CacheExtensions
 
     private static readonly CacheSettings Defaults = new();
 
-    /// <summary>
-    /// Get the current cache settings: the configured ones once the host has started, the defaults before that.
-    /// Code that runs outside the host (tests, tools) gets the same lifetimes an unconfigured host would.
-    /// </summary>
+    /// <summary>The configured settings once the host has started, the defaults before that and in tools without a host.</summary>
     public static CacheSettings GetCacheSettings() => _cacheSettings ?? Defaults;
 
     public static ApplicationCacheCategoryPolicy Policy(ApplicationCacheCategory category) =>

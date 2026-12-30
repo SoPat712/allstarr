@@ -3,10 +3,7 @@ using System.Net.Sockets;
 
 namespace allstarr.Core.Operations;
 
-/// <summary>
-/// Guards outbound HTTP(S) requests that are derived from external metadata.
-/// Blocks local/private targets to reduce SSRF risk.
-/// </summary>
+/// <summary>Keeps requests to addresses taken from external metadata away from local and private targets (SSRF).</summary>
 public static class OutboundRequestGuard
 {
     private static readonly byte[] Ipv6Documentation =
@@ -25,9 +22,8 @@ public static class OutboundRequestGuard
         IPAddress.Parse("2001::").GetAddressBytes();
 
     /// <summary>
-    /// The client for addresses taken from metadata (cover art and other provider or extension links). Checking the
-    /// address text is not enough: a public name can resolve to this host or the local network, and a public server
-    /// can redirect there. This client connects only to public addresses, on every hop.
+    /// The client for addresses taken from metadata, such as cover art. It connects only to public addresses on every hop,
+    /// since a public name can resolve, and a public server can redirect, to the local network.
     /// </summary>
     public const string MetadataHttpClientName = "ExternalMetadata";
 
@@ -123,10 +119,8 @@ public static class OutboundRequestGuard
     }
 
     /// <summary>
-    /// Validates an administrator-configured service endpoint. Unlike metadata-derived
-    /// URLs, this may intentionally target an RFC1918 address or Docker/LAN hostname.
-    /// Redirects still must be disabled by the caller, and credentials must never be
-    /// embedded in the URL.
+    /// For an address an administrator configured, which may point at the local network. The caller still has to disable
+    /// redirects.
     /// </summary>
     public static bool TryCreateConfiguredServiceUri(
         string? rawUrl,

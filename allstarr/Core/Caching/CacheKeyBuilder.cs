@@ -5,10 +5,6 @@ using System.Text;
 
 namespace allstarr.Core.Caching;
 
-/// <summary>
-/// Utility class for building consistent cache keys across the application.
-/// Centralizes cache key generation to ensure consistency and prevent typos.
-/// </summary>
 public static class CacheKeyBuilder
 {
     public static string BuildProviderSearchKey(

@@ -17,10 +17,8 @@ public static class RequestBodyLimits
 }
 
 /// <summary>
-/// Kestrel takes bodies of any size here, since a proxy in front may set its own limit. Without one, an anonymous
-/// request could make a route that reads its whole body hold any amount of memory. Each request gets its route's
-/// limit ([RequestSizeLimit] or [DisableRequestSizeLimit]) or the default, and a declared length over it is refused
-/// with 413 before anything is read.
+/// Kestrel takes bodies of any size here, so this gives each request its route's limit ([RequestSizeLimit] or
+/// [DisableRequestSizeLimit]) or the default, and refuses a larger declared length with 413 before reading anything.
 /// </summary>
 public sealed class RequestBodyLimitMiddleware(RequestDelegate next)
 {

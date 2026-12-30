@@ -4,9 +4,8 @@ using Microsoft.Extensions.Caching.Memory;
 namespace allstarr.Core.Caching;
 
 /// <summary>
-/// The covers of songs and albums that were just shown to a listener. Many apps load pictures without a sign-in, as
-/// Jellyfin lets them. Such a request can't read what was stored for a listener, so it had to ask the service about every
-/// song again to learn an address Allstarr had handed out a moment before.
+/// The covers of songs and albums just shown to a listener. Many apps load pictures without a sign-in, and such a
+/// request can't read what was stored for the listener, so without this it would ask the service again.
 /// </summary>
 internal sealed class ShownCovers(IApplicationCache? stored)
 {

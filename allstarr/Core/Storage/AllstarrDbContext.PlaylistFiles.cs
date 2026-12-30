@@ -3,8 +3,8 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Storage;
 
 /// <summary>
-/// A playlist file a listener uploaded: its text, kept so another column choice can read it again, and the songs read
-/// from it. A preview nobody imports expires; an imported file stays, since its playlist reads its songs from here.
+/// An uploaded playlist file: its text, so another column choice can read it again, and its songs. A preview nobody
+/// imports expires; an imported playlist keeps reading from here.
 /// </summary>
 public sealed class PlaylistFileUploadRecord
 {

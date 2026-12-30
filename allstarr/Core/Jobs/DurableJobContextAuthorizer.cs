@@ -36,8 +36,8 @@ public sealed record DurableJobContextAuthorization(
 }
 
 /// <summary>
-/// Validates and snapshots the identity/account scope attached to durable work. The exact saved account is
-/// checked again before execution; this service never asks the provider resolver for a replacement account.
+/// Checks and records whose work a job is and which saved account it uses. The account is checked again before the job
+/// runs and is never swapped for another.
 /// </summary>
 public sealed class DurableJobContextAuthorizer
 {

@@ -2,9 +2,7 @@ using System.Globalization;
 
 namespace allstarr.Middleware;
 
-/// <summary>
-/// Identifies high-confidence internet scanner paths that should never hit Jellyfin.
-/// </summary>
+/// <summary>Recognizes the paths only internet scanners ask for.</summary>
 public static class BotProbeDetector
 {
     private static readonly string[] PrefixMatches =

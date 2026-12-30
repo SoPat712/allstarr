@@ -206,10 +206,7 @@ public sealed partial class DurableBackupService
         return artifacts.Values.OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id).ToArray();
     }
 
-    /// <summary>
-    /// Removes one listed backup because an administrator asked for it: its file, and its record when Allstarr made it.
-    /// Unlike rotation this also takes a file that changed since it was made, which is of no use as a backup.
-    /// </summary>
+    /// <summary>Removes one listed backup and its record. Unlike rotation this also takes a file that changed since it was made.</summary>
     public async Task RemoveAsync(Guid id, CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);

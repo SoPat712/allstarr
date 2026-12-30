@@ -5,10 +5,8 @@ using System.Xml.Linq;
 
 namespace allstarr.Core.Storage;
 
-// ASP.NET data-protection keys protect extension sign-in sessions on disk (and dashboard sign-in and playback links).
-// A backup carries them beside the key ring, which already unlocks every saved credential, so the archive is no more
-// sensitive than before. A restore adds the backup's keys to the ones the server has and never removes a key: anything
-// protected before or after the backup stays readable.
+// The ASP.NET data-protection keys protect saved extension sign-ins, dashboard sign-in and playback links. A restore adds
+// the backup's keys to the server's and removes none, so anything protected before or after the backup stays readable.
 public sealed partial class DurableBackupService
 {
     private const int MaximumDataProtectionKeys = 500;

@@ -1,8 +1,5 @@
 namespace allstarr.Models.Domain;
 
-/// <summary>
-/// Represents an artist
-/// </summary>
 public class Artist
 {
     public string Id { get; set; } = string.Empty;

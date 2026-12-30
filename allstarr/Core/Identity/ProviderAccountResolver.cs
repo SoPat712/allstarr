@@ -52,9 +52,8 @@ public sealed class ProviderAccountResolver(IDbContextFactory<AllstarrDbContext>
             request.Principal.IsAdministrator &&
             request.RequestedAccountId.HasValue &&
             allowPersonal;
-        // One read: the requesting user, when enabled, with the accounts it may use for this provider (no row at all
-        // when the user is unavailable). Playback plans ask this for every provider that needs an account, so a
-        // separate user check per provider adds up.
+        // One read for the enabled user and the accounts it may use, since playback plans ask this for every provider. No row at
+        // all means the user is unavailable.
         var rows = await (
                 from user in context.Users.AsNoTracking().Where(user => user.Id == principalId && user.Enabled)
                 from account in context.ProviderAccounts.AsNoTracking()

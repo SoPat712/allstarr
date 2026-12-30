@@ -3,20 +3,10 @@ using allstarr.Core.Storage;
 namespace allstarr.Core.Jobs;
 
 /// <summary>
-/// Background work that a shared public service (MusicBrainz, Last.fm) turned away because it was busy or could not
-/// be reached waits and asks again later, instead of failing.
+/// Work a shared public service (MusicBrainz, Last.fm) turned away because it was busy waits and asks again, without
+/// spending the job's attempts or deferrals. After <see cref="LongOutage"/> it goes back to ordinary retries, so a
+/// source that has really stopped answering shows up in Activity.
 /// </summary>
-/// <remarks>
-/// MusicBrainz is shared by everyone, allows about one request a second from each address and answers 503 when it is
-/// overloaded, so a busy answer is ordinary, above all while a new install looks up its whole library. Such a wait
-/// spends neither the job's attempts nor its deferrals, and activity shows it as waiting, not as a problem.
-/// <para>
-/// Outages of these services usually pass within minutes, or a few hours for maintenance. Only when a job has been
-/// waiting for <see cref="LongOutage"/> (a day) does it go back to ordinary retries, which spend attempts and show in
-/// activity: long enough that a busy evening or a maintenance window never reaches anyone, short enough that a source
-/// that has really stopped answering (a blocked address, a wrong mirror) is visible the next day.
-/// </para>
-/// </remarks>
 public static class BusySourceWait
 {
     /// <summary>The job's code while it waits for a busy service; activity treats it as waiting, not failing.</summary>
@@ -26,8 +16,8 @@ public static class BusySourceWait
     public static readonly TimeSpan LongestWait = TimeSpan.FromHours(1);
 
     /// <summary>
-    /// The completion for a job the named service turned away: a wait of at least what the service asked for, growing
-    /// from a minute to an hour with each try, or a retry once the job has been waiting longer than a day.
+    /// A wait of at least what the service asked for, growing from a minute to an hour with each try, or a retry once the
+    /// job has waited longer than <see cref="LongOutage"/>.
     /// </summary>
     public static DurableJobCompletion Complete(DurableJobClaim claim, DateTimeOffset now, string source, string code,
         string message, TimeSpan? retryAfter)

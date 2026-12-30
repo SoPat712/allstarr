@@ -7,10 +7,7 @@ using allstarr.Filters;
 
 namespace allstarr.Middleware;
 
-/// <summary>
-/// Middleware that proxies WebSocket connections to Jellyfin server.
-/// This enables real-time features like session tracking, remote control, and live updates.
-/// </summary>
+/// <summary>Relays the apps' live connections to Jellyfin.</summary>
 public class WebSocketProxyMiddleware
 {
     private readonly RequestDelegate _next;
@@ -46,11 +43,9 @@ public class WebSocketProxyMiddleware
             return;
         }
 
-        // Log ALL requests for debugging
         var path = context.Request.Path.Value ?? "";
         var isWebSocket = context.WebSockets.IsWebSocketRequest;
 
-        // Log any request that might be WebSocket-related
         if (path.Contains("socket", StringComparison.OrdinalIgnoreCase) ||
             path.Contains("ws", StringComparison.OrdinalIgnoreCase) ||
             isWebSocket ||
@@ -64,7 +59,6 @@ public class WebSocketProxyMiddleware
                 context.Request.Headers["Connection"].ToString());
         }
 
-        // Check if this is a WebSocket request to /socket
         if (context.Request.Path.StartsWithSegments("/socket", StringComparison.OrdinalIgnoreCase) &&
             context.WebSockets.IsWebSocketRequest)
         {
@@ -75,7 +69,6 @@ public class WebSocketProxyMiddleware
             return;
         }
 
-        // Not a WebSocket request, pass to next middleware
         await _next(context);
     }
 
@@ -103,11 +96,9 @@ public class WebSocketProxyMiddleware
 
             var jellyfinWsUrl = BuildUpstreamSocketUrl(_settings.Url, context.Request.QueryString.Value);
 
-            // Build masked query string for safe logging
             var maskedQuery = BuildMaskedQuery(context.Request.QueryString.Value);
             _logger.LogDebug("🔗 WEBSOCKET: Connecting to Jellyfin WebSocket: {BaseUrl}{MaskedQuery}", jellyfinWsUrl.Split('?')[0], maskedQuery);
 
-            // Connect to Jellyfin WebSocket
             serverWebSocket = new ClientWebSocket();
 
             var authorization = AuthHeaderHelper.BuildForwardedAuthorization(
@@ -124,8 +115,7 @@ public class WebSocketProxyMiddleware
             await serverWebSocket.ConnectAsync(new Uri(jellyfinWsUrl), context.RequestAborted);
             _logger.LogInformation("✓ WEBSOCKET: Connected to Jellyfin WebSocket");
 
-            // Only accept the client socket after upstream auth/handshake succeeds.
-            // This ensures auth failures surface as HTTP status (401/403) instead of misleading 101 upgrades.
+            // Accepted only after Jellyfin accepts ours, so a refused sign-in reaches the app as 401 or 403, not as a 101 upgrade.
             clientWebSocket = await context.WebSockets.AcceptWebSocketAsync();
             _logger.LogDebug("✓ WEBSOCKET: Client WebSocket accepted");
 
@@ -134,8 +124,7 @@ public class WebSocketProxyMiddleware
             if (sessionKey is { } connectedKey)
                 await sessionManager.RegisterProxiedWebSocketAsync(connectedKey);
 
-            // Start bidirectional proxying. When either side closes, cancel and await the
-            // other direction so no relay task survives the connection cleanup.
+            // When either side closes, the other direction is cancelled and awaited, so no relay task outlives the connection.
             using var relayCancellation = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
             var clientToServer = ProxyMessagesAsync(clientWebSocket, serverWebSocket, "Client→Server", relayCancellation.Token);
             var serverToClient = ProxyMessagesAsync(serverWebSocket, clientWebSocket, "Server→Client", relayCancellation.Token);
@@ -184,7 +173,6 @@ public class WebSocketProxyMiddleware
                 sessionManager.UnregisterProxiedWebSocket(disconnectedKey);
             }
 
-            // Clean up connections
             if (clientWebSocket?.State == WebSocketState.Open)
             {
                 try
@@ -212,7 +200,6 @@ public class WebSocketProxyMiddleware
             clientWebSocket?.Dispose();
             serverWebSocket?.Dispose();
 
-            // CRITICAL: Notify session manager only when a client socket was accepted.
             if (clientWebSocket != null && sessionKey is { } endedKey)
             {
                 _logger.LogInformation("🧹 WEBSOCKET: Client disconnected, removing session for device {DeviceId}", deviceId);
@@ -247,8 +234,8 @@ public class WebSocketProxyMiddleware
     }
 
     /// <summary>
-    /// The backend socket address with the client's query, its credential renamed to the ApiKey parameter as the
-    /// HTTP relay does: Jellyfin 12 no longer reads api_key or access_token unless legacy authorization is on.
+    /// The backend socket address with the client's query, its credential renamed to ApiKey: Jellyfin 12 no longer reads
+    /// api_key or access_token by default.
     /// </summary>
     internal static string BuildUpstreamSocketUrl(string? backendUrl, string? queryString)
     {
@@ -261,7 +248,6 @@ public class WebSocketProxyMiddleware
             : JellyfinProxyService.NormalizeQueryCredentials(socketUrl + (queryString.StartsWith('?') ? queryString : "?" + queryString));
     }
 
-    // Helper for building a masked query string for logging. Redacts sensitive keys.
     public static string BuildMaskedQuery(string? queryString)
     {
         if (string.IsNullOrEmpty(queryString)) return string.Empty;
@@ -325,10 +311,8 @@ public class WebSocketProxyMiddleware
                     break;
                 }
 
-                // Accumulate message fragments
                 messageBuffer.AddRange(buffer.Take(result.Count));
 
-                // If this is the end of the message, forward it
                 if (result.EndOfMessage)
                 {
                     var messageBytes = messageBuffer.ToArray();
@@ -339,7 +323,6 @@ public class WebSocketProxyMiddleware
                             direction, result.MessageType, messageBytes.Length);
                     }
 
-                    // Forward the complete message
                     await destination.SendAsync(
                         new ArraySegment<byte>(messageBytes),
                         result.MessageType,

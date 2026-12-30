@@ -4,8 +4,8 @@ using System.Text.RegularExpressions;
 namespace allstarr.Core.Operations;
 
 /// <summary>
-/// Names where an exception came from (type plus the innermost Allstarr method and line), so a failure log or a
-/// job's failure detail can point at the code without carrying a stack trace, paths or the message's values.
+/// An exception's type with the innermost Allstarr method and line, to point at the code without a stack trace, paths or
+/// the message's values.
 /// </summary>
 public static partial class ExceptionOrigin
 {

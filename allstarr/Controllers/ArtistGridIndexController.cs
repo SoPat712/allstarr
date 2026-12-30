@@ -7,9 +7,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace allstarr.Controllers;
 
 /// <summary>
-/// The stored copy of ArtistGrid's lists that lets a search by song title alone find their songs. For administrators
-/// only: building it asks a volunteer-run service for every list, so it starts only from here. A build is stopped like
-/// any other job, with <c>POST api/admin/jobs/{jobId}/cancel</c>.
+/// The stored copy of ArtistGrid's lists that finds their songs by title alone. Building it asks a volunteer-run
+/// service for every list, so only an administrator starts it, from here.
 /// </summary>
 [ApiController]
 [Route("api/admin/artistgrid/index")]

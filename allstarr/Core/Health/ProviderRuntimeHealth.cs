@@ -497,8 +497,8 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
                     "account-needs-configuration" or "authentication-required" or "sign_in_needed");
                 var opens = !success && (authenticationFailure || retryAfter.HasValue || failures >= _options.FailureThreshold);
                 var cooldown = TimeSpan.FromSeconds(_options.CircuitOpenSeconds);
-                // A download source that fails again as soon as its pause ends is in a real outage: each new pause
-                // doubles, up to 15 minutes, so a long outage is not probed every minute by a whole batch of downloads.
+                // A download source that fails again as soon as its pause ends is in a real outage: each new pause doubles, up to 15
+                // minutes.
                 var openCount = success ? 0 : !opens ? comparable ? previous!.OpenCount : 0
                     : comparable && previous!.OpenCount > 0 && !IsCircuitOpen(previous) ? previous.OpenCount + 1
                     : comparable && previous!.OpenCount > 0 ? previous.OpenCount : 1;

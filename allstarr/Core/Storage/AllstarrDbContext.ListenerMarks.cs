@@ -3,9 +3,8 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Storage;
 
 /// <summary>
-/// What a listener had on one media-server song the last time Allstarr asked: their heart and, where the server keeps
-/// them, their play count and last play. Hearts live in the media server, which forgets them when a moved or rescanned
-/// file comes back under a new id; this copy lets them follow the song to its new id.
+/// A listener's heart, play count and last play on a media-server song when Allstarr last asked. The server forgets them
+/// when a moved file comes back under a new id; this copy carries them over.
 /// </summary>
 public sealed class LibraryListenerMarkRecord
 {

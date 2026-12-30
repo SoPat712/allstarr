@@ -24,10 +24,7 @@ public static class RetryHelper
         }
     }
 
-    /// <summary>
-    /// Asks again after a short outage. A rate limit is passed up at once: asking again seconds later only prolongs it,
-    /// and whoever scheduled the work waits the time the service named.
-    /// </summary>
+    /// <summary>Asks again after a short outage. A rate limit is passed up at once: asking again seconds later only prolongs it.</summary>
     public static async Task<T> RetryWithBackoffAsync<T>(
         Func<Task<T>> action,
         ILogger logger,

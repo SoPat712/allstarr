@@ -14,10 +14,7 @@ public sealed record NotificationEndpoint(string Kind, Uri Uri, string? Token = 
 /// <summary>A message ready for any channel: a short heading, the text, an optional dashboard link and the webhook body.</summary>
 public sealed record NotificationText(string Heading, string Body, string? Link, object WebhookBody);
 
-/// <summary>
-/// Every supported channel kind in one place: how its destination is checked and stored, and how a message becomes
-/// one HTTP request. Problem alerts and good news share it, so a channel behaves the same for both.
-/// </summary>
+/// <summary>How each kind of channel's destination is checked and stored, and how a message becomes one HTTP request.</summary>
 public static partial class NotificationDestination
 {
     public static readonly string[] Kinds = ["ntfy", "discord", "webhook", "telegram", "gotify"];

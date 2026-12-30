@@ -7,8 +7,8 @@ using Microsoft.AspNetCore.Http.Features;
 namespace allstarr.Middleware;
 
 /// <summary>
-/// Until a media server is saved (and Allstarr has restarted to use it) the music port has nothing to relay. A music
-/// app gets that answer in its own protocol, so it can show the person what to do instead of a bare 400 or 403.
+/// Until a media server is saved the music port has nothing to relay, so a music app is told in its own protocol what to do
+/// instead of getting a bare 400 or 403.
 /// </summary>
 public sealed class SetupPendingMusicPortMiddleware(RequestDelegate next, IConfiguration configuration,
     ILogger<SetupPendingMusicPortMiddleware> logger)
@@ -86,9 +86,8 @@ public sealed class SetupPendingMusicPortMiddleware(RequestDelegate next, IConfi
             $"<p>Once that's done, music apps connect to <code>{WebUtility.HtmlEncode(host.HasValue ? $"{scheme}://{host.Value}" : "this address")}</code>.</p>");
     }
 
-    // Subsonic apps show an error's message only from a protocol answer, which servers send with status 200. With no
-    // media server to learn the envelope fields from yet, the answer names Allstarr itself, so apps that read type,
-    // serverVersion and openSubsonic find them on this answer as on every later one.
+    // Subsonic apps show an error's message only from an answer with status 200. It names Allstarr as the server, so apps that
+    // read type, serverVersion and openSubsonic find them here too.
     private static async Task WriteSubsonicAsync(HttpContext context, string message)
     {
         var format = context.Request.Query["f"].ToString();

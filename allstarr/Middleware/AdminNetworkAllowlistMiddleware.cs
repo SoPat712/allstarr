@@ -3,9 +3,7 @@ using System.Net;
 
 namespace allstarr.Middleware;
 
-/// <summary>
-/// Restricts admin port (5275) access to loopback and configured trusted subnets.
-/// </summary>
+/// <summary>Lets only loopback and the configured trusted subnets reach the dashboard port.</summary>
 public class AdminNetworkAllowlistMiddleware
 {
     private const int AdminPort = 5275;

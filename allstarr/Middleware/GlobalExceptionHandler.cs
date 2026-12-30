@@ -10,9 +10,7 @@ using allstarr.Services.Admin;
 
 namespace allstarr.Middleware;
 
-/// <summary>
-/// Global exception handler that returns errors in the request protocol.
-/// </summary>
+/// <summary>Answers a failed request in the protocol it came in on.</summary>
 public class GlobalExceptionHandler : IExceptionHandler
 {
     private readonly ILogger<GlobalExceptionHandler> _logger;
@@ -112,9 +110,7 @@ public class GlobalExceptionHandler : IExceptionHandler
         return true;
     }
 
-    /// <summary>
-    /// Maps exception types to HTTP status codes and Subsonic error codes
-    /// </summary>
+    /// <summary>The HTTP status and the Subsonic error code for an exception.</summary>
     private (int statusCode, int subsonicErrorCode, string message) MapExceptionToResponse(Exception exception)
     {
         return exception switch
@@ -123,47 +119,32 @@ public class GlobalExceptionHandler : IExceptionHandler
             Microsoft.AspNetCore.Http.BadHttpRequestException bad => (bad.StatusCode, 10,
                 bad.StatusCode == StatusCodes.Status413PayloadTooLarge ? "Request body too large" : "Invalid request"),
 
-            // Allstarr itself is full for the moment (503)
             LocalCapacityException busy => (503, 0, busy.SafeMessage),
 
-            // Not Found errors (404)
             FileNotFoundException => (404, 70, "Resource not found"),
             DirectoryNotFoundException => (404, 70, "Directory not found"),
 
-            // Authentication errors (401)
             UnauthorizedAccessException => (401, 40, "Wrong username or password"),
 
-            // Bad Request errors (400)
             ArgumentNullException => (400, 10, "Required parameter is missing"),
             ArgumentException => (400, 10, "Invalid request"),
             FormatException => (400, 10, "Invalid format"),
             InvalidOperationException => (400, 10, "Operation not valid"),
 
-            // A source that is paused, signed out or rate limited (503), as playback and the client API answer it
             ProtocolProviderUnavailableException unavailable => (503, 0, unavailable.Message),
 
-            // External service errors (502)
             HttpRequestException => (502, 0, "External service unavailable"),
             // A client that left is answered before this, so a cancellation here is an internal time limit, such as
             // an outgoing call's timeout, while the client still waits.
             TimeoutException or OperationCanceledException => (504, 0, "Request timeout"),
 
-            // Generic server error (500)
             _ => (500, 0, "An internal server error occurred")
         };
     }
 
     /// <summary>
-    /// Creates a Subsonic-compatible error response
-    /// Subsonic error codes:
-    /// 0 = Generic error
-    /// 10 = Required parameter missing
-    /// 20 = Incompatible Subsonic REST protocol version
-    /// 30 = Incompatible Subsonic REST protocol version (server)
-    /// 40 = Wrong username or password
-    /// 50 = User not authorized
-    /// 60 = Trial period for the Subsonic server is over
-    /// 70 = Requested data was not found
+    /// Subsonic codes: 0 generic, 10 missing parameter, 20 and 30 incompatible version, 40 wrong sign-in, 50 not authorized,
+    /// 60 trial over, 70 not found.
     /// </summary>
     private object CreateSubsonicErrorResponse(int code, string message)
     {

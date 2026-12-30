@@ -191,10 +191,9 @@ public static class RuntimeEnvConfiguration
             OutboundRequestGuard.TryCreateConfiguredServiceUri(endpoint ?? "", out _, out _) ? "true" : "false";
     }
 
-    // Version 2 read the mounted .env file last, and its dashboard saved the media server there without recreating the
-    // container. An image updater copies the old container's variables, so they can still name an earlier server: in a
-    // container made from a version 2 compose file these keys keep coming from the file. The dashboard's network settings
-    // are left out on purpose: the file must not open a dashboard that the container's own variables keep closed.
+    // Version 2 read the mounted .env file last and its dashboard saved the media server there, while an image updater copies
+    // the old container's variables, which can still name an earlier server. So these keys keep coming from the file. The
+    // dashboard's network settings are not among them: the file must not open a dashboard the variables keep closed.
     private static readonly HashSet<string> VersionTwoFileKeys = new(StringComparer.OrdinalIgnoreCase)
     {
         "Backend:Type", "Jellyfin:Url", "Subsonic:Url"

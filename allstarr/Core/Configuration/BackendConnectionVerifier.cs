@@ -14,30 +14,26 @@ public interface IBackendConnectionVerifier
     Task<bool> VerifyServiceAsync(string endpoint, string principalId, string credential, CancellationToken token);
 
     /// <summary>
-    /// The person's playlists on a Jellyfin server whose name contains the text, read with the given key, or null when
-    /// they cannot be read. Only a playlist with exactly that name is asked whether the person may change it.
+    /// The person's Jellyfin playlists whose name contains the text, or null when they can't be read. Only one with exactly
+    /// that name is asked whether the person may change it.
     /// </summary>
     Task<IReadOnlyList<BackendPlaylistSummary>?> FindPlaylistsAsync(string endpoint, string principalId, string credential,
         string name, CancellationToken token) => Task.FromResult<IReadOnlyList<BackendPlaylistSummary>?>(null);
 
     /// <summary>
-    /// The enabled administrator accounts of a Jellyfin server, read with a server key; null when the server refuses the
-    /// key. Throws when the server cannot be reached or answers with an error, so a caller can try again later.
+    /// A Jellyfin server's enabled administrators, read with a server key; null when it refuses the key. Throws when the
+    /// server can't be reached or answers with an error, so a caller can try again later.
     /// </summary>
     Task<IReadOnlyList<AdminOidcBackendUser>?> ReadAdministratorsAsync(string endpoint, string credential, CancellationToken token) =>
         Task.FromResult<IReadOnlyList<AdminOidcBackendUser>?>(null);
 
-    /// <summary>
-    /// Signs out the media-server session a verification opened, for a caller that does not keep its token. Best effort:
-    /// a server that cannot be reached keeps the session until it expires there.
-    /// </summary>
+    /// <summary>Ends the media-server session a verification opened, for a caller that doesn't keep its token. Best effort.</summary>
     Task EndSessionAsync(BackendType backend, string endpoint, AdminOidcBackendUser verified, CancellationToken token) =>
         Task.CompletedTask;
 
     /// <summary>
-    /// Signs an administrator in to a Jellyfin server for a dashboard session of its own, the way the sign-in page does,
-    /// apart from the token setup may keep for library scans: signing out of the dashboard then never ends scan access.
-    /// Null when the server does not confirm an active administrator.
+    /// Signs an administrator in with a session of its own, apart from the token setup keeps for library scans, so signing
+    /// out of the dashboard never ends scan access. Null when the server doesn't confirm an active administrator.
     /// </summary>
     Task<BackendDashboardSignIn?> SignInForDashboardAsync(string endpoint, string username, string password, CancellationToken token) =>
         Task.FromResult<BackendDashboardSignIn?>(null);

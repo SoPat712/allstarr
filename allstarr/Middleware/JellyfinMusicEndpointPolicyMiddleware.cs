@@ -20,8 +20,7 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
         IApplicationCache cache,
         ClientApiAvailability availability)
     {
-        // The administration application is separately protected by its port, network,
-        // and session middleware. This policy governs only the public Jellyfin proxy.
+        // This policy covers only the music port; the dashboard has its own port, network and session checks.
         if (context.Connection.LocalPort == 5275 || IsInfrastructureRoute(context.Request.Path) ||
             IsPreflight(context.Request) &&
             (!AsksForClientHeaders(context.Request) || await availability.IsEnabledAsync(context)))

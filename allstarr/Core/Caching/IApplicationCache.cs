@@ -1,9 +1,6 @@
 namespace allstarr.Core.Caching;
 
-/// <summary>
-/// Disposable application cache. Implementations must fail open: cache outages may reduce
-/// performance, but must not change durable application state or user-visible decisions.
-/// </summary>
+/// <summary>A cache that may lose anything at any time: a failure costs speed, never saved state or an answer.</summary>
 public interface IApplicationCache
 {
     bool IsEnabled { get; }

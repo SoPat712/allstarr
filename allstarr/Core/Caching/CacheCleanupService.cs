@@ -6,10 +6,7 @@ using allstarr.Models.Settings;
 
 namespace allstarr.Core.Caching;
 
-/// <summary>
-/// Cleans up temporary audio every hour: the files finished downloads left behind, and in cache mode the cached songs
-/// past their age.
-/// </summary>
+/// <summary>Every hour, removes what finished downloads left behind and, in cache mode, cached songs past their age.</summary>
 public class CacheCleanupService : BackgroundService
 {
     private readonly allstarr.Core.Operations.BackgroundTaskActivity? _taskActivity;
@@ -59,14 +56,12 @@ public class CacheCleanupService : BackgroundService
             }
             catch (OperationCanceledException)
             {
-                // Service is stopping, exit gracefully
                 break;
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error during cache cleanup");
                 if (_taskActivity != null) await _taskActivity.CompletedAsync("audio-cache-cleanup", false, stoppingToken);
-                // Continue running even if cleanup fails
                 await Task.Delay(_cleanupInterval, stoppingToken);
             }
         }

@@ -5,16 +5,9 @@ using System.Text.Json;
 namespace allstarr.Core.Caching;
 
 /// <summary>
-/// The cache's one record of its entries: each entry's size, expiry, last use and category, with running totals per
-/// category and for the whole cache. The usage totals and the quota trim both read it. Reading every sidecar instead
-/// took half a minute for the totals and, on every write, kept a thread busy trimming a full cache of ten thousand.
-/// <para>
-/// An entry is a sidecar at its key's own path whose payload exists, as reads and cleanup judge it. Every write,
-/// delete, access-time update and trim keeps the index current. The folder is counted again only after changes it
-/// cannot follow entry by entry: a purge removes whole folders, and cleanup removes sidecars it cannot read (so it
-/// recounts before its trim). The count runs off the write gate with a few reads in flight; changes made while it
-/// runs win over what it found. A trim that finds no index waits for the count with the gate it already holds.
-/// </para>
+/// Every entry's size, expiry, last use and category, with running totals, so usage and the quota trim don't have to
+/// read every sidecar. It counts the folder again only after a purge or cleanup, off the write gate; a change made
+/// while that count runs wins over what it found.
 /// </summary>
 public sealed partial class FileMediaApplicationCache
 {
@@ -281,10 +274,7 @@ public sealed partial class FileMediaApplicationCache
             return true;
         }
 
-        /// <summary>
-        /// The entries over the quota, in the order the cache has always dropped them: least recently used first
-        /// (then by key), each category down to its own limits, then the whole cache down to its size.
-        /// </summary>
+        /// <summary>The entries to drop, least recently used first: each category down to its own limits, then the whole cache.</summary>
         public List<string> Overflow(
             Func<ApplicationCacheCategory, ApplicationCacheCategoryPolicy> policyFor,
             long maximumBytes)

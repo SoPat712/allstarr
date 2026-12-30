@@ -10,10 +10,9 @@ public sealed class AllstarrCorsPolicyProvider(IOptions<CorsOptions> options, Cl
     private const int AdminPort = 5275;
     private readonly DefaultCorsPolicyProvider _defaults = new(options);
 
-    // Jellyfin and Navidrome both answer a web page on any address unless their operator narrows that, so an app built
-    // like a browser (Feishin, on the desktop and on the web) works with them. The music port does the same until
-    // origins are configured. No credentials are allowed, so a page still needs the listener's sign-in; the dashboard
-    // and the client API stay closed.
+    // Jellyfin and Navidrome answer a web page on any address unless their operator narrows that, and apps built like a browser
+    // (Feishin) rely on it, so the music port does the same until origins are configured. No credentials are allowed, and the
+    // dashboard and the client API stay closed.
     private static readonly CorsPolicy AnyAddress =
         new CorsPolicyBuilder().AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader().Build();
 

@@ -1,8 +1,5 @@
 namespace allstarr.Models.Domain;
 
-/// <summary>
-/// Represents an album
-/// </summary>
 public class Album
 {
     internal Album Copy() => (Album)MemberwiseClone();

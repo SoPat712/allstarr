@@ -20,17 +20,9 @@ public enum AutomaticLegacyImportOutcome
 }
 
 /// <summary>
-/// Imports version 2's settings by itself on the first start of version 3, so an installation moved to version 3 by an
-/// image update keeps its service accounts, playlists and scrobbling without anyone opening the dashboard. It runs only
-/// while nothing was ever imported and nobody has gone through setup, and uses the same import as the dashboard:
-/// accounts that still sign in are switched on, the others stay off with their reason, and the dashboard shows the
-/// result. On Jellyfin it acts as the media server's administrator. When no administrator can be named (a Subsonic
-/// server never names one; on Jellyfin the old key may be missing or refused, or several administrators exist) it brings
-/// over what belongs to the whole household (the media-server connection, settings and shared service accounts) and
-/// leaves one listener's accounts, playlists and kept files for an administrator's import in the dashboard. Values
-/// that cannot be read are passed over with a log line. Accounts whose service could not be reached are checked again
-/// for about a day. Set Setup:AutomaticLegacyImport to false to review the import first. It is registered after every other
-/// hosted service, so its first attempt runs once they have started and before the web server opens its ports.
+/// Imports version 2's settings by itself on the first start of version 3, with the same import as the dashboard. Without
+/// a known administrator it brings over only what belongs to the household and leaves the rest for the dashboard. It is
+/// registered after every other hosted service, so it runs once they have started and before the web server listens.
 /// </summary>
 public sealed class AutomaticLegacyImport(
     IDbContextFactory<AllstarrDbContext> factory,

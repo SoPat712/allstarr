@@ -3,18 +3,8 @@ using allstarr.Models.Settings;
 
 namespace allstarr.Core.Settings;
 
-/// <summary>
-/// Utility class for filtering songs based on explicit content settings.
-/// Centralizes explicit content filtering logic used across metadata services.
-/// </summary>
 public static class ExplicitContentFilter
 {
-    /// <summary>
-    /// Determines if a song should be included based on explicit content filter settings.
-    /// </summary>
-    /// <param name="song">The song to check</param>
-    /// <param name="filter">The explicit content filter setting</param>
-    /// <returns>True if the song should be included, false otherwise</returns>
     public static bool ShouldIncludeSong(Song song, ExplicitFilter filter)
         => song.IsLocal && filter != ExplicitFilter.CleanOnly || ShouldInclude(song.ExplicitContentLyrics, filter);
 

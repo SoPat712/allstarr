@@ -6,11 +6,7 @@ public enum ConnectivityMetric
     ClickToStream
 }
 
-/// <summary>
-/// Shared connectivity-meter policy for every provider diagnostic surface.
-/// Metric-specific thresholds live here so controllers and UI endpoints cannot
-/// silently assign different bar counts to the same measurement.
-/// </summary>
+/// <summary>The bars of every connection meter, so the same measurement gets the same count on every page.</summary>
 public static class ConnectivityQuality
 {
     public static int Bars(double milliseconds, bool succeeded, ConnectivityMetric metric)

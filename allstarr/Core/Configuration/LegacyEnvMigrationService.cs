@@ -111,9 +111,8 @@ public sealed record LegacyEnvMigrationApplyResult(
 }
 
 /// <summary>
-/// A part of the old settings an import made without an administrator could not bring over. <c>Part</c> is
-/// "personal_accounts", "playlists" or "kept_files"; <c>Reason</c> is a stable code ("administrator_unknown"); Items
-/// names the services (provider ids) or counts the playlists and files.
+/// Old settings an import without an administrator left behind. <c>Part</c> is "personal_accounts", "playlists" or
+/// "kept_files", <c>Reason</c> a stable code, and Items names the services or counts the playlists and files.
 /// </summary>
 public sealed record LegacyWaitingPart(string Part, string Reason, int Count, IReadOnlyList<string> Items);
 

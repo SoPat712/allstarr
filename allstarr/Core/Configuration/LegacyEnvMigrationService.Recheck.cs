@@ -8,9 +8,8 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Configuration;
 
 /// <summary>
-/// Accounts the import on the first start left off only because their service could not be reached. They are checked
-/// again and switched on once their sign-in is confirmed, together with the playlists that waited for them. An account
-/// or playlist someone changed since is left as it is.
+/// Accounts the first start's import left off only because their service couldn't be reached: checked again and switched
+/// on, with the playlists that waited for them, unless someone changed them since.
 /// </summary>
 public sealed partial class LegacyEnvMigrationService
 {

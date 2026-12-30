@@ -6,9 +6,7 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 
 namespace allstarr.Middleware;
 
-/// <summary>
-/// Enforces backend-authenticated local sessions for admin API endpoints on port 5275.
-/// </summary>
+/// <summary>Asks for a dashboard session on the dashboard port.</summary>
 public class AdminAuthenticationMiddleware
 {
     private const int AdminPort = 5275;
@@ -105,11 +103,9 @@ public class AdminAuthenticationMiddleware
         await _next(context);
     }
 
-    // Browsers send Sec-Fetch-Site to HTTPS and localhost addresses only. On a plain HTTP address Origin, which they add
-    // to every change, says where it came from. It can also differ from the address Allstarr sees behind a reverse
-    // proxy, so the dashboard adds a header of its own; a browser lets another site's page send that only to a server
-    // that allows it (CORS), which this one doesn't. Apps and scripts send neither and are unaffected. Reads stay allowed
-    // because a cross-origin page cannot see their answers.
+    // Browsers send Sec-Fetch-Site only to HTTPS and localhost, so on plain HTTP a change is judged by its Origin. Behind a
+    // reverse proxy that can differ from the address Allstarr sees, so the dashboard adds a header of its own, which CORS
+    // keeps other sites from sending. Apps and scripts send neither. Reads stay allowed: other pages can't see the answer.
     internal static bool IsCrossOriginBrowserChange(HttpRequest request)
     {
         if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method) || HttpMethods.IsOptions(request.Method))

@@ -95,8 +95,8 @@ public sealed partial class EncryptedSecretStore
     }
 
     /// <summary>
-    /// Adds an encrypted secret version to a caller-owned database transaction. The caller must save and
-    /// commit the transaction. This keeps a secret reference and the durable record that owns it atomic.
+    /// Stores a secret inside the caller's transaction, so it is saved together with the record that owns it. The caller
+    /// saves and commits.
     /// </summary>
     public async Task<SecretReferenceInfo> StoreWithinTransactionAsync(
         AllstarrDbContext context,

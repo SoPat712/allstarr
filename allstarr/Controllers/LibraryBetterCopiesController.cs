@@ -10,10 +10,8 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Controllers;
 
 /// <summary>
-/// Better copies of library songs. Every proposal is only a proposal: a song changes only when the listener who added it
-/// (an administrator for the media server's own songs) approves it here. Listeners see their own songs' proposals;
-/// administrators see the household's. While the feature is frozen (<see cref="LibraryBetterCopies.Offered"/>) every route
-/// answers 404.
+/// Proposals only: a song changes when the listener who added it (an administrator for the media server's own songs)
+/// approves one here. While <see cref="LibraryBetterCopies.Offered"/> is off, every route answers 404.
 /// </summary>
 [ApiController]
 [Route("api/admin/library/better-copies")]

@@ -2,12 +2,7 @@ using allstarr.Services.Admin;
 
 namespace allstarr.Middleware;
 
-/// <summary>
-/// Applies the configured admin URL prefix on the local admin listener.
-/// Reverse proxies may either preserve the prefix or remove it before
-/// forwarding; both forms are normalized to the same request path for the
-/// rest of the pipeline.
-/// </summary>
+/// <summary>Removes the configured URL prefix on the dashboard's port, whether or not a reverse proxy already did.</summary>
 public sealed class AdminBasePathMiddleware
 {
     private const int AdminPort = 5275;
@@ -34,8 +29,7 @@ public sealed class AdminBasePathMiddleware
 
         if (string.Equals(requestPath, configuredPrefix, StringComparison.Ordinal))
         {
-            // A path base without its trailing slash is ambiguous to relative
-            // asset URLs. Keep the query string while making the canonical URL.
+            // Without the trailing slash the page's relative asset addresses would miss the prefix.
             context.Response.StatusCode = StatusCodes.Status308PermanentRedirect;
             context.Response.Headers.Location = configuredPrefix + "/" + context.Request.QueryString;
             return;
@@ -48,9 +42,7 @@ public sealed class AdminBasePathMiddleware
         }
         else
         {
-            // The proxy stripped the prefix before forwarding this request.
-            // Restore it in PathBase so generated URLs and cookie paths retain
-            // the public mount point without changing the route path.
+            // The proxy removed the prefix; PathBase keeps it for generated addresses and cookie paths.
             context.Request.PathBase = configuredPrefix;
         }
 

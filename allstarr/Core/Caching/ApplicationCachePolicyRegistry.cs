@@ -41,10 +41,7 @@ public sealed record ApplicationCacheCategoryPolicy(
     ApplicationCacheWarmingRule WarmingRule,
     string InvalidationTrigger);
 
-/// <summary>
-/// Canonical ownership and retention policy for every reconstructable cache entry.
-/// Durable mappings, event facts, credentials, and session state do not belong here.
-/// </summary>
+/// <summary>Who owns each cache key and how long it is kept. Nothing that can't be rebuilt belongs in the cache.</summary>
 public static class ApplicationCachePolicyRegistry
 {
     private const long Megabyte = 1024L * 1024L;
@@ -56,10 +53,7 @@ public static class ApplicationCachePolicyRegistry
             : ApplicationCacheCategory.ProviderResponse;
     }
 
-    /// <summary>
-    /// The category that owns a key. The cache keeps nothing under a key no category owns, so a new kind of key, or a new
-    /// version of one, is added here with it.
-    /// </summary>
+    /// <summary>A key no category owns is not cached, so a new kind of key, or a new version of one, is added here.</summary>
     public static bool TryClassify(string key, out ApplicationCacheCategory category)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);

@@ -1,9 +1,7 @@
 
 namespace allstarr.Middleware;
 
-/// <summary>
-/// Short-circuits common internet scanner paths before they reach the Jellyfin proxy.
-/// </summary>
+/// <summary>Answers common internet scanners before their requests reach Jellyfin.</summary>
 public class BotProbeBlockMiddleware
 {
     private readonly RequestDelegate _next;

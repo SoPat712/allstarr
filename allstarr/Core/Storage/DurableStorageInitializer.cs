@@ -110,10 +110,9 @@ public sealed class DurableStorageInitializer(
             logger.LogWarning("An earlier start was stopped while it prepared the database; this start continues it");
     }
 
-    // SQLite saves a table rebuild before EF Core records the migration it belongs to, so a start stopped in between (a
-    // stopped container, a full disk) leaves half a migration that fails the same way at every later start. While nothing
-    // has been saved in the database, it is made again from the first migration. In one that is in use, only the
-    // unfinished copy of a table is removed: the table itself is still there, whole.
+    // SQLite saves a table rebuild before EF Core records its migration, so a start stopped in between leaves half a migration
+    // that fails the same way every time. An empty database is made again from the first migration; in one that is in use, only
+    // the unfinished copy of a table is removed, since the table itself is still whole.
     private async Task<bool> RepairUnfinishedMigrationAsync(AllstarrDbContext context, CancellationToken cancellationToken)
     {
         var tables = await context.Database.SqlQueryRaw<string>("SELECT name AS \"Value\" FROM sqlite_master WHERE type = 'table'")
