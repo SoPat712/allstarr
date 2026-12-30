@@ -513,6 +513,7 @@ public sealed partial class NewReleasesService(IDbContextFactory<AllstarrDbConte
         var titles = wanted.Select(item => item.Title.Trim().ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToArray();
         return await LibraryTrackAccess.Query(db, library)
             .Where(item => item.Isrc != null && isrcs.Contains(item.Isrc.ToUpper()) || titles.Contains(item.Title.ToLower()))
+            .OrderBy(item => item.Id)
             .Select(item => new LibrarySongHint(item.Title, item.AlbumArtist ?? item.Artist, item.Isrc, item.DurationMilliseconds))
             .Take(500).ToArrayAsync(token);
     }

@@ -92,7 +92,7 @@ public sealed class LibraryMovedTracks(IDbContextFactory<AllstarrDbContext> fact
                      old.Isrc != null && item.Isrc == old.Isrc ||
                      old.MusicBrainzRecordingId != null && item.MusicBrainzRecordingId == old.MusicBrainzRecordingId ||
                      item.Title == title && item.Artist == artist))
-                .Take(50).ToArrayAsync(token);
+                .OrderBy(item => item.Id).Take(50).ToArrayAsync(token);
             var replacement = Replacement(old, candidates);
             if (replacement == null) continue;
             moved += await db.LibraryListenerMarks.Where(item => item.Protocol == protocol && item.BackendInstanceId == instance &&

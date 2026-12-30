@@ -1,6 +1,7 @@
 using allstarr.Core.Storage;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
@@ -105,6 +106,8 @@ internal sealed class SqliteTestDatabase : IAsyncDisposable
         new DbContextOptionsBuilder<AllstarrDbContext>()
             .UseSqlite(connectionString)
             .AddInterceptors(new SqlitePragmaInterceptor())
+            // The first rows of an unordered query can be any rows, and the running server logs a warning for each.
+            .ConfigureWarnings(warnings => warnings.Throw(CoreEventId.RowLimitingOperationWithoutOrderByWarning))
             .Options;
 
     private static SqliteTestDatabase CopyOf(string template, bool pooled = true)
