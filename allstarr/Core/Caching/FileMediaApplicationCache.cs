@@ -533,17 +533,7 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
 
             foreach (var metadataPath in metadataFiles)
             {
-                MediaEntryMetadata? metadata;
-                try
-                {
-                    metadata = JsonSerializer.Deserialize<MediaEntryMetadata>(
-                        File.ReadAllText(metadataPath, Encoding.UTF8),
-                        JsonOptions);
-                }
-                catch
-                {
-                    metadata = null;
-                }
+                var metadata = ReadMetadata(metadataPath);
 
                 if (metadata is null || !ApplicationCachePayloadPolicy.IsValidKey(metadata.Key))
                 {
@@ -775,17 +765,7 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
                      path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)))
         {
             var payloadPath = Path.ChangeExtension(metadataPath, ".payload");
-            MediaEntryMetadata? metadata;
-            try
-            {
-                metadata = JsonSerializer.Deserialize<MediaEntryMetadata>(
-                    File.ReadAllText(metadataPath, Encoding.UTF8),
-                    JsonOptions);
-            }
-            catch
-            {
-                metadata = null;
-            }
+            var metadata = ReadMetadata(metadataPath);
 
             var expectedMetadataPath = metadata is null || !ApplicationCachePayloadPolicy.IsValidKey(metadata.Key)
                 ? null
@@ -833,19 +813,7 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
         }
 
         return CacheFiles("*.json")
-            .Select(path =>
-            {
-                try
-                {
-                    return JsonSerializer.Deserialize<MediaEntryMetadata>(
-                        File.ReadAllText(path, Encoding.UTF8),
-                        JsonOptions);
-                }
-                catch
-                {
-                    return null;
-                }
-            })
+            .Select(ReadMetadata)
             .Where(item => item is not null && ApplicationCachePayloadPolicy.IsValidKey(item.Key))
             .Cast<MediaEntryMetadata>()
             .ToArray();
@@ -890,6 +858,12 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
         return JsonSerializer.Deserialize<MediaEntryMetadata>(
             await File.ReadAllTextAsync(path, Encoding.UTF8),
             JsonOptions);
+    }
+
+    private static MediaEntryMetadata? ReadMetadata(string path)
+    {
+        try { return JsonSerializer.Deserialize<MediaEntryMetadata>(File.ReadAllText(path, Encoding.UTF8), JsonOptions); }
+        catch { return null; }
     }
 
     private void DeleteFiles(string key) => DeleteFiles(key, PathsFor(key));

@@ -37,12 +37,6 @@ public class CacheKeyBuilderTests
         Assert.StartsWith("lyrics:v2:", CacheKeyBuilder.BuildLyricsKey("Artist", "Title", "Album", 240));
         Assert.Equal("lyrics:id:v2:42", CacheKeyBuilder.BuildLyricsByIdKey(42));
         Assert.Equal(
-            ApplicationCacheCategory.CanonicalMetadata,
-            ApplicationCachePolicyRegistry.Classify(CacheKeyBuilder.BuildAlbumKey("qobuz", "42")));
-        Assert.Equal(
-            ApplicationCacheCategory.CanonicalMetadata,
-            ApplicationCachePolicyRegistry.Classify(CacheKeyBuilder.BuildArtistKey("qobuz", "7")));
-        Assert.Equal(
             ApplicationCacheCategory.Artwork,
             ApplicationCachePolicyRegistry.Classify(
                 CacheKeyBuilder.BuildProviderPlaylistArtworkDescriptorKey("spotify", "mix", "rev")));
@@ -63,12 +57,6 @@ public class CacheKeyBuilderTests
         Assert.NotEqual(
             CacheKeyBuilder.BuildMusicBrainzMbidKey("abc-def"),
             CacheKeyBuilder.BuildMusicBrainzMbidKey("abc-def", "brainzmash"));
-
-        Assert.StartsWith("odesli:tidal-to-spotify:v2:", CacheKeyBuilder.BuildOdesliTidalToSpotifyKey("123"));
-        var urlKey = CacheKeyBuilder.BuildOdesliUrlToSpotifyKey("https://example.com/track?token=secret");
-        Assert.StartsWith("odesli:url-to-spotify:v2:", urlKey, StringComparison.Ordinal);
-        Assert.DoesNotContain("example.com", urlKey, StringComparison.Ordinal);
-        Assert.DoesNotContain("secret", urlKey, StringComparison.Ordinal);
 
         var translationKey = CacheKeyBuilder.BuildOdesliTranslationKey(
             "https://example.com/track?token=secret",
@@ -136,7 +124,6 @@ public class CacheKeyBuilderTests
             CacheKeyBuilder.BuildMusicBrainzIsrcKey("USRC17607839"), CacheKeyBuilder.BuildMusicBrainzSearchKey("Title", "Artist", 10),
             CacheKeyBuilder.BuildMusicBrainzMbidKey(id), CacheKeyBuilder.BuildMusicBrainzResourceKey("musicbrainz", "release-group", id),
             CacheKeyBuilder.BuildMusicBrainzNegativeKey(CacheKeyBuilder.BuildMusicBrainzMbidKey(id)),
-            CacheKeyBuilder.BuildOdesliTidalToSpotifyKey("1"), CacheKeyBuilder.BuildOdesliUrlToSpotifyKey("https://music.example.test/1"),
             CacheKeyBuilder.BuildOdesliTranslationKey("https://music.example.test/1", "spotify"),
             CacheKeyBuilder.BuildLyricsKey("Artist", "Title", "Album", 200), CacheKeyBuilder.BuildLyricsByIdKey(1),
             CacheKeyBuilder.BuildJellyfinItemTypeKey("1"), CacheKeyBuilder.BuildPublicUserPlaylistDiscoveryKey("spotify", "someone"),

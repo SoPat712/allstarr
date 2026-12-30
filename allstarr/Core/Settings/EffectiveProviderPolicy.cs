@@ -71,10 +71,11 @@ public sealed record EffectiveProviderPolicySnapshot(
         ProviderCapabilityKind capability, IEnumerable<string> availableProviders) =>
         ApplyProviderAvailability(capability, availableProviders).Where(IsAutomatic).ToArray();
 
-    public bool Includes(Song song) => song.IsLocal && Preferences.ExplicitFilter != "CleanOnly" || Includes(song.ExplicitContentLyrics);
+    public bool Includes(Song song) => ExplicitContentFilter.ShouldIncludeSong(song, ExplicitFilter);
 
-    public bool Includes(int? explicitContent) => ExplicitContentFilter.ShouldInclude(
-        explicitContent, Enum.Parse<ExplicitFilter>(Preferences.ExplicitFilter));
+    public bool Includes(int? explicitContent) => ExplicitContentFilter.ShouldInclude(explicitContent, ExplicitFilter);
+
+    private ExplicitFilter ExplicitFilter => Enum.Parse<ExplicitFilter>(Preferences.ExplicitFilter);
 
     public IReadOnlyList<string> GetProviderOrder(ProviderCapabilityKind capability) =>
         ProviderOrders.TryGetValue(capability, out var order) ? order : [];

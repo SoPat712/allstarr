@@ -121,22 +121,6 @@ public static class CacheKeyBuilder
             : value.Trim().ToLowerInvariant();
     }
 
-    #region Metadata Keys
-
-    public static string BuildAlbumKey(string provider, string externalId)
-    {
-        return $"metadata:album:v1:{Normalize(provider)}:{Digest(externalId.Trim())}";
-    }
-
-    public static string BuildArtistKey(string provider, string externalId)
-    {
-        return $"metadata:artist:v1:{Normalize(provider)}:{Digest(externalId.Trim())}";
-    }
-
-    #endregion
-
-    #region Lyrics Keys
-
     public static string BuildLyricsKey(string artist, string title, string? album, int? durationSeconds)
     {
         return $"lyrics:v2:{DigestIdentity(artist, title, album, durationSeconds)}";
@@ -147,10 +131,6 @@ public static class CacheKeyBuilder
         return $"lyrics:id:v2:{id.ToString(CultureInfo.InvariantCulture)}";
     }
 
-    #endregion
-
-    #region Image Keys
-
     public static string BuildImageVariantKey(params object?[] identity) =>
         $"artwork:image:v1:{Digest(System.Text.Json.JsonSerializer.Serialize(identity))}";
 
@@ -159,10 +139,6 @@ public static class CacheKeyBuilder
 
     public static bool IsMediaAssetPayloadKey(string key) =>
         key.StartsWith("artwork:payload:v1:", StringComparison.Ordinal);
-
-    #endregion
-
-    #region MusicBrainz Keys
 
     public static string BuildMusicBrainzIsrcKey(string isrc, string sourceId = "musicbrainz")
     {
@@ -189,27 +165,10 @@ public static class CacheKeyBuilder
     public static string BuildMusicBrainzNegativeKey(string positiveKey) =>
         $"negative:{positiveKey}";
 
-    #endregion
-
-    #region Odesli Keys
-
-    public static string BuildOdesliTidalToSpotifyKey(string tidalTrackId)
-    {
-        return $"odesli:tidal-to-spotify:v2:{Digest(tidalTrackId.Trim())}";
-    }
-
-    public static string BuildOdesliUrlToSpotifyKey(string musicUrl)
-    {
-        return $"odesli:url-to-spotify:v2:{HashOdesliUrl(musicUrl)}";
-    }
-
     public static string BuildOdesliTranslationKey(string sourceUrl, string targetPlatform)
     {
-        return $"odesli:translate:v2:{HashOdesliUrl(sourceUrl)}:{Normalize(targetPlatform)}";
+        return $"odesli:translate:v2:{Digest(sourceUrl)}:{Normalize(targetPlatform)}";
     }
-
-    private static string HashOdesliUrl(string value) =>
-        Digest(value);
 
     private static string DigestIdentity(params object?[] values) =>
         Digest(string.Join('\u001f', values.Select(value => Normalize(
@@ -219,6 +178,4 @@ public static class CacheKeyBuilder
 
     private static string Digest(string value) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
-
-    #endregion
 }

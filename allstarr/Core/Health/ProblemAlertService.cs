@@ -237,19 +237,8 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
             value.Any(character => character is '/' or '?' or '#' or '@' || char.IsWhiteSpace(character)) ||
             !Uri.TryCreate("https://" + value, UriKind.Absolute, out _)))
             throw new ArgumentException("Enter up to 32 permitted host names with optional ports.");
-        await _gate.WaitAsync(token);
-        try
-        {
-            await using var db = await factory.CreateDbContextAsync(token);
-            if (!(await RequireSessionAsync(db, session, token)).IsAdmin) throw new UnauthorizedAccessException();
-            var row = await db.ProblemAlertConfigurations.SingleOrDefaultAsync(token);
-            if ((row?.Revision ?? 0) != expectedRevision) throw new InvalidOperationException("Alert settings changed. Reload before saving.");
-            if (row == null) { row = new() { Id = 1 }; db.ProblemAlertConfigurations.Add(row); }
-            row.AllowedAuthoritiesJson = JsonSerializer.Serialize(authorities.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), Json);
-            row.Revision++;
-            await db.SaveChangesAsync(token);
-        }
-        finally { _gate.Release(); }
+        await SaveConfigurationAsync(session, expectedRevision, row => row.AllowedAuthoritiesJson =
+            JsonSerializer.Serialize(authorities.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), Json), token);
     }
 
     public async Task SaveThresholdsAsync(AdminAuthSession session, ProblemAlertThresholds thresholds, long expectedRevision, CancellationToken token)
@@ -260,6 +249,12 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
             thresholds.HysteresisBytes < 0 || thresholds.HysteresisBytes > 1L << 50 || !double.IsFinite(thresholds.HysteresisPercent) ||
             thresholds.HysteresisPercent is < 0 or > 50 || thresholds.CooldownMinutes is < 1 or > 1440)
             throw new ArgumentException("Enter valid disk thresholds, hysteresis and cooldown.");
+        await SaveConfigurationAsync(session, expectedRevision, row => row.ThresholdsJson = JsonSerializer.Serialize(thresholds, Json), token);
+    }
+
+    private async Task SaveConfigurationAsync(AdminAuthSession session, long expectedRevision,
+        Action<ProblemAlertConfigurationRecord> change, CancellationToken token)
+    {
         await _gate.WaitAsync(token);
         try
         {
@@ -268,7 +263,7 @@ public sealed class ProblemAlertService(IDbContextFactory<AllstarrDbContext> fac
             var row = await db.ProblemAlertConfigurations.SingleOrDefaultAsync(token);
             if ((row?.Revision ?? 0) != expectedRevision) throw new InvalidOperationException("Alert settings changed. Reload before saving.");
             if (row == null) { row = new() { Id = 1 }; db.ProblemAlertConfigurations.Add(row); }
-            row.ThresholdsJson = JsonSerializer.Serialize(thresholds, Json);
+            change(row);
             row.Revision++;
             await db.SaveChangesAsync(token);
         }

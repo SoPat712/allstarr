@@ -19,12 +19,8 @@ public sealed partial class FileMediaApplicationCache
     private long _pendingBytes;
     private int _pendingCount;
     private int _activeReaders;
-    private long _directWrites;
     private bool _writing;
     private bool _disposed;
-
-    // Writes that found the queue full and were written on the caller's own task.
-    internal long DirectWrites => Interlocked.Read(ref _directWrites);
 
     // Best effort: a full queue drops the write. Only a read that finds an expired entry uses this, since a read can't
     // wait for the write gate while it counts as an active reader.
@@ -45,7 +41,6 @@ public sealed partial class FileMediaApplicationCache
             done = new(TaskCreationOptions.RunContinuationsAsynchronously);
             _directWritesInFlight.Add(done.Task);
         }
-        Interlocked.Increment(ref _directWrites);
         _logger.LogDebug("Disk cache write queue is full; writing on the caller's task");
         try { return await ApplyAsync(write); }
         catch (Exception error)
