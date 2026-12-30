@@ -2,7 +2,7 @@ using allstarr.Core.Capabilities;
 
 namespace allstarr.Core.Providers.ArtistGrid;
 
-public sealed class ArtistGridMetadataCapabilityAdapter : IProviderMetadataCapability
+public sealed partial class ArtistGridMetadataCapabilityAdapter : IProviderMetadataCapability
 {
     private readonly ArtistGridCatalog _catalog;
     private readonly ArtistGridStreamingCapabilityAdapter? _files;
@@ -107,7 +107,7 @@ public sealed class ArtistGridMetadataCapabilityAdapter : IProviderMetadataCapab
         var queryTitleTokens = matches.Count > 0
             ? matches[0].RemainingTitleTokens
             : tokens;
-        var tracks = new List<(ProviderTrackMetadata Metadata, int LengthRank, bool BestVersion)>();
+        var tracks = new List<(ProviderTrackMetadata Metadata, (int Fit, bool Other) Title, int LengthRank, bool BestVersion)>();
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
         AddMatches(candidates, queryTitleTokens);
         foreach (var (artist, tracker, title) in partlyNamed) AddMatches([(artist, tracker)], title);
@@ -127,19 +127,22 @@ public sealed class ArtistGridMetadataCapabilityAdapter : IProviderMetadataCapab
                 foreach (var rawTrack in tracker.Tracks)
                 {
                     if (!IsTitleMatch(rawTrack, titleTokens)) continue;
+                    var fit = TitleFit(rawTrack, artist.Name, titleTokens);
                     foreach (var source in rawTrack.Sources)
                     {
                         var metadata = TryMapTrack(artist, tracker, rawTrack, source);
                         if (metadata != null && seenIds.Add(metadata.Id.Value))
-                            tracks.Add((metadata, rawTrack.LengthRank, rawTrack.BestVersion));
+                            tracks.Add((metadata, fit, rawTrack.LengthRank, rawTrack.BestVersion));
                     }
                 }
             }
         }
 
         var ordered = tracks
-            .OrderBy(item => item.LengthRank)
+            .OrderBy(item => item.Title.Fit)
+            .ThenBy(item => item.LengthRank)
             .ThenByDescending(item => item.BestVersion)
+            .ThenBy(item => item.Title.Other)
             .ThenBy(item => Normalize(item.Metadata.Artists.FirstOrDefault()?.Name ?? string.Empty), StringComparer.Ordinal)
             .ThenBy(item => Normalize(item.Metadata.Title), StringComparer.Ordinal)
             .ThenBy(item => Normalize(item.Metadata.AlbumTitle ?? string.Empty), StringComparer.Ordinal)
@@ -434,6 +437,34 @@ public sealed class ArtistGridMetadataCapabilityAdapter : IProviderMetadataCapab
     private static bool IsTitleMatch(ArtistGridRawTrack track, IReadOnlyList<string> tokens) =>
         tokens.Count == 0 || Tokens(string.Join(' ', new[] { track.Title }.Concat(track.AlternateTitles)))
             .ToHashSet(StringComparer.Ordinal).IsSupersetOf(tokens);
+
+    /// <summary>
+    /// How well a song fits the words of a search, and whether it does so by another title of it: 0 when a title is just
+    /// those words, 1 when one has them side by side, 2 when they are only spread over its titles.
+    /// </summary>
+    private static (int Fit, bool Other) TitleFit(ArtistGridRawTrack track, string artist, IReadOnlyList<string> words)
+    {
+        if (words.Count == 0 || IsWhole(track.Title)) return (0, false);
+        if (track.AlternateTitles.Any(IsWhole)) return (0, true);
+        if (HasTogether(track.Title)) return (1, false);
+        return track.AlternateTitles.Any(HasTogether) ? (1, true) : (2, false);
+
+        // The notes after a name, "[V2] [OG File]", and the artist before it, "Mira Vane - Glass Harbor", aren't part of it.
+        bool IsWhole(string title)
+        {
+            if (Tokens(title).SequenceEqual(words, StringComparer.Ordinal)) return true;
+            var name = NotesAfterTitle().Replace(title, string.Empty);
+            var dash = name.IndexOf(" - ", StringComparison.Ordinal);
+            if (dash > 0 && Tokens(name[..dash]).ToHashSet(StringComparer.Ordinal).IsSupersetOf(Tokens(artist))) name = name[(dash + 3)..];
+            return Tokens(name).SequenceEqual(words, StringComparer.Ordinal);
+        }
+
+        bool HasTogether(string title) =>
+            $" {string.Join(' ', Tokens(title))} ".Contains($" {string.Join(' ', words)} ", StringComparison.Ordinal);
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?:\s*(?:\[[^\]]*\]|\([^)]*\)))+\s*$")]
+    private static partial System.Text.RegularExpressions.Regex NotesAfterTitle();
 
     internal static IReadOnlyList<string> Tokens(string value)
     {

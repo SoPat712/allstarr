@@ -702,6 +702,23 @@ public sealed class ArtistGridCatalog
         }
     }
 
+    // What the lists put in front of a title to rate a song. The robot isn't one: it says that a song was made by AI.
+    private static readonly string[] RatingMarks = ["✨", "🏆", "🗑", "🏅", "🥇", "🥈", "🥉", "💎", "👑", "🗒", "⚠"];
+
+    /// <summary>A title without the list's rating marks in front of it, which aren't part of the song's name.</summary>
+    internal static string WithoutRatingMarks(string title)
+    {
+        var rest = title;
+        while (true)
+        {
+            // The invisible half of a mark such as "🗑️" can be left on its own.
+            rest = rest.TrimStart(' ', '\uFE0F');
+            if (RatingMarks.FirstOrDefault(mark => rest.StartsWith(mark, StringComparison.Ordinal)) is not { } found) break;
+            rest = rest[found.Length..];
+        }
+        return rest.Length == 0 ? title : rest;
+    }
+
     private static bool TryParseTrack(JsonElement value, string? album, out ArtistGridRawTrack track)
     {
         track = new ArtistGridRawTrack(string.Empty, [], [], null, album, null, null);
@@ -714,7 +731,7 @@ public sealed class ArtistGridCatalog
 
         var lines = title.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
         var bestVersion = lines[0].Contains('⭐');
-        title = lines[0].Replace("⭐", string.Empty, StringComparison.Ordinal).Trim();
+        title = WithoutRatingMarks(lines[0].Replace("⭐", string.Empty, StringComparison.Ordinal).Trim());
         if (title.Length == 0) return false;
         var credits = new List<string>();
         var contributors = new List<string>();

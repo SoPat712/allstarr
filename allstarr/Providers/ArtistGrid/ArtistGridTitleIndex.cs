@@ -65,7 +65,8 @@ internal sealed class ArtistGridTitleIndex
 
     /// <summary>
     /// The artists whose lists have a song with every word of the query: first those with a title that is the whole
-    /// query, then those with more matching songs, then the ones ArtistGrid marks as best, then by name.
+    /// query, then those with one that starts with it, as "Glass Harbor [V2]" does, then those with more matching songs,
+    /// then the ones ArtistGrid marks as best, then by name.
     /// </summary>
     public IReadOnlyList<ArtistGridArtist> Find(IReadOnlyList<string> queryWords, int maximum)
     {
@@ -74,13 +75,13 @@ internal sealed class ArtistGridTitleIndex
             .Select(word => Phrase([word])).ToArray();
         if (words.Length == 0) return [];
         var whole = Phrase(queryWords);
-        var found = new List<(ArtistGridArtist Artist, bool Best, string SortName, bool Exact, int Songs)>();
+        var found = new List<(ArtistGridArtist Artist, bool Best, string SortName, int Fit, int Songs)>();
         foreach (var (artist, best, sortName, titles) in _lists)
         {
-            var (exact, songs) = Count(titles, words, whole);
-            if (songs > 0) found.Add((artist, best, sortName, exact, songs));
+            var (fit, songs) = Count(titles, words, whole);
+            if (songs > 0) found.Add((artist, best, sortName, fit, songs));
         }
-        return found.OrderByDescending(list => list.Exact).ThenByDescending(list => list.Songs)
+        return found.OrderByDescending(list => list.Fit).ThenByDescending(list => list.Songs)
             .ThenByDescending(list => list.Best).ThenBy(list => list.SortName, StringComparer.Ordinal)
             .ThenBy(list => list.Artist.Tracker, StringComparer.Ordinal)
             .Take(maximum).Select(list => list.Artist).ToArray();
@@ -94,7 +95,7 @@ internal sealed class ArtistGridTitleIndex
         IReadOnlyList<string> queryWords, int maximum)
     {
         if (queryWords.Count < 2) return [];
-        var found = new List<(ArtistGridArtist Artist, string[] Title, bool Best, string SortName, bool Exact, int Songs)>();
+        var found = new List<(ArtistGridArtist Artist, string[] Title, bool Best, string SortName, int Fit, int Songs)>();
         foreach (var (artist, best, sortName, titles) in _lists)
         {
             if (!sortName.Contains(queryWords[0], StringComparison.Ordinal) &&
@@ -107,19 +108,20 @@ internal sealed class ArtistGridTitleIndex
                 : (first, queryWords.Skip(first.Length).ToArray());
             // "the" or a single letter names nobody.
             if (title.Length == 0 || !part.Any(word => word.Length > 2 && word != "the")) continue;
-            var (exact, songs) = Count(titles, title.Distinct(StringComparer.Ordinal).OrderByDescending(word => word.Length)
+            var (fit, songs) = Count(titles, title.Distinct(StringComparer.Ordinal).OrderByDescending(word => word.Length)
                 .Select(word => Phrase([word])).ToArray(), Phrase(title));
-            if (songs > 0) found.Add((artist, title, best, sortName, exact, songs));
+            if (songs > 0) found.Add((artist, title, best, sortName, fit, songs));
         }
-        return found.OrderByDescending(list => list.Exact).ThenBy(list => list.Title.Length)
+        return found.OrderByDescending(list => list.Fit).ThenBy(list => list.Title.Length)
             .ThenByDescending(list => list.Songs).ThenByDescending(list => list.Best)
             .ThenBy(list => list.SortName, StringComparer.Ordinal).ThenBy(list => list.Artist.Tracker, StringComparer.Ordinal)
             .Take(maximum).Select(list => (list.Artist, (IReadOnlyList<string>)list.Title)).ToArray();
     }
 
-    private static (bool Exact, int Songs) Count(ReadOnlySpan<char> titles, string[] words, string whole)
+    // Fit is 2 with a title that is the whole query, 1 with one that starts with it.
+    private static (int Fit, int Songs) Count(ReadOnlySpan<char> titles, string[] words, string whole)
     {
-        var exact = false;
+        var fit = 0;
         var songs = 0;
         var position = 0;
         while (titles[position..].IndexOf(words[0], StringComparison.Ordinal) is var next and >= 0)
@@ -130,9 +132,9 @@ internal sealed class ArtistGridTitleIndex
             var song = titles[start..position];
             if (!HasAll(song, words)) continue;
             songs++;
-            exact = exact || IsOneOf(song, whole);
+            if (fit < 2) fit = Math.Max(fit, FitOf(song, whole));
         }
-        return (exact, songs);
+        return (fit, songs);
     }
 
     private static bool HasAll(ReadOnlySpan<char> song, string[] words)
@@ -142,11 +144,16 @@ internal sealed class ArtistGridTitleIndex
         return true;
     }
 
-    private static bool IsOneOf(ReadOnlySpan<char> song, string whole)
+    private static int FitOf(ReadOnlySpan<char> song, string whole)
     {
+        var fit = 0;
         foreach (var title in song.Split('\t'))
-            if (song[title].SequenceEqual(whole)) return true;
-        return false;
+        {
+            if (!song[title].StartsWith(whole, StringComparison.Ordinal)) continue;
+            if (song[title].Length == whole.Length) return 2;
+            fit = 1;
+        }
+        return fit;
     }
 
     private static string Phrase(IReadOnlyList<string> words) => " " + string.Join(' ', words) + " ";

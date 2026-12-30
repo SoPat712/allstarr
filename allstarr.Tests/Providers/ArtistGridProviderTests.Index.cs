@@ -228,6 +228,45 @@ public sealed partial class ArtistGridProviderTests(ITestOutputHelper output) : 
         Assert.Equal(["/artists.csv", "/sh/mira/"], site.Requests);
     }
 
+    /// <summary>The artists are in the opposite order of how well their song fits, since songs that fit alike go by name.</summary>
+    [Fact]
+    public async Task TitleSearch_PutsTheSongWithThatTitleFirst()
+    {
+        var site = new Site(("Anna Reed", "anna"), ("Bo Lind", "bo"), ("Cara Moss", "cara"), ("Dana Voss", "dana"), ("Edda Holt", "edda"));
+        site.Songs["anna"] = ["Low Tide\n(You Never Row The Boat For Me)"];
+        site.Songs["bo"] = ["Please Row For Me Again"];
+        site.Songs["cara"] = ["Harbor Song\n(Row For Me)"];
+        site.Songs["dana"] = ["✨ Row For Me [V2] [OG File]"];
+        site.Songs["edda"] = ["Edda Holt - Row For Me [V1]"];
+        await BuildAsync(site, Store());
+        using var client = site.Client();
+        var metadata = new ArtistGridMetadataCapabilityAdapter(new ArtistGridCatalog(client, stored: Store()));
+
+        var found = (await metadata.SearchTracksAsync(Context(), new("row for me", new(20)))).RequireValue().Items;
+
+        Assert.Equal(["Row For Me [V2] [OG File]", "Edda Holt - Row For Me [V1]", "Harbor Song", "Please Row For Me Again", "Low Tide"],
+            found.Select(track => track.Title));
+    }
+
+    [Theory]
+    [InlineData("✨ Glass Harbor", "Glass Harbor")]
+    [InlineData("🗑️ Glass Harbor [Remix]", "Glass Harbor [Remix]")]
+    [InlineData("🏆🥇Glass Harbor", "Glass Harbor")]
+    [InlineData("\uFE0F Glass Harbor", "Glass Harbor")]
+    [InlineData("🗑️🤖 Glass Harbor", "🤖 Glass Harbor")]
+    [InlineData("¥$ - Glass Harbor", "¥$ - Glass Harbor")]
+    [InlineData("✨", "✨")]
+    public void RatingMarks_AreNoPartOfATitle(string listed, string title)
+    {
+        Assert.Equal(title, ArtistGridCatalog.WithoutRatingMarks(listed));
+
+        // A list stored before the marks were taken off reads the same.
+        var track = new ArtistGridRawTrack(listed, [], ArtistGridCatalog.ParseSources(["https://pillows.su/f/song"]), null, null, null, null);
+        var stored = ArtistGridStoredList.From(Guid.NewGuid(), new ArtistGridArtist("Mira Vane", "mira", null, null),
+            new ArtistGridTracker("mira", "g-1", "Mira Vane", [track], null, 0));
+        Assert.Equal(title, Assert.Single(stored.ToTracker().Tracks).Title);
+    }
+
     [Fact]
     public async Task TitleSearch_ThatFindsNothingStoredNeverFetchesUnrelatedLists()
     {

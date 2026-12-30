@@ -44,7 +44,7 @@ internal sealed record ArtistGridStoredList(
             track.AvailableLength, track.BestVersion, track.FileDate, track.Notes, track.ArtworkUrl)).ToArray(), HasCovers: true);
 
     public ArtistGridTracker ToTracker() => new(Artist.Tracker, Gid, Name, Tracks.Select(track =>
-        new ArtistGridRawTrack(track.Title, track.Credits ?? [], ArtistGridCatalog.ParseSources(track.Links),
+        new ArtistGridRawTrack(ArtistGridCatalog.WithoutRatingMarks(track.Title), track.Credits ?? [], ArtistGridCatalog.ParseSources(track.Links),
             track.Duration, track.AlbumTitle, track.Quality, track.AvailableLength)
         {
             AlternateTitles = track.AlternateTitles ?? [],
