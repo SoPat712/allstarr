@@ -28,6 +28,7 @@
 - Searching for an ArtistGrid song puts the one with that title first. Songs that only have the words scattered somewhere, sometimes in a second title you don't see, are left out unless nothing fits better. The ✨ and 🏆 the lists put in front of titles are gone too.
 - Pick another service's copy of a song under **Wrong song?**, and that copy plays. If another service's copy of the same recording was already stored, Allstarr kept playing that one.
 - In the client API, a song only one service has says so with `onlyAtProvider`, so an app can show that service's logo on it.
+- In the client API, an extension with the same name as a built-in service, like Deezer, says that it's the extension. And when the copy you picked takes too long to start, `playbackAttempts` says so.
 - Songs you add to your library carry the usual explicit or clean mark in their file, if the service says which one it is.
 - A linked playlist opens fast however long it is, its songs keep their names next to a narrow panel, and **Set the playlist's cover** gives a Jellyfin playlist the cover from its source. The playlist's menu is sorted into groups, too.
 - Paxsenix is back as a lyrics source. It has Apple Music's lyrics with word timing, free and without an account, and steps in when Zarz-LRC is busy.
@@ -38,6 +39,8 @@
 - When Allstarr restarts while you're in the dashboard, it says so, instead of the browser's "Load failed".
 - Sources is right about Deezer and Qobuz more often. Downloads stayed at "Not verified" forever. Now a test song in the quality you set proves them, and if your account only gets lower quality, it says so: Allstarr doesn't save songs from an account like that. A few failed requests don't leave playlists at "Not working" until somebody presses Test, and old alerts go away by themselves when the source works again or you've removed it.
 - Searches from extensions don't come back empty because of one odd character. When a title or description had an invisible line break in it, Allstarr threw away the service's whole answer. Spotify's search was hit the most.
+- Extensions run on a newer script engine. The old one had a security hole that an extension made to do harm could have used to run its own programs on your server, so update if you use extensions. They're also quicker now.
+- A sign-in under **Sources** isn't shown as failing any more because Allstarr itself stopped waiting for a slow search.
 - Extensions leave a service alone when it asks for a pause. Some of them kept asking for up to an hour after Qobuz or Beatport had said to wait, and Apple Music's searches sat there until their time ran out. Now Allstarr waits as long as the service said, uses your other sources meanwhile, and a search that worked on its second try isn't thrown away.
 - lrc.red's lyrics belong to the song you play. Allstarr took the first one it listed, which could be the version with a guest. Now title, artist, version and length have to agree.
 - Feishin and other Subsonic apps get more right. Albums an artist only guests on show up under Appears On, singles, EPs and compilations carry their name, an artist's top songs include the ones from your services, background vocals and a second singer keep their own word timing, and a service song your app can't play as it is gets converted instead of failing.

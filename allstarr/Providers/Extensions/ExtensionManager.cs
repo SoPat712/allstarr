@@ -839,19 +839,6 @@ public class ExtensionSandbox
 
     private static IEnumerable<string> HostScriptTexts()
     {
-        // JSON allows the two Unicode line separators inside a string, and services send them in titles and descriptions.
-        // The engine's own reader stops there and gives up the whole answer, so it gets them in their escaped form.
-        yield return """
-            (function() {
-              var read = JSON.parse;
-              Object.defineProperty(JSON, 'parse', { configurable: true, writable: true, enumerable: false, value: function parse(text, reviver) {
-                var json = String(text);
-                if (json.indexOf('\u2028') >= 0) json = json.replaceAll('\u2028', '\\u2028');
-                if (json.indexOf('\u2029') >= 0) json = json.replaceAll('\u2029', '\\u2029');
-                return read.call(JSON, json, reviver);
-              } });
-            })();
-            """;
         yield return "var _allstarrDefaultSettings = JSON.parse(_allstarrSettingsJson); var _allstarrSettingKeys = JSON.parse(_allstarrSettingKeysJson);";
         yield return "var _registeredExtension = null; function registerExtension(obj) { _registeredExtension = obj; }";
         yield return "const log = { info: function(...args) { host.Log('info', args.join(' ')); }, warn: function(...args) { host.Log('warn', args.join(' ')); }, error: function(...args) { host.Log('error', args.join(' ')); }, debug: function(...args) { host.Log('debug', args.join(' ')); } };";
@@ -928,6 +915,13 @@ public class ExtensionSandbox
             options.LimitMemory(512L * 1024 * 1024);
             // Bound execution by the invocation deadline; large catalog traversals can exceed a statement quota.
             options.Constraints.Constraints.Add(new ExtensionInvocationBudget.ExecutionConstraint());
+            // An extension is somebody else's code: recursion inside the engine's own functions, which the limit above does
+            // not count, ends in an error the script can catch instead of ending the process.
+            options.Constraints.StackOverflowGuard = true;
+            // Scripts treat bytes from the host as an ordinary array of their own: they add to it, cut it and keep it.
+            options.Interop.ArrayConversion = ArrayConversionMode.Copy;
+            // A kept wrapper would hold on to the last answers, each up to 4 MiB, for as long as the engine lives.
+            options.Interop.CacheRecentObjectWrappers = false;
         });
         engine.SetValue("host", _hostBridge);
         engine.SetValue("_allstarrSpotiFlacCompatibility", _isSpotiFlac);

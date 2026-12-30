@@ -51,6 +51,45 @@ public sealed partial class ExtensionCapabilityAdapterTests
     }
 
     [Fact]
+    public void HostAnswers_GiveAScriptNoWayToDotNetTypes()
+    {
+        using var result = ProbeHost("""
+            var response = http.get('https://api.example.test/metadata');
+            var bytes = host.Base64Decode('AAEC');
+            var reached = [];
+            [['host', host], ['answer', response], ['headers', response.headers], ['bytes', bytes]].forEach(function(entry) {
+              ['GetType', 'KeyCollection', 'ValueCollection', 'Enumerator', 'InvokeMember', 'Assembly', 'Module'].forEach(function(name) {
+                var value; try { value = entry[1][name]; } catch (error) { value = undefined; }
+                if (value !== undefined && value !== null) reached.push(entry[0] + '.' + name);
+              });
+            });
+            return { reached: reached, clr: typeof System, importer: typeof importNamespace };
+            """, new JsonAnswerHandler("{}"));
+
+        Assert.Empty(result.RootElement.GetProperty("reached").EnumerateArray().Select(item => item.GetString()));
+        Assert.Equal("undefined", result.RootElement.GetProperty("clr").GetString());
+        Assert.Equal("undefined", result.RootElement.GetProperty("importer").GetString());
+    }
+
+    [Fact]
+    public void HostBytes_AreAnArrayTheScriptOwns()
+    {
+        using var result = ProbeHost("""
+            var first = host.Base64Decode('AAEC');
+            var isArray = Array.isArray(first);
+            first.push(3); first[0] = 9;
+            var again = host.Base64Decode('AAEC');
+            return { isArray: isArray, first: first, again: again, joined: [7].concat(first), text: host.Utf8Decode(first.slice(1, 3).concat([65])) };
+            """);
+
+        Assert.True(result.RootElement.GetProperty("isArray").GetBoolean());
+        Assert.Equal([9, 1, 2, 3], result.RootElement.GetProperty("first").EnumerateArray().Select(item => item.GetInt32()));
+        Assert.Equal([0, 1, 2], result.RootElement.GetProperty("again").EnumerateArray().Select(item => item.GetInt32()));
+        Assert.Equal([7, 9, 1, 2, 3], result.RootElement.GetProperty("joined").EnumerateArray().Select(item => item.GetInt32()));
+        Assert.Equal("\u0001\u0002A", result.RootElement.GetProperty("text").GetString());
+    }
+
+    [Fact]
     public void HttpCookies_PreserveSeparateResponseValuesAndStayWithinOneRuntime()
     {
         var handler = new CookieContractHandler();

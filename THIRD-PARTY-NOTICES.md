@@ -60,11 +60,11 @@ come with Entity Framework Core's design-time package, which the project copies 
 
 | Package | Version | License |
 | --- | --- | --- |
-| [Acornima](https://github.com/adams85/acornima) | 1.6.2 | BSD-3-Clause |
+| [Acornima](https://github.com/adams85/acornima) | 1.9.3 | BSD-3-Clause |
 | [BouncyCastle.Cryptography](https://www.bouncycastle.org/stable/nuget/csharp/website) | 2.6.2 | MIT |
 | [Cronos](https://github.com/HangfireIO/Cronos) | 0.11.1 | MIT |
 | [Humanizer.Core](https://github.com/Humanizr/Humanizer) | 2.14.1 | MIT |
-| [Jint](https://github.com/sebastienros/jint) | 4.11.0 | BSD-2-Clause |
+| [Jint](https://github.com/sebastienros/jint) | 4.19.0 | BSD-2-Clause |
 | [Microsoft.AspNetCore.Authentication.OpenIdConnect](https://asp.net/) | 10.0.9 | MIT |
 | [Microsoft.AspNetCore.OpenApi](https://asp.net/) | 10.0.9 | MIT |
 | [Microsoft.Build.Framework](http://go.microsoft.com/fwlink/?LinkId=624683) | 18.0.2 | MIT |
