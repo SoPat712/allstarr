@@ -113,15 +113,10 @@ public sealed class KaraokeModelService : IKaraokeModelService, IHostedService, 
     private void CheckFolderMtime()
     {
         if (!_initialScanCompleted || _disposed) return;
+        // Noted before the scan, so the requests that come while it reads the models don't each queue another one.
         var current = GetFolderMtimeFingerprint();
-        if (current != _lastMtimeFingerprint)
-        {
-            _ = Task.Run(() =>
-            {
-                if (_disposed) return;
-                try { _ = ScanAsync(_cts.Token); } catch { }
-            });
-        }
+        if (Interlocked.Exchange(ref _lastMtimeFingerprint, current) != current)
+            _ = Task.Run(() => ScanAsync(_cts.Token), CancellationToken.None);
     }
 
     private long GetFolderMtimeFingerprint()
