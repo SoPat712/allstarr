@@ -216,7 +216,6 @@ public class AdminAuthenticationMiddlewareTests
     [InlineData("/api/admin/media-targets", "GET")]
     [InlineData("/api/admin/media-targets/019f48f2-5f28-7b11-b42d-0d9b76b73b40/playlists", "GET")]
     [InlineData("/api/admin/library-index/counts", "GET")]
-    [InlineData("/api/admin/library-index/enqueue", "POST")]
     [InlineData("/api/admin/playlist-links", "GET")]
     [InlineData("/api/admin/playlist-links", "POST")]
     [InlineData("/api/admin/playlist-links/019f48f2-5f28-7b11-b42d-0d9b76b73b40", "PUT")]

@@ -1,5 +1,3 @@
-using allstarr.Core.Jobs;
-using allstarr.Core.Identity;
 using allstarr.Core.Matching;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
@@ -16,41 +14,8 @@ namespace allstarr.Controllers;
 [ServiceFilter(typeof(AdminPortFilter))]
 public sealed class LibraryIndexController(
     IDbContextFactory<AllstarrDbContext> contextFactory,
-    DurableJobQueue jobs,
     IBackendLibraryAccessResolver libraryAccess) : ControllerBase
 {
-    [HttpPost("enqueue")]
-    public async Task<IActionResult> Enqueue([FromBody] EnqueueLibraryIndexRequest request, CancellationToken cancellationToken)
-    {
-        if (!TrySession(out var session, out var error)) return error!;
-        if (request.PageSize is < 1 or > 500)
-            return BadRequest(new { error = "PageSize must be between 1 and 500" });
-        var backendLibraryId = NormalizeBackendLibrary(request.BackendLibraryId);
-        await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
-        var backendType = session!.BackendType.Trim().ToLowerInvariant();
-        var identity = await db.Users.AsNoTracking().Where(item => item.Enabled && item.IsAdmin &&
-            item.Id == session.AllstarrUserId && item.BackendType == backendType &&
-            item.BackendInstanceId == session.BackendInstanceId && item.BackendPrincipalId == session.UserId)
-            .OrderByDescending(item => item.LastSeenAt).FirstOrDefaultAsync(cancellationToken);
-        if (identity == null) return StatusCode(403, new { error = "The linked backend identity is unavailable" });
-        if (backendType is "subsonic" or "navidrome" or "opensubsonic")
-        {
-            if (!request.CredentialReferenceId.HasValue) return BadRequest(new { error = "Subsonic indexing requires CredentialReferenceId" });
-            var valid = await db.SecretReferences.AsNoTracking().AnyAsync(item => item.Id == request.CredentialReferenceId &&
-                item.UserId == identity.Id &&
-                item.RevokedAt == null && item.Purpose == BackendCredentialScope.SubsonicPurpose, cancellationToken);
-            if (!valid) return BadRequest(new { error = "CredentialReferenceId is unavailable for this user" });
-        }
-        var generation = request.Generation ?? DateTimeOffset.UtcNow.UtcTicks;
-        var libraryKey = backendLibraryId == null ? "all" : $"library:{backendLibraryId}";
-        var result = await jobs.EnqueueLibraryIndexAsync(new DurableJobEnqueueRequest<LibraryIndexJobPayload>(
-            "library.index", $"library-index:{session.AllstarrUserId:N}:{identity.BackendInstanceId}:{libraryKey}:{generation}",
-            new(backendLibraryId, identity.BackendInstanceId, identity.BackendPrincipalId, request.CredentialReferenceId, request.PageSize),
-            session.AllstarrUserId,
-            CorrelationId: HttpContext.TraceIdentifier), cancellationToken);
-        return Accepted(new { jobId = result.JobId, created = result.Created, generation });
-    }
-
     [HttpGet("counts")]
     public async Task<IActionResult> Counts([FromQuery] string? backendLibraryId, CancellationToken cancellationToken)
     {
@@ -110,9 +75,3 @@ public sealed class LibraryIndexController(
     private static string? NormalizeBackendLibrary(string? backendLibraryId) =>
         string.IsNullOrWhiteSpace(backendLibraryId) ? null : backendLibraryId.Trim();
 }
-
-public sealed record EnqueueLibraryIndexRequest(
-    string? BackendLibraryId = null,
-    Guid? CredentialReferenceId = null,
-    int PageSize = 200,
-    long? Generation = null);

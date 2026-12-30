@@ -1,14 +1,10 @@
 using System.Text.Json;
 using allstarr.Controllers;
-using allstarr.Core.Jobs;
-using allstarr.Core.Matching;
-using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Tests;
 
@@ -19,7 +15,6 @@ public sealed class LibraryIndexControllerTests : IAsyncLifetime
     private readonly DateTimeOffset _now = new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero);
     private SqliteTestDatabase _database = null!;
     private TestDbContextFactory _factory = null!;
-    private DurableJobQueue _queue = null!;
     private TestBackendLibraryAccess _access = null!;
 
     public async Task InitializeAsync()
@@ -29,94 +24,21 @@ public sealed class LibraryIndexControllerTests : IAsyncLifetime
         await using var db = await _factory.CreateDbContextAsync();
         db.Users.AddRange(User(_viewerId, "viewer", true), User(_indexOwnerId, "index-owner"));
         await db.SaveChangesAsync();
-        var options = new DurableJobOptions();
-        _queue = new DurableJobQueue(_factory, options, new JobPayloadPolicy(options), new SystemPlatformClock());
         _access = new TestBackendLibraryAccess(_factory, "music", "secondary");
     }
 
     [Fact]
-    public async Task NonAdministratorCannotEnqueueOrReadCounts()
+    public async Task NonAdministratorCannotReadCounts()
     {
-        var controller = Controller(admin: false);
-
         Assert.Equal(StatusCodes.Status403Forbidden,
-            Assert.IsType<ObjectResult>(await controller.Enqueue(new(), CancellationToken.None)).StatusCode);
-        Assert.Equal(StatusCodes.Status403Forbidden,
-            Assert.IsType<ObjectResult>(await controller.Counts(null, CancellationToken.None)).StatusCode);
-        await using var db = await _factory.CreateDbContextAsync();
-        Assert.Empty(await db.Jobs.ToListAsync());
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("  ")]
-    public async Task EnqueueNormalizesAllLibrariesAndReusesTheSameGeneration(string? backendLibraryId)
-    {
-        var controller = Controller();
-        var first = Assert.IsType<AcceptedResult>(await controller.Enqueue(
-            new(Generation: 42), CancellationToken.None));
-        var repeat = Assert.IsType<AcceptedResult>(await controller.Enqueue(
-            new(backendLibraryId, Generation: 42), CancellationToken.None));
-
-        using var firstJson = JsonDocument.Parse(JsonSerializer.Serialize(first.Value));
-        using var repeatJson = JsonDocument.Parse(JsonSerializer.Serialize(repeat.Value));
-        Assert.Equal(firstJson.RootElement.GetProperty("jobId").GetGuid(),
-            repeatJson.RootElement.GetProperty("jobId").GetGuid());
-        Assert.False(repeatJson.RootElement.GetProperty("created").GetBoolean());
-        await using var db = await _factory.CreateDbContextAsync();
-        var job = Assert.Single(await db.Jobs.ToListAsync());
-        Assert.Equal(_viewerId, job.OwnerUserId);
-        Assert.EndsWith(":backend:all:42", job.IdempotencyKey);
-        var payload = JsonSerializer.Deserialize<LibraryIndexJobPayload>(job.PayloadJson)!;
-        Assert.Null(payload.BackendLibraryId);
-        Assert.Equal("backend", payload.BackendInstanceId);
-        Assert.Equal("viewer", payload.BackendPrincipalId);
+            Assert.IsType<ObjectResult>(await Controller(admin: false).Counts(null, CancellationToken.None)).StatusCode);
     }
 
     [Fact]
-    public async Task EnqueueTrimsExplicitLibraryInPayloadScopeAndKey()
+    public async Task CountsRequireTheExactLinkedBackendPrincipal()
     {
-        Assert.IsType<AcceptedResult>(await Controller().Enqueue(new(" music ", Generation: 42), CancellationToken.None));
-
-        await using var db = await _factory.CreateDbContextAsync();
-        var job = Assert.Single(await db.Jobs.ToListAsync());
-        Assert.Equal(_viewerId, job.OwnerUserId);
-        Assert.Equal("music", JsonSerializer.Deserialize<LibraryIndexJobPayload>(job.PayloadJson)!.BackendLibraryId);
-        Assert.EndsWith(":backend:library:music:42", job.IdempotencyKey);
-    }
-
-    [Fact]
-    public async Task EnqueueReusesActiveScopeAcrossGenerationsButKeepsExplicitLibrariesSeparate()
-    {
-        var controller = Controller();
-        await controller.Enqueue(new(Generation: 42), CancellationToken.None);
-        await controller.Enqueue(new(Generation: 43), CancellationToken.None);
-        await controller.Enqueue(new("music", Generation: 43), CancellationToken.None);
-
-        await using var db = await _factory.CreateDbContextAsync();
-        Assert.Equal(2, await db.Jobs.CountAsync());
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(501)]
-    public async Task EnqueueRejectsInvalidPageSize(int pageSize)
-    {
-        Assert.IsType<BadRequestObjectResult>(await Controller().Enqueue(new(PageSize: pageSize), CancellationToken.None));
-        await using var db = await _factory.CreateDbContextAsync();
-        Assert.Empty(await db.Jobs.ToListAsync());
-    }
-
-    [Fact]
-    public async Task EnqueueAndCountsRequireTheExactLinkedBackendPrincipal()
-    {
-        var controller = Controller(principal: "unlinked");
-
         Assert.Equal(StatusCodes.Status403Forbidden,
-            Assert.IsType<ObjectResult>(await controller.Enqueue(new(), CancellationToken.None)).StatusCode);
-        Assert.Equal(StatusCodes.Status403Forbidden,
-            Assert.IsType<ObjectResult>(await controller.Counts(null, CancellationToken.None)).StatusCode);
+            Assert.IsType<ObjectResult>(await Controller(principal: "unlinked").Counts(null, CancellationToken.None)).StatusCode);
     }
 
     [Theory]
@@ -238,7 +160,7 @@ public sealed class LibraryIndexControllerTests : IAsyncLifetime
             ExpiresAtUtc = _now.UtcDateTime.AddHours(1),
             LastSeenUtc = _now.UtcDateTime
         };
-        return new LibraryIndexController(_factory, _queue, _access)
+        return new LibraryIndexController(_factory, _access)
         {
             ControllerContext = new ControllerContext { HttpContext = httpContext }
         };
