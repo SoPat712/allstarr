@@ -316,27 +316,16 @@ public sealed partial class ProtocolRouteFixtureTests
     [Fact]
     public void SimilarAlbumsCacheEvictsTheOldestEntriesPastTheCap()
     {
-        var prefix = "cap-" + Guid.NewGuid().ToString("N") + "-";
-        var expired = prefix + "expired";
-        // Tests running alongside share this cache, so this test overfills it with its own entries. They are older
-        // than other tests' fresh entries, so the trim takes these first and keys[0] goes whatever else is cached.
-        var keys = Enumerable.Range(0, SimilarAlbumsReader.MaxCacheEntries + 1).Select(index => prefix + index.ToString("D4")).ToArray();
-        try
-        {
-            SimilarAlbumsReader.PutCacheForTests(expired, DateTimeOffset.UnixEpoch);
-            var start = DateTimeOffset.UtcNow.AddSeconds(-90);
-            for (var index = 0; index < keys.Length; index++)
-                SimilarAlbumsReader.PutCacheForTests(keys[index], start.AddMilliseconds(index));
-            SimilarAlbumsReader.TrimCacheForTests();
-            Assert.False(SimilarAlbumsReader.ContainsCacheForTests(expired));
-            Assert.False(SimilarAlbumsReader.ContainsCacheForTests(keys[0]));
-            Assert.True(SimilarAlbumsReader.ContainsCacheForTests(keys[^1]));
-        }
-        finally
-        {
-            SimilarAlbumsReader.RemoveCacheForTests(expired);
-            foreach (var key in keys) SimilarAlbumsReader.RemoveCacheForTests(key);
-        }
+        var recent = new SimilarAlbumsReader.RecentAnswers();
+        var start = DateTimeOffset.UtcNow;
+        void Add(string key, DateTimeOffset at) => recent.Add(key, new(at, new(key, null, []), []), at);
+        Add("expired", DateTimeOffset.UnixEpoch);
+        for (var index = 0; index <= SimilarAlbumsReader.RecentAnswers.Capacity; index++) Add($"album-{index}", start.AddMilliseconds(index));
+
+        Assert.Null(recent.Find("expired", DateTimeOffset.UnixEpoch));
+        Assert.Null(recent.Find("album-0", start));
+        Assert.NotNull(recent.Find("album-1", start));
+        Assert.NotNull(recent.Find($"album-{SimilarAlbumsReader.RecentAnswers.Capacity}", start));
     }
 
     private static EffectiveProviderPolicySnapshot SimilarPolicy(bool clean, string[] metadata, ProviderUseMode deezer) => new(

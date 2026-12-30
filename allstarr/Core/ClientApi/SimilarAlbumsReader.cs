@@ -27,11 +27,10 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
     private const int Lookups = 4;
     private static readonly TimeSpan RelatedStagger = TimeSpan.FromMilliseconds(500);
     private const int ArtistAlbumSample = 24;
-    internal const int MaxCacheEntries = 500;
     private static readonly TimeSpan FreshFor = TimeSpan.FromMinutes(2);
     private static readonly object NativeItemsKey = new();
-    private static readonly ConcurrentDictionary<string, CachedSimilar> Recent = new();
-    private sealed record CachedSimilar(DateTimeOffset At, ClientSimilarAlbums Value, Dictionary<string, JsonElement> Native);
+    private static readonly RecentAnswers Recent = new();
+    internal sealed record CachedSimilar(DateTimeOffset At, ClientSimilarAlbums Value, Dictionary<string, JsonElement> Native);
 
     private sealed record Seed(string Title, string Artist, Dictionary<string, string> ArtistIds);
 
@@ -49,7 +48,7 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
         var libraryKey = db?.FeedReadKey(execution, "library-similar", access);
         var key = CacheKey(owner, execution.BackendInstanceId, itemId, limit, execution.Policy, metadata) +
             $"|v2|{execution.Protocol}|{execution.VerifiedBackendPrincipalId}|{fields}|{libraryKey}";
-        if (access?.Succeeded != false && Recent.TryGetValue(key, out var cached) && clock.GetUtcNow() - cached.At < FreshFor)
+        if (access?.Succeeded != false && Recent.Find(key, clock.GetUtcNow()) is { } cached)
         {
             RequestTiming.Current?.NoteCache(true);
             http.Items[NativeItemsKey] = cached.Native;
@@ -129,8 +128,7 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
         if (!token.IsCancellationRequested && Volatile.Read(ref cacheable) != 0 && access?.Succeeded != false && libraryKey == db?.FeedReadKey(execution, "library-similar", access))
         {
             var entry = new CachedSimilar(clock.GetUtcNow(), result, native);
-            Recent[key] = entry;
-            TrimCache(clock.GetUtcNow());
+            Recent.Add(key, entry, clock.GetUtcNow());
             if (applicationCache != null) await applicationCache.SetAsync(persistedKey, entry, FreshFor);
         }
         return result;
@@ -174,15 +172,24 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
         return $"{clean}|{deezer}|{string.Join(',', consulted)}";
     }
 
-    private static void TrimCache(DateTimeOffset? at = null)
+    internal sealed class RecentAnswers
     {
-        var now = at ?? DateTimeOffset.UtcNow;
-        foreach (var stale in Recent.Where(item => now - item.Value.At >= FreshFor).Select(item => item.Key).ToArray())
-            Recent.TryRemove(stale, out _);
-        var overflow = Recent.Count - MaxCacheEntries;
-        if (overflow <= 0) return;
-        foreach (var oldest in Recent.OrderBy(item => item.Value.At).Take(overflow).Select(item => item.Key).ToArray())
-            Recent.TryRemove(oldest, out _);
+        internal const int Capacity = 500;
+        private readonly ConcurrentDictionary<string, CachedSimilar> answers = new();
+
+        public CachedSimilar? Find(string key, DateTimeOffset now) =>
+            answers.TryGetValue(key, out var answer) && now - answer.At < FreshFor ? answer : null;
+
+        public void Add(string key, CachedSimilar answer, DateTimeOffset now)
+        {
+            answers[key] = answer;
+            foreach (var stale in answers.Where(item => now - item.Value.At >= FreshFor).Select(item => item.Key).ToArray())
+                answers.TryRemove(stale, out _);
+            var overflow = answers.Count - Capacity;
+            if (overflow <= 0) return;
+            foreach (var oldest in answers.OrderBy(item => item.Value.At).Take(overflow).Select(item => item.Key).ToArray())
+                answers.TryRemove(oldest, out _);
+        }
     }
 
     private async Task<Seed> SeedAsync(HttpContext http, ProtocolExecutionContext execution, string itemId, Task<JsonElement[]?> library)
@@ -447,9 +454,4 @@ public sealed class SimilarAlbumsReader(IProtocolProviderGateway providers, Save
     private static bool SameName(string? first, string? second) =>
         !string.IsNullOrWhiteSpace(first) && !string.IsNullOrWhiteSpace(second) &&
         FuzzyMatcher.NormalizeForMatching(first) == FuzzyMatcher.NormalizeForMatching(second);
-
-    internal static bool ContainsCacheForTests(string key) => Recent.ContainsKey(key);
-    internal static void PutCacheForTests(string key, DateTimeOffset at) => Recent[key] = new(at, new(key, null, []), new());
-    internal static void RemoveCacheForTests(string key) => Recent.TryRemove(key, out _);
-    internal static void TrimCacheForTests() => TrimCache();
 }
