@@ -711,6 +711,67 @@ public sealed partial class AdminUiActivityTests
         Assert.Equal(rawMessage, (await check.ExtensionLogs.SingleAsync(item => item.Id == logId)).Message);
     }
 
+    [Fact]
+    public async Task Activity_PagesExtensionLogsOfSeveralExtensionsNewestFirstWithoutGapsOrRepeats()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        var factory = new TestDbContextFactory(database.Options);
+        var owner = Guid.CreateVersion7();
+        var now = DateTimeOffset.UtcNow;
+        var logs = new List<ExtensionLogRecord>();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Users.Add(TestRows.User(owner, "owner", "Owner", admin: true));
+            // One extension with two versions and another one; three lines share each moment.
+            foreach (var (extension, version) in new[] { ("fixture-one", "1.0.0"), ("fixture-one", "1.1.0"), ("fixture-two", "1.0.0") })
+            {
+                var package = Guid.CreateVersion7();
+                db.ExtensionPackages.Add(new ExtensionPackageRecord
+                {
+                    Id = package,
+                    ExtensionId = extension,
+                    DisplayName = "Fixture",
+                    Version = version,
+                    SdkVersion = "1",
+                    Sha256 = new string('a', 64),
+                    ContentSha256 = new string('b', 64),
+                    PackagePath = $"/tmp/{extension}-{version}",
+                    ManifestJson = "{}",
+                    State = ExtensionPackageState.Disabled,
+                    StagedAt = now
+                });
+                logs.AddRange(Enumerable.Range(0, 20).Select(index => new ExtensionLogRecord
+                {
+                    Id = Guid.NewGuid(),
+                    ExtensionPackageId = package,
+                    ExtensionId = extension,
+                    Level = "info",
+                    EventCode = "runtime.log",
+                    Message = "Fixture line",
+                    CorrelationId = "fixture",
+                    CreatedAt = now.AddMinutes(-index)
+                }));
+            }
+            db.ExtensionLogs.AddRange(logs);
+            await db.SaveChangesAsync();
+        }
+        var matches = new TrackMatchCommandService(factory, new TrackMatchDecisionEngine(), new ProviderAccountResolver(factory),
+            new SystemPlatformClock(), Mock.Of<IBackendLibraryAccessResolver>());
+
+        var shown = new List<string>();
+        var (before, beforeId) = ((DateTimeOffset?)null, (Guid?)null);
+        for (var more = true; more;)
+        {
+            var page = Assert.IsType<AdminUiActivityPage>(Assert.IsType<OkObjectResult>(await Controller(factory, matches, owner)
+                .GetDashboardActivity(limit: 7, before: before, beforeId: beforeId, scope: "everyone")).Value);
+            shown.AddRange(page.Items.Select(item => item.Id));
+            (more, before, beforeId) = (page.HasMore, page.NextCursor, Guid.TryParse(page.NextCursorId, out var id) ? id : null);
+        }
+
+        Assert.Equal(logs.OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id.ToString("N"), StringComparer.Ordinal)
+            .Select(item => item.Id.ToString("N")), shown);
+    }
+
     private static FavoriteEventRecord FavoriteEvent(Guid id, Guid owner, Guid jobId, string itemId) => new()
     {
         Id = id,

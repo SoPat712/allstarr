@@ -61,12 +61,7 @@ internal sealed class DashboardActivityReader(
         Mark("matches");
         var audits = await ReadAuditsAsync(context);
         Mark("audits");
-        var extensionLogs = await context.ExtensionLogs.AsNoTracking()
-            .Where(item => request.Everyone && (!request.Before.HasValue || item.CreatedAt < request.Before.Value ||
-                (item.CreatedAt == request.Before.Value && request.BeforeId.HasValue && item.Id.CompareTo(request.BeforeId.Value) < 0)))
-            .OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id)
-            .Take(_scanLimit)
-            .ToListAsync(cancellationToken);
+        var extensionLogs = await ReadExtensionLogsAsync(context);
         Mark("extension logs");
         var downloadArtifacts = await context.ProviderDownloadArtifacts.AsNoTracking()
             .Where(item => (request.Everyone || item.OwnerUserId == request.UserId) &&
@@ -196,6 +191,22 @@ internal sealed class DashboardActivityReader(
         if (householdEvents.Count == 0) return audits;
         return audits.Concat(householdEvents).OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id)
             .Take(_scanLimit).ToList();
+    }
+
+    // Only the index by extension keeps these in time order, so the newest are read per extension and merged; reading all
+    // extensions at once walks the whole table.
+    private async Task<List<ExtensionLogRecord>> ReadExtensionLogsAsync(AllstarrDbContext context)
+    {
+        if (!request.Everyone) return [];
+        var newest = new List<ExtensionLogRecord>();
+        foreach (var extensionId in await context.ExtensionPackages.Select(item => item.ExtensionId).Distinct().ToArrayAsync(cancellationToken))
+            newest.AddRange(await context.ExtensionLogs.AsNoTracking()
+                .Where(item => item.ExtensionId == extensionId && (!request.Before.HasValue || item.CreatedAt < request.Before.Value ||
+                    (item.CreatedAt == request.Before.Value && request.BeforeId.HasValue && item.Id.CompareTo(request.BeforeId.Value) < 0)))
+                .OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id)
+                .Take(_scanLimit)
+                .ToListAsync(cancellationToken));
+        return newest.OrderByDescending(item => item.CreatedAt).ThenByDescending(item => item.Id).Take(_scanLimit).ToList();
     }
 
     // The jobs that audit events, downloads and playlist runs belong to, so their rows can be named after them.
