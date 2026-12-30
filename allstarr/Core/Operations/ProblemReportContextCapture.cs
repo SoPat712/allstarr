@@ -1,12 +1,12 @@
-using allstarr.Core.Playback;
-using allstarr.Core.Providers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
+using allstarr.Core.Playback;
 using allstarr.Core.Protocols;
+using allstarr.Core.Providers;
 using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,50 +20,9 @@ public sealed partial class ProblemReportService
         var now = clock.UtcNow;
         if (selector == null) return new(1, now, null, null, null, null, null, []);
         var selectedItemId = selector.ItemId;
-        var owner = actor;
-        PlaybackActivityState? activity = null;
-        if (selector.Playback is { } selected)
-        {
-            if (selected.SubjectUserId != actor.Id && !actor.IsAdmin) throw ProblemReportException.Missing();
-            owner = await db.Users.AsNoTracking().SingleOrDefaultAsync(item => item.Id == selected.SubjectUserId && item.Enabled &&
-                item.BackendType == actor.BackendType && item.BackendInstanceId == actor.BackendInstanceId, token)
-                ?? throw ProblemReportException.Missing();
-            activity = playbackSources.SelectMany(source => source.GetActivePlaybackStates(TimeSpan.FromMinutes(5)))
-                .Where(item => item.UserId == owner.Id && item.DeviceId == selected.DeviceId && SameItem(item.ItemId, selectedItemId!) &&
-                    item.LastActivity.ToUniversalTime() >= now.AddMinutes(-5).UtcDateTime && item.LastActivity.ToUniversalTime() <= now.UtcDateTime)
-                .OrderByDescending(item => item.LastActivity).FirstOrDefault() ?? throw ProblemReportException.Missing();
-        }
-
-        var snapshotQuery = db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.ResourceKind == "track" &&
-            item.Protocol == actor.BackendType && item.BackendInstanceId == actor.BackendInstanceId);
-        var metadataOwner = owner;
-        ExternalMetadataSnapshotRecord? snapshot;
+        var (owner, activity) = await SelectPlaybackAsync(db, actor, selector, now, token);
         var external = selectedItemId == null ? null : ExternalPlaybackMetadataResolver.ParseTrackIdentity(selectedItemId);
-        if (selector.ExternalSnapshotId.HasValue)
-        {
-            snapshot = await snapshotQuery.SingleOrDefaultAsync(item => item.Id == selector.ExternalSnapshotId &&
-                (actor.IsAdmin || item.OwnerUserId == actor.Id), token) ?? throw ProblemReportException.Missing();
-            var snapshotOwner = await db.Users.AsNoTracking().SingleOrDefaultAsync(item => item.Id == snapshot.OwnerUserId && item.Enabled &&
-                item.BackendType == snapshot.Protocol && item.BackendInstanceId == snapshot.BackendInstanceId &&
-                item.BackendPrincipalId == snapshot.BackendPrincipalId, token) ?? throw ProblemReportException.Missing();
-            metadataOwner = snapshotOwner;
-            if (snapshot.ProviderAccountId.HasValue && await CurrentAccountAsync(db, snapshot.ProviderAccountId.Value, snapshot.ProviderId, snapshotOwner.Id, token) == null)
-                throw ProblemReportException.Missing();
-        }
-        else if (external != null && external.Value.Provider != "allstarr")
-        {
-            var provider = NormalizeProvider(external.Value.Provider);
-            var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(external.Value.ExternalId)));
-            var candidates = await snapshotQuery.Where(item => item.OwnerUserId == owner.Id && item.BackendPrincipalId == owner.BackendPrincipalId &&
-                item.ExternalIdHash == hash).OrderByDescending(item => item.RetrievedAt).Take(32).ToArrayAsync(token);
-            snapshot = null;
-            foreach (var candidate in candidates.Where(item => NormalizeProvider(item.ProviderId) == provider))
-                if (!candidate.ProviderAccountId.HasValue || await CurrentAccountAsync(db, candidate.ProviderAccountId.Value, candidate.ProviderId, owner.Id, token) != null)
-                { snapshot = candidate; break; }
-            if (snapshot == null && activity == null && !await CanReferenceProviderAsync(db, owner, provider, token))
-                throw ProblemReportException.Missing();
-        }
-        else snapshot = null;
+        var (snapshot, metadataOwner) = await SelectSnapshotAsync(db, actor, owner, selector, external, activity != null, token);
 
         var decision = snapshot == null ? null : await db.TrackMatches.AsNoTracking().Where(item =>
             item.OwnerUserId == snapshot.OwnerUserId && item.ExternalSnapshotId == snapshot.Id)
@@ -76,48 +35,12 @@ public sealed partial class ProblemReportService
         var authority = snapshot == null ? new ManualTrackOverrideLayers(null, null) :
             await ManualTrackOverrides.ReadAsync(db, snapshot, owner.Id, token);
 
-        LibraryTrackRecord? library = null;
         var nativeSelection = external == null && selectedItemId != null;
-        if (nativeSelection && selectedItemId != null)
-        {
-            try
-            {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-                timeout.CancelAfter(TimeSpan.FromSeconds(1));
-                var access = await libraryAccess.ResolveUserAsync(actor.Id, timeout.Token);
-                if (access.Context?.Principal?.UserId == actor.Id && access.Context.BackendInstanceId == actor.BackendInstanceId &&
-                    access.Context.VerifiedBackendPrincipalId == actor.BackendPrincipalId &&
-                    access.Context.Protocol.ToString().ToLowerInvariant() == actor.BackendType)
-                {
-                    var accessible = LibraryTrackAccess.Query(db, access);
-                    var candidateIds = Guid.TryParse(selectedItemId, out var parsedNative)
-                        ? new[] { selectedItemId, parsedNative.ToString("N"), parsedNative.ToString("D") }
-                        : [selectedItemId];
-                    library = await accessible.FirstOrDefaultAsync(item => candidateIds.Contains(item.BackendItemId), timeout.Token);
-                }
-            }
-            catch (Exception error) when (error is not (OutOfMemoryException or ProblemReportException))
-            {
-            }
-            if (library == null && external == null && snapshot == null) throw ProblemReportException.Missing();
-        }
-        Guid? canonical = library?.CanonicalRecordingId ?? decision?.CanonicalRecordingId ?? identity?.CanonicalRecordingId;
-        ProblemReportContext? canonicalContext = null;
-        if (external?.Provider == "allstarr")
-        {
-            var recording = await db.CanonicalRecordings.AsNoTracking().SingleOrDefaultAsync(item => item.PublicId == selectedItemId, token);
-            if (recording == null) throw ProblemReportException.Missing();
-            // Resolve only evidence belonging to the viewer; a public recording ID is not account access.
-            var ownedSnapshot = await snapshotQuery.Where(item => item.OwnerUserId == owner.Id && item.BackendPrincipalId == owner.BackendPrincipalId &&
-                db.TrackMatches.Any(match => match.ExternalSnapshotId == item.Id && match.OwnerUserId == owner.Id && match.CanonicalRecordingId == recording.Id))
-                .OrderByDescending(item => item.RetrievedAt).Select(item => (Guid?)item.Id).FirstOrDefaultAsync(token);
-            if (ownedSnapshot.HasValue)
-            {
-                canonicalContext = await CaptureAsync(db, actor, new(ExternalSnapshotId: ownedSnapshot), token);
-                canonical = canonicalContext.Song?.CanonicalRecordingId;
-            }
-            else throw ProblemReportException.Missing();
-        }
+        var library = nativeSelection ? await SelectLibraryTrackAsync(db, actor, selectedItemId!, token) : null;
+        if (nativeSelection && library == null && snapshot == null) throw ProblemReportException.Missing();
+        var canonicalContext = external?.Provider == "allstarr" ? await CanonicalContextAsync(db, actor, owner, selectedItemId!, token) : null;
+        var canonical = canonicalContext != null ? canonicalContext.Song?.CanonicalRecordingId :
+            library?.CanonicalRecordingId ?? decision?.CanonicalRecordingId ?? identity?.CanonicalRecordingId;
 
         var metadata = snapshot == null ? (null, null, null, (long?)null) : Metadata(snapshot.PayloadJson);
         var catalogProvider = snapshot?.ProviderId ?? external?.Provider ?? actor.BackendType;
@@ -141,75 +64,11 @@ public sealed partial class ProblemReportService
         }
         if (execution != null && providerGateway != null && cacheExternalId != null &&
             (song.Title == null || song.Artist == null || song.Album == null || song.DurationMilliseconds == null))
-        {
-            try
-            {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-                timeout.CancelAfter(TimeSpan.FromSeconds(1));
-                var lookupContext = new ProtocolExecutionContext(
-                    execution.Protocol,
-                    execution.BackendInstanceId,
-                    execution.VerifiedBackendPrincipalId,
-                    execution.Principal,
-                    execution.CorrelationId,
-                    execution.Deadline,
-                    timeout.Token,
-                    execution.Client)
-                {
-                    Policy = execution.Policy,
-                    IsReadOnly = execution.IsReadOnly
-                };
-                var resolvedSong = await providerGateway.GetStoredSongAsync(lookupContext, catalogProvider, cacheExternalId);
-                resolvedSong ??= await providerGateway.GetSongAsync(lookupContext, catalogProvider, cacheExternalId);
-                if (resolvedSong != null)
-                {
-                    var duration = resolvedSong.PreciseDuration.HasValue
-                        ? (long?)resolvedSong.PreciseDuration.Value.TotalMilliseconds
-                        : (resolvedSong.Duration is > 0 and <= 604800 ? resolvedSong.Duration.Value * 1000L : null);
-                    song = song with
-                    {
-                        Title = song.Title ?? ProblemReportText.Clean(resolvedSong.Title),
-                        Artist = song.Artist ?? ProblemReportText.Clean(resolvedSong.Artist),
-                        Album = song.Album ?? ProblemReportText.Clean(resolvedSong.Album),
-                        DurationMilliseconds = song.DurationMilliseconds ?? duration,
-                        CanonicalRecordingId = song.CanonicalRecordingId ?? resolvedSong.CanonicalRecordingId
-                    };
-                }
-            }
-            catch (Exception error) when (error is not OutOfMemoryException)
-            {
-            }
-        }
-        ProblemReportMatch? match = canonicalContext?.Match;
-        if (snapshot != null && (decision != null || authority.Effective != null))
-        {
-            var savedState = authority.Effective?.Decision switch
-            {
-                ManualOverrideDecision.Pin => "pinned",
-                ManualOverrideDecision.Reject => "rejected",
-                _ => decision?.State.ToString().ToLowerInvariant() ?? "unresolved"
-            };
-            match = new(decision?.Id, savedState, decision?.DecisionVersion,
-                decision != null && double.IsFinite(decision.Confidence) ? Math.Clamp(decision.Confidence, 0, 1) : null,
-                authority.EffectiveScope, decision == null ? [] : ProblemReportText.ReasonArray(decision.ReasonsJson));
-        }
+            song = await AddProviderDetailsAsync(song, execution, catalogProvider, cacheExternalId, token);
+        var match = snapshot != null && (decision != null || authority.Effective != null) ? SavedMatch(decision, authority) : canonicalContext?.Match;
+        var (playback, stream) = activity == null ? (null, null) :
+            await PlaybackAsync(db, actor, owner, activity, isNative: external == null && library != null, now, token);
 
-        ProblemReportPlayback? playback = null;
-        PlaybackStreamSource? stream = null;
-        if (activity != null)
-        {
-            stream = playbackDeliveries?.StreamFor(owner.Id, activity.DeviceId, activity.ItemId);
-            if (stream != null && (!stream.Matches(owner.BackendType, owner.BackendInstanceId) ||
-                stream.OpenedAt > now || stream.OpenedAt > new DateTimeOffset(activity.LastActivity.ToUniversalTime()) ||
-                stream.AccountId.HasValue && (await CurrentAccountAsync(db, stream.AccountId.Value, stream.ProviderId, owner.Id, token))?.Revision != stream.AccountRevision))
-                stream = null;
-            var native = external == null && library != null;
-            playback = new(stream == null ? native ? actor.BackendType : null : SafeProvider(stream.ProviderId), stream != null || native,
-                stream?.AccountId, stream?.AccountRevision, stream?.OpenedAt, new DateTimeOffset(activity.LastActivity.ToUniversalTime()),
-                stream?.Cached, ProblemReportText.Rung(stream?.SeekRung), native ? "native-local-library" : ProblemReportText.Route(stream?.SelectionReason),
-                activity.PositionTicks >= 0 ? activity.PositionTicks : null, ProblemReportText.Clean(activity.Client, 200))
-            { RejectionReason = ProblemReportText.Clean(stream?.RejectionReason) };
-        }
         IReadOnlyList<ProblemReportCheck> checks = canonicalContext?.Checks ?? [];
         if (stream != null)
             checks = await ChecksAsync(db, stream.ProviderId, stream.AccountId, stream.AccountRevision, now, token);
@@ -224,6 +83,164 @@ public sealed partial class ProblemReportService
             checks = await ChecksAsync(db, cached.ProviderId, cached.AccountId, cached.AccountRevision, now, token);
         return new(1, now, activity == null ? null : owner.Id,
             activity == null ? null : ProblemReportText.Clean(owner.DisplayName, 200), song, match, playback, checks);
+    }
+
+    private static IQueryable<ExternalMetadataSnapshotRecord> TrackSnapshots(AllstarrDbContext db, UserRecord actor) =>
+        db.ExternalMetadataSnapshots.AsNoTracking().Where(item => item.ResourceKind == "track" &&
+            item.Protocol == actor.BackendType && item.BackendInstanceId == actor.BackendInstanceId);
+
+    private async Task<(UserRecord Owner, PlaybackActivityState? Activity)> SelectPlaybackAsync(
+        AllstarrDbContext db, UserRecord actor, ProblemReportSelector selector, DateTimeOffset now, CancellationToken token)
+    {
+        if (selector.Playback is not { } selected) return (actor, null);
+        if (selected.SubjectUserId != actor.Id && !actor.IsAdmin) throw ProblemReportException.Missing();
+        var owner = await db.Users.AsNoTracking().SingleOrDefaultAsync(item => item.Id == selected.SubjectUserId && item.Enabled &&
+            item.BackendType == actor.BackendType && item.BackendInstanceId == actor.BackendInstanceId, token)
+            ?? throw ProblemReportException.Missing();
+        var activity = playbackSources.SelectMany(source => source.GetActivePlaybackStates(TimeSpan.FromMinutes(5)))
+            .Where(item => item.UserId == owner.Id && item.DeviceId == selected.DeviceId && SameItem(item.ItemId, selector.ItemId!) &&
+                item.LastActivity.ToUniversalTime() >= now.AddMinutes(-5).UtcDateTime && item.LastActivity.ToUniversalTime() <= now.UtcDateTime)
+            .OrderByDescending(item => item.LastActivity).FirstOrDefault() ?? throw ProblemReportException.Missing();
+        return (owner, activity);
+    }
+
+    private async Task<(ExternalMetadataSnapshotRecord? Snapshot, UserRecord Owner)> SelectSnapshotAsync(
+        AllstarrDbContext db, UserRecord actor, UserRecord owner, ProblemReportSelector selector,
+        (string Provider, string ExternalId)? external, bool hasPlayback, CancellationToken token)
+    {
+        var snapshotQuery = TrackSnapshots(db, actor);
+        if (selector.ExternalSnapshotId.HasValue)
+        {
+            var snapshot = await snapshotQuery.SingleOrDefaultAsync(item => item.Id == selector.ExternalSnapshotId &&
+                (actor.IsAdmin || item.OwnerUserId == actor.Id), token) ?? throw ProblemReportException.Missing();
+            var snapshotOwner = await db.Users.AsNoTracking().SingleOrDefaultAsync(item => item.Id == snapshot.OwnerUserId && item.Enabled &&
+                item.BackendType == snapshot.Protocol && item.BackendInstanceId == snapshot.BackendInstanceId &&
+                item.BackendPrincipalId == snapshot.BackendPrincipalId, token) ?? throw ProblemReportException.Missing();
+            if (snapshot.ProviderAccountId.HasValue && await CurrentAccountAsync(db, snapshot.ProviderAccountId.Value, snapshot.ProviderId, snapshotOwner.Id, token) == null)
+                throw ProblemReportException.Missing();
+            return (snapshot, snapshotOwner);
+        }
+        if (external == null || external.Value.Provider == "allstarr") return (null, owner);
+
+        var provider = NormalizeProvider(external.Value.Provider);
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(external.Value.ExternalId)));
+        var candidates = await snapshotQuery.Where(item => item.OwnerUserId == owner.Id && item.BackendPrincipalId == owner.BackendPrincipalId &&
+            item.ExternalIdHash == hash).OrderByDescending(item => item.RetrievedAt).Take(32).ToArrayAsync(token);
+        foreach (var candidate in candidates.Where(item => NormalizeProvider(item.ProviderId) == provider))
+            if (!candidate.ProviderAccountId.HasValue || await CurrentAccountAsync(db, candidate.ProviderAccountId.Value, candidate.ProviderId, owner.Id, token) != null)
+                return (candidate, owner);
+        if (!hasPlayback && !await CanReferenceProviderAsync(db, owner, provider, token)) throw ProblemReportException.Missing();
+        return (null, owner);
+    }
+
+    private async Task<LibraryTrackRecord?> SelectLibraryTrackAsync(
+        AllstarrDbContext db, UserRecord actor, string selectedItemId, CancellationToken token)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(1));
+            var access = await libraryAccess.ResolveUserAsync(actor.Id, timeout.Token);
+            if (access.Context?.Principal?.UserId == actor.Id && access.Context.BackendInstanceId == actor.BackendInstanceId &&
+                access.Context.VerifiedBackendPrincipalId == actor.BackendPrincipalId &&
+                access.Context.Protocol.ToString().ToLowerInvariant() == actor.BackendType)
+            {
+                var accessible = LibraryTrackAccess.Query(db, access);
+                var candidateIds = Guid.TryParse(selectedItemId, out var parsedNative)
+                    ? new[] { selectedItemId, parsedNative.ToString("N"), parsedNative.ToString("D") }
+                    : [selectedItemId];
+                return await accessible.FirstOrDefaultAsync(item => candidateIds.Contains(item.BackendItemId), timeout.Token);
+            }
+        }
+        catch (Exception error) when (error is not (OutOfMemoryException or ProblemReportException))
+        {
+        }
+        return null;
+    }
+
+    // Resolves only evidence belonging to the viewer; a public recording ID is not account access.
+    private async Task<ProblemReportContext> CanonicalContextAsync(
+        AllstarrDbContext db, UserRecord actor, UserRecord owner, string selectedItemId, CancellationToken token)
+    {
+        var recording = await db.CanonicalRecordings.AsNoTracking().SingleOrDefaultAsync(item => item.PublicId == selectedItemId, token);
+        if (recording == null) throw ProblemReportException.Missing();
+        var ownedSnapshot = await TrackSnapshots(db, actor).Where(item => item.OwnerUserId == owner.Id && item.BackendPrincipalId == owner.BackendPrincipalId &&
+            db.TrackMatches.Any(match => match.ExternalSnapshotId == item.Id && match.OwnerUserId == owner.Id && match.CanonicalRecordingId == recording.Id))
+            .OrderByDescending(item => item.RetrievedAt).Select(item => (Guid?)item.Id).FirstOrDefaultAsync(token);
+        if (!ownedSnapshot.HasValue) throw ProblemReportException.Missing();
+        return await CaptureAsync(db, actor, new(ExternalSnapshotId: ownedSnapshot), token);
+    }
+
+    private async Task<ProblemReportSong> AddProviderDetailsAsync(ProblemReportSong song, ProtocolExecutionContext execution,
+        string catalogProvider, string externalId, CancellationToken token)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(1));
+            var lookupContext = new ProtocolExecutionContext(
+                execution.Protocol,
+                execution.BackendInstanceId,
+                execution.VerifiedBackendPrincipalId,
+                execution.Principal,
+                execution.CorrelationId,
+                execution.Deadline,
+                timeout.Token,
+                execution.Client)
+            {
+                Policy = execution.Policy,
+                IsReadOnly = execution.IsReadOnly
+            };
+            var resolvedSong = await providerGateway!.GetStoredSongAsync(lookupContext, catalogProvider, externalId);
+            resolvedSong ??= await providerGateway!.GetSongAsync(lookupContext, catalogProvider, externalId);
+            if (resolvedSong != null)
+            {
+                var duration = resolvedSong.PreciseDuration.HasValue
+                    ? (long?)resolvedSong.PreciseDuration.Value.TotalMilliseconds
+                    : (resolvedSong.Duration is > 0 and <= 604800 ? resolvedSong.Duration.Value * 1000L : null);
+                song = song with
+                {
+                    Title = song.Title ?? ProblemReportText.Clean(resolvedSong.Title),
+                    Artist = song.Artist ?? ProblemReportText.Clean(resolvedSong.Artist),
+                    Album = song.Album ?? ProblemReportText.Clean(resolvedSong.Album),
+                    DurationMilliseconds = song.DurationMilliseconds ?? duration,
+                    CanonicalRecordingId = song.CanonicalRecordingId ?? resolvedSong.CanonicalRecordingId
+                };
+            }
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+        }
+        return song;
+    }
+
+    private static ProblemReportMatch SavedMatch(TrackMatchRecord? decision, ManualTrackOverrideLayers authority)
+    {
+        var savedState = authority.Effective?.Decision switch
+        {
+            ManualOverrideDecision.Pin => "pinned",
+            ManualOverrideDecision.Reject => "rejected",
+            _ => decision?.State.ToString().ToLowerInvariant() ?? "unresolved"
+        };
+        return new(decision?.Id, savedState, decision?.DecisionVersion,
+            decision != null && double.IsFinite(decision.Confidence) ? Math.Clamp(decision.Confidence, 0, 1) : null,
+            authority.EffectiveScope, decision == null ? [] : ProblemReportText.ReasonArray(decision.ReasonsJson));
+    }
+
+    private async Task<(ProblemReportPlayback? Playback, PlaybackStreamSource? Stream)> PlaybackAsync(AllstarrDbContext db, UserRecord actor,
+        UserRecord owner, PlaybackActivityState activity, bool isNative, DateTimeOffset now, CancellationToken token)
+    {
+        var stream = playbackDeliveries?.StreamFor(owner.Id, activity.DeviceId, activity.ItemId);
+        if (stream != null && (!stream.Matches(owner.BackendType, owner.BackendInstanceId) ||
+            stream.OpenedAt > now || stream.OpenedAt > new DateTimeOffset(activity.LastActivity.ToUniversalTime()) ||
+            stream.AccountId.HasValue && (await CurrentAccountAsync(db, stream.AccountId.Value, stream.ProviderId, owner.Id, token))?.Revision != stream.AccountRevision))
+            stream = null;
+        var playback = new ProblemReportPlayback(stream == null ? isNative ? actor.BackendType : null : SafeProvider(stream.ProviderId), stream != null || isNative,
+            stream?.AccountId, stream?.AccountRevision, stream?.OpenedAt, new DateTimeOffset(activity.LastActivity.ToUniversalTime()),
+            stream?.Cached, ProblemReportText.Rung(stream?.SeekRung), isNative ? "native-local-library" : ProblemReportText.Route(stream?.SelectionReason),
+            activity.PositionTicks >= 0 ? activity.PositionTicks : null, ProblemReportText.Clean(activity.Client, 200))
+        { RejectionReason = ProblemReportText.Clean(stream?.RejectionReason) };
+        return (playback, stream);
     }
 
     private async Task<CachedReportSong?> CachedSongAsync(AllstarrDbContext db, UserRecord owner,

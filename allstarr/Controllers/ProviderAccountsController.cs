@@ -249,33 +249,37 @@ public sealed partial class ProviderAccountsController : ControllerBase
         }
         catch
         {
-            if (storedSecret != null)
-            {
-                try
-                {
-                    await _secretStore.RevokeAsync(
-                        storedSecret.Id,
-                        new SecretAccessContext(
-                            storedSecret.UserId,
-                            storedSecret.Purpose,
-                            AllowShared: storedSecret.UserId == null),
-                        CancellationToken.None);
-                }
-                catch
-                {
-                    // Preserve the original failure. Revoked-orphan cleanup is best effort.
-                }
-            }
-
-            await using var cleanup = await _contextFactory.CreateDbContextAsync(CancellationToken.None);
-            var orphan = await cleanup.ProviderAccounts.SingleOrDefaultAsync(item => item.Id == account.Id, CancellationToken.None);
-            if (orphan != null)
-            {
-                cleanup.ProviderAccounts.Remove(orphan);
-                await cleanup.SaveChangesAsync(CancellationToken.None);
-            }
-
+            await RemoveUnfinishedAccountAsync(account.Id, storedSecret);
             throw;
+        }
+    }
+
+    private async Task RemoveUnfinishedAccountAsync(Guid accountId, SecretReferenceInfo? storedSecret)
+    {
+        if (storedSecret != null)
+        {
+            try
+            {
+                await _secretStore.RevokeAsync(
+                    storedSecret.Id,
+                    new SecretAccessContext(
+                        storedSecret.UserId,
+                        storedSecret.Purpose,
+                        AllowShared: storedSecret.UserId == null),
+                    CancellationToken.None);
+            }
+            catch
+            {
+                // Preserve the original failure. Revoked-orphan cleanup is best effort.
+            }
+        }
+
+        await using var cleanup = await _contextFactory.CreateDbContextAsync(CancellationToken.None);
+        var orphan = await cleanup.ProviderAccounts.SingleOrDefaultAsync(item => item.Id == accountId, CancellationToken.None);
+        if (orphan != null)
+        {
+            cleanup.ProviderAccounts.Remove(orphan);
+            await cleanup.SaveChangesAsync(CancellationToken.None);
         }
     }
 

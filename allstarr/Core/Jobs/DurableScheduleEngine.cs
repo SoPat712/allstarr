@@ -1,11 +1,12 @@
 using System.Data;
 using System.Text.Json;
+using allstarr.Core.Capabilities;
 using allstarr.Core.Health;
+using allstarr.Core.Music;
 using allstarr.Core.Operations;
+using allstarr.Core.Playlists.Smart;
 using allstarr.Core.Releases;
 using allstarr.Core.Storage;
-using allstarr.Core.Music;
-using allstarr.Core.Capabilities;
 using Cronos;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -252,127 +253,26 @@ public sealed class DurableScheduleEngine
             ValidateRetryPolicy(schedule.RetryPolicyJson);
             var dueAt = schedule.NextRunAt.Value;
             var jobType = schedule.JobType.Trim().ToLowerInvariant();
-            var health = jobType == HealthSmokeService.JobType
-                ? HealthSmokeService.Parse<HealthSmokeSchedule>(schedule.PayloadTemplateJson) : null;
-            if (jobType == HealthSmokeService.JobType && health is not { Version: 1 or 2, IntervalMinutes: >= 1 and <= 1440 })
-                throw new InvalidOperationException("The health schedule configuration is invalid.");
-            var following = health != null ? dueAt.AddMinutes(health.IntervalMinutes) :
-                GetNextOccurrence(schedule.CronExpression, schedule.TimeZoneId, dueAt)
-                ?? throw new InvalidOperationException("The schedule has no future occurrence.");
-            var isMisfire = following <= now;
-            if (health != null && following <= now)
-                following = dueAt.AddMinutes((Math.Floor((now - dueAt).TotalMinutes / health.IntervalMinutes) + 1) * health.IntervalMinutes);
-            while (following <= now)
+            var health = ParseHealthSchedule(schedule, jobType);
+            var (following, isMisfire) = NextRun(schedule, health, dueAt, now);
+            var (link, skipped, enabled) = await CheckJobAsync(context, schedule, jobType, cancellationToken);
+            if (!enabled)
             {
-                following = GetNextOccurrence(schedule.CronExpression, schedule.TimeZoneId, following)
-                    ?? throw new InvalidOperationException("The schedule has no future occurrence.");
+                schedule.Enabled = false;
+                await context.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return default;
             }
-
-            PlaylistLinkRecord? link = null;
-            string? skipped = null;
-            if (jobType == PlaylistSyncJobType)
-            {
-                link = await context.PlaylistLinks.SingleOrDefaultAsync(
-                    item => item.OwnerUserId == schedule.OwnerUserId && item.ScheduleId == schedule.Id,
-                    cancellationToken);
-                if (link == null)
-                    throw new InvalidOperationException("Enabled playlist schedules must reference exactly one scoped playlist link.");
-                skipped = await PlaylistSkipReasonAsync(context, schedule, link, cancellationToken);
-            }
-            else if (jobType == DurableBackupService.JobType)
-            {
-                if (_backups == null || schedule.OwnerUserId != null || schedule.Id != DurableBackupService.ScheduleId)
-                    throw new InvalidOperationException("The backup schedule is invalid.");
-            }
-            else if (jobType == NewReleasesService.JobType || jobType == allstarr.Core.Music.PersonalMixService.JobType ||
-                jobType == allstarr.Core.Playlists.Smart.SmartPlaylistService.JobType)
-            {
-                if (!await context.Users.AnyAsync(item => item.Id == schedule.OwnerUserId && item.Enabled &&
-                    (jobType == NewReleasesService.JobType || !item.IsSynthetic), cancellationToken))
-                {
-                    schedule.Enabled = false;
-                    await context.SaveChangesAsync(cancellationToken);
-                    await transaction.CommitAsync(cancellationToken);
-                    return default;
-                }
-            }
-            else if (jobType == LyricsRefreshService.Type)
-            {
-                if (_lyrics == null || schedule.Id != LyricsRefreshSchedule.ScheduleId || schedule.OwnerUserId != null)
-                    throw new InvalidOperationException("The lyrics refresh schedule is invalid.");
-            }
-            else if (UpkeepSchedules.IsUpkeep(jobType))
-            {
-                if (_upkeep?.Owns(schedule) != true)
-                    throw new InvalidOperationException("The housekeeping schedule is invalid.");
-            }
-            else if (jobType != HealthSmokeService.JobType)
-                throw new InvalidOperationException("The enabled schedule job type is unsupported.");
 
             var shouldEnqueue = skipped == null && !(isMisfire && schedule.MisfirePolicy == ScheduleMisfirePolicy.Skip);
             var skippedOverlap = false;
-            var idempotencyPrefix = $"schedule:{schedule.Id:N}:";
             if (shouldEnqueue && schedule.OverlapPolicy == ScheduleOverlapPolicy.Skip)
             {
-                skippedOverlap = jobType == DurableBackupService.JobType
-                    ? await DurableBackupService.ActiveJobAsync(context, cancellationToken) != null
-                    : jobType == HealthSmokeService.JobType ? await HealthSmokeService.HasActiveRunAsync(context, cancellationToken)
-                    : await context.Jobs.AnyAsync(item =>
-                    item.OwnerUserId == schedule.OwnerUserId &&
-                    item.Type == jobType && item.IdempotencyKey.StartsWith(idempotencyPrefix) &&
-                    (item.State == DurableJobState.Pending || item.State == DurableJobState.RetryScheduled || item.State == DurableJobState.Running),
-                    cancellationToken);
+                skippedOverlap = await HasActiveRunAsync(context, schedule, jobType, cancellationToken);
                 shouldEnqueue = !skippedOverlap;
             }
-
             if (shouldEnqueue)
-            {
-                if (link != null)
-                {
-                    var retryReference = $"job-schedule:{schedule.Id:N}:revision:{schedule.Revision}";
-                    var cancellationReference = $"durable-job:schedule:{schedule.Id:N}";
-                    var request = new DurableJobEnqueueRequest<PlaylistSyncScheduledPayload>(
-                        PlaylistSyncJobType,
-                        $"{idempotencyPrefix}{dueAt.UtcTicks}",
-                        new PlaylistSyncScheduledPayload(
-                            schedule.Id,
-                            link.Id,
-                            dueAt,
-                            schedule.Revision,
-                            retryReference,
-                            cancellationReference),
-                        schedule.OwnerUserId,
-                        ProviderAccountId: link.ProviderAccountId,
-                        Capability: "playlist",
-                        CorrelationId: $"schedule-{schedule.Id:N}-{dueAt.UtcTicks}");
-                    await _queue.EnqueueInExistingTransactionAsync(context, request, cancellationToken);
-                }
-                else if (jobType == DurableBackupService.JobType)
-                    shouldEnqueue = await _backups!.ReserveScheduledAsync(context, schedule, dueAt, cancellationToken);
-                else if (jobType == NewReleasesService.JobType)
-                    await _queue.EnqueueInExistingTransactionAsync(context,
-                        new DurableJobEnqueueRequest<object>(jobType, $"{idempotencyPrefix}{dueAt.UtcTicks}",
-                            new { }, schedule.OwnerUserId, MaxDeferrals: 10000), cancellationToken);
-                else if (jobType == allstarr.Core.Music.PersonalMixService.JobType || jobType == allstarr.Core.Playlists.Smart.SmartPlaylistService.JobType)
-                    await _queue.EnqueueInExistingTransactionAsync(context,
-                        new DurableJobEnqueueRequest<Guid>(jobType, $"{idempotencyPrefix}{dueAt.UtcTicks}",
-                            JsonSerializer.Deserialize<Guid>(schedule.PayloadTemplateJson), schedule.OwnerUserId), cancellationToken);
-                else if (jobType == LyricsRefreshService.Type)
-                    await _queue.EnqueueInExistingTransactionAsync(context,
-                        new DurableJobEnqueueRequest<LyricsRefreshRequest>(jobType, $"{idempotencyPrefix}{dueAt.UtcTicks}",
-                            new LyricsRefreshRequest(), OwnerUserId: null, MaxDeferrals: 10000,
-                            CorrelationId: $"schedule-{schedule.Id:N}-{dueAt.UtcTicks}"), cancellationToken);
-                else if (UpkeepSchedules.IsUpkeep(jobType))
-                    await _queue.EnqueueInExistingTransactionAsync(context,
-                        new DurableJobEnqueueRequest<object>(jobType, $"{idempotencyPrefix}{dueAt.UtcTicks}",
-                            new { }, OwnerUserId: null, MaxAttempts: 1,
-                            CorrelationId: $"schedule-{schedule.Id:N}-{dueAt.UtcTicks}"), cancellationToken);
-                else if (health != null)
-                    await _queue.EnqueueInExistingTransactionAsync(context,
-                        new DurableJobEnqueueRequest<HealthSmokeJobPayload>(HealthSmokeService.JobType,
-                            $"{idempotencyPrefix}{dueAt.UtcTicks}", new(schedule.Id, health.Revision), schedule.OwnerUserId,
-                            MaxAttempts: 1), cancellationToken);
-            }
+                shouldEnqueue = await EnqueueAsync(context, schedule, jobType, link, health, dueAt, cancellationToken);
 
             var newSkip = skipped != null && schedule.LastFailureCode != skipped;
             schedule.NextRunAt = following;
@@ -395,6 +295,117 @@ public sealed class DurableScheduleEngine
             }
         }
         return default;
+    }
+
+    private static HealthSmokeSchedule? ParseHealthSchedule(JobScheduleRecord schedule, string jobType)
+    {
+        if (jobType != HealthSmokeService.JobType) return null;
+        return HealthSmokeService.Parse<HealthSmokeSchedule>(schedule.PayloadTemplateJson) is { Version: 1 or 2, IntervalMinutes: >= 1 and <= 1440 } health
+            ? health : throw new InvalidOperationException("The health schedule configuration is invalid.");
+    }
+
+    /// <summary>The first run after <paramref name="now"/>, and whether the due run is late enough to have missed its turn.</summary>
+    private static (DateTimeOffset Following, bool IsMisfire) NextRun(
+        JobScheduleRecord schedule, HealthSmokeSchedule? health, DateTimeOffset dueAt, DateTimeOffset now)
+    {
+        var following = health != null ? dueAt.AddMinutes(health.IntervalMinutes) :
+            GetNextOccurrence(schedule.CronExpression, schedule.TimeZoneId, dueAt)
+            ?? throw new InvalidOperationException("The schedule has no future occurrence.");
+        var isMisfire = following <= now;
+        if (health != null && following <= now)
+            following = dueAt.AddMinutes((Math.Floor((now - dueAt).TotalMinutes / health.IntervalMinutes) + 1) * health.IntervalMinutes);
+        while (following <= now)
+        {
+            following = GetNextOccurrence(schedule.CronExpression, schedule.TimeZoneId, following)
+                ?? throw new InvalidOperationException("The schedule has no future occurrence.");
+        }
+        return (following, isMisfire);
+    }
+
+    /// <summary>Checks that the schedule may start this job. A task whose listener is gone comes back as not enabled.</summary>
+    private async Task<(PlaylistLinkRecord? Link, string? Skipped, bool Enabled)> CheckJobAsync(
+        AllstarrDbContext context, JobScheduleRecord schedule, string jobType, CancellationToken cancellationToken)
+    {
+        if (jobType == PlaylistSyncJobType)
+        {
+            var link = await context.PlaylistLinks.SingleOrDefaultAsync(
+                item => item.OwnerUserId == schedule.OwnerUserId && item.ScheduleId == schedule.Id,
+                cancellationToken)
+                ?? throw new InvalidOperationException("Enabled playlist schedules must reference exactly one scoped playlist link.");
+            return (link, await PlaylistSkipReasonAsync(context, schedule, link, cancellationToken), true);
+        }
+        if (jobType is NewReleasesService.JobType or PersonalMixService.JobType or SmartPlaylistService.JobType)
+            return (null, null, await context.Users.AnyAsync(item => item.Id == schedule.OwnerUserId && item.Enabled &&
+                (jobType == NewReleasesService.JobType || !item.IsSynthetic), cancellationToken));
+        if (jobType == DurableBackupService.JobType)
+        {
+            if (_backups == null || schedule.OwnerUserId != null || schedule.Id != DurableBackupService.ScheduleId)
+                throw new InvalidOperationException("The backup schedule is invalid.");
+        }
+        else if (jobType == LyricsRefreshService.Type)
+        {
+            if (_lyrics == null || schedule.Id != LyricsRefreshSchedule.ScheduleId || schedule.OwnerUserId != null)
+                throw new InvalidOperationException("The lyrics refresh schedule is invalid.");
+        }
+        else if (UpkeepSchedules.IsUpkeep(jobType))
+        {
+            if (_upkeep?.Owns(schedule) != true)
+                throw new InvalidOperationException("The housekeeping schedule is invalid.");
+        }
+        else if (jobType != HealthSmokeService.JobType)
+            throw new InvalidOperationException("The enabled schedule job type is unsupported.");
+        return (null, null, true);
+    }
+
+    private static async Task<bool> HasActiveRunAsync(
+        AllstarrDbContext context, JobScheduleRecord schedule, string jobType, CancellationToken cancellationToken)
+    {
+        if (jobType == DurableBackupService.JobType)
+            return await DurableBackupService.ActiveJobAsync(context, cancellationToken) != null;
+        if (jobType == HealthSmokeService.JobType)
+            return await HealthSmokeService.HasActiveRunAsync(context, cancellationToken);
+        var idempotencyPrefix = $"schedule:{schedule.Id:N}:";
+        return await context.Jobs.AnyAsync(item =>
+            item.OwnerUserId == schedule.OwnerUserId &&
+            item.Type == jobType && item.IdempotencyKey.StartsWith(idempotencyPrefix) &&
+            (item.State == DurableJobState.Pending || item.State == DurableJobState.RetryScheduled || item.State == DurableJobState.Running),
+            cancellationToken);
+    }
+
+    /// <summary>Returns false when it is a backup and none was reserved for this run.</summary>
+    private async Task<bool> EnqueueAsync(AllstarrDbContext context, JobScheduleRecord schedule, string jobType,
+        PlaylistLinkRecord? link, HealthSmokeSchedule? health, DateTimeOffset dueAt, CancellationToken cancellationToken)
+    {
+        if (jobType == DurableBackupService.JobType)
+            return await _backups!.ReserveScheduledAsync(context, schedule, dueAt, cancellationToken);
+
+        var idempotencyKey = $"schedule:{schedule.Id:N}:{dueAt.UtcTicks}";
+        var correlationId = $"schedule-{schedule.Id:N}-{dueAt.UtcTicks}";
+        if (link != null)
+            await _queue.EnqueueInExistingTransactionAsync(context, new DurableJobEnqueueRequest<PlaylistSyncScheduledPayload>(
+                PlaylistSyncJobType, idempotencyKey,
+                new PlaylistSyncScheduledPayload(schedule.Id, link.Id, dueAt, schedule.Revision,
+                    $"job-schedule:{schedule.Id:N}:revision:{schedule.Revision}", $"durable-job:schedule:{schedule.Id:N}"),
+                schedule.OwnerUserId, ProviderAccountId: link.ProviderAccountId, Capability: "playlist",
+                CorrelationId: correlationId), cancellationToken);
+        else if (jobType == NewReleasesService.JobType)
+            await _queue.EnqueueInExistingTransactionAsync(context, new DurableJobEnqueueRequest<object>(
+                jobType, idempotencyKey, new { }, schedule.OwnerUserId, MaxDeferrals: 10000), cancellationToken);
+        else if (jobType is PersonalMixService.JobType or SmartPlaylistService.JobType)
+            await _queue.EnqueueInExistingTransactionAsync(context, new DurableJobEnqueueRequest<Guid>(
+                jobType, idempotencyKey, JsonSerializer.Deserialize<Guid>(schedule.PayloadTemplateJson), schedule.OwnerUserId), cancellationToken);
+        else if (jobType == LyricsRefreshService.Type)
+            await _queue.EnqueueInExistingTransactionAsync(context, new DurableJobEnqueueRequest<LyricsRefreshRequest>(
+                jobType, idempotencyKey, new LyricsRefreshRequest(), OwnerUserId: null, MaxDeferrals: 10000,
+                CorrelationId: correlationId), cancellationToken);
+        else if (UpkeepSchedules.IsUpkeep(jobType))
+            await _queue.EnqueueInExistingTransactionAsync(context, new DurableJobEnqueueRequest<object>(
+                jobType, idempotencyKey, new { }, OwnerUserId: null, MaxAttempts: 1, CorrelationId: correlationId), cancellationToken);
+        else if (health != null)
+            await _queue.EnqueueInExistingTransactionAsync(context, new DurableJobEnqueueRequest<HealthSmokeJobPayload>(
+                HealthSmokeService.JobType, idempotencyKey, new(schedule.Id, health.Revision), schedule.OwnerUserId,
+                MaxAttempts: 1), cancellationToken);
+        return true;
     }
 
     private static CronExpression ParseCron(string expression)

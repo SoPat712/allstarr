@@ -1,6 +1,9 @@
+using System.Diagnostics;
+using System.Globalization;
+using allstarr.Core.Capabilities;
+using allstarr.Core.Configuration;
 using allstarr.Core.Operations;
 using allstarr.Core.Providers;
-using allstarr.Core.Capabilities;
 using allstarr.Core.Secrets;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
@@ -8,7 +11,6 @@ using allstarr.Filters;
 using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using System.Globalization;
 
 namespace allstarr.Controllers;
 
@@ -17,7 +19,6 @@ namespace allstarr.Controllers;
 [ServiceFilter(typeof(AdminPortFilter))]
 public sealed class ProviderConnectionController(ILogger<ProviderConnectionController> logger) : ControllerBase
 {
-    private readonly ILogger<ProviderConnectionController> _logger = logger;
     private AdminAuthSession? GetAdminSession() =>
         HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var value)
             ? value as AdminAuthSession
@@ -25,14 +26,9 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
 
     private IActionResult? RequireAdministratorForSensitiveOperation(string operationName)
     {
-        if (HttpContext.Items.TryGetValue(AdminAuthSessionService.HttpContextSessionItemKey, out var sessionObj) &&
-            sessionObj is AdminAuthSession session &&
-            session.IsAdministrator)
-        {
-            return null;
-        }
+        if (GetAdminSession() is { IsAdministrator: true }) return null;
 
-        _logger.LogWarning("Blocked sensitive admin operation '{Operation}' due to missing administrator session", operationName);
+        logger.LogWarning("Blocked sensitive admin operation '{Operation}' due to missing administrator session", operationName);
         return StatusCode(StatusCodes.Status403Forbidden, new
         {
             error = "Administrator permissions required",
@@ -113,7 +109,7 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    _logger.LogWarning(
+                    logger.LogWarning(
                         "Managed provider account status configuration could not be opened ({ExceptionType})",
                         ex.GetType().Name);
                 }
@@ -353,69 +349,78 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
         var statusManager = HttpContext.RequestServices.GetRequiredService<ProviderStatusManager>();
         var normalizedProvider = provider.Trim().ToLowerInvariant();
         capability = capability?.Trim().ToLowerInvariant();
-        if (!accountId.HasValue || accountId == Guid.Empty)
+        return accountId is { } id && id != Guid.Empty
+            ? await TestAccountAsync(statusManager, normalizedProvider, capability, id)
+            : await TestWithoutAccountAsync(statusManager, normalizedProvider, capability);
+    }
+
+    private async Task<IActionResult> TestWithoutAccountAsync(
+        ProviderStatusManager statusManager, string normalizedProvider, string? capability)
+    {
+        if (string.IsNullOrWhiteSpace(capability))
         {
-            if (string.IsNullOrWhiteSpace(capability))
+            return BadRequest(new
             {
-                return BadRequest(new
-                {
-                    success = false,
-                    error = "Select a capability to test"
-                });
-            }
-
-            if (!statusManager.CanTestCapability(normalizedProvider, capability))
-            {
-                return Ok(new
-                {
-                    success = false,
-                    provider = normalizedProvider,
-                    capability,
-                    health = "unknown",
-                    reasonCode = "probe_not_available"
-                });
-            }
-
-            if (!statusManager.CanTestAccountFreeCapability(normalizedProvider, capability))
-            {
-                return BadRequest(new { success = false, error = "Select a provider account for this capability" });
-            }
-
-            if (capability == ProviderCapabilities.Streaming)
-            {
-                var media = await MeasureMediaAsync(null, normalizedProvider);
-                return media == null
-                    ? Conflict(new { error = "A verified administrator identity is required." })
-                    : MediaTestResult(null, capability, media, []);
-            }
-
-            var accountFreeTimer = System.Diagnostics.Stopwatch.StartNew();
-            var testedAccountFree = await statusManager.TestAccountFreeProviderCapabilityAsync(
-                normalizedProvider,
-                capability,
-                HttpContext.RequestAborted);
-            accountFreeTimer.Stop();
-            var accountFreeLatencyMs = accountFreeTimer.ElapsedMilliseconds;
-            return Ok(new
-            {
-                success = testedAccountFree.Health == allstarr.Core.Providers.ProviderHealthState.Healthy,
-                provider = testedAccountFree.Provider,
-                capability = testedAccountFree.Capability,
-                health = testedAccountFree.Health.ToString().ToLowerInvariant(),
-                latencyMs = accountFreeLatencyMs,
-                bars = ConnectivityQuality.Bars(accountFreeLatencyMs, testedAccountFree.Health == allstarr.Core.Providers.ProviderHealthState.Healthy, ConnectivityMetric.ApiLatency),
-                metric = "api-latency",
-                testedAt = testedAccountFree.TestedAt,
-                reasonCode = testedAccountFree.ReasonCode,
-                retryAt = testedAccountFree.RetryAt
+                success = false,
+                error = "Select a capability to test"
             });
         }
 
+        if (!statusManager.CanTestCapability(normalizedProvider, capability))
+        {
+            return Ok(new
+            {
+                success = false,
+                provider = normalizedProvider,
+                capability,
+                health = "unknown",
+                reasonCode = "probe_not_available"
+            });
+        }
+
+        if (!statusManager.CanTestAccountFreeCapability(normalizedProvider, capability))
+        {
+            return BadRequest(new { success = false, error = "Select a provider account for this capability" });
+        }
+
+        if (capability == ProviderCapabilities.Streaming)
+        {
+            var media = await MeasureMediaAsync(null, normalizedProvider);
+            return media == null
+                ? Conflict(new { error = "A verified administrator identity is required." })
+                : MediaTestResult(null, capability, media);
+        }
+
+        var accountFreeTimer = Stopwatch.StartNew();
+        var testedAccountFree = await statusManager.TestAccountFreeProviderCapabilityAsync(
+            normalizedProvider,
+            capability,
+            HttpContext.RequestAborted);
+        accountFreeTimer.Stop();
+        var accountFreeLatencyMs = accountFreeTimer.ElapsedMilliseconds;
+        return Ok(new
+        {
+            success = testedAccountFree.Health == ProviderHealthState.Healthy,
+            provider = testedAccountFree.Provider,
+            capability = testedAccountFree.Capability,
+            health = testedAccountFree.Health.ToString().ToLowerInvariant(),
+            latencyMs = accountFreeLatencyMs,
+            bars = ConnectivityQuality.Bars(accountFreeLatencyMs, testedAccountFree.Health == ProviderHealthState.Healthy, ConnectivityMetric.ApiLatency),
+            metric = "api-latency",
+            testedAt = testedAccountFree.TestedAt,
+            reasonCode = testedAccountFree.ReasonCode,
+            retryAt = testedAccountFree.RetryAt
+        });
+    }
+
+    private async Task<IActionResult> TestAccountAsync(
+        ProviderStatusManager statusManager, string normalizedProvider, string? capability, Guid accountId)
+    {
         var contextFactory = HttpContext.RequestServices
             .GetRequiredService<IDbContextFactory<AllstarrDbContext>>();
         await using var context = await contextFactory.CreateDbContextAsync(HttpContext.RequestAborted);
         var account = await context.ProviderAccounts.AsNoTracking().SingleOrDefaultAsync(
-            item => item.Id == accountId.Value,
+            item => item.Id == accountId,
             HttpContext.RequestAborted);
         if (account == null ||
             !account.ProviderId.Equals(normalizedProvider, StringComparison.OrdinalIgnoreCase))
@@ -430,7 +435,7 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(
+            logger.LogWarning(
                 "Managed provider account probe configuration could not be opened ({ExceptionType})",
                 ex.GetType().Name);
             return BadRequest(new
@@ -447,66 +452,75 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
             var media = await MeasureMediaAsync(account);
             return media == null
                 ? Conflict(new { error = "A verified administrator identity is required." })
-                : MediaTestResult(account, capability, media, []);
+                : MediaTestResult(account, capability, media);
         }
 
-        if (string.IsNullOrWhiteSpace(capability))
+        return string.IsNullOrWhiteSpace(capability)
+            ? await TestAccountConnectionAsync(statusManager, account, normalizedProvider, accountSecrets)
+            : await TestAccountCapabilityAsync(statusManager, account, normalizedProvider, capability, accountSecrets);
+    }
+
+    // The quick check behind Test and Check now: every capability once, side by side. Timing a real play stays with the
+    // streaming check and "Measure start time", which take far longer.
+    private async Task<IActionResult> TestAccountConnectionAsync(ProviderStatusManager statusManager,
+        ProviderAccountRecord account, string normalizedProvider, IReadOnlyDictionary<string, string> accountSecrets)
+    {
+        var connectionTimer = Stopwatch.StartNew();
+        var connection = await statusManager.TestManagedProviderConnectionDetailsAsync(
+            normalizedProvider,
+            account.Id,
+            accountSecrets,
+            HttpContext.RequestAborted, account.Revision);
+        var healthy = connection.Healthy;
+        string? signInReason = null;
+        // Checks that work without the account (such as Deezer catalog search) say nothing about its sign-in.
+        if (healthy && !connection.SignInProven && connection.Statuses.Any(item => item.IsSupported &&
+                statusManager.CanProveAccountAuthentication(
+                    ProviderRuntimeStatusKey.CreateManaged(normalizedProvider, item.Capability, account.Id))))
         {
-            var connectionTimer = System.Diagnostics.Stopwatch.StartNew();
-            var connection = await statusManager.TestManagedProviderConnectionDetailsAsync(
+            healthy = false;
+            signInReason = LegacyAccountVerifier.Classify(connection).Detail;
+        }
+        await RecordAccountChecksAsync(account, statusManager.GetAllManagedStatuses(
+            normalizedProvider, account.Id, accountSecrets, account.Revision));
+        connectionTimer.Stop();
+        var connectionLatencyMs = connectionTimer.ElapsedMilliseconds;
+        var failedCapabilities = statusManager.GetAllManagedStatuses(
                 normalizedProvider,
                 account.Id,
-                accountSecrets,
-                HttpContext.RequestAborted, account.Revision);
-            var healthy = connection.Healthy;
-            string? signInReason = null;
-            // Checks that work without the account (such as Deezer catalog search) say nothing about its sign-in.
-            if (healthy && !connection.SignInProven && connection.Statuses.Any(item => item.IsSupported &&
-                    statusManager.CanProveAccountAuthentication(
-                        ProviderRuntimeStatusKey.CreateManaged(normalizedProvider, item.Capability, account.Id))))
+                accountSecrets, account.Revision)
+            .Where(item => item.Health == ProviderHealthState.Degraded)
+            .Select(item => new FailedCapability(item.Capability, item.ReasonCode))
+            .ToArray();
+        return Ok(new
+        {
+            success = true,
+            provider = normalizedProvider,
+            providerAccountId = account.Id,
+            healthy,
+            latencyMs = connectionLatencyMs,
+            bars = ConnectivityQuality.Bars(connectionLatencyMs, healthy, ConnectivityMetric.ApiLatency),
+            metric = "api-latency",
+            // A connection Allstarr doesn't use is not checked at all; say so instead of "isn't working".
+            reasonCode = failedCapabilities.FirstOrDefault()?.ReasonCode ?? signInReason ??
+                (connection.Statuses.Any(item => item.ReasonCode == ProviderCheckSignIn.ConnectionNotUsed)
+                    ? ProviderCheckSignIn.ConnectionNotUsed : null),
+            failedCapabilities,
+            capabilities = connection.Statuses.Where(item => item.IsSupported).Select(item => new
             {
-                healthy = false;
-                signInReason = allstarr.Core.Configuration.LegacyAccountVerifier.Classify(connection).Detail;
-            }
-            await RecordAccountChecksAsync(account, statusManager.GetAllManagedStatuses(
-                normalizedProvider, account.Id, accountSecrets, account.Revision));
-            connectionTimer.Stop();
-            var connectionLatencyMs = connectionTimer.ElapsedMilliseconds;
-            var failedCapabilities = statusManager.GetAllManagedStatuses(
-                    normalizedProvider,
-                    account.Id,
-                    accountSecrets, account.Revision)
-                .Where(item => item.Health == allstarr.Core.Providers.ProviderHealthState.Degraded)
-                .Select(item => new FailedCapability(item.Capability, item.ReasonCode))
-                .ToArray();
-            // This is the quick check behind Test and Check now: every capability once, side by side. Timing a real
-            // play stays with the streaming check and "Measure start time", which take far longer.
-            return Ok(new
-            {
-                success = true,
-                provider = normalizedProvider,
-                providerAccountId = account.Id,
-                healthy,
-                latencyMs = connectionLatencyMs,
-                bars = ConnectivityQuality.Bars(connectionLatencyMs, healthy, ConnectivityMetric.ApiLatency),
-                metric = "api-latency",
-                // A connection Allstarr doesn't use is not checked at all; say so instead of "isn't working".
-                reasonCode = failedCapabilities.FirstOrDefault()?.ReasonCode ?? signInReason ??
-                    (connection.Statuses.Any(item => item.ReasonCode == ProviderCheckSignIn.ConnectionNotUsed)
-                        ? ProviderCheckSignIn.ConnectionNotUsed : null),
-                failedCapabilities,
-                capabilities = connection.Statuses.Where(item => item.IsSupported).Select(item => new
-                {
-                    capability = item.Capability,
-                    health = item.Health.ToString().ToLowerInvariant(),
-                    reasonCode = item.ReasonCode,
-                    checkedAt = item.TestedAt,
-                    latencyMs = item.LatencyMilliseconds,
-                    retryAt = item.RetryAt
-                })
-            });
-        }
+                capability = item.Capability,
+                health = item.Health.ToString().ToLowerInvariant(),
+                reasonCode = item.ReasonCode,
+                checkedAt = item.TestedAt,
+                latencyMs = item.LatencyMilliseconds,
+                retryAt = item.RetryAt
+            })
+        });
+    }
 
+    private async Task<IActionResult> TestAccountCapabilityAsync(ProviderStatusManager statusManager,
+        ProviderAccountRecord account, string normalizedProvider, string capability, IReadOnlyDictionary<string, string> accountSecrets)
+    {
         var current = statusManager.GetManagedStatus(
             normalizedProvider,
             capability,
@@ -523,7 +537,7 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
             });
         }
 
-        var capabilityTimer = System.Diagnostics.Stopwatch.StartNew();
+        var capabilityTimer = Stopwatch.StartNew();
         var tested = await statusManager.TestManagedProviderCapabilityAsync(
             normalizedProvider,
             capability,
@@ -535,13 +549,13 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
         var capabilityLatencyMs = capabilityTimer.ElapsedMilliseconds;
         return Ok(new
         {
-            success = tested.Health == allstarr.Core.Providers.ProviderHealthState.Healthy,
+            success = tested.Health == ProviderHealthState.Healthy,
             provider = tested.Provider,
             providerAccountId = account.Id,
             capability = tested.Capability,
             health = tested.Health.ToString().ToLowerInvariant(),
             latencyMs = capabilityLatencyMs,
-            bars = ConnectivityQuality.Bars(capabilityLatencyMs, tested.Health == allstarr.Core.Providers.ProviderHealthState.Healthy, ConnectivityMetric.ApiLatency),
+            bars = ConnectivityQuality.Bars(capabilityLatencyMs, tested.Health == ProviderHealthState.Healthy, ConnectivityMetric.ApiLatency),
             metric = "api-latency",
             testedAt = tested.TestedAt,
             reasonCode = tested.ReasonCode,
@@ -585,8 +599,7 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
             cancellationToken: token);
     }
 
-    private IActionResult MediaTestResult(ProviderAccountRecord? account, string? capability,
-        ProviderCtsDiagnosticResult result, IReadOnlyList<FailedCapability> failedCapabilities)
+    private IActionResult MediaTestResult(ProviderAccountRecord? account, string capability, ProviderCtsDiagnosticResult result)
     {
         if (result.RetryAfterSeconds.HasValue) Response.Headers.RetryAfter = result.RetryAfterSeconds.Value.ToString(CultureInfo.InvariantCulture);
         return Ok(new
@@ -605,7 +618,7 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
             stage = result.Stage,
             seekRung = result.SeekRung,
             sampleBytes = result.SampleBytes,
-            failedCapabilities
+            failedCapabilities = Array.Empty<FailedCapability>()
         });
     }
 

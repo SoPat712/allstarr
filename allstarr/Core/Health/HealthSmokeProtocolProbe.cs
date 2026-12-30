@@ -1,8 +1,9 @@
-using allstarr.Core.Identity;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using allstarr.Core.Identity;
 using allstarr.Core.Playback;
 using Microsoft.AspNetCore.WebUtilities;
 
@@ -37,23 +38,17 @@ public sealed class HealthSmokeProtocolProbe(HttpClient client, TimeProvider tim
                 if (item == null) throw new ProbeFailure("no_eligible_song");
                 await SaveAsync(artifacts with { ItemId = item }, ct);
             });
-            var itemId = artifacts.ItemId;
+            var itemId = artifacts.ItemId!;
             foreach (var name in StepNames.Skip(1).Where(name => name != "cleanup"))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (token.IsCancellationRequested)
+                var skipReason = token.IsCancellationRequested ? "check_timeout"
+                    : !searched ? "search_required"
+                    : name is "playlist-add" or "playlist-remove" or "playlist-delete" && artifacts.PlaylistId == null ? "playlist_required"
+                    : null;
+                if (skipReason != null)
                 {
-                    steps.Add(new(name, "skipped", 0, "check_timeout"));
-                    continue;
-                }
-                if (!searched || itemId == null)
-                {
-                    steps.Add(new(name, "skipped", 0, "search_required"));
-                    continue;
-                }
-                if (name is "playlist-add" or "playlist-remove" or "playlist-delete" && artifacts.PlaylistId == null)
-                {
-                    steps.Add(new(name, "skipped", 0, "playlist_required"));
+                    steps.Add(new(name, "skipped", 0, skipReason));
                     continue;
                 }
                 await StepAsync(name, async ct =>
@@ -141,7 +136,7 @@ public sealed class HealthSmokeProtocolProbe(HttpClient client, TimeProvider tim
                 await CleanupAsync(context, artifacts, cleanup.Token);
                 steps.Add(new("cleanup", "passed", Elapsed(started)));
             }
-            catch (Exception error) when (error is ProbeFailure or HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+            catch (Exception error) when (error is ProbeFailure or HttpRequestException or OperationCanceledException or JsonException)
             { steps.Add(new("cleanup", "failed", Elapsed(started), Reason(error))); }
         }
         return steps;
@@ -163,7 +158,7 @@ public sealed class HealthSmokeProtocolProbe(HttpClient client, TimeProvider tim
                 steps.Add(new(name, "passed", name == "playback" && firstByteMilliseconds is { } measured ? measured : Elapsed(started)));
                 return true;
             }
-            catch (Exception error) when (error is ProbeFailure or HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+            catch (Exception error) when (error is ProbeFailure or HttpRequestException or OperationCanceledException or JsonException)
             {
                 steps.Add(new(name, "failed", Elapsed(started), Reason(error)));
                 cancellationToken.ThrowIfCancellationRequested();
@@ -384,6 +379,6 @@ public sealed class HealthSmokeProtocolProbe(HttpClient client, TimeProvider tim
     private static void CheckStatus(HttpResponseMessage response)
     { if (!response.IsSuccessStatusCode) throw new ProbeFailure("http_" + (int)response.StatusCode); }
     private static string Reason(Exception error) => error is ProbeFailure failure ? failure.Code
-        : error is OperationCanceledException ? "timeout" : error is System.Text.Json.JsonException ? "invalid_response" : "transport_failure";
+        : error is OperationCanceledException ? "timeout" : error is JsonException ? "invalid_response" : "transport_failure";
     private sealed class ProbeFailure(string code) : Exception { public string Code { get; } = code; }
 }

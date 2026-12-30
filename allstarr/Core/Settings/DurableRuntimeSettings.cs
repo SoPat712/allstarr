@@ -1,14 +1,19 @@
-using allstarr.Core.Playback;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
+using allstarr.Core.ClientApi;
+using allstarr.Core.Downloads;
+using allstarr.Core.Extensions;
 using allstarr.Core.Identity;
 using allstarr.Core.Operations;
+using allstarr.Core.Playback;
+using allstarr.Core.Releases;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;
+using allstarr.Services.Admin;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -133,167 +138,129 @@ public static class RuntimeSettingCatalog
     private static Dictionary<string, RuntimeSettingDefinition> Build()
     {
         var items = new List<RuntimeSettingDefinition>();
-        void Bool(string key, string? bootstrap = null) => items.Add(new(key, RuntimeSettingValueType.Boolean, bootstrap ?? key));
-        void Int(string key, int min, int max, string? bootstrap = null) => items.Add(new(key, RuntimeSettingValueType.Integer, bootstrap ?? key, min, max));
-        void Text(string key, string[] choices, bool allowEmpty = false) =>
-            items.Add(new(key, RuntimeSettingValueType.String, key,
-                Choices: choices.ToHashSet(Comparer), AllowEmpty: allowEmpty));
+        void Bool(string key, string? defaultValue = null, bool requiresRestart = false, string? bootstrap = null) =>
+            items.Add(new(key, RuntimeSettingValueType.Boolean, bootstrap ?? key, DefaultValue: defaultValue, RequiresRestart: requiresRestart));
+        void Int(string key, int minimum, int maximum, string? defaultValue = null, bool requiresRestart = false, string? bootstrap = null) =>
+            items.Add(new(key, RuntimeSettingValueType.Integer, bootstrap ?? key, minimum, maximum,
+                DefaultValue: defaultValue, RequiresRestart: requiresRestart));
+        void Text(string key, string? defaultValue = null, IReadOnlySet<string>? choices = null, bool allowEmpty = false,
+            int maximumLength = 500, bool requiresRestart = false, string? bootstrap = null) =>
+            items.Add(new(key, RuntimeSettingValueType.String, bootstrap ?? key, Choices: choices, AllowEmpty: allowEmpty,
+                MaximumLength: maximumLength, DefaultValue: defaultValue, RequiresRestart: requiresRestart));
+        void List(string key, string? defaultValue = null, string? bootstrap = null) =>
+            items.Add(new(key, RuntimeSettingValueType.StringList, bootstrap ?? key, DefaultValue: defaultValue));
+
         items.AddRange(OperatorSettingPolicy.Definitions);
-        items.Add(new(allstarr.Core.ClientApi.ClientApiAvailability.SettingKey, RuntimeSettingValueType.Boolean,
-            allstarr.Core.ClientApi.ClientApiAvailability.SettingKey, DefaultValue: "false"));
-        items.Add(new("Mixes:PublishToApps", RuntimeSettingValueType.Boolean, "Mixes:PublishToApps", DefaultValue: "true"));
+        Bool(ClientApiAvailability.SettingKey, "false");
+        Bool("Mixes:PublishToApps", "true");
         // An extension runs with access to the household's accounts, so new code arrives by itself only when somebody asks for it.
-        items.Add(new(allstarr.Core.Extensions.ExtensionControlPlaneService.UpdateNewExtensionsKey, RuntimeSettingValueType.Boolean,
-            allstarr.Core.Extensions.ExtensionControlPlaneService.UpdateNewExtensionsKey, DefaultValue: "false"));
+        Bool(ExtensionControlPlaneService.UpdateNewExtensionsKey, "false");
         // New releases leaves live, remix and compilation releases out unless the household switches them on.
-        foreach (var key in new[] { allstarr.Core.Releases.ReleaseSettingKeys.IncludeLive, allstarr.Core.Releases.ReleaseSettingKeys.IncludeRemixes,
-                     allstarr.Core.Releases.ReleaseSettingKeys.IncludeCompilations })
-            items.Add(new(key, RuntimeSettingValueType.Boolean, key, DefaultValue: "false"));
+        foreach (var key in new[] { ReleaseSettingKeys.IncludeLive, ReleaseSettingKeys.IncludeRemixes,
+                     ReleaseSettingKeys.IncludeCompilations })
+            Bool(key, "false");
         // Follows only list new releases unless someone chooses to add them, so nothing arrives that nobody asked for.
-        items.Add(new(allstarr.Core.Releases.ReleaseSettingKeys.NewReleaseAction, RuntimeSettingValueType.String,
-            allstarr.Core.Releases.ReleaseSettingKeys.NewReleaseAction, DefaultValue: allstarr.Core.Releases.ReleaseFollowRule.Notify,
-            Choices: new HashSet<string>([allstarr.Core.Releases.ReleaseFollowRule.Notify, allstarr.Core.Releases.ReleaseFollowRule.AddToLibrary], StringComparer.Ordinal)));
-        items.Add(new(allstarr.Core.Releases.ReleaseSettingKeys.AddTypes, RuntimeSettingValueType.StringList,
-            allstarr.Core.Releases.ReleaseSettingKeys.AddTypes, DefaultValue: "album,ep,single"));
+        Text(ReleaseSettingKeys.NewReleaseAction, ReleaseFollowRule.Notify,
+            new HashSet<string>([ReleaseFollowRule.Notify, ReleaseFollowRule.AddToLibrary], StringComparer.Ordinal));
+        List(ReleaseSettingKeys.AddTypes, "album,ep,single");
         // What the daily check for a new version last heard, and the version an administrator said "Not now" to.
-        items.Add(new(NewVersionCheck.PublishedKey, RuntimeSettingValueType.String, NewVersionCheck.PublishedKey,
-            MaximumLength: NewVersionCheck.PublishedMaximumLength, DefaultValue: "[]"));
-        items.Add(new(NewVersionCheck.HiddenKey, RuntimeSettingValueType.String, NewVersionCheck.HiddenKey,
-            AllowEmpty: true, MaximumLength: 100, DefaultValue: ""));
-        items.Add(new("Promotion:Roots", RuntimeSettingValueType.String, "Promotion:Roots", MaximumLength: 4000, DefaultValue: "[]"));
-        items.Add(new("Storage:BackupEnabled", RuntimeSettingValueType.Boolean, "Storage:BackupEnabled", DefaultValue: "true"));
-        items.Add(new("Storage:BackupTimeUtc", RuntimeSettingValueType.String, "Storage:BackupTimeUtc", MaximumLength: 5, DefaultValue: "03:00"));
-        items.Add(new("Storage:BackupDirectory", RuntimeSettingValueType.String, "Storage:BackupDirectory", AllowEmpty: true, MaximumLength: 2000, DefaultValue: ""));
-        items.Add(new("Storage:BackupDailyRetentionCount", RuntimeSettingValueType.Integer, "Storage:BackupDailyRetentionCount", 1, 90, DefaultValue: "14"));
-        items.Add(new("Storage:BackupWeeklyRetentionCount", RuntimeSettingValueType.Integer, "Storage:BackupWeeklyRetentionCount", 0, 52, DefaultValue: "8"));
-        items.Add(new("Storage:BackupRetentionCount", RuntimeSettingValueType.Integer, "Storage:BackupRetentionCount", 1, 1000, DefaultValue: "10"));
+        Text(NewVersionCheck.PublishedKey, "[]", maximumLength: NewVersionCheck.PublishedMaximumLength);
+        Text(NewVersionCheck.HiddenKey, "", allowEmpty: true, maximumLength: 100);
+        Text("Promotion:Roots", "[]", maximumLength: 4000);
+        Bool("Storage:BackupEnabled", "true");
+        Text("Storage:BackupTimeUtc", "03:00", maximumLength: 5);
+        Text("Storage:BackupDirectory", "", allowEmpty: true, maximumLength: 2000);
+        Int("Storage:BackupDailyRetentionCount", 1, 90, "14");
+        Int("Storage:BackupWeeklyRetentionCount", 0, 52, "8");
+        Int("Storage:BackupRetentionCount", 1, 1000, "10");
         foreach (var field in new[] { "BaseUrl", "KeyReference" })
-            items.Add(new("AudioMuse:" + field, RuntimeSettingValueType.String, "AudioMuse:" + field,
-                AllowEmpty: true, MaximumLength: field == "BaseUrl" ? 2048 : 36, DefaultValue: ""));
+            Text("AudioMuse:" + field, "", allowEmpty: true, maximumLength: field == "BaseUrl" ? 2048 : 36);
         foreach (var reference in new[] { "Odesli:ApiKeyReference", "MusicLink:ApiKeyReference", "SongPort:ApiKeyReference" })
-            items.Add(new(reference, RuntimeSettingValueType.String, reference,
-                AllowEmpty: true, MaximumLength: 36, DefaultValue: "", RequiresRestart: true));
-        items.Add(new("Admin:Oidc:Enabled", RuntimeSettingValueType.Boolean, "Admin:Oidc:Enabled", DefaultValue: "false", RequiresRestart: true));
+            Text(reference, "", allowEmpty: true, maximumLength: 36, requiresRestart: true);
+        Bool("Admin:Oidc:Enabled", "false", requiresRestart: true);
         foreach (var field in new[] { "Authority", "ClientId", "PublicUrl", "DisplayName", "ClientSecretReference" })
-            items.Add(new("Admin:Oidc:" + field, RuntimeSettingValueType.String, "Admin:Oidc:" + field,
-                AllowEmpty: true, MaximumLength: field is "Authority" or "PublicUrl" ? 2048 : 500,
-                DefaultValue: field == "DisplayName" ? "Single sign-on" : "", RequiresRestart: true));
+            Text("Admin:Oidc:" + field, field == "DisplayName" ? "Single sign-on" : "",
+                allowEmpty: true, maximumLength: field is "Authority" or "PublicUrl" ? 2048 : 500, requiresRestart: true);
         // Only the dashboard's own sign-in service writes this, after checking nobody is locked out.
-        items.Add(new(allstarr.Services.Admin.AdminPasswordSignInPolicy.SettingKey, RuntimeSettingValueType.Boolean,
-            allstarr.Services.Admin.AdminPasswordSignInPolicy.SettingKey, DefaultValue: "true"));
-        Text("Backend:Type", ["Jellyfin", "Subsonic"]);
-        items.Add(new("Backend:Url", RuntimeSettingValueType.String, "Backend:Url", AllowEmpty: true, MaximumLength: 2048));
-        items.Add(new("Backend:ServiceCredentialReference", RuntimeSettingValueType.String, "Backend:ServiceCredentialReference", AllowEmpty: true, MaximumLength: 40));
-        Text("Backend:ServiceCredentialKind", ["user-token", "api-key"], allowEmpty: true);
-        items.Add(new("Backend:ServiceUserId", RuntimeSettingValueType.String, "Backend:ServiceUserId", AllowEmpty: true, MaximumLength: 200));
-        items.Add(new("Identity:BackendInstanceId", RuntimeSettingValueType.String, "Identity:BackendInstanceId", DefaultValue: "primary", MaximumLength: 200));
+        Bool(AdminPasswordSignInPolicy.SettingKey, "true");
+        Text("Backend:Type", choices: OneOf("Jellyfin", "Subsonic"));
+        Text("Backend:Url", allowEmpty: true, maximumLength: 2048);
+        Text("Backend:ServiceCredentialReference", allowEmpty: true, maximumLength: 40);
+        Text("Backend:ServiceCredentialKind", choices: OneOf("user-token", "api-key"), allowEmpty: true);
+        Text("Backend:ServiceUserId", allowEmpty: true, maximumLength: 200);
+        Text("Identity:BackendInstanceId", "primary", maximumLength: 200);
         Int("Cache:SearchResultsMinutes", 1, 1440); Int("Cache:PlaylistImagesHours", 1, 8760);
-        items.Add(new("Cache:SearchBudgetMilliseconds", RuntimeSettingValueType.Integer, "Cache:SearchBudgetMilliseconds",
-            Minimum: 100, Maximum: 30000, DefaultValue: "3500"));
-        items.Add(new("Cache:SearchAppWaitMilliseconds", RuntimeSettingValueType.Integer, "Cache:SearchAppWaitMilliseconds",
-            Minimum: 0, Maximum: 30000, DefaultValue: "300"));
-        items.Add(new("Cache:SearchFirstAnswerMilliseconds", RuntimeSettingValueType.Integer, "Cache:SearchFirstAnswerMilliseconds",
-            Minimum: 100, Maximum: 30000, DefaultValue: "1200"));
-        items.Add(new("Cache:SearchBackgroundSeconds", RuntimeSettingValueType.Integer, "Cache:SearchBackgroundSeconds",
-            Minimum: 1, Maximum: 120, DefaultValue: "30"));
-        items.Add(new("Cache:SearchFailureCooldownSeconds", RuntimeSettingValueType.Integer, "Cache:SearchFailureCooldownSeconds",
-            Minimum: 1, Maximum: 3600, DefaultValue: "300"));
+        Int("Cache:SearchBudgetMilliseconds", 100, 30000, "3500");
+        Int("Cache:SearchAppWaitMilliseconds", 0, 30000, "300");
+        Int("Cache:SearchFirstAnswerMilliseconds", 100, 30000, "1200");
+        Int("Cache:SearchBackgroundSeconds", 1, 120, "30");
+        Int("Cache:SearchFailureCooldownSeconds", 1, 3600, "300");
         Int("Cache:LyricsDays", 1, 3650); Int("Cache:GenreDays", 1, 3650); Int("Cache:MetadataDays", 1, 3650);
         Int("Cache:OdesliLookupDays", 1, 3650); Int("Cache:ProxyImagesDays", 1, 3650);
         Int("Cache:TranscodeCacheMinutes", 1, 10080);
-        Int("Cache:MediaMaximumMegabytes", 1, 1048576);
-        Int("Cache:MediaMaximumEntryMegabytes", 1, 1024);
-        Int("Cache:MediaCleanupFileLimit", 100, 1000000);
-        items.Add(new(MediaCapacityLimits.AudioKey, RuntimeSettingValueType.Integer, MediaCapacityLimits.AudioKey, 1, 1024, DefaultValue: "2"));
-        items.Add(new(MediaCapacityLimits.StreamsKey, RuntimeSettingValueType.Integer, MediaCapacityLimits.StreamsKey, 1, 64, DefaultValue: "6"));
-        items.Add(new(MediaCapacityLimits.ConversionsKey, RuntimeSettingValueType.Integer, MediaCapacityLimits.ConversionsKey, 1, 16, DefaultValue: "2"));
-        Text(AudioQualityPolicy.SettingKey, AudioQualityPolicy.Steps.ToArray());
-        Text("Deezer:Quality", ["FLAC", "MP3_320", "MP3_128"], allowEmpty: true); Int("Deezer:MinRequestIntervalMs", 0, 60000);
-        Text("Qobuz:Quality", ["FLAC", "FLAC_24_HIGH", "FLAC_24_LOW", "FLAC_16", "MP3_320"], allowEmpty: true);
+        Int("Cache:MediaMaximumMegabytes", 1, 1048576, "512", requiresRestart: true);
+        Int("Cache:MediaMaximumEntryMegabytes", 1, 1024, "16", requiresRestart: true);
+        Int("Cache:MediaCleanupFileLimit", 100, 1000000, "10000", requiresRestart: true);
+        Int(MediaCapacityLimits.AudioKey, 1, 1024, "2");
+        Int(MediaCapacityLimits.StreamsKey, 1, 64, "6");
+        Int(MediaCapacityLimits.ConversionsKey, 1, 16, "2");
+        Text(AudioQualityPolicy.SettingKey, choices: OneOf([.. AudioQualityPolicy.Steps]));
+        Text("Deezer:Quality", choices: OneOf("FLAC", "MP3_320", "MP3_128"), allowEmpty: true);
+        Int("Deezer:MinRequestIntervalMs", 0, 60000);
+        Text("Qobuz:Quality", choices: OneOf("FLAC", "FLAC_24_HIGH", "FLAC_24_LOW", "FLAC_16", "MP3_320"), allowEmpty: true);
         Int("Qobuz:MinRequestIntervalMs", 0, 60000);
-        items.Add(new("LyricsPlus:BaseUrl", RuntimeSettingValueType.String, "LyricsPlus:BaseUrl", AllowEmpty: true));
-        items.Add(new("AppleDownload:BaseUrl", RuntimeSettingValueType.String, "AppleDownload:BaseUrl", AllowEmpty: true));
-        items.Add(new("AppleDownload:Quality", RuntimeSettingValueType.String, "AppleDownload:Quality", AllowEmpty: true));
-        items.AddRange(ProviderOrderPolicyCatalog.Definitions.Select(item => new RuntimeSettingDefinition(
-            item.SettingKey,
-            RuntimeSettingValueType.StringList,
-            item.BootstrapKey,
-            DefaultValue: item.DefaultValue)));
-        items.Add(new("Providers:EnabledSearch", RuntimeSettingValueType.StringList, "MULTI_PROVIDER_ENABLED_SEARCH"));
-        items.Add(new("Providers:EnabledPlaylist", RuntimeSettingValueType.StringList, "MULTI_PROVIDER_ENABLED_PLAYLIST"));
-        items.Add(new("Providers:Disabled", RuntimeSettingValueType.StringList, "MULTI_PROVIDER_DISABLED_PROVIDERS"));
-        items.Add(new(ProviderUsePolicy.SettingKey, RuntimeSettingValueType.String,
-            ProviderUsePolicy.SettingKey, MaximumLength: 32768, DefaultValue: "{}"));
-        items.Add(new(allstarr.Core.Downloads.DownloadPacingSettings.SettingKey, RuntimeSettingValueType.String,
-            allstarr.Core.Downloads.DownloadPacingSettings.SettingKey, MaximumLength: 8192, DefaultValue: "{}"));
-        Bool("Library:EnableExternalPlaylists", "Jellyfin:EnableExternalPlaylists");
+        Text("LyricsPlus:BaseUrl", allowEmpty: true);
+        Text("AppleDownload:BaseUrl", allowEmpty: true);
+        Text("AppleDownload:Quality", allowEmpty: true);
+        foreach (var order in ProviderOrderPolicyCatalog.Definitions)
+            List(order.SettingKey, order.DefaultValue, order.BootstrapKey);
+        List("Providers:EnabledSearch", bootstrap: "MULTI_PROVIDER_ENABLED_SEARCH");
+        List("Providers:EnabledPlaylist", bootstrap: "MULTI_PROVIDER_ENABLED_PLAYLIST");
+        List("Providers:Disabled", bootstrap: "MULTI_PROVIDER_DISABLED_PROVIDERS");
+        Text(ProviderUsePolicy.SettingKey, "{}", maximumLength: 32768);
+        Text(DownloadPacingSettings.SettingKey, "{}", maximumLength: 8192);
+        Bool("Library:EnableExternalPlaylists", bootstrap: "Jellyfin:EnableExternalPlaylists");
         Int("Matching:LocalPreferencePercent", 0, 20);
-        items.Add(new("Library:PlaylistsDirectory", RuntimeSettingValueType.String, "Jellyfin:PlaylistsDirectory"));
-        items.Add(new("Library:ExplicitFilter", RuntimeSettingValueType.String, "Jellyfin:ExplicitFilter",
-            Choices: new HashSet<string>(["All", "ExplicitOnly", "CleanOnly"], Comparer), DefaultValue: "All"));
-        items.Add(new("Playback:ShowExternalLabel", RuntimeSettingValueType.Boolean,
-            "Playback:ShowExternalLabel", DefaultValue: "true"));
-        items.Add(new("Playback:ShowExplicitLabel", RuntimeSettingValueType.Boolean,
-            "Playback:ShowExplicitLabel", DefaultValue: "true"));
-        items.Add(new(ListeningPreferenceKeys.PlaybackStart, RuntimeSettingValueType.String,
-            ListeningPreferenceKeys.PlaybackStart, DefaultValue: "Balanced",
-            Choices: new HashSet<string>(["FastStart", "Balanced", "BestQuality"], Comparer)));
-        items.Add(new(ListeningPreferenceKeys.QualityLimit, RuntimeSettingValueType.String,
-            ListeningPreferenceKeys.QualityLimit, AllowEmpty: true, DefaultValue: "",
-            Choices: new HashSet<string>(AudioQualityPolicy.Steps, Comparer)));
-        items.Add(new(ListeningPreferenceKeys.HeartAction, RuntimeSettingValueType.String,
-            ListeningPreferenceKeys.HeartAction, DefaultValue: "keep",
-            Choices: new HashSet<string>(["heart", "keep", "addToLibrary"], StringComparer.Ordinal)));
-        items.Add(new(ListeningPreferenceKeys.MyLibraries, RuntimeSettingValueType.String,
-            ListeningPreferenceKeys.MyLibraries, AllowEmpty: true, MaximumLength: 4000, DefaultValue: ""));
-        items.Add(new(ListeningPreferenceKeys.StartingArtists, RuntimeSettingValueType.String,
-            ListeningPreferenceKeys.StartingArtists, AllowEmpty: true, MaximumLength: 2100, DefaultValue: ""));
-        items.Add(new("Playback:LastFmSimilarEnabled", RuntimeSettingValueType.Boolean,
-            "Playback:LastFmSimilarEnabled", DefaultValue: "true"));
-        items.Add(new("Playback:ListenBrainzSimilarEnabled", RuntimeSettingValueType.Boolean,
-            "Playback:ListenBrainzSimilarEnabled", DefaultValue: "true"));
-        items.Add(new("Playback:DeezerSimilarEnabled", RuntimeSettingValueType.Boolean,
-            "Playback:DeezerSimilarEnabled", DefaultValue: "true"));
-        items.Add(new("Lyrics:JellyfinWordGap", RuntimeSettingValueType.Boolean,
-            "Lyrics:JellyfinWordGap", DefaultValue: "true"));
-        items.Add(new("Library:DownloadMode", RuntimeSettingValueType.String, "Jellyfin:DownloadMode", Choices: new HashSet<string>(["Track", "Album"], Comparer)));
-        items.Add(new("Library:StorageMode", RuntimeSettingValueType.String, "Jellyfin:StorageMode",
-            Choices: new HashSet<string>(["Cache", "Permanent"], Comparer), DefaultValue: "Cache"));
-        items.Add(new("Library:CacheDurationHours", RuntimeSettingValueType.Integer, "Jellyfin:CacheDurationHours",
-            Minimum: 1, Maximum: 8760, DefaultValue: "72"));
-        items.Add(new("ProviderAccounts:ListenersCanConnectOwnAccounts", RuntimeSettingValueType.Boolean,
-            "ProviderAccounts:ListenersCanConnectOwnAccounts", DefaultValue: "true"));
+        Text("Library:PlaylistsDirectory", bootstrap: "Jellyfin:PlaylistsDirectory");
+        Text("Library:ExplicitFilter", "All", OneOf("All", "ExplicitOnly", "CleanOnly"), bootstrap: "Jellyfin:ExplicitFilter");
+        Bool("Playback:ShowExternalLabel", "true");
+        Bool("Playback:ShowExplicitLabel", "true");
+        Text(ListeningPreferenceKeys.PlaybackStart, "Balanced", OneOf("FastStart", "Balanced", "BestQuality"));
+        Text(ListeningPreferenceKeys.QualityLimit, "", allowEmpty: true, choices: OneOf([.. AudioQualityPolicy.Steps]));
+        Text(ListeningPreferenceKeys.HeartAction, "keep", new HashSet<string>(["heart", "keep", "addToLibrary"], StringComparer.Ordinal));
+        Text(ListeningPreferenceKeys.MyLibraries, "", allowEmpty: true, maximumLength: 4000);
+        Text(ListeningPreferenceKeys.StartingArtists, "", allowEmpty: true, maximumLength: 2100);
+        Bool("Playback:LastFmSimilarEnabled", "true");
+        Bool("Playback:ListenBrainzSimilarEnabled", "true");
+        Bool("Playback:DeezerSimilarEnabled", "true");
+        Bool("Lyrics:JellyfinWordGap", "true");
+        Text("Library:DownloadMode", choices: OneOf("Track", "Album"), bootstrap: "Jellyfin:DownloadMode");
+        Text("Library:StorageMode", "Cache", OneOf("Cache", "Permanent"), bootstrap: "Jellyfin:StorageMode");
+        Int("Library:CacheDurationHours", 1, 8760, "72", bootstrap: "Jellyfin:CacheDurationHours");
+        Bool("ProviderAccounts:ListenersCanConnectOwnAccounts", "true");
         Int("SpotifyApi:CacheDurationMinutes", 1, 10080); Int("SpotifyApi:RateLimitDelayMs", 0, 60000);
-        items.Add(new("SpotifyApi:PathfinderEndpoint", RuntimeSettingValueType.String, "SpotifyApi:PathfinderEndpoint", DefaultValue: SpotifyApiSettings.DefaultPathfinderEndpoint, Choices: new HashSet<string>([SpotifyApiSettings.DefaultPathfinderEndpoint, "https://api-partner.spotify.com/pathfinder/v2/query"], Comparer)));
-        items.Add(new("SpotifyApi:LibraryQueryHash", RuntimeSettingValueType.String, "SpotifyApi:LibraryQueryHash", DefaultValue: SpotifyApiSettings.DefaultLibraryQueryHash));
-        items.Add(new("SpotifyApi:PlaylistQueryHash", RuntimeSettingValueType.String, "SpotifyApi:PlaylistQueryHash", DefaultValue: SpotifyApiSettings.DefaultPlaylistQueryHash));
-        items.Add(new("SpotifyApi:LikedSongsQueryHash", RuntimeSettingValueType.String, "SpotifyApi:LikedSongsQueryHash", DefaultValue: SpotifyApiSettings.DefaultLikedSongsQueryHash));
-        items.Add(new("SpotifyApi:HomeQueryHash", RuntimeSettingValueType.String, "SpotifyApi:HomeQueryHash", DefaultValue: SpotifyApiSettings.DefaultHomeQueryHash));
-        items.Add(new("SpotifyApi:HomeEndUserIntegration", RuntimeSettingValueType.String, "SpotifyApi:HomeEndUserIntegration", DefaultValue: SpotifyApiSettings.DefaultHomeEndUserIntegration));
-        items.Add(new("SpotifyApi:TotpSecretsUrl", RuntimeSettingValueType.String, "SpotifyApi:TotpSecretsUrl", DefaultValue: SpotifyApiSettings.DefaultTotpSecretsUrl));
-        items.Add(new("SpotifyApi:TokenEndpoint", RuntimeSettingValueType.String, "SpotifyApi:TokenEndpoint", DefaultValue: SpotifyApiSettings.DefaultTokenEndpoint, Choices: new HashSet<string>([SpotifyApiSettings.DefaultTokenEndpoint, "https://api-partner.spotify.com/api/token"], Comparer)));
+        Text("SpotifyApi:PathfinderEndpoint", SpotifyApiSettings.DefaultPathfinderEndpoint,
+            OneOf(SpotifyApiSettings.DefaultPathfinderEndpoint, "https://api-partner.spotify.com/pathfinder/v2/query"));
+        Text("SpotifyApi:LibraryQueryHash", SpotifyApiSettings.DefaultLibraryQueryHash);
+        Text("SpotifyApi:PlaylistQueryHash", SpotifyApiSettings.DefaultPlaylistQueryHash);
+        Text("SpotifyApi:LikedSongsQueryHash", SpotifyApiSettings.DefaultLikedSongsQueryHash);
+        Text("SpotifyApi:HomeQueryHash", SpotifyApiSettings.DefaultHomeQueryHash);
+        Text("SpotifyApi:HomeEndUserIntegration", SpotifyApiSettings.DefaultHomeEndUserIntegration);
+        Text("SpotifyApi:TotpSecretsUrl", SpotifyApiSettings.DefaultTotpSecretsUrl);
+        Text("SpotifyApi:TokenEndpoint", SpotifyApiSettings.DefaultTokenEndpoint,
+            OneOf(SpotifyApiSettings.DefaultTokenEndpoint, "https://api-partner.spotify.com/api/token"));
         Bool("SpotifyApi:PreferIsrcMatching"); Bool("SpotifyImport:Enabled");
         Int("SpotifyImport:MatchingIntervalHours", 0, 8760);
-        items.Add(new("SpotifyImport:Playlists", RuntimeSettingValueType.String,
-            "SpotifyImport:Playlists", MaximumLength: 65536, AllowEmpty: true));
+        Text("SpotifyImport:Playlists", maximumLength: 65536, allowEmpty: true);
         Bool("Scrobbling:Enabled"); Bool("Scrobbling:LocalTracksEnabled");
         Bool("Scrobbling:SyntheticLocalPlayedSignalEnabled"); Bool("Scrobbling:LastFm:Enabled");
         Bool("Scrobbling:ListenBrainz:Enabled");
-        // This is application state rather than deployment configuration. Keeping it in the
-        // settings store makes first-run completion survive browsers and app restarts.
+        // Kept with the settings so finishing setup in one browser counts in every other.
         Bool("WebUi:SetupCompleted");
-        return items.Select(item => item.Key is "Cache:MediaMaximumMegabytes" or "Cache:MediaMaximumEntryMegabytes" or "Cache:MediaCleanupFileLimit"
-            ? item with
-            {
-                RequiresRestart = true,
-                DefaultValue = item.Key switch
-                {
-                    "Cache:MediaMaximumMegabytes" => "512",
-                    "Cache:MediaMaximumEntryMegabytes" => "16",
-                    _ => "10000"
-                }
-            } : item).ToDictionary(item => item.Key, Comparer);
+        return items.ToDictionary(item => item.Key, Comparer);
     }
+
+    private static HashSet<string> OneOf(params string[] choices) => new(choices, Comparer);
 }
 
 public sealed partial class DurableRuntimeSettingsService : BackgroundService, IDurableRuntimeSettings

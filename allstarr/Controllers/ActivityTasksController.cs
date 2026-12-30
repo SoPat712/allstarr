@@ -27,10 +27,22 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
         if (scope is not ("mine" or "everyone")) return BadRequest(new { error = "Unknown activity scope" });
         if (scope == "everyone" && !session.IsAdministrator) return Forbid();
         var everyone = session.IsAdministrator && scope == "everyone";
-        // A run that is due but not started yet is due now; a "next" time already past would read as missed.
         var now = (time ?? TimeProvider.System).GetUtcNow();
-        DateTimeOffset? Upcoming(DateTimeOffset? at) => at < now ? now : at;
         await using var db = await factory.CreateDbContextAsync(cancellationToken);
+        var items = new List<object>();
+        var hasMore = await AddPlaylistTasksAsync(items, db, session, everyone, now, cancellationToken);
+        if (session.IsAdministrator) await AddServiceTasksAsync(items, db, session, everyone, now, cancellationToken);
+        if (everyone) await AddMaintenanceTasksAsync(items, db, now, cancellationToken);
+        return Ok(new { items, hasMore });
+    }
+
+    // A run that is due but not started yet is due now; a "next" time already past would read as missed.
+    private static DateTimeOffset? Upcoming(DateTimeOffset? at, DateTimeOffset now) => at < now ? now : at;
+
+    /// <summary>Returns whether there are more scheduled playlists than the list shows.</summary>
+    private static async Task<bool> AddPlaylistTasksAsync(List<object> items, AllstarrDbContext db, AdminAuthSession session,
+        bool everyone, DateTimeOffset now, CancellationToken cancellationToken)
+    {
         var scheduled = await (from schedule in db.JobSchedules.AsNoTracking()
                                join link in db.PlaylistLinks.AsNoTracking() on schedule.Id equals link.ScheduleId
                                where schedule.JobType == DurableScheduleEngine.PlaylistSyncJobType &&
@@ -58,7 +70,6 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
             .GroupBy(job => new { job.OwnerUserId, Prefix = job.IdempotencyKey.Substring(0, 42) })
             .Select(group => group.OrderByDescending(job => job.LastAttemptStartedAt ?? job.StartedAt).ThenByDescending(job => job.Id).First())
             .ToDictionaryAsync(job => (job.OwnerUserId, job.IdempotencyKey[..42]), cancellationToken);
-        var items = new List<object>();
         foreach (var entry in scheduled)
         {
             var schedule = entry.Schedule;
@@ -83,108 +94,112 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
                 state = !enabled ? "Paused" : running ? "Running" : problem?.State ?? "Scheduled",
                 cadence = CronCadence(schedule.CronExpression, schedule.TimeZoneId),
                 lastRunAt,
-                nextRunAt = enabled ? Upcoming(schedule.NextRunAt) : null,
+                nextRunAt = enabled ? Upcoming(schedule.NextRunAt, now) : null,
                 runPlaylistLinkId = link.Enabled && link.ImportMode == PlaylistImportMode.Linked ? (Guid?)link.Id : null,
                 detail = problem?.Detail ?? "Uses this playlist's saved update rules."
             });
         }
-        if (session.IsAdministrator)
+        return hasMore;
+    }
+
+    private static async Task AddServiceTasksAsync(List<object> items, AllstarrDbContext db, AdminAuthSession session,
+        bool everyone, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var serviceSchedules = await db.JobSchedules.AsNoTracking()
+            .Where(item => item.JobType == HealthSmokeService.JobType && (everyone || item.OwnerUserId == session.AllstarrUserId) ||
+                everyone && item.JobType == DurableBackupService.JobType && item.Id == DurableBackupService.ScheduleId && item.OwnerUserId == null ||
+                everyone && item.JobType == LyricsRefreshService.Type && item.Id == LyricsRefreshSchedule.ScheduleId && item.OwnerUserId == null ||
+                // A paused housekeeping schedule belongs to a task this deployment doesn't run (a frozen feature).
+                everyone && UpkeepSchedules.JobTypes.Contains(item.JobType) && item.OwnerUserId == null && item.Enabled)
+            .OrderBy(item => item.NextRunAt).ThenBy(item => item.Id).Take(10 + UpkeepSchedules.JobTypes.Length).ToArrayAsync(cancellationToken);
+        var serviceTypes = serviceSchedules.Select(item => item.JobType).Distinct().ToArray();
+        var serviceOwners = serviceSchedules.Select(item => item.OwnerUserId).Distinct().ToArray();
+        var recent = serviceTypes.Length == 0 ? [] : await db.Jobs.AsNoTracking()
+            .Where(item => serviceTypes.Contains(item.Type) && serviceOwners.Contains(item.OwnerUserId))
+            .OrderByDescending(item => item.UpdatedAt).ThenByDescending(item => item.Id).Take(250).ToArrayAsync(cancellationToken);
+        var serviceNames = await db.Users.AsNoTracking().Where(item => serviceOwners.Contains(item.Id))
+            .ToDictionaryAsync(item => item.Id, item => item.DisplayName, cancellationToken);
+        var latest = serviceSchedules.Select(schedule => new
         {
-            var serviceSchedules = await db.JobSchedules.AsNoTracking()
-                .Where(item => item.JobType == HealthSmokeService.JobType && (everyone || item.OwnerUserId == session.AllstarrUserId) ||
-                    everyone && item.JobType == DurableBackupService.JobType && item.Id == DurableBackupService.ScheduleId && item.OwnerUserId == null ||
-                    everyone && item.JobType == LyricsRefreshService.Type && item.Id == LyricsRefreshSchedule.ScheduleId && item.OwnerUserId == null ||
-                    // A paused housekeeping schedule belongs to a task this deployment doesn't run (a frozen feature).
-                    everyone && UpkeepSchedules.JobTypes.Contains(item.JobType) && item.OwnerUserId == null && item.Enabled)
-                .OrderBy(item => item.NextRunAt).ThenBy(item => item.Id).Take(10 + UpkeepSchedules.JobTypes.Length).ToArrayAsync(cancellationToken);
-            var serviceTypes = serviceSchedules.Select(item => item.JobType).Distinct().ToArray();
-            var serviceOwners = serviceSchedules.Select(item => item.OwnerUserId).Distinct().ToArray();
-            var recent = serviceTypes.Length == 0 ? [] : await db.Jobs.AsNoTracking()
-                .Where(item => serviceTypes.Contains(item.Type) && serviceOwners.Contains(item.OwnerUserId))
-                .OrderByDescending(item => item.UpdatedAt).ThenByDescending(item => item.Id).Take(250).ToArrayAsync(cancellationToken);
-            var serviceNames = await db.Users.AsNoTracking().Where(item => serviceOwners.Contains(item.Id))
-                .ToDictionaryAsync(item => item.Id, item => item.DisplayName, cancellationToken);
-            var latest = serviceSchedules.Select(schedule => new
+            Schedule = schedule,
+            Job = recent.FirstOrDefault(job => job.OwnerUserId == schedule.OwnerUserId && job.Type == schedule.JobType &&
+                (schedule.JobType is DurableBackupService.JobType or LyricsRefreshService.Type || UpkeepSchedules.IsUpkeep(schedule.JobType) ||
+                 BelongsToSchedule(job.PayloadJson, schedule.Id)))
+        }).ToArray();
+        var displays = await ActivityJobPresentation.ResolveAsync(db,
+            latest.Where(item => item.Job != null).Select(item => item.Job!).ToArray(), cancellationToken, administrator: true);
+        foreach (var entry in latest)
+        {
+            var schedule = entry.Schedule;
+            var health = schedule.JobType == HealthSmokeService.JobType;
+            var lyrics = schedule.JobType == LyricsRefreshService.Type;
+            var upkeep = UpkeepSchedules.Describe(schedule.JobType);
+            var configuration = health ? HealthSmokeService.Parse<HealthSmokeSchedule>(schedule.PayloadTemplateJson) : null;
+            var display = entry.Job == null ? null : displays.GetValueOrDefault(entry.Job.Id);
+            var problem = ScheduleProblem(schedule);
+            var state = !schedule.Enabled ? "Paused" : entry.Job?.State switch
             {
-                Schedule = schedule,
-                Job = recent.FirstOrDefault(job => job.OwnerUserId == schedule.OwnerUserId && job.Type == schedule.JobType &&
-                    (schedule.JobType is DurableBackupService.JobType or LyricsRefreshService.Type || UpkeepSchedules.IsUpkeep(schedule.JobType) ||
-                     BelongsToSchedule(job.PayloadJson, schedule.Id)))
-            }).ToArray();
-            var displays = await ActivityJobPresentation.ResolveAsync(db,
-                latest.Where(item => item.Job != null).Select(item => item.Job!).ToArray(), cancellationToken, administrator: true);
-            foreach (var entry in latest)
+                DurableJobState.Running => "Running",
+                DurableJobState.Pending => "Waiting",
+                DurableJobState.RetryScheduled => "Retrying",
+                _ when problem != null => problem.Value.State,
+                DurableJobState.Failed => "Needs attention",
+                _ => display?.ActivityState == "not_checked" ? "Not checked" : "Scheduled"
+            };
+            items.Add(new
             {
-                var schedule = entry.Schedule;
-                var health = schedule.JobType == HealthSmokeService.JobType;
-                var lyrics = schedule.JobType == LyricsRefreshService.Type;
-                var upkeep = UpkeepSchedules.Describe(schedule.JobType);
-                var configuration = health ? HealthSmokeService.Parse<HealthSmokeSchedule>(schedule.PayloadTemplateJson) : null;
-                var display = entry.Job == null ? null : displays.GetValueOrDefault(entry.Job.Id);
-                var problem = ScheduleProblem(schedule);
-                var state = !schedule.Enabled ? "Paused" : entry.Job?.State switch
-                {
-                    DurableJobState.Running => "Running",
-                    DurableJobState.Pending => "Waiting",
-                    DurableJobState.RetryScheduled => "Retrying",
-                    _ when problem != null => problem.Value.State,
-                    DurableJobState.Failed => "Needs attention",
-                    _ => display?.ActivityState == "not_checked" ? "Not checked" : "Scheduled"
-                };
-                items.Add(new
-                {
-                    id = schedule.Id.ToString("D"),
-                    kind = health ? "health" : lyrics ? "lyrics" : upkeep != null ? "maintenance" : "backup",
-                    name = health ? "Health checks" : lyrics ? "Look for better lyrics" : upkeep?.Name ?? "Database and keyring backups",
-                    ownerName = schedule.OwnerUserId.HasValue ? ActivityPresentation.UserName(serviceNames.GetValueOrDefault(schedule.OwnerUserId.Value)) : "Household",
-                    enabled = schedule.Enabled,
-                    state,
-                    cadence = health && configuration is { IntervalMinutes: >= 1 and <= 1440 }
-                        ? Interval(configuration.IntervalMinutes) : CronCadence(schedule.CronExpression, schedule.TimeZoneId),
-                    lastRunAt = entry.Job?.CompletedAt ?? entry.Job?.StartedAt,
-                    nextRunAt = schedule.Enabled ? Upcoming(schedule.NextRunAt) : null,
-                    // A housekeeping task says what it does; its last run's own words show only when that run failed.
-                    detail = problem?.Detail ?? (upkeep != null && entry.Job?.State != DurableJobState.Failed ? upkeep.Detail : null) ??
-                        display?.Summary ?? (lyrics ? "Looks for better lyrics and keeps pinned choices." : "No recorded runs yet."),
-                    actionHref = health ? "#/settings/health" : lyrics || upkeep != null ? "#/activity?view=history" : "#/settings/backups",
-                    actionLabel = health ? "Open Health" : lyrics || upkeep != null ? "View history" : "Open Backups",
-                    runEndpoint = lyrics ? "/api/admin/activity/tasks/lyrics/run" : null
-                });
-            }
+                id = schedule.Id.ToString("D"),
+                kind = health ? "health" : lyrics ? "lyrics" : upkeep != null ? "maintenance" : "backup",
+                name = health ? "Health checks" : lyrics ? "Look for better lyrics" : upkeep?.Name ?? "Database and keyring backups",
+                ownerName = schedule.OwnerUserId.HasValue ? ActivityPresentation.UserName(serviceNames.GetValueOrDefault(schedule.OwnerUserId.Value)) : "Household",
+                enabled = schedule.Enabled,
+                state,
+                cadence = health && configuration is { IntervalMinutes: >= 1 and <= 1440 }
+                    ? Interval(configuration.IntervalMinutes) : CronCadence(schedule.CronExpression, schedule.TimeZoneId),
+                lastRunAt = entry.Job?.CompletedAt ?? entry.Job?.StartedAt,
+                nextRunAt = schedule.Enabled ? Upcoming(schedule.NextRunAt, now) : null,
+                // A housekeeping task says what it does; its last run's own words show only when that run failed.
+                detail = problem?.Detail ?? (upkeep != null && entry.Job?.State != DurableJobState.Failed ? upkeep.Detail : null) ??
+                    display?.Summary ?? (lyrics ? "Looks for better lyrics and keeps pinned choices." : "No recorded runs yet."),
+                actionHref = health ? "#/settings/health" : lyrics || upkeep != null ? "#/activity?view=history" : "#/settings/backups",
+                actionLabel = health ? "Open Health" : lyrics || upkeep != null ? "View history" : "Open Backups",
+                runEndpoint = lyrics ? "/api/admin/activity/tasks/lyrics/run" : null
+            });
         }
-        if (everyone)
-        {
-            if (backgroundTasks != null)
-                foreach (var task in await backgroundTasks.ReadAsync(cancellationToken))
-                    items.Add(new
-                    {
-                        id = task.Id,
-                        kind = "maintenance",
-                        name = task.Name,
-                        enabled = true,
-                        state = task.State,
-                        cadence = task.CadenceSeconds >= 3600 ? $"Every {task.CadenceSeconds / 3600:g} hours" : $"Every {task.CadenceSeconds / 60:g} minutes",
-                        lastRunAt = task.LastRunAt,
-                        nextRunAt = Upcoming(task.NextRunAt),
-                        detail = "Runs automatically. The next check is approximate."
-                    });
-            var cleanup = db.Jobs.AsNoTracking().Where(x => x.Type == "recording.kept-cleanup");
-            if (await cleanup.AnyAsync(cancellationToken))
+    }
+
+    private async Task AddMaintenanceTasksAsync(List<object> items, AllstarrDbContext db, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (backgroundTasks != null)
+            foreach (var task in await backgroundTasks.ReadAsync(cancellationToken))
                 items.Add(new
                 {
-                    id = "kept-cleanup",
+                    id = task.Id,
                     kind = "maintenance",
-                    name = "Unused kept copy cleanup",
+                    name = task.Name,
                     enabled = true,
-                    state = "Automatic",
-                    cadence = "After the 24-hour grace period",
-                    lastRunAt = await cleanup.MaxAsync(x => x.CompletedAt, cancellationToken),
-                    nextRunAt = Upcoming(await cleanup.Where(x => x.State == DurableJobState.Pending || x.State == DurableJobState.RetryScheduled)
-                        .MinAsync(x => (DateTimeOffset?)x.AvailableAt, cancellationToken)),
-                    detail = "Only unreferenced, verified owned files are eligible. Individual cleanups appear in Queue."
+                    state = task.State,
+                    cadence = task.CadenceSeconds >= 3600 ? $"Every {task.CadenceSeconds / 3600:g} hours" : $"Every {task.CadenceSeconds / 60:g} minutes",
+                    lastRunAt = task.LastRunAt,
+                    nextRunAt = Upcoming(task.NextRunAt, now),
+                    detail = "Runs automatically. The next check is approximate."
                 });
-        }
-        return Ok(new { items, hasMore });
+        var cleanup = db.Jobs.AsNoTracking().Where(x => x.Type == "recording.kept-cleanup");
+        if (await cleanup.AnyAsync(cancellationToken))
+            items.Add(new
+            {
+                id = "kept-cleanup",
+                kind = "maintenance",
+                name = "Unused kept copy cleanup",
+                enabled = true,
+                state = "Automatic",
+                cadence = "After the 24-hour grace period",
+                lastRunAt = await cleanup.MaxAsync(x => x.CompletedAt, cancellationToken),
+                nextRunAt = Upcoming(await cleanup.Where(x => x.State == DurableJobState.Pending || x.State == DurableJobState.RetryScheduled)
+                    .MinAsync(x => (DateTimeOffset?)x.AvailableAt, cancellationToken), now),
+                detail = "Only unreferenced, verified owned files are eligible. Individual cleanups appear in Queue."
+            });
     }
 
     [HttpPost("lyrics/run")]
@@ -198,6 +213,7 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
         var result = await lyricsRefresh.RunAsync(cancellationToken);
         return Accepted(new { jobId = result.JobId, created = result.Created });
     }
+
     // Why the schedule's last occurrence didn't start, as the task list shows it. Cleared when a run starts again.
     private static (string State, string Detail)? ScheduleProblem(JobScheduleRecord schedule) => schedule.LastFailureCode switch
     {
@@ -244,5 +260,4 @@ public sealed class ActivityTasksController(IDbContextFactory<AllstarrDbContext>
         if (fields is [var each, "*", "*", "*", "*"] && int.TryParse(each, out var past) && past is >= 0 and < 60) return "Hourly";
         return $"Custom schedule · {timeZone}";
     }
-
 }
