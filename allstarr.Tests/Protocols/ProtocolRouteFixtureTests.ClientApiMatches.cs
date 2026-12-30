@@ -341,6 +341,46 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Contains(match["candidates"]!.AsArray(), item => item!["reasons"]!.AsArray().Any(reason => reason!.GetValue<string>() == "isrc_exact"));
     }
 
+    // Apple's songs are saved under two spellings of the service, and a single is on its album too.
+    [Fact]
+    public async Task ClientApi_MatchCandidatesListARecordingOncePerSource()
+    {
+        using var factory = ClientMatchFactory(false, order: ["deezer", "apple-musickit", "house-apple-music"]);
+        using var client = CreateClientApiClient(factory);
+        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
+        await SeedClientMatchAsync(factory);
+        static object Row(string service, string id, string album, string isrc) => new
+        {
+            libraryTrackId = Guid.NewGuid(),
+            backendItemId = $"ext-{service}-song-{id}",
+            title = "Fixture",
+            artist = "Artist",
+            album,
+            durationMilliseconds = 210000,
+            candidateIsrc = isrc,
+            confidence = .9,
+            isLocal = false,
+            providerTrackIds = new Dictionary<string, string> { [service] = id },
+            reasons = new[] { "isrc_exact" }
+        };
+        await using (var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync())
+        {
+            (await db.ManualTrackOverrides.SingleAsync(item => item.OwnerUserId == null)).RevokedAt = DateTimeOffset.UtcNow;
+            (await db.TrackMatches.SingleAsync()).CandidateResultsJson = JsonSerializer.Serialize(new[]
+            {
+                Row("deezer", "match", "Album", "US1234567890"), Row("apple-musickit", "single", "Fixture - Single", "US1234567890"),
+                Row("apple-download", "album", "Album", "us1234567890"), Row("apple-download", "live", "Live", "US9999999999"),
+                Row("house-apple-music", "album", "Album", "US1234567890")
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var match = await ReadClientLyricsJsonAsync(client, "/allstarr/v1/tracks/ext-deezer-song-match/match");
+
+        Assert.Equal([("deezer", "Album"), ("apple-musickit", "Fixture - Single"), ("apple-musickit", "Live"), ("house-apple-music", "Album")], match["candidates"]!.AsArray()
+            .Select(item => (item!["provider"]!["id"]!.GetValue<string>(), item["album"]!.GetValue<string>())));
+    }
+
     [Fact]
     public async Task ClientApi_MatchUsesAccessibleSnapshotsWhenANewerAccountIsDisabled()
     {

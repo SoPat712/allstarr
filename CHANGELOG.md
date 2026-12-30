@@ -27,6 +27,7 @@
 - ArtistGrid songs show their covers, in Songbird and in Jellyfin and Subsonic apps. When ArtistGrid has none, or it won't load, Allstarr uses the picture inside the song's file.
 - Searching for an ArtistGrid song puts the one with that title first. Songs that only have the words scattered somewhere, sometimes in a second title you don't see, are left out unless nothing fits better. The ✨ and 🏆 the lists put in front of titles are gone too.
 - Pick another service's copy of a song under **Wrong song?**, and that copy plays. If another service's copy of the same recording was already stored, Allstarr kept playing that one.
+- **Wrong song?** lists a recording once per source. Apple Music could be in there twice for one song, as the single and from the album.
 - In the client API, a song only one service has says so with `onlyAtProvider`, so an app can show that service's logo on it.
 - In the client API, an extension with the same name as a built-in service, like Deezer, says that it's the extension. And when the copy you picked takes too long to start, `playbackAttempts` says so.
 - Songs you add to your library carry the usual explicit or clean mark in their file, if the service says which one it is.

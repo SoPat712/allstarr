@@ -279,7 +279,8 @@ public sealed partial class ItemMatchReader(
             var route = !local && routes.ValueKind == JsonValueKind.Object ? routes.EnumerateObject()
                 .FirstOrDefault(pair => playableProviders.Contains(ExternalTrackPlaybackPolicy.Normalize(pair.Name))) : default;
             var library = local && !summary ? await libraryProvider.ResolveAsync(http, execution) : null;
-            var providerId = local ? library?.Id ?? "library" : route.Name;
+            // An older stored spelling of a service is that service.
+            var providerId = local ? library?.Id ?? "library" : string.IsNullOrEmpty(route.Name) ? null : registry.ResolveProviderId(route.Name);
             var targetId = local ? null : route.Value.GetString();
             if (string.IsNullOrEmpty(providerId) || !local && string.IsNullOrWhiteSpace(targetId)) continue;
             if (policy.Preferences.ExplicitFilter == "CleanOnly")
@@ -344,6 +345,7 @@ public sealed partial class ItemMatchReader(
                 if (candidates[index].Value.CandidateId == current.CandidateId) candidates[index] = candidates[index] with { Value = current };
             confidence = 1;
         }
+        candidates = OncePerSource(candidates, current, sourceIdentity?.ExternalId ?? (nativeSource ? externalId : null), snapshot.ProviderId);
         timing?.Add(ref timing.Routes, ref mark);
         if (!summary && revision != await TrackMatchRevision.ReadAsync(db, snapshot, actor.UserId, token))
             throw new DbUpdateConcurrencyException("The match changed.");
@@ -355,6 +357,21 @@ public sealed partial class ItemMatchReader(
             SourceId = nativeSource ? externalId : sourceIdentity?.ExternalId,
             LibraryTracks = review.LibraryTracks
         };
+    }
+
+    // A source has one recording on several albums (the single, a compilation), and each plays the same, so it is one choice.
+    // The copy in use and the song itself always stay, and so does another source of the service: it may play it better.
+    private static List<Candidate> OncePerSource(List<Candidate> candidates, ClientMatchCandidate? current, string? sourceId, string sourceProvider)
+    {
+        bool Stays(Candidate item) => item.ProviderId == null || item.Value.CandidateId == current?.CandidateId ||
+            sourceId != null && ServiceCatalog.Same(item.ProviderId, item.ExternalId!, sourceProvider, sourceId);
+        var kept = candidates.Where(Stays).ToList();
+        foreach (var item in candidates.Where(item => !Stays(item)))
+            if (string.IsNullOrWhiteSpace(item.Value.Isrc) || !kept.Any(other => other.ProviderId == item.ProviderId &&
+                    string.Equals(other.Value.Isrc, item.Value.Isrc, StringComparison.OrdinalIgnoreCase) &&
+                    (other.Value.DurationMs is not { } length || item.Value.DurationMs is not { } own || Math.Abs(length - own) <= 2000)))
+                kept.Add(item);
+        return candidates.Where(kept.Contains).ToList();
     }
 
     private async Task<string?> ReadStoredIsrcAsync(AllstarrDbContext db, ProtocolExecutionContext execution,
