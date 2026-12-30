@@ -737,18 +737,6 @@ check_dashboard_session() {
     done
 }
 
-check_stateful_playlist_identity() {
-    local label="$1" playlist_id="$2" playlist_name="$3"
-    checks=$((checks + 1))
-    if playlist_identity_matches "$playlist_id" "$playlist_name"; then
-        printf 'PASS %-34s exact-id-name-type\n' "$label"
-        return 0
-    fi
-    printf 'FAIL %-34s run-owned playlist identity mismatch\n' "$label"
-    failures=$((failures + 1))
-    return 1
-}
-
 wait_stateful_playlist_identity() {
     local label="$1" playlist_id="$2" playlist_name="$3" streak=0 deadline=$((SECONDS + CONSISTENCY_TIMEOUT_SECONDS))
     while (( SECONDS <= deadline )); do

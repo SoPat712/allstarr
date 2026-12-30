@@ -7,7 +7,6 @@ JSON lines from webui-bundled-packages.mjs and python-package-licenses.py.
 
 import argparse
 import json
-import re
 import xml.etree.ElementTree as ElementTree
 from collections import Counter
 from pathlib import Path

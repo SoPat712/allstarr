@@ -15,7 +15,7 @@ from typing import Any, AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.background import BackgroundTask
 
 from .config import Settings

@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Split the WebUI browser spec files into CI shards of about the same running time.
 
-Playwright's own --shard splits by test count, but one browser test can take twenty times as long as another, so
-the shard that drew the slow specs ran close to its time limit while others finished in half the time. This
-script sorts the spec files by their measured seconds (browser_test_seconds.json) and deals them to the shards
-longest first, so every shard gets a similar share. A spec that has no measurement yet counts as a typical one.
+Playwright's own --shard splits by test count, but one browser test can take twenty times as long as another. This
+script deals the spec files to the shards by their measured seconds (browser_test_seconds.json), longest first. A spec
+that has no measurement yet counts as a typical one.
 
   browser_test_shards.py --shard 3 --total 8   # spec paths for shard 3, one per line, relative to webui/
   browser_test_shards.py --plan --total 8      # estimated seconds and files for every shard

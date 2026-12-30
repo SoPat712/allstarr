@@ -3,7 +3,6 @@
 import argparse
 import concurrent.futures
 import http.client
-import io
 import json
 import math
 import os
