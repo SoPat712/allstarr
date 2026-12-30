@@ -1,6 +1,5 @@
 using allstarr.Core.Artwork;
 using allstarr.Core.Caching;
-using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -11,7 +10,6 @@ using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
-using allstarr.Middleware;
 using allstarr.Models.Settings;
 using allstarr.Services.Jellyfin;
 using Microsoft.AspNetCore.Http;
@@ -181,20 +179,6 @@ public sealed class PromotionProfileTests : IAsyncLifetime
         Assert.Equal(ApplicationCacheCategory.DerivedProjection, ApplicationCachePolicyRegistry.Classify("promotion:naming-detection:v2:test"));
     }
 
-    [Theory]
-    [InlineData("GET", "naming/detect", true)]
-    [InlineData("POST", "naming/detect", false)]
-    [InlineData("GET", "naming/detect/extra", false)]
-    [InlineData("GET", "setup", true)]
-    public void ListenerNamingDetectionAndSetupRoutePolicy(string method, string suffix, bool allowed)
-    {
-        var http = new DefaultHttpContext();
-        http.Request.Method = method;
-        http.Request.Path = "/api/admin/library-promotions/" + suffix;
-        var policy = typeof(AdminAuthenticationMiddleware).GetMethod("IsAllowedForNonAdministrator", BindingFlags.Static | BindingFlags.NonPublic)!;
-        Assert.Equal(allowed, policy.Invoke(null, [http.Request]));
-    }
-
     [Fact]
     public async Task PreviewSelectsRealExamplesAndExcludesDeniedLibrariesAndForeignKeptSongs()
     {
@@ -312,24 +296,6 @@ public sealed class PromotionProfileTests : IAsyncLifetime
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(invalid.Value));
         Assert.Equal(0, json.RootElement.GetProperty("errors")[0].GetProperty("Position").GetInt32());
         Assert.IsType<OkObjectResult>(await Controller(administrator).Household(default));
-    }
-
-    [Theory]
-    [InlineData("GET", "me", true)]
-    [InlineData("PUT", "me", true)]
-    [InlineData("DELETE", "me", true)]
-    [InlineData("POST", "preview", true)]
-    [InlineData("GET", "household", false)]
-    [InlineData("PUT", "household", false)]
-    [InlineData("PUT", "preview", false)]
-    [InlineData("GET", "me/extra", false)]
-    public void ListenerRoutePolicyAllowsOnlyPersonalProfileAndPreview(string method, string suffix, bool allowed)
-    {
-        var http = new DefaultHttpContext();
-        http.Request.Method = method;
-        http.Request.Path = "/api/admin/library-promotions/profiles/" + suffix;
-        var policy = typeof(AdminAuthenticationMiddleware).GetMethod("IsAllowedForNonAdministrator", BindingFlags.Static | BindingFlags.NonPublic)!;
-        Assert.Equal(allowed, policy.Invoke(null, [http.Request]));
     }
 
     private async Task<Guid> SeedSong(string title, string album, int disc, int totalDiscs, string albumArtist, string library = "music")

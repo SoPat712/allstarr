@@ -576,7 +576,6 @@ public sealed class ProviderAccountCheckRunnerTests
             .ReturnsAsync(ProviderOutcome<ProviderStreamLease>.Failure(ProviderError.ServiceUnavailable()));
         Assert.False(await runner.SweepAsync(default));
         Assert.Equal("service_unavailable", Assert.Single(await history.ReadLatestAsync(default)).Status.ReasonCode);
-
     }
 
     [Theory]

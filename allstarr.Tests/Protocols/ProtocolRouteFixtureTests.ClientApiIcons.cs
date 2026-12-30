@@ -43,26 +43,8 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.False(responses.GetProperty("304").TryGetProperty("content", out var unchanged) && unchanged.EnumerateObject().Any());
     }
 
-    [Theory]
-    [InlineData("jellyfin", "jellyfin", null)]
-    [InlineData("navidrome", "navidrome", null)]
-    [InlineData("subsonic", "subsonic", null)]
-    [InlineData("opensubsonic", "subsonic", null)]
-    [InlineData("deezer", "deezer", null)]
-    [InlineData("apple-musickit", "applemusic", null)]
-    [InlineData("qobuz", "qobuz", null)]
-    [InlineData("spicylyrics", "spicylyrics", null)]
-    [InlineData("lastfm", "lastfm", null)]
-    [InlineData("lastfm", "lastfm", 32)]
-    [InlineData("koito", "koito", null)]
-    [InlineData("lrclib", "lrclib", null)]
-    [InlineData("spotiflac-jiosaavn", "jiosaavn", null)]
-    [InlineData("spotiflac-melon-music", "melon", null)]
-    [InlineData("spotiflac-genie-music", "genie", null)]
-    [InlineData("spotiflac-bugs-music", "bugs", null)]
-    [InlineData("fixture-legacy-icon", null, null)]
-    public async Task ClientApi_ProviderIconsMatchDashboardAssetsAndSupportRevalidation(
-        string provider, string? brand, int? size)
+    [Fact]
+    public async Task ClientApi_ProviderIconsMatchDashboardAssetsAndSupportRevalidation()
     {
         var upstream = new List<string>();
         using var factory = ClientApiFactory(request =>
@@ -76,38 +58,61 @@ public sealed partial class ProtocolRouteFixtureTests
             new ProviderPermissionDescriptor(), branding: new("images/providers/deezer.svg"))));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        var root = Path.Combine(FindClientApiRepositoryRoot(), "allstarr", "wwwroot", "images", "providers");
-        var filename = brand == null ? "deezer.svg" : File.Exists(Path.Combine(root, "brands", brand, "color.svg"))
-            ? $"brands/{brand}/color.svg" : $"brands/{brand}/color.png";
-        if (brand == null) Assert.False(Directory.Exists(Path.Combine(root, "brands", provider)));
-        var svg = filename.EndsWith(".svg", StringComparison.Ordinal);
-        using var dashboard = await client.GetAsync($"http://localhost:5275/images/providers/{filename}");
-        Assert.Equal(HttpStatusCode.OK, dashboard.StatusCode);
-        var expected = await dashboard.Content.ReadAsByteArrayAsync();
-
-        var path = $"/allstarr/v1/providers/{provider}/icon" + (size.HasValue ? $"?size={size}" : "");
-        using var response = await client.GetAsync(path);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(svg ? "image/svg+xml" : "image/png", response.Content.Headers.ContentType?.MediaType);
-        var actual = await response.Content.ReadAsByteArrayAsync();
-        if (svg) Assert.Equal(expected, actual);
-        else
+        var root = Path.Combine(RepositoryFiles.Root, "allstarr", "wwwroot", "images", "providers");
+        await Assert.AllAsync(new (string Provider, string? Brand, int? Size)[]
         {
-            Assert.Equal(allstarr.Core.Artwork.ProviderIconRenderer.Render(expected, size ?? 96, false), actual);
-            using var raster = SkiaSharp.SKBitmap.Decode(actual);
-            Assert.Equal(size ?? 96, raster.Width);
-            Assert.Equal(size ?? 96, raster.Height);
-        }
-        Assert.True(response.Headers.CacheControl?.Private);
-        Assert.Equal(TimeSpan.FromDays(1), response.Headers.CacheControl?.MaxAge);
-        Assert.NotNull(response.Headers.ETag);
-        using var conditional = new HttpRequestMessage(HttpMethod.Get, path);
-        conditional.Headers.IfNoneMatch.Add(response.Headers.ETag!);
-        using var unchanged = await client.SendAsync(conditional);
-        Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode);
-        Assert.Empty(await unchanged.Content.ReadAsByteArrayAsync());
-        Assert.Equal(response.Headers.ETag, unchanged.Headers.ETag);
-        Assert.Equal(response.Headers.CacheControl?.ToString(), unchanged.Headers.CacheControl?.ToString());
+            ("jellyfin", "jellyfin", null),
+            ("navidrome", "navidrome", null),
+            ("subsonic", "subsonic", null),
+            ("opensubsonic", "subsonic", null),
+            ("deezer", "deezer", null),
+            ("apple-musickit", "applemusic", null),
+            ("qobuz", "qobuz", null),
+            ("spicylyrics", "spicylyrics", null),
+            ("lastfm", "lastfm", null),
+            ("lastfm", "lastfm", 32),
+            ("koito", "koito", null),
+            ("lrclib", "lrclib", null),
+            ("spotiflac-jiosaavn", "jiosaavn", null),
+            ("spotiflac-melon-music", "melon", null),
+            ("spotiflac-genie-music", "genie", null),
+            ("spotiflac-bugs-music", "bugs", null),
+            ("fixture-legacy-icon", null, null)
+        }, async item =>
+        {
+            var (provider, brand, size) = item;
+            var filename = brand == null ? "deezer.svg" : File.Exists(Path.Combine(root, "brands", brand, "color.svg"))
+                ? $"brands/{brand}/color.svg" : $"brands/{brand}/color.png";
+            if (brand == null) Assert.False(Directory.Exists(Path.Combine(root, "brands", provider)));
+            var svg = filename.EndsWith(".svg", StringComparison.Ordinal);
+            using var dashboard = await client.GetAsync($"http://localhost:5275/images/providers/{filename}");
+            Assert.Equal(HttpStatusCode.OK, dashboard.StatusCode);
+            var expected = await dashboard.Content.ReadAsByteArrayAsync();
+
+            var path = $"/allstarr/v1/providers/{provider}/icon" + (size.HasValue ? $"?size={size}" : "");
+            using var response = await client.GetAsync(path);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(svg ? "image/svg+xml" : "image/png", response.Content.Headers.ContentType?.MediaType);
+            var actual = await response.Content.ReadAsByteArrayAsync();
+            if (svg) Assert.Equal(expected, actual);
+            else
+            {
+                Assert.Equal(allstarr.Core.Artwork.ProviderIconRenderer.Render(expected, size ?? 96, false), actual);
+                using var raster = SkiaSharp.SKBitmap.Decode(actual);
+                Assert.Equal(size ?? 96, raster.Width);
+                Assert.Equal(size ?? 96, raster.Height);
+            }
+            Assert.True(response.Headers.CacheControl?.Private);
+            Assert.Equal(TimeSpan.FromDays(1), response.Headers.CacheControl?.MaxAge);
+            Assert.NotNull(response.Headers.ETag);
+            using var conditional = new HttpRequestMessage(HttpMethod.Get, path);
+            conditional.Headers.IfNoneMatch.Add(response.Headers.ETag!);
+            using var unchanged = await client.SendAsync(conditional);
+            Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode);
+            Assert.Empty(await unchanged.Content.ReadAsByteArrayAsync());
+            Assert.Equal(response.Headers.ETag, unchanged.Headers.ETag);
+            Assert.Equal(response.Headers.CacheControl?.ToString(), unchanged.Headers.CacheControl?.ToString());
+        });
         Assert.Equal(["/Users/Me"], upstream);
     }
 
@@ -119,7 +124,7 @@ public sealed partial class ProtocolRouteFixtureTests
         Directory.CreateDirectory(directory);
         try
         {
-            var expected = await File.ReadAllBytesAsync(Path.Combine(FindClientApiRepositoryRoot(),
+            var expected = await File.ReadAllBytesAsync(Path.Combine(RepositoryFiles.Root,
                 "allstarr", "wwwroot", "images", "providers", "deezer-cover-96.png"));
             await File.WriteAllBytesAsync(Path.Combine(directory, "icon.png"), expected);
             using var factory = ClientApiFactory(_ => Json(200,
@@ -229,42 +234,5 @@ public sealed partial class ProtocolRouteFixtureTests
         using var response = await client.GetAsync("/allstarr/v1/providers/deezer/icon");
         await AssertClientApiError(response, expectedStatus, code);
         Assert.Equal(token == null ? [] : new[] { "/Users/Me" }, upstream);
-    }
-
-    [Fact]
-    public async Task ClientApi_ProviderIconsFollowLiveOptIn()
-    {
-        var upstream = new List<string>();
-        using var factory = ClientApiFactory(request =>
-        {
-            upstream.Add(request.RequestUri!.AbsolutePath);
-            return Json(200, """{"Id":"listener"}""");
-        });
-        using var client = CreateClientApiClient(factory, enabled: false);
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        const string path = "/allstarr/v1/providers/deezer/icon";
-        using var disabled = await client.GetAsync(path);
-        await AssertClientApiError(disabled, 404, "not_found");
-        Assert.Empty(upstream);
-        await SetClientApiEnabledAsync(factory, true);
-        using var enabled = await client.GetAsync(path);
-        Assert.Equal(HttpStatusCode.OK, enabled.StatusCode);
-        Assert.Single(upstream);
-        await SetClientApiEnabledAsync(factory, false);
-        using var disabledAgain = await client.GetAsync(path);
-        await AssertClientApiError(disabledAgain, 404, "not_found");
-        Assert.Single(upstream);
-    }
-
-    [Theory]
-    [InlineData(5275, "Jellyfin")]
-    [InlineData(8080, "Subsonic")]
-    public async Task ClientApi_ProviderIconsStayOnTheSupportedListener(int port, string backend)
-    {
-        using var factory = ClientApiFactory(_ => throw new InvalidOperationException("Unexpected upstream request"), backend: backend);
-        using var client = CreateClientApiClient(factory);
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.GetAsync($"http://localhost:{port}/allstarr/v1/providers/deezer/icon");
-        await AssertClientApiError(response, 404, "not_found");
     }
 }

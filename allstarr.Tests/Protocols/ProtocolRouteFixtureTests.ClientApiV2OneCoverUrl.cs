@@ -1,7 +1,5 @@
 using System.Net;
-using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApiV2;
@@ -179,24 +177,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 new(mixId, 2, new Song { Id = single, Title = "Saturn", Artist = "Example Artist", Album = "Saturn (Single)", AlbumId = "single-album", IsLocal = true, Duration = 186 }, "library", "An old favourite", 2),
                 new(mixId, 2, V2BatchSong("known"), "deezer", "From a service", 1)
             ]);
-            var scope = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{owner}:jellyfin:primary:listener")));
-            var json = JsonSerializer.Serialize(new { AppsOptInVersion = 3, TimeZoneId = "UTC", Mixes = new Dictionary<string, PersonalMix> { ["custom"] = mix } });
-            db.ExternalMetadataSnapshots.Add(new()
-            {
-                Id = Guid.NewGuid(),
-                OwnerUserId = owner,
-                Protocol = "jellyfin",
-                BackendInstanceId = "primary",
-                BackendPrincipalId = "listener",
-                ProviderId = "allstarr",
-                ResourceKind = "personal-mixes",
-                ExternalIdHash = scope,
-                SnapshotVersion = 1,
-                ProviderRevision = "1",
-                PayloadJson = json,
-                PayloadSha256 = scope,
-                RetrievedAt = now
-            });
+            AddSavedMix(db, owner, mix);
             // One play of each.
             var minutes = 0;
             foreach (var (reference, title, recording) in new[] { (lodestar, "Lodestar", (Guid?)null), (single, "Saturn", (Guid?)shared), ("ext-deezer-song-known", "Stored song", (Guid?)serviceRecording) })

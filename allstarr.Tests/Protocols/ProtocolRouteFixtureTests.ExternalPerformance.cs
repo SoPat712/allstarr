@@ -70,11 +70,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var checkedSong = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         gateway.Setup(value => value.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>()))
             .Returns(() => { checkedSong.TrySetResult(); return Task.FromResult(true); });
-        var interaction = new Mock<IJellyfinInteractionProtocolAdapter>();
-        var shaper = new JellyfinInteractionProtocolAdapter();
-        interaction.Setup(value => value.CanRunOptionalUserWork(It.IsAny<ProtocolExecutionContext?>())).Returns(true);
-        interaction.Setup(value => value.ShapeInstantMix(It.IsAny<IReadOnlyList<Dictionary<string, object?>>>()))
-            .Returns((IReadOnlyList<Dictionary<string, object?>> items) => shaper.ShapeInstantMix(items));
+        var interaction = InteractionForAnyListener();
         using var factory = ClientDetailsFactory(_ => Json(200, """{"Id":"listener"}"""), services =>
         {
             services.AddSingleton<TimeProvider>(new RecommendationClock(clock));
@@ -113,11 +109,7 @@ public sealed partial class ProtocolRouteFixtureTests
             .Returns(() => { entered.TrySetResult(); return hanging.Task; });
         gateway.Setup(value => value.CanPlaySongAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>()))
             .ReturnsAsync(true);
-        var interaction = new Mock<IJellyfinInteractionProtocolAdapter>();
-        var shaper = new JellyfinInteractionProtocolAdapter();
-        interaction.Setup(value => value.CanRunOptionalUserWork(It.IsAny<ProtocolExecutionContext?>())).Returns(true);
-        interaction.Setup(value => value.ShapeInstantMix(It.IsAny<IReadOnlyList<Dictionary<string, object?>>>()))
-            .Returns((IReadOnlyList<Dictionary<string, object?>> items) => shaper.ShapeInstantMix(items));
+        var interaction = InteractionForAnyListener();
         using var factory = ClientDetailsFactory(_ => Json(200, """{"Id":"listener"}"""), services =>
         {
             services.AddSingleton<TimeProvider>(new RecommendationClock(clock));
@@ -148,11 +140,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var gateway = new Mock<IProtocolProviderGateway>();
         gateway.Setup(value => value.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "seed"))
             .ThrowsAsync(new HttpRequestException("network down"));
-        var interaction = new Mock<IJellyfinInteractionProtocolAdapter>();
-        var shaper = new JellyfinInteractionProtocolAdapter();
-        interaction.Setup(value => value.CanRunOptionalUserWork(It.IsAny<ProtocolExecutionContext?>())).Returns(true);
-        interaction.Setup(value => value.ShapeInstantMix(It.IsAny<IReadOnlyList<Dictionary<string, object?>>>()))
-            .Returns((IReadOnlyList<Dictionary<string, object?>> items) => shaper.ShapeInstantMix(items));
+        var interaction = InteractionForAnyListener();
         using var factory = ClientDetailsFactory(_ => Json(200, """{"Id":"listener"}"""), services =>
         {
             services.AddSingleton(gateway.Object);
@@ -176,5 +164,4 @@ public sealed partial class ProtocolRouteFixtureTests
             period == Timeout.InfiniteTimeSpan ? clock.CreateTimer(callback, state, dueTime, period) :
                 TimeProvider.System.CreateTimer(callback, state, dueTime, period);
     }
-
 }

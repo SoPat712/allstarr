@@ -26,18 +26,6 @@ namespace allstarr.Tests;
 
 public sealed partial class ProtocolRouteFixtureTests
 {
-    [Theory]
-    [InlineData(0)]
-    [InlineData(101)]
-    public async Task ClientApi_ItemDetailsRejectsInvalidBatchSizes(int count)
-    {
-        using var factory = ClientDetailsFactory(_ => Json(200, """{"Id":"listener"}"""));
-        using var client = CreateClientApiClient(factory);
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.GetAsync(TrackFactsPath(Enumerable.Range(0, count).Select(index => $"unknown{index}").ToArray()));
-        await AssertClientApiError(response, 400, "invalid_request");
-    }
-
     [Fact]
     public async Task ClientApi_ItemDetailsIsAuthenticatedAndOptIn()
     {
@@ -344,18 +332,24 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(3, requests);
     }
 
-    [Theory]
-    [InlineData("")]
-    [InlineData("?ids=")]
-    [InlineData("?ids=native,,other")]
-    [InlineData("?ids=,")]
-    public async Task ClientApi_ItemDetailsInvalidBodiesUseTheContract(string query)
+    [Fact]
+    public async Task ClientApi_ItemDetailsRejectsInvalidIds()
     {
         using var factory = ClientDetailsFactory(_ => Json(200, """{"Id":"listener"}"""));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v1/tracks/facts" + query);
-        await AssertClientApiError(response, 400, "invalid_request");
+        await Assert.AllAsync(new[]
+        {
+            "",
+            "?ids=",
+            "?ids=native,,other",
+            "?ids=,",
+            "?ids=" + string.Join(',', Enumerable.Range(0, 101).Select(index => $"unknown{index}"))
+        }, async query =>
+        {
+            using var response = await client.GetAsync("/allstarr/v1/tracks/facts" + query);
+            await AssertClientApiError(response, 400, "invalid_request");
+        });
     }
 
     [Fact]

@@ -36,10 +36,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 (IReadOnlyDictionary<string, string>)(lookups.Any(lookup => lookup.PublicId == MixProviderSongId)
                     ? new Dictionary<string, string> { [MixProviderSongId] = MixNativeSongId }
                     : new Dictionary<string, string>()));
-        var interaction = new Mock<IJellyfinInteractionProtocolAdapter>();
-        interaction.Setup(adapter => adapter.CanRunOptionalUserWork(It.IsAny<ProtocolExecutionContext?>())).Returns(true);
-        interaction.Setup(adapter => adapter.ShapeInstantMix(It.IsAny<IReadOnlyList<Dictionary<string, object?>>>()))
-            .Returns((IReadOnlyList<Dictionary<string, object?>> items) => new JellyfinInteractionProtocolAdapter().ShapeInstantMix(items));
+        var interaction = InteractionForAnyListener();
         using var factory = new ProtocolFactory("Jellyfin", request => BackendRoute(request) switch
         {
             "/Users/Me" => Json(200, "{\"Id\":\"user-1\"}"),

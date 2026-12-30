@@ -662,7 +662,6 @@ public sealed partial class DurableJobQueueTests : IAsyncLifetime
     [Fact]
     public async Task WorkerRestart_ImmediatelyRecoversAndCompletesTheOriginalJob()
     {
-
         _options.PollIntervalMilliseconds = 25;
         var queued = await Enqueue("restartable", "restart-1");
         var storageOptions = StorageOptions();
@@ -709,7 +708,6 @@ public sealed partial class DurableJobQueueTests : IAsyncLifetime
     [Fact]
     public async Task RunningCooperativeHandler_IsCancelledWhenExecutionCheckSeesCancellationRequest()
     {
-
         _options.PollIntervalMilliseconds = 20;
         var queued = await Enqueue("cooperative", "cooperative-cancellation");
         var storageOptions = StorageOptions();

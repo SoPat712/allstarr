@@ -211,34 +211,39 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(404, excluded["status"]!.GetValue<int>());
     }
 
-    [Theory]
-    [InlineData("/allstarr/v1/search")]
-    [InlineData("/allstarr/v1/search?q=%20")]
-    [InlineData("/allstarr/v1/search?q=stored&limit=0")]
-    [InlineData("/allstarr/v1/search?q=stored&limit=201")]
-    [InlineData("/allstarr/v1/search?q=stored&limit=bad")]
-    [InlineData("/allstarr/v1/search?q=stored&types=Audio")]
-    [InlineData("/allstarr/v1/search?q=stored&types=")]
-    [InlineData("/allstarr/v1/search?q=stored&types=songs,")]
-    [InlineData("/allstarr/v1/search?q=stored&types=songs,songs")]
-    [InlineData("/allstarr/v1/search?q=stored&q=other")]
-    [InlineData("/allstarr/v1/search/lyrics")]
-    [InlineData("/allstarr/v1/search/lyrics?q=a")]
-    [InlineData("/allstarr/v1/search/lyrics?q=%20%20")]
-    [InlineData("/allstarr/v1/search/lyrics?q=stored&limit=0")]
-    [InlineData("/allstarr/v1/search/lyrics?q=stored&limit=51")]
-    [InlineData("/allstarr/v1/search/lyrics?q=stored&limit=1.5")]
-    [InlineData("/allstarr/v1/search/lyrics?q=stored&limit=bad")]
-    [InlineData("/allstarr/v1/search/lyrics?q=stored&q=other")]
-    public async Task ClientApiV2_SearchRejectsInvalidParameters(string path)
+    [Fact]
+    public async Task ClientApiV2_SearchRejectsInvalidParameters()
     {
         using var factory = SearchV2Factory(SearchV2Gateway());
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var response = await client.GetAsync(path);
-        await AssertClientApiError(response, 400, "invalid_request");
-        if (path.StartsWith("/allstarr/v1/search/lyrics", StringComparison.Ordinal))
-            Assert.Equal(400, (await ReadV2Batch(client, path))["status"]!.GetValue<int>());
+        await Assert.AllAsync(new[]
+        {
+            "/allstarr/v1/search",
+            "/allstarr/v1/search?q=%20",
+            "/allstarr/v1/search?q=stored&limit=0",
+            "/allstarr/v1/search?q=stored&limit=201",
+            "/allstarr/v1/search?q=stored&limit=bad",
+            "/allstarr/v1/search?q=stored&types=Audio",
+            "/allstarr/v1/search?q=stored&types=",
+            "/allstarr/v1/search?q=stored&types=songs,",
+            "/allstarr/v1/search?q=stored&types=songs,songs",
+            "/allstarr/v1/search?q=stored&q=other",
+            "/allstarr/v1/search/lyrics",
+            "/allstarr/v1/search/lyrics?q=a",
+            "/allstarr/v1/search/lyrics?q=%20%20",
+            "/allstarr/v1/search/lyrics?q=stored&limit=0",
+            "/allstarr/v1/search/lyrics?q=stored&limit=51",
+            "/allstarr/v1/search/lyrics?q=stored&limit=1.5",
+            "/allstarr/v1/search/lyrics?q=stored&limit=bad",
+            "/allstarr/v1/search/lyrics?q=stored&q=other"
+        }, async path =>
+        {
+            using var response = await client.GetAsync(path);
+            await AssertClientApiError(response, 400, "invalid_request");
+            if (path.StartsWith("/allstarr/v1/search/lyrics", StringComparison.Ordinal))
+                Assert.Equal(400, (await ReadV2Batch(client, path))["status"]!.GetValue<int>());
+        });
     }
 
     [Theory]

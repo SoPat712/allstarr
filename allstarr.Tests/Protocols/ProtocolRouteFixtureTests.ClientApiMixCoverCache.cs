@@ -186,25 +186,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var card = new PersonalMix(Guid.NewGuid(), "external", "Discover Weekly", "From Spotify", 1, null,
             new(true, "Ready"), false, [])
         { Source = "spotify", SourcePlaylistId = "weekly", ProviderAccountId = account.Id, SongCount = 30, ArtworkUrl = "saved-art" };
-        var scope = Hash($"{user.Id}:{user.BackendType}:{user.BackendInstanceId}:{user.BackendPrincipalId}");
-        var json = JsonSerializer.Serialize(new[] { card });
-        db.ExternalMetadataSnapshots.Add(new()
-        {
-            Id = Guid.NewGuid(),
-            OwnerUserId = owner,
-            ProviderAccountId = account.Id,
-            ProviderId = "spotify",
-            ResourceKind = "service-feeds",
-            ExternalIdHash = Hash(scope + ":1"),
-            SnapshotVersion = 1,
-            Protocol = user.BackendType,
-            BackendInstanceId = user.BackendInstanceId,
-            BackendPrincipalId = user.BackendPrincipalId,
-            ProviderRevision = "1",
-            PayloadJson = json,
-            PayloadSha256 = Hash(json),
-            RetrievedAt = DateTimeOffset.UtcNow
-        });
+        AddServiceFeeds(db, user, account, [card]);
         db.PlaylistLinks.Add(new()
         {
             Id = card.Id,
@@ -212,7 +194,7 @@ public sealed partial class ProtocolRouteFixtureTests
             ProviderAccountId = account.Id,
             SourceProviderId = "spotify",
             SourcePlaylistId = "weekly",
-            SourcePlaylistIdHash = Hash("weekly"),
+            SourcePlaylistIdHash = HexHash("weekly"),
             TargetProtocol = user.BackendType,
             TargetBackendInstanceId = user.BackendInstanceId,
             Enabled = true,
@@ -237,8 +219,6 @@ public sealed partial class ProtocolRouteFixtureTests
         await db.SaveChangesAsync();
         using var disabled = await client.GetAsync(path);
         await AssertClientApiError(disabled, 404, "not_found");
-
-        static string Hash(string value) => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
     }
 
     [Fact]

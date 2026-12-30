@@ -314,29 +314,35 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("playback", (await db.ProblemReports.SingleAsync()).Kind);
     }
 
-    [Theory]
-    [InlineData("GET", "/allstarr/v1/mixes?timeZoneId=not-a-zone", null)]
-    [InlineData("GET", "/allstarr/v1/mixes/mix_!/tracks", null)]
-    [InlineData("GET", "/allstarr/v1/mixes/mix_!/cover", null)]
-    [InlineData("GET", "/allstarr/v1/releases/not%20valid/cover", null)]
-    [InlineData("DELETE", "/allstarr/v1/library/additions/not-a-guid", null)]
-    [InlineData("PUT", "/allstarr/v1/artists/art_!/follow", null)]
-    [InlineData("DELETE", "/allstarr/v1/artists/alb_YWJj/follow", null)]
-    [InlineData("POST", "/allstarr/v1/library/additions", "{\"itemId\":\"trk_!\",\"unit\":\"song\"}")]
-    [InlineData("POST", "/allstarr/v1/library/additions", "{\"itemId\":\"native1\",\"unit\":\"playlist\"}")]
-    [InlineData("POST", "/allstarr/v1/reports", "{\"kind\":\"unknown\",\"note\":\"Fixture\"}")]
-    [InlineData("POST", "/allstarr/v1/reports", "{\"kind\":\"other\",\"note\":\"Fixture\",\"itemId\":\"trk_!\"}")]
-    [InlineData("POST", "/allstarr/v1/reports", "{\"kind\":\"other\",\"note\":\"Fixture\",\"playbackRequestId\":\"invalid\"}")]
-    [InlineData("POST", "/allstarr/v1/reports", "{\"kind\":\"other\",\"note\":\"Fixture\",\"subjectUserId\":\"other\"}")]
-    public async Task ClientApiV2_LibraryResourcesRejectInvalidInput(string method, string path, string? body)
+    [Fact]
+    public async Task ClientApiV2_LibraryResourcesRejectInvalidInput()
     {
         using var factory = ClientMixFactory(new());
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var request = new HttpRequestMessage(new(method), path);
-        if (body != null) request.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
-        using var response = await client.SendAsync(request);
-        await AssertClientApiError(response, 400, "invalid_request");
+        await Assert.AllAsync(new (string Method, string Path, string? Body)[]
+        {
+            ("GET", "/allstarr/v1/mixes?timeZoneId=not-a-zone", null),
+            ("GET", "/allstarr/v1/mixes/mix_!/tracks", null),
+            ("GET", "/allstarr/v1/mixes/mix_!/cover", null),
+            ("GET", "/allstarr/v1/releases/not%20valid/cover", null),
+            ("DELETE", "/allstarr/v1/library/additions/not-a-guid", null),
+            ("PUT", "/allstarr/v1/artists/art_!/follow", null),
+            ("DELETE", "/allstarr/v1/artists/alb_YWJj/follow", null),
+            ("POST", "/allstarr/v1/library/additions", "{\"itemId\":\"trk_!\",\"unit\":\"song\"}"),
+            ("POST", "/allstarr/v1/library/additions", "{\"itemId\":\"native1\",\"unit\":\"playlist\"}"),
+            ("POST", "/allstarr/v1/reports", "{\"kind\":\"unknown\",\"note\":\"Fixture\"}"),
+            ("POST", "/allstarr/v1/reports", "{\"kind\":\"other\",\"note\":\"Fixture\",\"itemId\":\"trk_!\"}"),
+            ("POST", "/allstarr/v1/reports", "{\"kind\":\"other\",\"note\":\"Fixture\",\"playbackRequestId\":\"invalid\"}"),
+            ("POST", "/allstarr/v1/reports", "{\"kind\":\"other\",\"note\":\"Fixture\",\"subjectUserId\":\"other\"}")
+        }, async item =>
+        {
+            var (method, path, body) = item;
+            using var request = new HttpRequestMessage(new(method), path);
+            if (body != null) request.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+            using var response = await client.SendAsync(request);
+            await AssertClientApiError(response, 400, "invalid_request");
+        });
     }
 
     [Theory]
@@ -377,58 +383,71 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(400, response.Response.StatusCode);
     }
 
-    [Theory]
-    [InlineData("GET", "mixes")]
-    [InlineData("GET", "mixes/mix_11111111111141118111111111111111/tracks")]
-    [InlineData("GET", "mixes/mix_11111111111141118111111111111111/cover")]
-    [InlineData("GET", "releases")]
-    [InlineData("GET", "releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cover")]
-    [InlineData("GET", "library/additions")]
-    [InlineData("POST", "library/additions")]
-    [InlineData("DELETE", "library/additions/11111111-1111-4111-8111-111111111111")]
-    [InlineData("PUT", "artists/native1/follow")]
-    [InlineData("DELETE", "artists/native1/follow")]
-    [InlineData("POST", "reports")]
-    [InlineData("GET", "models/karaoke")]
-    [InlineData("GET", "models/karaoke/model-1/file")]
-    [InlineData("GET", "providers/deezer/icon")]
-    public async Task ClientApiV2_LibraryResourcesRequireHeaderAuthenticationAndMusicPort(string method, string resource)
+    [Fact]
+    public async Task ClientApiV2_LibraryResourcesRequireHeaderAuthenticationAndMusicPort()
     {
         using var factory = ClientApiFactory(_ => Json(200, """{"Id":"listener"}"""));
+        using var anonymous = CreateClientApiClient(factory);
         using var client = CreateClientApiClient(factory);
-        foreach (var path in new[] { "/allstarr/v1/" + resource, "/allstarr/v1/" + resource + "?api_key=listener-token" })
-        {
-            using var request = new HttpRequestMessage(new(method), path);
-            using var denied = await client.SendAsync(request);
-            await AssertClientApiError(denied, 401, "unauthorized");
-        }
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var dashboard = new HttpRequestMessage(new(method), "http://localhost:5275/allstarr/v1/" + resource);
-        using var hidden = await client.SendAsync(dashboard);
-        await AssertClientApiError(hidden, 404, "not_found");
+        await Assert.AllAsync(new (string Method, string Resource)[]
+        {
+            ("GET", "mixes"),
+            ("GET", "mixes/mix_11111111111141118111111111111111/tracks"),
+            ("GET", "mixes/mix_11111111111141118111111111111111/cover"),
+            ("GET", "releases"),
+            ("GET", "releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cover"),
+            ("GET", "library/additions"),
+            ("POST", "library/additions"),
+            ("DELETE", "library/additions/11111111-1111-4111-8111-111111111111"),
+            ("PUT", "artists/native1/follow"),
+            ("DELETE", "artists/native1/follow"),
+            ("POST", "reports"),
+            ("GET", "models/karaoke"),
+            ("GET", "models/karaoke/model-1/file"),
+            ("GET", "providers/deezer/icon")
+        }, async item =>
+        {
+            var (method, resource) = item;
+            foreach (var path in new[] { "/allstarr/v1/" + resource, "/allstarr/v1/" + resource + "?api_key=listener-token" })
+            {
+                using var request = new HttpRequestMessage(new(method), path);
+                using var denied = await anonymous.SendAsync(request);
+                await AssertClientApiError(denied, 401, "unauthorized");
+            }
+            using var dashboard = new HttpRequestMessage(new(method), "http://localhost:5275/allstarr/v1/" + resource);
+            using var hidden = await client.SendAsync(dashboard);
+            await AssertClientApiError(hidden, 404, "not_found");
+        });
     }
 
-    [Theory]
-    [InlineData("mixes?timeZoneId=not-a-zone", 400)]
-    [InlineData("mixes?timeZoneId=UTC&timeZoneId=UTC", 400)]
-    [InlineData("mixes?include=tracks", 400)]
-    [InlineData("mixes/mix_!/tracks", 400)]
-    [InlineData("mixes/mix_11111111111141118111111111111111/tracks?views=lyrics", 400)]
-    [InlineData("releases?include=tracks", 400)]
-    [InlineData("library/additions?cursor=bad", 400)]
-    [InlineData("models/karaoke?version=bad", 400)]
-    [InlineData("mixes/mix_11111111111141118111111111111111/cover", 404)]
-    [InlineData("releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cover", 404)]
-    [InlineData("providers/deezer/icon", 404)]
-    [InlineData("models/karaoke/model-1/file", 404)]
-    public async Task ClientApiV2_LibraryBatchRejectsBadQueriesAndFileReads(string resource, int status)
+    [Fact]
+    public async Task ClientApiV2_LibraryBatchRejectsBadQueriesAndFileReads()
     {
         using var factory = ClientMixFactory(new());
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var response = await client.PostAsJsonAsync("/allstarr/v1/batch", new { requests = new[] { new { id = "read", path = "/allstarr/v1/" + resource } } });
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(status, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("responses").GetProperty("read").GetProperty("status").GetInt32());
+        await Assert.AllAsync(new (string Resource, int Status)[]
+        {
+            ("mixes?timeZoneId=not-a-zone", 400),
+            ("mixes?timeZoneId=UTC&timeZoneId=UTC", 400),
+            ("mixes?include=tracks", 400),
+            ("mixes/mix_!/tracks", 400),
+            ("mixes/mix_11111111111141118111111111111111/tracks?views=lyrics", 400),
+            ("releases?include=tracks", 400),
+            ("library/additions?cursor=bad", 400),
+            ("models/karaoke?version=bad", 400),
+            ("mixes/mix_11111111111141118111111111111111/cover", 404),
+            ("releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/cover", 404),
+            ("providers/deezer/icon", 404),
+            ("models/karaoke/model-1/file", 404)
+        }, async item =>
+        {
+            var (resource, status) = item;
+            using var response = await client.PostAsJsonAsync("/allstarr/v1/batch", new { requests = new[] { new { id = "read", path = "/allstarr/v1/" + resource } } });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(status, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("responses").GetProperty("read").GetProperty("status").GetInt32());
+        });
     }
 
     private static async Task AssertV2LibraryConditionalAsync(HttpClient client, string path, HttpResponseMessage original)

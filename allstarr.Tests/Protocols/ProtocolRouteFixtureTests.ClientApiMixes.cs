@@ -1,6 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApiV2;
@@ -363,16 +361,6 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
-    public async Task ClientApi_MixesRejectInvalidTimeZones()
-    {
-        using var factory = ClientMixFactory(new());
-        using var client = CreateClientApiClient(factory);
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v1/mixes?timeZoneId=missing-zone");
-        await AssertClientApiError(response, 400, "invalid_request");
-    }
-
-    [Fact]
     public async Task ClientApi_MixItemsPreserveJellyfinCatalogAliasesAndStoredRecordingIds()
     {
         var gateway = new Mock<IProtocolProviderGateway>(MockBehavior.Strict);
@@ -421,24 +409,6 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal("ext-deezer-song-mix-song", ClientMixRowPlayableId(Assert.Single(body.RootElement.GetProperty("rows").EnumerateArray())));
-    }
-
-    [Theory]
-    [InlineData("GET", "/allstarr/v1/mixes")]
-    [InlineData("GET", "/allstarr/v1/mixes/11111111-1111-4111-8111-111111111111/tracks")]
-    [InlineData("GET", "/allstarr/v1/mixes/11111111-1111-4111-8111-111111111111/rows")]
-    [InlineData("GET", "/allstarr/v1/mixes/11111111-1111-4111-8111-111111111111/cover")]
-    [InlineData("GET", "/allstarr/v1/releases")]
-    [InlineData("GET", "/allstarr/v1/releases/missing/cover")]
-    [InlineData("PUT", "/allstarr/v1/artists/ext-deezer-artist-one/follow")]
-    [InlineData("DELETE", "/allstarr/v1/artists/ext-deezer-artist-one/follow")]
-    public async Task ClientApi_MixesReleasesAndFollowRespectOffSwitch(string method, string path)
-    {
-        using var factory = ClientApiFactory(_ => throw new InvalidOperationException("Unexpected upstream request"));
-        using var client = CreateClientApiClient(factory, enabled: false);
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.SendAsync(new(new HttpMethod(method), path));
-        await AssertClientApiError(response, 404, "not_found");
     }
 
     private static ProtocolFactory ClientMixFactory(Mock<IProtocolProviderGateway> gateway, bool nativeVisible = true,
@@ -511,25 +481,8 @@ public sealed partial class ProtocolRouteFixtureTests
                 new(id, 2, new() { Id = "inaccessible-song", Title = "Hidden song", IsLocal = true, Duration = 50 }, "library", "Hidden", 1)]);
         if (serviceSong != null) mix = mix with { Songs = [new(id, 2, serviceSong, serviceSong.ExternalProvider!, "Picked for you", 1), .. includeLibrary ? mix.Songs.Skip(1) : []] };
         if (serviceSongs != null) mix = mix with { Songs = serviceSongs.Select(song => new PersonalMixItem(id, 2, song, song.ExternalProvider!, "Picked for you", 1)).ToArray() };
-        var scope = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{owner}:jellyfin:primary:listener")));
-        var json = JsonSerializer.Serialize(new { AppsOptInVersion = 3, TimeZoneId = "UTC", Mixes = new Dictionary<string, PersonalMix> { ["custom"] = mix } });
         await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AllstarrDbContext>>().CreateDbContextAsync();
-        db.ExternalMetadataSnapshots.Add(new()
-        {
-            Id = Guid.NewGuid(),
-            OwnerUserId = owner,
-            Protocol = "jellyfin",
-            BackendInstanceId = "primary",
-            BackendPrincipalId = "listener",
-            ProviderId = "allstarr",
-            ResourceKind = "personal-mixes",
-            ExternalIdHash = scope,
-            SnapshotVersion = 1,
-            ProviderRevision = "1",
-            PayloadJson = json,
-            PayloadSha256 = scope,
-            RetrievedAt = DateTimeOffset.UtcNow
-        });
+        AddSavedMix(db, owner, mix);
         db.LibraryTracks.Add(new() { Id = Guid.NewGuid(), OwnerUserId = owner, Protocol = "jellyfin", BackendInstanceId = "primary", BackendItemId = "native-mix-song", BackendLibraryId = "library", Revision = 1 });
         await db.SaveChangesAsync();
         return mix;

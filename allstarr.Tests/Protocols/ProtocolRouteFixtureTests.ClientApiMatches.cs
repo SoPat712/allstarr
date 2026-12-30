@@ -445,17 +445,22 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Null(rejected["current"]);
     }
 
-    [Theory]
-    [InlineData("{}")]
-    [InlineData("{\"candidateId\":\"x\",\"expectedRevision\":null}")]
-    [InlineData("{\"candidateId\":\"x\",\"expectedRevision\":1}")]
-    public async Task ClientApi_MatchRequiresAnOpaqueRevision(string body)
+    [Fact]
+    public async Task ClientApi_MatchRequiresAnOpaqueRevision()
     {
         using var factory = ClientMatchFactory(false);
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.PutAsync("/allstarr/v1/tracks/native/match", new StringContent(body, Encoding.UTF8, "application/json"));
-        await AssertClientApiError(response, 400, "invalid_request");
+        await Assert.AllAsync(new[]
+        {
+            "{}",
+            "{\"candidateId\":\"x\",\"expectedRevision\":null}",
+            "{\"candidateId\":\"x\",\"expectedRevision\":1}"
+        }, async body =>
+        {
+            using var response = await client.PutAsync("/allstarr/v1/tracks/native/match", new StringContent(body, Encoding.UTF8, "application/json"));
+            await AssertClientApiError(response, 400, "invalid_request");
+        });
     }
 
     [Theory]
@@ -471,19 +476,6 @@ public sealed partial class ProtocolRouteFixtureTests
         // An album, artist or playlist id can never name a track, so the request itself is refused.
         using var response = await client.GetAsync($"/allstarr/v1/tracks/{itemId}/match");
         await AssertClientApiError(response, 400, "invalid_request");
-    }
-
-    [Fact]
-    public async Task ClientApi_MatchAndReportsOffSwitchBlocksAllWritesAndReads()
-    {
-        using var factory = ClientApiFactory(_ => throw new InvalidOperationException("Unexpected upstream request"));
-        using var client = CreateClientApiClient(factory, enabled: false);
-        foreach (var (method, path) in new[] { (HttpMethod.Get, "/tracks/native/match"), (HttpMethod.Put, "/tracks/native/match"), (HttpMethod.Post, "/tracks/native/match/reject"), (HttpMethod.Delete, "/tracks/native/match"), (HttpMethod.Post, "/reports") })
-        {
-            using var request = new HttpRequestMessage(method, "/allstarr/v1" + path) { Content = JsonContent.Create(new { }) };
-            using var response = await client.SendAsync(request);
-            await AssertClientApiError(response, 404, "not_found");
-        }
     }
 
     private static string ClientMatchPayloadHash(string payload) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(payload)));

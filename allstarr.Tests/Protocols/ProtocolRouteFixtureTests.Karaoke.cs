@@ -282,20 +282,6 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
-    public async Task ClientApi_Karaoke_Unauthenticated_Returns401()
-    {
-        using var factory = ClientApiFactory(_ => Json(200, """{"Id":"listener"}"""));
-        using var client = CreateClientApiClient(factory);
-        // Do not add X-Emby-Token
-
-        using var metaResponse = await client.GetAsync("/allstarr/v1/models/karaoke");
-        await AssertClientApiError(metaResponse, 401, "unauthorized");
-
-        using var fileResponse = await client.GetAsync("/allstarr/v1/models/karaoke/htdemucs-ane-1/file");
-        await AssertClientApiError(fileResponse, 401, "unauthorized");
-    }
-
-    [Fact]
     public async Task ClientApi_Karaoke_RequestNeverHashesFile()
     {
         using var factory = ClientApiFactory(_ => Json(200, """{"Id":"listener"}"""));

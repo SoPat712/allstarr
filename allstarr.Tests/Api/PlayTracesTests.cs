@@ -246,24 +246,6 @@ public sealed class PlayTracesTests
         Assert.Equal(401, (await Assert.ThrowsAsync<ProblemReportException>(() => fixture.Service().DetailAsync(fixture.Listener, id, default))).StatusCode);
     }
 
-    [Theory]
-    [InlineData("GET", "/api/admin/play-traces", true)]
-    [InlineData("GET", "/api/admin/play-traces/00000000-0000-0000-0000-000000000001", true)]
-    [InlineData("GET", "/api/admin/play-traces/00000000-0000-0000-0000-000000000001/diagnostics", true)]
-    [InlineData("POST", "/api/admin/play-traces/00000000-0000-0000-0000-000000000001/report", true)]
-    [InlineData("POST", "/api/admin/play-traces/00000000-0000-0000-0000-000000000001/version", true)]
-    [InlineData("POST", "/api/admin/play-traces/00000000-0000-0000-0000-000000000001/forget", true)]
-    [InlineData("POST", "/api/admin/play-traces", false)]
-    [InlineData("GET", "/api/admin/play-traces/extra", false)]
-    [InlineData("DELETE", "/api/admin/play-traces/00000000-0000-0000-0000-000000000001", false)]
-    public void ListenerRoutePolicyIsBounded(string method, string path, bool expected)
-    {
-        var http = new DefaultHttpContext();
-        http.Request.Method = method; http.Request.Path = path;
-        var policy = typeof(AdminAuthenticationMiddleware).GetMethod("IsAllowedForNonAdministrator", BindingFlags.Static | BindingFlags.NonPublic)!;
-        Assert.Equal(expected, policy.Invoke(null, [http.Request]));
-    }
-
     [Fact]
     public async Task ActionsCheckTraceOwnershipAndHouseholdPermissionBeforeCallingServices()
     {

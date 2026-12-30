@@ -41,6 +41,48 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Empty(upstream);
     }
 
+    [Fact]
+    public async Task ClientApi_OffSwitchHidesEveryRouteBeforeAuthentication()
+    {
+        using var factory = ClientApiFactory(_ => throw new InvalidOperationException("Unexpected upstream request"));
+        using var anonymous = CreateClientApiClient(factory, enabled: false);
+        using var client = CreateClientApiClient(factory, enabled: false);
+        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
+        await Assert.AllAsync(new (string Method, string Path)[]
+        {
+            ("GET", "mixes"),
+            ("GET", "mixes/11111111-1111-4111-8111-111111111111/tracks"),
+            ("GET", "mixes/11111111-1111-4111-8111-111111111111/rows"),
+            ("GET", "mixes/11111111-1111-4111-8111-111111111111/cover"),
+            ("GET", "releases"),
+            ("GET", "releases/missing/cover"),
+            ("PUT", "artists/ext-deezer-artist-one/follow"),
+            ("DELETE", "artists/ext-deezer-artist-one/follow"),
+            ("GET", "tracks/native/lyrics"),
+            ("GET", "tracks/native/lyrics?sourceId=lrclib:101"),
+            ("GET", "tracks/native/lyrics/sources"),
+            ("PUT", "tracks/native/lyrics/source"),
+            ("DELETE", "tracks/native/lyrics/source"),
+            ("GET", "tracks/native/match"),
+            ("PUT", "tracks/native/match"),
+            ("POST", "tracks/native/match/reject"),
+            ("DELETE", "tracks/native/match"),
+            ("POST", "reports"),
+            ("GET", "playback/00000000000000000000000000000001"),
+            ("GET", "stream/fixture-token"),
+            ("GET", "providers/deezer/icon")
+        }, async item =>
+        {
+            foreach (var caller in new[] { anonymous, client })
+            {
+                using var request = new HttpRequestMessage(new(item.Method), "/allstarr/v1/" + item.Path);
+                if (item.Method != "GET") request.Content = JsonContent.Create(new { });
+                using var response = await caller.SendAsync(request);
+                await AssertClientApiError(response, 404, "not_found");
+            }
+        });
+    }
+
     [Theory]
     [InlineData("/allstarr/v1/session", 200)]
     [InlineData("/allstarr/v1/openapi.json", 200)]
@@ -188,21 +230,8 @@ public sealed partial class ProtocolRouteFixtureTests
 
     // The older client API that used /allstarr/v1 is gone; its routes that the current API does not also have are unknown
     // even to a signed-in listener, and nothing reaches the media server for them.
-    [Theory]
-    [InlineData("GET", "/allstarr/v1/capabilities")]
-    [InlineData("POST", "/allstarr/v1/items/details")]
-    [InlineData("GET", "/allstarr/v1/items/ext-deezer-song-known/lyrics")]
-    [InlineData("GET", "/allstarr/v1/items/ext-deezer-song-known/lyrics/sources")]
-    [InlineData("POST", "/allstarr/v1/items/ext-deezer-song-known/lyrics/source/clear")]
-    [InlineData("GET", "/allstarr/v1/items/ext-deezer-song-known/match")]
-    [InlineData("GET", "/allstarr/v1/items/ext-deezer-album-known/appearances")]
-    [InlineData("GET", "/allstarr/v1/items/ext-deezer-album-known/similar")]
-    [InlineData("GET", "/allstarr/v1/preferences")]
-    [InlineData("PATCH", "/allstarr/v1/preferences")]
-    [InlineData("GET", "/allstarr/v1/mixes/11111111-1111-4111-8111-111111111111/items")]
-    [InlineData("POST", "/allstarr/v1/library/additions/11111111-1111-4111-8111-111111111111/cancel")]
-    [InlineData("GET", "/allstarr/v1/lyrics/search?q=words")]
-    public async Task ClientApi_RemovedOlderApiRoutesAreNotFound(string method, string path)
+    [Fact]
+    public async Task ClientApi_RemovedOlderApiRoutesAreNotFound()
     {
         var upstream = new List<string>();
         using var factory = ClientApiFactory(request =>
@@ -212,10 +241,29 @@ public sealed partial class ProtocolRouteFixtureTests
         });
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var request = new HttpRequestMessage(new HttpMethod(method), path);
-        if (method != "GET") request.Content = JsonContent.Create(new { ids = new[] { "ext-deezer-song-known" } });
-        using var response = await client.SendAsync(request);
-        await AssertClientApiError(response, 404, "not_found");
+        await Assert.AllAsync(new (string Method, string Path)[]
+        {
+            ("GET", "/allstarr/v1/capabilities"),
+            ("POST", "/allstarr/v1/items/details"),
+            ("GET", "/allstarr/v1/items/ext-deezer-song-known/lyrics"),
+            ("GET", "/allstarr/v1/items/ext-deezer-song-known/lyrics/sources"),
+            ("POST", "/allstarr/v1/items/ext-deezer-song-known/lyrics/source/clear"),
+            ("GET", "/allstarr/v1/items/ext-deezer-song-known/match"),
+            ("GET", "/allstarr/v1/items/ext-deezer-album-known/appearances"),
+            ("GET", "/allstarr/v1/items/ext-deezer-album-known/similar"),
+            ("GET", "/allstarr/v1/preferences"),
+            ("PATCH", "/allstarr/v1/preferences"),
+            ("GET", "/allstarr/v1/mixes/11111111-1111-4111-8111-111111111111/items"),
+            ("POST", "/allstarr/v1/library/additions/11111111-1111-4111-8111-111111111111/cancel"),
+            ("GET", "/allstarr/v1/lyrics/search?q=words")
+        }, async item =>
+        {
+            var (method, path) = item;
+            using var request = new HttpRequestMessage(new HttpMethod(method), path);
+            if (method != "GET") request.Content = JsonContent.Create(new { ids = new[] { "ext-deezer-song-known" } });
+            using var response = await client.SendAsync(request);
+            await AssertClientApiError(response, 404, "not_found");
+        });
         Assert.Empty(upstream);
     }
 
@@ -430,19 +478,25 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("fixture", document.RootElement.GetProperty("dictionaryValue").GetProperty("displayTitle").GetString());
     }
 
-    [Theory]
-    [InlineData("{", "application/json")]
-    [InlineData("{}", "application/json")]
-    [InlineData("text", "text/plain")]
-    public async Task ClientApi_InvalidBodiesUseTheContract(string body, string contentType)
+    [Fact]
+    public async Task ClientApi_InvalidBodiesUseTheContract()
     {
         using var factory = ClientApiFactory(_ => Json(200, """{"Id":"listener"}"""), services =>
             services.AddControllers().AddApplicationPart(typeof(ClientApiProbeController).Assembly));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.PostAsync("/allstarr/v1/contract-probe",
-            new StringContent(body, System.Text.Encoding.UTF8, contentType));
-        await AssertClientApiError(response, 400, "invalid_request");
+        await Assert.AllAsync(new (string Body, string ContentType)[]
+        {
+            ("{", "application/json"),
+            ("{}", "application/json"),
+            ("text", "text/plain")
+        }, async item =>
+        {
+            var (body, contentType) = item;
+            using var response = await client.PostAsync("/allstarr/v1/contract-probe",
+                new StringContent(body, System.Text.Encoding.UTF8, contentType));
+            await AssertClientApiError(response, 400, "invalid_request");
+        });
     }
 
     private static void AssertClientApiSchemaNames(JsonElement node)
@@ -491,13 +545,6 @@ public sealed partial class ProtocolRouteFixtureTests
         var settings = factory.Services.GetRequiredService<IDurableRuntimeSettings>();
         var current = await settings.GetAsync("ClientApi:Enabled");
         await settings.ApplyBatchAsync([new("ClientApi:Enabled", enabled.ToString(), current.Revision)], "fixture");
-    }
-
-    private static string FindClientApiRepositoryRoot()
-    {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory != null; directory = directory.Parent)
-            if (File.Exists(Path.Combine(directory.FullName, "allstarr.sln"))) return directory.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
     }
 
     private sealed class ClientApiPortStartupFilter : IStartupFilter

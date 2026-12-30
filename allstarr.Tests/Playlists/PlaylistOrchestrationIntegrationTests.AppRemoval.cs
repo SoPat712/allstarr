@@ -6,7 +6,6 @@ using allstarr.Core.Playlists;
 using allstarr.Core.Playlists.Targets;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -105,18 +104,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
             controller.HttpContext.Items.Clear();
             return await controller.RemoveFromApps(_link, new(0), default);
         }
-        void SetSession(Guid owner, bool administrator) => controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "apps-session",
-            AllstarrUserId = owner,
-            UserId = "principal",
-            UserName = "Owner",
-            BackendType = "Jellyfin",
-            BackendInstanceId = "backend",
-            IsAdministrator = administrator,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = _now.AddHours(1).UtcDateTime
-        };
+        void SetSession(Guid owner, bool administrator) => controller.HttpContext.SignIn(owner, administrator, userId: "principal", name: "Owner", instance: "backend");
     }
 
     private PlaylistLinksController AppController(PlaylistOrchestrationService service, IPlaylistPersistenceService? persistence = null)
@@ -126,18 +114,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
             new(_factory, new TestBackendLibraryAccess(_factory, "music")), _trackMatches, service,
             null!, null!, null!, null!, null!, null!, null!, clock, null!, new(_factory, clock), null!, null!, null!, null!);
         controller.ControllerContext = new() { HttpContext = new DefaultHttpContext() };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "apps-session",
-            AllstarrUserId = _user,
-            UserId = "principal",
-            UserName = "Owner",
-            BackendType = "Jellyfin",
-            BackendInstanceId = "backend",
-            IsAdministrator = false,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = _now.AddHours(1).UtcDateTime
-        };
+        controller.HttpContext.SignIn(_user, userId: "principal", name: "Owner", instance: "backend");
         return controller;
     }
 

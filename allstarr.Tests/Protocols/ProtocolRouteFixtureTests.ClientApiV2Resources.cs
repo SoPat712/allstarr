@@ -11,21 +11,26 @@ namespace allstarr.Tests;
 
 public sealed partial class ProtocolRouteFixtureTests
 {
-    [Theory]
-    [InlineData("session")]
-    [InlineData("tracks/native1/lyrics/sources")]
-    [InlineData("tracks/native1/match")]
-    [InlineData("tracks/native1/appearances")]
-    [InlineData("albums/album1/similar")]
-    [InlineData("playback/00000000000000000000000000000001")]
-    public async Task ClientApiV2_ResourceReadsRequireHeaderAuthentication(string resource)
+    [Fact]
+    public async Task ClientApiV2_ResourceReadsRequireHeaderAuthentication()
     {
         using var factory = ClientDetailsFactory(_ => throw new InvalidOperationException("Unexpected upstream request"));
         using var client = CreateClientApiClient(factory);
-        using var anonymous = await client.GetAsync("/allstarr/v1/" + resource);
-        await AssertClientApiError(anonymous, 401, "unauthorized");
-        using var queryToken = await client.GetAsync("/allstarr/v1/" + resource + "?api_key=listener-token");
-        await AssertClientApiError(queryToken, 401, "unauthorized");
+        await Assert.AllAsync(new[]
+        {
+            "session",
+            "tracks/native1/lyrics/sources",
+            "tracks/native1/match",
+            "tracks/native1/appearances",
+            "albums/album1/similar",
+            "playback/00000000000000000000000000000001"
+        }, async resource =>
+        {
+            using var anonymous = await client.GetAsync("/allstarr/v1/" + resource);
+            await AssertClientApiError(anonymous, 401, "unauthorized");
+            using var queryToken = await client.GetAsync("/allstarr/v1/" + resource + "?api_key=listener-token");
+            await AssertClientApiError(queryToken, 401, "unauthorized");
+        });
     }
 
     [Fact]
@@ -170,51 +175,63 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal("household", JsonNode.Parse(await reset.Content.ReadAsStringAsync())!["authority"]!.GetValue<string>());
     }
 
-    [Theory]
-    [InlineData("GET", "lyrics/sources")]
-    [InlineData("PUT", "lyrics/source")]
-    [InlineData("DELETE", "lyrics/source")]
-    [InlineData("GET", "match")]
-    [InlineData("PUT", "match")]
-    [InlineData("DELETE", "match")]
-    [InlineData("POST", "match/reject")]
-    [InlineData("GET", "appearances")]
-    public async Task ClientApiV2_TrackResourcesRejectMalformedAndForeignIds(string method, string suffix)
+    [Fact]
+    public async Task ClientApiV2_TrackResourcesRejectMalformedAndForeignIds()
     {
         using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : Json(404, "{}"));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
         var foreign = await SeedV2DetailsAsync(factory, "other", "foreign", personal: false);
-        foreach (var (id, expected) in new[] { ("trk_s!!", 400), (V2Ids.Track(foreign), 404) })
+        await Assert.AllAsync(new (string Method, string Suffix)[]
         {
-            using var request = new HttpRequestMessage(new(method), $"/allstarr/v1/tracks/{id}/{suffix}?expectedRevision=revision")
+            ("GET", "lyrics/sources"),
+            ("PUT", "lyrics/source"),
+            ("DELETE", "lyrics/source"),
+            ("GET", "match"),
+            ("PUT", "match"),
+            ("DELETE", "match"),
+            ("POST", "match/reject"),
+            ("GET", "appearances")
+        }, async item =>
+        {
+            var (method, suffix) = item;
+            foreach (var (id, expected) in new[] { ("trk_s!!", 400), (V2Ids.Track(foreign), 404) })
             {
-                Content = method == "GET" || method == "DELETE" && suffix == "match" ? null :
-                    JsonContent.Create(new { sourceId = "lrclib", candidateId = "candidate", expectedRevision = suffix.StartsWith("lyrics", StringComparison.Ordinal) ? (object)new { } : "revision" })
-            };
-            using var response = await client.SendAsync(request);
-            Assert.Equal(expected, (int)response.StatusCode);
-            if (method == "GET") Assert.Equal(expected, (await ReadV2Batch(client, $"/allstarr/v1/tracks/{id}/{suffix}"))["status"]!.GetValue<int>());
-        }
+                using var request = new HttpRequestMessage(new(method), $"/allstarr/v1/tracks/{id}/{suffix}?expectedRevision=revision")
+                {
+                    Content = method == "GET" || method == "DELETE" && suffix == "match" ? null :
+                        JsonContent.Create(new { sourceId = "lrclib", candidateId = "candidate", expectedRevision = suffix.StartsWith("lyrics", StringComparison.Ordinal) ? (object)new { } : "revision" })
+                };
+                using var response = await client.SendAsync(request);
+                Assert.Equal(expected, (int)response.StatusCode);
+                if (method == "GET") Assert.Equal(expected, (await ReadV2Batch(client, $"/allstarr/v1/tracks/{id}/{suffix}"))["status"]!.GetValue<int>());
+            }
+        });
     }
 
-    [Theory]
-    [InlineData("PUT", "lyrics/source", "{}")]
-    [InlineData("DELETE", "lyrics/source", "{}")]
-    [InlineData("PUT", "match", "{}")]
-    [InlineData("POST", "match/reject", "{}")]
-    [InlineData("DELETE", "match", null)]
-    [InlineData("GET", "lyrics/sources?includeLyrics=invalid", null)]
-    public async Task ClientApiV2_TrackResourcesValidateParameters(string method, string suffix, string? body)
+    [Fact]
+    public async Task ClientApiV2_TrackResourcesValidateParameters()
     {
         using var factory = ClientDetailsFactory(_ => Json(200, """{"Id":"listener"}"""));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var request = new HttpRequestMessage(new(method), "/allstarr/v1/tracks/native1/" + suffix)
-        { Content = body == null ? null : new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
-        using var response = await client.SendAsync(request);
-        await AssertClientApiError(response, 400, "invalid_request");
+        await Assert.AllAsync(new (string Method, string Suffix, string? Body)[]
+        {
+            ("PUT", "lyrics/source", "{}"),
+            ("DELETE", "lyrics/source", "{}"),
+            ("PUT", "match", "{}"),
+            ("POST", "match/reject", "{}"),
+            ("DELETE", "match", null),
+            ("GET", "lyrics/sources?includeLyrics=invalid", null)
+        }, async item =>
+        {
+            var (method, suffix, body) = item;
+            using var request = new HttpRequestMessage(new(method), "/allstarr/v1/tracks/native1/" + suffix)
+            { Content = body == null ? null : new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
+            using var response = await client.SendAsync(request);
+            await AssertClientApiError(response, 400, "invalid_request");
+        });
     }
 
     [Fact]
@@ -274,24 +291,30 @@ public sealed partial class ProtocolRouteFixtureTests
         await AssertV2ResourceRead(client, path, result);
     }
 
-    [Theory]
-    [InlineData("trk_s!!", "", 400)]
-    [InlineData("alb_!!", "", 400)]
-    [InlineData("unknown", "", 404)]
-    [InlineData("hidden", "", 404)]
-    [InlineData("album1", "?limit=0", 400)]
-    [InlineData("album1", "?limit=25", 400)]
-    [InlineData("album1", "?limit=wrong", 400)]
-    public async Task ClientApiV2_SimilarAlbumsValidateIdsAndLimits(string id, string query, int expected)
+    [Fact]
+    public async Task ClientApiV2_SimilarAlbumsValidateIdsAndLimits()
     {
         using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : Json(BackendRoute(request).Contains("hidden", StringComparison.Ordinal) ? 403 : 404, "{}"));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        var path = $"/allstarr/v1/albums/{id}/similar{query}";
-        using var response = await client.GetAsync(path);
-        Assert.Equal(expected, (int)response.StatusCode);
-        Assert.Equal(expected, (await ReadV2Batch(client, path))["status"]!.GetValue<int>());
+        await Assert.AllAsync(new (string Id, string Query, int Expected)[]
+        {
+            ("trk_s!!", "", 400),
+            ("alb_!!", "", 400),
+            ("unknown", "", 404),
+            ("hidden", "", 404),
+            ("album1", "?limit=0", 400),
+            ("album1", "?limit=25", 400),
+            ("album1", "?limit=wrong", 400)
+        }, async item =>
+        {
+            var (id, query, expected) = item;
+            var path = $"/allstarr/v1/albums/{id}/similar{query}";
+            using var response = await client.GetAsync(path);
+            Assert.Equal(expected, (int)response.StatusCode);
+            Assert.Equal(expected, (await ReadV2Batch(client, path))["status"]!.GetValue<int>());
+        });
     }
 
     private static async Task AssertV2ResourceRead(HttpClient client, string path, JsonNode expected)

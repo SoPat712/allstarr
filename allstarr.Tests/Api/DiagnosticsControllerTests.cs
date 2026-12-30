@@ -182,5 +182,4 @@ public sealed class DiagnosticsControllerTests
             return Task.FromResult(responseFactory(request));
         }
     }
-
 }

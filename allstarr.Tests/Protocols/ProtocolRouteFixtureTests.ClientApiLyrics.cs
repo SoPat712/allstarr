@@ -363,40 +363,27 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Fact]
-    public async Task ClientApi_LyricsOffSwitchBlocksReadsAndWritesBeforeAuthentication()
-    {
-        using var factory = ClientApiFactory(_ => throw new InvalidOperationException("Unexpected upstream request"));
-        using var client = CreateClientApiClient(factory, enabled: false);
-        const string path = "/allstarr/v1/tracks/native/lyrics";
-        using var rich = await client.GetAsync(path);
-        await AssertClientApiError(rich, 404, "not_found");
-        using var sources = await client.GetAsync(path + "/sources");
-        await AssertClientApiError(sources, 404, "not_found");
-        using var preview = await client.GetAsync(path + "?sourceId=lrclib:101");
-        await AssertClientApiError(preview, 404, "not_found");
-        using var pin = await client.PutAsJsonAsync(path + "/source", new { sourceId = "lrclib", expectedRevision = new { } });
-        await AssertClientApiError(pin, 404, "not_found");
-        using var clear = await ResetClientLyricsChoiceAsync(client, path, new { expectedRevision = new { } });
-        await AssertClientApiError(clear, 404, "not_found");
-    }
-
-    [Theory]
-    [InlineData("{}")]
-    [InlineData("{\"sourceId\":\"lrclib\"}")]
-    [InlineData("{\"sourceId\":\"lrclib\",\"expectedRevision\":null}")]
-    [InlineData("{\"sourceId\":\"lrclib\",\"expectedRevision\":{\"personal\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"revision\":\"1\"}}}")]
-    [InlineData("{\"sourceId\":\"lrclib\",\"expectedRevision\":{\"household\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"revision\":\"1\"}}}")]
-    public async Task ClientApi_LyricsWritesRequireRevisionAndStrictNumbers(string body)
+    public async Task ClientApi_LyricsWritesRequireRevisionAndStrictNumbers()
     {
         using var factory = ClientApiFactory(_ => Json(200, """{"Id":"listener"}"""));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.PutAsync("/allstarr/v1/tracks/native/lyrics/source", new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
-        await AssertClientApiError(response, 400, "invalid_request");
-        using var clearRequest = new HttpRequestMessage(HttpMethod.Delete, "/allstarr/v1/tracks/native/lyrics/source")
-        { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
-        using var clear = await client.SendAsync(clearRequest);
-        await AssertClientApiError(clear, 400, "invalid_request");
+        await Assert.AllAsync(new[]
+        {
+            "{}",
+            "{\"sourceId\":\"lrclib\"}",
+            "{\"sourceId\":\"lrclib\",\"expectedRevision\":null}",
+            "{\"sourceId\":\"lrclib\",\"expectedRevision\":{\"personal\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"revision\":\"1\"}}}",
+            "{\"sourceId\":\"lrclib\",\"expectedRevision\":{\"household\":{\"id\":\"11111111-1111-4111-8111-111111111111\",\"revision\":\"1\"}}}"
+        }, async body =>
+        {
+            using var response = await client.PutAsync("/allstarr/v1/tracks/native/lyrics/source", new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
+            await AssertClientApiError(response, 400, "invalid_request");
+            using var clearRequest = new HttpRequestMessage(HttpMethod.Delete, "/allstarr/v1/tracks/native/lyrics/source")
+            { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
+            using var clear = await client.SendAsync(clearRequest);
+            await AssertClientApiError(clear, 400, "invalid_request");
+        });
     }
 
     // Clears this listener's lyrics choice for the track whose lyrics path is given; the revision travels in the body.

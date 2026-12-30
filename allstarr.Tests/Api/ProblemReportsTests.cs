@@ -9,7 +9,6 @@ using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
 using allstarr.Filters;
-using allstarr.Middleware;
 using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -98,23 +97,6 @@ public sealed class ProblemReportsTests
     [InlineData("{\"requestId\":\"00000000-0000-0000-0000-000000000001\",\"kind\":\"other\",\"note\":\"fixture\",\"selector\":{\"itemId\":\"item\",\"playback\":{\"subjectUserId\":\"00000000-0000-0000-0000-000000000002\",\"deviceId\":\"device\",\"reason\":\"Forged\"}}}")]
     public void BrowserCannotSupplyUntrustedContext(string json) => Assert.Throws<JsonException>(() =>
         JsonSerializer.Deserialize<CreateProblemReportRequest>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
-
-    [Theory]
-    [InlineData("POST", "/api/admin/problem-reports", true)]
-    [InlineData("POST", "/api/admin/problem-reports/context", true)]
-    [InlineData("GET", "/api/admin/ui/listener-context", true)]
-    [InlineData("GET", "/api/admin/problem-reports", false)]
-    [InlineData("GET", "/api/admin/problem-reports/00000000-0000-0000-0000-000000000001", false)]
-    [InlineData("PATCH", "/api/admin/problem-reports/00000000-0000-0000-0000-000000000001/status", false)]
-    [InlineData("POST", "/api/admin/problem-reports/context/extra", false)]
-    public void ListenerMiddlewareAllowsOnlyCaptureAndBootstrapRoutes(string method, string path, bool allowed)
-    {
-        var request = new DefaultHttpContext().Request;
-        request.Method = method;
-        request.Path = path;
-        var policy = typeof(AdminAuthenticationMiddleware).GetMethod("IsAllowedForNonAdministrator", BindingFlags.Static | BindingFlags.NonPublic)!;
-        Assert.Equal(allowed, (bool)policy.Invoke(null, [request])!);
-    }
 
     [Fact]
     public async Task SnapshotScopeAndNativeLibraryPermissionsAreEnforced()

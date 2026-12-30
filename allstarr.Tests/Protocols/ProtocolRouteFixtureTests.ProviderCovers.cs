@@ -102,10 +102,15 @@ public sealed partial class ProtocolRouteFixtureTests
     public static IEnumerable<object[]> ProviderCoverCases()
     {
         foreach (var backend in new[] { "Jellyfin", "Subsonic" })
+        {
+            foreach (var kind in new[] { "song", "album", "artist" })
+                yield return [backend, "deezer", kind, true];
+            yield return [backend, "deezer", "artist", false];
+            // The service only matters where its mark stands in for the missing artwork.
             foreach (var provider in new[] { "deezer", "spotiflac-tidal-web", "spotiflac-no-mark" })
-                foreach (var kind in new[] { "song", "album", "artist" })
-                    foreach (var real in new[] { false, true })
-                        yield return [backend, provider, kind, real];
+                foreach (var kind in new[] { "song", "album" })
+                    yield return [backend, provider, kind, false];
+        }
     }
 
     [Theory]

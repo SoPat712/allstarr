@@ -198,27 +198,7 @@ public sealed class ProtocolExecutionContextTests
                 });
         }
         var actionContext = ActionExecuting(http);
-        var filter = new ProtocolExecutionContextFilter(
-            new ProtocolExecutionContextFactory(
-                new ProtocolExecutionOptions(),
-                new TestClock(new DateTimeOffset(2026, 7, 11, 19, 0, 0, TimeSpan.Zero)),
-                new IdentityOptions { BackendInstanceId = "primary" }),
-            NullLogger<ProtocolExecutionContextFilter>.Instance,
-            Moq.Mock.Of<allstarr.Core.Settings.IEffectiveProviderPolicyResolver>(Moq.MockBehavior.Strict));
-        var actionRan = false;
-
-        await filter.OnActionExecutionAsync(actionContext, () =>
-        {
-            actionRan = true;
-            return Task.FromResult(new ActionExecutedContext(
-                new ActionContext(
-                    actionContext.HttpContext,
-                    actionContext.RouteData,
-                    actionContext.ActionDescriptor,
-                    actionContext.ModelState),
-                actionContext.Filters,
-                actionContext.Controller));
-        });
+        var actionRan = await FilterAsync(actionContext);
 
         Assert.True(actionRan);
         var projected = Assert.IsType<ProtocolExecutionContext>(
@@ -246,16 +226,7 @@ public sealed class ProtocolExecutionContextTests
             http.Items[JellyfinAuthFilter.BackendPrincipalIdItemKey] = "verified-listener";
             http.Request.QueryString = new QueryString("?" + query);
             var actionContext = ActionExecuting(http);
-            var filter = new ProtocolExecutionContextFilter(
-                new ProtocolExecutionContextFactory(
-                    new ProtocolExecutionOptions(),
-                    new TestClock(new DateTimeOffset(2026, 7, 11, 19, 0, 0, TimeSpan.Zero)),
-                    new IdentityOptions { BackendInstanceId = "primary" }),
-                NullLogger<ProtocolExecutionContextFilter>.Instance,
-                Moq.Mock.Of<allstarr.Core.Settings.IEffectiveProviderPolicyResolver>(Moq.MockBehavior.Strict));
-            await filter.OnActionExecutionAsync(actionContext, () => Task.FromResult(new ActionExecutedContext(
-                new ActionContext(actionContext.HttpContext, actionContext.RouteData, actionContext.ActionDescriptor,
-                    actionContext.ModelState), actionContext.Filters, actionContext.Controller)));
+            Assert.True(await FilterAsync(actionContext));
             var projected = Assert.IsType<ProtocolExecutionContext>(http.Items[ProtocolExecutionContextFactory.HttpContextItemKey]);
             Assert.DoesNotContain("player-token", System.Text.Json.JsonSerializer.Serialize(projected), StringComparison.Ordinal);
             return projected.Client.DeviceId;
@@ -276,27 +247,7 @@ public sealed class ProtocolExecutionContextTests
         http.Items[JellyfinAuthFilter.BackendPrincipalIdItemKey] = "jellyfin-user";
         http.Items[SubsonicAuthFilter.BackendPrincipalNameItemKey] = "subsonic-user";
         var actionContext = ActionExecuting(http);
-        var filter = new ProtocolExecutionContextFilter(
-            new ProtocolExecutionContextFactory(
-                new ProtocolExecutionOptions(),
-                new TestClock(DateTimeOffset.UtcNow),
-                new IdentityOptions { BackendInstanceId = "primary" }),
-            NullLogger<ProtocolExecutionContextFilter>.Instance,
-            Moq.Mock.Of<allstarr.Core.Settings.IEffectiveProviderPolicyResolver>(Moq.MockBehavior.Strict));
-        var actionRan = false;
-
-        await filter.OnActionExecutionAsync(actionContext, () =>
-        {
-            actionRan = true;
-            return Task.FromResult(new ActionExecutedContext(
-                new ActionContext(
-                    actionContext.HttpContext,
-                    actionContext.RouteData,
-                    actionContext.ActionDescriptor,
-                    actionContext.ModelState),
-                actionContext.Filters,
-                actionContext.Controller));
-        });
+        var actionRan = await FilterAsync(actionContext);
 
         Assert.False(actionRan);
         var result = Assert.IsType<StatusCodeResult>(actionContext.Result);
@@ -309,27 +260,7 @@ public sealed class ProtocolExecutionContextTests
     {
         var http = new DefaultHttpContext();
         var actionContext = ActionExecuting(http);
-        var filter = new ProtocolExecutionContextFilter(
-            new ProtocolExecutionContextFactory(
-                new ProtocolExecutionOptions(),
-                new TestClock(DateTimeOffset.UtcNow),
-                new IdentityOptions { BackendInstanceId = "primary" }),
-            NullLogger<ProtocolExecutionContextFilter>.Instance,
-            Moq.Mock.Of<allstarr.Core.Settings.IEffectiveProviderPolicyResolver>(Moq.MockBehavior.Strict));
-        var actionRan = false;
-
-        await filter.OnActionExecutionAsync(actionContext, () =>
-        {
-            actionRan = true;
-            return Task.FromResult(new ActionExecutedContext(
-                new ActionContext(
-                    actionContext.HttpContext,
-                    actionContext.RouteData,
-                    actionContext.ActionDescriptor,
-                    actionContext.ModelState),
-                actionContext.Filters,
-                actionContext.Controller));
-        });
+        var actionRan = await FilterAsync(actionContext);
 
         Assert.True(actionRan);
         Assert.Null(http.GetProtocolExecutionContext());
@@ -355,6 +286,25 @@ public sealed class ProtocolExecutionContextTests
 
         Assert.Same(projected, http.GetProtocolExecutionContext());
         Assert.Same(projected, http.RequireProtocolExecutionContext());
+    }
+
+    // Whether the action behind the filter ran.
+    private static async Task<bool> FilterAsync(ActionExecutingContext context)
+    {
+        var ran = false;
+        await new ProtocolExecutionContextFilter(
+            new ProtocolExecutionContextFactory(
+                new ProtocolExecutionOptions(),
+                new TestClock(new DateTimeOffset(2026, 7, 11, 19, 0, 0, TimeSpan.Zero)),
+                new IdentityOptions { BackendInstanceId = "primary" }),
+            NullLogger<ProtocolExecutionContextFilter>.Instance,
+            Moq.Mock.Of<allstarr.Core.Settings.IEffectiveProviderPolicyResolver>(Moq.MockBehavior.Strict))
+            .OnActionExecutionAsync(context, () =>
+            {
+                ran = true;
+                return Task.FromResult(new ActionExecutedContext(context, context.Filters, context.Controller));
+            });
+        return ran;
     }
 
     private static ActionExecutingContext ActionExecuting(HttpContext http)

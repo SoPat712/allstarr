@@ -142,17 +142,6 @@ public sealed partial class ProtocolRouteFixtureTests
         AssertLibraryProvider(json.RootElement.GetProperty("provider"));
     }
 
-    [Theory]
-    [InlineData("/allstarr/v1/playback/00000000000000000000000000000001")]
-    [InlineData("/allstarr/v1/stream/fixture-token")]
-    public async Task ClientApi_PlaybackRoutesAreNotFoundWhileDisabled(string path)
-    {
-        using var factory = ClientApiFactory(_ => throw new InvalidOperationException("Unexpected upstream request"));
-        using var client = CreateClientApiClient(factory, enabled: false);
-        using var response = await client.GetAsync(path);
-        await AssertClientApiError(response, 404, "not_found");
-    }
-
     private static ProtocolFactory ClientPlaybackFactory(Mock<IProtocolProviderGateway>? gateway = null,
         Action<IServiceCollection>? configure = null) => ClientApiFactory(request =>
     {

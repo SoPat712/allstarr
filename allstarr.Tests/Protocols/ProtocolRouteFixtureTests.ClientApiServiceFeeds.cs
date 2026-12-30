@@ -1,6 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
@@ -32,26 +30,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var feed = new PersonalMix(Guid.NewGuid(), "external", "Discover Weekly", "From Spotify", 1, null,
             new(true, "Open to see songs from your service."), false, [])
         { Source = "spotify", SourceLabel = "Spotify", SourcePlaylistId = "37i9dQZweekly", ProviderAccountId = account.Id, SongCount = 30 };
-        var scope = Hash($"{user.Id}:{user.BackendType}:{user.BackendInstanceId}:{user.BackendPrincipalId}");
-        var json = JsonSerializer.Serialize(new[] { feed });
-        db.ExternalMetadataSnapshots.Add(new()
-        {
-            Id = Guid.NewGuid(),
-            OwnerUserId = owner,
-            ProviderAccountId = account.Id,
-            ProviderId = "spotify",
-            ResourceKind = "service-feeds",
-            ExternalIdHash = Hash(scope + ":1"),
-            SnapshotVersion = 1,
-            Protocol = user.BackendType,
-            BackendInstanceId = user.BackendInstanceId,
-            BackendPrincipalId = user.BackendPrincipalId,
-            ProviderRevision = "1",
-            PayloadJson = json,
-            PayloadSha256 = Hash(json),
-            CorrelationId = "fixture",
-            RetrievedAt = DateTimeOffset.UtcNow
-        });
+        AddServiceFeeds(db, user, account, [feed]);
         var linkedId = Guid.NewGuid();
         if (synced) db.PlaylistLinks.Add(new()
         {
@@ -60,7 +39,7 @@ public sealed partial class ProtocolRouteFixtureTests
             ProviderAccountId = account.Id,
             SourceProviderId = "spotify",
             SourcePlaylistId = feed.SourcePlaylistId!,
-            SourcePlaylistIdHash = Hash(feed.SourcePlaylistId!),
+            SourcePlaylistIdHash = HexHash(feed.SourcePlaylistId!),
             TargetProtocol = user.BackendType,
             TargetBackendInstanceId = user.BackendInstanceId,
             Enabled = true,
@@ -93,8 +72,6 @@ public sealed partial class ProtocolRouteFixtureTests
         }
         Assert.Equal(links, await db.PlaylistLinks.CountAsync());
         Assert.Equal(jobs + (synced ? 2 : 1), await db.Jobs.CountAsync());
-
-        static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
     }
 
     [Fact]
@@ -111,24 +88,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var allstarrMix = new PersonalMix(allstarrMixId, "daily-1", "Daily Mix 1", "Your daily mix", 1, DateTimeOffset.UtcNow,
             new(true, "Ready"), false,
             [new(allstarrMixId, 1, new() { Id = "native-mix-song", Title = "Library song", Artist = "Library artist", Album = "Library album", IsLocal = true, Duration = 180 }, "library", "Favorite", 1)]);
-        var scope = Hash($"{user.Id}:{user.BackendType}:{user.BackendInstanceId}:{user.BackendPrincipalId}");
-        var allstarrJson = JsonSerializer.Serialize(new { AppsOptInVersion = 3, TimeZoneId = "UTC", Mixes = new Dictionary<string, PersonalMix> { ["daily-1"] = allstarrMix } });
-        db.ExternalMetadataSnapshots.Add(new()
-        {
-            Id = Guid.NewGuid(),
-            OwnerUserId = owner,
-            Protocol = "jellyfin",
-            BackendInstanceId = "primary",
-            BackendPrincipalId = "listener",
-            ProviderId = "allstarr",
-            ResourceKind = "personal-mixes",
-            ExternalIdHash = scope,
-            SnapshotVersion = 1,
-            ProviderRevision = "1",
-            PayloadJson = allstarrJson,
-            PayloadSha256 = scope,
-            RetrievedAt = DateTimeOffset.UtcNow
-        });
+        AddSavedMix(db, owner, allstarrMix);
         db.LibraryTracks.Add(new() { Id = Guid.NewGuid(), OwnerUserId = owner, Protocol = "jellyfin", BackendInstanceId = "primary", BackendItemId = "native-mix-song", BackendLibraryId = "library", Revision = 1 });
 
         var account = TestRows.Account(Guid.NewGuid(), owner, "spotify", revision: 1);
@@ -143,25 +103,7 @@ public sealed partial class ProtocolRouteFixtureTests
             new(true, "Ready"), false, [])
         { Source = "spotify", SourceLabel = "Spotify", SourcePlaylistId = "blend", ProviderAccountId = account.Id, SongCount = 50 };
 
-        var feedJson = JsonSerializer.Serialize(new[] { addedFeed, unaddedFeed });
-        db.ExternalMetadataSnapshots.Add(new()
-        {
-            Id = Guid.NewGuid(),
-            OwnerUserId = owner,
-            ProviderAccountId = account.Id,
-            ProviderId = "spotify",
-            ResourceKind = "service-feeds",
-            ExternalIdHash = Hash(scope + ":1"),
-            SnapshotVersion = 1,
-            Protocol = user.BackendType,
-            BackendInstanceId = user.BackendInstanceId,
-            BackendPrincipalId = user.BackendPrincipalId,
-            ProviderRevision = "1",
-            PayloadJson = feedJson,
-            PayloadSha256 = Hash(feedJson),
-            CorrelationId = "fixture",
-            RetrievedAt = DateTimeOffset.UtcNow
-        });
+        AddServiceFeeds(db, user, account, [addedFeed, unaddedFeed]);
 
         db.PlaylistLinks.Add(new()
         {
@@ -170,7 +112,7 @@ public sealed partial class ProtocolRouteFixtureTests
             ProviderAccountId = account.Id,
             SourceProviderId = "spotify",
             SourcePlaylistId = "weekly",
-            SourcePlaylistIdHash = Hash("weekly"),
+            SourcePlaylistIdHash = HexHash("weekly"),
             TargetProtocol = user.BackendType,
             TargetBackendInstanceId = user.BackendInstanceId,
             Enabled = true,
@@ -188,7 +130,7 @@ public sealed partial class ProtocolRouteFixtureTests
             SourceKind = PlaylistSourceKinds.Feed,
             Name = addedFeed.Name,
             ProviderRevision = "1",
-            PayloadSha256 = Hash("published"),
+            PayloadSha256 = HexHash("published"),
             RetrievedAt = DateTimeOffset.UtcNow,
             PublishedAt = DateTimeOffset.UtcNow
         });
@@ -229,7 +171,5 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Contains(webUiCards, c => c.Id == addedFeedId);
         Assert.Contains(webUiCards, c => c.Id == unaddedFeedId);
         Assert.Contains(webUiCards, c => c.Id == allstarrMixId);
-
-        static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
     }
 }

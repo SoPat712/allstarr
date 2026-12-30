@@ -425,5 +425,4 @@ public sealed class SidecarReadinessTests : IAsyncLifetime
         public DateTimeOffset UtcNow { get; private set; } = now;
         public void Advance(TimeSpan duration) => UtcNow = UtcNow.Add(duration);
     }
-
 }

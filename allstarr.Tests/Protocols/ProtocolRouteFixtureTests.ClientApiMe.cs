@@ -211,21 +211,6 @@ public sealed partial class ProtocolRouteFixtureTests
     }
 
     [Theory]
-    [InlineData("period=bad")]
-    [InlineData("period=7d&year=2025")]
-    [InlineData("year=0")]
-    [InlineData("year=9999")]
-    [InlineData("timeZoneId=Nowhere/Invalid")]
-    public async Task ClientApi_MeStatsRejectsTheDashboardInvalidPeriods(string query)
-    {
-        using var factory = ClientMeFactory();
-        using var client = CreateClientApiClient(factory);
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v1/me/stats?" + query);
-        await AssertClientApiError(response, 400, "invalid_request");
-    }
-
-    [Theory]
     [InlineData("period=7d")]
     [InlineData("period=30d")]
     [InlineData("period=year")]

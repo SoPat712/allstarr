@@ -9,23 +9,6 @@ namespace allstarr.Tests;
 
 public sealed partial class ProtocolRouteFixtureTests
 {
-    [Theory]
-    [InlineData("variant=invalid")]
-    [InlineData("variant=Color")]
-    [InlineData("format=jpg")]
-    [InlineData("format=")]
-    [InlineData("size=15")]
-    [InlineData("size=257")]
-    [InlineData("size=abc")]
-    public async Task ClientApi_ProviderIconParametersRejectInvalidValues(string query)
-    {
-        using var factory = ClientApiFactory(_ => Json(200, """{"Id":"listener"}"""));
-        using var client = CreateClientApiClient(factory);
-        client.DefaultRequestHeaders.Add("X-Emby-Token", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v1/providers/deezer/icon?" + query);
-        await AssertClientApiError(response, 400, "invalid_request");
-    }
-
     [Fact]
     public async Task ClientApi_ProviderIconVariantsResizeAndRevalidateWithoutRasterizingSvg()
     {

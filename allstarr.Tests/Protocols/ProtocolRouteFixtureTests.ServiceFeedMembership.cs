@@ -1,6 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Core.ClientApiV2;
@@ -185,7 +183,7 @@ public sealed partial class ProtocolRouteFixtureTests
         source.Setup(item => item.CollectAsync(It.IsAny<ProtocolExecutionContext>(), It.IsAny<PlaylistLinkRecord>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CollectedPlaylistSourceSnapshot("spotify", link.ProviderAccountId, link.SourcePlaylistIdHash, "ready", null,
                 "Discover Weekly", null, null,
-                [new(0, ServiceFeedHash("entry"), ServiceFeedHash("song"), null, "Library song", ["Library artist"], "Library album", 180000, null, false)])
+                [new(0, HexHash("entry"), HexHash("song"), null, "Library song", ["Library artist"], "Library album", 180000, null, false)])
             { SourceKind = PlaylistSourceKinds.Feed, SourceOwnerId = "spotify" });
         var access = await factory.Services.GetRequiredService<IBackendLibraryAccessResolver>().ResolveUserAsync(link.OwnerUserId, default);
         await factory.Services.GetRequiredService<IPlaylistOrchestrationService>().RefreshAsync(access.Context! with { IsReadOnly = false }, link.Id);
@@ -220,7 +218,7 @@ public sealed partial class ProtocolRouteFixtureTests
             ProviderAccountId = account.Id,
             SourceProviderId = "spotify",
             SourcePlaylistId = "37i9dQZweekly",
-            SourcePlaylistIdHash = ServiceFeedHash("37i9dQZweekly"),
+            SourcePlaylistIdHash = HexHash("37i9dQZweekly"),
             TargetProtocol = user.BackendType,
             TargetBackendInstanceId = user.BackendInstanceId,
             Mode = olderLink ? PlaylistLinkMode.Materialized : PlaylistLinkMode.Virtual,
@@ -229,27 +227,9 @@ public sealed partial class ProtocolRouteFixtureTests
             CreatedAt = DateTimeOffset.UtcNow
         };
         db.PlaylistLinks.Add(link);
-        var scope = ServiceFeedHash($"{user.Id}:{user.BackendType}:{user.BackendInstanceId}:{user.BackendPrincipalId}");
         var feed = new PersonalMix(Guid.NewGuid(), "external", "Discover Weekly", "From Spotify", 1, null, new(true, "Ready"), false, [])
         { Source = "spotify", SourcePlaylistId = link.SourcePlaylistId, ProviderAccountId = account.Id, SongCount = 1 };
-        var json = JsonSerializer.Serialize(new[] { feed });
-        db.ExternalMetadataSnapshots.Add(new()
-        {
-            Id = Guid.NewGuid(),
-            OwnerUserId = owner,
-            ProviderAccountId = account.Id,
-            ProviderId = "spotify",
-            ResourceKind = "service-feeds",
-            ExternalIdHash = ServiceFeedHash(scope + ":1"),
-            SnapshotVersion = 1,
-            ProviderRevision = "1:artwork-v1",
-            PayloadJson = json,
-            PayloadSha256 = ServiceFeedHash(json),
-            Protocol = user.BackendType,
-            BackendInstanceId = user.BackendInstanceId,
-            BackendPrincipalId = user.BackendPrincipalId,
-            RetrievedAt = DateTimeOffset.UtcNow
-        });
+        AddServiceFeeds(db, user, account, [feed], "1:artwork-v1");
         if (published) db.PlaylistSourceSnapshots.Add(new()
         {
             Id = Guid.NewGuid(),
@@ -260,7 +240,7 @@ public sealed partial class ProtocolRouteFixtureTests
             SourceKind = PlaylistSourceKinds.Feed,
             Name = "Discover Weekly",
             ProviderRevision = "1",
-            PayloadSha256 = ServiceFeedHash("published"),
+            PayloadSha256 = HexHash("published"),
             RetrievedAt = DateTimeOffset.UtcNow,
             PublishedAt = DateTimeOffset.UtcNow
         });
@@ -285,6 +265,4 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(expected, body.RootElement.GetProperty("Items").EnumerateArray().Any(item =>
             item.GetProperty("Id").GetString() == PlaylistVirtualizationService.CreateProtocolId(id)));
     }
-
-    private static string ServiceFeedHash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 }

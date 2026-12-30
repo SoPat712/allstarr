@@ -592,83 +592,8 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
             identities.VerifyAll();
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task MetadataSearch_GroupsTheSameIsrcAcrossAutomaticProvidersWithoutLookups(bool manual)
-    {
-        var providerIds = new[] { "deezer", "qobuz", "apple-musickit" };
-        var tracks = new Dictionary<string, ProviderTrackMetadata[]>
-        {
-            ["deezer"] =
-            [
-                new(new("deezer", ProviderResourceKind.Track, "d-1"), "Song", [new("Artist")], duration: TimeSpan.FromSeconds(200), isrc: "US-RC1-76-07839"),
-                new(new("deezer", ProviderResourceKind.Track, "d-2"), "Song (single)", [new("Artist")], duration: TimeSpan.FromSeconds(200), isrc: "USRC17607839")
-            ],
-            ["qobuz"] = [new(new("qobuz", ProviderResourceKind.Track, "q-1"), "Song", [new("Artist")], duration: TimeSpan.FromSeconds(201), isrc: "usrc17607839")],
-            ["apple-musickit"] = [new(new("apple-musickit", ProviderResourceKind.Track, "a-1"), "Song (live)", [new("Artist")], isrc: "GBAYE0000001")]
-        };
-        var metadata = providerIds.Select(providerId =>
-        {
-            var capability = new Mock<IProviderMetadataCapability>();
-            capability.SetupGet(item => item.ProviderId).Returns(providerId);
-            capability.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Metadata);
-            capability.Setup(item => item.SearchTracksAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
-                .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderTrackMetadata>>.Success(new(providerId, tracks[providerId])));
-            capability.Setup(item => item.SearchAlbumsAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
-                .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderAlbumMetadata>>.Success(new(providerId, [])));
-            capability.Setup(item => item.SearchArtistsAsync(It.IsAny<ProviderExecutionContext>(), It.IsAny<ProviderMetadataSearchRequest>()))
-                .ReturnsAsync(ProviderOutcome<ProviderPage<ProviderArtistMetadata>>.Success(new(providerId, [])));
-            return capability.Object;
-        }).ToArray();
-        var registry = MetadataRegistry(metadata);
-        var streaming = providerIds.Select(providerId =>
-        {
-            var capability = new Mock<IProviderStreamingCapability>();
-            capability.SetupGet(item => item.ProviderId).Returns(providerId);
-            capability.SetupGet(item => item.Capability).Returns(ProviderCapabilityKind.Streaming);
-            return capability.Object;
-        }).ToArray();
-        var router = new Mock<IProviderRouter>();
-        router.Setup(item => item.PlanAsync<IProviderStreamingCapability>(It.IsAny<ProviderRouteRequest>()))
-            .ReturnsAsync((ProviderRouteRequest request) => Plan(request, registry, streaming));
-        router.Setup(item => item.PlanAsync<IProviderMetadataCapability>(It.IsAny<ProviderRouteRequest>()))
-            .ReturnsAsync((ProviderRouteRequest request) => MetadataPlan(request, registry, metadata));
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(
-            new Dictionary<string, string?>
-            {
-                ["Providers:MetadataOrder"] = "deezer,qobuz,apple-musickit",
-                ["Providers:StreamingOrder"] = "qobuz,deezer,apple-musickit"
-            }).Build();
-        // No identity service: grouping must come only from the ISRCs already in the search payloads.
-        var gateway = new ProtocolProviderGateway(router.Object, registry, new HttpClientFactory(), configuration, audioVerifier: FixtureAudioVerifier.Instance);
-
-        var context = Context();
-        if (manual)
-            context = context with
-            {
-                Policy = new allstarr.Core.Settings.EffectiveProviderPolicySnapshot(
-                    System.Collections.Immutable.ImmutableDictionary<ProviderCapabilityKind, System.Collections.Immutable.ImmutableArray<string>>.Empty,
-                    System.Collections.Immutable.ImmutableHashSet<string>.Empty, "High", 0.07)
-                {
-                    UserId = context.RequireActor().EffectiveUserId,
-                    ProviderModes = System.Collections.Immutable.ImmutableDictionary<string, ProviderUseMode>.Empty
-                        .Add("deezer", ProviderUseMode.ManualOnly)
-                }
-            };
-        var songs = (await gateway.SearchAsync(context, "Song", 10, 0, 0)).Songs;
-
-        // A shared ISRC proves one recording only with the same title; "Song (single)" may be another edit. The row is
-        // named by the source first in the search order, though Qobuz is first for playing.
-        Assert.Equal(manual ? ["a-1", "d-1", "d-2", "q-1"] : ["a-1", "d-1", "d-2"],
-            songs.Select(song => song.ExternalId!).Order().ToArray());
-        if (manual)
-            Assert.All(songs.Where(song => song.ExternalProvider == "deezer"), song =>
-                Assert.StartsWith("ext-deezer-", song.Id));
-    }
-
-    [Fact]
-    public async Task PlayableSearchPreservesEveryProviderRowForManualSelection()
+    // Deezer and Qobuz have one recording under the same ISRC, and Deezer a second row for it under another title.
+    private static ProtocolProviderGateway SharedIsrcGateway()
     {
         var providerIds = new[] { "deezer", "qobuz", "apple-musickit" };
         var tracks = new Dictionary<string, ProviderTrackMetadata[]>
@@ -708,9 +633,50 @@ public sealed partial class ProtocolProviderStreamingGatewayTests
         router.Setup(item => item.PlanAsync<IProviderMetadataCapability>(It.IsAny<ProviderRouteRequest>()))
             .ReturnsAsync((ProviderRouteRequest request) => MetadataPlan(request, registry, metadata.Where(item => request.ProviderPriority.Contains(item.ProviderId)).ToArray()));
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(
-            new Dictionary<string, string?> { ["Providers:StreamingOrder"] = "qobuz,deezer,apple-musickit" }).Build();
+            new Dictionary<string, string?>
+            {
+                ["Providers:MetadataOrder"] = "deezer,qobuz,apple-musickit",
+                ["Providers:StreamingOrder"] = "qobuz,deezer,apple-musickit"
+            }).Build();
         // No identity service: grouping must come only from the ISRCs already in the search payloads.
-        var gateway = new ProtocolProviderGateway(router.Object, registry, new HttpClientFactory(), configuration, audioVerifier: FixtureAudioVerifier.Instance);
+        return new ProtocolProviderGateway(router.Object, registry, new HttpClientFactory(), configuration, audioVerifier: FixtureAudioVerifier.Instance);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MetadataSearch_GroupsTheSameIsrcAcrossAutomaticProvidersWithoutLookups(bool manual)
+    {
+        var gateway = SharedIsrcGateway();
+
+        var context = Context();
+        if (manual)
+            context = context with
+            {
+                Policy = new allstarr.Core.Settings.EffectiveProviderPolicySnapshot(
+                    System.Collections.Immutable.ImmutableDictionary<ProviderCapabilityKind, System.Collections.Immutable.ImmutableArray<string>>.Empty,
+                    System.Collections.Immutable.ImmutableHashSet<string>.Empty, "High", 0.07)
+                {
+                    UserId = context.RequireActor().EffectiveUserId,
+                    ProviderModes = System.Collections.Immutable.ImmutableDictionary<string, ProviderUseMode>.Empty
+                        .Add("deezer", ProviderUseMode.ManualOnly)
+                }
+            };
+        var songs = (await gateway.SearchAsync(context, "Song", 10, 0, 0)).Songs;
+
+        // A shared ISRC proves one recording only with the same title; "Song (single)" may be another edit. The row is
+        // named by the source first in the search order, though Qobuz is first for playing.
+        Assert.Equal(manual ? ["a-1", "d-1", "d-2", "q-1"] : ["a-1", "d-1", "d-2"],
+            songs.Select(song => song.ExternalId!).Order().ToArray());
+        if (manual)
+            Assert.All(songs.Where(song => song.ExternalProvider == "deezer"), song =>
+                Assert.StartsWith("ext-deezer-", song.Id));
+    }
+
+    [Fact]
+    public async Task PlayableSearchPreservesEveryProviderRowForManualSelection()
+    {
+        var gateway = SharedIsrcGateway();
 
         var songs = await gateway.SearchPlayableSongsAsync(Context(), "Song", 10);
 

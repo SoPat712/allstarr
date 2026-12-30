@@ -4,7 +4,6 @@ using allstarr.Core.Protocols;
 using allstarr.Core.Identity;
 using allstarr.Core.Matching;
 using allstarr.Core.Storage;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -156,18 +155,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
         Assert.Equal(revision + 1, saved.GetProperty("revision").GetInt64());
         Assert.IsType<ConflictObjectResult>(await controller.SetLibrary(_link, new(revision, false), default));
 
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "other-session",
-            AllstarrUserId = Guid.CreateVersion7(),
-            UserId = "other",
-            UserName = "Other",
-            BackendType = "Jellyfin",
-            BackendInstanceId = "backend",
-            IsAdministrator = false,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = _now.AddHours(1).UtcDateTime
-        };
+        controller.HttpContext.SignIn(Guid.CreateVersion7(), userId: "other", name: "Other", instance: "backend");
         Assert.Equal(403, Assert.IsType<ObjectResult>(await controller.SetLibrary(_link, new(revision + 1, false), default)).StatusCode);
         await using var verify = await _factory.CreateDbContextAsync();
         Assert.True((await verify.PlaylistLinks.AsNoTracking().SingleAsync(item => item.Id == _link)).CountsTowardLibrary);

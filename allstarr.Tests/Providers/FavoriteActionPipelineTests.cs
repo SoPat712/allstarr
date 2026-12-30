@@ -379,5 +379,4 @@ public sealed partial class FavoriteActionPipelineTests : IAsyncLifetime
             return Task.FromResult(result?.Invoke() ?? FavoriteActionExecutionResult.Success());
         }
     }
-
 }

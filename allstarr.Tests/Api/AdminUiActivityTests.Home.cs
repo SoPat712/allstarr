@@ -578,5 +578,4 @@ public sealed partial class AdminUiActivityTests
             DateTimeOffset.UtcNow, Severity: severity, Action: action);
         Assert.Equal(expected, item.IsRoutine);
     }
-
 }

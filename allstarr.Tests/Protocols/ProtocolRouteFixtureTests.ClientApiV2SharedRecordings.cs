@@ -1,7 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using allstarr.Core.ClientApiV2;
 using allstarr.Core.Identity;
@@ -88,24 +85,7 @@ public sealed partial class ProtocolRouteFixtureTests
             var mix = new PersonalMix(mixId, "custom", "Saved favourites", "A saved mix", 2, now, new(true, "Ready"), true,
                 [new(mixId, 2, new Song { Id = single, Title = "Saturn", Artist = "Example Artist", Album = "Saturn", AlbumId = "single-album", IsLocal = true, Duration = 186 },
                     "library", "An old favourite", 1)]);
-            var scope = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{owner}:jellyfin:primary:listener")));
-            var json = JsonSerializer.Serialize(new { AppsOptInVersion = 3, TimeZoneId = "UTC", Mixes = new Dictionary<string, PersonalMix> { ["custom"] = mix } });
-            db.ExternalMetadataSnapshots.Add(new()
-            {
-                Id = Guid.NewGuid(),
-                OwnerUserId = owner,
-                Protocol = "jellyfin",
-                BackendInstanceId = "primary",
-                BackendPrincipalId = "listener",
-                ProviderId = "allstarr",
-                ResourceKind = "personal-mixes",
-                ExternalIdHash = scope,
-                SnapshotVersion = 1,
-                ProviderRevision = "1",
-                PayloadJson = json,
-                PayloadSha256 = scope,
-                RetrievedAt = now
-            });
+            AddSavedMix(db, owner, mix);
             await db.SaveChangesAsync();
         }
         var trackId = V2Ids.Track(recording);

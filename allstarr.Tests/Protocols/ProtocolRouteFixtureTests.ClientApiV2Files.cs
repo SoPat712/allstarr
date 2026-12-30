@@ -97,22 +97,28 @@ public sealed partial class ProtocolRouteFixtureTests
         await AssertClientApiError(unknown, 404, "not_found");
     }
 
-    [Theory]
-    [InlineData("providers/deezer/icon?variant=invalid")]
-    [InlineData("providers/deezer/icon?format=")]
-    [InlineData("providers/deezer/icon?format=jpeg")]
-    [InlineData("providers/deezer/icon?size=15")]
-    [InlineData("providers/deezer/icon?size=257")]
-    [InlineData("providers/deezer/icon?size=bad")]
-    [InlineData("providers/not%20valid/icon")]
-    [InlineData("models/karaoke/bad%5Cversion/file")]
-    public async Task ClientApiV2_FileResourcesRejectInvalidParameters(string path)
+    [Fact]
+    public async Task ClientApiV2_FileResourcesRejectInvalidParameters()
     {
         using var factory = ClientApiFactory(_ => Json(200, """{"Id":"listener"}"""));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v1/" + path);
-        await AssertClientApiError(response, 400, "invalid_request");
+        await Assert.AllAsync(new[]
+        {
+            "providers/deezer/icon?variant=invalid",
+            "providers/deezer/icon?variant=Color",
+            "providers/deezer/icon?format=",
+            "providers/deezer/icon?format=jpeg",
+            "providers/deezer/icon?size=15",
+            "providers/deezer/icon?size=257",
+            "providers/deezer/icon?size=bad",
+            "providers/not%20valid/icon",
+            "models/karaoke/bad%5Cversion/file"
+        }, async path =>
+        {
+            using var response = await client.GetAsync("/allstarr/v1/" + path);
+            await AssertClientApiError(response, 400, "invalid_request");
+        });
     }
 
     [Fact]

@@ -1,6 +1,8 @@
 using allstarr.Core.Caching;
+using allstarr.Core.Music;
 using allstarr.Services.Jellyfin;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -2044,15 +2046,7 @@ public sealed partial class ProtocolRouteFixtureTests
                     }
                 ]
             });
-        var interaction = new Mock<IJellyfinInteractionProtocolAdapter>(MockBehavior.Strict);
-        var shaper = new JellyfinInteractionProtocolAdapter();
-        interaction.Setup(adapter => adapter.CanRunOptionalUserWork(
-                It.IsAny<ProtocolExecutionContext?>()))
-            .Returns(true);
-        interaction.Setup(adapter => adapter.ShapeInstantMix(
-                It.IsAny<IReadOnlyList<Dictionary<string, object?>>>()))
-            .Returns((IReadOnlyList<Dictionary<string, object?>> items) =>
-                shaper.ShapeInstantMix(items));
+        var interaction = InteractionForAnyListener();
         using var factory = new ProtocolFactory(
             "Jellyfin",
             request => request.RequestUri!.AbsolutePath == "/Users/Me"
@@ -2199,15 +2193,7 @@ public sealed partial class ProtocolRouteFixtureTests
                 It.IsAny<ProtocolExecutionContext>(), It.IsAny<Song>()))
             .ReturnsAsync(true);
 
-        var interaction = new Mock<IJellyfinInteractionProtocolAdapter>(MockBehavior.Strict);
-        var shaper = new JellyfinInteractionProtocolAdapter();
-        interaction.Setup(adapter => adapter.CanRunOptionalUserWork(
-                It.IsAny<ProtocolExecutionContext?>()))
-            .Returns(true);
-        interaction.Setup(adapter => adapter.ShapeInstantMix(
-                It.IsAny<IReadOnlyList<Dictionary<string, object?>>>()))
-            .Returns((IReadOnlyList<Dictionary<string, object?>> items) =>
-                shaper.ShapeInstantMix(items));
+        var interaction = InteractionForAnyListener();
         using var factory = new ProtocolFactory(
             "Jellyfin",
             request => request.RequestUri!.AbsolutePath == "/Users/Me"
@@ -4666,6 +4652,62 @@ public sealed partial class ProtocolRouteFixtureTests
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Protocols", fileName);
         return JsonDocument.Parse(File.ReadAllText(path));
+    }
+
+    // Shapes answers as the application does, for a listener who isn't linked to a media-server account.
+    private static Mock<IJellyfinInteractionProtocolAdapter> InteractionForAnyListener()
+    {
+        var interaction = new Mock<IJellyfinInteractionProtocolAdapter>(MockBehavior.Strict);
+        interaction.Setup(adapter => adapter.CanRunOptionalUserWork(It.IsAny<ProtocolExecutionContext?>())).Returns(true);
+        interaction.Setup(adapter => adapter.ShapeInstantMix(It.IsAny<IReadOnlyList<Dictionary<string, object?>>>()))
+            .Returns((IReadOnlyList<Dictionary<string, object?>> items) => new JellyfinInteractionProtocolAdapter().ShapeInstantMix(items));
+        return interaction;
+    }
+
+    private static string HexHash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+
+    private static void AddSavedMix(AllstarrDbContext db, Guid owner, PersonalMix mix)
+    {
+        var scope = HexHash($"{owner}:jellyfin:primary:listener");
+        db.ExternalMetadataSnapshots.Add(new()
+        {
+            Id = Guid.NewGuid(),
+            OwnerUserId = owner,
+            Protocol = "jellyfin",
+            BackendInstanceId = "primary",
+            BackendPrincipalId = "listener",
+            ProviderId = "allstarr",
+            ResourceKind = "personal-mixes",
+            ExternalIdHash = scope,
+            SnapshotVersion = 1,
+            ProviderRevision = "1",
+            PayloadJson = JsonSerializer.Serialize(new { AppsOptInVersion = 3, TimeZoneId = "UTC", Mixes = new Dictionary<string, PersonalMix> { [mix.Kind] = mix } }),
+            PayloadSha256 = scope,
+            RetrievedAt = DateTimeOffset.UtcNow
+        });
+    }
+
+    private static void AddServiceFeeds(AllstarrDbContext db, UserRecord user, ProviderAccountRecord account, PersonalMix[] feeds, string revision = "1")
+    {
+        var json = JsonSerializer.Serialize(feeds);
+        db.ExternalMetadataSnapshots.Add(new()
+        {
+            Id = Guid.NewGuid(),
+            OwnerUserId = user.Id,
+            ProviderAccountId = account.Id,
+            ProviderId = account.ProviderId,
+            ResourceKind = "service-feeds",
+            ExternalIdHash = HexHash(HexHash($"{user.Id}:{user.BackendType}:{user.BackendInstanceId}:{user.BackendPrincipalId}") + ":1"),
+            SnapshotVersion = 1,
+            Protocol = user.BackendType,
+            BackendInstanceId = user.BackendInstanceId,
+            BackendPrincipalId = user.BackendPrincipalId,
+            ProviderRevision = revision,
+            PayloadJson = json,
+            PayloadSha256 = HexHash(json),
+            CorrelationId = "fixture",
+            RetrievedAt = DateTimeOffset.UtcNow
+        });
     }
 
     private sealed class ProtocolFactory : WebApplicationFactory<Program>

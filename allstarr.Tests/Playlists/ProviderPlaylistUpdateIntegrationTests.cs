@@ -75,7 +75,6 @@ public sealed class ProviderPlaylistUpdateIntegrationTests : IAsyncLifetime
             () => _service.PreviewAsync(Actor(_otherOwner), _link, "owner", default),
             typeof(ProviderPlaylistUpdateException), "playlist-owner-required");
 
-
         await using (var db = await _factory.CreateDbContextAsync())
         {
             var account = await db.ProviderAccounts.SingleAsync(item => item.Id == _account);

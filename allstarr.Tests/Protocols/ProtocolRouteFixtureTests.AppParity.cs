@@ -120,18 +120,8 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(expected, response.StatusCode);
     }
 
-    [Theory]
-    [InlineData("/Items?IncludeItemTypes=Movie", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")]
-    [InlineData("/Users/user-1/Items?IncludeItemTypes=BoxSet&StartIndex=20", """{"Items":[],"TotalRecordCount":0,"StartIndex":20}""")]
-    [InlineData("/UserItems/Resume?IncludeItemTypes=Movie,Episode", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")]
-    [InlineData("/Items/Latest?IncludeItemTypes=Movie", "[]")]
-    [InlineData("/Items?searchTerm=x&mediaTypes=Video&excludeItemTypes=Movie,Episode", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")]
-    [InlineData("/Persons?searchTerm=x", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")]
-    [InlineData("/LiveTv/Programs/Recommended?isAiring=true", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")]
-    [InlineData("/Shows/NextUp?Limit=24", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}""")]
-    [InlineData("/SyncPlay/List?x=1", "[]")]
-    [InlineData("/Search/Hints?IncludeItemTypes=Series&searchTerm=x", """{"SearchHints":[],"TotalRecordCount":0}""")]
-    public async Task ListingOfOtherKinds_IsEmptyLikeAMusicOnlyServer(string path, string expected)
+    [Fact]
+    public async Task ListingOfOtherKinds_IsEmptyLikeAMusicOnlyServer()
     {
         var asked = new ConcurrentQueue<string>();
         using var factory = new ProtocolFactory("Jellyfin", request =>
@@ -140,11 +130,26 @@ public sealed partial class ProtocolRouteFixtureTests
             return Json(200, AppUser);
         });
         using var client = factory.CreateClient();
+        await Assert.AllAsync(new (string Path, string Expected)[]
+        {
+            ("/Items?IncludeItemTypes=Movie", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}"""),
+            ("/Users/user-1/Items?IncludeItemTypes=BoxSet&StartIndex=20", """{"Items":[],"TotalRecordCount":0,"StartIndex":20}"""),
+            ("/UserItems/Resume?IncludeItemTypes=Movie,Episode", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}"""),
+            ("/Items/Latest?IncludeItemTypes=Movie", "[]"),
+            ("/Items?searchTerm=x&mediaTypes=Video&excludeItemTypes=Movie,Episode", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}"""),
+            ("/Persons?searchTerm=x", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}"""),
+            ("/LiveTv/Programs/Recommended?isAiring=true", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}"""),
+            ("/Shows/NextUp?Limit=24", """{"Items":[],"TotalRecordCount":0,"StartIndex":0}"""),
+            ("/SyncPlay/List?x=1", "[]"),
+            ("/Search/Hints?IncludeItemTypes=Series&searchTerm=x", """{"SearchHints":[],"TotalRecordCount":0}""")
+        }, async item =>
+        {
+            var (path, expected) = item;
+            using var response = await client.GetAsync($"{path}&{AppKey}");
 
-        using var response = await client.GetAsync($"{path}&{AppKey}");
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(expected, await response.Content.ReadAsStringAsync());
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(expected, await response.Content.ReadAsStringAsync());
+        });
         Assert.All(asked, route => Assert.Equal("/Users/Me", route));
     }
 

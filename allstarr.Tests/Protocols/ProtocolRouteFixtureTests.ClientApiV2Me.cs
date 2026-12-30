@@ -32,27 +32,33 @@ public sealed partial class ProtocolRouteFixtureTests
         await AssertClientApiError(response, 404, "not_found");
     }
 
-    [Theory]
-    [InlineData("history")]
-    [InlineData("history/imports")]
-    [InlineData("history/imports/recheck")]
-    [InlineData("stats")]
-    [InlineData("stats/art?artist=Artist")]
-    [InlineData("sound")]
-    [InlineData("taste")]
-    [InlineData("preferences")]
-    public async Task ClientApiV2_ListenerReadsRequireHeaderAuthenticationAndTheMusicPort(string resource)
+    [Fact]
+    public async Task ClientApiV2_ListenerReadsRequireHeaderAuthenticationAndTheMusicPort()
     {
         using var factory = ClientMeFactory();
+        using var anonymous = CreateClientApiClient(factory);
         using var client = CreateClientApiClient(factory);
-        var path = "/allstarr/v1/me/" + resource;
-        using var missing = await client.GetAsync(path);
-        await AssertClientApiError(missing, 401, "unauthorized");
-        using var query = await client.GetAsync(path + (path.Contains('?') ? "&" : "?") + "api_key=listener-token");
-        await AssertClientApiError(query, 401, "unauthorized");
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var dashboard = await client.GetAsync("http://localhost:5275" + path);
-        await AssertClientApiError(dashboard, 404, "not_found");
+        await Assert.AllAsync(new[]
+        {
+            "history",
+            "history/imports",
+            "history/imports/recheck",
+            "stats",
+            "stats/art?artist=Artist",
+            "sound",
+            "taste",
+            "preferences"
+        }, async resource =>
+        {
+            var path = "/allstarr/v1/me/" + resource;
+            using var missing = await anonymous.GetAsync(path);
+            await AssertClientApiError(missing, 401, "unauthorized");
+            using var query = await anonymous.GetAsync(path + (path.Contains('?') ? "&" : "?") + "api_key=listener-token");
+            await AssertClientApiError(query, 401, "unauthorized");
+            using var dashboard = await client.GetAsync("http://localhost:5275" + path);
+            await AssertClientApiError(dashboard, 404, "not_found");
+        });
     }
 
     [Fact]
@@ -615,25 +621,31 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Null(JsonNode.Parse(await other.Content.ReadAsStringAsync())!["libraries"]!["selected"]);
     }
 
-    [Theory]
-    [InlineData("history?limit=0")]
-    [InlineData("history?limit=201")]
-    [InlineData("history?limit=bad")]
-    [InlineData("history?before=invalid")]
-    [InlineData("stats?period=bad")]
-    [InlineData("stats?period=7d&year=2025")]
-    [InlineData("stats?year=0")]
-    [InlineData("stats?year=bad")]
-    [InlineData("stats?timeZoneId=Nowhere/Invalid")]
-    [InlineData("stats/art")]
-    [InlineData("stats/art?artist=Artist&libraryArtistId=art_!!")]
-    public async Task ClientApiV2_ListenerReadsRejectInvalidParameters(string path)
+    [Fact]
+    public async Task ClientApiV2_ListenerReadsRejectInvalidParameters()
     {
         using var factory = ClientMeFactory();
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var response = await client.GetAsync("/allstarr/v1/me/" + path);
-        await AssertClientApiError(response, 400, "invalid_request");
+        await Assert.AllAsync(new[]
+        {
+            "history?limit=0",
+            "history?limit=201",
+            "history?limit=bad",
+            "history?before=invalid",
+            "stats?period=bad",
+            "stats?period=7d&year=2025",
+            "stats?year=0",
+            "stats?year=bad",
+            "stats?year=9999",
+            "stats?timeZoneId=Nowhere/Invalid",
+            "stats/art",
+            "stats/art?artist=Artist&libraryArtistId=art_!!"
+        }, async path =>
+        {
+            using var response = await client.GetAsync("/allstarr/v1/me/" + path);
+            await AssertClientApiError(response, 400, "invalid_request");
+        });
     }
 
     [Fact]

@@ -12,30 +12,12 @@ public class AdminAuthenticationMiddlewareTests
     [Fact]
     public async Task InvokeAsync_UnauthenticatedAdminRequest_Returns401()
     {
-        var sessionService = AdminAuthSessionTestSupport.Create();
-        var nextInvoked = false;
+        var context = CreateContext("/api/admin/config", HttpMethods.Get);
 
-        var middleware = new AdminAuthenticationMiddleware(
-            _ =>
-            {
-                nextInvoked = true;
-                return Task.CompletedTask;
-            },
-            sessionService,
-            NullLogger<AdminAuthenticationMiddleware>.Instance);
+        Assert.False(await PassesAsync(context, AdminAuthSessionTestSupport.Create()));
 
-        var context = CreateContext(
-            path: "/api/admin/config",
-            method: HttpMethods.Get,
-            localPort: 5275);
-
-        await middleware.InvokeAsync(context);
-
-        Assert.False(nextInvoked);
         Assert.Equal(StatusCodes.Status401Unauthorized, context.Response.StatusCode);
-
-        var body = await ReadResponseBodyAsync(context);
-        Assert.Contains("Authentication required", body);
+        Assert.Contains("Authentication required", await ReadResponseBodyAsync(context));
     }
 
     // A page on another port of the same host is the same site, so a SameSite cookie still rides along with its forms.
@@ -57,27 +39,12 @@ public class AdminAuthenticationMiddlewareTests
     public async Task InvokeAsync_ChangeFromAnotherSitesPage_IsRefusedEvenWithAValidSession(
         string path, string method, string? fetchSite, int expected)
     {
-        await using var auth = await AdminAuthSessionTestSupport.CreateLinkedAsync();
-        var session = await auth.CreateSessionAsync(
-            userId: "user-1",
-            userName: "avery",
-            isAdministrator: true,
-            jellyfinAccessToken: "token",
-            jellyfinServerId: "server");
-        var nextInvoked = false;
-        var middleware = new AdminAuthenticationMiddleware(context =>
-        {
-            nextInvoked = true;
-            context.Response.StatusCode = StatusCodes.Status204NoContent;
-            return Task.CompletedTask;
-        }, auth.Service, NullLogger<AdminAuthenticationMiddleware>.Instance);
-        var context = CreateContext(path: path, method: method, localPort: 5275, sessionIdCookie: session.SessionId);
+        var context = CreateContext(path, method);
         if (fetchSite != null) context.Request.Headers["Sec-Fetch-Site"] = fetchSite;
 
-        await middleware.InvokeAsync(context);
+        Assert.Equal(expected == StatusCodes.Status204NoContent, await PassesSignedInAsync(context, administrator: true));
 
         Assert.Equal(expected, context.Response.StatusCode);
-        Assert.Equal(expected == StatusCodes.Status204NoContent, nextInvoked);
     }
 
     [Theory]
@@ -85,18 +52,10 @@ public class AdminAuthenticationMiddlewareTests
     [InlineData(false, StatusCodes.Status403Forbidden)]
     public async Task InvokeAsync_Listener_OpensOnlyTheAddressesMarkedForListeners(bool marked, int expected)
     {
-        await using var auth = await AdminAuthSessionTestSupport.CreateLinkedAsync();
-        var session = await auth.CreateSessionAsync(userId: "user-1", userName: "avery", isAdministrator: false,
-            jellyfinAccessToken: "token", jellyfinServerId: "server");
-        var middleware = new AdminAuthenticationMiddleware(context =>
-        {
-            context.Response.StatusCode = StatusCodes.Status204NoContent;
-            return Task.CompletedTask;
-        }, auth.Service, NullLogger<AdminAuthenticationMiddleware>.Instance);
-        var context = CreateContext("/api/admin/invented", HttpMethods.Get, 5275, session.SessionId);
+        var context = CreateContext("/api/admin/invented", HttpMethods.Get);
         context.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(marked ? [new allstarr.Filters.ListenerAccessAttribute()] : Array.Empty<object>()), "route"));
 
-        await middleware.InvokeAsync(context);
+        await PassesSignedInAsync(context, administrator: false);
 
         Assert.Equal(expected, context.Response.StatusCode);
     }
@@ -108,17 +67,12 @@ public class AdminAuthenticationMiddlewareTests
     [InlineData(null, 5275, StatusCodes.Status204NoContent)]
     public async Task InvokeAsync_MusicAppRoutes_AnswerOnTheMusicPortOnly(Type? controller, int port, int expected)
     {
-        var middleware = new AdminAuthenticationMiddleware(context =>
-        {
-            context.Response.StatusCode = StatusCodes.Status204NoContent;
-            return Task.CompletedTask;
-        }, AdminAuthSessionTestSupport.Create(), NullLogger<AdminAuthenticationMiddleware>.Instance);
         var context = CreateContext("/Users/Me", HttpMethods.Get, port);
         object[] metadata = controller == null ? [] :
             [new Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor { ControllerTypeInfo = controller.GetTypeInfo() }];
         context.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(metadata), "route"));
 
-        await middleware.InvokeAsync(context);
+        await PassesAsync(context, AdminAuthSessionTestSupport.Create());
 
         Assert.Equal(expected, context.Response.StatusCode);
     }
@@ -135,21 +89,13 @@ public class AdminAuthenticationMiddlewareTests
     [InlineData("nas.example.test:5275", null, false, StatusCodes.Status204NoContent)]
     public async Task InvokeAsync_ChangeWithoutFetchSite_ComparesOriginWithHost(string host, string? origin, bool dashboard, int expected)
     {
-        await using var auth = await AdminAuthSessionTestSupport.CreateLinkedAsync();
-        var session = await auth.CreateSessionAsync(userId: "user-1", userName: "avery", isAdministrator: true,
-            jellyfinAccessToken: "token", jellyfinServerId: "server");
-        var middleware = new AdminAuthenticationMiddleware(context =>
-        {
-            context.Response.StatusCode = StatusCodes.Status204NoContent;
-            return Task.CompletedTask;
-        }, auth.Service, NullLogger<AdminAuthenticationMiddleware>.Instance);
-        var context = CreateContext("/api/admin/storage/restore", HttpMethods.Post, 5275, session.SessionId);
+        var context = CreateContext("/api/admin/storage/restore", HttpMethods.Post);
         context.Request.Scheme = "http";
         context.Request.Host = new HostString(host);
         if (origin != null) context.Request.Headers.Origin = origin;
         if (dashboard) context.Request.Headers["X-Allstarr-Dashboard"] = "1";
 
-        await middleware.InvokeAsync(context);
+        await PassesSignedInAsync(context, administrator: true);
 
         Assert.Equal(expected, context.Response.StatusCode);
     }
@@ -157,64 +103,16 @@ public class AdminAuthenticationMiddlewareTests
     [Fact]
     public async Task InvokeAsync_AdminUser_UnknownAdminAddress_Returns404()
     {
-        await using var auth = await AdminAuthSessionTestSupport.CreateLinkedAsync();
-        var session = await auth.CreateSessionAsync(
-            userId: "user-1",
-            userName: "avery",
-            isAdministrator: true,
-            jellyfinAccessToken: "token",
-            jellyfinServerId: "server");
         foreach (var (pattern, expected) in new[] { ("{**path}", StatusCodes.Status404NotFound), ("api/admin/config", StatusCodes.Status204NoContent) })
         {
-            var middleware = new AdminAuthenticationMiddleware(context =>
-            {
-                context.Response.StatusCode = StatusCodes.Status204NoContent;
-                return Task.CompletedTask;
-            }, auth.Service, NullLogger<AdminAuthenticationMiddleware>.Instance);
-            var context = CreateContext(path: "/api/admin/listeners", method: HttpMethods.Get, localPort: 5275, sessionIdCookie: session.SessionId);
+            var context = CreateContext("/api/admin/listeners", HttpMethods.Get);
             context.SetEndpoint(new Microsoft.AspNetCore.Routing.RouteEndpoint(_ => Task.CompletedTask,
                 Microsoft.AspNetCore.Routing.Patterns.RoutePatternFactory.Parse(pattern), 0, EndpointMetadataCollection.Empty, "fixture"));
 
-            await middleware.InvokeAsync(context);
+            await PassesSignedInAsync(context, administrator: true);
 
             Assert.Equal(expected, context.Response.StatusCode);
         }
-    }
-
-    [Fact]
-    public async Task InvokeAsync_NonAdminUser_AllowedRoute_PassesThrough()
-    {
-        await using var auth = await AdminAuthSessionTestSupport.CreateLinkedAsync();
-        var sessionService = auth.Service;
-        var session = await auth.CreateSessionAsync(
-            userId: "user-1",
-            userName: "avery",
-            isAdministrator: false,
-            jellyfinAccessToken: "token",
-            jellyfinServerId: "server");
-
-        var nextInvoked = false;
-        var middleware = new AdminAuthenticationMiddleware(
-            context =>
-            {
-                nextInvoked = true;
-                context.Response.StatusCode = StatusCodes.Status204NoContent;
-                return Task.CompletedTask;
-            },
-            sessionService,
-            NullLogger<AdminAuthenticationMiddleware>.Instance);
-
-        var context = CreateContext(
-            path: "/api/admin/ui/home",
-            method: HttpMethods.Get,
-            localPort: 5275,
-            sessionIdCookie: session.SessionId);
-
-        await middleware.InvokeAsync(context);
-
-        Assert.True(nextInvoked);
-        Assert.Equal(StatusCodes.Status204NoContent, context.Response.StatusCode);
-        Assert.True(context.Items.ContainsKey(AdminAuthSessionService.HttpContextSessionItemKey));
     }
 
     [Theory]
@@ -317,35 +215,6 @@ public class AdminAuthenticationMiddlewareTests
     [InlineData("/api/admin/scrobbling/lastfm/authenticate", "POST")]
     [InlineData("/api/admin/scrobbling/deliveries", "GET")]
     [InlineData("/api/admin/scrobbling/deliveries/11111111-1111-1111-1111-111111111111/resolve", "POST")]
-    public async Task InvokeAsync_NonAdminUser_ProviderSelfServiceRoutesPassToScopedControllers(
-        string path,
-        string method)
-    {
-        await using var auth = await AdminAuthSessionTestSupport.CreateLinkedAsync();
-        var sessionService = auth.Service;
-        var session = await auth.CreateSessionAsync(
-            userId: "user-1",
-            userName: "avery",
-            isAdministrator: false,
-            jellyfinAccessToken: "token",
-            jellyfinServerId: "server");
-        var invoked = false;
-        var middleware = new AdminAuthenticationMiddleware(
-            _ =>
-            {
-                invoked = true;
-                return Task.CompletedTask;
-            },
-            sessionService,
-            NullLogger<AdminAuthenticationMiddleware>.Instance);
-        var context = CreateContext(path, method, 5275, session.SessionId);
-
-        await middleware.InvokeAsync(context);
-
-        Assert.True(invoked);
-    }
-
-    [Theory]
     [InlineData("/api/admin/playlist-sources", "GET")]
     [InlineData("/api/admin/playlist-sources/019f48f2-5f28-7b11-b42d-0d9b76b73b40/playlists", "GET")]
     [InlineData("/api/admin/media-targets", "GET")]
@@ -361,32 +230,36 @@ public class AdminAuthenticationMiddlewareTests
     [InlineData("/api/admin/playlist-links/019f48f2-5f28-7b11-b42d-0d9b76b73b40/missing-songs", "GET")]
     [InlineData("/api/admin/playlist-links/019f48f2-5f28-7b11-b42d-0d9b76b73b40/rebuild", "POST")]
     [InlineData("/api/admin/playlist-links/019f48f2-5f28-7b11-b42d-0d9b76b73b40/library", "PATCH")]
-    public async Task InvokeAsync_NonAdminUser_PlaylistSelfServiceRoutesPassToScopedControllers(
+    [InlineData("/api/admin/jobs", "GET")]
+    [InlineData("/api/admin/jobs/019f48f2-5f28-7b11-b42d-0d9b76b73b40", "GET")]
+    [InlineData("/api/admin/jobs/019f48f2-5f28-7b11-b42d-0d9b76b73b40/cancel", "POST")]
+    [InlineData("/api/admin/spotify-likes/import", "POST")]
+    [InlineData("/api/admin/spotify-likes/019f48f2-5f28-7b11-b42d-0d9b76b73b40", "GET")]
+    [InlineData("/api/admin/updates/stream", "GET")]
+    [InlineData("/api/admin/library-promotions/naming/detect", "GET")]
+    [InlineData("/api/admin/library-promotions/setup", "GET")]
+    [InlineData("/api/admin/library-promotions/profiles/me", "GET")]
+    [InlineData("/api/admin/library-promotions/profiles/me", "PUT")]
+    [InlineData("/api/admin/library-promotions/profiles/me", "DELETE")]
+    [InlineData("/api/admin/library-promotions/profiles/preview", "POST")]
+    [InlineData("/api/admin/play-traces", "GET")]
+    [InlineData("/api/admin/play-traces/00000000-0000-0000-0000-000000000001", "GET")]
+    [InlineData("/api/admin/play-traces/00000000-0000-0000-0000-000000000001/diagnostics", "GET")]
+    [InlineData("/api/admin/play-traces/00000000-0000-0000-0000-000000000001/report", "POST")]
+    [InlineData("/api/admin/play-traces/00000000-0000-0000-0000-000000000001/version", "POST")]
+    [InlineData("/api/admin/play-traces/00000000-0000-0000-0000-000000000001/forget", "POST")]
+    [InlineData("/api/admin/problem-reports", "POST")]
+    [InlineData("/api/admin/problem-reports/context", "POST")]
+    [InlineData("/api/admin/ui/listener-context", "GET")]
+    public async Task InvokeAsync_NonAdminUser_SelfServiceRoutesPassToScopedControllers(
         string path,
         string method)
     {
-        await using var auth = await AdminAuthSessionTestSupport.CreateLinkedAsync();
-        var sessionService = auth.Service;
-        var session = await auth.CreateSessionAsync(
-            userId: "user-1",
-            userName: "avery",
-            isAdministrator: false,
-            jellyfinAccessToken: "token",
-            jellyfinServerId: "server");
-        var invoked = false;
-        var middleware = new AdminAuthenticationMiddleware(
-            _ =>
-            {
-                invoked = true;
-                return Task.CompletedTask;
-            },
-            sessionService,
-            NullLogger<AdminAuthenticationMiddleware>.Instance);
-        var context = CreateContext(path, method, 5275, session.SessionId);
+        var context = CreateContext(path, method);
 
-        await middleware.InvokeAsync(context);
+        Assert.True(await PassesSignedInAsync(context, administrator: false));
 
-        Assert.True(invoked);
+        Assert.True(context.Items.ContainsKey(AdminAuthSessionService.HttpContextSessionItemKey));
     }
 
     [Theory]
@@ -502,186 +375,72 @@ public class AdminAuthenticationMiddlewareTests
     [InlineData("/api/admin/history/plays/11111111-1111-1111-1111-111111111111/extra", "PATCH")]
     [InlineData("/api/admin/history/imports/recheck", "POST")]
     [InlineData("/api/admin/history/imports/recheck/unmatch", "GET")]
+    [InlineData("/api/admin/library-promotions/naming/detect", "POST")]
+    [InlineData("/api/admin/library-promotions/naming/detect/extra", "GET")]
+    [InlineData("/api/admin/library-promotions/profiles/household", "GET")]
+    [InlineData("/api/admin/library-promotions/profiles/household", "PUT")]
+    [InlineData("/api/admin/library-promotions/profiles/preview", "PUT")]
+    [InlineData("/api/admin/library-promotions/profiles/me/extra", "GET")]
+    [InlineData("/api/admin/play-traces", "POST")]
+    [InlineData("/api/admin/play-traces/extra", "GET")]
+    [InlineData("/api/admin/play-traces/00000000-0000-0000-0000-000000000001", "DELETE")]
+    [InlineData("/api/admin/problem-reports", "GET")]
+    [InlineData("/api/admin/problem-reports/00000000-0000-0000-0000-000000000001", "GET")]
+    [InlineData("/api/admin/problem-reports/00000000-0000-0000-0000-000000000001/status", "PATCH")]
+    [InlineData("/api/admin/problem-reports/context/extra", "POST")]
     public async Task InvokeAsync_NonAdminUser_RemainsBlockedFromAdminAndInvalidAccountRoutes(
         string path,
         string method)
     {
-        await using var auth = await AdminAuthSessionTestSupport.CreateLinkedAsync();
-        var sessionService = auth.Service;
-        var session = await auth.CreateSessionAsync(
-            userId: "user-1",
-            userName: "avery",
-            isAdministrator: false,
-            jellyfinAccessToken: "token",
-            jellyfinServerId: "server");
-        var invoked = false;
-        var middleware = new AdminAuthenticationMiddleware(
-            _ =>
-            {
-                invoked = true;
-                return Task.CompletedTask;
-            },
-            sessionService,
-            NullLogger<AdminAuthenticationMiddleware>.Instance);
-        var context = CreateContext(path, method, 5275, session.SessionId);
+        var context = CreateContext(path, method);
 
-        await middleware.InvokeAsync(context);
+        Assert.False(await PassesSignedInAsync(context, administrator: false));
 
-        Assert.False(invoked);
         Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
-    }
-
-    [Theory]
-    [InlineData("/api/admin/jobs", "GET")]
-    [InlineData("/api/admin/jobs/019f48f2-5f28-7b11-b42d-0d9b76b73b40", "GET")]
-    [InlineData("/api/admin/jobs/019f48f2-5f28-7b11-b42d-0d9b76b73b40/cancel", "POST")]
-    [InlineData("/api/admin/spotify-likes/import", "POST")]
-    [InlineData("/api/admin/spotify-likes/019f48f2-5f28-7b11-b42d-0d9b76b73b40", "GET")]
-    [InlineData("/api/admin/updates/stream", "GET")]
-    public async Task InvokeAsync_NonAdminUser_OwnJobRoutesPassToControllerScopeChecks(
-        string path,
-        string method)
-    {
-        await using var auth = await AdminAuthSessionTestSupport.CreateLinkedAsync();
-        var sessionService = auth.Service;
-        var session = await auth.CreateSessionAsync(
-            userId: "user-1",
-            userName: "avery",
-            isAdministrator: false,
-            jellyfinAccessToken: "token",
-            jellyfinServerId: "server");
-        var invoked = false;
-        var middleware = new AdminAuthenticationMiddleware(
-            _ =>
-            {
-                invoked = true;
-                return Task.CompletedTask;
-            },
-            sessionService,
-            NullLogger<AdminAuthenticationMiddleware>.Instance);
-        var context = CreateContext(path, method, 5275, session.SessionId);
-
-        await middleware.InvokeAsync(context);
-
-        Assert.True(invoked);
-    }
-
-    [Fact]
-    public async Task InvokeAsync_NonAdminUser_DisallowedRoute_Returns403()
-    {
-        await using var auth = await AdminAuthSessionTestSupport.CreateLinkedAsync();
-        var sessionService = auth.Service;
-        var session = await auth.CreateSessionAsync(
-            userId: "user-1",
-            userName: "avery",
-            isAdministrator: false,
-            jellyfinAccessToken: "token",
-            jellyfinServerId: "server");
-
-        var nextInvoked = false;
-        var middleware = new AdminAuthenticationMiddleware(
-            _ =>
-            {
-                nextInvoked = true;
-                return Task.CompletedTask;
-            },
-            sessionService,
-            NullLogger<AdminAuthenticationMiddleware>.Instance);
-
-        var context = CreateContext(
-            path: "/api/admin/config",
-            method: HttpMethods.Get,
-            localPort: 5275,
-            sessionIdCookie: session.SessionId);
-
-        await middleware.InvokeAsync(context);
-
-        Assert.False(nextInvoked);
-        Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
-
-        var body = await ReadResponseBodyAsync(context);
-        Assert.Contains("Administrator permissions required", body);
+        Assert.Contains("Administrator permissions required", await ReadResponseBodyAsync(context));
     }
 
     [Fact]
     public async Task InvokeAsync_AdminUser_DisallowedForUserButAllowedForAdmin_PassesThrough()
     {
-        await using var auth = await AdminAuthSessionTestSupport.CreateLinkedAsync();
-        var sessionService = auth.Service;
-        var session = await auth.CreateSessionAsync(
-            userId: "admin-1",
-            userName: "admin",
-            isAdministrator: true,
-            jellyfinAccessToken: "token",
-            jellyfinServerId: "server");
-
-        var nextInvoked = false;
-        var middleware = new AdminAuthenticationMiddleware(
-            context =>
-            {
-                nextInvoked = true;
-                context.Response.StatusCode = StatusCodes.Status204NoContent;
-                return Task.CompletedTask;
-            },
-            sessionService,
-            NullLogger<AdminAuthenticationMiddleware>.Instance);
-
-        var context = CreateContext(
-            path: "/api/admin/config",
-            method: HttpMethods.Get,
-            localPort: 5275,
-            sessionIdCookie: session.SessionId);
-
-        await middleware.InvokeAsync(context);
-
-        Assert.True(nextInvoked);
-        Assert.Equal(StatusCodes.Status204NoContent, context.Response.StatusCode);
+        Assert.True(await PassesSignedInAsync(CreateContext("/api/admin/config", HttpMethods.Get), administrator: true));
     }
 
     [Fact]
     public async Task InvokeAsync_AdminApiOnMainPort_PassesThroughForDownstreamFilter()
     {
-        var sessionService = AdminAuthSessionTestSupport.Create();
-        var nextInvoked = false;
-
-        var middleware = new AdminAuthenticationMiddleware(
-            context =>
-            {
-                nextInvoked = true;
-                context.Response.StatusCode = StatusCodes.Status404NotFound;
-                return Task.CompletedTask;
-            },
-            sessionService,
-            NullLogger<AdminAuthenticationMiddleware>.Instance);
-
-        var context = CreateContext(
-            path: "/api/admin/config",
-            method: HttpMethods.Get,
-            localPort: 5274);
-
-        await middleware.InvokeAsync(context);
-
-        Assert.True(nextInvoked);
-        Assert.Equal(StatusCodes.Status404NotFound, context.Response.StatusCode);
+        Assert.True(await PassesAsync(CreateContext("/api/admin/config", HttpMethods.Get, localPort: 5274), AdminAuthSessionTestSupport.Create()));
     }
 
-    private static DefaultHttpContext CreateContext(
-        string path,
-        string method,
-        int localPort,
-        string? sessionIdCookie = null)
+    // Whether the request reached what lies behind the middleware, which answers 204.
+    private static async Task<bool> PassesAsync(HttpContext context, AdminAuthSessionService sessions)
+    {
+        var passed = false;
+        await new AdminAuthenticationMiddleware(next =>
+        {
+            passed = true;
+            next.Response.StatusCode = StatusCodes.Status204NoContent;
+            return Task.CompletedTask;
+        }, sessions, NullLogger<AdminAuthenticationMiddleware>.Instance).InvokeAsync(context);
+        return passed;
+    }
+
+    private static async Task<bool> PassesSignedInAsync(HttpContext context, bool administrator)
+    {
+        await using var auth = await AdminAuthSessionTestSupport.CreateLinkedAsync();
+        var session = await auth.CreateSessionAsync(userId: "user-1", userName: "avery", isAdministrator: administrator,
+            jellyfinAccessToken: "token", jellyfinServerId: "server");
+        context.Request.Headers.Cookie = $"{AdminAuthSessionService.SessionCookieName}={session.SessionId}";
+        return await PassesAsync(context, auth.Service);
+    }
+
+    private static DefaultHttpContext CreateContext(string path, string method, int localPort = 5275)
     {
         var context = new DefaultHttpContext();
         context.Request.Path = path;
         context.Request.Method = method;
         context.Connection.LocalPort = localPort;
         context.Response.Body = new MemoryStream();
-
-        if (!string.IsNullOrWhiteSpace(sessionIdCookie))
-        {
-            context.Request.Headers.Cookie = $"{AdminAuthSessionService.SessionCookieName}={sessionIdCookie}";
-        }
-
         return context;
     }
 

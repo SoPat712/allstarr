@@ -105,25 +105,31 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Single(await releases.ListLabelsAsync(other));
     }
 
-    [Theory]
-    [InlineData("GET", "/allstarr/v1/labels", null)]
-    [InlineData("GET", "/allstarr/v1/labels?query=%20", null)]
-    [InlineData("PUT", "/allstarr/v1/labels/not-an-id/follow", "{\"name\":\"Example Records\"}")]
-    [InlineData("PUT", "/allstarr/v1/labels/" + FixtureLabelId + "/follow", "{}")]
-    [InlineData("PUT", "/allstarr/v1/labels/" + FixtureLabelId + "/follow", "{\"name\":\"Example\\u0001Records\"}")]
-    [InlineData("PUT", "/allstarr/v1/labels/" + FixtureLabelId + "/follow", "{\"name\":\"Example Records\",\"country\":\"G\\u0001B\"}")]
-    [InlineData("DELETE", "/allstarr/v1/labels/not-an-id/follow", null)]
-    [InlineData("PUT", "/allstarr/v1/me/preferences/together/not-a-listener", "{\"enabled\":true}")]
-    [InlineData("PUT", "/allstarr/v1/me/preferences/together/10000000-0000-0000-0000-000000000001", "{}")]
-    public async Task ClientApiV2_LabelsAndTogetherRejectInvalidInput(string method, string path, string? body)
+    [Fact]
+    public async Task ClientApiV2_LabelsAndTogetherRejectInvalidInput()
     {
         using var factory = ClientLabelFactory(new Mock<IMusicBrainzCatalogClient>(MockBehavior.Strict));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var request = new HttpRequestMessage(new(method), path);
-        if (body != null) request.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
-        using var response = await client.SendAsync(request);
-        await AssertClientApiError(response, 400, "invalid_request");
+        await Assert.AllAsync(new (string Method, string Path, string? Body)[]
+        {
+            ("GET", "/allstarr/v1/labels", null),
+            ("GET", "/allstarr/v1/labels?query=%20", null),
+            ("PUT", "/allstarr/v1/labels/not-an-id/follow", "{\"name\":\"Example Records\"}"),
+            ("PUT", "/allstarr/v1/labels/" + FixtureLabelId + "/follow", "{}"),
+            ("PUT", "/allstarr/v1/labels/" + FixtureLabelId + "/follow", "{\"name\":\"Example\\u0001Records\"}"),
+            ("PUT", "/allstarr/v1/labels/" + FixtureLabelId + "/follow", "{\"name\":\"Example Records\",\"country\":\"G\\u0001B\"}"),
+            ("DELETE", "/allstarr/v1/labels/not-an-id/follow", null),
+            ("PUT", "/allstarr/v1/me/preferences/together/not-a-listener", "{\"enabled\":true}"),
+            ("PUT", "/allstarr/v1/me/preferences/together/10000000-0000-0000-0000-000000000001", "{}")
+        }, async item =>
+        {
+            var (method, path, body) = item;
+            using var request = new HttpRequestMessage(new(method), path);
+            if (body != null) request.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+            using var response = await client.SendAsync(request);
+            await AssertClientApiError(response, 400, "invalid_request");
+        });
         var resolver = factory.Services.GetRequiredService<BackendIdentityResolver>();
         var owner = (await resolver.ResolveAsync(new("Jellyfin", "listener")))!.UserId;
         Assert.Empty(await factory.Services.GetRequiredService<NewReleasesService>().ListLabelsAsync(owner));

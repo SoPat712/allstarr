@@ -277,7 +277,10 @@ public sealed class ScopedLastFmTargetTests
         Assert.Equal("11111111-1111-1111-1111-111111111111", form["mbid"]);
         Assert.Equal("4", form["trackNumber"]);
         Assert.Equal("0", form["chosenByUser"]);
-        Assert.Equal(32, form["api_sig"].Length);
+        // Last.fm signs every parameter but "format", in alphabetical order, with the shared secret last.
+        var signed = string.Concat(form.Where(item => item.Key is not ("format" or "api_sig"))
+            .OrderBy(item => item.Key, StringComparer.Ordinal).Select(item => item.Key + item.Value)) + "secret";
+        Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(signed))), form["api_sig"]);
     }
 
     [Fact]

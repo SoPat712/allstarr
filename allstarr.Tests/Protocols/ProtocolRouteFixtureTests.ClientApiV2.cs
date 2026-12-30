@@ -271,22 +271,27 @@ public sealed partial class ProtocolRouteFixtureTests
         await AssertClientApiError(unknown, 404, "not_found");
     }
 
-    [Theory]
-    [InlineData("/allstarr/v1/tracks")]
-    [InlineData("/allstarr/v1/tracks?ids=")]
-    [InlineData("/allstarr/v1/tracks/trk_s!!")]
-    [InlineData("/allstarr/v1/tracks?ids=native1,,native2")]
-    [InlineData("/allstarr/v1/tracks?ids=native1&include=albums")]
-    [InlineData("/allstarr/v1/tracks?ids=native1&include=album,album")]
-    [InlineData("/allstarr/v1/tracks/native1?include=artist")]
-    public async Task ClientApiV2_TracksRejectInvalidRequests(string path)
+    [Fact]
+    public async Task ClientApiV2_TracksRejectInvalidRequests()
     {
         using var factory = ClientDetailsFactory(request => BackendRoute(request) == "/Users/Me"
             ? Json(200, """{"Id":"listener"}""") : throw new InvalidOperationException("Unexpected upstream request"));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var response = await client.GetAsync(path);
-        await AssertClientApiError(response, 400, "invalid_request");
+        await Assert.AllAsync(new[]
+        {
+            "/allstarr/v1/tracks",
+            "/allstarr/v1/tracks?ids=",
+            "/allstarr/v1/tracks/trk_s!!",
+            "/allstarr/v1/tracks?ids=native1,,native2",
+            "/allstarr/v1/tracks?ids=native1&include=albums",
+            "/allstarr/v1/tracks?ids=native1&include=album,album",
+            "/allstarr/v1/tracks/native1?include=artist"
+        }, async path =>
+        {
+            using var response = await client.GetAsync(path);
+            await AssertClientApiError(response, 400, "invalid_request");
+        });
     }
 
     [Fact]
@@ -536,7 +541,7 @@ public sealed partial class ProtocolRouteFixtureTests
         var paths = document["paths"]!.AsObject().Select(path => path.Key).ToArray();
         Assert.NotEmpty(paths);
         Assert.All(paths, path => Assert.StartsWith("/allstarr/v1/", path));
-        var path = Path.Combine(FindClientApiRepositoryRoot(), "apis", "specifications", "allstarr", "client-v1.json");
+        var path = RepositoryFiles.PathTo("apis", "specifications", "allstarr", "client-v1.json");
         var json = document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
         if (Environment.GetEnvironmentVariable("ALLSTARR_UPDATE_CLIENT_SPEC") == "1")
         {

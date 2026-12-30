@@ -387,7 +387,6 @@ public sealed class PersonalListeningPreferencesTests : IAsyncLifetime
             Assert.Equal(expected, subsonic.ConvertSongToXml(song, "http://subsonic.org/restapi").Attribute("title")!.Value);
         }
         Assert.Equal("Shared metadata", song.Title);
-
     }
 
     [Fact]

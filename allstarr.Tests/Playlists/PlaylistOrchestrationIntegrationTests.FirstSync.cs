@@ -4,7 +4,6 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Jobs;
 using allstarr.Core.Playlists;
 using allstarr.Core.Storage;
-using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -127,18 +126,7 @@ public sealed partial class PlaylistOrchestrationIntegrationTests
             new ProviderPlaylistUpdateService(_factory, new ProviderRegistry([]), null!, null!, clock, null!),
             null!, null!, null!, null!, null!, clock, null!, new(_factory, clock), null!, null!, null!, null!);
         controller.ControllerContext = new() { HttpContext = new DefaultHttpContext() };
-        controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
-        {
-            SessionId = "first-sync-session",
-            AllstarrUserId = _user,
-            UserId = "principal",
-            UserName = "Owner",
-            BackendType = "Jellyfin",
-            BackendInstanceId = "backend",
-            IsAdministrator = false,
-            JellyfinAccessToken = "fixture",
-            ExpiresAtUtc = _now.AddHours(1).UtcDateTime
-        };
+        controller.HttpContext.SignIn(_user, userId: "principal", name: "Owner", instance: "backend");
         return controller;
     }
 }

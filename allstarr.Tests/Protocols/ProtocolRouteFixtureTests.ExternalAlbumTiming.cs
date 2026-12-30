@@ -189,5 +189,4 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(baselineReads - favoriteReads, reads.Count);
         _lyricsSearchOutput.WriteLine($"Saved dates: database reads {baselineReads} -> {reads.Count}; reused {favoriteReads} favorite reads.");
     }
-
 }

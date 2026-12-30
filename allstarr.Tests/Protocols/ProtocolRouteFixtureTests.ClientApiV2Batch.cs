@@ -311,24 +311,30 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(304, (await ReadV2Batch(client, path, "*"))["status"]!.GetValue<int>());
     }
 
-    [Theory]
-    [InlineData("/allstarr/v1/tracks?ids=native1&views=lyrics,lyrics", 400)]
-    [InlineData("/allstarr/v1/tracks?ids=native1&views=playback", 400)]
-    [InlineData("/allstarr/v1/tracks/native1?views=playback", 400)]
-    [InlineData("/allstarr/v1/albums/album1?include=track", 400)]
-    [InlineData("/allstarr/v1/albums/album1?views=more-by-artist,more-by-artist", 400)]
-    [InlineData("/allstarr/v1/albums/trk_sbmF0aXZlMQ", 404)]
-    [InlineData("/allstarr/v1/artists/artist1?include=songs", 400)]
-    [InlineData("/allstarr/v1/artists/alb_YWxidW0x", 404)]
-    [InlineData("/allstarr/v1/albums/unknown", 404)]
-    public async Task ClientApiV2_AlbumAndBulkQueriesValidateInStandaloneAndBatchReads(string path, int status)
+    [Fact]
+    public async Task ClientApiV2_AlbumAndBulkQueriesValidateInStandaloneAndBatchReads()
     {
         using var factory = ClientDetailsFactory(_ => Json(200, """{"Id":"listener"}"""));
         using var client = CreateClientApiClient(factory);
         client.DefaultRequestHeaders.Authorization = new("Bearer", "listener-token");
-        using var response = await client.GetAsync(path);
-        Assert.Equal(status, (int)response.StatusCode);
-        Assert.Equal(status, (await ReadV2Batch(client, path))["status"]!.GetValue<int>());
+        await Assert.AllAsync(new (string Path, int Status)[]
+        {
+            ("/allstarr/v1/tracks?ids=native1&views=lyrics,lyrics", 400),
+            ("/allstarr/v1/tracks?ids=native1&views=playback", 400),
+            ("/allstarr/v1/tracks/native1?views=playback", 400),
+            ("/allstarr/v1/albums/album1?include=track", 400),
+            ("/allstarr/v1/albums/album1?views=more-by-artist,more-by-artist", 400),
+            ("/allstarr/v1/albums/trk_sbmF0aXZlMQ", 404),
+            ("/allstarr/v1/artists/artist1?include=songs", 400),
+            ("/allstarr/v1/artists/alb_YWxidW0x", 404),
+            ("/allstarr/v1/albums/unknown", 404)
+        }, async item =>
+        {
+            var (path, status) = item;
+            using var response = await client.GetAsync(path);
+            Assert.Equal(status, (int)response.StatusCode);
+            Assert.Equal(status, (await ReadV2Batch(client, path))["status"]!.GetValue<int>());
+        });
     }
 
     private static Mock<IProtocolProviderGateway> V2BatchGateway()

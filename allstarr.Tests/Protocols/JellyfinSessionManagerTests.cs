@@ -23,27 +23,8 @@ public partial class JellyfinSessionManagerTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
         });
 
-        var settings = new JellyfinSettings
-        {
-            Url = "http://127.0.0.1:1",
-            ApiKey = "server-api-key",
-            ClientName = "Allstarr",
-            DeviceName = "Allstarr",
-            DeviceId = "allstarr",
-            ClientVersion = "1.0"
-        };
-
-        var proxyService = CreateProxyService(handler, settings);
-        using var manager = new JellyfinSessionManager(
-            proxyService,
-            Options.Create(settings),
-            NullLogger<JellyfinSessionManager>.Instance);
-
-        var headers = new HeaderDictionary
-        {
-            ["X-Emby-Authorization"] =
-                "MediaBrowser Client=\"Feishin\", Device=\"Desktop\", DeviceId=\"dev-123\", Version=\"1.0\", Token=\"abc\""
-        };
+        using var manager = CreateManager(handler);
+        var headers = CreateHeaders();
 
         var ensured = await manager.EnsureSessionAsync(Key("dev-123"), "Feishin", "Desktop", "1.0", headers);
         Assert.True(ensured);
@@ -62,27 +43,8 @@ public partial class JellyfinSessionManagerTests
         var handler = new DelegateHttpMessageHandler((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent)));
 
-        var settings = new JellyfinSettings
-        {
-            Url = "http://127.0.0.1:1",
-            ApiKey = "server-api-key",
-            ClientName = "Allstarr",
-            DeviceName = "Allstarr",
-            DeviceId = "allstarr",
-            ClientVersion = "1.0"
-        };
-
-        var proxyService = CreateProxyService(handler, settings);
-        using var manager = new JellyfinSessionManager(
-            proxyService,
-            Options.Create(settings),
-            NullLogger<JellyfinSessionManager>.Instance);
-
-        var headers = new HeaderDictionary
-        {
-            ["X-Emby-Authorization"] =
-                "MediaBrowser Client=\"Feishin\", Device=\"Desktop\", DeviceId=\"dev-123\", Version=\"1.0\", Token=\"abc\""
-        };
+        using var manager = CreateManager(handler);
+        var headers = CreateHeaders();
 
         var userId = Guid.CreateVersion7();
         var ensured = await manager.EnsureSessionAsync(
@@ -119,27 +81,8 @@ public partial class JellyfinSessionManagerTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
         });
 
-        var settings = new JellyfinSettings
-        {
-            Url = "http://127.0.0.1:1",
-            ApiKey = "server-api-key",
-            ClientName = "Allstarr",
-            DeviceName = "Allstarr",
-            DeviceId = "allstarr",
-            ClientVersion = "1.0"
-        };
-
-        var proxyService = CreateProxyService(handler, settings);
-        using var manager = new JellyfinSessionManager(
-            proxyService,
-            Options.Create(settings),
-            NullLogger<JellyfinSessionManager>.Instance);
-
-        var headers = new HeaderDictionary
-        {
-            ["X-Emby-Authorization"] =
-                "MediaBrowser Client=\"Finamp\", Device=\"Android Auto\", DeviceId=\"dev-123\", Version=\"1.0\", Token=\"abc\""
-        };
+        using var manager = CreateManager(handler);
+        var headers = CreateHeaders("Finamp", "Android Auto");
 
         await manager.RegisterProxiedWebSocketAsync(Key("dev-123"));
 
@@ -162,11 +105,7 @@ public partial class JellyfinSessionManagerTests
             new HttpResponseMessage(Interlocked.Increment(ref requests) == 1
                 ? HttpStatusCode.NoContent
                 : refreshStatus)));
-        var settings = CreateSettings();
-        using var manager = new JellyfinSessionManager(
-            CreateProxyService(handler, settings),
-            Options.Create(settings),
-            NullLogger<JellyfinSessionManager>.Instance);
+        using var manager = CreateManager(handler);
         var headers = CreateHeaders();
 
         Assert.True(await manager.EnsureSessionAsync(Key("dev-123"), "Feishin", "Desktop", "1.0", headers));
@@ -191,11 +130,7 @@ public partial class JellyfinSessionManagerTests
 
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         });
-        var settings = CreateSettings();
-        using var manager = new JellyfinSessionManager(
-            CreateProxyService(handler, settings),
-            Options.Create(settings),
-            NullLogger<JellyfinSessionManager>.Instance);
+        using var manager = CreateManager(handler);
 
         Assert.True(await manager.EnsureSessionAsync(Key("dev-123"), "Feishin", "Desktop", "1.0", CreateHeaders()));
 
@@ -216,9 +151,8 @@ public partial class JellyfinSessionManagerTests
         var failing = false;
         var handler = new DelegateHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(
             signedOut ? HttpStatusCode.Unauthorized : failing ? HttpStatusCode.BadGateway : HttpStatusCode.NoContent)));
-        var settings = CreateSettings();
         var logger = new LevelLogger();
-        using var manager = new JellyfinSessionManager(CreateProxyService(handler, settings), Options.Create(settings), logger);
+        using var manager = CreateManager(handler, logger);
         Assert.True(await manager.EnsureSessionAsync(Key("dev-123"), "Feishin", "Desktop", "1.0", CreateHeaders()));
 
         // The app signed out: Jellyfin refuses the token, and the session ends with one information line.
@@ -252,20 +186,26 @@ public partial class JellyfinSessionManagerTests
         }
     }
 
-    private static JellyfinSettings CreateSettings() => new()
+    private static JellyfinSessionManager CreateManager(HttpMessageHandler handler,
+        Microsoft.Extensions.Logging.ILogger<JellyfinSessionManager>? logger = null, TimeProvider? time = null)
     {
-        Url = "http://127.0.0.1:1",
-        ApiKey = "server-api-key",
-        ClientName = "Allstarr",
-        DeviceName = "Allstarr",
-        DeviceId = "allstarr",
-        ClientVersion = "1.0"
-    };
+        var settings = new JellyfinSettings
+        {
+            Url = "http://127.0.0.1:1",
+            ApiKey = "server-api-key",
+            ClientName = "Allstarr",
+            DeviceName = "Allstarr",
+            DeviceId = "allstarr",
+            ClientVersion = "1.0"
+        };
+        return new(CreateProxyService(handler, settings), Options.Create(settings), logger ?? NullLogger<JellyfinSessionManager>.Instance,
+            timeProvider: time);
+    }
 
-    private static HeaderDictionary CreateHeaders() => new()
+    private static HeaderDictionary CreateHeaders(string client = "Feishin", string device = "Desktop") => new()
     {
         ["X-Emby-Authorization"] =
-            "MediaBrowser Client=\"Feishin\", Device=\"Desktop\", DeviceId=\"dev-123\", Version=\"1.0\", Token=\"abc\""
+            $"MediaBrowser Client=\"{client}\", Device=\"{device}\", DeviceId=\"dev-123\", Version=\"1.0\", Token=\"abc\""
     };
 
     [Fact]

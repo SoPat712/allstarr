@@ -2,8 +2,6 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using allstarr.Services.Jellyfin;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 
 namespace allstarr.Tests;
 
@@ -12,9 +10,8 @@ public partial class JellyfinSessionManagerTests
     [Fact]
     public async Task HomeObservation_SameReceiptCannotStopADifferentObservedOccurrence()
     {
-        var settings = CreateSettings();
         using var handler = new DelegateHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent)));
-        using var manager = new JellyfinSessionManager(CreateProxyService(handler, settings), Options.Create(settings), NullLogger<JellyfinSessionManager>.Instance);
+        using var manager = CreateManager(handler);
         var key = Key("home-device");
         await manager.RegisterProxiedWebSocketAsync(key);
         Assert.True(await manager.EnsureSessionAsync(key, "Client", "Phone", "1", CreateHeaders()));
@@ -34,10 +31,8 @@ public partial class JellyfinSessionManagerTests
     public async Task HomeObservation_PreservesUnknownFieldsAndOnlyUsesReportedClockAnchors()
     {
         var clock = new ManualTimeProvider(DateTimeOffset.Parse("2026-10-25T12:00:00Z"));
-        var settings = CreateSettings();
         using var handler = new DelegateHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent)));
-        using var manager = new JellyfinSessionManager(CreateProxyService(handler, settings), Options.Create(settings),
-            NullLogger<JellyfinSessionManager>.Instance, timeProvider: clock);
+        using var manager = CreateManager(handler, time: clock);
         var key = Key("home-device");
         await manager.RegisterProxiedWebSocketAsync(key);
         Assert.True(await manager.EnsureSessionAsync(key, "Client", "Phone", "1", CreateHeaders()));
@@ -76,9 +71,8 @@ public partial class JellyfinSessionManagerTests
     [Fact]
     public async Task HomeObservation_ReceiptFencesAcknowledgementsAndPairedStopClears()
     {
-        var settings = CreateSettings();
         using var handler = new DelegateHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent)));
-        using var manager = new JellyfinSessionManager(CreateProxyService(handler, settings), Options.Create(settings), NullLogger<JellyfinSessionManager>.Instance);
+        using var manager = CreateManager(handler);
         var key = Key("home-device");
         await manager.RegisterProxiedWebSocketAsync(key);
         Assert.True(await manager.EnsureSessionAsync(key, "Client", "Phone", "1", CreateHeaders()));
@@ -105,11 +99,9 @@ public partial class JellyfinSessionManagerTests
     [Fact]
     public async Task ExternalReport_TracksOwnerAndClearsProjectionWhenNativePlaybackStarts()
     {
-        var settings = CreateSettings();
         using var handler = new DelegateHttpMessageHandler((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent)));
-        using var manager = new JellyfinSessionManager(CreateProxyService(handler, settings),
-            Options.Create(settings), NullLogger<JellyfinSessionManager>.Instance);
+        using var manager = CreateManager(handler);
         var key = Key("same-device");
         await manager.RegisterProxiedWebSocketAsync(key);
         Assert.True(await manager.EnsureSessionAsync(key, "Finamp", "Phone", "1", CreateHeaders()));
@@ -134,11 +126,9 @@ public partial class JellyfinSessionManagerTests
     [Fact]
     public async Task ExternalReport_NewOccurrenceDoesNotInheritExplicitStopSuppression()
     {
-        var settings = CreateSettings();
         using var handler = new DelegateHttpMessageHandler((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent)));
-        using var manager = new JellyfinSessionManager(CreateProxyService(handler, settings),
-            Options.Create(settings), NullLogger<JellyfinSessionManager>.Instance);
+        using var manager = CreateManager(handler);
         var key = Key("same-device");
         await manager.RegisterProxiedWebSocketAsync(key);
         Assert.True(await manager.EnsureSessionAsync(key, "Finamp", "Phone", "1", CreateHeaders()));
@@ -156,15 +146,13 @@ public partial class JellyfinSessionManagerTests
     public async Task RemoveExternalSession_StopsSameUpstreamItemWithSessionAndOccurrence()
     {
         string? stopBody = null;
-        var settings = CreateSettings();
         using var handler = new DelegateHttpMessageHandler(async (request, _) =>
         {
             if (request.RequestUri!.AbsolutePath == "/Sessions/Playing/Stopped")
                 stopBody = await request.Content!.ReadAsStringAsync(_);
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         });
-        using var manager = new JellyfinSessionManager(CreateProxyService(handler, settings),
-            Options.Create(settings), NullLogger<JellyfinSessionManager>.Instance);
+        using var manager = CreateManager(handler);
         var key = Key("same-device");
         await manager.RegisterProxiedWebSocketAsync(key);
         Assert.True(await manager.EnsureSessionAsync(key, "Finamp", "Phone", "1", CreateHeaders()));

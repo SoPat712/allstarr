@@ -115,25 +115,30 @@ public sealed partial class ProtocolRouteFixtureTests
         await AssertClientApiError(response, 404, "not_found");
     }
 
-    [Theory]
-    [InlineData("{}")]
-    [InlineData("{\"kind\":\"unsupported\",\"note\":\"Fixture\"}")]
-    [InlineData("{\"kind\":\"other\",\"note\":null}")]
-    [InlineData("{\"kind\":\"other\",\"note\":\"Fixture\",\"subjectUserId\":\"11111111-1111-4111-8111-111111111111\"}")]
-    [InlineData("{\"kind\":\"other\",\"note\":\"Fixture\",\"playbackRequestId\":\"not-a-guid\"}")]
-    [InlineData("{\"kind\":\"other\",\"note\":\"Fixture\",\"playbackRequestId\":\"{11111111-1111-4111-8111-111111111111}\"}")]
-    [InlineData("{\"kind\":\"other\",\"note\":\"Fixture\",\"playbackRequestId\":\"1111111111114111811111111111111\"}")]
-    [InlineData("{\"kind\":\"other\",\"note\":\"Fixture\",\"playbackRequestId\":123}")]
-    [InlineData("{\"kind\":\"other\",\"note\":\"Fixture\",\"itemId\":\"not a valid id with spaces\"}")]
-    public async Task ClientApi_ReportRejectsInvalidInput(string body)
+    [Fact]
+    public async Task ClientApi_ReportRejectsInvalidInput()
     {
         using var factory = ClientPlaybackFactory();
         using var client = CreateClientApiClient(factory);
-        using var request = ClientPlaybackRequest("/allstarr/v1/reports");
-        request.Method = HttpMethod.Post;
-        request.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
-        using var response = await client.SendAsync(request);
-        await AssertClientApiError(response, 400, "invalid_request");
+        await Assert.AllAsync(new[]
+        {
+            "{}",
+            "{\"kind\":\"unsupported\",\"note\":\"Fixture\"}",
+            "{\"kind\":\"other\",\"note\":null}",
+            "{\"kind\":\"other\",\"note\":\"Fixture\",\"subjectUserId\":\"11111111-1111-4111-8111-111111111111\"}",
+            "{\"kind\":\"other\",\"note\":\"Fixture\",\"playbackRequestId\":\"not-a-guid\"}",
+            "{\"kind\":\"other\",\"note\":\"Fixture\",\"playbackRequestId\":\"{11111111-1111-4111-8111-111111111111}\"}",
+            "{\"kind\":\"other\",\"note\":\"Fixture\",\"playbackRequestId\":\"1111111111114111811111111111111\"}",
+            "{\"kind\":\"other\",\"note\":\"Fixture\",\"playbackRequestId\":123}",
+            "{\"kind\":\"other\",\"note\":\"Fixture\",\"itemId\":\"not a valid id with spaces\"}"
+        }, async body =>
+        {
+            using var request = ClientPlaybackRequest("/allstarr/v1/reports");
+            request.Method = HttpMethod.Post;
+            request.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+            using var response = await client.SendAsync(request);
+            await AssertClientApiError(response, 400, "invalid_request");
+        });
     }
 
     [Fact]
