@@ -174,6 +174,9 @@ public sealed partial class MusicMixService : IDisposable
         // The budget's own timer counts as well as the clock, because it can fire just before the deadline.
         public bool IsOver => Timeout.IsCancellationRequested || Clock.GetUtcNow() >= Deadline;
 
+        // The budget's token ends a moment before the one linked to it, so a source that stops with it can answer in between.
+        public bool HasEnded => Enough.IsCancellationRequested || Token.IsCancellationRequested;
+
         public bool IsCallerAbort() => Caller.IsCancellationRequested || Context.CancellationToken.IsCancellationRequested && !IsOver;
 
         // A full list is complete whatever was still being read; any other needs every read to have answered in time.
@@ -377,7 +380,7 @@ public sealed partial class MusicMixService : IDisposable
                 suggestions = (await similarSongs.FindAsync(run.Context, seed.Artist, seed.Title, seed.Id,
                     Math.Min(run.Limit, RadioLookups), run.Enough.Token).WaitAsync(run.Enough.Token)).Suggestions;
         }
-        catch (OperationCanceledException) when (run.Enough.IsCancellationRequested && !run.IsCallerAbort()) { run.CutShort = true; return; }
+        catch (OperationCanceledException) when (run.HasEnded && !run.IsCallerAbort()) { run.CutShort = true; return; }
         catch (Exception) when (!run.IsCallerAbort()) { run.Failed = true; return; }
         if (suggestions.Count == 0) return;
         var preferred = await FirstSourceAsync(run);
@@ -440,7 +443,7 @@ public sealed partial class MusicMixService : IDisposable
         var found = new List<Task> { OfferAsync(run, own.Take(share).ToArray(), 0) };
         var related = (await relating ?? []).Take(5)
             .Where(artist => !string.IsNullOrWhiteSpace(artist.ExternalId) && !string.IsNullOrWhiteSpace(artist.ExternalProvider)).ToArray();
-        if (run.Enough.IsCancellationRequested) run.CutShort = true;
+        if (run.HasEnded) run.CutShort = true;
         else if (related.Length > 0) found.AddRange(related.Select((artist, index) => AddRelatedAsync(run, artist, index + 1, share)));
         // Not every service names similar artists. The mix goes on like one from the artist's first song then.
         else if (lead != null)
@@ -466,7 +469,7 @@ public sealed partial class MusicMixService : IDisposable
         var value = await ReadRadioSourceAsync(read, run.Enough.Token);
         if (!read.IsCompletedSuccessfully)
         {
-            if (run.Enough.IsCancellationRequested) run.CutShort = true;
+            if (run.HasEnded) run.CutShort = true;
             else if (main) run.Failed = true;
         }
         return value;
@@ -478,7 +481,7 @@ public sealed partial class MusicMixService : IDisposable
     private async Task OfferAsync<TPayload>(RadioRun<TPayload> run, IReadOnlyList<Song> songs, int source)
     {
         if (songs.Count == 0) return;
-        if (run.Enough.IsCancellationRequested) { run.CutShort = true; return; }
+        if (run.HasEnded) { run.CutShort = true; return; }
         lock (run.Gate) run.Candidates.AddRange(songs.Take(50));
         var places = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var index = 0; index < songs.Count; index++) places.TryAdd(songs[index].Id, index);

@@ -667,9 +667,11 @@ public sealed class MusicRadioTests
     [InlineData("fails", 50, false)]
     [InlineData("hangs", 50, false)]
     [InlineData("stops", 50, false)]
+    [InlineData("stops first", 50, false)]
     [InlineData("hangs", 1, false)]
     public async Task SongRadio_SaysWhetherItIsComplete(string similar, int limit, bool complete)
     {
+        var cutShort = similar is "hangs" or "stops" or "stops first";
         var clock = new ManualTimeProvider(DateTimeOffset.UtcNow);
         var gateway = Gateway();
         using var asked = new SemaphoreSlim(0);
@@ -681,6 +683,13 @@ public sealed class MusicRadioTests
                 if (similar == "hangs") await new TaskCompletionSource().Task;
                 // A service that heeds the budget ends with it.
                 if (similar == "stops") await Task.Delay(Timeout.InfiniteTimeSpan, context.CancellationToken);
+                // It can answer that it stopped before the radio's own token has ended.
+                if (similar == "stops first")
+                {
+                    var stopped = new TaskCompletionSource();
+                    using var registration = context.CancellationToken.Register(() => stopped.SetCanceled(context.CancellationToken));
+                    await stopped.Task;
+                }
                 return [Song("one")];
             });
         using var service = new MusicMixService(gateway.Object, timeProvider: clock);
@@ -688,13 +697,12 @@ public sealed class MusicRadioTests
 
         var pending = Radio(service, context, limit);
         Assert.True(await asked.WaitAsync(TimeSpan.FromSeconds(10)));
-        if (similar is "hangs" or "stops") clock.Advance(TimeSpan.FromSeconds(5));
+        if (cutShort) clock.Advance(TimeSpan.FromSeconds(5));
         var radio = await pending.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal("ext-deezer-song-seed", radio[0].Song!.Id);
         Assert.Equal(complete, radio.Complete);
         // A cut-short radio is asked again at once; one whose service failed only after a minute.
-        var cutShort = similar is "hangs" or "stops";
         using var leave = new CancellationTokenSource();
         var again = Radio(service, context, limit, leave.Token);
         Assert.Equal(cutShort, await asked.WaitAsync(cutShort ? TimeSpan.FromSeconds(10) : TimeSpan.FromMilliseconds(200)));
