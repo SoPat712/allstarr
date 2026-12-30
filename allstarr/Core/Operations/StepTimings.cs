@@ -8,6 +8,8 @@ internal sealed class StepTimings
     private readonly List<(string Step, int Milliseconds)> _steps = [];
     private long _last = Stopwatch.GetTimestamp();
 
+    public int TotalMilliseconds => _steps.Sum(item => item.Milliseconds);
+
     public void Mark(string step)
     {
         var now = Stopwatch.GetTimestamp();

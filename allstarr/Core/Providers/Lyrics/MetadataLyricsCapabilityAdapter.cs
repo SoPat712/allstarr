@@ -43,7 +43,7 @@ public abstract class MetadataLyricsCapabilityAdapter : PublicLyricsCapabilityAd
             request.AlbumTitle,
             request.DurationSeconds
         }));
-        var outcome = "failed";
+        var (outcome, answered) = ("failed", false);
         try
         {
             if (!request.IsHealthProbe && _failures.Find(key) != null)
@@ -58,7 +58,8 @@ public abstract class MetadataLyricsCapabilityAdapter : PublicLyricsCapabilityAd
                     result = ProviderOutcome<ProviderLyricsResult>.Failure(error = ProviderError.LyricsUpstreamBusyOrTimedOut());
                 _failures.Remember(key, error);
             }
-            outcome = result.IsSuccess ? result.RequireValue().Availability.ToString() : result.Error!.Code;
+            answered = result.IsSuccess;
+            outcome = answered ? result.RequireValue().Availability.ToString() : result.Error!.Code;
             return result;
         }
         catch (OperationCanceledException) when (!caller.IsCancellationRequested)
@@ -66,7 +67,10 @@ public abstract class MetadataLyricsCapabilityAdapter : PublicLyricsCapabilityAd
             outcome = "skipped: busy";
             return ProviderOutcome<ProviderLyricsResult>.Failure(ProviderError.LocalCapacity());
         }
-        finally { _logger?.LogInformation("Lyrics lookup {Provider} completed with {Outcome}", ProviderId, outcome); }
+        finally
+        {
+            _logger?.Log(answered ? LogLevel.Debug : LogLevel.Information, "Lyrics lookup {Provider} completed with {Outcome}", ProviderId, outcome);
+        }
     }
 
     protected abstract Task<ProviderOutcome<ProviderLyricsResult>> ReadLyricsAsync(ProviderLyricsRequest request, CancellationToken token);

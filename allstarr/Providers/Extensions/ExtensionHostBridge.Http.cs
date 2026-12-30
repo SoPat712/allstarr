@@ -459,7 +459,8 @@ public partial class ExtensionHostBridge
 
         if (opened && ExtensionInvocationBudget.Current?.IsHealthProbe != true)
         {
-            _logger.LogWarning(
+            // A service asking for a pause is expected and honoured, so it is no warning.
+            _logger.LogInformation(
                 "Extension provider route paused {EventCode} for {ExtensionId}: {Method} {Host}{Path} returned HTTP {StatusCode}; retrying after {RetryAfterSeconds}s",
                 "extension.http.rate_limited",
                 _extensionId,

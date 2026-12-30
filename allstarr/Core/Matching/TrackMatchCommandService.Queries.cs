@@ -186,7 +186,7 @@ public sealed partial class TrackMatchCommandService : IQuietMemoryHolder
         timings.Mark("identities");
         var media = await ReviewMediaAsync(db, snapshots, cancellationToken);
         timings.Mark("media");
-        logger?.LogInformation("Match review records: {Steps}", timings);
+        logger?.Log(timings.TotalMilliseconds >= 500 ? LogLevel.Information : LogLevel.Debug, "Match review records: {Steps}", timings);
         if (sourceReviews != null)
             foreach (var source in sources)
             {

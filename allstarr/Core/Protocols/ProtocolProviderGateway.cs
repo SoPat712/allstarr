@@ -322,9 +322,7 @@ public sealed partial class ProtocolProviderGateway(
         // What has answered now is the answer; anything finishing while it is put together waits for the next search, so
         // the same sources always give the same rows.
         var answered = searchTasks.Select(task => task.IsCompletedSuccessfully).ToArray();
-        logger?.LogInformation("Search answered after {Milliseconds} ms with {Answered} of {Sources} sources; still working: {Pending}",
-            (long)clock.GetElapsedTime(searchStarted).TotalMilliseconds, answered.Count(done => done), searchTasks.Length,
-            string.Join(", ", plan.Candidates.Where((_, index) => !answered[index]).Select(candidate => candidate.Provider.Id)));
+        var answeredAt = (long)clock.GetElapsedTime(searchStarted).TotalMilliseconds;
 
         var answers = plan.Candidates.Select((candidate, index) => (candidate, searchTasks[index]))
             .Where((_, index) => answered[index] && searchTasks[index].Result.CompletedAfter <= searchBudget)
@@ -342,8 +340,11 @@ public sealed partial class ProtocolProviderGateway(
             playableOrder, providerOrder, effectivePolicy, protocol);
         // The answer doesn't wait for this: it only lets the covers load without a sign-in.
         _ = RememberShownCoversAsync(songs, routed.Albums);
-        logger?.LogInformation("Search results merged at {Milliseconds} ms from {Rows} rows (albums checked at {AlbumsChecked} ms)",
-            (long)clock.GetElapsedTime(searchStarted).TotalMilliseconds, routed.Songs.Count + routed.Albums.Count + routed.Artists.Count, albumsChecked);
+        logger?.LogInformation("Search answered after {Milliseconds} ms with {Answered} of {Sources} sources; still working: {Pending}. " +
+                "{Rows} rows merged at {MergedMilliseconds} ms (albums checked at {AlbumsChecked} ms)",
+            answeredAt, answered.Count(done => done), searchTasks.Length,
+            string.Join(", ", plan.Candidates.Where((_, index) => !answered[index]).Select(candidate => candidate.Provider.Id)),
+            routed.Songs.Count + routed.Albums.Count + routed.Artists.Count, (long)clock.GetElapsedTime(searchStarted).TotalMilliseconds, albumsChecked);
         // Of rows that match equally well, one that plays by itself comes before one that has to be picked.
         var rowOrder = providerOrder.OrderBy(provider => !IsAutomaticProvider(NormalizeProvider(provider), effectivePolicy)).ToArray();
         (int Service, int Index) Place(string? provider, int index) => (ProviderPriority(rowOrder, provider), index);

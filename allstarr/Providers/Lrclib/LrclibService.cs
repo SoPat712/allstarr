@@ -61,7 +61,7 @@ public class LrclibService
             token.ThrowIfCancellationRequested();
             if (await GetExactAsync(song, token) is not { } exact) return null;
             await LyricsAwait.CompleteAsync(CacheLyricsAsync(cacheKey, exact), completion, token);
-            _logger.LogInformation("Retrieved lyrics via exact match for {Artist} - {Track} (ID: {Id})", song.ArtistName, trackName, exact.Id);
+            _logger.LogDebug("Retrieved lyrics via exact match for {Artist} - {Track} (ID: {Id})", song.ArtistName, trackName, exact.Id);
             return exact;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -128,7 +128,7 @@ public class LrclibService
         }
 
         var (best, bestScore) = accepted[0];
-        _logger.LogInformation("Found lyrics via search for {Artist} - {Track} (ID: {Id}, score: {Score:F1}, synced: {HasSynced})",
+        _logger.LogDebug("Found lyrics via search for {Artist} - {Track} (ID: {Id}, score: {Score:F1}, synced: {HasSynced})",
             song.ArtistName, song.Title, best.Id, bestScore, !string.IsNullOrEmpty(best.SyncedLyrics));
         var lyrics = ToLyricsInfo(best, song);
         lyrics.Versions = accepted
