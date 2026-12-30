@@ -19,7 +19,9 @@ public static class V2ArtworkUrls
     public const int DefaultWidth = 600;
     private const int MinimumWidth = 32;
     private const int MaximumWidth = 2048;
-    private const int MaximumTagLength = 128;
+    // An ArtistGrid song's id alone takes up to 220 characters, and the tag repeats it.
+    private const int MaximumTagLength = 256;
+    private const int MaximumKeyLength = 700;
 
     public static V2Artwork? For(string? itemId, string? tag)
     {
@@ -72,7 +74,7 @@ public static class V2ArtworkUrls
     /// <summary>Turns an artwork key and requested width into the image route path and query, or null for anything invalid.</summary>
     internal static (string Path, QueryString Query)? Resolve(string key, string? width)
     {
-        if (key.Length is 0 or > 600 || key.Any(character => !(char.IsAsciiLetterOrDigit(character) || character is '-' or '_'))) return null;
+        if (key.Length is 0 or > MaximumKeyLength || key.Any(character => !(char.IsAsciiLetterOrDigit(character) || character is '-' or '_'))) return null;
         var padded = key.Replace('-', '+').Replace('_', '/');
         padded = padded.PadRight(padded.Length + (4 - padded.Length % 4) % 4, '=');
         var bytes = new byte[padded.Length];

@@ -20,7 +20,9 @@ public static class ArtistGridProviderRegistration
             stored: provider.GetRequiredService<ArtistGridStoredLists>()));
         services.TryAddSingleton<ArtistGridIndexService>();
         services.AddSingleton<IDurableJobHandler, ArtistGridIndexJobHandler>();
-        services.TryAddSingleton<ArtistGridMetadataCapabilityAdapter>();
+        services.TryAddSingleton<ArtistGridMetadataCapabilityAdapter>(provider => new(
+            provider.GetRequiredService<ArtistGridCatalog>(),
+            provider.GetRequiredService<ArtistGridStreamingCapabilityAdapter>()));
         services.TryAddSingleton<ArtistGridStreamingCapabilityAdapter>(provider => new(
             provider.GetRequiredService<ArtistGridCatalog>(),
             provider.GetRequiredService<IHttpClientFactory>().CreateClient(ArtistGridConstants.HttpClientName)));

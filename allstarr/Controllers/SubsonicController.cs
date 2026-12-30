@@ -1178,8 +1178,14 @@ public partial class SubsonicController : ControllerBase
                 Height: size),
             async token =>
             {
+                // A song whose source names no cover, or one that can't be loaded, may carry one in its own file.
+                async Task<MediaAssetSource?> FileCoverAsync() => resourceKind == "song" &&
+                    await _providerGateway.ReadSongFileCoverAsync(provider, resourceId, MaximumArtworkBytes, token) is { } cover
+                        ? new(cover.Bytes, cover.ContentType) : null;
+
                 if (ProviderArtworkFallback.IsFallback(provider, coverUrl, resourceKind))
-                    return await ProviderArtworkFallback.ReadAsync(HttpContext.RequestServices, provider, size, token, coverUrl);
+                    return await FileCoverAsync() ??
+                        await ProviderArtworkFallback.ReadAsync(HttpContext.RequestServices, provider, size, token, coverUrl);
                 if (resourceKind == "playlist")
                 {
                     var artwork = await _providerGateway.ResolvePlaylistArtworkAsync(
@@ -1205,7 +1211,7 @@ public partial class SubsonicController : ControllerBase
                 if (!response.IsSuccessStatusCode ||
                     response.Content.Headers.ContentLength > MaximumArtworkBytes ||
                     declared != null && ImageContent.ContentType(declared, default) == null)
-                    return null;
+                    return await FileCoverAsync();
                 await response.Content.LoadIntoBufferAsync(MaximumArtworkBytes, token);
                 var bytes = await response.Content.ReadAsByteArrayAsync(token);
                 // Without a declared type the bytes must be a picture; anything else an address answered stays here.

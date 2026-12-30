@@ -91,6 +91,11 @@ public static class ObservedProviderCapabilities
     private sealed class Metadata(IProviderMetadataCapability implementation, IProviderOutcomeObserver observer)
         : ObservedCapability<IProviderMetadataCapability>(implementation, observer), IProviderMetadataCapability
     {
+        // Not observed: a song without a picture, or a file host that is slow to give one, says nothing about the source.
+        public Task<ProviderOutcome<ProviderTrackCover>> ReadTrackCoverAsync(
+            ProviderExecutionContext context, ProviderExternalResourceId trackId, int maximumBytes) =>
+            Implementation.ReadTrackCoverAsync(context, trackId, maximumBytes);
+
         public Task<ProviderOutcome<ProviderArtworkReference>> GetPlaylistArtworkAsync(
             ProviderExecutionContext context, ProviderExternalResourceId playlistId) =>
             InvokeAsync(context, () => Implementation.GetPlaylistArtworkAsync(context, playlistId));

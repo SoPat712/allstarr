@@ -590,14 +590,18 @@ public partial class JellyfinController : ControllerBase
                 {
                     var song = await _providerGateway.GetStoredSongAsync(ImageContext(token)!, provider!, externalId!);
                     var album = _localLibraryService.ParseExternalId(song?.AlbumId ?? "");
-                    if (album.isExternal && album.type == "album")
-                        return await ResolveExternalImageAsync(album.provider!, "album", album.externalId!,
-                            width: maxWidth, height: maxHeight, storedOnly: true, imageRevision: tag, cancellationToken: token, standIn: !native);
+                    if (album.isExternal && album.type == "album" &&
+                        await ResolveExternalImageAsync(album.provider!, "album", album.externalId!, width: maxWidth, height: maxHeight,
+                            storedOnly: true, imageRevision: tag, cancellationToken: token, standIn: !native) is { } albumCover)
+                        return albumCover;
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch (Exception ex) { _logger.LogDebug(ex, "Stored album artwork unavailable for {ItemId}", itemId); }
             }
-            return null;
+            return type == "song"
+                ? await ResolveExternalImageAsync(provider!, type, externalId!, width: maxWidth, height: maxHeight,
+                    imageRevision: tag, cancellationToken: token, standIn: !native, fromFile: true)
+                : null;
         }
     }
 
@@ -629,7 +633,8 @@ public partial class JellyfinController : ControllerBase
         bool storedOnly = false,
         string? imageRevision = null,
         CancellationToken? cancellationToken = null,
-        bool standIn = true)
+        bool standIn = true,
+        bool fromFile = false)
     {
         var requestToken = cancellationToken ?? HttpContext.RequestAborted;
         var actor = HttpContext.GetProtocolExecutionContext()?.Actor;
@@ -666,6 +671,14 @@ public partial class JellyfinController : ControllerBase
             Width: width > 0 ? width : null,
             Height: height > 0 ? height : null);
         var albumFallback = false;
+
+        // A song whose source names no cover, or one that can't be loaded, may carry one in its own file. That is a request
+        // to the source, so it comes last, after every picture that is stored and before a stand-in. Many apps ask for
+        // pictures without a sign-in: like a cover's address, the file is then read only for an id that names the source.
+        async Task<MediaAssetSource?> FileCoverAsync(CancellationToken token) => resourceKind == "song" && (actor != null || provider != "allstarr") &&
+            await _providerGateway.ReadSongFileCoverAsync(provider, resourceId, MaximumArtworkBytes, token) is { } cover
+                ? new(cover.Bytes, cover.ContentType) : null;
+        if (fromFile) return await _mediaAssets.ResolveAsync(identity, FileCoverAsync, MaximumArtworkBytes, requestToken);
 
         async Task<MediaAssetSource?> FetchAsync(CancellationToken token, bool useListenerFallback)
         {
@@ -706,7 +719,7 @@ public partial class JellyfinController : ControllerBase
                         coverUrl = songCover;
                 }
                 if (ProviderArtworkFallback.IsFallback(provider, coverUrl, resourceKind))
-                    return standIn ? await ProviderArtworkFallback.ReadAsync(HttpContext.RequestServices, provider,
+                    return standIn ? await FileCoverAsync(token) ?? await ProviderArtworkFallback.ReadAsync(HttpContext.RequestServices, provider,
                         width.HasValue && height.HasValue ? Math.Max(width.Value, height.Value) : width ?? height, token, coverUrl) : null;
                 if (!OutboundRequestGuard.TryCreateSafeHttpUri(
                         coverUrl, out var coverUri, out var validationReason) ||

@@ -24,6 +24,7 @@ internal sealed record ArtistGridStoredTrack(
 
 /// <summary>One artist's list on disk.</summary>
 /// <param name="BuildId">The build that last checked it, so a refresh that was interrupted goes on where it stopped.</param>
+/// <param name="HasCovers">Whether its albums' covers were read. A copy from before that is fetched again, changed or not.</param>
 internal sealed record ArtistGridStoredList(
     int Version,
     Guid BuildId,
@@ -31,7 +32,8 @@ internal sealed record ArtistGridStoredList(
     string Gid,
     string Name,
     string? ETag,
-    IReadOnlyList<ArtistGridStoredTrack> Tracks)
+    IReadOnlyList<ArtistGridStoredTrack> Tracks,
+    bool HasCovers = false)
 {
     // A song without a link can't be played, so it is never an answer and isn't stored.
     public static ArtistGridStoredList From(Guid buildId, ArtistGridArtist artist, ArtistGridTracker tracker) => new(
@@ -39,7 +41,7 @@ internal sealed record ArtistGridStoredList(
         tracker.Tracks.Where(track => track.Sources.Count > 0).Select(track => new ArtistGridStoredTrack(
             track.Title, track.Sources.Select(source => source.CanonicalUrl).ToArray(), Some(track.Credits),
             Some(track.AlternateTitles), Some(track.Contributors), track.Duration, track.AlbumTitle, track.Quality,
-            track.AvailableLength, track.BestVersion, track.FileDate, track.Notes, track.ArtworkUrl)).ToArray());
+            track.AvailableLength, track.BestVersion, track.FileDate, track.Notes, track.ArtworkUrl)).ToArray(), HasCovers: true);
 
     public ArtistGridTracker ToTracker() => new(Artist.Tracker, Gid, Name, Tracks.Select(track =>
         new ArtistGridRawTrack(track.Title, track.Credits ?? [], ArtistGridCatalog.ParseSources(track.Links),

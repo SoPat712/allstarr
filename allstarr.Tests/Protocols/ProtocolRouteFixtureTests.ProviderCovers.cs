@@ -124,6 +124,8 @@ public sealed partial class ProtocolRouteFixtureTests
             .ReturnsAsync((string?)null);
         gateway.Setup(item => item.GetStoredAlbumArtworkAsync(It.IsAny<ProtocolExecutionContext>(), provider, "resource"))
             .ReturnsAsync((string?)null);
+        gateway.Setup(item => item.ReadSongFileCoverAsync(provider, "resource", It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((allstarr.Core.Capabilities.ProviderTrackCover?)null);
         gateway.Setup(item => item.GetSongAsync(It.IsAny<ProtocolExecutionContext>(), provider, "resource"))
             .ReturnsAsync(new Song { Id = $"ext-{provider}-song-resource", ExternalProvider = provider, ExternalId = "resource", CoverArtUrl = cover });
         gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), provider, "resource"))

@@ -205,6 +205,13 @@ public interface IProtocolProviderGateway
         string externalId,
         int maximumBytes) => Task.FromResult<ProviderPlaylistArtwork?>(null);
 
+    /// <summary>The cover in a service song's own file, for a song that has no other cover to show.</summary>
+    Task<ProviderTrackCover?> ReadSongFileCoverAsync(
+        string providerId,
+        string externalId,
+        int maximumBytes,
+        CancellationToken cancellationToken = default) => Task.FromResult<ProviderTrackCover?>(null);
+
     Task<List<Song>> GetPlaylistTracksAsync(
         ProtocolExecutionContext protocol,
         string providerId,
@@ -400,6 +407,26 @@ public sealed partial class ProtocolProviderGateway(
         }
         cancellationToken.ThrowIfCancellationRequested();
         return artwork?.PublicUri;
+    }
+
+    public async Task<ProviderTrackCover?> ReadSongFileCoverAsync(string providerId, string externalId, int maximumBytes,
+        CancellationToken cancellationToken = default)
+    {
+        providerId = NormalizeProvider(providerId);
+        try
+        {
+            if (await PlanPublicMetadataAsync(providerId, "public-track-cover", cancellationToken, externalId) is not { } candidate) return null;
+            var cover = await candidate.Implementation.ReadTrackCoverAsync(candidate.Context,
+                candidate.TrackId ?? new(providerId, ProviderResourceKind.Track, externalId), maximumBytes);
+            cancellationToken.ThrowIfCancellationRequested();
+            return cover.IsSuccess ? cover.RequireValue() : null;
+        }
+        // It is asked last, when only a stand-in is left, and that is still shown when it fails.
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger?.LogDebug("The cover in a {Provider} song's file could not be read ({ErrorType})", providerId, error.GetType().Name);
+            return null;
+        }
     }
 
     public async Task<Song?> GetPublicSongAsync(string providerId, string externalId,

@@ -5,15 +5,23 @@ namespace allstarr.Core.Providers.ArtistGrid;
 public sealed class ArtistGridMetadataCapabilityAdapter : IProviderMetadataCapability
 {
     private readonly ArtistGridCatalog _catalog;
+    private readonly ArtistGridStreamingCapabilityAdapter? _files;
 
-    public ArtistGridMetadataCapabilityAdapter(ArtistGridCatalog catalog)
+    public ArtistGridMetadataCapabilityAdapter(ArtistGridCatalog catalog, ArtistGridStreamingCapabilityAdapter? files = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+        _files = files;
     }
 
     public string ProviderId => ArtistGridConstants.ProviderId;
 
     public ProviderCapabilityKind Capability => ProviderCapabilityKind.Metadata;
+
+    // A third of the lists name no covers, and the pictures of some that do are refused. Most of the files carry one.
+    public Task<ProviderOutcome<ProviderTrackCover>> ReadTrackCoverAsync(ProviderExecutionContext context,
+        ProviderExternalResourceId trackId, int maximumBytes) =>
+        _files?.ReadCoverAsync(context, trackId, maximumBytes) ??
+        Task.FromResult(Failure<ProviderTrackCover>(ProviderErrorKind.NotSupported));
 
     public async Task<ProviderOutcome<ProviderPage<ProviderTrackMetadata>>> SearchTracksAsync(
         ProviderExecutionContext context,

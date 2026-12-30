@@ -24,6 +24,7 @@
 - With the title index, ArtistGrid also finds a song when you type its title and only part of the artist's name, like "charli" for Charli XCX.
 - ArtistGrid songs play every time you pick them. The first play worked, and after that the same song could answer "unavailable" in some apps.
 - An MP3 with a big cover picture inside plays. Allstarr checks the start of a song before it plays, and a picture over 256 KB was all it saw there, so many ArtistGrid songs were skipped.
+- ArtistGrid songs show their covers, in Songbird and in Jellyfin and Subsonic apps. When ArtistGrid has none, or it won't load, Allstarr uses the picture inside the song's file.
 - Songs you add to your library carry the usual explicit or clean mark in their file, if the service says which one it is.
 - A linked playlist opens fast however long it is, its songs keep their names next to a narrow panel, and **Set the playlist's cover** gives a Jellyfin playlist the cover from its source. The playlist's menu is sorted into groups, too.
 - Paxsenix is back as a lyrics source. It has Apple Music's lyrics with word timing, free and without an account, and steps in when Zarz-LRC is busy.

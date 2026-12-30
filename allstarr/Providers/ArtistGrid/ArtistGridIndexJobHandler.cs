@@ -57,7 +57,7 @@ public sealed class ArtistGridIndexJobHandler(ArtistGridCatalog catalog, ArtistG
             if (!full && (list == null || refresh && list.BuildId != context.Claim.JobId))
             {
                 var download = await requests.AskAsync(
-                    () => catalog.DownloadTrackerAsync(artist.Tracker, list?.ETag, cancellationToken), cancellationToken);
+                    () => catalog.DownloadTrackerAsync(artist.Tracker, list is { HasCovers: true } ? list.ETag : null, cancellationToken), cancellationToken);
                 if (requests.GaveUp)
                     return DurableJobCompletion.Failure(UnavailableCode,
                         $"ArtistGrid stopped answering after {done} of {wanted.Length} lists. Start again later to go on from there.");

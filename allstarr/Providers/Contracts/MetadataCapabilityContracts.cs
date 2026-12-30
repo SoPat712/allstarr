@@ -537,8 +537,21 @@ public sealed record ProviderSimilarArtistsRequest
     public int Limit { get; }
 }
 
+/// <summary>A cover picture read from a song's own file.</summary>
+public sealed record ProviderTrackCover(byte[] Bytes, string ContentType);
+
 public interface IProviderMetadataCapability : IProviderCapability
 {
+    /// <summary>
+    /// The cover a song carries in its own file. Only a source whose song details can lack a cover answers this; it is
+    /// asked when there is no other cover to show.
+    /// </summary>
+    Task<ProviderOutcome<ProviderTrackCover>> ReadTrackCoverAsync(
+        ProviderExecutionContext context,
+        ProviderExternalResourceId trackId,
+        int maximumBytes) => Task.FromResult(
+            ProviderOutcome<ProviderTrackCover>.Failure(new ProviderError(ProviderErrorKind.NotSupported)));
+
     Task<ProviderOutcome<ProviderArtworkReference>> GetPlaylistArtworkAsync(
         ProviderExecutionContext context,
         ProviderExternalResourceId playlistId) => Task.FromResult(

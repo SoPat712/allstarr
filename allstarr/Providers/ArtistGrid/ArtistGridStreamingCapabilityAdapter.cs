@@ -1,3 +1,4 @@
+using allstarr.Core.Artwork;
 using allstarr.Core.Operations;
 using allstarr.Core.Playback;
 using System.Net;
@@ -103,6 +104,43 @@ public sealed class ArtistGridStreamingCapabilityAdapter : IProviderStreamingCap
         catch
         {
             return Failure<ProviderStreamProbeResult>(ProviderErrorKind.TransientFailure);
+        }
+    }
+
+    /// <summary>The cover in a song's file. The download ends where the music starts.</summary>
+    internal async Task<ProviderOutcome<ProviderTrackCover>> ReadCoverAsync(
+        ProviderExecutionContext context,
+        ProviderExternalResourceId trackId,
+        int maximumBytes)
+    {
+        var error = ValidateContext(context, trackId);
+        if (error != null) return Failure<ProviderTrackCover>(error);
+        if (!ArtistGridTrackId.TryParse(trackId.Value, out var tracker, out var gid, out var sourceHash))
+            return Failure<ProviderTrackCover>(ProviderErrorKind.NotFound);
+        var resolved = await _catalog.ResolveTrackAsync(tracker, gid, sourceHash, context.CancellationToken)
+            .ConfigureAwait(false);
+        if (!resolved.IsSuccess) return ProviderOutcome<ProviderTrackCover>.Failure(resolved.Error!);
+        var source = resolved.RequireValue().Source;
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            using var request = new HttpRequestMessage(HttpMethod.Get, source.Endpoint);
+            using var response = await OpenAsync(source, request, timeout.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+                return ProviderOutcome<ProviderTrackCover>.Failure(ErrorFor(response.StatusCode) ?? new ProviderError(ProviderErrorKind.NotFound));
+            await using var audio = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            return await EmbeddedCover.ReadAsync(audio, maximumBytes, timeout.Token).ConfigureAwait(false) is { } cover
+                ? ProviderOutcome<ProviderTrackCover>.Success(new(cover.Bytes, cover.ContentType))
+                : Failure<ProviderTrackCover>(ProviderErrorKind.NotFound);
+        }
+        catch (OperationCanceledException) when (context.CancellationToken.IsCancellationRequested)
+        {
+            return Failure<ProviderTrackCover>(ProviderErrorKind.Canceled);
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or HttpRequestException or IOException)
+        {
+            return Failure<ProviderTrackCover>(ProviderErrorKind.TransientFailure);
         }
     }
 

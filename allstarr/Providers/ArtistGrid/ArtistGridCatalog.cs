@@ -795,7 +795,7 @@ public sealed class ArtistGridCatalog
 
     private static string? Artwork(JsonElement value)
     {
-        var text = String(value, "artwork_url") ?? String(value, "cover_url") ?? String(value, "image_url");
+        var text = String(value, "cover_art") ?? String(value, "artwork_url") ?? String(value, "cover_url") ?? String(value, "image_url");
         return text != null && OutboundRequestGuard.TryCreateSafeHttpUri(text, out var uri, out _) && uri?.Scheme == "https"
             ? uri.AbsoluteUri : null;
     }

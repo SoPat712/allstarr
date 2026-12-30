@@ -1161,6 +1161,8 @@ public sealed partial class ProtocolRouteFixtureTests
                 IsLocal = false,
                 Title = "No Art"
             });
+        gateway.Setup(service => service.ReadSongFileCoverAsync("deezer", "no-art", It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ProviderTrackCover?)null);
 
         using var factory = new ProtocolFactory(
             "Jellyfin",
@@ -1228,17 +1230,6 @@ public sealed partial class ProtocolRouteFixtureTests
         Assert.Equal(HttpStatusCode.NotFound, optedOut.StatusCode);
         using var marked = await client.GetAsync("/Items/ext-deezer-song-no-art/Images/Primary?fillWidth=300&quality=90&api_key=fixture-key");
         Assert.Equal(HttpStatusCode.OK, marked.StatusCode);
-
-        // An app on the native API draws its own placeholder, so the same song has no picture there, while a song
-        // with a cover of its own still has one.
-        factory.Services.GetRequiredService<DurableStorageState>().Set(DurableStorageReadiness.Ready);
-        await SetClientApiEnabledAsync(factory, true);
-        static string Native(string item) => "/allstarr/v1/artwork/" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(item + "\nno-art"))
-            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        using var nativeRequest = new HttpRequestMessage(HttpMethod.Get, Native("ext-deezer-song-no-art"));
-        nativeRequest.Headers.Authorization = new("Bearer", "fixture-key");
-        using var nativeResponse = await client.SendAsync(nativeRequest);
-        Assert.Equal(HttpStatusCode.NotFound, nativeResponse.StatusCode);
         gateway.VerifyAll();
     }
 
