@@ -28,12 +28,32 @@ public sealed class ProblemAlertDeliveryHandler(IDbContextFactory<AllstarrDbCont
         var channel = await db.NotificationChannels.SingleOrDefaultAsync(item => item.Id == row.ChannelId &&
             item.OwnerUserId == context.Claim.OwnerUserId, token);
         var goodNews = row.Event == ListenerNotificationService.ListenerEvent || row.Event == "test" && NotificationEvents.IsGoodNews(row.Kind);
+        if (channel == null) return await CancelAsync(db, row, token);
+        if (!await AuthorizedAsync(db, row, channel, goodNews, token))
+        {
+            if (channel.Enabled && channel.Revision == row.ChannelRevision &&
+                !await db.SecretReferences.AnyAsync(item => item.Id == channel.DestinationReferenceId && item.RevokedAt == null, token))
+                return await FailAsync(db, row, "alert_destination_unavailable", "The notification destination is unavailable.", token);
+            return await CancelAsync(db, row, token);
+        }
+        var text = goodNews ? listener == null ? null : await listener.RenderAsync(db, row, token) : ProblemText(row);
+        if (text == null) return await CancelAsync(db, row, token);
+        row.Attempt = context.Claim.AttemptNumber;
+        row.Status = "sending";
+        await db.SaveChangesAsync(token);
+        return await SendAsync(db, row, channel, text, token);
+    }
+
+    // Whether the channel may still get this: its owner and destination are still allowed, and the problem it tells of is as it was.
+    private async Task<bool> AuthorizedAsync(AllstarrDbContext db, NotificationDeliveryRecord row, NotificationChannelRecord channel, bool goodNews,
+        CancellationToken token)
+    {
         // Batched news outlives edits to its channel (events, a fixed address); problems are tied to the
         // channel as it was when they opened.
-        var authorized = channel != null && (goodNews || channel.Revision == row.ChannelRevision) && await alerts.ChannelAuthorizedAsync(db, channel, token);
+        var authorized = (goodNews || channel.Revision == row.ChannelRevision) && await alerts.ChannelAuthorizedAsync(db, channel, token);
         if (authorized && row.Event == ListenerNotificationService.ListenerEvent)
-            authorized = ProblemAlertService.ReadEvents(channel!).GetValueOrDefault(row.Kind, true);
-        if (authorized && channel!.HealthScheduleId is { } scheduleId)
+            authorized = ProblemAlertService.ReadEvents(channel).GetValueOrDefault(row.Kind, true);
+        if (authorized && channel.HealthScheduleId is { } scheduleId)
         {
             var schedule = await db.JobSchedules.AsNoTracking().SingleOrDefaultAsync(item => item.Id == scheduleId &&
                 item.JobType == HealthSmokeService.JobType, token);
@@ -43,60 +63,34 @@ public sealed class ProblemAlertDeliveryHandler(IDbContextFactory<AllstarrDbCont
         if (authorized && row.IncidentId is { } incidentId)
         {
             var incident = await db.ProblemIncidents.AsNoTracking().SingleOrDefaultAsync(item => item.Id == incidentId, token);
-            authorized = incident != null && incident.Transition == row.Transition && (incident.OwnerUserId == null ? channel!.Household :
-                !channel!.Household && incident.OwnerUserId == channel.OwnerUserId);
+            authorized = incident != null && incident.Transition == row.Transition && (incident.OwnerUserId == null ? channel.Household :
+                !channel.Household && incident.OwnerUserId == channel.OwnerUserId);
             if (authorized && incident!.Kind is "provider-login" or "source-failure" && Guid.TryParse(incident.Resource.Split('/')[0], out var accountId))
                 authorized = await db.ProviderAccounts.AnyAsync(item => item.Id == accountId && item.Enabled &&
                     item.OwnerUserId == incident!.OwnerUserId, token);
         }
         if (authorized)
-            authorized = await db.SecretReferences.AnyAsync(item => item.Id == channel!.DestinationReferenceId && item.RevokedAt == null &&
+            authorized = await db.SecretReferences.AnyAsync(item => item.Id == channel.DestinationReferenceId && item.RevokedAt == null &&
                 (channel.HealthScheduleId == null ? item.UserId == channel.OwnerUserId && item.Purpose == ProblemAlertService.DestinationPurpose :
                     item.UserId == null && item.Purpose == HealthSmokeService.WebhookPurpose), token);
-        if (!authorized && channel != null && channel.Enabled && channel.Revision == row.ChannelRevision &&
-            !await db.SecretReferences.AnyAsync(item => item.Id == channel.DestinationReferenceId && item.RevokedAt == null, token))
-        {
-            row.Status = "failed";
-            row.SafeError = "The notification destination is unavailable.";
-            row.NextAttemptAt = null;
-            await db.SaveChangesAsync(token);
-            return DurableJobCompletion.Failure("alert_destination_unavailable", row.SafeError);
-        }
-        if (!authorized)
-        {
-            row.Status = "cancelled";
-            row.NextAttemptAt = null;
-            await db.SaveChangesAsync(token);
-            return DurableJobCompletion.Success();
-        }
-        var text = goodNews ? listener == null ? null : await listener.RenderAsync(db, row, token) : ProblemText(row);
-        if (text == null)
-        {
-            row.Status = "cancelled";
-            row.NextAttemptAt = null;
-            await db.SaveChangesAsync(token);
-            return DurableJobCompletion.Success();
-        }
-        row.Attempt = context.Claim.AttemptNumber;
-        row.Status = "sending";
-        await db.SaveChangesAsync(token);
+        return authorized;
+    }
+
+    private async Task<DurableJobCompletion> SendAsync(AllstarrDbContext db, NotificationDeliveryRecord row, NotificationChannelRecord channel,
+        NotificationText text, CancellationToken token)
+    {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
         var delay = TimeSpan.FromSeconds(Math.Min(3600, 30 * Math.Pow(2, Math.Clamp(row.Attempt - 1, 0, 7))));
         try
         {
-            using var lease = await secrets.OpenAsync(channel!.DestinationReferenceId,
+            using var lease = await secrets.OpenAsync(channel.DestinationReferenceId,
                 channel.HealthScheduleId == null ? new(channel.OwnerUserId, ProblemAlertService.DestinationPurpose) :
                     new(null, HealthSmokeService.WebhookPurpose, AllowShared: true), deadline.Token);
             var endpoint = channel.HealthScheduleId.HasValue ? new NotificationEndpoint("webhook", ProblemAlertService.ValidateDestination(lease.ReadUtf8()))
                 : NotificationDestination.Parse(channel.Kind, lease.ReadUtf8());
             if (!await alerts.DestinationPermittedAsync(db, channel.OwnerUserId, endpoint.Uri, token))
-            {
-                row.Status = "cancelled";
-                row.NextAttemptAt = null;
-                await db.SaveChangesAsync(token);
-                return DurableJobCompletion.Success();
-            }
+                return await CancelAsync(db, row, token);
             using var client = clients.CreateClient("problem-alerts");
             using var request = NotificationDestination.Build(endpoint, text, row.Id);
             if (channel.HealthScheduleId.HasValue)
@@ -131,22 +125,12 @@ public sealed class ProblemAlertDeliveryHandler(IDbContextFactory<AllstarrDbCont
                 if (requested is { } retry && retry > delay) delay = TimeSpan.FromSeconds(Math.Clamp(retry.TotalSeconds, 30, 3600));
             }
             if ((int)response.StatusCode < 500 && response.StatusCode is not (HttpStatusCode.TooManyRequests or HttpStatusCode.RequestTimeout))
-            {
-                row.Status = "failed";
-                row.SafeError = "The destination rejected the notification.";
-                row.NextAttemptAt = null;
-                await db.SaveChangesAsync(token);
-                return DurableJobCompletion.Failure("alert_rejected", row.SafeError);
-            }
+                return await FailAsync(db, row, "alert_rejected", "The destination rejected the notification.", token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception exception) when (exception is ArgumentException or UnauthorizedAccessException or KeyNotFoundException or System.Security.Cryptography.CryptographicException)
         {
-            row.Status = "failed";
-            row.SafeError = "The notification destination is unavailable.";
-            row.NextAttemptAt = null;
-            await db.SaveChangesAsync(token);
-            return DurableJobCompletion.Failure("alert_destination_unavailable", row.SafeError);
+            return await FailAsync(db, row, "alert_destination_unavailable", "The notification destination is unavailable.", token);
         }
         catch (Exception) { }
         row.Status = row.Attempt >= 5 ? "failed" : "retrying";
@@ -156,6 +140,24 @@ public sealed class ProblemAlertDeliveryHandler(IDbContextFactory<AllstarrDbCont
             await db.HealthSmokeRuns.Where(item => item.Id == healthRunId).ExecuteUpdateAsync(setters => setters.SetProperty(item => item.AlertStatus, "failed"), token);
         await db.SaveChangesAsync(token);
         return DurableJobCompletion.Retry("alert_delivery_failed", row.SafeError, delay);
+    }
+
+    private static async Task<DurableJobCompletion> CancelAsync(AllstarrDbContext db, NotificationDeliveryRecord row, CancellationToken token)
+    {
+        row.Status = "cancelled";
+        row.NextAttemptAt = null;
+        await db.SaveChangesAsync(token);
+        return DurableJobCompletion.Success();
+    }
+
+    private static async Task<DurableJobCompletion> FailAsync(AllstarrDbContext db, NotificationDeliveryRecord row, string code, string error,
+        CancellationToken token)
+    {
+        row.Status = "failed";
+        row.SafeError = error;
+        row.NextAttemptAt = null;
+        await db.SaveChangesAsync(token);
+        return DurableJobCompletion.Failure(code, error);
     }
 
     private static NotificationText ProblemText(NotificationDeliveryRecord row)
