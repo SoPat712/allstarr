@@ -16,6 +16,7 @@ using allstarr.Core.Settings;
 using allstarr.Filters;
 using allstarr.Services.Admin;
 using allstarr.Models.Settings;
+using allstarr.Core.Providers.LastFm;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Controllers;
@@ -651,7 +652,7 @@ public sealed class ScrobblingAdminController : ControllerBase
             if (body.TrimStart().StartsWith('{'))
             {
                 using var document = JsonDocument.Parse(body);
-                return allstarr.Core.Providers.LastFm.LastFmReadAccess.IsProRequired(document.RootElement);
+                return LastFmReadAccess.IsProRequired(document.RootElement);
             }
             var root = XDocument.Parse(body).Root;
             return root?.Attribute("status")?.Value == "failed" && root.Element("error")?.Attribute("code")?.Value == "33";

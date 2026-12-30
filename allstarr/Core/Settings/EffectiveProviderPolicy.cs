@@ -5,6 +5,7 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Operations;
 using allstarr.Models.Domain;
 using allstarr.Models.Settings;
+using allstarr.Core.Providers.AppleMusicKit;
 
 namespace allstarr.Core.Settings;
 
@@ -32,7 +33,7 @@ public static class ProviderOrderPolicyCatalog
         ProviderCapabilityKind capability, IEnumerable<string> configured)
     {
         var order = configured
-            .Select(allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId)
+            .Select(AppleMusicClient.NormalizeProviderId)
             .Where(id => !RetiredProviderSettings.IsRetired(id))
             .Distinct(StringComparer.Ordinal)
             .ToArray();
@@ -58,7 +59,7 @@ public sealed record EffectiveProviderPolicySnapshot(
 
     public ProviderUseMode GetProviderMode(string providerId)
     {
-        var id = allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(providerId);
+        var id = AppleMusicClient.NormalizeProviderId(providerId);
         return RetiredProviderSettings.IsRetired(id) || DisabledProviders.Contains(id) ? ProviderUseMode.Off :
             ProviderModes.GetValueOrDefault(id, ProviderUseMode.Automatic);
     }
@@ -86,7 +87,7 @@ public sealed record EffectiveProviderPolicySnapshot(
     {
         var available = availableProviders
             .Where(item => !string.IsNullOrWhiteSpace(item))
-            .Select(item => allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(item))
+            .Select(item => AppleMusicClient.NormalizeProviderId(item))
             .Where(IsEnabled)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
@@ -172,15 +173,15 @@ public sealed class EffectiveProviderPolicyResolver(IDurableRuntimeSettings sett
         var preferences = await settings.GetPreferencesAsync(userId, cancellationToken);
         var orders = ProviderOrderPolicyCatalog.Definitions.ToImmutableDictionary(
             item => item.Capability,
-            item => ((string[])values[item.SettingKey].Value).Select(allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId).Where(id => !RetiredProviderSettings.IsRetired(id)).Distinct(StringComparer.Ordinal).ToImmutableArray());
+            item => ((string[])values[item.SettingKey].Value).Select(AppleMusicClient.NormalizeProviderId).Where(id => !RetiredProviderSettings.IsRetired(id)).Distinct(StringComparer.Ordinal).ToImmutableArray());
         if (preferences.Values.LyricsOrder is { } lyricsOrder)
             orders = orders.SetItem(ProviderCapabilityKind.Lyrics, lyricsOrder
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Select(allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId)
+                .Select(AppleMusicClient.NormalizeProviderId)
                 .Where(id => !RetiredProviderSettings.IsRetired(id))
                 .Distinct(StringComparer.Ordinal).ToImmutableArray());
         var disabled = ((string[])values["Providers:Disabled"].Value)
-            .Select(allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId)
+            .Select(AppleMusicClient.NormalizeProviderId)
             .ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
 
         return new EffectiveProviderPolicySnapshot(
@@ -203,7 +204,7 @@ public sealed class EffectiveProviderPolicyResolver(IDurableRuntimeSettings sett
             provider => provider.Id, ProviderUsePolicy.DefaultMode, StringComparer.Ordinal).ToBuilder();
         foreach (var entry in configured ?? new Dictionary<string, string>())
         {
-            var id = allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(entry.Key);
+            var id = AppleMusicClient.NormalizeProviderId(entry.Key);
             if (RetiredProviderSettings.IsRetired(id)) continue;
             var mode = ProviderUsePolicy.ParseMode(entry.Value);
             modes[id] = mode;
@@ -211,7 +212,7 @@ public sealed class EffectiveProviderPolicyResolver(IDurableRuntimeSettings sett
         foreach (var entry in household ?? new Dictionary<string, string>())
         {
             if (!RetiredProviderSettings.IsRetired(entry.Key) && ProviderUsePolicy.ParseMode(entry.Value) == ProviderUseMode.Off)
-                modes[allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(entry.Key)] = ProviderUseMode.Off;
+                modes[AppleMusicClient.NormalizeProviderId(entry.Key)] = ProviderUseMode.Off;
         }
         return modes.ToImmutable();
     }

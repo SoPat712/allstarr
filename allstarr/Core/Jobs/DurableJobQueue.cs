@@ -3,6 +3,9 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;
+using allstarr.Core.ClientEvents;
+using allstarr.Core.Downloads;
+using allstarr.Core.Favorites;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Jobs;
@@ -97,7 +100,7 @@ public sealed partial class DurableJobQueue
     private readonly IPlatformClock _clock;
     private readonly DurableJobContextAuthorizer _contextAuthorizer;
 
-    private readonly allstarr.Core.ClientEvents.IClientEventChanges? _clientEvents;
+    private readonly IClientEventChanges? _clientEvents;
 
     public DurableJobQueue(
         IDbContextFactory<AllstarrDbContext> contextFactory,
@@ -105,7 +108,7 @@ public sealed partial class DurableJobQueue
         JobPayloadPolicy payloadPolicy,
         IPlatformClock clock,
         DurableJobContextAuthorizer? contextAuthorizer = null,
-        allstarr.Core.ClientEvents.IClientEventChanges? clientEvents = null)
+        IClientEventChanges? clientEvents = null)
     {
         _clientEvents = clientEvents;
         _contextFactory = contextFactory;
@@ -335,8 +338,8 @@ public sealed partial class DurableJobQueue
             query = query.Where(item => supportedTypes.Contains(item.Type));
         }
 
-        query = query.Where(item => item.Type != allstarr.Core.Downloads.AudioQualityCheckJobHandler.Type ||
-            !context.Jobs.Any(running => running.Type == allstarr.Core.Downloads.AudioQualityCheckJobHandler.Type &&
+        query = query.Where(item => item.Type != AudioQualityCheckJobHandler.Type ||
+            !context.Jobs.Any(running => running.Type == AudioQualityCheckJobHandler.Type &&
                 running.State == DurableJobState.Running));
 
         var job = await query
@@ -467,7 +470,7 @@ public sealed partial class DurableJobQueue
         });
         progress.CreatedAt = now;
         await context.SaveChangesAsync(cancellationToken);
-        if (_clientEvents != null && job.Type == allstarr.Core.Favorites.FavoriteActionPipeline.JobType)
+        if (_clientEvents != null && job.Type == FavoriteActionPipeline.JobType)
             await _clientEvents.KeepProgressAsync(job.Id, total > 0 && completed.HasValue ? (double)completed.Value / total.Value : null);
         return true;
     }

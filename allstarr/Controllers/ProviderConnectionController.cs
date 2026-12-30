@@ -214,7 +214,7 @@ public sealed class ProviderConnectionController(ILogger<ProviderConnectionContr
             return BadRequest(new { error = "A canonical provider is required." });
         }
 
-        if (allstarr.Core.Settings.RetiredProviderSettings.IsRetired(normalizedProvider))
+        if (RetiredProviderSettings.IsRetired(normalizedProvider))
         {
             return NotFound();
         }

@@ -7,6 +7,7 @@ using allstarr.Core.Settings;
 using allstarr.Filters;
 using allstarr.Services.Admin;
 using allstarr.Services.Local;
+using allstarr.Models.Domain;
 using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers;
@@ -195,7 +196,7 @@ public sealed class NewReleasesController(NewReleasesService releases, AdminProt
     });
 
     private sealed record ReleaseAlbum(ReleaseInboxEntry? Entry, ProtocolExecutionContext? Execution, string? ProviderId,
-        allstarr.Models.Domain.Album? Album, IActionResult? Failure);
+        Album? Album, IActionResult? Failure);
 
     private async Task<ReleaseAlbum> ReleaseAlbumAsync(Guid owner, string entryId, CancellationToken cancellationToken)
     {

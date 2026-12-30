@@ -8,6 +8,7 @@ using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Providers;
 using allstarr.Core.Storage;
+using allstarr.Core.Notifications;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Wanted;
@@ -42,12 +43,12 @@ public sealed class WantedSongs
     private readonly IPlatformClock clock;
     private readonly ProviderRuntimeHealth? health;
     private readonly IClientEventPublisher? events;
-    private readonly allstarr.Core.Notifications.IListenerNotifications notifications;
+    private readonly IListenerNotifications notifications;
     private readonly Func<ProtocolExecutionContext, Guid, CancellationToken, Task> resume;
 
     public WantedSongs(IDbContextFactory<AllstarrDbContext> factory, IWantedPlaylistSource playlists, DurableJobQueue jobs,
         IBackendLibraryAccessResolver libraryAccess, IPlatformClock clock, LibraryPromotionService promotions,
-        allstarr.Core.Notifications.IListenerNotifications notifications, ProviderRuntimeHealth? health = null, IClientEventPublisher? events = null,
+        IListenerNotifications notifications, ProviderRuntimeHealth? health = null, IClientEventPublisher? events = null,
         ILogger<WantedSongs>? logger = null)
         : this(factory, playlists, jobs, libraryAccess, clock, (context, id, token) => promotions.ResumeAsync(context, id, token),
             notifications, health, events, logger)
@@ -56,7 +57,7 @@ public sealed class WantedSongs
 
     internal WantedSongs(IDbContextFactory<AllstarrDbContext> factory, IWantedPlaylistSource playlists, DurableJobQueue jobs,
         IBackendLibraryAccessResolver libraryAccess, IPlatformClock clock, Func<ProtocolExecutionContext, Guid, CancellationToken, Task> resume,
-        allstarr.Core.Notifications.IListenerNotifications notifications, ProviderRuntimeHealth? health = null, IClientEventPublisher? events = null,
+        IListenerNotifications notifications, ProviderRuntimeHealth? health = null, IClientEventPublisher? events = null,
         ILogger<WantedSongs>? logger = null)
     {
         this.factory = factory;
@@ -208,7 +209,7 @@ public sealed class WantedSongs
         // A finished addition is already announced by the addition itself; only a playlist song that a service can now
         // play is news of its own.
         foreach (var row in resolved.Where(item => item.Kind == Playlist))
-            await notifications.RaiseAsync(new(allstarr.Core.Notifications.ListenerNotificationKind.WantedSongPlayable, owner,
+            await notifications.RaiseAsync(new(ListenerNotificationKind.WantedSongPlayable, owner,
                 row.Title, row.Artist, Key: $"wanted:{row.Id:N}:playable"), token);
         return created;
     }

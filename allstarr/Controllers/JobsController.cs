@@ -3,6 +3,7 @@ using allstarr.Core.Operations;
 using allstarr.Core.Storage;
 using allstarr.Filters;
 using allstarr.Services.Admin;
+using allstarr.Core.Downloads;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,7 +13,7 @@ namespace allstarr.Controllers;
 [Route("api/admin/jobs")]
 [ServiceFilter(typeof(AdminPortFilter))]
 public sealed class JobsController(IDbContextFactory<AllstarrDbContext> contextFactory, DurableJobQueue queue,
-    allstarr.Core.Downloads.IDownloadPacing? pacing = null) : ControllerBase
+    IDownloadPacing? pacing = null) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] string? state = null, [FromQuery] string? type = null,
@@ -169,7 +170,7 @@ public sealed class JobsController(IDbContextFactory<AllstarrDbContext> contextF
         if (!await queue.RequestCancellationAsync(job.Id, job.OwnerUserId, cancellationToken))
             return Conflict(new { error = "Job is missing or already terminal" });
         // A cancelled download may have held a turn on a paced account; the ones behind it move up.
-        if (pacing != null && job.LastErrorCode?.EndsWith(allstarr.Core.Downloads.DownloadPacing.WaitingTurnSuffix, StringComparison.Ordinal) == true)
+        if (pacing != null && job.LastErrorCode?.EndsWith(DownloadPacing.WaitingTurnSuffix, StringComparison.Ordinal) == true)
             await pacing.MoveUpAsync(cancellationToken);
         return Accepted(new { jobId, state = "cancellation_requested" });
     }

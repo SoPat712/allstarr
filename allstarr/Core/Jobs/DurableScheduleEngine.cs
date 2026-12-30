@@ -7,6 +7,7 @@ using allstarr.Core.Operations;
 using allstarr.Core.Playlists.Smart;
 using allstarr.Core.Releases;
 using allstarr.Core.Storage;
+using allstarr.Core.Playlists;
 using Cronos;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -43,8 +44,8 @@ public sealed class DurableScheduleEngine
     private readonly DurableJobQueue _queue;
     private readonly IPlatformClock _clock;
     private readonly DurableBackupService? _backups;
-    private readonly allstarr.Core.Music.PersonalMixService? _mixes;
-    private readonly allstarr.Core.Playlists.PlaylistOrchestrationService? _playlists;
+    private readonly PersonalMixService? _mixes;
+    private readonly PlaylistOrchestrationService? _playlists;
     private readonly LyricsRefreshSchedule? _lyrics;
     private readonly UpkeepSchedules? _upkeep;
     private readonly ILogger _logger;
@@ -60,8 +61,8 @@ public sealed class DurableScheduleEngine
         DurableJobQueue queue,
         IPlatformClock clock,
         DurableBackupService? backups = null,
-        allstarr.Core.Music.PersonalMixService? mixes = null,
-        allstarr.Core.Playlists.PlaylistOrchestrationService? playlists = null,
+        PersonalMixService? mixes = null,
+        PlaylistOrchestrationService? playlists = null,
         LyricsRefreshSchedule? lyrics = null,
         ILogger<DurableScheduleEngine>? logger = null,
         UpkeepSchedules? upkeep = null)

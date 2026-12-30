@@ -14,6 +14,7 @@ using allstarr.Core.Releases;
 using allstarr.Core.Storage;
 using allstarr.Models.Settings;
 using allstarr.Services.Admin;
+using allstarr.Core.Providers.AppleMusicKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -665,7 +666,7 @@ public sealed partial class DurableRuntimeSettingsService : BackgroundService, I
     public async Task UpdateProviderModeAsync(Guid? ownerUserId, string providerId, string? mode,
         string expectedRevision, Guid actorUserId, CancellationToken cancellationToken = default)
     {
-        providerId = allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(
+        providerId = AppleMusicClient.NormalizeProviderId(
             ProviderContractValidation.ProviderId(providerId, nameof(providerId)));
         if (mode != null) _ = ProviderUsePolicy.ParseMode(mode);
         if (string.IsNullOrWhiteSpace(expectedRevision))
@@ -700,7 +701,7 @@ public sealed partial class DurableRuntimeSettingsService : BackgroundService, I
             var definition = RuntimeSettingCatalog.Require("Providers:Disabled");
             var disabled = (string[])(disabledRow == null ? FromBootstrap(definition) : FromRecord(disabledRow, definition)).Value;
             writes.Add(new("Providers:Disabled", string.Join(',', disabled.Where(item =>
-                allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(item) != providerId)), disabledRow?.Revision));
+                AppleMusicClient.NormalizeProviderId(item) != providerId)), disabledRow?.Revision));
         }
         if (writes.Count > 0)
             _ = await StageScopedBatchAsync(db, ownerUserId, writes, "source-use", actorUserId, cancellationToken);
@@ -934,7 +935,7 @@ public sealed partial class DurableRuntimeSettingsService : BackgroundService, I
         if (definition.Key is "Backend:ServiceCredentialReference" or "Admin:Oidc:ClientSecretReference" && (!Guid.TryParseExact(value, "D", out var reference) || reference == Guid.Empty))
             throw new ArgumentException("The backend credential reference must identify an encrypted service credential.");
         if (definition.Key is "LyricsPlus:BaseUrl" or "Backend:Url" &&
-            !allstarr.Core.Operations.OutboundRequestGuard.TryCreateConfiguredServiceUri(value, out _, out _))
+            !OutboundRequestGuard.TryCreateConfiguredServiceUri(value, out _, out _))
             throw new ArgumentException($"The {(definition.Key == "Backend:Url" ? "media-server" : "LyricsPlus")} URL must be an HTTP or HTTPS service URL without credentials, query or fragment.");
         if (definition.Key == "Library:PlaylistsDirectory" &&
             (value is "." or ".." || value.Contains('/') || value.Contains('\\') || value.Contains('\0')))

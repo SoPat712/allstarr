@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using allstarr.Core.Protocols;
 using allstarr.Models.Domain;
+using allstarr.Core.Providers.AppleMusicKit;
 
 namespace allstarr.Core.Caching;
 
@@ -13,7 +14,7 @@ internal static class ArtistArtworkCache
     private static readonly TimeSpan Retention = TimeSpan.FromDays(7);
     private static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
     private static string Key(string provider, string kind, string value) =>
-        CacheKeyBuilder.BuildProtocolMetadataKey(allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(provider), "artist-artwork", kind, value);
+        CacheKeyBuilder.BuildProtocolMetadataKey(AppleMusicClient.NormalizeProviderId(provider), "artist-artwork", kind, value);
     private static string Scope(ProtocolExecutionContext? protocol) =>
         protocol?.Actor?.EffectiveUserId is { } user ? $"{protocol.Protocol}:{protocol.BackendInstanceId}:{user}" : "public";
     private sealed record ImageHash(string Hash, List<string> Names);
@@ -86,8 +87,8 @@ internal static class ArtistArtworkCache
     private static bool IsCredited(Artist artist, Album album)
     {
         if (!string.IsNullOrWhiteSpace(artist.ExternalProvider) && !string.IsNullOrWhiteSpace(album.ExternalProvider) &&
-            !string.Equals(allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(artist.ExternalProvider),
-                allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(album.ExternalProvider), StringComparison.OrdinalIgnoreCase))
+            !string.Equals(AppleMusicClient.NormalizeProviderId(artist.ExternalProvider),
+                AppleMusicClient.NormalizeProviderId(album.ExternalProvider), StringComparison.OrdinalIgnoreCase))
             return false;
 
         if (!string.IsNullOrWhiteSpace(artist.ExternalId) &&
@@ -105,8 +106,8 @@ internal static class ArtistArtworkCache
     private static bool IsCredited(Artist artist, Song song)
     {
         if (!string.IsNullOrWhiteSpace(artist.ExternalProvider) && !string.IsNullOrWhiteSpace(song.ExternalProvider) &&
-            !string.Equals(allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(artist.ExternalProvider),
-                allstarr.Core.Providers.AppleMusicKit.AppleMusicClient.NormalizeProviderId(song.ExternalProvider), StringComparison.OrdinalIgnoreCase))
+            !string.Equals(AppleMusicClient.NormalizeProviderId(artist.ExternalProvider),
+                AppleMusicClient.NormalizeProviderId(song.ExternalProvider), StringComparison.OrdinalIgnoreCase))
             return false;
 
         if (!string.IsNullOrWhiteSpace(artist.ExternalId) &&

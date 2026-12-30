@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Storage;
+using allstarr.Models.Settings;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Caching;
@@ -81,7 +82,7 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly FileMediaCacheOptions _options;
     private readonly IPlatformClock _clock;
-    private readonly allstarr.Models.Settings.CacheSettings _settings;
+    private readonly CacheSettings _settings;
     private readonly ILogger<FileMediaApplicationCache> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private long _hits;
@@ -95,7 +96,7 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
         IConfiguration configuration,
         IPlatformClock clock,
         ILogger<FileMediaApplicationCache> logger,
-        Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.CacheSettings>? configuredSettings = null)
+        Microsoft.Extensions.Options.IOptions<CacheSettings>? configuredSettings = null)
         : this(
             FileMediaCacheOptions.FromConfiguration(configuration),
             clock,
@@ -108,7 +109,7 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
         FileMediaCacheOptions options,
         IPlatformClock clock,
         ILogger<FileMediaApplicationCache> logger,
-        Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.CacheSettings>? configuredSettings = null)
+        Microsoft.Extensions.Options.IOptions<CacheSettings>? configuredSettings = null)
     {
         _options = options;
         _settings = configuredSettings?.Value ?? new();
@@ -910,14 +911,14 @@ public sealed partial class FileMediaApplicationCache : IApplicationCache, IDisp
 public sealed partial class HybridApplicationCache(
     MemoryApplicationCache metadata,
     FileMediaApplicationCache media,
-    Microsoft.Extensions.Options.IOptions<allstarr.Models.Settings.CacheSettings>? configuredSettings = null,
+    Microsoft.Extensions.Options.IOptions<CacheSettings>? configuredSettings = null,
     ApplicationCacheActivityMetrics? activityMetrics = null,
     IDbContextFactory<AllstarrDbContext>? contextFactory = null,
     IPlatformClock? clock = null,
     ILogger<HybridApplicationCache>? logger = null, IApplicationCacheWriteObserver? writeObserver = null,
     IHttpContextAccessor? httpContextAccessor = null) : IApplicationCache
 {
-    private readonly allstarr.Models.Settings.CacheSettings _settings = configuredSettings?.Value ?? new();
+    private readonly CacheSettings _settings = configuredSettings?.Value ?? new();
     private readonly ApplicationCacheActivityMetrics _activity = activityMetrics ?? new();
     private DateTimeOffset Now => clock?.UtcNow ?? DateTimeOffset.UtcNow;
     public bool IsEnabled => metadata.IsEnabled || media.IsEnabled;
@@ -1138,7 +1139,7 @@ public sealed partial class HybridApplicationCache(
 
 public sealed class ApplicationCacheMaintenanceService(
     HybridApplicationCache cache,
-    ILogger<ApplicationCacheMaintenanceService> logger, allstarr.Core.Operations.BackgroundTaskActivity? taskActivity = null) : BackgroundService
+    ILogger<ApplicationCacheMaintenanceService> logger, BackgroundTaskActivity? taskActivity = null) : BackgroundService
 {
     // The full cleanup reads every sidecar several times. What it finds beyond expired entries only takes up space.
     internal static readonly TimeSpan FullEvery = TimeSpan.FromHours(6);

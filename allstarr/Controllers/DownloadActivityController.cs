@@ -6,6 +6,9 @@ using allstarr.Core.Storage;
 using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Mvc;
 using allstarr.Filters;
+using allstarr.Core.ManagedFiles;
+using allstarr.Core.Matching;
+using allstarr.Core.Settings;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Controllers;
@@ -25,9 +28,9 @@ public partial class DownloadActivityController : ControllerBase
     private readonly TimeProvider _timeProvider;
     private readonly IProtocolProviderGateway? _providerGateway;
     private readonly IHttpClientFactory? _httpClients;
-    private readonly Core.ManagedFiles.RecordingKeptFiles? _keptFiles;
+    private readonly RecordingKeptFiles? _keptFiles;
     private readonly AdminProtocolExecutionContextFactory? _protocolContexts;
-    private readonly Core.Settings.IEffectiveProviderPolicyResolver? _policies;
+    private readonly IEffectiveProviderPolicyResolver? _policies;
 
     public DownloadActivityController(
         IEnumerable<IPlaybackActivitySource> playbackSources,
@@ -40,9 +43,9 @@ public partial class DownloadActivityController : ControllerBase
         TimeProvider? timeProvider = null,
         IProtocolProviderGateway? providerGateway = null,
         IHttpClientFactory? httpClients = null,
-        Core.ManagedFiles.RecordingKeptFiles? keptFiles = null,
+        RecordingKeptFiles? keptFiles = null,
         AdminProtocolExecutionContextFactory? protocolContexts = null,
-        Core.Settings.IEffectiveProviderPolicyResolver? policies = null)
+        IEffectiveProviderPolicyResolver? policies = null)
     {
         _playbackSources = playbackSources.ToList();
         _metadataResolvers = metadataResolvers.ToList();
@@ -276,7 +279,7 @@ public partial class DownloadActivityController : ControllerBase
         if (_contextFactory == null) return false;
         await using var db = await _contextFactory.CreateDbContextAsync(token);
         var access = await _libraryAccess.ResolveAsync(viewer, token);
-        return await Core.Matching.LibraryTrackAccess.Query(db, viewer, access).AnyAsync(item => item.BackendItemId == itemId &&
+        return await LibraryTrackAccess.Query(db, viewer, access).AnyAsync(item => item.BackendItemId == itemId &&
             db.CanonicalRecordings.Any(recording => recording.Id == item.CanonicalRecordingId && recording.IsExplicit == false), token);
     }
 

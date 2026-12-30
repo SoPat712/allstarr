@@ -11,6 +11,9 @@ using allstarr.Services.Spotify;
 using allstarr.Core.Configuration;
 using allstarr.Core.Settings;
 using allstarr.Core.Capabilities;
+using allstarr.Core.Downloads;
+using allstarr.Core.Music;
+using allstarr.Core.Playback;
 
 namespace allstarr.Controllers;
 
@@ -490,20 +493,20 @@ public class ConfigController : ControllerBase
 
     private static readonly HashSet<string> CacheNeutralKeys = new(StringComparer.OrdinalIgnoreCase)
     {
-        allstarr.Core.Playback.MediaCapacityLimits.AudioKey,
-        allstarr.Core.Playback.MediaCapacityLimits.StreamsKey,
-        allstarr.Core.Playback.MediaCapacityLimits.ConversionsKey,
+        MediaCapacityLimits.AudioKey,
+        MediaCapacityLimits.StreamsKey,
+        MediaCapacityLimits.ConversionsKey,
         "Cache:MediaMaximumMegabytes",
         "Cache:MediaMaximumEntryMegabytes",
         "Cache:MediaCleanupFileLimit",
         // Translations are checked against this switch on every request; cached ones stay right either way.
         "Lyrics:Translation:Enabled",
         // These two only decide what is written into song files.
-        allstarr.Core.Music.ChosenLyricsFiles.SettingKey,
+        ChosenLyricsFiles.SettingKey,
         "Lyrics:JellyfinWordGap",
         "Deezer:MinRequestIntervalMs",
         "Qobuz:MinRequestIntervalMs",
-        allstarr.Core.Downloads.DownloadPacingSettings.SettingKey,
+        DownloadPacingSettings.SettingKey,
         "SpotifyApi:RateLimitDelayMs",
         "MusicBrainz:RateLimitMs",
         "Odesli:RateLimitMs",

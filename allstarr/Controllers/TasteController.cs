@@ -4,6 +4,7 @@ using allstarr.Core.Storage;
 using allstarr.Filters;
 using allstarr.Models.Domain;
 using allstarr.Services.Admin;
+using allstarr.Core.Playlists;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -54,7 +55,7 @@ public sealed class TasteController(TasteService taste, IDbContextFactory<Allsta
     public Task<IActionResult> SetPlaylistCounted(string playlistId, [FromBody] TastePlaylistRequest request, CancellationToken token) => ExecuteAsync(async user =>
     {
         await taste.SetPlaylistCountedAsync(user, playlistId, request.Counted,
-            HttpContext.RequestServices.GetService<allstarr.Core.Playlists.IBackendPlaylistTargetResolver>(), token);
+            HttpContext.RequestServices.GetService<IBackendPlaylistTargetResolver>(), token);
         return await taste.GetAsync(user, token);
     });
 

@@ -4,6 +4,7 @@ using allstarr.Core.Playlists.Smart;
 using allstarr.Core.Storage;
 using allstarr.Filters;
 using allstarr.Services.Admin;
+using allstarr.Core.Music;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -76,7 +77,7 @@ public sealed class SmartPlaylistsController(SmartPlaylistService playlists, IDb
         updatedAt = playlist.RefreshedAt,
         playlist.DefinitionUpdatedAt,
         playlistId = playlist.PlaylistId,
-        coverArtwork = Core.Music.MixCoverArt.Pick(playlist.Songs.Select(item => item.Song)).Select(song => song.Id).ToArray()
+        coverArtwork = MixCoverArt.Pick(playlist.Songs.Select(item => item.Song)).Select(song => song.Id).ToArray()
     };
 
     private async Task<IActionResult> ExecuteAsync(Func<UserRecord, Task<object>> action, CancellationToken token)

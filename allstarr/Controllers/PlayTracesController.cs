@@ -3,6 +3,7 @@ using allstarr.Core.Operations;
 using allstarr.Core.Playback;
 using allstarr.Filters;
 using allstarr.Services.Admin;
+using allstarr.Core.Storage;
 using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers;
@@ -62,7 +63,7 @@ public sealed class PlayTracesController(PlayTraceService traces, ITrackMatchRep
                 ? new ManualAuthorityRevision(trace.Resolution.AuthorityId.Value, trace.Resolution.AuthorityRevision ?? 0) : null);
             if (expected == null || expected.Id != authority.Id || expected.Revision != authority.Revision)
                 return Conflict(new { code = "match_changed", error = "The match changed. Refresh it before saving." });
-            var kind = authority.Decision == allstarr.Core.Storage.ManualOverrideDecision.Reject ? ManualTrackAuthorityKind.Rejection :
+            var kind = authority.Decision == ManualOverrideDecision.Reject ? ManualTrackAuthorityKind.Rejection :
                 authority.TargetProviderId == null ? ManualTrackAuthorityKind.LocalMatch : ManualTrackAuthorityKind.ProviderMatch;
             result = await matches.RematchManualAuthorityAsync(execution, snapshot, kind, expected.Id, expected.Revision,
                 HttpContext.TraceIdentifier, token, request.AuthorityScope);

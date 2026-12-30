@@ -1,5 +1,6 @@
 using System.Text.Json;
 using allstarr.Core.ClientApi;
+using allstarr.Core.Playlists;
 
 namespace allstarr.Core.ClientEvents;
 
@@ -18,10 +19,10 @@ public sealed record ClientEvent(string Type, string Key, string Json)
     public static ClientEvent Lyrics(string itemId, object revision) => Create("lyrics.updated", itemId, new { itemId, revision });
     // The mix's Jellyfin playlist id comes along so apps that read mixes as playlists can refresh them.
     public static ClientEvent Mix(Guid mixId) => Create("mix.updated", mixId.ToString("D"),
-        new { mixId, playlistId = Core.Playlists.PlaylistVirtualizationService.CreateProtocolId(mixId) });
+        new { mixId, playlistId = PlaylistVirtualizationService.CreateProtocolId(mixId) });
     // A listener's smart playlist or designed mix holds different songs, or is gone.
     public static ClientEvent SmartPlaylist(Guid id) => Create("smartPlaylist.updated", id.ToString("D"),
-        new { smartPlaylistId = "sp_" + id.ToString("N"), playlistId = Core.Playlists.PlaylistVirtualizationService.CreateProtocolId(id) });
+        new { smartPlaylistId = "sp_" + id.ToString("N"), playlistId = PlaylistVirtualizationService.CreateProtocolId(id) });
     public static ClientEvent Releases(int count) => Create("releases.updated", "inbox", new { count });
     public static ClientEvent Preferences(string field) => Create("preferences.updated", field, new { field });
     public static ClientEvent Playback(string itemId) => Create("playback.updated", itemId, new { itemId });

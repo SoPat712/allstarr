@@ -111,7 +111,7 @@ public sealed class ClientEventChanges(IDbContextFactory<AllstarrDbContext> fact
             else
             {
                 var action = await db.FavoriteActions.AsNoTracking().SingleOrDefaultAsync(item => item.EventId == state.LastEventId && item.ActionType == "download");
-                var keep = allstarr.Core.ClientApi.ItemDetailsKeep.For(action);
+                var keep = ItemDetailsKeep.For(action);
                 value = keep.State;
                 waitingUntil = keep.WaitingUntil;
             }

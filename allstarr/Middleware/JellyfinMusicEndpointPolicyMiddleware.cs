@@ -43,7 +43,7 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
 
         var imagePath = context.Request.Path.Value?.Split('/', StringSplitOptions.RemoveEmptyEntries) ?? [];
         if ((HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)) &&
-            !allstarr.Filters.JellyfinAuthFilter.HasClientCredentials(context.Request) &&
+            !JellyfinAuthFilter.HasClientCredentials(context.Request) &&
             (PlaylistVirtualizationService.TryParseProtocolId(referencedItemId, out _) ||
              JellyfinMusicEndpointPolicy.IsSynthesizedMusicItemId(referencedItemId ?? "")) &&
             IsItemImage(imagePath) &&
@@ -95,7 +95,7 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
             // Apps load covers without a sign-in, which Jellyfin serves to anyone. Without a media-server key of its own
             // Allstarr can't look the item up then, so Jellyfin answers for the picture itself.
             if (!allowed && known is { ItemType: null, Status: StatusCodes.Status401Unauthorized } && IsRead(context.Request) &&
-                IsItemImage(imagePath) && !allstarr.Filters.JellyfinAuthFilter.HasClientCredentials(context.Request)) allowed = true;
+                IsItemImage(imagePath) && !JellyfinAuthFilter.HasClientCredentials(context.Request)) allowed = true;
             if (!allowed && known is { ItemType: null, Status: not StatusCodes.Status403Forbidden })
             {
                 // The media server knows no such item, or not this sign-in. Apps tell those apart from a refusal: a 401
@@ -190,7 +190,7 @@ public sealed class JellyfinMusicEndpointPolicyMiddleware(
     private static IHeaderDictionary? ListenerHeaders(HttpRequest request)
     {
         if (AuthHeaderHelper.HasAuthentication(request.Headers)) return request.Headers;
-        var token = allstarr.Filters.JellyfinAuthFilter.QueryCredential(request);
+        var token = JellyfinAuthFilter.QueryCredential(request);
         return token == null ? null : new HeaderDictionary { ["X-Emby-Token"] = token };
     }
 

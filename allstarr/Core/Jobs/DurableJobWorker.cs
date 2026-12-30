@@ -1,5 +1,7 @@
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;
+using allstarr.Core.Downloads;
+using allstarr.Core.ManagedFiles;
 
 namespace allstarr.Core.Jobs;
 
@@ -34,7 +36,7 @@ public sealed class DurableJobWorker : BackgroundService
     private readonly IServiceProvider _services;
     private readonly IReadOnlyDictionary<string, IDurableJobHandler> _handlers;
     private readonly ILogger<DurableJobWorker> _logger;
-    private readonly allstarr.Core.ManagedFiles.ManagedStorageRecovery? _storageRecovery;
+    private readonly ManagedStorageRecovery? _storageRecovery;
     private readonly string _workerId =
         $"{Environment.MachineName}:{Environment.ProcessId}:{Guid.NewGuid():N}";
 
@@ -45,7 +47,7 @@ public sealed class DurableJobWorker : BackgroundService
         IServiceProvider services,
         IEnumerable<IDurableJobHandler> handlers,
         ILogger<DurableJobWorker> logger,
-        allstarr.Core.ManagedFiles.ManagedStorageRecovery? storageRecovery = null)
+        ManagedStorageRecovery? storageRecovery = null)
     {
         _queue = queue;
         _options = options;
@@ -85,7 +87,7 @@ public sealed class DurableJobWorker : BackgroundService
                 await MonitorCurrentExecutionsAsync(active, stoppingToken);
                 var eligibleTypes = GetEligibleTypes(active);
                 if (_storageRecovery != null && await _storageRecovery.IsPendingAsync(stoppingToken))
-                    eligibleTypes = eligibleTypes.Where(type => type == allstarr.Core.ManagedFiles.ManagedStorageRecovery.JobType).ToArray();
+                    eligibleTypes = eligibleTypes.Where(type => type == ManagedStorageRecovery.JobType).ToArray();
                 if (eligibleTypes.Length == 0)
                 {
                     await WaitForProgressAsync(active, stoppingToken);
@@ -160,7 +162,7 @@ public sealed class DurableJobWorker : BackgroundService
     }
 
     private int TypeLimit(string type) =>
-        type == allstarr.Core.Downloads.AudioQualityCheckJobHandler.Type ? 1 :
+        type == AudioQualityCheckJobHandler.Type ? 1 :
         _options.TypeConcurrencyLimits.TryGetValue(type, out var configured)
             ? configured
             : 1;

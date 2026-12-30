@@ -1,3 +1,6 @@
+using allstarr.Core.Capabilities;
+using allstarr.Core.Music;
+
 namespace allstarr.Models.Domain;
 
 public sealed class Song
@@ -17,7 +20,7 @@ public sealed class Song
     }
 
     [System.Text.Json.Serialization.JsonIgnore]
-    public List<allstarr.Core.Capabilities.ProviderExternalResourceId> SearchRoutes { get; set; } = [];
+    public List<ProviderExternalResourceId> SearchRoutes { get; set; } = [];
 
     public string Title { get; set; } = string.Empty;
     public List<string> AlternateTitles { get; set; } = [];
@@ -50,9 +53,9 @@ public sealed class Song
     public string? Upc { get; set; }
     public string? MusicalKey { get; set; }
     public string? Notes { get; set; }
-    public allstarr.Core.Capabilities.ProviderReplayGain? ReplayGain { get; set; }
+    public ProviderReplayGain? ReplayGain { get; set; }
     /// <summary>Where the song fades in and out, measured from a complete copy Allstarr read.</summary>
-    public allstarr.Core.Music.TrackTransitions? Transitions { get; set; }
+    public TrackTransitions? Transitions { get; set; }
     public List<string> Genres { get; set; } = [];
     public int? Year { get; set; }
     public string? Genre { get; set; }

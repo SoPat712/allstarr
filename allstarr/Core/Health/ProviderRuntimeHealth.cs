@@ -511,7 +511,7 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
                 if (busy && retryAfter is { } told && told > TimeSpan.Zero)
                     cooldown = TimeSpan.FromSeconds(Math.Min(told.TotalSeconds, 86400));
                 var background = passive && key.Capability == ProviderCapabilities.Metadata &&
-                    allstarr.Core.Capabilities.ProviderRequestPriority.IsBackground;
+                    ProviderRequestPriority.IsBackground;
                 var listenerFailures = success ? 0 : Math.Min((withinWindow ? previous!.ListenerFailures : 0) + (background ? 0 : 1),
                     _options.FailureThreshold);
                 var pausedForListeners = comparable && IsCircuitOpen(previous!) && !previous!.PausedForBackgroundOnly;
@@ -637,7 +637,7 @@ public sealed class ProviderRuntimeHealth : IProviderOutcomeObserver, ILyricsOut
         }
         var current = Get(Key(providerId, accountId, capability.ToString()));
         var open = current?.RetryAfter > _clock.UtcNow &&
-            !(current.PausedForBackgroundOnly && !allstarr.Core.Capabilities.ProviderRequestPriority.IsBackground);
+            !(current.PausedForBackgroundOnly && !ProviderRequestPriority.IsBackground);
         // A refused sign-in stays refused until it is renewed or works again, however old the answer is.
         var refused = accountId.HasValue && GetForDisplay(Key(providerId, accountId, capability.ToString())) is
         { ReauthenticationRequired: true } last ? last.AccountRevision : null;

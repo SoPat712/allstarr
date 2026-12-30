@@ -1,3 +1,5 @@
+using allstarr.Core.Protocols;
+
 namespace allstarr.Models.Scrobbling;
 
 public record ScrobbleTrack
@@ -6,7 +8,7 @@ public record ScrobbleTrack
     public required string Title
     {
         get => _title;
-        init => _title = allstarr.Core.Protocols.ExternalTrackPresentation.StripBestVersionPrefix(value);
+        init => _title = ExternalTrackPresentation.StripBestVersionPrefix(value);
     }
     public required string Artist { get; init; }
     public string? Album { get; init; }

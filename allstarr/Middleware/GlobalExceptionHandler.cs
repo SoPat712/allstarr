@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.WebUtilities;
 using allstarr.Services.Admin;
+using allstarr.Core.ClientApi;
 
 namespace allstarr.Middleware;
 
@@ -45,7 +46,7 @@ public class GlobalExceptionHandler : IExceptionHandler
             else
                 _logger.LogError(exception, "Client request failed");
             if (!httpContext.Response.HasStarted)
-                await allstarr.Core.ClientApi.ClientApiError.WriteAsync(httpContext, 503);
+                await ClientApiError.WriteAsync(httpContext, 503);
             return true;
         }
 

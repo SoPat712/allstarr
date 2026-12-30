@@ -9,6 +9,8 @@ using allstarr.Services.Lyrics;
 using allstarr.Core.Downloads;
 using allstarr.Core.Jobs;
 using allstarr.Models.Settings;
+using allstarr.Core.ManagedFiles;
+using allstarr.Core.Settings;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -32,10 +34,10 @@ public partial class DownloadsController : ControllerBase
     private readonly IProviderRegistry? _providerRegistry;
     private readonly IDbContextFactory<AllstarrDbContext>? _contextFactory;
     private readonly AdminProtocolExecutionContextFactory? _protocolContexts;
-    private readonly Core.ManagedFiles.RecordingKeptFiles? _kept;
-    private readonly Core.Downloads.ManagedTrackPlacementOptions? _placement;
+    private readonly RecordingKeptFiles? _kept;
+    private readonly ManagedTrackPlacementOptions? _placement;
     private readonly IOptions<SubsonicSettings>? _playbackSettings;
-    private readonly Core.Settings.IEffectiveProviderPolicyResolver? _policies;
+    private readonly IEffectiveProviderPolicyResolver? _policies;
 
     public DownloadsController(
         ILogger<DownloadsController> logger,
@@ -44,10 +46,10 @@ public partial class DownloadsController : ControllerBase
         IProviderRegistry? providerRegistry = null,
         IDbContextFactory<AllstarrDbContext>? contextFactory = null,
         AdminProtocolExecutionContextFactory? protocolContexts = null,
-        Core.ManagedFiles.RecordingKeptFiles? kept = null,
-        Core.Downloads.ManagedTrackPlacementOptions? placement = null,
+        RecordingKeptFiles? kept = null,
+        ManagedTrackPlacementOptions? placement = null,
         IOptions<SubsonicSettings>? playbackSettings = null,
-        Core.Settings.IEffectiveProviderPolicyResolver? policies = null)
+        IEffectiveProviderPolicyResolver? policies = null)
     {
         _logger = logger;
         _configuration = configuration;
@@ -321,7 +323,7 @@ public partial class DownloadsController : ControllerBase
                     var encoded = System.Text.Json.JsonSerializer.Serialize(previous);
                     var moved = await db.DownloadedSongMappings.AsNoTracking().Where(item => item.CacheIdentityJson != null &&
                         item.CacheIdentityJson.Contains(encoded)).ToArrayAsync(cancellationToken);
-                    sourcePath = moved.FirstOrDefault(item => Core.ManagedFiles.RecordingKeptFiles.CachedMoveSource(item) == previous)?.LocalPath ?? sourcePath;
+                    sourcePath = moved.FirstOrDefault(item => RecordingKeptFiles.CachedMoveSource(item) == previous)?.LocalPath ?? sourcePath;
                     if (sourcePath.Length > 0) break;
                 }
                 if (sourcePath.Length == 0 && !found) return NotFound(new { error = "Cached file not found" });
@@ -329,18 +331,18 @@ public partial class DownloadsController : ControllerBase
             }
             if (ownership?.Mapping is not { } mapping)
                 return Conflict(new { error = "Only indexed Allstarr cache files can be kept" });
-            if (!Core.Downloads.DownloadedSongMappingScope.TryResolve(mapping, out var mappingScope))
+            if (!DownloadedSongMappingScope.TryResolve(mapping, out var mappingScope))
                 return Conflict(new { error = "The cached track's account scope changed. Refresh the list and try again." });
             if (mapping.ProviderAccountId is { } accountId)
             {
                 var account = await db.ProviderAccounts.AsNoTracking().SingleOrDefaultAsync(item => item.Id == accountId &&
                     item.ProviderId == mapping.ProviderId, cancellationToken);
                 if (account == null || account.OwnerUserId != null && account.OwnerUserId != context.Principal!.UserId ||
-                    mappingScope.Representation == Core.Downloads.DownloadedSongRepresentation.Original &&
+                    mappingScope.Representation == DownloadedSongRepresentation.Original &&
                     mappingScope.SourceAccountRevision != account.Revision)
                     return StatusCode(403, new { error = "This cached track belongs to another account. Choose a track available to your account." });
             }
-            if (ownership.ExplicitlyKept && Core.ManagedFiles.RecordingKeptFiles.CachedMoveSource(mapping) is { } original &&
+            if (ownership.ExplicitlyKept && RecordingKeptFiles.CachedMoveSource(mapping) is { } original &&
                 !System.IO.File.Exists(original) &&
                 await _kept.FindBySourceAsync(context.RequireActor(), new(mapping.ProviderId, ProviderResourceKind.Track, mapping.ExternalId), cancellationToken) != null)
                 return Ok(new { success = true, queued = false, message = "Moved to Kept." });
@@ -444,10 +446,10 @@ public partial class DownloadsController : ControllerBase
                     }
                 }
                 var placement = imported.Length == 0 ? null :
-                    HttpContext.RequestServices.GetRequiredService<Core.ManagedFiles.FilePlacementService>();
+                    HttpContext.RequestServices.GetRequiredService<FilePlacementService>();
                 foreach (var item in imported)
                 {
-                    var record = Core.ManagedFiles.EfManagedFileOwnershipStore.Map(item.File)!;
+                    var record = EfManagedFileOwnershipStore.Map(item.File)!;
                     await using var input = placement!.OpenOwnedPlaybackRead(record, HttpContext.RequestAborted);
                     var leaf = Path.GetFileName(record.CanonicalPath).Replace('\\', '_');
                     var entry = archive.CreateEntry($"imported/{record.Id:N}/{leaf}");
@@ -643,7 +645,7 @@ public partial class DownloadsController : ControllerBase
             .Where(item => item.RemovedAt == null && paths.Contains(item.CanonicalPath))
             .ToListAsync(cancellationToken);
         var fileIds = managed.Select(item => item.Id).ToArray();
-        var qualityRows = await (from route in db.Set<Core.ManagedFiles.RecordingKeptRouteEntity>().AsNoTracking()
+        var qualityRows = await (from route in db.Set<RecordingKeptRouteEntity>().AsNoTracking()
                                  join artifact in db.Set<ProviderDownloadArtifactEntity>().AsNoTracking() on route.SourceArtifactId equals artifact.Id
                                  where fileIds.Contains(route.ManagedFileId)
                                  orderby route.CreatedAt, route.CanonicalRecordingId
@@ -663,7 +665,7 @@ public partial class DownloadsController : ControllerBase
         var administrator = session is { IsAdministrator: true } && owner != null && await db.Users.AsNoTracking().AnyAsync(item =>
             item.Id == owner && item.Enabled && item.IsAdmin && item.BackendType == backendType &&
             item.BackendInstanceId == session.BackendInstanceId && item.BackendPrincipalId == session.UserId, cancellationToken);
-        var importedFiles = await db.Set<Core.ManagedFiles.LegacyMediaAdoptionRecord>().AsNoTracking()
+        var importedFiles = await db.Set<LegacyMediaAdoptionRecord>().AsNoTracking()
             .Where(item => fileIds.Contains(item.ManagedFileId)).Select(item => item.ManagedFileId).ToArrayAsync(cancellationToken);
         var prefix = $"keep:user:{owner:N}:";
         var keptFiles = owner == null ? [] : await db.ManagedFileReferences.AsNoTracking()
@@ -683,15 +685,15 @@ public partial class DownloadsController : ControllerBase
                 route == null ? null : new(ReadKeptMetadata(route.DisplayMetadataJson),
                     sourceKnown ? route.ProviderId : null, sourceKnown ? route.SourceExternalTrackId : null),
                 administrator && _placement != null && route != null && file is { IsManaged: true, OwnerUserId: null, SourceJobId: null } &&
-                    file.RootId == _placement.RootId && file.ScopeKey == Core.ManagedFiles.ManagedFileScopeKey.Create(null, _placement.RootId) &&
+                    file.RootId == _placement.RootId && file.ScopeKey == ManagedFileScopeKey.Create(null, _placement.RootId) &&
                     file.TargetRootPath == Path.GetFullPath(_placement.RootPath) && !importedFiles.Contains(file.Id));
         }, PathComparer);
     }
 
-    private static Core.ManagedFiles.KeptRecordingMetadata? ReadKeptMetadata(string? json)
+    private static KeptRecordingMetadata? ReadKeptMetadata(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
-        try { return System.Text.Json.JsonSerializer.Deserialize<Core.ManagedFiles.KeptRecordingMetadata>(json); }
+        try { return System.Text.Json.JsonSerializer.Deserialize<KeptRecordingMetadata>(json); }
         catch (System.Text.Json.JsonException) { return null; }
     }
 
@@ -882,7 +884,7 @@ public partial class DownloadsController : ControllerBase
     private sealed record StorageRoot(string Key, string Path);
 
     private sealed record DownloadOwnership(
-        Core.Downloads.DownloadedSongMappingEntity? Mapping,
+        DownloadedSongMappingEntity? Mapping,
         int? ReferenceCount,
         Guid? ManagedFileId,
         bool ExplicitlyKept,
@@ -891,7 +893,7 @@ public partial class DownloadsController : ControllerBase
         KeptDownloadMetadata? Kept = null,
         bool CanDeleteKeptCopy = false);
 
-    private sealed record KeptDownloadMetadata(Core.ManagedFiles.KeptRecordingMetadata? Metadata,
+    private sealed record KeptDownloadMetadata(KeptRecordingMetadata? Metadata,
         string? Provider, string? ExternalId);
 
     private sealed record ManagedDownloadFile(

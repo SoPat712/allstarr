@@ -1,55 +1,69 @@
+using allstarr.Controllers;
+using allstarr.Controllers.ClientApiV2;
 using allstarr.Core.Artwork;
+using allstarr.Core.AudioMuse;
 using allstarr.Core.Caching;
-using allstarr.Providers.ListenBrainz;
-using allstarr.Models.Settings;
-using allstarr.Core.Providers.Qobuz;
-using allstarr.Core.Providers.ArtistGrid;
-using allstarr.Core.Providers.Monochrome;
-using allstarr.Core.Providers.Tidal;
-using allstarr.Services.AppleMusic;
-using allstarr.Services.Local;
-using allstarr.Services.Validation;
-using allstarr.Services.Subsonic;
-using allstarr.Core.Protocols.Subsonic;
-using allstarr.Services.Jellyfin;
-using allstarr.Services.Common;
-using allstarr.Services.Admin;
-using allstarr.Services.Lyrics;
-using allstarr.Services.Scrobbling;
-using allstarr.Middleware;
-using allstarr.Filters;
-using allstarr.Core.Storage;
-using allstarr.Core.Secrets;
-using allstarr.Core.Identity;
-using allstarr.Core.Jobs;
-using allstarr.Core.Health;
 using allstarr.Core.Capabilities;
-using allstarr.Core.Matching;
-using allstarr.Core.Music;
-using allstarr.Core.Operations;
-using allstarr.Core.Providers.Deezer;
-using allstarr.Core.Providers.Spotify;
-using allstarr.Core.Providers.AppleMusicKit;
-using allstarr.Core.Providers.LastFm;
-using allstarr.Core.Providers;
-using allstarr.Core.Providers.Lyrics;
-using allstarr.Core.Protocols;
-using allstarr.Core.Protocols.Jellyfin;
-using allstarr.Core.Playlists;
-using allstarr.Core.Extensions;
-using allstarr.Core.Enrichment;
-using allstarr.Core.Favorites;
-using allstarr.Core.ManagedFiles;
-using allstarr.Core.Intelligence;
-using allstarr.Core.Downloads;
-using allstarr.Core.Playback;
-using allstarr.Core.Settings;
-using allstarr.Core.Configuration;
 using allstarr.Core.ClientApi;
 using allstarr.Core.ClientApiV2;
+using allstarr.Core.ClientEvents;
+using allstarr.Core.Configuration;
+using allstarr.Core.Downloads;
+using allstarr.Core.Enrichment;
+using allstarr.Core.Extensions;
+using allstarr.Core.Favorites;
+using allstarr.Core.Health;
+using allstarr.Core.Identity;
+using allstarr.Core.Intelligence;
+using allstarr.Core.Jobs;
+using allstarr.Core.ManagedFiles;
+using allstarr.Core.Matching;
+using allstarr.Core.Migrations;
+using allstarr.Core.Music;
+using allstarr.Core.Notifications;
+using allstarr.Core.Operations;
+using allstarr.Core.Playback;
+using allstarr.Core.Playlists;
+using allstarr.Core.Playlists.Smart;
+using allstarr.Core.Protocols;
+using allstarr.Core.Protocols.Jellyfin;
+using allstarr.Core.Protocols.Subsonic;
+using allstarr.Core.Providers;
+using allstarr.Core.Providers.AppleMusicKit;
+using allstarr.Core.Providers.ArtistGrid;
+using allstarr.Core.Providers.Charts;
+using allstarr.Core.Providers.Deezer;
+using allstarr.Core.Providers.LastFm;
+using allstarr.Core.Providers.ListenBrainz;
+using allstarr.Core.Providers.Lyrics;
+using allstarr.Core.Providers.Monochrome;
+using allstarr.Core.Providers.Qobuz;
+using allstarr.Core.Providers.Spotify;
+using allstarr.Core.Providers.Tidal;
+using allstarr.Core.Releases;
+using allstarr.Core.Secrets;
+using allstarr.Core.Settings;
+using allstarr.Core.Storage;
+using allstarr.Core.Storage.Invariants;
+using allstarr.Core.Wanted;
+using allstarr.Filters;
+using allstarr.Middleware;
+using allstarr.Models.Settings;
+using allstarr.Providers.ListenBrainz;
+using allstarr.Services.Admin;
+using allstarr.Services.AppleMusic;
+using allstarr.Services.Common;
+using allstarr.Services.Jellyfin;
+using allstarr.Services.Local;
+using allstarr.Services.Lyrics;
+using allstarr.Services.MusicBrainz;
+using allstarr.Services.Scrobbling;
+using allstarr.Services.Spotify;
+using allstarr.Services.Subsonic;
+using allstarr.Services.Validation;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.Extensions.Http;
 using Microsoft.AspNetCore.OpenApi;
+using Microsoft.Extensions.Http;
 using Microsoft.OpenApi;
 using System.Net;
 
@@ -80,17 +94,17 @@ builder.Services.AddDurableRuntimeSettings();
 builder.Services.AddEncryptedSecretStore(builder.Configuration);
 builder.Services.AddSingleton<ILegacyAccountVerifier, LegacyAccountVerifier>();
 builder.Services.AddSingleton<allstarr.Core.Configuration.LegacyEnvMigrationService>();
-builder.Services.AddSingleton<allstarr.Core.Configuration.OnboardingStateService>();
+builder.Services.AddSingleton<OnboardingStateService>();
 builder.Services.AddSingleton<MountedLegacyEnvironment>();
 builder.Services.AddSingleton<IBackendConnectionVerifier, BackendConnectionVerifier>();
 builder.Services.AddSingleton<BackendSetupService>();
-builder.Services.AddSingleton<allstarr.Core.Configuration.BackendDiscovery>();
+builder.Services.AddSingleton<BackendDiscovery>();
 builder.Services.AddSingleton<AdminOidcSettingsService>();
 builder.Services.AddSingleton<LinkServiceKeySettingsService>();
-builder.Services.AddSingleton<allstarr.Core.AudioMuse.AudioMuseSettings>();
-builder.Services.AddSingleton<allstarr.Core.AudioMuse.AudioMuseClient>();
-builder.Services.AddSingleton<allstarr.Core.AudioMuse.AudioMuseDiscovery>();
-builder.Services.AddSingleton<allstarr.Core.Music.SoundProfileService>();
+builder.Services.AddSingleton<AudioMuseSettings>();
+builder.Services.AddSingleton<AudioMuseClient>();
+builder.Services.AddSingleton<AudioMuseDiscovery>();
+builder.Services.AddSingleton<SoundProfileService>();
 builder.Services.AddPlatformIdentity(builder.Configuration);
 builder.Services.AddSingleton<TrackMatchPolicy>();
 builder.Services.AddProtocolExecution(builder.Configuration);
@@ -113,26 +127,26 @@ builder.Services.AddSingleton<LegacyMediaImport>();
 builder.Services.AddSingleton<IDurableJobHandler, LegacyMediaImportJobHandler>();
 builder.Services.AddProviderDownloadArtifacts(builder.Configuration);
 builder.Services.AddSingleton<PromotionRoots>();
-builder.Services.AddSingleton<allstarr.Core.Matching.LibraryDuplicates>();
+builder.Services.AddSingleton<LibraryDuplicates>();
 // Better copies are proposals only; a swap needs the song's listener to approve it in the dashboard.
-builder.Services.AddSingleton<allstarr.Core.Matching.ILibraryBetterCopyAudio, allstarr.Core.Matching.LibraryBetterCopyAudio>();
-builder.Services.AddSingleton<allstarr.Core.Matching.ILibraryBetterCopyDownloads, allstarr.Core.Matching.LibraryBetterCopyDownloads>();
-builder.Services.AddSingleton<allstarr.Core.Matching.LibraryBetterCopies>();
-builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Matching.LibraryBetterCopyScanJobHandler>();
-builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Matching.LibraryBetterCopyReplaceJobHandler>();
+builder.Services.AddSingleton<ILibraryBetterCopyAudio, LibraryBetterCopyAudio>();
+builder.Services.AddSingleton<ILibraryBetterCopyDownloads, LibraryBetterCopyDownloads>();
+builder.Services.AddSingleton<LibraryBetterCopies>();
+builder.Services.AddSingleton<IDurableJobHandler, LibraryBetterCopyScanJobHandler>();
+builder.Services.AddSingleton<IDurableJobHandler, LibraryBetterCopyReplaceJobHandler>();
 // Frozen for 3.0 (see LibraryBetterCopies.Offered): the weekly scan isn't scheduled. The job handlers stay so a scan or
 // swap queued before the freeze still finishes.
-if (allstarr.Core.Matching.LibraryBetterCopies.Offered)
-    builder.Services.AddUpkeepTask<allstarr.Core.Matching.LibraryBetterCopyScanUpkeep>();
-builder.Services.AddSingleton<allstarr.Core.Music.LibraryFileLyrics>();
+if (LibraryBetterCopies.Offered)
+    builder.Services.AddUpkeepTask<LibraryBetterCopyScanUpkeep>();
+builder.Services.AddSingleton<LibraryFileLyrics>();
 builder.Services.AddLibraryFileDamage();
-builder.Services.AddSingleton<allstarr.Core.Music.JellyfinItemLyrics>();
-builder.Services.AddSingleton<allstarr.Core.Music.AddedSongLyrics>();
-builder.Services.AddSingleton<allstarr.Core.Music.ChosenLyricsFiles>();
-builder.Services.AddSingleton<IDurableJobHandler>(provider => provider.GetRequiredService<allstarr.Core.Music.ChosenLyricsFiles>());
+builder.Services.AddSingleton<JellyfinItemLyrics>();
+builder.Services.AddSingleton<AddedSongLyrics>();
+builder.Services.AddSingleton<ChosenLyricsFiles>();
+builder.Services.AddSingleton<IDurableJobHandler>(provider => provider.GetRequiredService<ChosenLyricsFiles>());
 // Songs without lyrics and albums without a cover are only listed and suggested for; approved lyrics go through the line above.
-builder.Services.AddSingleton<allstarr.Core.Music.LibraryMissingLyrics>();
-builder.Services.AddSingleton<allstarr.Core.Music.LibraryMissingCovers>();
+builder.Services.AddSingleton<LibraryMissingLyrics>();
+builder.Services.AddSingleton<LibraryMissingCovers>();
 builder.Services.AddSingleton<PromotionLibraryFolders>();
 builder.Services.AddSingleton<PromotionProfiles>();
 builder.Services.AddSingleton<PromotionNamingPreviewService>();
@@ -145,23 +159,23 @@ builder.Services.AddSingleton<IDurableJobHandler, PromotionDownloadJobHandler>()
 builder.Services.AddSingleton<IDurableJobHandler>(provider => provider.GetRequiredService<LibraryPromotionService>());
 builder.Services.AddSingleton<SongReplacements>();
 builder.Services.AddSingleton<IDurableJobHandler>(provider => provider.GetRequiredService<SongReplacements>());
-builder.Services.AddSingleton<allstarr.Core.Wanted.IWantedPlaylistSource, allstarr.Core.Wanted.ProjectedWantedPlaylists>();
-builder.Services.AddSingleton<allstarr.Core.Wanted.WantedSongs>();
-builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Wanted.WantedSongsJobHandler>();
-builder.Services.AddUpkeepTask<allstarr.Core.Wanted.WantedSongsUpkeep>();
+builder.Services.AddSingleton<IWantedPlaylistSource, ProjectedWantedPlaylists>();
+builder.Services.AddSingleton<WantedSongs>();
+builder.Services.AddSingleton<IDurableJobHandler, WantedSongsJobHandler>();
+builder.Services.AddUpkeepTask<WantedSongsUpkeep>();
 builder.Services.AddFavoriteActions();
-builder.Services.AddSingleton<allstarr.Core.Releases.NewReleasesService>();
-builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Releases.NewReleasesJobHandler>();
+builder.Services.AddSingleton<NewReleasesService>();
+builder.Services.AddSingleton<IDurableJobHandler, NewReleasesJobHandler>();
 // Release announcements go nowhere until a notifications feature replaces this registration.
-builder.Services.AddSingleton<allstarr.Core.Releases.IReleaseNotifications, allstarr.Core.Notifications.ReleaseNotifications>();
-builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Releases.ReleaseAdditionJob>();
+builder.Services.AddSingleton<IReleaseNotifications, ReleaseNotifications>();
+builder.Services.AddSingleton<IDurableJobHandler, ReleaseAdditionJob>();
 builder.Services.AddSingleton<IScopedRecommendationAccountAccessor, ScopedRecommendationAccountAccessor>();
 builder.Services.AddListeningHistoryImport(builder.Configuration);
-builder.Services.AddSingleton<allstarr.Core.Music.ProviderUserDataStore>();
+builder.Services.AddSingleton<ProviderUserDataStore>();
 builder.Services.AddDurablePlaybackSignals();
 builder.Services.AddPlaylistOrchestration();
-builder.Services.AddSingleton<allstarr.Core.Migrations.CollectionMigrationService>();
-builder.Services.AddSingleton<allstarr.Core.Jobs.IDurableJobHandler>(provider => provider.GetRequiredService<allstarr.Core.Migrations.CollectionMigrationService>());
+builder.Services.AddSingleton<CollectionMigrationService>();
+builder.Services.AddSingleton<IDurableJobHandler>(provider => provider.GetRequiredService<CollectionMigrationService>());
 builder.Services.AddExtensionControlPlane();
 builder.Services.AddHostedService<ProviderAccountNameNormalizer>();
 builder.Services.AddPlatformOperations(builder.Configuration);
@@ -176,9 +190,9 @@ builder.Services.AddHostedService<AuditEventRetentionService>();
 builder.Services.AddSingleton<ProblemAlertService>();
 builder.Services.AddSingleton<IProblemDiskSampler, ProblemDiskSampler>();
 builder.Services.AddHostedService<ProblemAlertMonitor>();
-builder.Services.AddSingleton<allstarr.Core.Notifications.ListenerNotificationService>();
-builder.Services.AddSingleton<allstarr.Core.Notifications.IListenerNotifications>(provider =>
-    provider.GetRequiredService<allstarr.Core.Notifications.ListenerNotificationService>());
+builder.Services.AddSingleton<ListenerNotificationService>();
+builder.Services.AddSingleton<IListenerNotifications>(provider =>
+    provider.GetRequiredService<ListenerNotificationService>());
 builder.Services.AddSingleton<IDurableJobHandler, ProblemAlertDeliveryHandler>();
 builder.Services.AddHttpClient("problem-alerts", client => client.Timeout = TimeSpan.FromSeconds(10))
     .RemoveAllLoggers().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, MaxResponseHeadersLength = 16 });
@@ -331,14 +345,14 @@ builder.Services.AddControllers()
     });
 builder.Services.AddAdminSignInRateLimiting();
 // A media server that never answers must not hold a sign-in for HttpClient's own 100 seconds.
-builder.Services.AddHttpClient(allstarr.Controllers.AdminAuthController.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddHttpClient(AdminAuthController.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(30));
 
 builder.Services.AddHttpClient();
 builder.Services.ConfigureAll<Microsoft.Extensions.Http.HttpClientFactoryOptions>(options => options.HttpMessageHandlerBuilderActions.Add(http =>
     http.AdditionalHandlers.Add(new RequestTimingHandler(http.Name is "JellyfinBackend" or "SubsonicBackend" or "BackendLibraryAccess" or
         "JellyfinLibraryCatalog" or "SubsonicLibraryCatalog" or "MatchLibrary" or "JellyfinLibraryRefresh" or "SubsonicLibraryRefresh" or
         LibraryBackendBrandResolver.HttpClientName or BackendConnectionVerifier.HttpClientName))));
-builder.Services.ConfigureHttpClientDefaults(client => client.AddHttpMessageHandler(() => new allstarr.Core.Intelligence.HistoryRequestBudgetHandler()));
+builder.Services.ConfigureHttpClientDefaults(client => client.AddHttpMessageHandler(() => new HistoryRequestBudgetHandler()));
 builder.Services.Configure<OdesliSettings>(builder.Configuration.GetSection("Odesli"));
 builder.Services.Configure<MusicLinkSettings>(builder.Configuration.GetSection("MusicLink"));
 builder.Services.Configure<SongPortSettings>(builder.Configuration.GetSection("SongPort"));
@@ -381,8 +395,8 @@ builder.Services.ConfigureHttpClientDefaults(client => client.ConfigurePrimaryHt
 builder.Services.ConfigureAll<HttpClientFactoryOptions>(options => options.SuppressHandlerScope = true);
 // A registry is someone else's server and its downloads are often redirected, so every hop connects only to public
 // addresses: neither a redirect nor a name can point a fetch into the local network.
-builder.Services.AddHttpClient(allstarr.Services.Common.ExtensionManager.PackageHttpClientName)
-    .ConfigurePrimaryHttpMessageHandler(allstarr.Core.Operations.OutboundRequestGuard.CreateMetadataHandler);
+builder.Services.AddHttpClient(ExtensionManager.PackageHttpClientName)
+    .ConfigurePrimaryHttpMessageHandler(OutboundRequestGuard.CreateMetadataHandler);
 
 builder.Services.AddHttpClient("AudioMuse", client => client.Timeout = TimeSpan.FromSeconds(3)).RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
@@ -395,8 +409,8 @@ builder.Services.AddHttpClient(BackendConnectionVerifier.HttpClientName, client 
     new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 
 // Cover art and other addresses from provider and extension metadata connect only to public addresses, on every hop.
-builder.Services.AddHttpClient(allstarr.Core.Operations.OutboundRequestGuard.MetadataHttpClientName).RemoveAllLoggers()
-    .ConfigurePrimaryHttpMessageHandler(allstarr.Core.Operations.OutboundRequestGuard.CreateMetadataHandler);
+builder.Services.AddHttpClient(OutboundRequestGuard.MetadataHttpClientName).RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(OutboundRequestGuard.CreateMetadataHandler);
 
 // Preserve pooled connections across scoped Jellyfin proxy instances.
 builder.Services.AddHttpClient(JellyfinProxyService.HttpClientName)
@@ -476,16 +490,16 @@ builder.Services.AddSingleton<DashboardAccess>();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
 
-builder.Services.AddScoped<allstarr.Filters.AdminPortFilter>();
+builder.Services.AddScoped<AdminPortFilter>();
 builder.Services.AddScoped<MusicPortFilter>();
 builder.Services.AddScoped<ClientApiListenerFilter>();
 builder.Services.AddScoped<ClientApiResultFilter>();
 builder.Services.AddSingleton<ClientApiAvailability>();
-builder.Services.AddSingleton<allstarr.Core.ClientEvents.ClientEventOptions>();
-builder.Services.AddSingleton<allstarr.Core.ClientEvents.ClientEventHub>();
-builder.Services.AddSingleton<allstarr.Core.ClientEvents.IClientEventPublisher>(services => services.GetRequiredService<allstarr.Core.ClientEvents.ClientEventHub>());
-builder.Services.AddSingleton<allstarr.Core.ClientEvents.IClientEventChanges, allstarr.Core.ClientEvents.ClientEventChanges>();
-builder.Services.AddSingleton<allstarr.Core.ClientEvents.ClientLyricsUpdates>();
+builder.Services.AddSingleton<ClientEventOptions>();
+builder.Services.AddSingleton<ClientEventHub>();
+builder.Services.AddSingleton<IClientEventPublisher>(services => services.GetRequiredService<ClientEventHub>());
+builder.Services.AddSingleton<IClientEventChanges, ClientEventChanges>();
+builder.Services.AddSingleton<ClientLyricsUpdates>();
 builder.Services.AddSingleton<ProviderIconRenderer>(_ => new());
 builder.Services.AddHttpClient(LibraryBackendBrandResolver.HttpClientName, client =>
 {
@@ -531,7 +545,7 @@ builder.Services.AddScoped<V2ArtistLinkEndpoints>();
 builder.Services.AddScoped<V2AlbumLinkEndpoints>();
 builder.Services.AddScoped<LibraryAlbumReview>();
 builder.Services.AddSingleton<LibraryAlbumReviewJob>();
-builder.Services.AddSingleton<allstarr.Core.Jobs.IDurableJobHandler>(services => services.GetRequiredService<LibraryAlbumReviewJob>());
+builder.Services.AddSingleton<IDurableJobHandler>(services => services.GetRequiredService<LibraryAlbumReviewJob>());
 builder.Services.AddScoped<V2BatchDispatcher>();
 builder.Services.AddScoped<V2MeEndpoints>();
 builder.Services.AddScoped<V2NotificationEndpoints>();
@@ -547,8 +561,8 @@ builder.Services.AddScoped<V2ServiceLyricsSearch>();
 builder.Services.AddSingleton<V2ServiceLyricsArtwork>();
 builder.Services.AddScoped<ClientListeningHistory>();
 builder.Services.AddSingleton<ClientLibraryAdditions>();
-builder.Services.AddSingleton<allstarr.Core.Playlists.PlaylistLibraryAdditions>();
-builder.Services.AddSingleton<IDurableJobHandler>(services => services.GetRequiredService<allstarr.Core.Playlists.PlaylistLibraryAdditions>());
+builder.Services.AddSingleton<PlaylistLibraryAdditions>();
+builder.Services.AddSingleton<IDurableJobHandler>(services => services.GetRequiredService<PlaylistLibraryAdditions>());
 builder.Services.AddScoped<ItemLyricsReader>();
 builder.Services.AddSingleton<LyricsSearchOrder>();
 builder.Services.AddScoped<LyricsSearchReader>();
@@ -565,17 +579,17 @@ builder.Services.AddScoped<MixReader>();
 builder.Services.AddScoped<ItemAppearancesReader>();
 builder.Services.AddScoped<SimilarAlbumsReader>();
 builder.Services.AddScoped<ReleaseReader>();
-builder.Services.AddScoped(provider => new allstarr.Core.Releases.ReleaseArtworkReader(
+builder.Services.AddScoped(provider => new ReleaseArtworkReader(
     provider.GetRequiredService<IProtocolProviderGateway>(), provider.GetRequiredService<IMediaAssetResolver>(),
-    provider.GetRequiredService<IHttpClientFactory>(), provider.GetRequiredService<ILogger<allstarr.Core.Releases.ReleaseArtworkReader>>()));
+    provider.GetRequiredService<IHttpClientFactory>(), provider.GetRequiredService<ILogger<ReleaseArtworkReader>>()));
 
-builder.Services.AddSingleton<allstarr.Services.Admin.IAdminAuthSessionStore, allstarr.Services.Admin.EfAdminAuthSessionStore>();
-builder.Services.AddSingleton<allstarr.Services.Admin.AdminAuthSessionService>();
-builder.Services.AddSingleton<allstarr.Services.Admin.AdminSetupSignIn>();
-builder.Services.AddSingleton<allstarr.Services.Admin.AdminBasePath>();
+builder.Services.AddSingleton<IAdminAuthSessionStore, EfAdminAuthSessionStore>();
+builder.Services.AddSingleton<AdminAuthSessionService>();
+builder.Services.AddSingleton<AdminSetupSignIn>();
+builder.Services.AddSingleton<AdminBasePath>();
 builder.Services.AddAdminOidc(builder.Configuration);
-builder.Services.AddSingleton<allstarr.Services.Admin.AdminProtocolExecutionContextFactory>();
-builder.Services.AddSingleton<allstarr.Services.Admin.AdminUpdateFeed>();
+builder.Services.AddSingleton<AdminProtocolExecutionContextFactory>();
+builder.Services.AddSingleton<AdminUpdateFeed>();
 
 builder.Services.Configure<SubsonicSettings>(
     builder.Configuration.GetSection("Subsonic"));
@@ -651,7 +665,7 @@ if (backendType == BackendType.Jellyfin)
     builder.Services.AddScoped<JellyfinAuthFilter>();
     builder.Services.AddScoped<JellyfinItemResponseFilter>();
 
-    builder.Services.AddScoped<allstarr.Controllers.JellyfinController>();
+    builder.Services.AddScoped<JellyfinController>();
 }
 else if (backendType == BackendType.Subsonic)
 {
@@ -686,14 +700,14 @@ builder.Services.AddMonochromeProvider();
 // Frozen for 3.0; see TidalProviderRegistration.Offered.
 if (TidalProviderRegistration.Offered) builder.Services.AddTidalProvider();
 builder.Services.AddSpotifyPlaylistCapability();
-allstarr.Core.Providers.ListenBrainz.ListenBrainzPlaylistCapabilityRegistration.AddListenBrainzPlaylistCapability(builder.Services);
+ListenBrainzPlaylistCapabilityRegistration.AddListenBrainzPlaylistCapability(builder.Services);
 builder.Services.AddAppleMusicProvider();
 builder.Services.AddLastFmPlaylistCapability();
-builder.Services.AddHttpClient(allstarr.Core.Providers.Charts.PublicChartsPlaylistCapabilityAdapter.AppleClientName,
+builder.Services.AddHttpClient(PublicChartsPlaylistCapabilityAdapter.AppleClientName,
     client => client.Timeout = TimeSpan.FromSeconds(15));
-builder.Services.AddSingleton<allstarr.Core.Providers.Charts.PublicChartsPlaylistCapabilityAdapter>();
-builder.Services.AddSingleton<ProviderRegistration>(services => allstarr.Core.Providers.Charts.PublicChartsPlaylistCapabilityAdapter.CreateRegistration(
-    services.GetRequiredService<allstarr.Core.Providers.Charts.PublicChartsPlaylistCapabilityAdapter>()));
+builder.Services.AddSingleton<PublicChartsPlaylistCapabilityAdapter>();
+builder.Services.AddSingleton<ProviderRegistration>(services => PublicChartsPlaylistCapabilityAdapter.CreateRegistration(
+    services.GetRequiredService<PublicChartsPlaylistCapabilityAdapter>()));
 builder.Services.AddBuiltInLyricsCapabilities();
 
 
@@ -705,9 +719,9 @@ builder.Services.AddSingleton<ProviderCoverageRunner>();
 builder.Services.AddHostedService<ProviderCoverageService>();
 builder.Services.AddHostedService<RuntimeStallMonitor>();
 builder.Services.AddSingleton<RecentValues>();
-builder.Services.AddSingleton<allstarr.Core.Playback.PlaybackStartTimingStore>();
-builder.Services.AddSingleton<allstarr.Core.Storage.Invariants.StorageInvariantChecker>();
-builder.Services.AddSingleton<allstarr.Core.Playback.PlayTraceService>();
+builder.Services.AddSingleton<PlaybackStartTimingStore>();
+builder.Services.AddSingleton<StorageInvariantChecker>();
+builder.Services.AddSingleton<PlayTraceService>();
 builder.Services.AddSingleton<ProviderCheckSessions>();
 builder.Services.AddSingleton<IProviderCheckSessions>(services => services.GetRequiredService<ProviderCheckSessions>());
 builder.Services.AddSingleton<IProviderSessionViews>(services => services.GetRequiredService<ProviderCheckSessions>());
@@ -716,46 +730,46 @@ builder.Services.AddSingleton<IProviderCheckRunner, ProviderAccountCheckRunner>(
 builder.Services.AddSingleton<ProviderCheckRequests>();
 builder.Services.AddSingleton<IProviderCheckRequests>(services => services.GetRequiredService<ProviderCheckRequests>());
 builder.Services.AddHostedService<ProviderCheckService>();
-builder.Services.AddHostedService<allstarr.Core.Health.PlaybackStartMemoryRestore>();
+builder.Services.AddHostedService<PlaybackStartMemoryRestore>();
 builder.Services.AddSingleton<IPlaybackMetadataResolver, ExternalPlaybackMetadataResolver>();
 builder.Services.AddSingleton<IProtocolProviderGateway, ProtocolProviderGateway>();
-builder.Services.AddSingleton<allstarr.Core.Music.SearchLinkResolver>();
-builder.Services.AddSingleton<allstarr.Core.Playlists.PlaylistImports>();
-builder.Services.AddSingleton<allstarr.Core.Playlists.PlaylistFiles>();
-builder.Services.AddSingleton<allstarr.Core.Playlists.FilePlaylistCapability>();
-builder.Services.AddSingleton(provider => allstarr.Core.Playlists.FilePlaylistCapability.Registration(
-    provider.GetRequiredService<allstarr.Core.Playlists.FilePlaylistCapability>()));
-builder.Services.AddSingleton<allstarr.Core.Music.MusicSearchService>();
-builder.Services.AddSingleton<allstarr.Core.Music.ProviderStreamOpener>();
-builder.Services.AddSingleton<allstarr.Core.Music.ProviderHlsSessions>();
-builder.Services.AddHttpClient(nameof(allstarr.Core.Music.LastFmSimilarTracks));
-builder.Services.AddSingleton<allstarr.Core.Music.LastFmSimilarTracks>();
-builder.Services.AddHttpClient(nameof(allstarr.Core.Music.ListenBrainzSimilarTracks));
-builder.Services.AddSingleton<allstarr.Core.Music.ListenBrainzSimilarTracks>();
-builder.Services.AddHttpClient(allstarr.Core.Providers.Deezer.DeezerPublicCatalog.ClientName);
-builder.Services.AddSingleton<allstarr.Core.Providers.Deezer.DeezerPublicCatalog>();
-builder.Services.AddSingleton<allstarr.Core.Music.SimilarSourceStatus>();
-builder.Services.AddSingleton<allstarr.Core.Music.SimilarSongSources>();
-builder.Services.AddSingleton<allstarr.Core.Music.TasteService>();
-builder.Services.AddHostedService<allstarr.Core.Music.TasteWarmUp>();
-builder.Services.AddHostedService<allstarr.Core.Playback.ListeningStatsWarmUp>();
-builder.Services.AddSingleton<allstarr.Core.Music.PersonalMixService>();
-builder.Services.AddSingleton<allstarr.Core.Music.MixCoverArtLoader>();
-builder.Services.AddSingleton<allstarr.Core.Music.PublicArtworkWarmer>();
-builder.Services.AddSingleton<allstarr.Core.Music.MixCoverImageService>();
-builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Music.PersonalMixJobHandler>();
-builder.Services.AddSingleton<allstarr.Core.Playlists.Smart.SmartSongReader>();
-builder.Services.AddSingleton<allstarr.Core.Playlists.Smart.SmartPlaylistService>();
-builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Playlists.Smart.SmartPlaylistJobHandler>();
-builder.Services.AddSingleton<IDurableJobHandler, allstarr.Core.Music.ServiceFeedPreparationJobHandler>();
-builder.Services.AddSingleton<allstarr.Core.Music.MusicMixService>();
-builder.Services.AddSingleton<allstarr.Core.Music.AutoplaySeedRoutes>();
-builder.Services.AddSingleton<allstarr.Core.Music.MusicCatalogMerge>();
-builder.Services.AddSingleton<allstarr.Core.Music.StreamingArtistCatalog>();
-builder.Services.AddSingleton<allstarr.Core.Music.ArtistServicePages>();
-builder.Services.AddSingleton<allstarr.Core.Music.EmptyServiceArtists>();
-builder.Services.AddSingleton<allstarr.Core.Music.UnplayableSongs>();
-builder.Services.AddSingleton<allstarr.Core.Music.ILibrarySpellings, allstarr.Core.Music.LibrarySpellings>();
+builder.Services.AddSingleton<SearchLinkResolver>();
+builder.Services.AddSingleton<PlaylistImports>();
+builder.Services.AddSingleton<PlaylistFiles>();
+builder.Services.AddSingleton<FilePlaylistCapability>();
+builder.Services.AddSingleton(provider => FilePlaylistCapability.Registration(
+    provider.GetRequiredService<FilePlaylistCapability>()));
+builder.Services.AddSingleton<MusicSearchService>();
+builder.Services.AddSingleton<ProviderStreamOpener>();
+builder.Services.AddSingleton<ProviderHlsSessions>();
+builder.Services.AddHttpClient(nameof(LastFmSimilarTracks));
+builder.Services.AddSingleton<LastFmSimilarTracks>();
+builder.Services.AddHttpClient(nameof(ListenBrainzSimilarTracks));
+builder.Services.AddSingleton<ListenBrainzSimilarTracks>();
+builder.Services.AddHttpClient(DeezerPublicCatalog.ClientName);
+builder.Services.AddSingleton<DeezerPublicCatalog>();
+builder.Services.AddSingleton<SimilarSourceStatus>();
+builder.Services.AddSingleton<SimilarSongSources>();
+builder.Services.AddSingleton<TasteService>();
+builder.Services.AddHostedService<TasteWarmUp>();
+builder.Services.AddHostedService<ListeningStatsWarmUp>();
+builder.Services.AddSingleton<PersonalMixService>();
+builder.Services.AddSingleton<MixCoverArtLoader>();
+builder.Services.AddSingleton<PublicArtworkWarmer>();
+builder.Services.AddSingleton<MixCoverImageService>();
+builder.Services.AddSingleton<IDurableJobHandler, PersonalMixJobHandler>();
+builder.Services.AddSingleton<SmartSongReader>();
+builder.Services.AddSingleton<SmartPlaylistService>();
+builder.Services.AddSingleton<IDurableJobHandler, SmartPlaylistJobHandler>();
+builder.Services.AddSingleton<IDurableJobHandler, ServiceFeedPreparationJobHandler>();
+builder.Services.AddSingleton<MusicMixService>();
+builder.Services.AddSingleton<AutoplaySeedRoutes>();
+builder.Services.AddSingleton<MusicCatalogMerge>();
+builder.Services.AddSingleton<StreamingArtistCatalog>();
+builder.Services.AddSingleton<ArtistServicePages>();
+builder.Services.AddSingleton<EmptyServiceArtists>();
+builder.Services.AddSingleton<UnplayableSongs>();
+builder.Services.AddSingleton<ILibrarySpellings, LibrarySpellings>();
 
 
 if (backendType == BackendType.Jellyfin)
@@ -776,9 +790,9 @@ if (!builder.Environment.IsEnvironment("Testing"))
 builder.Services.AddHostedService<CacheCleanupService>();
 
 builder.Services.Configure<SpotifyApiSettings>(builder.Configuration.GetSection("SpotifyApi"));
-builder.Services.AddSingleton<allstarr.Services.Spotify.SpotifySessionCookieService>();
+builder.Services.AddSingleton<SpotifySessionCookieService>();
 
-builder.Services.AddSingleton<allstarr.Services.Lyrics.IKeptLyricsSidecarService, allstarr.Services.Lyrics.KeptLyricsSidecarService>();
+builder.Services.AddSingleton<IKeptLyricsSidecarService, KeptLyricsSidecarService>();
 
 builder.Services.Configure<ScrobblingSettings>(builder.Configuration.GetSection("Scrobbling"));
 
@@ -793,15 +807,15 @@ builder.Services.AddSingleton<ScrobblingHelper>();
 
 // Registration stays unconditional so durable settings can enable lookups without rebuilding DI.
 builder.Services.Configure<MusicBrainzSettings>(builder.Configuration.GetSection("MusicBrainz"));
-builder.Services.AddHttpClient(allstarr.Services.MusicBrainz.MusicBrainzService.HttpClientName, client =>
+builder.Services.AddHttpClient(MusicBrainzService.HttpClientName, client =>
 {
     client.DefaultRequestHeaders.Accept.Add(
         new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
     client.Timeout = TimeSpan.FromSeconds(15);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-builder.Services.AddSingleton<allstarr.Services.MusicBrainz.MusicBrainzService>();
-builder.Services.AddSingleton<allstarr.Services.MusicBrainz.IMusicBrainzCatalogClient>(provider =>
-    provider.GetRequiredService<allstarr.Services.MusicBrainz.MusicBrainzService>());
+builder.Services.AddSingleton<MusicBrainzService>();
+builder.Services.AddSingleton<IMusicBrainzCatalogClient>(provider =>
+    provider.GetRequiredService<MusicBrainzService>());
 
 builder.Services.AddCors(options =>
 {
@@ -953,8 +967,8 @@ if (builder.Configuration.GetValue<bool>("HttpsRedirection:Enabled"))
 }
 
 // Keep admin assets and authentication on the admin listener.
-app.UseMiddleware<allstarr.Middleware.AdminNetworkAllowlistMiddleware>();
-app.UseMiddleware<allstarr.Middleware.AdminBasePathMiddleware>();
+app.UseMiddleware<AdminNetworkAllowlistMiddleware>();
+app.UseMiddleware<AdminBasePathMiddleware>();
 // Recheck the namespace after the dashboard prefix has been normalized.
 app.UseMiddleware<ClientApiMiddleware>();
 app.UseMiddleware<V2RequestMiddleware>();
@@ -963,8 +977,8 @@ app.UseRouting();
 app.UseMiddleware<RequestBodyLimitMiddleware>();
 app.UseRateLimiter();
 app.UseAuthentication();
-app.UseMiddleware<allstarr.Middleware.AdminStaticFilesMiddleware>();
-app.UseMiddleware<allstarr.Middleware.AdminAuthenticationMiddleware>();
+app.UseMiddleware<AdminStaticFilesMiddleware>();
+app.UseMiddleware<AdminAuthenticationMiddleware>();
 
 if (backendType == BackendType.Jellyfin)
 {
@@ -1016,7 +1030,7 @@ var closing = (Options: app.Services.GetRequiredService<StorageOptions>(), State
 app.Run();
 if (closing.State is { IntegrityCheckedAt: { } checkedAt } && closing.State.GetSnapshot().Readiness == DurableStorageReadiness.Ready)
     DatabaseCleanStop.Record(closing.Options, checkedAt);
-if (startAgain) allstarr.Core.Operations.ContainerRestart.StartAgain();
+if (startAgain) ContainerRestart.StartAgain();
 
 public partial class Program
 {
@@ -1038,7 +1052,7 @@ internal class BackendControllerFeatureProvider : Microsoft.AspNetCore.Mvc.Contr
         if (!isController) return false;
 
         // The client API signs listeners in with their Jellyfin token, so it exists only on a Jellyfin backend.
-        if (typeof(allstarr.Controllers.ClientApiV2.ClientApiV2ControllerBase).IsAssignableFrom(typeInfo))
+        if (typeof(ClientApiV2ControllerBase).IsAssignableFrom(typeInfo))
             return _backendType == BackendType.Jellyfin;
 
         // Only protocol catch-alls are conditional; an allowlist would send

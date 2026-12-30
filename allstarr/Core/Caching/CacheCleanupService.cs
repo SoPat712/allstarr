@@ -3,13 +3,14 @@ using allstarr.Core.Enrichment;
 using allstarr.Core.Playback;
 using Microsoft.Extensions.Options;
 using allstarr.Models.Settings;
+using allstarr.Core.Operations;
 
 namespace allstarr.Core.Caching;
 
 /// <summary>Every hour, removes what finished downloads left behind and, in cache mode, cached songs past their age.</summary>
 public class CacheCleanupService : BackgroundService
 {
-    private readonly allstarr.Core.Operations.BackgroundTaskActivity? _taskActivity;
+    private readonly BackgroundTaskActivity? _taskActivity;
     private readonly ManagedTrackCacheService _audio;
     private readonly ProviderDownloadArtifactResolver _downloads;
     private readonly LibraryPromotionService _additions;
@@ -23,7 +24,7 @@ public class CacheCleanupService : BackgroundService
         ProviderDownloadArtifactResolver downloads,
         LibraryPromotionService additions,
         IOptions<SubsonicSettings> subsonicSettings,
-        ILogger<CacheCleanupService> logger, allstarr.Core.Operations.BackgroundTaskActivity? taskActivity = null)
+        ILogger<CacheCleanupService> logger, BackgroundTaskActivity? taskActivity = null)
     {
         _audio = audio;
         _downloads = downloads;

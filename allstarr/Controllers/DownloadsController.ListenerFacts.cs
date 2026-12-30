@@ -2,6 +2,9 @@ using allstarr.Core.Favorites;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Playback;
 using allstarr.Services.Admin;
+using allstarr.Core.Capabilities;
+using allstarr.Core.Intelligence;
+using allstarr.Core.Storage;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Controllers;
@@ -60,17 +63,17 @@ public partial class DownloadsController
         var providerReferences = mappings.Select(item => $"{item.ProviderId}:{item.ExternalId}").Distinct().ToArray();
         var itemReferences = mappings.Select(item => $"ext-{item.ProviderId}-song-{item.ExternalId}").Distinct().ToArray();
         var identities = await db.ProviderTrackIdentities.AsNoTracking().Where(item =>
-            item.ResourceKind == Core.Capabilities.ProviderResourceKind.Track && item.CatalogNamespace == "default" &&
-            (item.Verification == Core.Storage.ProviderIdentityVerification.Verified || item.Verification == Core.Storage.ProviderIdentityVerification.Pinned) &&
+            item.ResourceKind == ProviderResourceKind.Track && item.CatalogNamespace == "default" &&
+            (item.Verification == ProviderIdentityVerification.Verified || item.Verification == ProviderIdentityVerification.Pinned) &&
             providerReferences.Contains(item.ProviderId + ":" + item.ExternalId))
             .Select(item => new { item.ProviderId, item.ExternalId, item.CanonicalRecordingId, item.Scope, item.ProviderAccountId }).ToListAsync(token);
         var identityRecordings = mappings.ToDictionary(mapping => mapping.Id, mapping =>
         {
             var matching = identities.Where(item => item.ProviderId == mapping.ProviderId && item.ExternalId == mapping.ExternalId).ToArray();
-            var accountRecordings = matching.Where(item => item.Scope == Core.Storage.ProviderIdentityScope.Account &&
+            var accountRecordings = matching.Where(item => item.Scope == ProviderIdentityScope.Account &&
                 mapping.ProviderAccountId != null && item.ProviderAccountId == mapping.ProviderAccountId)
                 .Select(item => item.CanonicalRecordingId).ToArray();
-            return accountRecordings.Length > 0 ? accountRecordings : matching.Where(item => item.Scope == Core.Storage.ProviderIdentityScope.Catalog)
+            return accountRecordings.Length > 0 ? accountRecordings : matching.Where(item => item.Scope == ProviderIdentityScope.Catalog)
                 .Select(item => item.CanonicalRecordingId).ToArray();
         });
         var knownRecordingIds = routes.Select(item => item.CanonicalRecordingId).Concat(adoptions.Select(item => item.RecordingId))
@@ -88,7 +91,7 @@ public partial class DownloadsController
         var now = DateTimeOffset.UtcNow;
         var history = await db.ListeningEvents.AsNoTracking().Where(item => userIds.Contains(item.OwnerUserId) &&
             (viewer.IsAdmin || item.OwnerUserId == viewerId) && item.Protocol == backend && item.BackendInstanceId == session.BackendInstanceId &&
-            (item.State == Core.Intelligence.ListeningEventState.Completed || item.State == Core.Intelligence.ListeningEventState.Playing || item.PositionTicks > 0) &&
+            (item.State == ListeningEventState.Completed || item.State == ListeningEventState.Playing || item.PositionTicks > 0) &&
             (item.ListenedAt ?? item.StartedAt) <= now &&
             (item.CanonicalRecordingId != null && recordingIds.Contains(item.CanonicalRecordingId.Value) ||
              item.ProviderTrackReference != null && providerReferences.Contains(item.ProviderTrackReference) || itemReferences.Contains(item.TrackReference)))

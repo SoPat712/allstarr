@@ -4,6 +4,8 @@ using System.Text;
 using System.Text.Json;
 using Cronos;
 using allstarr.Core.Capabilities;
+using allstarr.Core.Operations;
+using allstarr.Core.Settings;
 
 namespace allstarr.Core.Configuration;
 
@@ -98,7 +100,7 @@ public static class LegacyEnvParser
             ["ODESLI_RATE_LIMIT_MS"] = "Odesli:RateLimitMs",
             ["EXTENSIONS_ALLOW_REMOTE_INSTALL"] = "Extensions:AllowRemoteInstall",
             ["DEBUG_LOG_ALL_REQUESTS"] = "Debug:LogAllRequests",
-            ["NEW_VERSION_CHECK_ENABLED"] = allstarr.Core.Operations.NewVersionCheck.EnabledKey,
+            ["NEW_VERSION_CHECK_ENABLED"] = NewVersionCheck.EnabledKey,
             ["STORAGE_BACKUP_RETENTION_COUNT"] = "Storage:BackupRetentionCount",
             ["EVENT_LOG_RETENTION_DAYS"] = "Operations:EventLog:RetentionDays",
             ["EVENT_LOG_MAXIMUM_ROWS"] = "Operations:EventLog:MaximumRows",
@@ -454,7 +456,7 @@ public static class LegacyEnvParser
         if (key.StartsWith("MULTI_PROVIDER_", StringComparison.OrdinalIgnoreCase))
             value = string.Join(',', value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(item => !item.Equals("squidwtf", StringComparison.OrdinalIgnoreCase) &&
-                    !allstarr.Core.Settings.RetiredProviderSettings.IsRetired(item))
+                    !RetiredProviderSettings.IsRetired(item))
                 .Select(item => item.Equals("applemusic", StringComparison.OrdinalIgnoreCase) ? ProviderIds.AppleMusicKit : item));
         if (key.Equals("SPOTIFY_IMPORT_PLAYLISTS", StringComparison.OrdinalIgnoreCase))
         {

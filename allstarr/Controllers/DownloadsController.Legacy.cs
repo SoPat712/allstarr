@@ -8,7 +8,7 @@ namespace allstarr.Controllers;
 
 public partial class DownloadsController
 {
-    private sealed record ImportedDownload(Core.ManagedFiles.ManagedFileOwnershipEntity File, LegacyMediaAdoptionRecord Adoption);
+    private sealed record ImportedDownload(ManagedFileOwnershipEntity File, LegacyMediaAdoptionRecord Adoption);
 
     private async Task<ImportedDownload[]> LoadImportedRecordsAsync(string storage, CancellationToken token, Guid? fileId = null)
     {

@@ -2,6 +2,7 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Providers;
 using allstarr.Core.Operations;
 using allstarr.Core.Storage;
+using allstarr.Services.AppleMusic;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Health;
@@ -114,9 +115,9 @@ public sealed class ProblemAlertMonitor(IDbContextFactory<AllstarrDbContext> fac
         }
         await RetireAsync(db, token);
         if (health.AppleDownloadSnapshot is { } apple && health.AppleDownloadObservedAt is { } appleAt &&
-            apple.State is Services.AppleMusic.AppleDownloadEndpointState.Available or Services.AppleMusic.AppleDownloadEndpointState.NeedsAuthentication)
+            apple.State is AppleDownloadEndpointState.Available or AppleDownloadEndpointState.NeedsAuthentication)
             await ObserveAsync(new("provider-login", ProviderIds.AppleDownload, null,
-                apple.State == Services.AppleMusic.AppleDownloadEndpointState.NeedsAuthentication, "warning", appleAt));
+                apple.State == AppleDownloadEndpointState.NeedsAuthentication, "warning", appleAt));
         var thresholds = ProblemAlertService.ParseThresholds(await db.ProblemAlertConfigurations.AsNoTracking().SingleOrDefaultAsync(token));
         foreach (var sample in disks.Sample())
         {

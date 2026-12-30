@@ -1,4 +1,8 @@
 using allstarr.Core.Operations;
+using allstarr.Core.Music;
+using allstarr.Core.Storage;
+using allstarr.Models.Settings;
+using allstarr.Services.Admin;
 
 namespace allstarr.Core.Settings;
 
@@ -8,13 +12,13 @@ internal static class OperatorSettingPolicy
     [
         new("Gateway:PublicListenerUrl", RuntimeSettingValueType.String, "Gateway:PublicListenerUrl", AllowEmpty: true, DefaultValue: "", MaximumLength: 2048),
         new("Lyrics:Translation:Enabled", RuntimeSettingValueType.Boolean, "Lyrics:Translation:Enabled", DefaultValue: "true"),
-        new(allstarr.Core.Music.ChosenLyricsFiles.SettingKey, RuntimeSettingValueType.Boolean, allstarr.Core.Music.ChosenLyricsFiles.SettingKey, DefaultValue: "false"),
+        new(ChosenLyricsFiles.SettingKey, RuntimeSettingValueType.Boolean, ChosenLyricsFiles.SettingKey, DefaultValue: "false"),
         new("Lyrics:Translation:LibreTranslateUrl", RuntimeSettingValueType.String, "Lyrics:Translation:LibreTranslateUrl", AllowEmpty: true, DefaultValue: "", MaximumLength: 2048),
         new("ChallengeSolver:Url", RuntimeSettingValueType.String, "ChallengeSolver:Url", AllowEmpty: true, DefaultValue: "", MaximumLength: 2048),
         new("ChallengeSolver:TimeoutSeconds", RuntimeSettingValueType.Integer, "ChallengeSolver:TimeoutSeconds", 10, 180, DefaultValue: "60"),
         new("MusicBrainz:SourceId", RuntimeSettingValueType.String, "MusicBrainz:SourceId", DefaultValue: "musicbrainz", MaximumLength: 100, RequiresRestart: true),
         new("MusicBrainz:BaseUrl", RuntimeSettingValueType.String, "MusicBrainz:BaseUrl", DefaultValue: "https://musicbrainz.org/ws/2", MaximumLength: 2048, RequiresRestart: true),
-        new("MusicBrainz:SecondBaseUrl", RuntimeSettingValueType.String, "MusicBrainz:SecondBaseUrl", AllowEmpty: true, DefaultValue: allstarr.Models.Settings.MusicBrainzSettings.DefaultSecondBaseUrl, MaximumLength: 2048, RequiresRestart: true),
+        new("MusicBrainz:SecondBaseUrl", RuntimeSettingValueType.String, "MusicBrainz:SecondBaseUrl", AllowEmpty: true, DefaultValue: MusicBrainzSettings.DefaultSecondBaseUrl, MaximumLength: 2048, RequiresRestart: true),
         new("MusicBrainz:RateLimitMs", RuntimeSettingValueType.Integer, "MusicBrainz:RateLimitMs", 100, 60000, DefaultValue: "1000", RequiresRestart: true),
         new("MusicBrainz:AuthorizedUserAgentOverride", RuntimeSettingValueType.String, "MusicBrainz:AuthorizedUserAgentOverride", AllowEmpty: true, DefaultValue: "", MaximumLength: 500, RequiresRestart: true),
         new("Odesli:Enabled", RuntimeSettingValueType.Boolean, "Odesli:Enabled", DefaultValue: "false", RequiresRestart: true),
@@ -39,9 +43,9 @@ internal static class OperatorSettingPolicy
         if (key == "Lyrics:Translation:LibreTranslateUrl" && value.Length > 0 &&
             (value.Any(char.IsControl) || !OutboundRequestGuard.TryCreateConfiguredServiceUri(value, out _, out _)))
             throw new ArgumentException("Use an HTTP or HTTPS translation URL without credentials, query or fragment.");
-        allstarr.Core.Storage.DurableBackupService.ValidatePolicyString(key, value);
+        DurableBackupService.ValidatePolicyString(key, value);
         if (key is "Admin:Oidc:Authority" or "Admin:Oidc:PublicUrl" && value.Length > 0 &&
-            !allstarr.Services.Admin.AdminOidcOptions.IsAllowedUrl(value, out _))
+            !AdminOidcOptions.IsAllowedUrl(value, out _))
             throw new ArgumentException("Single sign-on URLs need HTTPS for public addresses. HTTP is allowed for private/local addresses. Omit credentials, query and fragment.");
         if (key.StartsWith("Admin:Oidc:", StringComparison.Ordinal) && value.Any(char.IsControl))
             throw new ArgumentException("Single sign-on settings cannot contain control characters.");

@@ -6,6 +6,7 @@ using allstarr.Models.Settings;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using allstarr.Services.AppleMusic;
+using allstarr.Core.Operations;
 
 namespace allstarr.Controllers;
 
@@ -48,7 +49,7 @@ public class AppleMusicController : ControllerBase
             ? "/app/apple-upload"
             : settings.Value.SetupUploadDirectory;
 
-        if (allstarr.Core.Operations.OutboundRequestGuard.TryCreateConfiguredServiceUri(
+        if (OutboundRequestGuard.TryCreateConfiguredServiceUri(
                 settings.Value.BaseUrl, out var baseUri, out _))
         {
             _httpClient.BaseAddress = baseUri;

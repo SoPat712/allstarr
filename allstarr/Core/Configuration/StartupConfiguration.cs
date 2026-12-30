@@ -4,6 +4,7 @@ using allstarr.Core.Operations;
 using allstarr.Core.Secrets;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
+using allstarr.Services.Admin;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Configuration;
@@ -42,8 +43,8 @@ public static class StartupConfiguration
                     foreach (var backend in new[] { "Jellyfin", "Subsonic" })
                         configuration[backend + ":" + item.Key[8..]] = item.NormalizedValue;
             }
-            await allstarr.Services.Admin.AdminOidcSettingsService.LoadForStartupAsync(scope, configuration, token);
-            await allstarr.Services.Admin.LinkServiceKeySettingsService.LoadForStartupAsync(scope, configuration, token);
+            await AdminOidcSettingsService.LoadForStartupAsync(scope, configuration, token);
+            await LinkServiceKeySettingsService.LoadForStartupAsync(scope, configuration, token);
             if (saved.ContainsKey("Backend:Type"))
             {
                 if (!saved.TryGetValue("Backend:Url", out var endpoint) ||

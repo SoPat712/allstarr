@@ -11,6 +11,10 @@ using allstarr.Core.Storage;
 using allstarr.Filters;
 using allstarr.Middleware;
 using allstarr.Services.Admin;
+using allstarr.Core.Extensions;
+using allstarr.Core.Providers;
+using allstarr.Core.Providers.Tidal;
+using allstarr.Core.Settings;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -93,9 +97,9 @@ public sealed partial class ProviderAccountsController : ControllerBase
                                       !secret.RevokedAt.HasValue)
                 .ToList(),
             cancellationToken);
-        var overviews = HttpContext?.RequestServices?.GetService<allstarr.Core.Providers.ProviderAccountOverviewReader>() is { } reader
+        var overviews = HttpContext?.RequestServices?.GetService<ProviderAccountOverviewReader>() is { } reader
             ? await reader.ReadAsync(accounts, cancellationToken)
-            : new Dictionary<Guid, allstarr.Core.Providers.ProviderAccountOverviewReader.Entry>();
+            : new Dictionary<Guid, ProviderAccountOverviewReader.Entry>();
         return Ok(new
         {
             listenersCanConnectOwnAccounts = _accountOptions.ListenersCanConnectOwnAccounts,
@@ -171,7 +175,7 @@ public sealed partial class ProviderAccountsController : ControllerBase
         if (request.Secret is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) } suppliedSecret &&
             !TryNormalizeProviderSecret(normalized.ProviderId, suppliedSecret, out normalizedSecret))
             return BadRequest(new { error = "Enter a Musixmatch user token or Debug Info containing a valid [UserToken]." });
-        if (normalizedSecret != null && normalized.ProviderId == allstarr.Core.Providers.Tidal.TidalProvider.StableProviderId)
+        if (normalizedSecret != null && normalized.ProviderId == TidalProvider.StableProviderId)
         {
             var tidal = await NormalizeTidalSecretAsync(session.AllstarrUserId, normalizedSecret, cancellationToken);
             if (tidal.Error != null) return BadRequest(new { error = tidal.Error });
@@ -320,7 +324,7 @@ public sealed partial class ProviderAccountsController : ControllerBase
             if (!TryNormalizeProviderSecret(account.ProviderId, replacement.RootElement, out bytes))
                 return BadRequest(new { error = "Enter a Musixmatch user token or Debug Info containing a valid [UserToken]." });
         }
-        if (account.ProviderId == allstarr.Core.Providers.Tidal.TidalProvider.StableProviderId)
+        if (account.ProviderId == TidalProvider.StableProviderId)
         {
             var tidal = await NormalizeTidalSecretAsync(session.AllstarrUserId, bytes, cancellationToken);
             if (tidal.Error != null) return BadRequest(new { error = tidal.Error });
@@ -422,8 +426,8 @@ public sealed partial class ProviderAccountsController : ControllerBase
     // Account changes are checked straight away instead of waiting for the next scheduled sweep.
     private void RequestCheck(ProviderAccountRecord account)
     {
-        HttpContext?.RequestServices?.GetService<allstarr.Core.Providers.IProviderCheckRequests>()?.Request(account.ProviderId, account.Id);
-        HttpContext?.RequestServices?.GetService<allstarr.Core.Settings.RuntimeSettingsChangeSignal>()?.Publish();
+        HttpContext?.RequestServices?.GetService<IProviderCheckRequests>()?.Request(account.ProviderId, account.Id);
+        HttpContext?.RequestServices?.GetService<RuntimeSettingsChangeSignal>()?.Publish();
     }
 
     [HttpPatch("{accountId:guid}")]
@@ -705,7 +709,7 @@ public sealed partial class ProviderAccountsController : ControllerBase
         AccountConfigurationSummary? configuration = null,
         bool canChangeAudience = false,
         bool canManage = true,
-        allstarr.Core.Providers.ProviderAccountOverview? overview = null) => new
+        ProviderAccountOverview? overview = null) => new
         {
             account.Id,
             account.ProviderId,
@@ -746,7 +750,7 @@ public sealed partial class ProviderAccountsController : ControllerBase
             leftover = overview?.Leftover ?? false,
             leftoverReason = overview?.LeftoverReason,
             // Made by Allstarr for an installed extension, not added by a person.
-            automatic = allstarr.Core.Extensions.ExtensionAccountLeftovers.IsAutomatic(account),
+            automatic = ExtensionAccountLeftovers.IsAutomatic(account),
             // When the service rate-limited the account and nothing else fails: when Allstarr uses it again.
             retryAt = overview?.RetryAt
         };

@@ -5,6 +5,7 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Storage;
 using allstarr.Core.ManagedFiles;
 using allstarr.Core.Extensions;
+using allstarr.Core.Music;
 using Microsoft.EntityFrameworkCore;
 
 namespace allstarr.Core.Jobs;
@@ -88,7 +89,7 @@ public sealed class DurableJobContextAuthorizer
                 throw new ArgumentException("Storage verification cannot carry user or provider authority.");
             return new(null, null, null, RedactCorrelationId(correlationId), JsonSerializer.Serialize(StorageSnapshot()));
         }
-        if (jobType == allstarr.Core.Music.LyricsRefreshService.Type)
+        if (jobType == LyricsRefreshService.Type)
         {
             if (ownerUserId != null || providerAccountId != null || capability != null)
                 throw new ArgumentException("Lyrics refresh cannot carry user or provider authority.");
@@ -167,7 +168,7 @@ public sealed class DurableJobContextAuthorizer
         CancellationToken cancellationToken = default)
     {
         if ((!claim.OwnerUserId.HasValue || claim.OwnerUserId == Guid.Empty) &&
-            claim.Type is not (ManagedStorageRecovery.JobType or ExtensionSessionVerificationJobHandler.Type or ExtensionUpdateJobHandler.Type or DurableBackupService.JobType or allstarr.Core.Music.LyricsRefreshService.Type) &&
+            claim.Type is not (ManagedStorageRecovery.JobType or ExtensionSessionVerificationJobHandler.Type or ExtensionUpdateJobHandler.Type or DurableBackupService.JobType or LyricsRefreshService.Type) &&
             !UpkeepSchedules.IsUpkeep(claim.Type))
         {
             return DurableJobContextAuthorization.Deny(
@@ -220,8 +221,8 @@ public sealed class DurableJobContextAuthorizer
                 ? DurableJobContextAuthorization.Allow()
                 : DurableJobContextAuthorization.Deny("job_policy_snapshot_mismatch", "The storage maintenance policy does not match this exact job.");
 
-        if (claim.Type == allstarr.Core.Music.LyricsRefreshService.Type || savedSnapshot.AuthorizationRule == "household_lyrics_refresh")
-            return claim.Type == allstarr.Core.Music.LyricsRefreshService.Type && savedSnapshot == LyricsRefreshSnapshot() &&
+        if (claim.Type == LyricsRefreshService.Type || savedSnapshot.AuthorizationRule == "household_lyrics_refresh")
+            return claim.Type == LyricsRefreshService.Type && savedSnapshot == LyricsRefreshSnapshot() &&
                 claim.OwnerUserId == null && claim.ProviderAccountId == null && claim.ProviderCapability == null
                 ? DurableJobContextAuthorization.Allow()
                 : DurableJobContextAuthorization.Deny("job_policy_snapshot_mismatch", "The lyrics refresh policy does not match this exact job.");

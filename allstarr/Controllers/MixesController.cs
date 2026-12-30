@@ -5,6 +5,8 @@ using allstarr.Core.Settings;
 using allstarr.Core.Storage;
 using allstarr.Filters;
 using allstarr.Services.Admin;
+using allstarr.Core.ClientApi;
+using allstarr.Core.Playlists;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -78,7 +80,7 @@ public sealed partial class MixesController(PersonalMixService mixes, IDurableRu
         if (!(bool)(await settings.GetAsync(PersonalMixService.PublishKey, token)).Value) throw new UnauthorizedAccessException();
         await mixes.SetInAppsAsync(user.Id, id, true, token);
         var mix = await mixes.GetAsync(user.Id, id, token);
-        return new { inApps = allstarr.Core.ClientApi.MixReader.IsInApps(mix, true), mix.AppsUnavailableReason };
+        return new { inApps = MixReader.IsInApps(mix, true), mix.AppsUnavailableReason };
     }, token);
 
     [HttpDelete("{id:guid}/in-apps")]
@@ -164,10 +166,10 @@ public sealed partial class MixesController(PersonalMixService mixes, IDurableRu
         mix.UpdatedAt,
         mix.Readiness,
         publication,
-        inApps = allstarr.Core.ClientApi.MixReader.IsInApps(mix, enabled),
+        inApps = MixReader.IsInApps(mix, enabled),
         added = mix.Added,
-        playlistId = allstarr.Core.ClientApi.MixReader.IsInApps(mix, enabled)
-            ? mix.PlaylistId ?? allstarr.Core.Playlists.PlaylistVirtualizationService.CreateProtocolId(mix.Id) : null,
+        playlistId = MixReader.IsInApps(mix, enabled)
+            ? mix.PlaylistId ?? PlaylistVirtualizationService.CreateProtocolId(mix.Id) : null,
         mix.AppsUnavailableReason,
         appsAllowed = enabled,
         coverArtwork = mix.ArtworkUrl != null || mix.Kind != "external" && mix.Songs.Count > 0

@@ -2,6 +2,7 @@ using allstarr.Core.Capabilities;
 using allstarr.Core.Settings;
 using allstarr.Filters;
 using allstarr.Services.Admin;
+using allstarr.Core.Playlists;
 using Microsoft.AspNetCore.Mvc;
 
 namespace allstarr.Controllers;
@@ -25,7 +26,7 @@ public sealed class ProviderUseController(
             personalRevision = personal.Revision,
             householdRevision = household.Revision,
             // A playlist file is the listener's own upload, not a service to turn on or off.
-            providers = registry.Providers.Select(provider => provider.Id).Where(id => id != Core.Playlists.PlaylistFiles.ProviderId)
+            providers = registry.Providers.Select(provider => provider.Id).Where(id => id != PlaylistFiles.ProviderId)
                 .Append("musicbrainz")
                 .Distinct(StringComparer.Ordinal).Select(providerId => new
                 {
