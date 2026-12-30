@@ -288,29 +288,8 @@ public sealed partial class SpotifyPathfinderPlaylistClient
                     failure.Code);
                 return ProviderOutcome<ProviderPlaylistTrackPage>.Failure(failure);
             }
-            JsonElement content;
-            ProviderPlaylistSummary? summary;
-            if (likedSongs)
-            {
-                if (!TryPath(document.RootElement, out content, "data", "me", "library", "tracks") ||
-                    Integer(content, "totalCount") is not { } totalCount)
-                    return ProviderOutcome<ProviderPlaylistTrackPage>.Failure(ProviderError.CompatibilityContractChanged());
-                var revision = ContractText(String(content, "revisionId"), 300) ?? $"library-tracks:{totalCount}";
-                summary = new(request.PlaylistId, "Liked Songs", new ProviderPlaylistOwner("selected-account"), revision, trackCount: totalCount);
-            }
-            else
-            {
-                if (!TryPath(document.RootElement, out var playlist, "data", "playlistV2") ||
-                    !TryPath(playlist, out content, "content"))
-                    return ProviderOutcome<ProviderPlaylistTrackPage>.Failure(ProviderError.CompatibilityContractChanged());
-                var artwork = await PlaylistArtworkUriAsync(playlist, playlistId, cancellationToken);
-                summary = MapSummary(playlist, playlistId, artwork);
-                if (summary != null && artwork != null)
-                {
-                    await CacheArtworkAsync(token, playlistId, summary.SourceRevision, artwork);
-                    await CacheArtworkAsync(token, playlistId, summary.Artwork?.Revision, artwork);
-                }
-            }
+            var (summary, content) = likedSongs ? LikedSongs(document.RootElement, request.PlaylistId)
+                : await PlaylistAsync(token, document.RootElement, playlistId, cancellationToken);
             if (summary == null)
                 return ProviderOutcome<ProviderPlaylistTrackPage>.Failure(ProviderError.CompatibilityContractChanged());
             if (request.ExpectedRevision != null && request.ExpectedRevision != summary.SourceRevision)
@@ -396,6 +375,30 @@ public sealed partial class SpotifyPathfinderPlaylistClient
             return ProviderOutcome<ProviderPlaylistTrackPage>.Failure(
                 new ProviderError(ProviderErrorKind.CapabilityUnavailable));
         }
+    }
+
+    // What the page says about its playlist, and the part that holds the songs; no summary when the answer has another shape.
+    private static (ProviderPlaylistSummary? Summary, JsonElement Content) LikedSongs(JsonElement root, ProviderExternalResourceId id)
+    {
+        if (!TryPath(root, out var content, "data", "me", "library", "tracks") ||
+            Integer(content, "totalCount") is not { } totalCount)
+            return default;
+        var revision = ContractText(String(content, "revisionId"), 300) ?? $"library-tracks:{totalCount}";
+        return (new(id, "Liked Songs", new ProviderPlaylistOwner("selected-account"), revision, trackCount: totalCount), content);
+    }
+
+    private async Task<(ProviderPlaylistSummary? Summary, JsonElement Content)> PlaylistAsync(string token, JsonElement root,
+        string playlistId, CancellationToken cancellationToken)
+    {
+        if (!TryPath(root, out var playlist, "data", "playlistV2") || !TryPath(playlist, out var content, "content")) return default;
+        var artwork = await PlaylistArtworkUriAsync(playlist, playlistId, cancellationToken);
+        var summary = MapSummary(playlist, playlistId, artwork);
+        if (summary != null && artwork != null)
+        {
+            await CacheArtworkAsync(token, playlistId, summary.SourceRevision, artwork);
+            await CacheArtworkAsync(token, playlistId, summary.Artwork?.Revision, artwork);
+        }
+        return (summary, content);
     }
 
     private void LogPlaylistPage(
