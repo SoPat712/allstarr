@@ -12,10 +12,9 @@ using Microsoft.EntityFrameworkCore;
 namespace allstarr.Core.Playback;
 
 public enum PlaybackTransition { Start, Progress, Stop, InferredStart, InferredStop, Submission }
-// A dated play is a whole play reported once, after the fact (an app that was offline): a Stop that never had a Start,
-// observed when it ended, with PositionTicks the time heard.
-// ItemMetadata is what the media server said about a library song in the listener's own request, for a listener whose
-// library can't be read outside one.
+// A dated play is a whole play reported afterwards by an app that was offline: a Stop without a Start, observed when it
+// ended, with PositionTicks the time heard. ItemMetadata is what the media server said in the listener's own request,
+// for a listener whose library can't be read outside one.
 public sealed record PlaybackSignalRequest(ProtocolExecutionContext ExecutionContext, PlaybackTransition Transition,
     string ItemId, string? DeviceId, string? PlaySessionId, long? PositionTicks, DateTimeOffset ObservedAt,
     PlaybackTrackSnapshot? SubmittedTrack = null, bool RelayExternally = true, string SourceKind = "protocol", bool Paused = false, bool Failed = false,
@@ -337,11 +336,9 @@ public sealed class PlaybackSignalJobHandler(
         record.Revision++;
     }
 
-    // A play can't count more of the song than the time since it started: an app that jumps straight to the end
-    // (a broken local copy, a seek to the last second) would otherwise record a full listen in a fraction of a second.
-    // A play first heard of at a position started that long before, so its start already allows for it.
-    // An app queues a start for up to ten seconds and its request may take fifteen more on a weak line, so a play may
-    // have been sounding that long before it was first heard of.
+    // A play can't count more of the song than the time since it started, or a jump straight to the end would record a full
+    // listen. An app may queue a start for ten seconds and send it for fifteen more on a weak line, so a play may have been
+    // sounding that long before it was first heard of.
     private static readonly TimeSpan LateStart = TimeSpan.FromSeconds(30);
 
     private static PlaybackSignalPayload Listened(ListeningEventRecord record, PlaybackSignalPayload payload, bool added)

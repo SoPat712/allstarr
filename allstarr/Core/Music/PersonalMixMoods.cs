@@ -42,10 +42,9 @@ internal static class PersonalMixMoods
     internal const int RankedMinimum = 30;
     internal const double RankedShare = .15;
 
-    // AudioMuse's mood scores sit close together across a library, and some songs read high on every mood, so fixed
-    // thresholds put the same songs in the party, chill and sleep mixes. With enough analyzed songs, each score is read
-    // against the listener's other analyzed songs and against the song's own other scores, a song qualifies when it is
-    // in the top share of a mood, and it joins only the mood it ranks highest in. Songs that fit no mood map to null.
+    // AudioMuse's scores sit close together, and some songs read high on every mood, so fixed thresholds fill every mix with
+    // the same songs. With enough analyzed songs a song joins only the mood it ranks highest in against the others.
+    // Songs that fit no mood map to null.
     internal static IReadOnlyDictionary<string, (string Kind, double Rank)?>? BestMoods(IReadOnlyDictionary<string, AudioMuseScores> features)
     {
         var full = features.Select(item => (item.Key, Sound: item.Value, Values: Profile(item.Value))).Where(item => item.Values != null).ToArray();

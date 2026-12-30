@@ -17,10 +17,9 @@ public sealed record SimilarSongsAnswer(IReadOnlyList<SimilarTrackSuggestion> Su
     ProviderError? Error = null);
 
 /// <summary>
-/// The one owner of name-only song suggestions: similar songs for radio, autoplay and mixes, and the tag charts
-/// behind mood and daily mixes. Sources are asked in order until one answers: Last.fm while its key may read
-/// (since December 2026 only keys of Last.fm Pro owners can), then ListenBrainz's public data, then Deezer's public
-/// catalog, which needs no account. Callers resolve suggestions to playable songs themselves.
+/// Name-only song suggestions for radio, autoplay and mixes, and the tag charts behind mixes. Asked in order until one
+/// answers: Last.fm (since December 2026 only for keys of Pro owners), ListenBrainz, then Deezer's public catalog.
+/// Callers resolve the names to playable songs.
 /// </summary>
 public sealed class SimilarSongSources(
     LastFmSimilarTracks? lastFm = null,

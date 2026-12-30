@@ -31,11 +31,8 @@ internal static class MusicAlbumReleases
         return Present(selected);
     }
 
-    // Without a barcode or track list the same album from two services survives Collapse. On an artist's page and in a
-    // search an owned album, or the first service's copy, stands in for another service's copy with the same title,
-    // edition and explicitness (and, between services, the same year and length). Services date an old album by its first
-    // release or by the day they got it, so a title that both list only once is one album whatever the years say.
-    // A copy somebody uploaded gives way to the release itself, whatever its length and year.
+    // One copy stands in for the same album from another service, by title, edition and explicitness. Services date old
+    // albums differently, so a title that both list once is one album whatever the years; an uploaded copy always gives way.
     /// <param name="preferredIds">Copies that stand for the others wherever they are listed: those the listener saved.</param>
     internal static List<Album> WithoutServiceRepeats(IEnumerable<Album> found, IReadOnlySet<string>? preferredIds = null)
     {

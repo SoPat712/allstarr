@@ -759,10 +759,9 @@ public sealed partial class LibraryPromotionService
         run.Reason = naming ? MusicBrainzWaitReason : ready == 0 ? "Waiting for the managed downloads." :
             $"{ready} of {album.Tracks.Count(item => item.Outcome != "Skipped")} songs are ready; they go into the library together once the rest are.";
         await PersistAsync(pass);
-        // Songs that wait their turn on a paced account start at known times; the addition checks back then without
-        // spending its waiting budget, however long the turn. A turn that has come while its download has not started
-        // yet is looked at again shortly: waiting for it would bring this pass straight back, again and again, while the
-        // download waits for the worker.
+        // Songs waiting their turn on a paced account start at known times, so the addition checks back then without spending its
+        // waiting budget. A turn that has come while the download hasn't started is looked at again shortly, not at once: the
+        // worker still has to pick it up.
         if (!naming && waiting.All(item => item.WaitingUntil != null))
         {
             var turn = waiting.Min(item => item.WaitingUntil!.Value);

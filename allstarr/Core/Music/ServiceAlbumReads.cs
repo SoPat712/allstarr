@@ -8,11 +8,9 @@ using allstarr.Models.Domain;
 namespace allstarr.Core.Music;
 
 /// <summary>
-/// A service album page's read of the album from its source, shared by the media-server album routes and the client
-/// API. A page never waits on services for longer than <see cref="Wait"/>: a source that is cooling down, failing or
-/// slow gives way to the album as stored, then to another source's copy of the same service album, then to the
-/// listener's saved songs of it, and otherwise to the source's own error. Only a copy with songs stands in, so an album
-/// never opens empty. A read still running carries on and fills the cache, so the next open is quick.
+/// Reads a service album's page, waiting no longer than <see cref="Wait"/>: a slow or failing source gives way to the album
+/// as stored, then another source's copy, then the listener's saved songs of it. Only a copy with songs stands in, and a
+/// read still running fills the cache for the next open.
 /// </summary>
 internal static class ServiceAlbumReads
 {

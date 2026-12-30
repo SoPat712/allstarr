@@ -20,23 +20,12 @@ public sealed record AudioDamageResult(AudioDamageState State, IReadOnlyList<Aud
 }
 
 /// <summary>
-/// Reads one audio file, changing nothing, and says whether audio is missing from it: a hole inside the song, or an end
-/// well before the length the file's own headers claim. A decoder's complaints are never taken as damage, because
-/// perfectly good files cause them (tags after the audio, a first MP3 frame that leans on data before it, encoder
-/// delay). Each format is judged by what the file itself says should be there, and one that does not say is unknown:
-/// <list type="bullet">
-/// <item>FLAC: every frame carries its own sample number and checksum, so a jump between two good frames is audio that
-/// is in the file but unreadable.</item>
-/// <item>AAC and ALAC in MP4: the sample table lists every frame with its time. A listed frame that does not decode is
-/// missing audio; a jump in the times alone is an edit and is not.</item>
-/// <item>MP3: frames say nothing about their place, so unreadable bytes between them count only when the frame count in
-/// the file's header (Xing, Info or VBRI) is short by about as much audio as those bytes held.</item>
-/// <item>Ogg (Opus and Vorbis): pages are numbered, checksummed and carry the time they end at, so lost pages show
-/// where and how much. Nothing in the file tells its length, so a cut end stays unknown.</item>
-/// <item>WAV and AIFF: raw samples have nothing to check inside, so only a data chunk shorter than its header says
-/// counts.</item>
-/// </list>
+/// Says whether audio is missing from a file, inside the song or at its end, by what the file itself says should be there;
+/// a format that doesn't say is unknown. A decoder's complaints alone never count: perfectly good files cause them.
 /// </summary>
+// FLAC frames, MP4 sample tables and Ogg pages say where each piece belongs, so a gap between good ones is missing audio.
+// MP3 frames don't: unreadable bytes count only when the header's frame count is short by about as much. WAV and AIFF
+// can only be shorter than their header says. A cut end stays unknown for Ogg, which doesn't tell its length.
 public sealed partial class AudioDamageCheck
 {
     internal const int MaximumRanges = 20;

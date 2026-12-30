@@ -50,10 +50,9 @@ public static class DownloadPacingSettings
     public const int MaximumDailyLimit = 10_000;
     public static readonly DownloadPacingRule Off = new(0, 0);
 
-    // Services watch volume and rhythm, not single songs. A start every 30 seconds is about eight times real-time
-    // listening and keeps a big playlist keep moving, and 400 a day stays under the volumes that get Qobuz and Deezer
-    // accounts flagged. Apple ties downloads to the listener's own Apple ID, so it is paced harder. Extensions and
-    // services without accounts start unpaced; their owners know their limits better than a default can.
+    // Services watch volume and rhythm: a start every 30 seconds and 400 a day stay under what gets Qobuz and Deezer accounts
+    // flagged. Apple ties downloads to the listener's own Apple ID, so it is paced harder. Extensions and services without
+    // accounts start unpaced.
     public static readonly IReadOnlyDictionary<string, DownloadPacingRule> Defaults =
         new Dictionary<string, DownloadPacingRule>(StringComparer.Ordinal)
         {

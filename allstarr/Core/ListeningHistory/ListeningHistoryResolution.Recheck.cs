@@ -68,10 +68,8 @@ public sealed partial class ListeningHistoryResolution
             var decision = matcher.Decide(matchScope, Source("recheck", play), candidates, null);
             var selected = candidates.FirstOrDefault(item => item.LibraryTrackId == decision.SelectedLibraryTrackId);
             var shown = selected ?? candidates[0];
-            // The matcher accepts a title that contains the other, so "A Man Without Love" passed as "Lonely Is a Man
-            // Without Love"; it also doubts the same song on another album. What decides is whether title and version
-            // agree, plus the matcher's own doubt about a version note such as "Taylor's Version". Artist names are left
-            // out: their spellings differ too often between services to tell anything.
+            // The matcher accepts a title that contains the other ("A Man Without Love" in "Lonely Is a Man Without Love") and doubts
+            // the same song on another album, so title and version decide. Artist spellings differ too often between services.
             if (SameTitle(play, shown) && SameEdition(play.Title, shown.Title) &&
                 !decision.Warnings.Contains("title_annotation_mismatch_review")) continue;
             var accepted = selected != null && Accepted(decision) && SameEdition(play.Title, selected.Title);

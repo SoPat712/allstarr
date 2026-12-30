@@ -126,11 +126,8 @@ public sealed class PhysicalManagedFileOperations : IManagedFileOperations
                     ? unchecked((uint)Marshal.ReadInt32(buffer, 0)).ToString("x", CultureInfo.InvariantCulture)
                     : unchecked((ulong)Marshal.ReadInt64(buffer, 0)).ToString("x", CultureInfo.InvariantCulture);
                 var inode = unchecked((ulong)Marshal.ReadInt64(buffer, 8)).ToString("x", CultureInfo.InvariantCulture);
-                // Device + inode alone is not a durable identity. Unix filesystems may
-                // immediately reuse an inode after unlinking a file, which could make a
-                // replacement look like the managed output we originally recorded. The
-                // status-change timestamp acts as the inode generation available through
-                // portable stat(2) layouts on our supported Unix platforms.
+                // Device and inode alone don't identify a file: Unix may reuse an inode right after an unlink, and a replacement would
+                // look like the file we recorded. The status-change time tells them apart.
                 var changeTimeOffset = OperatingSystem.IsMacOS() ? 64 : 104;
                 var changeSeconds = unchecked((ulong)Marshal.ReadInt64(buffer, changeTimeOffset)).ToString("x", CultureInfo.InvariantCulture);
                 var changeNanoseconds = unchecked((ulong)Marshal.ReadInt64(buffer, changeTimeOffset + 8)).ToString("x", CultureInfo.InvariantCulture);

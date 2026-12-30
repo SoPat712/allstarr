@@ -83,11 +83,8 @@ public sealed class MixCoverImageService
         foreach (var id in ids) _listed.Set(new ListedKey(id, owner), true, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = ListedFor });
     }
 
-    // A service mix's cover is read apart from its card (and one saved without its source playlist gets it from the
-    // playlist link), so the input it is drawn from has another version than the URL the list gave out. The URL's
-    // version is kept on disk beside the inputs, pointing at the input that was drawn, so after a restart the listed URL
-    // still finds its picture without reading the mix or asking the service. Only service covers do this: their picture
-    // is the service's artwork, which both inputs name.
+    // A service mix's listed URL can carry another version than the input its cover is drawn from. Keeping that version on
+    // disk beside the inputs lets the URL still find its picture after a restart, without asking the service.
     public async Task RememberListedVersionAsync(Guid id, Guid owner, string listedVersion, MixCoverInput input)
     {
         if (_cache != null && input.ServiceArtwork != null && input.Id == id.ToString() && Version(input) != listedVersion)
@@ -212,10 +209,8 @@ public sealed class MixCoverImageService
     private static string CacheKey(MixCoverInput input, HttpContext context, Guid? owner = null, string? variant = null) =>
         ImageKey(GetTag(input), context, owner, variant);
 
-    // A service cover is the service's artwork for its owner, so only the artwork's address (which names the account,
-    // the playlist and the artwork revision) picks the kept picture. The rest of the input (song count, generation, a
-    // source filled in from the playlist link) differs between the list, the cover route and the warm-up, and made each
-    // of them keep and look for the same picture under a key of its own.
+    // Only the artwork's address picks a kept service cover: the rest of the input (song count, generation, source) differs
+    // between the list, the cover route and the warm-up, and would keep the same picture under several keys.
     private static string ServiceKey(MixCoverInput input, HttpContext context, Guid? owner, string? variant = null) =>
         ImageKey("mix-service-cover-v1:" + input.ServiceArtwork, context, owner, variant);
 

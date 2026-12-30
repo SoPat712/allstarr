@@ -6,11 +6,8 @@ using allstarr.Services.Common;
 namespace allstarr.Core.Music;
 
 /// <summary>
-/// Service artists whose page turned out to have no albums, remembered for a day so search can leave them out.
-/// Search looks at same-named service artists in the background (cached album lists, a few per search), so a
-/// later search no longer lists an artist that opens to nothing. A source whose artist pages are nearly always empty
-/// (it finds songs but can't list an artist's albums) has all its artists left out until a day passes and it is
-/// checked again.
+/// Service artists whose page turned out to have no albums, remembered for a day so search can leave them out. A source
+/// whose artist pages are nearly always empty (it can't list an artist's albums) has all its artists left out.
 /// </summary>
 public sealed class EmptyServiceArtists(TimeProvider? clock = null)
 {

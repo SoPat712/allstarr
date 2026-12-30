@@ -84,12 +84,9 @@ public sealed class PromotionAcquisition(IDbContextFactory<AllstarrDbContext> fa
         return new(null, false, "No measured download meets the quality floor.");
     }
 
-    // Every download service the listener uses is tried, not only the copies whose song is stored: a recording can hold
-    // one stored service copy while playback finds it on others. Copies said to meet the floor go first, then those that
-    // say nothing of their quality in the listener's order, and copies said to fall short last. For a clean-only listener
-    // (ratedServices is set) a service is asked for the recording only when its catalog can rate its song before download;
-    // the download itself still refuses any song not verified clean. A song keeps the name its service gave it
-    // ("apple-download" for an Apple Music song), so each copy is named by the registered service that downloads it.
+    // Every download service the listener uses is tried, not only the copies whose song is stored: those said to meet the
+    // floor first, then those that say nothing of their quality, then those said to fall short. For a clean-only listener
+    // (ratedServices is set) a service is asked only when it can rate the song before download.
     internal static PromotionDownloadSource[] Sources(PromotionProfile profile, PromotionTrack track, IEnumerable<Song> stored,
         IReadOnlyList<string> downloadOrder, IReadOnlySet<string>? ratedServices = null, Func<string, string>? serviceId = null)
     {

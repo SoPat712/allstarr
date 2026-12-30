@@ -131,11 +131,9 @@ public sealed partial class TasteService(IDbContextFactory<AllstarrDbContext> fa
     }
 
     /// <summary>
-    /// The taste a ranking reorders by. Ranking only reorders what radio, autoplay and mixes already found, inside their
-    /// time budgets, and a long history takes seconds to read again after every new play or tag. So the taste last
-    /// read for the listener is used while a newer one is read in the background, unless the listener changed it
-    /// themselves (a nudge, a pause or a reset) or a nudge has run out. With none read yet, the read starts in the
-    /// background and is waited for briefly; past that, the listener's saved choices and learning rank this answer.
+    /// The taste a ranking reorders by. A long history takes seconds to read, so the taste last read is used while a newer one
+    /// is read in the background, unless the listener changed it or a nudge has run out. With none read yet, the read is
+    /// waited for briefly; past that, the listener's saved choices rank this answer.
     /// </summary>
     private async Task<TasteDocument> LoadForRankingAsync(Guid user, CancellationToken token)
     {

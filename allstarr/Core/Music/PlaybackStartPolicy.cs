@@ -80,11 +80,9 @@ public static class PlaybackStartPolicy
     }
 
     /// <summary>
-    /// Puts what real plays taught about each source over an order made from quality and speed. A source that usually
-    /// fails goes behind the others that offer the same: any source for a fast start, lossless or lossy ones when
-    /// balanced, and exactly the same quality when quality comes first. One that usually fails and never said what it
-    /// delivers counts as lossy, so it is no reason to hold back a source that works. When the first source is not proven, a
-    /// proven one that offers the same comes right after it, so the two can start together.
+    /// Moves a source that usually fails behind the others that offer the same quality (any quality for a fast start, the same
+    /// kind when balanced). When the first source is not proven, a proven one that offers the same comes right after it, so the
+    /// two can start together.
     /// </summary>
     public static IReadOnlyList<int> ByTrust(string? mode, IReadOnlyList<int> order,
         Func<int, PlaybackStartCandidate> fact, Func<int, PlaybackTrust> trust)

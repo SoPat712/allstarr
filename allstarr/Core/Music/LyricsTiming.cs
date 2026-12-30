@@ -11,10 +11,8 @@ internal static partial class LyricsTiming
     internal static bool IsTimedText(string? content) => content?.TrimStart().StartsWith('<') == true;
 
     /// <summary>
-    /// The lyrics as they are written into a song file's own tag: each line with its time, in hundredths of a second,
-    /// and no word times. A media server reads that tag through a general tag library, and the one Jellyfin uses
-    /// writes a word-timed line back out with the spaces between its words gone ("I'maworkingbitch") and some times
-    /// misrounded, for every app that then asks it. A sidecar file is read as it stands, so word times stay there.
+    /// The lyrics for a song file's own tag: line times only, in hundredths of a second. The tag library Jellyfin uses writes
+    /// word-timed lines back without the spaces between words, so word times stay in the sidecar file.
     /// </summary>
     internal static string TagContent(string sidecar) => string.Join('\n', sidecar.Split('\n').Select(line =>
     {

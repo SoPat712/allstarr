@@ -37,10 +37,7 @@ public sealed class ArtistServicePages(IProtocolProviderGateway providers, Strea
     internal TimeSpan LinkWait { get; init; } = Budget / 2;
 
     /// <param name="links">The service artists already known to be this artist, the page's own first.</param>
-    /// <param name="discover">
-    /// For an artist that is only on services: also look for it on the listener's other services, which join when they
-    /// share an album with the first.
-    /// </param>
+    /// <param name="discover">Also look for a service-only artist on the listener's other services, by a shared album.</param>
     /// <returns>The catalogue, or null with <c>Complete</c> false when the services have not answered yet.</returns>
     public async Task<(ArtistServiceCatalogue? Value, bool Complete)> ReadAsync(ProtocolExecutionContext context, string name,
         IReadOnlyList<ArtistServiceLink> links, bool discover)

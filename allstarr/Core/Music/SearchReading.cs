@@ -5,15 +5,11 @@ using allstarr.Services.Common;
 namespace allstarr.Core.Music;
 
 /// <summary>
-/// What the services make of a search between them: how it is spelt, whether an artist's name was typed, and which songs,
-/// albums and artists they agree on. Every list of one search is scored and arranged by the same reading.
+/// What the services make of a search between them, so every list of one search is scored and arranged the same way.
 /// </summary>
 /// <param name="Spelling">The search as the services corrected it, or null when it was spelt right.</param>
 /// <param name="Artist">The artist whose name was typed, or null.</param>
-/// <param name="AlbumMeant">
-/// Most services put an album of that name by somebody else first, so an album list doesn't favour the artist: "currents" is
-/// a band too.
-/// </param>
+/// <param name="AlbumMeant">Most services put somebody else's album of that name first, so albums don't favour the artist.</param>
 internal sealed record SearchReading(string Query, string? Spelling = null, string? Artist = null, bool AlbumMeant = false)
 {
     internal SearchVotes Songs { get; init; } = new();

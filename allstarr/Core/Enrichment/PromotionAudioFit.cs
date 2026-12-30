@@ -25,12 +25,9 @@ internal static class PromotionAudioFit
         AppleMusicClient.NormalizeProviderId(audio) == AppleMusicClient.NormalizeProviderId(song);
 
     /// <summary>
-    /// What makes the copy another version of the song, in plain words, or null when it fits. Without the copy's own
-    /// facts only the measured length counts. A copy is turned away on evidence that it is another version: its
-    /// length, its rating or a version word in its title. A different ISRC alone is not that evidence, because one
-    /// recording often carries several across releases and regions, and neither is a remaster note, which services
-    /// add or leave out at will. The album edition and the track number are never compared: the same recording sits
-    /// on many releases.
+    /// What makes the copy another version of the song, in plain words, or null when it fits: its length, its rating or a
+    /// version word in its title. A different ISRC, a remaster note, the album edition and the track number prove nothing,
+    /// because one recording often carries several.
     /// </summary>
     internal static string? Mismatch(Song song, Song? copy, TimeSpan? measured)
     {

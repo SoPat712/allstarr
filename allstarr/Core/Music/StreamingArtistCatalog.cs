@@ -8,10 +8,9 @@ using allstarr.Services.Local;
 namespace allstarr.Core.Music;
 
 /// <summary>
-/// One streaming artist across services: a service artist's albums plus the same artist's albums on the other
-/// services. Another service's same-named artist joins only when it shares an album (barcode or title) with this one,
-/// so a namesake never leaks in. Links are kept for a few hours, and a first visit waits only briefly for them. Links
-/// found while a service hadn't answered yet are shown too, and the next visit looks for the missing ones.
+/// A service artist's albums plus the same artist's on the other services. A same-named artist joins only when it shares an
+/// album (barcode or title), so a namesake never leaks in. Links are kept for a few hours; those of a service that hadn't
+/// answered yet are looked for on the next visit.
 /// </summary>
 public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, TimeProvider? clock = null,
     EmptyServiceArtists? emptyArtists = null)
@@ -57,10 +56,9 @@ public sealed class StreamingArtistCatalog(IProtocolProviderGateway providers, T
     }
 
     /// <summary>
-    /// The same artist on the listener's other services, by the shared-album rule above, as provider and artist id.
-    /// Empty when there is none. Finding out taking longer than <paramref name="wait"/>, or a service that could not be
-    /// checked, throws instead, so a caller that keeps the answer asks again soon rather than keeping a page without them.
-    /// Not whole when some were found but a service is still missing, which is a reason to ask again soon as well.
+    /// The same artist on the listener's other services, or none. Taking longer than <paramref name="wait"/>, or a service that
+    /// can't be checked, throws, so a caller asks again soon instead of keeping a page without them. Not <c>Whole</c> when some
+    /// were found but a service is still missing.
     /// </summary>
     public async Task<(IReadOnlyList<(string Provider, string ArtistId)> Links, bool Whole)> LinksAsync(ProtocolExecutionContext context,
         string provider, string artistId, string name, TimeSpan wait)

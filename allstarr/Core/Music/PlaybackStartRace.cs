@@ -1,11 +1,9 @@
 namespace allstarr.Core.Music;
 
 /// <summary>
-/// Starts a play's sources in order and takes the first that is ready. One source starts first; while it has not
-/// answered, the next starts once its hedge delay has passed, up to a few at once. A source that fails frees its place
-/// and the next starts at once. A source slower than its own limit also gives up its place, but keeps starting: on a
-/// slow line it may still be the one that answers. The first ready answer wins: every other start is abandoned,
-/// canceled and its answer discarded when it arrives. Only the caller's cancellation ends the race early.
+/// Starts a play's sources in order, each after a hedge delay or as soon as another fails, and takes the first that is
+/// ready; the rest are canceled. A source past its own limit gives up its place but keeps starting: on a slow line it may
+/// still be the one that answers.
 /// </summary>
 internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlight, int maximumStarts,
     Func<T, bool> isReady, Action<T> discard, Func<int, TimeSpan>? refillAfter = null, object? gate = null) where T : class
@@ -72,11 +70,9 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
     public bool HasRoom { get { lock (sync) return starts < maximumStarts; } }
 
     /// <summary>
-    /// Adds a source. While another is still starting it waits <paramref name="hedge"/> after the latest start, and
-    /// never starts before <paramref name="notBefore"/> from the beginning of the race; alone it starts at once. Once
-    /// it has been starting for <paramref name="limit"/> it no longer holds a place or keeps another waiting.
-    /// With <paramref name="ahead"/> only <paramref name="notBefore"/> holds it back: it starts before sources still
-    /// waiting for their turn, and beside as many as are starting.
+    /// Adds a source that waits <paramref name="hedge"/> after the latest start (none when it is alone), starts no earlier than
+    /// <paramref name="notBefore"/>, and holds its place for <paramref name="limit"/>. With <paramref name="ahead"/> it
+    /// doesn't wait its turn.
     /// </summary>
     public void Add(Func<CancellationToken, CancellationToken, Task<T>> start, TimeSpan hedge, TimeSpan notBefore = default,
         TimeSpan? limit = null, bool ahead = false)
@@ -106,12 +102,9 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
     }
 
     /// <summary>
-    /// Runs until a source is ready, returning it and its index, or (null, -1) when every source failed. Each
-    /// failed answer is passed to <paramref name="failed"/> and then discarded. A start that throws is passed to
-    /// <paramref name="faulted"/>, which says whether the race goes on. <paramref name="pending"/> is outside work
-    /// that may add sources when it ends; <paramref name="refill"/> is asked for more, until it finds none, when every source has
-    /// failed or is past its limit, or when one has failed, none is left to start and the last to start has been at it
-    /// for what <c>refillAfter</c> gives that source: the ones still starting may be hanging.
+    /// Runs until a source is ready, or returns (null, -1) when every one failed. <paramref name="faulted"/> says whether the
+    /// race goes on after a start that throws; <paramref name="pending"/> may still add sources when it ends.
+    /// <paramref name="refill"/> is asked for more once every source has failed or seems to hang.
     /// </summary>
     public async Task<(T? Winner, int Index)> RunAsync(Action<int, T>? failed, Func<int, Exception, bool> faulted,
         Func<Task<bool>>? refill, Func<bool, Task?>? pending, CancellationToken cancellationToken)
@@ -342,10 +335,9 @@ internal sealed class PlaybackStartRace<T>(TimeProvider clock, int maximumInFlig
 internal static class PlaybackStartRace
 {
     /// <summary>
-    /// Whether any of these lookups found the song. They start in order, each once the one before it is done or has had
-    /// <paramref name="headStart"/>, at most <paramref name="atOnce"/> at a time: a service that is slow to answer holds
-    /// up nobody behind it, and one that answers at once is the only one asked. The first find is enough, and one that
-    /// fails found nothing. Lookups still running go on, and what they find is there for the next look.
+    /// Whether any of these lookups found the song. Each starts once the one before it is done or has had
+    /// <paramref name="headStart"/>, at most <paramref name="atOnce"/> at a time. The first find is enough; one that fails
+    /// found nothing, and those still running go on for the next look.
     /// </summary>
     public static async Task<bool> FirstFoundAsync(IReadOnlyList<Func<Task<bool>>> lookups, int atOnce, TimeSpan headStart,
         TimeProvider clock, CancellationToken token)

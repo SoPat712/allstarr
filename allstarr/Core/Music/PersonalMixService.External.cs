@@ -288,10 +288,8 @@ public sealed partial class PersonalMixService
         await db.ProviderAccounts.AsNoTracking().Where(account => account.OwnerUserId == owner && account.Enabled)
             .Select(account => new EnabledAccount(account.Id, account.ProviderId)).ToArrayAsync(token);
 
-    // The one rule for whether a service feed's mix can be in the listener's apps. The client API's mix list (through
-    // the mix's AppsUnavailableReason) and the media server's playlist list (through HiddenExternalAsync) both read it,
-    // so the two never disagree: the feed's account must be on, and the household must allow mixes in apps. The
-    // listener's own choice is the link being on, which both check beside this.
+    // The one rule for whether a service feed's mix can be in the listener's apps: its account is on and the household allows
+    // mixes in apps. The client API's mix list and the media server's playlist list both use it; both also check the link is on.
     private static string? AppsUnavailableReason(PlaylistLinkRecord link, IReadOnlyCollection<EnabledAccount> accounts, bool publish) =>
         !accounts.Any(account => account.ProviderId == link.SourceProviderId &&
             (account.Id == link.ProviderAccountId || link.ProviderAccountId == null))

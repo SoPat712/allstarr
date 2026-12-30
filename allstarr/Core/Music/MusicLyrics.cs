@@ -79,10 +79,8 @@ public static partial class MusicLyrics
     }
 
     /// <summary>
-    /// Reads LRC lines in time order. A line may carry several timestamps, and fractions are
-    /// read as written: ".1" is 100 ms, ".12" 120 ms and ".125" 125 ms. Tag lines such as
-    /// "[ar:Artist]" and lines without a timestamp are skipped. A global offset advances
-    /// positive values and delays negative values; projected timestamps are never negative.
+    /// Reads LRC lines in time order; a line may carry several timestamps, and lines without one are skipped. Fractions are
+    /// read as written (".1" is 100 ms, ".12" 120 ms), and a global offset moves positive values earlier, never below zero.
     /// </summary>
     public static IReadOnlyList<TimedLyricLine> ParseSyncedLines(string? value)
     {

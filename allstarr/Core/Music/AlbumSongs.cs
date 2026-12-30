@@ -109,9 +109,8 @@ internal static class AlbumSongs
     }
 
     /// <summary>
-    /// Whether the two are one album: the service's has most of the library album's songs (<see cref="HoldsMost"/>), or at
-    /// least half of the shorter one's with one of them known to be the very same recording. A library often has only a
-    /// song or two of an album, and one of those can be a bonus track that this edition lacks.
+    /// Whether the two are one album: the service's has most of the library album's songs (<see cref="HoldsMost"/>), or half
+    /// of the shorter one's with at least one the very same recording. A library often has only a song or two of an album.
     /// </summary>
     /// <param name="shared">The library album's songs found on the service album.</param>
     /// <param name="recorded">How many of those are the same recording, not only the same title, version and length.</param>

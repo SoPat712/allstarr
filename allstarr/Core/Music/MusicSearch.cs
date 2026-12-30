@@ -87,9 +87,8 @@ public sealed record MusicSearchRequest(
     public bool LimitProviderWait { get; init; }
 
     /// <summary>
-    /// An app's search box, waiting on one whole answer: music services get a short wait once the library has answered
-    /// (<see cref="Models.Settings.CacheSettings.SearchAppWait"/>) and the answer goes out with those that replied, or,
-    /// when neither the library nor a service has given results by then, with the first service that does
+    /// An app's search box, waiting on one whole answer: services get a short wait once the library has answered
+    /// (<see cref="Models.Settings.CacheSettings.SearchAppWait"/>), or until the first result when there is none by then
     /// (<see cref="AppSearchAnswer"/>).
     /// </summary>
     public bool ForApp { get; init; }
@@ -190,10 +189,8 @@ public sealed partial class MusicSearchService(
     }
 
     /// <summary>
-    /// Search lists two copies as one row only on proof: the same saved recording, or the same artist, title, version and
-    /// length (within two seconds) together with the same ISRC or the same album. Anything less stays its own row, and so
-    /// does a remaster beside a copy that doesn't name the same remaster. A remix or another special version needs the same
-    /// ISRC: labels like those say too little for an album to settle it.
+    /// Two copies are one row only on proof: the same saved recording, or the same artist, title, version and length (within
+    /// two seconds) and the same ISRC or album. A remix or another special version needs the same ISRC.
     /// </summary>
     internal static bool SameSearchRecording(Song left, Song right)
     {
@@ -532,10 +529,9 @@ public sealed partial class MusicSearchService(
     }
 
     /// <summary>
-    /// The backend's own search with the library songs whose title and artist hold every word of the query added, and the
-    /// album and artist the query names together. The media server matches one field at a time and keeps punctuation, so
-    /// "vertigo griff" or "shh don't say it" find nothing there. Added songs come after the backend's rows, best first, and are read as one batch; songs a
-    /// <paramref name="keep"/> leaves out (a library the listener left out) are not read.
+    /// The backend's own search, with the library songs that hold every word of the query added after its rows. The media server
+    /// matches one field at a time and keeps punctuation, so it finds nothing for "vertigo griff" or "shh don't say it".
+    /// Songs that <paramref name="keep"/> leaves out are not read.
     /// </summary>
     public async Task<IReadOnlyList<NativeMusicItem<TPayload>>> WithLibraryWordsAsync<TPayload>(ProtocolExecutionContext context,
         string query, int limit, INativeMusicSearch<TPayload> native, Task<IReadOnlyList<NativeMusicItem<TPayload>>> searched,

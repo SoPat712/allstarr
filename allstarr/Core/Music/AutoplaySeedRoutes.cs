@@ -19,11 +19,8 @@ public sealed record AutoplayServiceSong(string Provider, string ExternalId)
 }
 
 /// <summary>
-/// Finds the service song a library song can seed radio and similar songs from, so a song played from the library
-/// gets the same service radio, similar-song sources and taste ranking as one played from a service. A copy linked to
-/// the song's recording or named in its media server tags is used first; otherwise, when asked, one search at the
-/// first service the listener uses automatically looks for the same artist and title. Only services the listener uses
-/// automatically are chosen. Answers are kept for a while, so the following pages of one autoplay ask once.
+/// Finds the service song that stands for a library song when radio and similar songs start from it: a copy linked to its
+/// recording or named in its tags, else one search at the listener's first automatic service. Answers are kept for a while.
 /// </summary>
 public sealed class AutoplaySeedRoutes(IDbContextFactory<AllstarrDbContext> factory, IProtocolProviderGateway providers,
     ILogger<AutoplaySeedRoutes> logger, TimeProvider? timeProvider = null) : IDisposable

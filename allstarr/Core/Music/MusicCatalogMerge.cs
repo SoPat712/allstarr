@@ -21,11 +21,8 @@ public sealed class AlbumSearchReport
 }
 
 /// <summary>
-/// Extends native artists and albums with what providers hold beyond the library.
-/// A linked service artist (shared songs or a person's answer) adds its albums to the library artist's page. Without a
-/// link, a same-named artist's albums are shown there only when it has an album the library holds, so a namesake's
-/// discography never leaks in; that shared album only shapes this page and never links the two artists anywhere else.
-/// Every linked service contributes, and names alone never link.
+/// Extends library artists and albums with what services hold beyond the library. A linked service artist adds its albums;
+/// without a link, a same-named artist's are shown only when it has an album the library holds, and that never links them.
 /// </summary>
 public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers, ILibraryArtistLinks? links = null, EmptyServiceArtists? emptyArtists = null,
     IApplicationCache? cache = null, TimeProvider? clock = null, LibraryAlbumLinks? albumLinks = null)
@@ -85,10 +82,8 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
     }
 
     /// <summary>
-    /// Service albums a library album may be, with their songs: the same title, or the same title with an edition
-    /// suffix, led by the same artist, from the services the listener plays from automatically, in the listener's
-    /// order. Bounded like the protocols' missing songs: the albums read by then are given, and one still being read,
-    /// or a service failing, is left out.
+    /// Service albums a library album may be, with their songs: the same title, or with an edition suffix, by the same artist,
+    /// from the listener's automatic services in order. An album still being read when the time is up is left out.
     /// </summary>
     public async Task<IReadOnlyList<Album>> AlbumTwinCandidatesAsync(
         ProtocolExecutionContext context,
@@ -111,10 +106,8 @@ public sealed partial class MusicCatalogMerge(IProtocolProviderGateway providers
     }
 
     /// <summary>
-    /// The sources a library album's service album may come from, in the listener's search order, including those that
-    /// are cooling down: songs offered in place of the library's must be ones this listener can play. When two sources
-    /// read one service (the built-in Apple Music and an extension, say), the one listed first names its albums, as it
-    /// names songs.
+    /// The sources a library album's service album may come from, in the listener's search order, including those cooling down.
+    /// When two sources read one service, the one listed first names its albums, as it names songs.
     /// </summary>
     public async Task<IReadOnlyList<ProtocolAlbumSource>> AlbumTwinSourcesAsync(ProtocolExecutionContext context) =>
         context.Actor == null ? [] : (await providers.GetAlbumSourcesAsync(context) ?? []).Where(source => source.Playable).ToArray();

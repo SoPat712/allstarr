@@ -8,10 +8,8 @@ namespace allstarr.Core.Enrichment;
 
 public sealed partial class LibraryPromotionService
 {
-    // Picks an addition up where it stopped, as the same addition: songs already in the library folder are neither
-    // fetched nor written again. It applies to an addition that failed or was cancelled, that holds songs the library
-    // folder would not take or that no source had, or whose songs the library did not confirm. The wanted list tries
-    // held songs again through here.
+    // Picks a failed, cancelled or partly held addition up where it stopped, as the same addition: songs already in the library
+    // folder are neither fetched nor written again. The wanted list tries held songs again through here.
     public async Task<PromotionRunRecord> ResumeAsync(ProtocolExecutionContext context, Guid id, CancellationToken token = default)
     {
         using (await ChangeAsync(context, id, token))

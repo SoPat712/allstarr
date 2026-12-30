@@ -61,10 +61,8 @@ internal static partial class LyricsCleanup
     }
 
     /// <summary>
-    /// Some providers time the song's title and its credits ("Check - FLO", "Lyrics by：…", "作词：…") before the first
-    /// sung line, and sometimes credits again after the last one; others put the title and the artist on lines of their
-    /// own first ("9 to 5", "Dolly Parton"). Only those leading and trailing blocks are removed, never a line between
-    /// sung ones, and lyrics that are nothing but credits stay as they are.
+    /// Removes a title, artist or credits ("Check - FLO", "Lyrics by：…", "作词：…") that a provider timed before the first
+    /// sung line or after the last. Lines between sung ones stay, and so do lyrics that are nothing but credits.
     /// </summary>
     internal static string? WithoutCredits(string? text, string? title, string? artist = null)
     {

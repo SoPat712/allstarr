@@ -8,10 +8,8 @@ internal sealed record PromotionPlacementOutcome(ManagedFilePlacementResult? Res
 public sealed partial class FilePlacementService
 {
     /// <summary>
-    /// Takes over the songs of an addition whose move into the library was cut short: the host stopped after a song's
-    /// file reached its place and before the file was recorded. The addition's next pass would take them over from their
-    /// journals; an addition that stops for good (a cancel) does it here instead, so the file is recorded as placed rather
-    /// than lying in the library unowned, where adding the album again would write a numbered copy beside it.
+    /// Records the songs of a stopped addition whose file reached its place before it was recorded, from their journals.
+    /// Otherwise the file would lie in the library unowned, and adding the album again would write a numbered copy beside it.
     /// </summary>
     internal async Task<IReadOnlyList<(string ReferenceKey, ManagedFileRecord File)>> AdoptCutShortPlacementsAsync(
         ManagedFileRoot root, string referencePrefix, CancellationToken cancellationToken)

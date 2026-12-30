@@ -100,10 +100,8 @@ public sealed class AddedSongLyrics(LibraryFileLyrics files, JellyfinItemLyrics 
 }
 
 /// <summary>
-/// Puts the lyrics version an administrator chose for a library song into the song's own file, in the tags an added
-/// song gets, and hands the media server the same lines, so every listener and every other app gets that version.
-/// Only when the household turned this on. Lyrics an administrator approves for a song without any take the same way,
-/// whether it is on or not.
+/// Writes the lyrics an administrator chose for a library song into its file and hands the media server the same lines.
+/// A chosen version is written only when the household turned this on; lyrics approved for a song without any always are.
 /// </summary>
 public sealed class ChosenLyricsFiles(IDurableRuntimeSettings settings, IDbContextFactory<AllstarrDbContext> factory, DurableJobQueue queue,
     LibraryFileLyrics library, IManagedTagFileMutator mutator, IManagedFileOperations files, JellyfinItemLyrics jellyfin,

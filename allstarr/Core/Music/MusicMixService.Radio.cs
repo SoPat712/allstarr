@@ -23,11 +23,9 @@ public sealed partial class MusicMixService : IDisposable
     private static readonly TimeSpan LookupWait = TimeSpan.FromMilliseconds(300);
 
     /// <summary>
-    /// A radio from a service song, album or artist. A song that search would list (its source streams to the listener now
-    /// and it isn't known not to play) is taken as it is; for any other song a stream is resolved first, which can take
-    /// seconds. With <paramref name="continuation"/> the radio goes on after a song the listener already has, as autoplay
-    /// does: the seed is neither checked nor put first and its copies are left out. The answer says whether it is
-    /// complete, so nothing keeps a radio that was cut short or whose service failed.
+    /// A radio from a service song, album or artist. A seed that search wouldn't list is resolved first, which can take
+    /// seconds; with <paramref name="continuation"/> it is neither checked nor put first, and its copies are left out.
+    /// The answer says whether it is complete, so nothing keeps a radio that was cut short.
     /// </summary>
     public async Task<MusicRadio<TPayload>> RadioAsync<TPayload>(
         ProtocolExecutionContext context, string providerId, string resourceType, string externalId,

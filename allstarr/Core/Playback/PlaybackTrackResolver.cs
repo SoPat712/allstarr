@@ -153,12 +153,9 @@ public sealed class PlaybackTrackResolver(
         return partial;
     }
 
-    // Every play report, progress and stop resolves its song, so reading the whole library for each one cost about
-    // 90 ms of processor time per report on a 1,500-song library and grows with the library. The database narrows the
-    // rows to those Matches could accept: the same item id, row id or recording, or provider ids whose stored JSON
-    // holds the item id or one of its trailing parts (every provider form Matches accepts ends in the provider's own
-    // value after a ':' or '-'). LIKE ignores ASCII case as the provider forms do. Ids with characters JSON may escape
-    // keep the full read.
+    // Reading the whole library for every play report cost about 90 ms on a 1,500-song library, so the database narrows the
+    // rows to those Matches could accept. Every provider form Matches accepts ends in the provider's own value after a ':'
+    // or '-'; ids with characters JSON may escape keep the full read.
     internal static IQueryable<LibraryTrackRecord> Candidates(IQueryable<LibraryTrackRecord> tracks, string itemId, Guid? canonicalId)
     {
         if (itemId.Length == 0 || itemId.Length > 300 || !itemId.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or ':' or '_' or '.'))
