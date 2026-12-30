@@ -41,7 +41,6 @@
     type ProviderAccount,
     type ProviderDefinition,
     type ProviderHealth,
-    type ProviderSetting,
     type ProviderScore,
     type ProviderSummary,
     type UiSchema,
@@ -54,8 +53,7 @@
   import SelectField from "$lib/components/SelectField.svelte";
   import { fieldValue } from "$lib/settings";
   import { dayLabel, relativeTime } from "$lib/activity";
-  import { sessionSummary } from "$lib/extensions";
-  import { deliveryCounts, deliveryBreakdown } from "$lib/source-deliveries";
+  import { deliveryCounts } from "$lib/source-deliveries";
   import {
     accountSettings,
     accountAudience,
@@ -65,7 +63,6 @@
     leftoverReasons,
     providerDisplayName,
     sourceWordTone,
-    summaryWords,
     workSentence,
     workSplit,
     ctsMeasurementLabel,
@@ -73,8 +70,6 @@
     checkName,
     checkGuide,
     checkStatusLabel,
-    sourceProblemLabel,
-    sourceStatusLabel,
     checkStatusState,
     groupSourceChecks,
     type SourceCheck,
@@ -83,15 +78,37 @@
     sourceOriginLabel,
     sourceStatus,
     sourceUpdateNeedsRefresh,
-    sourceTimingLabel,
     sourceStartTimeLabel,
     settingDefault,
     sourceServerFields,
-    sourceDescription,
-    serviceWorkSentence,
     isPausedCheck,
-    sourceMetrics,
   } from "$lib/sources";
+  import {
+    accountSessionLine,
+    accountSettingValue,
+    accountSignIn,
+    accountsOf,
+    accountState,
+    accountWork,
+    appleLoginState,
+    appleSessionLabel,
+    checksOf,
+    connectsByItself,
+    importedAccountReasons,
+    lyricSearchSources,
+    scoreOf,
+    serviceOf,
+    sortServices,
+    sourceCheckedAt,
+    sourceFact,
+    sourceLabel,
+    sourcePurpose,
+    sourceSentence,
+    sourceTone,
+    waitingDetail,
+    type KnownSources,
+  } from "$lib/source-states";
+  import { loadDialog } from "$lib/load-dialog";
   import { sourceCountParts, sourceDisplayName, sourceSummary } from "$lib/source-summary";
   import { createRefreshScheduler, liveUpdates } from "$lib/live-updates.svelte";
 
@@ -139,33 +156,6 @@
     null,
   );
   const checkToasts = new Map<string, number>();
-  const lyricSearchSources = $derived.by(() => {
-    const ordered = schema?.priorityGroups?.find(group => group.id === "metadata")?.providers ?? [];
-    const candidates =
-      schema?.providers.filter(
-        item =>
-          item.useMode !== "off" &&
-          item.status !== "disabled" &&
-          (item.categories?.includes("metadata") ||
-            item.runtimeCapabilities?.some(capability => capability.id === "metadata" && capability.canAttempt)),
-      ) ?? [];
-    return candidates
-      .toSorted((a, b) => {
-        const rank = (id: string) => (ordered.includes(id) ? ordered.indexOf(id) : ordered.length);
-        return rank(a.id) - rank(b.id);
-      })
-      .map(provider => ({
-        provider,
-        account:
-          accounts.find(
-            item => item.providerId === provider.id && item.enabled && item.ownerUserId === currentUserId,
-          ) ??
-          accounts.find(item => item.providerId === provider.id && item.enabled && item.scope === "Shared") ??
-          null,
-      }));
-  });
-  const playsMusic = (item: ProviderDefinition) =>
-    item.categories?.some(category => ["streaming", "download"].includes(category.toLowerCase())) ?? false;
   const tryable = new Set(["metadata", "lyrics", "playlist", "streaming", "download", "scrobbling"]);
 
   function openTry(
@@ -195,32 +185,6 @@
     );
     action?.focus({ preventScroll: true });
   }
-  // One banner per account says what needs a sign-in, instead of the same sentence on every check.
-  function accountSignIn(account: ProviderAccount, capabilities: ProviderHealth[]) {
-    if (account.leftover || !account.enabled) return null;
-    // A session extension's sign-in is its session: an older check that said "sign in" doesn't count once it's signed in,
-    // and the card's own sign-in line says what to do.
-    if (provider(account.providerId)?.usesSignedSession && account.session?.state === "signed-in") return null;
-    if (sessionPackage(account)) return null;
-    const needing = capabilities
-      .filter(item => !item.stale && !item.ready && checkGuide(item.reasonCode)?.signIn)
-      .map(item => checkName(item.capability));
-    const state = accountState(account);
-    if (!needing.length && state !== "Sign in needed") return null;
-    const name = providerDisplayName(providers, account.providerId);
-    const missing = !provider(account.providerId)?.usesSignedSession && !account.secret.configured;
-    const other = providerAccounts(account.providerId).some(
-      item => item.id !== account.id && !item.leftover && accountState(item) === "Working",
-    );
-    return {
-      title: missing ? `${name} isn't signed in` : `Sign in to ${name} again`,
-      detail: other
-        ? "Another account for this service works. If you don't need this one, remove it."
-        : needing.length
-          ? `${new Intl.ListFormat("en", { type: "conjunction" }).format(needing)} ${needing.length === 1 ? "needs" : "need"} it.`
-          : "Its checks can't run until then.",
-    };
-  }
   function signIn(account: ProviderAccount) {
     if (provider(account.providerId)?.usesSignedSession) goToSignIn(account);
     else configure(account);
@@ -239,23 +203,6 @@
       })
       .catch(() => {});
   });
-  // The sign-in of an extension connection in a sentence, for readers who don't manage it.
-  function sessionLine(account: ProviderAccount) {
-    const state = account.session?.state ?? "signed-out";
-    const summary = sessionSummary({
-      state:
-        state === "signed-in"
-          ? "signed_in"
-          : state === "needs-verification"
-            ? "verification_pending"
-            : state === "expired"
-              ? "expired"
-              : "signed_out",
-      expiresAt: account.session?.expiresAt,
-      renewsAutomatically: account.session?.renewsAutomatically,
-    });
-    return `${summary.label}. ${summary.detail}`;
-  }
   // The extension package whose sign-in an account card shows, when an administrator can act on it.
   function sessionPackage(account: ProviderAccount) {
     if (!administrator || account.leftover || !provider(account.providerId)?.usesSignedSession) return undefined;
@@ -268,30 +215,6 @@
     accounts.find(
       account => account.providerId === "apple-musickit" && account.enabled && account.ownerUserId === currentUserId,
     ) ?? accounts.find(account => account.providerId === "apple-musickit" && account.enabled),
-  );
-  const appleLoginState = $derived(
-    String(appleStatus?.login_state || appleStatus?.account?.state || "")
-      .toLowerCase()
-      .replaceAll("-", "_"),
-  );
-  const appleSessionLabel = $derived(
-    !administrator
-      ? "An administrator manages sign-in"
-      : !appleStatus
-        ? appleStatusError
-          ? "Couldn't check"
-          : "Checking setup…"
-        : !appleStatus.staged || !appleStatus.daemon_running || !appleStatus.wrapper_healthy
-          ? "Not set up"
-          : appleLoginState.includes("mismatch")
-            ? "Use the same Apple account"
-            : ["awaiting_2fa", "awaiting2fa", "needs_2fa", "2fa_required", "two_factor_required"].includes(
-                  appleLoginState,
-                )
-              ? "Waiting for 2FA code"
-              : appleStatus.logged_in
-                ? "Signed in"
-                : "Signed out",
   );
 
   async function loadAppleStatus() {
@@ -310,8 +233,7 @@
   $effect(() => {
     if (administrator && pageId === "apple-musickit") void loadAppleStatus();
   });
-  // Why an account brought over from Allstarr 2 was left off: the last import's check result, by service. Read once,
-  // only when an administrator has an account that is off.
+  // Read once, only when an administrator has an account that is off.
   let importReasons = $state<Record<string, string>>({});
   let importReasonsRead = false;
   $effect(() => {
@@ -320,17 +242,7 @@
     void settings
       .migrationStatus()
       .then(status => {
-        // The latest check of each account across every import, so a later import doesn't hide an earlier one's reasons.
-        const checks = status.accountChecks ?? status.lastResult?.accountChecks ?? [];
-        // The reasons were written for the import report; here, on Accounts itself, "in Sources → Accounts" points nowhere.
-        importReasons = Object.fromEntries(
-          checks
-            .filter(check => !check.enabled && check.reason)
-            .map(check => [
-              check.providerId.toLowerCase(),
-              check.reason.replace(/\s+(?:in|under) Sources\s*[›→>]\s*Accounts/gi, "").replace(/\s+\./g, "."),
-            ]),
-        );
+        importReasons = importedAccountReasons(status);
       })
       .catch(() => {});
   });
@@ -378,81 +290,46 @@
 
   $effect(() => {
     if ((connectOpen || configureOpen) && !ConnectSourceDialog)
-      void import("$lib/components/ConnectSourceDialog.svelte")
-        .then(module => {
-          ConnectSourceDialog = module.default;
-        })
-        .catch(() => {
-          connectOpen = false;
-          configureOpen = false;
-          toast.error("The connection form could not be loaded. Try again.");
-        });
+      loadDialog(
+        import("$lib/components/ConnectSourceDialog.svelte"),
+        dialog => (ConnectSourceDialog = dialog),
+        () => (connectOpen = configureOpen = false),
+        "The connection form could not be loaded. Try again.",
+      );
   });
   $effect(() => {
     if (accessOpen && !AccountAccessDialog)
-      void import("$lib/components/AccountAccessDialog.svelte")
-        .then(module => {
-          AccountAccessDialog = module.default;
-        })
-        .catch(() => {
-          accessOpen = false;
-          toast.error("The access editor could not be loaded. Try again.");
-        });
+      loadDialog(
+        import("$lib/components/AccountAccessDialog.svelte"),
+        dialog => (AccountAccessDialog = dialog),
+        () => (accessOpen = false),
+        "The access editor could not be loaded. Try again.",
+      );
   });
   $effect(() => {
     if (appleDownloadOpen && !AppleDownloadDialog)
-      void import("$lib/components/AppleDownloadDialog.svelte")
-        .then(module => {
-          AppleDownloadDialog = module.default;
-        })
-        .catch(() => {
-          appleDownloadOpen = false;
-          toast.error("Apple Music sign-in could not be loaded. Try again.");
-        });
+      loadDialog(
+        import("$lib/components/AppleDownloadDialog.svelte"),
+        dialog => (AppleDownloadDialog = dialog),
+        () => (appleDownloadOpen = false),
+        "Apple Music sign-in could not be loaded. Try again.",
+      );
   });
   $effect(() => {
     if (tryOpen && !ProviderTryDialog)
-      void import("$lib/components/ProviderTryDialog.svelte")
-        .then(module => {
-          ProviderTryDialog = module.default;
-        })
-        .catch(() => {
-          tryOpen = false;
-          toast.error("Source tests could not be loaded. Try again.");
-        });
+      loadDialog(
+        import("$lib/components/ProviderTryDialog.svelte"),
+        dialog => (ProviderTryDialog = dialog),
+        () => (tryOpen = false),
+        "Source tests could not be loaded. Try again.",
+      );
   });
 
-  const providers = $derived(
-    [...(schema?.providers ?? [])].toSorted((left, right) => {
-      const section = (item: ProviderDefinition) =>
-        sourceStatus(item, accounts, health) === "disabled"
-          ? 2
-          : !sourceNeedsAccount(item) || providerAccounts(item.id).some(account => account.enabled)
-            ? 0
-            : 1;
-      const order = {
-        degraded: 0,
-        needs_verification: 1,
-        needs_config: 1,
-        partial_config: 1,
-        available: 2,
-        configured: 3,
-        healthy: 4,
-        disabled: 5,
-      };
-      return (
-        section(left) - section(right) ||
-        (order[sourceStatus(left, accounts, health) as keyof typeof order] ?? 2) -
-          (order[sourceStatus(right, accounts, health) as keyof typeof order] ?? 2) ||
-        left.name.localeCompare(right.name)
-      );
-    }),
-  );
   let scores = $state<ProviderScore[]>([]);
-  const scoreOf = (id: string) =>
-    scores.find(item => item.providerId.toLowerCase() === id.toLowerCase())?.score ?? null;
-  const qualityOf = (id: string) =>
-    scores.find(item => item.providerId.toLowerCase() === id.toLowerCase())?.quality?.typical;
+  const providers = $derived(sortServices(schema?.providers ?? [], { accounts, health }));
+  // Everything the states and sentences on this page are worked out from.
+  const known = $derived<KnownSources>({ providers, accounts, health, summaries, scores, deliveries, currentUserId });
+  const provider = (id: string) => serviceOf(id, known);
   let scoresRequested = false;
   $effect(() => {
     if (!administrator || scoresRequested) return;
@@ -502,7 +379,7 @@
   );
   // Accounts are sign-ins someone added. Connections an extension makes for itself belong to its service, not here.
   const listedAccounts = $derived(accounts.filter(account => !account.automatic));
-  const signInsFor = (id: string) => providerAccounts(id).filter(account => !account.automatic && !account.leftover);
+  const signInsFor = (id: string) => accountsOf(id, known).filter(account => !account.automatic && !account.leftover);
   const filteredAccounts = $derived(
     listedAccounts
       .filter(account =>
@@ -549,150 +426,6 @@
       undoing = false;
     }
   }
-  // What a service row and the panel's summary say about a service, after its one word.
-  function sourceState(item: ProviderDefinition) {
-    const problem = sourceProblemLabel(item, accounts, health);
-    const state = sourceStatus(item, accounts, health);
-    const timing = sourceTimingLabel(item, summary(item.id));
-    return item.useMode === "off" || state === "disabled"
-      ? "Not used"
-      : problem || state === "degraded"
-        ? sourceWorkLine(item) || problem || "Some checks aren't passing"
-        : state === "needs_verification"
-          ? "Sign in again to use it"
-          : state === "needs_config"
-            ? accountOff(item)
-              ? "Sign in again to switch the account on"
-              : "Connect an account to use this source"
-            : [qualityOf(item.id), ["Not applicable", "Not measured yet"].includes(timing) ? "" : timing]
-                .filter(Boolean)
-                .join(" · ") ||
-              (sourceNeedsAccount(item)
-                ? "Account connected"
-                : automaticOnly(item)
-                  ? "Connects by itself"
-                  : "No account needed");
-  }
-  function sourceFact(item: ProviderDefinition) {
-    return `${sourceOriginLabel(item)} · ${sourceState(item)}`;
-  }
-  // When the panel's summary says the service was last checked; the check history below agrees with it.
-  function panelCheckedAt(item: ProviderDefinition) {
-    const state = sourceStatus(item, accounts, health);
-    if (item.useMode === "off" || state === "disabled") return null;
-    return sourceMetrics(item, inUseChecks(item)).checkedAt;
-  }
-  // The panel's summary: the service's state and when it was last checked. The header already names its origin.
-  function panelSentence(item: ProviderDefinition) {
-    const state = sourceStatus(item, accounts, health);
-    const line = ["healthy", "degraded"].includes(state)
-      ? sourceWorkLine(item) || sourceState(item)
-      : sourceState(item);
-    const checkedAt = panelCheckedAt(item);
-    return checkedAt ? `${line} Checked ${relativeTime(checkedAt)}.`.replace(/([^.])\s+Checked/, "$1. Checked") : line;
-  }
-  // A service whose only connections are ones its extension made by itself: nobody signs in to it.
-  const automaticOnly = (item: ProviderDefinition) => {
-    const own = providerAccounts(item.id).filter(account => !account.leftover);
-    return own.length > 0 && own.every(account => account.automatic);
-  };
-  // The checks of a service that count: its own and those of accounts in use, never a leftover's.
-  const inUseChecks = (item: ProviderDefinition) =>
-    providerHealth(item.id).filter(check => !check.accountLeftover && !check.stale);
-  // When the service lets Allstarr use what it paused again: the soonest retry it gave.
-  function sourceRetryAt(item: ProviderDefinition) {
-    return (
-      inUseChecks(item)
-        .filter(check => isPausedCheck(check))
-        .map(check => check.retryAt ?? check.automaticRetryAt)
-        .filter((value): value is string => Boolean(value))
-        .toSorted()[0] ??
-      providerAccounts(item.id)
-        .map(account => account.retryAt)
-        .filter((value): value is string => Boolean(value))
-        .toSorted()[0]
-    );
-  }
-  function sourceWorkLine(item: ProviderDefinition) {
-    return serviceWorkSentence(
-      inUseChecks(item),
-      id => {
-        const account = accounts.find(entry => entry.id === id);
-        if (!account) return "one account";
-        const label = accountDisplayLabel(account, item.name);
-        if (label) return label;
-        if (account.scope === "Shared") return "the shared account";
-        if (account.ownerUserId === currentUserId) return "your account";
-        return account.ownerDisplayName ? `${account.ownerDisplayName}'s account` : "a personal account";
-      },
-      sourceRetryAt(item),
-    );
-  }
-  // An account that is connected but switched off (an imported one whose sign-in failed) is not missing setup.
-  const accountOff = (item: ProviderDefinition) =>
-    accounts.some(account => account.providerId.toLowerCase() === item.id.toLowerCase() && !account.enabled);
-  function sourceLabel(item: ProviderDefinition) {
-    const state = sourceStatus(item, accounts, health);
-    if (item.useMode === "off" || state === "disabled") return "Off";
-    if (state === "needs_config" && accountOff(item)) return "Off";
-    if (item.useMode === "manualOnly") return "Manual only";
-    if (state === "needs_verification") return "Sign in needed";
-    if (state === "degraded") return sourceWork(item).working.length ? "Partly working" : "Not working";
-    if (state === "healthy") return "Working";
-    // Connected but not checked since the server started: nothing yet says it works.
-    if (state === "configured") return "Not checked yet";
-    // A source in use with nothing to check (a playlist file, public charts) is there to use, not in doubt.
-    if (state === "unknown" && !providerHealth(item.id).length) return "Available";
-    return sourceStatusLabel(state);
-  }
-  function sourceTone(item: ProviderDefinition): "ok" | "stop" | "warn" | "neutral" {
-    const label = sourceLabel(item);
-    return ["Off", "Manual only", "Available", "Not checked yet"].includes(label) ? "neutral" : sourceWordTone(label);
-  }
-  // What works and what doesn't for a service, from its accounts in use (leftovers don't count) and its own checks.
-  function sourceWork(item: ProviderDefinition) {
-    return workSplit(providerHealth(item.id).filter(check => !check.accountLeftover));
-  }
-  const deliveriesFor = (account: ProviderAccount) =>
-    deliveries.filter(
-      item =>
-        item.destinationAccountId === account.id ||
-        (!item.destinationAccountId && item.suggestedDestinationAccountId === account.id),
-    );
-  function waitingFor(account: ProviderAccount) {
-    return deliveriesFor(account).length;
-  }
-  // Why a row's listens are waiting, so "35 waiting" says what kind of problem it is.
-  const waitingDetail = (group: ProviderAccount[]) => deliveryBreakdown(group.flatMap(deliveriesFor));
-  // One word per account, the same everywhere on the page: Working, Partly working, Sign in needed, Not working, Off or
-  // Not checked yet. Listens waiting to be sent say so instead.
-  function accountState(account: ProviderAccount): string {
-    if (account.leftover) return "Not used";
-    if (!account.enabled) return "Off";
-    const waiting = waitingFor(account);
-    if (waiting) return `${waiting} waiting`;
-    if (account.summary) return summaryWords[account.summary];
-    if (!provider(account.providerId)?.usesSignedSession && (!account.secret.configured || account.secret.revoked))
-      return "Sign in needed";
-    const checks = providerHealth(account.providerId).filter(
-      item => (!item.providerAccountId || item.providerAccountId === account.id) && !item.stale,
-    );
-    if (checks.some(item => item.providerAccountId === account.id && item.signInExpired)) return "Sign in needed";
-    const { working, failing, paused } = workSplit(checks);
-    if (failing.length || paused.length) return working.length ? "Partly working" : "Not working";
-    return working.length ? "Working" : "Not checked yet";
-  }
-  // What an account can and can't do, in one sentence.
-  function accountWork(account: ProviderAccount, capabilities: ProviderHealth[]) {
-    // The server's failing list doesn't say why; a retry time means the service paused them.
-    const split =
-      account.working || account.failing
-        ? account.retryAt
-          ? { working: account.working ?? [], failing: [], paused: account.failing ?? [] }
-          : { working: account.working ?? [], failing: account.failing ?? [], paused: [] }
-        : workSplit(capabilities);
-    return workSentence(split.working, split.failing, split.paused, account.retryAt);
-  }
   const panelIndex = $derived(
     panelAccount
       ? filteredAccounts.findIndex(account => account.id === panelAccount.id)
@@ -713,14 +446,14 @@
   }
   function canCheckSource(item: ProviderDefinition) {
     return (
-      providerAccounts(item.id).some(account => account.enabled && account.canManage) ||
+      accountsOf(item.id, known).some(account => account.enabled && account.canManage) ||
       item.runtimeCapabilities?.some(check => check.canTest) ||
-      providerHealth(item.id).some(check => check.canTest)
+      checksOf(item.id, known).some(check => check.canTest)
     );
   }
   // Check again checks every account of the service in use, one after another, or the service itself without one.
   async function checkSource(item: ProviderDefinition) {
-    const own = providerAccounts(item.id).filter(account => account.enabled && account.canManage && !account.leftover);
+    const own = accountsOf(item.id, known).filter(account => account.enabled && account.canManage && !account.leftover);
     if (own.length) {
       checkingAll = true;
       try {
@@ -730,11 +463,10 @@
       }
     } else {
       const check = item.runtimeCapabilities?.find(check => check.canTest);
-      const capability = check?.id ?? providerHealth(item.id).find(check => check.canTest)?.capability;
+      const capability = check?.id ?? checksOf(item.id, known).find(check => check.canTest)?.capability;
       if (capability) await testWithoutAccount(item, capability);
     }
   }
-  const canManageAllAccounts = $derived(administrator);
   // An account has something to sign in with only when its service asks for settings; extension connections that sign
   // in through their own sign-in, and automatic ones, have none.
   const editsSignIn = (account: ProviderAccount) =>
@@ -749,25 +481,9 @@
         (account.scope === "Shared" || account.ownerUserId === currentUserId) &&
         !provider(account.providerId)?.usesSignedSession &&
         editsSignIn(account) &&
-        accountState(account) === "Sign in needed",
+        accountState(account, known) === "Sign in needed",
     ),
   );
-
-  function provider(id: string) {
-    return providers.find(item => item.id.toLowerCase() === id.toLowerCase());
-  }
-
-  function providerAccounts(id: string) {
-    return accounts.filter(account => account.providerId.toLowerCase() === id.toLowerCase());
-  }
-
-  function providerHealth(id: string) {
-    return health.filter(item => item.provider.toLowerCase() === id.toLowerCase());
-  }
-
-  function summary(id: string) {
-    return summaries.find(item => item.providerId.toLowerCase() === id.toLowerCase());
-  }
 
   let followUps: ReturnType<typeof setTimeout>[] = [];
   // Signing in or changing an account starts checks in the background; pick up their results as they finish.
@@ -860,36 +576,6 @@
     connectProviderId = item.id;
     connectOpen = true;
   });
-
-  function sourcePurpose(item: ProviderDefinition) {
-    if (item.id === "apple-musickit")
-      return "Browse the public catalog and connect your personal library with a Media User Token and storefront. Playback, downloads and synced lyrics use the same account after step 2.";
-    if (item.id === "spotiflac-apple-music")
-      return "Apple Music song details, playlists and lyrics through an extension, including configured translation or pronunciation.";
-    if (item.description) return sourceDescription(item.description);
-    const uses: Record<string, string> = {
-      metadata: "song details",
-      streaming: "playback",
-      download: "downloads",
-      playlists: "playlists",
-      lyrics: "lyrics",
-      scrobbling: "scrobbling",
-      intelligence: "recommendations",
-    };
-    const purposes = (item.categories ?? []).map(category => uses[category.toLowerCase()]).filter(Boolean);
-    if (!purposes.length) return "Open to see what this service provides.";
-    const list = purposes.length === 1 ? purposes[0] : `${purposes.slice(0, -1).join(", ")} and ${purposes.at(-1)}`;
-    return `Used for ${list}.`;
-  }
-
-  function accountSettingValue(account: ProviderAccount, field: ProviderSetting) {
-    if (field.sensitive) return account.configuredFields?.includes(field.key) ? "Stored" : "Not set";
-    const saved = account.configuration?.[field.key];
-    const value = saved ?? settingDefault(field);
-    if (value === "" || value == null) return "Not set";
-    if (field.type === "toggle") return value === true || value === "true" ? "Enabled" : "Disabled";
-    return String(value);
-  }
 
   async function saveServerValue(field: ConfigField, value: string, undo = false) {
     if (action || field.readOnly || field.ownership === "deployment") return;
@@ -1151,19 +837,20 @@
       onSaved={refresh}
       onUndo={(providerId, run) => (sourceUndo = { providerId, run })}
     />{/await}
-  {@const plays = playsMusic(source)}
+  {@const plays =
+    source.categories?.some(category => ["streaming", "download"].includes(category.toLowerCase())) ?? false}
   {@const signIns = signInsFor(source.id)}
   <!-- Only facts that apply: sound quality and start time for services that play music, accounts where anyone signs in. -->
   <Facts class="source-facts">
-    {#if plays}<Fact label="Quality">{qualityOf(source.id) || "Not measured yet"}</Fact>{/if}
-    <Fact label="Score">{scoreOf(source.id) ?? "Not measured yet"}</Fact>
+    {#if plays}<Fact label="Quality">{scoreOf(source.id, known)?.quality?.typical || "Not measured yet"}</Fact>{/if}
+    <Fact label="Score">{scoreOf(source.id, known)?.score ?? "Not measured yet"}</Fact>
     {#if signIns.length || sourceNeedsAccount(source)}<Fact label="Accounts">
         {#if signIns.length}{signIns.filter(account => account.enabled).length} of {signIns.length} on{:else}None{/if}
       </Fact>{/if}
     {#if plays}<Fact label="Start time">
         {sourceStartTimeLabel(
           measurements.find(item => item.providerId === source.id),
-          scores.find(item => item.providerId.toLowerCase() === source.id.toLowerCase()),
+          scoreOf(source.id, known),
         )}
       </Fact>{/if}
   </Facts>
@@ -1186,7 +873,7 @@
           {#each filteredAccounts as account (account.id)}
             {@const name = providerDisplayName(providers, account.providerId)}
             {@const definition = provider(account.providerId)}
-            {@const state = accountState(account)}
+            {@const state = accountState(account, known)}
             {@const detail = [
               accountDisplayLabel(account, name),
               definition?.implementationOrigin === "extension" ? "Extension" : "",
@@ -1217,7 +904,7 @@
               </td>
               <td data-label="State">
                 <StatePill tone={sourceWordTone(state)} text={state} />{#if state.endsWith(" waiting")}<small>
-                    {waitingDetail([account])}
+                    {waitingDetail(account, known)}
                   </small>{:else if account.retryAt && state !== "Working"}<small>
                     {retryLine(account.retryAt)}
                   </small>{:else if !account.enabled && importReasons[account.providerId.toLowerCase()]}<small>
@@ -1396,7 +1083,7 @@
 {/snippet}
 
 {#snippet servicePage(source: ProviderDefinition)}
-  {@const allAccounts = providerAccounts(source.id)}
+  {@const allAccounts = accountsOf(source.id, known)}
   <!-- An account's own panel shows only that account; the service panel shows them all. -->
   {@const sourceAccounts = panelAccount ? allAccounts.filter(account => account.id === panelAccount.id) : allAccounts}
   {@const inUse = allAccounts.filter(account => !account.leftover)}
@@ -1404,7 +1091,7 @@
   <!-- Some settings are used once to sign in and never kept, so there is nothing to show for them afterwards. -->
   {@const shownFields = fields.filter(field => !(source.id === "lastfm" && field.key === "password"))}
   {@const streams = source.categories?.some(item => item.toLowerCase() === "streaming") ?? false}
-  {@const nothingToSignIn = automaticOnly(source) && !fields.length && !source.usesSignedSession}
+  {@const nothingToSignIn = connectsByItself(source, known) && !fields.length && !source.usesSignedSession}
   {@const usesAccounts = sourceNeedsAccount(source) || fields.length > 0 || sourceAccounts.length > 0}
   <section class="service-page service-advanced" aria-label={`${source.name} settings and tests`}>
     <p class="service-description">{sourcePurpose(source)}</p>
@@ -1456,8 +1143,8 @@
         <PageHeader
           level={3}
           id="service-accounts-title"
-          title={panelAccount ? "This account" : automaticOnly(source) ? "Connection" : "Accounts"}
-          description={automaticOnly(source) || panelAccount
+          title={panelAccount ? "This account" : connectsByItself(source, known) ? "Connection" : "Accounts"}
+          description={connectsByItself(source, known) || panelAccount
             ? undefined
             : sourceNeedsAccount(source)
               ? "This service needs an account to work."
@@ -1466,8 +1153,8 @@
         {#each sourceAccounts as account (account.id)}
           {@const capabilities = health.filter(item => item.providerAccountId === account.id)}
           {@const accountCts = measurements.find(item => item.providerAccountId === account.id)}
-          {@const signInNeeded = accountSignIn(account, capabilities)}
-          {@const word = accountState(account)}
+          {@const signInNeeded = sessionPackage(account) ? null : accountSignIn(account, capabilities, known)}
+          {@const word = accountState(account, known)}
           {#if account.leftover}
             <article
               class="service-account leftover"
@@ -1554,7 +1241,7 @@
               {:else if session && account.session && account.enabled}
                 <p class="extension-session-state">
                   <strong>Sign-in</strong>
-                  <span>{sessionLine(account)}</span>
+                  <span>{accountSessionLine(account)}</span>
                 </p>
               {/if}
               {#if signInNeeded && account.enabled}
@@ -1705,11 +1392,13 @@
             <div>
               <strong>2. Apple Music sign-in for playback</strong>
               <p>The Apple ID session enables streaming, downloads and synced lyrics.</p>
-              <Badge state={appleStatus?.logged_in ? "healthy" : "suggested"}>{appleSessionLabel}</Badge>
+              <Badge state={appleStatus?.logged_in ? "healthy" : "suggested"}>
+                {appleSessionLabel(appleStatus, Boolean(appleStatusError), administrator)}
+              </Badge>
               {#if appleStatus?.account?.maskedIdentifier}<p>
                   Signed-in account: {appleStatus.account.maskedIdentifier}
                 </p>{/if}
-              {#if appleLoginState.includes("mismatch")}<Notice tone="error">
+              {#if appleLoginState(appleStatus).includes("mismatch")}<Notice tone="error">
                   Use the same Apple account for steps 1 and 2, then test again.
                 </Notice>{/if}
               {#if appleStatusError}<Notice tone="warn">{appleStatusError}</Notice>{/if}
@@ -1890,14 +1579,14 @@
           <div class="source-row" role="listitem">
             <ItemRow
               title={sourceDisplayName(item, providers)}
-              subtitle={sourceFact(item)}
+              subtitle={sourceFact(item, known)}
               href={servicePath(item.id)}
               actionLabel={`Open ${sourceDisplayName(item, providers)}`}
               selected={pageId === item.id}
               attention={needsSetup.includes(item)}
             >
               {#snippet leading()}<ProviderArtwork id={item.id} definition={item} decorative />{/snippet}
-              {#snippet pill()}<StatePill tone={sourceTone(item)} text={sourceLabel(item)} />{/snippet}
+              {#snippet pill()}<StatePill tone={sourceTone(item, known)} text={sourceLabel(item, known)} />{/snippet}
             </ItemRow>
           </div>
         {:else}<EmptyState
@@ -1988,23 +1677,24 @@
               </AdvancedFold>{/if}
           {:else if pageSource}
             <Notice
-              tone={({ stop: "error", warn: "warn" } as const)[sourceTone(pageSource) as "stop" | "warn"] ?? "info"}
+              tone={({ stop: "error", warn: "warn" } as const)[sourceTone(pageSource, known) as "stop" | "warn"] ??
+                "info"}
               class="source-summary"
             >
-              <StatePill tone={sourceTone(pageSource)} text={sourceLabel(pageSource)} />
-              <p>{panelSentence(pageSource)}</p>
-              {#if needsSetup.includes(pageSource) && providerHealth(pageSource.id).some(check => !check.canAttempt && check.enabled && check.supported && !isPausedCheck(check))}<p>
+              <StatePill tone={sourceTone(pageSource, known)} text={sourceLabel(pageSource, known)} />
+              <p>{sourceSentence(pageSource, known)}</p>
+              {#if needsSetup.includes(pageSource) && checksOf(pageSource.id, known).some(check => !check.canAttempt && check.enabled && check.supported && !isPausedCheck(check))}<p>
                   Allstarr skips what's paused here until it works again. Your other sources fill in.
                 </p>{/if}
             </Notice>
             {#if administrator}
               {#key pageSource.id}{#await import("$lib/components/SourceHealthHistory.svelte") then { default: SourceHealthHistory }}<SourceHealthHistory
-                    checksSupported={sourceHasChecks(pageSource, providerHealth(pageSource.id))}
-                    lastCheckedAt={panelCheckedAt(pageSource)}
+                    checksSupported={sourceHasChecks(pageSource, checksOf(pageSource.id, known))}
+                    lastCheckedAt={sourceCheckedAt(pageSource, known)}
                     providerId={pageSource.id}
-                    statuses={providerHealth(pageSource.id)}
+                    statuses={checksOf(pageSource.id, known)}
                     automatic={pageSource.useMode !== "manualOnly" && pageSource.useMode !== "off"}
-                    refreshKey={JSON.stringify(providerHealth(pageSource.id))}
+                    refreshKey={JSON.stringify(checksOf(pageSource.id, known))}
                     onRetryWindow={refresh}
                   >
                     {#snippet afterStrip()}{@render sourceUseAndFacts(pageSource!)}{/snippet}
@@ -2087,7 +1777,7 @@
     <ConnectSourceDialog
       bind:open={connectOpen}
       {providers}
-      administrator={canManageAllAccounts}
+      {administrator}
       users={audienceUsers}
       {currentUserId}
       testConnection={administrator}
@@ -2098,7 +1788,7 @@
     <ConnectSourceDialog
       bind:open={configureOpen}
       {providers}
-      administrator={canManageAllAccounts}
+      {administrator}
       users={audienceUsers}
       {currentUserId}
       testConnection={administrator}
@@ -2111,7 +1801,7 @@
       provider={tryTarget.provider}
       account={tryTarget.account}
       capability={tryTarget.capability}
-      searchSources={lyricSearchSources}
+      searchSources={lyricSearchSources(schema, known)}
       providerDefinitions={providers}
     />{/if}
   {#if AppleDownloadDialog}<AppleDownloadDialog
