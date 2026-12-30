@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
-import { clickWhenStable, mockApi } from "./app-api-mocks";
+import { clickWhenStable, mockApi, openSubmenu } from "./app-api-mocks";
 import { expectContainedMobileGeometry } from "./mobile-geometry";
 
 test.afterEach(async ({ page }) => {
@@ -39,14 +39,8 @@ async function openExport(page: Page) {
   await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
   const panel = page.getByRole("dialog", { name: "Test playlist" });
   await clickWhenStable(panel.getByRole("button", { name: "Actions" }));
-  // The exports share one entry; its choices are opened from the keyboard so the menu can't move under the pointer.
   const item = page.getByRole("menuitem", { name: "Playlist…", exact: true });
-  await expect(async () => {
-    // A key pressed while the menu is still opening is lost.
-    await page.getByRole("menuitem", { name: "Export", exact: true }).focus();
-    await page.keyboard.press("ArrowRight");
-    await expect(item).toBeVisible({ timeout: 1000 });
-  }).toPass();
+  await openSubmenu(page, "Export", item);
   await expect(item).toBeEnabled();
   await item.focus();
   await page.keyboard.press("Enter");

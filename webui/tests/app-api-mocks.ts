@@ -128,6 +128,16 @@ async function chooseMenuItem(
   await clickWhenStable(page.getByRole(role, { name, exact }));
 }
 
+/** Opens a menu entry's own choices from the keyboard, so the menu can't move under the pointer. */
+async function openSubmenu(page: Page, entry: string, firstShown: Locator) {
+  await expect(async () => {
+    // A key pressed while the menu is still opening is lost.
+    await page.getByRole("menuitem", { name: entry, exact: true }).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(firstShown).toBeVisible({ timeout: 1000 });
+  }).toPass();
+}
+
 const schema = {
   activeBackend: "Jellyfin",
   providers: [
@@ -1997,6 +2007,7 @@ export {
   nextPlaylistOptions,
   viewports,
   clickWhenStable,
+  openSubmenu,
   waitForPanel,
   openFirstMapping,
   openSourceSettings,

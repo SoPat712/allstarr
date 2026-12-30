@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { responses, routeRelease, mockApi, chooseMenuItem, clickWhenStable } from "./app-api-mocks";
+import { responses, routeRelease, mockApi, chooseMenuItem, clickWhenStable, openSubmenu } from "./app-api-mocks";
 
 test.afterEach(async ({ page }) => {
   expect(await page.pageErrors()).toEqual([]);
@@ -994,10 +994,8 @@ for (const width of [390, 1280]) {
       await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
       const dialog = page.getByRole("dialog", { name: "Test playlist" });
       await clickWhenStable(dialog.getByRole("button", { name: "Actions" }));
-      // The exports share one entry; its choices are opened from the keyboard so the menu can't move under the pointer.
-      await page.getByRole("menuitem", { name: "Export", exact: true }).focus();
-      await page.keyboard.press("ArrowRight");
       const item = page.getByRole("menuitem", { name: `Missing songs as ${format.toUpperCase()}`, exact: true });
+      await openSubmenu(page, "Export", item);
       // The item stays disabled until the playlist details load, and the menu settles its own focus first.
       await expect(item).toBeEnabled();
       await item.focus();
@@ -1033,15 +1031,14 @@ test("Missing-song export failures keep playlist details open for retry", async 
   await page.goto("#/library/playlists");
   await page.getByRole("button", { name: "Open Test playlist playlist details" }).click();
   const dialog = page.getByRole("dialog", { name: "Test playlist" });
-  // The exports share one entry; its choices are opened from the keyboard so the menu can't move under the pointer.
   const exportMissing = async () => {
     await clickWhenStable(dialog.getByRole("button", { name: "Actions" }));
     const entry = page.getByRole("menuitem", { name: "Export", exact: true });
     // The entry is disabled while an earlier export is still finishing.
     await expect(entry).toBeEnabled();
-    await entry.focus();
-    await page.keyboard.press("ArrowRight");
-    await expect(page.getByRole("menuitem", { name: "Playlist…", exact: true })).toBeFocused();
+    const first = page.getByRole("menuitem", { name: "Playlist…", exact: true });
+    await openSubmenu(page, "Export", first);
+    await expect(first).toBeFocused();
     await expect(page.getByRole("menuitem", { name: /^Export missing songs/ })).toHaveCount(0);
     await page.getByRole("menuitem", { name: "Missing songs as CSV", exact: true }).focus();
     await page.keyboard.press("Enter");
