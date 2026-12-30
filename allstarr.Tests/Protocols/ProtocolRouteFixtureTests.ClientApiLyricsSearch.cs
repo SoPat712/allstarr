@@ -85,8 +85,8 @@ public sealed partial class ProtocolRouteFixtureTests
             }
             await db.SaveChangesAsync();
         }
-        var bytes = Directory.GetFiles(Path.GetDirectoryName(index.DatabasePath)!, "lyrics-search-v1.db*").Sum(path => new FileInfo(path).Length);
-        Assert.True(bytes < 512L * 1024 * 1024, $"Index size was {bytes} bytes");
+        var bytes = Directory.GetFiles(Path.GetDirectoryName(index.DatabasePath)!, Path.GetFileName(index.DatabasePath) + "*").Sum(path => new FileInfo(path).Length);
+        Assert.True(bytes < 160L * 1024 * 1024, $"Index size was {bytes} bytes");
         _lyricsSearchOutput.WriteLine($"Indexed 10000 songs / 600000 lines in {loading.Elapsed.TotalSeconds:F2}s; database and journal bytes: {bytes}");
         var budget = TimeSpan.FromMilliseconds(300);
         await Measure("Common phrase", "/allstarr/v1/search/lyrics?q=silver%20moon", common =>

@@ -102,34 +102,68 @@ public sealed class LyricsSearchIndexTests
     }
 
     [Fact]
-    public async Task LyricsSearch_AnOlderIndexKeepsWhatItReadAndForgetsSongsThatAreGone()
+    public async Task LyricsSearch_ReadSongsAreRememberedGoneOnesForgottenAndTheOldIndexRemoved()
     {
         var root = Path.Combine(Path.GetTempPath(), "lyrics-search-" + Guid.NewGuid().ToString("N"));
         var options = new StorageOptions { DataDirectory = root };
         var kept = Guid.NewGuid();
-        var gone = Guid.NewGuid();
         try
         {
+            Directory.CreateDirectory(root);
+            var old = Path.Combine(root, "lyrics-search-v1.db");
+            File.WriteAllText(old, "an index of an earlier version");
             using (var index = new LyricsSearchIndex(options))
             {
-                Directory.CreateDirectory(root);
-                using var older = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = index.DatabasePath, Pooling = false }.ToString());
-                older.Open();
-                using var write = older.CreateCommand();
-                write.CommandText = $"CREATE TABLE library_state(id TEXT PRIMARY KEY,revision INTEGER NOT NULL);INSERT INTO library_state VALUES('{kept:N}',5),('{gone:N}',6)";
-                write.ExecuteNonQuery();
-            }
-            using (var index = new LyricsSearchIndex(options))
-            {
-                Assert.Equal((5L, 0L), (await index.StampsAsync(default))[kept]);
                 await index.MarkLibraryAsync(kept, 7, default);
+                await index.MarkLibraryAsync(Guid.NewGuid(), 6, default);
                 await index.KeepStampsAsync(new HashSet<Guid> { kept }, default);
-                Assert.Equal(kept, Assert.Single(await index.StampsAsync(default)).Key);
+                Assert.False(File.Exists(old));
             }
             using var reopened = new LyricsSearchIndex(options);
-            var stamp = Assert.Single(await reopened.StampsAsync(default)).Value;
-            Assert.Equal(7, stamp.Revision);
-            Assert.True(stamp.ReadAt > DateTimeOffset.UtcNow.AddMinutes(-5).UtcTicks);
+            var stamp = Assert.Single(await reopened.StampsAsync(default));
+            Assert.Equal((kept, 7L), (stamp.Key, stamp.Value.Revision));
+            Assert.True(stamp.Value.ReadAt > DateTimeOffset.UtcNow.AddMinutes(-5).UtcTicks);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public async Task LyricsSearch_TheSameLyricsAreKeptOnceUntilNobodyUsesThem()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "lyrics-search-" + Guid.NewGuid().ToString("N"));
+        var first = Context();
+        var second = Context();
+        try
+        {
+            using var index = new LyricsSearchIndex(new StorageOptions { DataDirectory = root });
+            RichLyrics Shared() => new(new("kept", "Kept lyrics"), "line", Lyrics("Shared sunrise\nSecond line").Lines);
+            await index.StoreAsync(first, Song(1), null, Shared());
+            await index.StoreAsync(first, Song(2), null, Shared());
+            await index.StoreAsync(second, Song(1), null, Shared());
+            Assert.Equal((3, 1, 2), Stored());
+            Assert.Equal(["song-1", "song-2"], (await Search(index, first, "shared sunrise")).Results.Select(hit => hit.ItemId).Order());
+
+            await index.StoreAsync(first, Song(2), null, new(new("kept", "Kept lyrics"), "line", Lyrics("Only here").Lines));
+            await index.ReconcileStoredAsync(first, Song(1), new HashSet<string>());
+            Assert.Empty((await Search(index, first, "shared sunrise")).Results);
+            Assert.Single((await Search(index, second, "shared sunrise")).Results);
+            Assert.Equal((2, 2, 3), Stored());
+
+            await index.ReconcileStoredAsync(second, Song(1), new HashSet<string>());
+            Assert.Equal((1, 1, 1), Stored());
+
+            (int Documents, int Texts, int Lines) Stored()
+            {
+                using var database = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = index.DatabasePath, Pooling = false }.ToString());
+                database.Open();
+                int Count(string table)
+                {
+                    using var count = database.CreateCommand();
+                    count.CommandText = $"SELECT count(*) FROM {table}";
+                    return Convert.ToInt32(count.ExecuteScalar());
+                }
+                return (Count("documents"), Count("texts"), Count("lines"));
+            }
         }
         finally { Directory.Delete(root, recursive: true); }
     }

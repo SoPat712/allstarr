@@ -15,11 +15,14 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace allstarr.Core.ClientApi;
 
-public sealed record IndexedLyricsDocument(long Id, Guid Owner, string Backend, string ItemId, Guid? RecordingId,
+public sealed record IndexedLyricsDocument(long Id, long TextId, Guid Owner, string Backend, string ItemId, Guid? RecordingId,
     string Source, string Format, Song Song, string Provenance = "public", bool PublicCatalog = false, bool SharedSource = false, long UpdatedAt = 0);
 
 public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? router = null, IProviderRegistry? registry = null, ILogger<LyricsSearchIndex>? logger = null) : IDisposable
 {
+    private const int MostDocuments = 100_000, MostLines = 2000;
+    // A line's row number holds its text's id and its place in it, so a text's lines are found without reading the others.
+    private const int LineBits = 11;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<long, IndexedLyricsDocument> _documents = [];
     private readonly Dictionary<Guid, (long Revision, long ReadAt)> _libraryStamps = [];
@@ -31,12 +34,13 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
     internal static readonly TimeSpan ListenerViewLifetime = TimeSpan.FromMinutes(1);
     private SqliteConnection? _connection;
     private SqliteTransaction? _transaction;
-    public string DatabasePath => Path.Combine(options.DataDirectory, "lyrics-search-v1.db");
+    private bool _saidFull;
+    public string DatabasePath => Path.Combine(options.DataDirectory, "lyrics-search-v2.db");
 
     public async Task StoreAsync(ProtocolExecutionContext context, Song song, Guid? recordingId, RichLyrics rich,
         bool sharedLibrary = false, string? expectedProvenance = null)
     {
-        if (context.Principal == null || rich.Lines.Count == 0 || rich.Lines.Count > 2000) return;
+        if (context.Principal == null || rich.Lines.Count is 0 or > MostLines) return;
         var itemId = ItemKey(song);
         if (string.IsNullOrWhiteSpace(itemId)) return;
         recordingId ??= song.CanonicalRecordingId;
@@ -64,37 +68,38 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
         try
         {
             var db = Open();
-            using var existing = Command("SELECT id, signature FROM documents WHERE owner=$owner AND backend=$backend AND item=$item AND source=$source",
+            using var existing = Command("SELECT id, text_id, signature FROM documents WHERE owner=$owner AND backend=$backend AND item=$item AND source=$source",
                 ("$owner", owner.ToString("N")), ("$backend", context.BackendInstanceId), ("$item", itemId), ("$source", rich.Source.Id));
-            long id = 0;
+            long id = 0, previousText = 0;
             using (var reader = existing.ExecuteReader())
-                if (reader.Read()) { id = reader.GetInt64(0); if (reader.GetString(1) == signature) return; }
-            if (id == 0 && _documents.Count >= 100_000) return;
+                if (reader.Read())
+                {
+                    if (reader.GetString(2) == signature) return;
+                    (id, previousText) = (reader.GetInt64(0), reader.GetInt64(1));
+                }
+            if (id == 0 && _documents.Count >= MostDocuments)
+            {
+                if (!_saidFull) logger?.LogWarning("The lyrics search holds {Count} lyrics, the most it can; new songs can't be found by their lyrics", _documents.Count);
+                _saidFull = true;
+                return;
+            }
             using var transaction = db.BeginTransaction();
             _transaction = transaction;
-            if (id != 0) Execute("DELETE FROM lines WHERE doc=$id", ("$id", id));
+            var textId = StoreText(richJson, rich);
             var updatedAt = DateTimeOffset.UtcNow.UtcTicks;
             using var write = Command("""
-                INSERT INTO documents(owner,backend,item,recording,source,format,song,lyrics,signature,provenance,public_catalog,shared_source,updated_at)
-                VALUES($owner,$backend,$item,$recording,$source,$format,$song,$lyrics,$signature,$provenance,$public,$shared,$updated)
-                ON CONFLICT(owner,backend,item,source) DO UPDATE SET recording=excluded.recording,format=excluded.format,
-                    song=excluded.song,lyrics=excluded.lyrics,signature=excluded.signature,provenance=excluded.provenance,public_catalog=excluded.public_catalog,shared_source=excluded.shared_source,updated_at=excluded.updated_at RETURNING id
+                INSERT INTO documents(owner,backend,item,recording,source,format,text_id,song,signature,provenance,public_catalog,shared_source,updated_at)
+                VALUES($owner,$backend,$item,$recording,$source,$format,$text,$song,$signature,$provenance,$public,$shared,$updated)
+                ON CONFLICT(owner,backend,item,source) DO UPDATE SET recording=excluded.recording,format=excluded.format,text_id=excluded.text_id,
+                    song=excluded.song,signature=excluded.signature,provenance=excluded.provenance,public_catalog=excluded.public_catalog,shared_source=excluded.shared_source,updated_at=excluded.updated_at RETURNING id
                 """, ("$owner", owner.ToString("N")), ("$backend", context.BackendInstanceId), ("$item", itemId),
-                ("$recording", recordingId?.ToString("N")), ("$source", rich.Source.Id), ("$format", rich.Format),
-                ("$song", songJson), ("$lyrics", Compress(richJson)), ("$signature", signature), ("$provenance", provenance), ("$public", publicCatalog), ("$shared", sharedSource), ("$updated", updatedAt));
+                ("$recording", recordingId?.ToString("N")), ("$source", rich.Source.Id), ("$format", rich.Format), ("$text", textId),
+                ("$song", songJson), ("$signature", signature), ("$provenance", provenance), ("$public", publicCatalog), ("$shared", sharedSource), ("$updated", updatedAt));
             id = (long)write.ExecuteScalar()!;
-            using var insert = Command("INSERT INTO lines(text,doc,ordinal) VALUES($text,$doc,$ordinal)",
-                ("$text", ""), ("$doc", id), ("$ordinal", 0));
-            var normalized = rich.Lines.Select(line => LyricsSearchMatcher.Normalize(line.Text)).ToArray();
-            for (var index = 0; index < normalized.Length; index++)
-            {
-                insert.Parameters["$text"].Value = normalized[index] + "\n" + (index + 1 < normalized.Length ? normalized[index + 1] : "");
-                insert.Parameters["$ordinal"].Value = index;
-                insert.ExecuteNonQuery();
-            }
+            if (previousText != 0) RemoveUnusedText(previousText);
             transaction.Commit();
             _transaction = null;
-            _documents[id] = new(id, owner, context.BackendInstanceId, itemId, recordingId, rich.Source.Id, rich.Format,
+            _documents[id] = new(id, textId, owner, context.BackendInstanceId, itemId, recordingId, rich.Source.Id, rich.Format,
                 JsonSerializer.Deserialize<Song>(songJson, ClientApiContract.JsonOptions)!, provenance, publicCatalog, sharedSource, updatedAt);
             Interlocked.Increment(ref _revision);
         }
@@ -176,11 +181,12 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
             {
                 _transaction = transaction;
                 Execute("DELETE FROM eligible");
-                using var insert = Command("INSERT INTO eligible(id) VALUES($id)", ("$id", 0L));
+                using var insert = Command("INSERT INTO eligible(id,text_id) VALUES($id,$text)", ("$id", 0L), ("$text", 0L));
                 foreach (var document in selected.Values)
                 {
                     if (!_documents.TryGetValue(document.Id, out var current) || current.UpdatedAt != document.UpdatedAt) continue;
                     insert.Parameters["$id"].Value = document.Id;
+                    insert.Parameters["$text"].Value = current.TextId;
                     insert.ExecuteNonQuery();
                 }
                 transaction.Commit();
@@ -191,10 +197,10 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
             var fts = string.Join(" OR ", LyricsSearchMatcher.CandidateWords(normalized).Select(word => "\"" + word + "\"*"));
             var matches = new List<(long Id, int Ordinal)>();
             // At most 2,000 lines per document still allows limit + 1 distinct matches.
-            using (var exact = Command("""
-                SELECT doc, ordinal FROM lines JOIN eligible ON eligible.id=lines.doc
+            using (var exact = Command($"""
+                SELECT eligible.id, lines.rowid & {(1 << LineBits) - 1} FROM lines CROSS JOIN eligible ON eligible.text_id=lines.rowid >> {LineBits}
                 WHERE lines MATCH $phrase AND lyrics_score(text)=1 ORDER BY lines.rowid LIMIT $take
-                """, ("$phrase", "\"" + normalized + "\""), ("$take", (limit + 1) * 2000)))
+                """, ("$phrase", "\"" + normalized + "\""), ("$take", (limit + 1) * MostLines)))
             using (var reader = exact.ExecuteReader())
             {
                 var seen = new HashSet<long>();
@@ -208,11 +214,11 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
             if (matches.Count <= limit)
             {
                 matches.Clear();
-                using var search = Command("""
-                    SELECT doc, ordinal, max(lyrics_score(text)) AS score
-                    FROM lines JOIN eligible ON eligible.id=lines.doc
-                    WHERE lines MATCH $fts GROUP BY doc HAVING score>0
-                    ORDER BY score + title_boost(doc) DESC, doc LIMIT $take
+                using var search = Command($"""
+                    SELECT eligible.id, lines.rowid & {(1 << LineBits) - 1}, max(lyrics_score(text)) AS score
+                    FROM lines CROSS JOIN eligible ON eligible.text_id=lines.rowid >> {LineBits}
+                    WHERE lines MATCH $fts GROUP BY eligible.id HAVING score>0
+                    ORDER BY score + title_boost(eligible.id) DESC, eligible.id LIMIT $take
                     """, ("$fts", fts), ("$take", limit + 1));
                 using var reader = search.ExecuteReader();
                 while (reader.Read()) matches.Add((reader.GetInt64(0), reader.GetInt32(1)));
@@ -415,17 +421,41 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
         _transaction = transaction;
         foreach (var id in ids)
         {
-            Execute("DELETE FROM lines WHERE doc=$id", ("$id", id));
             Execute("DELETE FROM documents WHERE id=$id", ("$id", id));
-            _documents.Remove(id);
+            if (_documents.Remove(id, out var document)) RemoveUnusedText(document.TextId);
         }
         transaction.Commit();
         if (ids.Length > 0) Interlocked.Increment(ref _revision);
     }
 
+    // Listeners, and a song's copies on several services, often have the very same lyrics: they are kept and indexed once.
+    private long StoreText(string json, RichLyrics rich)
+    {
+        var hash = CanonicalCatalogKeys.Hash(json);
+        using var known = Command("SELECT id FROM texts WHERE hash=$hash", ("$hash", hash));
+        if (known.ExecuteScalar() is long stored) return stored;
+        using var add = Command("INSERT INTO texts(hash,lyrics) VALUES($hash,$lyrics) RETURNING id", ("$hash", hash), ("$lyrics", Compress(json)));
+        var id = (long)add.ExecuteScalar()!;
+        using var insert = Command("INSERT INTO lines(rowid,text) VALUES($row,$text)", ("$row", 0L), ("$text", ""));
+        var normalized = rich.Lines.Select(line => LyricsSearchMatcher.Normalize(line.Text)).ToArray();
+        for (var index = 0; index < normalized.Length; index++)
+        {
+            insert.Parameters["$row"].Value = (id << LineBits) + index;
+            insert.Parameters["$text"].Value = normalized[index] + "\n" + (index + 1 < normalized.Length ? normalized[index + 1] : "");
+            insert.ExecuteNonQuery();
+        }
+        return id;
+    }
+
+    private void RemoveUnusedText(long id)
+    {
+        if (Execute("DELETE FROM texts WHERE id=$id AND NOT EXISTS(SELECT 1 FROM documents WHERE text_id=$id)", ("$id", id)) > 0)
+            Execute("DELETE FROM lines WHERE rowid BETWEEN $first AND $last", ("$first", id << LineBits), ("$last", (id << LineBits) + MostLines));
+    }
+
     private RichLyrics ReadLyrics(long id)
     {
-        using var read = Command("SELECT lyrics FROM documents WHERE id=$id", ("$id", id));
+        using var read = Command("SELECT lyrics FROM texts WHERE id=$id", ("$id", _documents[id].TextId));
         using var payload = new MemoryStream((byte[])read.ExecuteScalar()!);
         using var decompressed = new BrotliStream(payload, CompressionMode.Decompress);
         return JsonSerializer.Deserialize<RichLyrics>(decompressed, ClientApiContract.JsonOptions)!;
@@ -443,6 +473,8 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
     {
         if (_connection != null) return _connection;
         Directory.CreateDirectory(options.DataDirectory);
+        // The betas' index kept every copy of the same lyrics and could fill up; this one is built from the stored lyrics again.
+        foreach (var old in Directory.GetFiles(options.DataDirectory, "lyrics-search-v1.db*")) File.Delete(old);
         var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = DatabasePath, Pooling = false }.ToString());
         db.Open();
         _connection = db;
@@ -450,29 +482,28 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
             PRAGMA journal_mode=WAL;
             PRAGMA synchronous=NORMAL;
             PRAGMA cache_size=-8192;
-            PRAGMA max_page_count=262144;
             CREATE TABLE IF NOT EXISTS documents(id INTEGER PRIMARY KEY,owner TEXT NOT NULL,backend TEXT NOT NULL,item TEXT NOT NULL,
-                recording TEXT,source TEXT NOT NULL,format TEXT NOT NULL,song TEXT NOT NULL,lyrics BLOB NOT NULL,signature TEXT NOT NULL,provenance TEXT NOT NULL,public_catalog INTEGER NOT NULL,shared_source INTEGER NOT NULL,updated_at INTEGER NOT NULL,
+                recording TEXT,source TEXT NOT NULL,format TEXT NOT NULL,text_id INTEGER NOT NULL,song TEXT NOT NULL,signature TEXT NOT NULL,provenance TEXT NOT NULL,public_catalog INTEGER NOT NULL,shared_source INTEGER NOT NULL,updated_at INTEGER NOT NULL,
                 UNIQUE(owner,backend,item,source));
-            CREATE VIRTUAL TABLE IF NOT EXISTS lines USING fts5(text,doc UNINDEXED,ordinal UNINDEXED,prefix='2 3');
-            CREATE TABLE IF NOT EXISTS library_state(id TEXT PRIMARY KEY,revision INTEGER NOT NULL,read_at INTEGER NOT NULL DEFAULT 0);
-            CREATE TEMP TABLE eligible(id INTEGER PRIMARY KEY);
+            CREATE INDEX IF NOT EXISTS documents_text ON documents(text_id);
+            CREATE TABLE IF NOT EXISTS texts(id INTEGER PRIMARY KEY,hash TEXT NOT NULL UNIQUE,lyrics BLOB NOT NULL);
+            CREATE VIRTUAL TABLE IF NOT EXISTS lines USING fts5(text);
+            CREATE TABLE IF NOT EXISTS library_state(id TEXT PRIMARY KEY,revision INTEGER NOT NULL,read_at INTEGER NOT NULL);
+            CREATE TEMP TABLE eligible(id INTEGER PRIMARY KEY,text_id INTEGER NOT NULL);
+            CREATE INDEX temp.eligible_text ON eligible(text_id);
             """);
-        // An index made before read times were kept: its songs count as read long ago.
-        using (var dated = Command("SELECT COUNT(*) FROM pragma_table_info('library_state') WHERE name='read_at'"))
-            if ((long)dated.ExecuteScalar()! == 0) Execute("ALTER TABLE library_state ADD COLUMN read_at INTEGER NOT NULL DEFAULT 0");
         using (var checkpoints = Command("SELECT id,revision,read_at FROM library_state"))
         using (var checkpointReader = checkpoints.ExecuteReader())
             while (checkpointReader.Read())
                 _libraryStamps[Guid.Parse(checkpointReader.GetString(0))] = (checkpointReader.GetInt64(1), checkpointReader.GetInt64(2));
-        using var command = Command("SELECT id,owner,backend,item,recording,source,format,song,provenance,public_catalog,shared_source,updated_at FROM documents");
+        using var command = Command("SELECT id,text_id,owner,backend,item,recording,source,format,song,provenance,public_catalog,shared_source,updated_at FROM documents");
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
             var id = reader.GetInt64(0);
-            _documents[id] = new(id, Guid.Parse(reader.GetString(1)), reader.GetString(2), reader.GetString(3),
-                reader.IsDBNull(4) ? null : Guid.Parse(reader.GetString(4)), reader.GetString(5), reader.GetString(6),
-                JsonSerializer.Deserialize<Song>(reader.GetString(7), ClientApiContract.JsonOptions)!, reader.GetString(8), reader.GetBoolean(9), reader.GetBoolean(10), reader.GetInt64(11));
+            _documents[id] = new(id, reader.GetInt64(1), Guid.Parse(reader.GetString(2)), reader.GetString(3), reader.GetString(4),
+                reader.IsDBNull(5) ? null : Guid.Parse(reader.GetString(5)), reader.GetString(6), reader.GetString(7),
+                JsonSerializer.Deserialize<Song>(reader.GetString(8), ClientApiContract.JsonOptions)!, reader.GetString(9), reader.GetBoolean(10), reader.GetBoolean(11), reader.GetInt64(12));
         }
         return db;
     }
@@ -486,10 +517,10 @@ public sealed class LyricsSearchIndex(StorageOptions options, IProviderRouter? r
         return command;
     }
 
-    private void Execute(string sql, params (string Name, object? Value)[] parameters)
+    private int Execute(string sql, params (string Name, object? Value)[] parameters)
     {
         using var command = Command(sql, parameters);
-        command.ExecuteNonQuery();
+        return command.ExecuteNonQuery();
     }
 
     public void Dispose() { ListenerCache.Dispose(); _connection?.Dispose(); _gate.Dispose(); }
