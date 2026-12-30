@@ -33,7 +33,8 @@ public sealed partial class MusicCatalogMerge
     private static readonly TimeSpan KeptFor = TimeSpan.FromDays(7);
     private static readonly TimeSpan GatherFor = TimeSpan.FromSeconds(30);
 
-    internal sealed record KeptAdditions<T>(DateTimeOffset AskAgain, IReadOnlyList<T> Items);
+    // Sure: the services answered once, so nothing found means nothing is missing.
+    internal sealed record KeptAdditions<T>(DateTimeOffset AskAgain, IReadOnlyList<T> Items, bool Sure = false);
 
     /// <summary>What the services gave, how long that answer stands, and whether some of them were still working on theirs.</summary>
     private sealed record Additions<T>(IReadOnlyList<T> Items, TimeSpan Stands, bool SomeLate = false);
@@ -60,7 +61,7 @@ public sealed partial class MusicCatalogMerge
         var kept = await store.GetAsync<KeptAdditions<T>>(key);
         if (kept != null && _clock.GetUtcNow() < kept.AskAgain) return kept.Items;
         var gathering = ((Lazy<Task<IReadOnlyList<T>>>)_gathering.GetOrAdd(key, _ => new Lazy<Task<IReadOnlyList<T>>>(GatherAsync))).Value;
-        if (kept is { Items.Count: > 0 }) return kept.Items;
+        if (kept is { Items.Count: > 0 } or { Sure: true }) return kept.Items;
         return await WithinWaitAsync(context, () => gathering, wait);
 
         Task<IReadOnlyList<T>> GatherAsync()
@@ -96,7 +97,8 @@ public sealed partial class MusicCatalogMerge
             // A service that fails is as silent as one that isn't there; asking it on every visit doesn't help it.
             catch (Exception) { found = new([], AskAgainAfterNothing); }
             var items = keep(before, found.Items);
-            await store.SetAsync(key, new KeptAdditions<T>(_clock.GetUtcNow() + found.Stands, items), KeptFor);
+            await store.SetAsync(key, new KeptAdditions<T>(_clock.GetUtcNow() + found.Stands, items,
+                found.Stands >= AskAgainAfter || kept?.Sure == true), KeptFor);
             return (items, found.SomeLate);
         }
     }

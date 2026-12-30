@@ -284,6 +284,31 @@ public sealed class MusicCatalogMergeKeptTests
     }
 
     [Fact]
+    public async Task AlbumSongs_ACompleteAlbumOpensAtOnceWhileItIsCheckedAgain()
+    {
+        var answer = Task.FromResult(new SearchResult { Albums = [Release("deezer", "1", "Visions")] });
+        _gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Grimes Visions", 0, 10, 0, null)).Returns(() => answer);
+        var album = Release("deezer", "1", "Visions");
+        album.Songs = [Track("deezer", "1", "Oblivion")];
+        _gateway.Setup(item => item.GetAlbumAsync(It.IsAny<ProtocolExecutionContext>(), "deezer", "1")).ReturnsAsync(album);
+        Assert.Empty(await AlbumPageAsync());
+
+        var late = new TaskCompletionSource<SearchResult>();
+        var first = answer;
+        answer = late.Task;
+        _clock.Now += MusicCatalogMerge.AlbumAgainAfter;
+        var page = AlbumPageAsync();
+        Assert.Same(page, await Task.WhenAny(page, Task.Delay(MusicCatalogMerge.AlbumAdditionsWait / 2)));
+        Assert.Empty(await page);
+
+        // A song the service added since is there on the visit after.
+        album.Songs = [.. album.Songs, Track("deezer", "2", "Genesis")];
+        late.SetResult(await first);
+        await GatheredAsync(2, "Grimes Visions");
+        Assert.Equal(["ext-deezer-song-2"], await AlbumPageAsync());
+    }
+
+    [Fact]
     public async Task AlbumSongs_AServiceThatFailsIsntAskedOnEveryVisit()
     {
         _gateway.Setup(item => item.SearchAsync(It.IsAny<ProtocolExecutionContext>(), "Grimes Visions", 0, 10, 0, null))
