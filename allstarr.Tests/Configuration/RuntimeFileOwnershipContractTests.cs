@@ -67,6 +67,7 @@ public sealed class RuntimeFileOwnershipContractTests
             ["Core/Secrets/FileSecretKeyRingProvider.cs"] = "private encryption key ring",
             ["Providers/Extensions/ExtensionManager.cs"] = "extension packages",
             ["Providers/Extensions/ExtensionControlPlaneService.GoBack.cs"] = "a new copy of the kept extension package, in the packages folder",
+            ["Providers/Extensions/ExtensionHostBridge.cs"] = "an extension's own cache, and invocation-scoped temporary audio",
             ["Providers/Extensions/ExtensionHostBridge.Transform.cs"] = "invocation-scoped temporary audio",
             ["Providers/Extensions/ExtensionHostBridge.Segments.cs"] = "invocation-scoped temporary audio",
             ["Providers/Extensions/ExtensionHostBridge.Utilities.cs"] = "invocation-scoped temporary audio",
@@ -130,7 +131,7 @@ public sealed class RuntimeFileOwnershipContractTests
             "Core/Storage/DurableBackupService.BeforeUpdate.cs",
             "Core/Storage/DurableBackupService.Restore.cs",
             "Core/Secrets/FileSecretKeyRingProvider.cs",
-            "Providers/Extensions/ExtensionManager.cs",
+            "Providers/Extensions/ExtensionHostBridge.cs",
             "Core/Caching/FileMediaApplicationCache.cs",
             "Providers/ArtistGrid/ArtistGridStoredLists.cs",
             "Core/Music/ChosenLyricsFiles.cs"
