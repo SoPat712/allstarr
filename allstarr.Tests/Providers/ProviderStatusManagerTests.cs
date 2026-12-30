@@ -598,8 +598,7 @@ public sealed partial class ProviderStatusManagerTests
         using var services = new ServiceCollection().BuildServiceProvider();
         var controller = new allstarr.Controllers.AdminUiController(new ConfigurationBuilder().Build(),
             Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()),
-            Options.Create(new QobuzSettings()), Options.Create(new AppleDownloadSettings()),
-            Options.Create(new MusicBrainzSettings()), null!, CreateManager(new Dictionary<string, string?>()),
+            Options.Create(new QobuzSettings()), CreateManager(new Dictionary<string, string?>()),
             new ProviderAccountOptions(), null!)
         {
             ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext

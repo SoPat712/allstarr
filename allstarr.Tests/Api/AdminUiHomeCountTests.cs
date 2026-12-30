@@ -1,4 +1,4 @@
-using allstarr.Controllers;
+using allstarr.Services.Admin;
 using allstarr.Core.Storage;
 using allstarr.Core.Playback;
 
@@ -12,7 +12,7 @@ public sealed class AdminUiHomeCountTests
         await using var database = await SqliteTestDatabase.CreateAsync();
         await using var db = new AllstarrDbContext(database.Options);
         var now = DateTimeOffset.Parse("2026-11-06T12:00:00Z");
-        Assert.Equal((0, 0, 0), await AdminUiController.ReadHomeJobCountsAsync(db.Jobs, now));
+        Assert.Equal((0, 0, 0), await HomeCounts.ReadJobCountsAsync(db.Jobs, now));
         foreach (var state in Enum.GetValues<DurableJobState>())
             db.Jobs.Add(Job(state, now));
         db.Jobs.Add(Job(DurableJobState.Succeeded, now.AddDays(-1)));
@@ -20,7 +20,7 @@ public sealed class AdminUiHomeCountTests
         db.Jobs.Add(Job(DurableJobState.Succeeded, now.AddDays(1)));
         await db.SaveChangesAsync();
 
-        Assert.Equal((2, 1, 1), await AdminUiController.ReadHomeJobCountsAsync(db.Jobs, now));
+        Assert.Equal((2, 1, 1), await HomeCounts.ReadJobCountsAsync(db.Jobs, now));
     }
 
     [Fact]
@@ -35,8 +35,8 @@ public sealed class AdminUiHomeCountTests
             Job(DurableJobState.Succeeded, now.AddHours(-1).AddTicks(-1)));
         await db.SaveChangesAsync();
 
-        Assert.Equal((0, 1, 0), await AdminUiController.ReadHomeJobCountsAsync(db.Jobs.Where(item => item.ScopeKey == "own"), now));
-        Assert.Equal((1, 1, 1), await AdminUiController.ReadHomeJobCountsAsync(db.Jobs, now));
+        Assert.Equal((0, 1, 0), await HomeCounts.ReadJobCountsAsync(db.Jobs.Where(item => item.ScopeKey == "own"), now));
+        Assert.Equal((1, 1, 1), await HomeCounts.ReadJobCountsAsync(db.Jobs, now));
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public sealed class AdminUiHomeCountTests
         var other = Guid.CreateVersion7();
         foreach (var id in new[] { owner, other })
             db.Users.Add(new UserRecord { Id = id, BackendType = "Jellyfin", BackendInstanceId = "fixture", BackendPrincipalId = id.ToString(), DisplayName = "Listener" });
-        Assert.Equal((0, 0), await AdminUiController.ReadHomeScrobbleCountsAsync(db.PlaybackDeliveryCheckpoints, now));
+        Assert.Equal((0, 0), await HomeCounts.ReadScrobbleCountsAsync(db.PlaybackDeliveryCheckpoints, now));
         var ignored = Delivery(owner, now);
         ignored.State = ScopedPlaybackScrobbleOutcome.Ignored;
         var dismissed = Delivery(owner, now);
@@ -63,8 +63,8 @@ public sealed class AdminUiHomeCountTests
             Delivery(owner, now.AddHours(-13)), Delivery(owner, now.AddDays(-2)), Delivery(other, now));
         await db.SaveChangesAsync();
 
-        Assert.Equal((4, 3), await AdminUiController.ReadHomeScrobbleCountsAsync(db.PlaybackDeliveryCheckpoints, now));
-        Assert.Equal((3, 2), await AdminUiController.ReadHomeScrobbleCountsAsync(db.PlaybackDeliveryCheckpoints.Where(item => item.OwnerUserId == owner), now));
+        Assert.Equal((4, 3), await HomeCounts.ReadScrobbleCountsAsync(db.PlaybackDeliveryCheckpoints, now));
+        Assert.Equal((3, 2), await HomeCounts.ReadScrobbleCountsAsync(db.PlaybackDeliveryCheckpoints.Where(item => item.OwnerUserId == owner), now));
     }
 
     private static PlaybackDeliveryCheckpointEntity Delivery(Guid owner, DateTimeOffset at) => new()

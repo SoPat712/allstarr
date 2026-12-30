@@ -1,8 +1,8 @@
 using System.Text.Json;
-using allstarr.Controllers;
 using allstarr.Core.Capabilities;
 using allstarr.Core.Matching;
 using allstarr.Core.Storage;
+using allstarr.Services.Admin;
 
 namespace allstarr.Tests;
 
@@ -32,12 +32,12 @@ public sealed class ActivityMatchProjectionTests
                 IsLocal: false)
         }));
 
-        var activity = AdminUiController.MatchActivityItem(
+        var activity = ActivityRows.FromMatch(
             decision,
             snapshot,
             source,
             [source, target, lowerPriority],
-            [],
+            new TrackRouteLibrary([]),
             ["qobuz", "deezer"]);
 
         Assert.Equal("qobuz", activity.TargetProviderId);
@@ -67,12 +67,12 @@ public sealed class ActivityMatchProjectionTests
             Artist = "Emerson Azarian"
         };
 
-        var activity = AdminUiController.MatchActivityItem(
+        var activity = ActivityRows.FromMatch(
             decision,
             snapshot,
             source,
             [source],
-            [local]);
+            new TrackRouteLibrary([local]));
 
         Assert.Equal("library", activity.TargetProviderId);
         Assert.Equal("local-track", activity.BackendItemId);

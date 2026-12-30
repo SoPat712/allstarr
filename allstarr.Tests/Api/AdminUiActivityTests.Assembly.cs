@@ -71,7 +71,7 @@ public sealed partial class AdminUiActivityTests
             DecidedAt = now.AddSeconds(-index)
         }).ToArray();
         var original = Stopwatch.StartNew();
-        var expected = decisions.Select((decision, index) => AdminUiController.MatchActivityItem(decision, snapshots[index], null, [], tracks)
+        var expected = decisions.Select((decision, index) => ActivityRows.FromMatch(decision, snapshots[index], null, [], new TrackRouteLibrary(tracks))
             with
         { ActorDisplayName = "Listener" }).ToArray();
         WriteHomeProfile($"Per-row library preparation for 150 matches and 300 tracks: {original.Elapsed.TotalMilliseconds:0.0} ms");
@@ -270,8 +270,7 @@ public sealed partial class AdminUiActivityTests
             new SystemPlatformClock(), access.Object);
         var controller = new AdminUiController(new ConfigurationBuilder().Build(),
             Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
-            Options.Create(new AppleDownloadSettings()), Options.Create(new MusicBrainzSettings()), null!, null!,
-            new ProviderAccountOptions(), matches, effectivePolicies: policy)
+            null!, new ProviderAccountOptions(), matches, effectivePolicies: policy)
         { ControllerContext = new() { HttpContext = new DefaultHttpContext { RequestServices = services } } };
         controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
         {

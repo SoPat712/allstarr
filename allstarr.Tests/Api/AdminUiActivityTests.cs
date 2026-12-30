@@ -348,8 +348,7 @@ public sealed partial class AdminUiActivityTests
             .BuildServiceProvider();
         var controller = new AdminUiController(new ConfigurationBuilder().Build(),
             Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
-            Options.Create(new AppleDownloadSettings()), Options.Create(new MusicBrainzSettings()), null!, null!,
-            new ProviderAccountOptions(), matches)
+            null!, new ProviderAccountOptions(), matches)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { RequestServices = services } }
         };
@@ -743,8 +742,7 @@ public sealed partial class AdminUiActivityTests
             .BuildServiceProvider();
         var controller = new AdminUiController(new ConfigurationBuilder().Build(),
             Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
-            Options.Create(new AppleDownloadSettings()), Options.Create(new MusicBrainzSettings()), null!, null!,
-            new ProviderAccountOptions(), matches)
+            null!, new ProviderAccountOptions(), matches)
         {
             ControllerContext = new ControllerContext
             {
@@ -822,8 +820,7 @@ public sealed partial class AdminUiActivityTests
             .BuildServiceProvider();
         var controller = new AdminUiController(new ConfigurationBuilder().Build(),
             Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
-            Options.Create(new AppleDownloadSettings()), Options.Create(new MusicBrainzSettings()), null!, null!,
-            new ProviderAccountOptions(), matches)
+            null!, new ProviderAccountOptions(), matches)
         {
             ControllerContext = new ControllerContext
             {

@@ -42,8 +42,7 @@ public sealed partial class ProviderAccountsControllerTests : IAsyncLifetime
         http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = Session(_userId, administrator: true);
         var controller = new AdminUiController(new ConfigurationBuilder().Build(),
             Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
-            Options.Create(new AppleDownloadSettings()), Options.Create(new MusicBrainzSettings()), null!, status,
-            new ProviderAccountOptions(), null!)
+            status, new ProviderAccountOptions(), null!)
         { ControllerContext = new ControllerContext { HttpContext = http } };
         using var summaries = JsonDocument.Parse(JsonSerializer.Serialize(
             Assert.IsType<OkObjectResult>(await controller.GetProviderSummaries()).Value));
@@ -88,8 +87,7 @@ public sealed partial class ProviderAccountsControllerTests : IAsyncLifetime
         http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = Session(_userId, administrator: true);
         var controller = new AdminUiController(new ConfigurationBuilder().Build(),
             Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
-            Options.Create(new AppleDownloadSettings()), Options.Create(new MusicBrainzSettings()), null!, status,
-            new ProviderAccountOptions(), null!)
+            status, new ProviderAccountOptions(), null!)
         { ControllerContext = new ControllerContext { HttpContext = http } };
         using var summaries = JsonDocument.Parse(JsonSerializer.Serialize(
             Assert.IsType<OkObjectResult>(await controller.GetProviderSummaries()).Value));
@@ -112,8 +110,7 @@ public sealed partial class ProviderAccountsControllerTests : IAsyncLifetime
         http.Items[AdminAuthSessionService.HttpContextSessionItemKey] = Session(_userId, administrator: true);
         var controller = new AdminUiController(new ConfigurationBuilder().Build(),
             Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
-            Options.Create(new AppleDownloadSettings()), Options.Create(new MusicBrainzSettings()), null!, status,
-            new ProviderAccountOptions(), null!)
+            status, new ProviderAccountOptions(), null!)
         { ControllerContext = new ControllerContext { HttpContext = http } };
         using var summaries = JsonDocument.Parse(JsonSerializer.Serialize(
             Assert.IsType<OkObjectResult>(await controller.GetProviderSummaries()).Value));
@@ -311,8 +308,7 @@ public sealed partial class ProviderAccountsControllerTests : IAsyncLifetime
             .AddSingleton(health).BuildServiceProvider();
         var controller = new AdminUiController(new ConfigurationBuilder().Build(),
             Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
-            Options.Create(new AppleDownloadSettings()), Options.Create(new MusicBrainzSettings()), null!, status,
-            new ProviderAccountOptions(), null!)
+            status, new ProviderAccountOptions(), null!)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { RequestServices = services } }
         };

@@ -1,4 +1,4 @@
-using allstarr.Controllers;
+using allstarr.Services.Admin;
 using allstarr.Core.Storage;
 using allstarr.Core.ManagedFiles;
 
@@ -19,7 +19,7 @@ public sealed class AdminUiStorageCountTests
         try
         {
             await using var db = new AllstarrDbContext(database.Options);
-            var before = await AdminUiController.ReadExistingStorageCountsAsync(db, downloadRoot, keptRoot);
+            var before = await HomeCounts.ReadStorageCountsAsync(db, downloadRoot, keptRoot);
             Assert.Equal(0, before.KeptTracks);
             var file = new ManagedFileOwnershipEntity
             {
@@ -36,15 +36,15 @@ public sealed class AdminUiStorageCountTests
             };
             db.ManagedFiles.Add(file);
             await db.SaveChangesAsync();
-            var after = await AdminUiController.ReadExistingStorageCountsAsync(db, downloadRoot, keptRoot);
+            var after = await HomeCounts.ReadStorageCountsAsync(db, downloadRoot, keptRoot);
             Assert.Equal(1, after.KeptTracks);
             file.RemovedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync();
-            Assert.Equal(0, (await AdminUiController.ReadExistingStorageCountsAsync(db, downloadRoot, keptRoot)).KeptTracks);
+            Assert.Equal(0, (await HomeCounts.ReadStorageCountsAsync(db, downloadRoot, keptRoot)).KeptTracks);
             file.RemovedAt = null;
             await db.SaveChangesAsync();
             File.Delete(path);
-            Assert.Equal(0, (await AdminUiController.ReadExistingStorageCountsAsync(db, downloadRoot, keptRoot)).KeptTracks);
+            Assert.Equal(0, (await HomeCounts.ReadStorageCountsAsync(db, downloadRoot, keptRoot)).KeptTracks);
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -60,10 +60,10 @@ public sealed class AdminUiStorageCountTests
         var missing = Path.Combine(root, "v2-kept", "gone.flac");
         try
         {
-            var counts = AdminUiController.CountExistingStorageMappings([original, original, missing], downloadRoot,
+            var counts = HomeCounts.CountStoredTracks([original, original, missing], downloadRoot,
                 Path.Combine(root, "kept"), imported: [original, missing]);
             Assert.Equal((0, 1), counts);
-            Assert.Equal(0, AdminUiController.CountExistingStorageMappings([original], downloadRoot).KeptTracks);
+            Assert.Equal(0, HomeCounts.CountStoredTracks([original], downloadRoot).KeptTracks);
         }
         finally { Directory.Delete(root, recursive: true); }
     }
@@ -75,7 +75,7 @@ public sealed class AdminUiStorageCountTests
         Directory.CreateDirectory(Path.Combine(root, "cache"));
         var path = Path.Combine(root, "cache", "song.mp3");
         File.WriteAllText(path, "fixture");
-        try { Assert.Equal(1, AdminUiController.CountExistingStorageMappings([path, path], root).CacheTracks); }
+        try { Assert.Equal(1, HomeCounts.CountStoredTracks([path, path], root).CacheTracks); }
         finally { Directory.Delete(root, recursive: true); }
     }
 
@@ -102,7 +102,7 @@ public sealed class AdminUiStorageCountTests
                 File.WriteAllText(path, "fixture");
             }
 
-            var counts = AdminUiController.CountExistingStorageMappings(paths, downloadRoot);
+            var counts = HomeCounts.CountStoredTracks(paths, downloadRoot);
 
             Assert.Equal(2, counts.CacheTracks);
             Assert.Equal(2, counts.KeptTracks);

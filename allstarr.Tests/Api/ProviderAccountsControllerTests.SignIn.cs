@@ -98,8 +98,7 @@ public sealed partial class ProviderAccountsControllerTests
             new SystemPlatformClock(), Mock.Of<IBackendLibraryAccessResolver>());
         var overview = new AdminUiController(configuration,
             Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
-            Options.Create(new AppleDownloadSettings()), Options.Create(new MusicBrainzSettings()), null!, status,
-            new ProviderAccountOptions(), matches)
+            status, new ProviderAccountOptions(), matches)
         { ControllerContext = new() { HttpContext = http } };
         using var summaries = JsonDocument.Parse(JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(await overview.GetProviderSummaries()).Value));
         Assert.Equal(accounts[0].Id, Assert.Single(summaries.RootElement.GetProperty("signInExpiredAccounts").EnumerateArray()).GetProperty("accountId").GetGuid());

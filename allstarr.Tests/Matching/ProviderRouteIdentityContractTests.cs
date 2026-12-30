@@ -5,15 +5,16 @@ public sealed class ProviderRouteIdentityContractTests
     [Fact]
     public void AdminSourceRoutes_AreStableAndOriginQualified()
     {
-        var controller = File.ReadAllText(FindRepositoryFile(
+        var providers = File.ReadAllText(FindRepositoryFile(
             "allstarr",
-            "Controllers",
-            "AdminUiController.cs"));
+            "Services",
+            "Admin",
+            "AdminUiProviders.cs"));
 
-        Assert.Contains("provider.ImplementationOrigin ??= \"built_in\";", controller, StringComparison.Ordinal);
-        Assert.Contains("provider.RouteId ??= $\"builtin:{provider.Id}\";", controller, StringComparison.Ordinal);
-        Assert.Contains("RouteId = $\"{item.Origin.ToString().ToLowerInvariant()}:{item.Id}\"", controller, StringComparison.Ordinal);
-        Assert.DoesNotContain("RouteId = item.Id,", controller, StringComparison.Ordinal);
+        Assert.Contains("provider.ImplementationOrigin ??= \"built_in\";", providers, StringComparison.Ordinal);
+        Assert.Contains("provider.RouteId ??= $\"builtin:{provider.Id}\";", providers, StringComparison.Ordinal);
+        Assert.Contains("RouteId = $\"{item.Origin.ToString().ToLowerInvariant()}:{item.Id}\"", providers, StringComparison.Ordinal);
+        Assert.DoesNotContain("RouteId = item.Id,", providers, StringComparison.Ordinal);
     }
 
     private static string FindRepositoryFile(params string[] path)

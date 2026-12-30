@@ -30,7 +30,7 @@ public sealed class AdminUiSourceSettingsTests
         var manager = new ProviderStatusManager(configuration, Mock.Of<IHttpClientFactory>(), NullLogger<ProviderStatusManager>.Instance,
             Options.Create(new SpotifyApiSettings()), Options.Create(new AppleDownloadSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()), services: services);
         var controller = new AdminUiController(configuration, Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()),
-            Options.Create(new QobuzSettings()), Options.Create(new AppleDownloadSettings()), Options.Create(new MusicBrainzSettings()), null!, manager,
+            Options.Create(new QobuzSettings()), manager,
             new ProviderAccountOptions(), null!, providerRegistry: registry)
         { ControllerContext = new() { HttpContext = new DefaultHttpContext { RequestServices = services } } };
         controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
@@ -97,8 +97,7 @@ public sealed class AdminUiSourceSettingsTests
             Options.Create(new AppleDownloadSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()));
         using var services = new ServiceCollection().BuildServiceProvider();
         var controller = new AdminUiController(configuration, Options.Create(spotify), Options.Create(new DeezerSettings()),
-            Options.Create(new QobuzSettings()), Options.Create(new AppleDownloadSettings()), Options.Create(new MusicBrainzSettings()),
-            null!, manager, new ProviderAccountOptions(), null!, effectivePolicies: policies.Object)
+            Options.Create(new QobuzSettings()), manager, new ProviderAccountOptions(), null!, effectivePolicies: policies.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { RequestServices = services } }
         };

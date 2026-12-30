@@ -481,8 +481,7 @@ public sealed partial class PlaybackSignalPipelineTests
             Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()));
         var controller = new AdminUiController(new ConfigurationBuilder().Build(),
             Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
-            Options.Create(new AppleDownloadSettings()), Options.Create(new MusicBrainzSettings()), null!, status,
-            new ProviderAccountOptions(), matches)
+            status, new ProviderAccountOptions(), matches)
         { ControllerContext = new() { HttpContext = new DefaultHttpContext { RequestServices = services } } };
         controller.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
         {

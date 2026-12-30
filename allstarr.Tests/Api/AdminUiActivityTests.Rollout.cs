@@ -1,3 +1,4 @@
+using allstarr.Services.Admin;
 using System.Text.Json;
 using allstarr.Controllers;
 using allstarr.Core.Identity;
@@ -173,10 +174,10 @@ public sealed partial class AdminUiActivityTests
             State = state,
             PolicyVersion = TrackRematchAllService.RolloutPolicyVersion
         };
-        Assert.Equal(routine, AdminUiController.MatchActivityItem(match, null, null, [], []).IsRoutine);
+        Assert.Equal(routine, ActivityRows.FromMatch(match, null, null, [], new TrackRouteLibrary([])).IsRoutine);
         match.PolicyVersion = "manual";
-        Assert.False(AdminUiController.MatchActivityItem(match, null, null, [], []).IsRoutine);
+        Assert.False(ActivityRows.FromMatch(match, null, null, [], new TrackRouteLibrary([])).IsRoutine);
         match.PolicyVersion = TrackRematchAllService.ForcePolicyVersion;
-        Assert.False(AdminUiController.MatchActivityItem(match, null, null, [], []).IsRoutine);
+        Assert.False(ActivityRows.FromMatch(match, null, null, [], new TrackRouteLibrary([])).IsRoutine);
     }
 }

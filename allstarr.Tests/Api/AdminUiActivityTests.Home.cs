@@ -76,8 +76,7 @@ public sealed partial class AdminUiActivityTests
             Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()));
         var overview = new AdminUiController(configuration,
             Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
-            Options.Create(new AppleDownloadSettings()), Options.Create(new MusicBrainzSettings()), null!, status,
-            new ProviderAccountOptions(), matches)
+            status, new ProviderAccountOptions(), matches)
         { ControllerContext = new() { HttpContext = new DefaultHttpContext { RequestServices = services } } };
         overview.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
         {
@@ -137,8 +136,7 @@ public sealed partial class AdminUiActivityTests
             Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()));
         var overview = new AdminUiController(configuration,
             Options.Create(new SpotifyApiSettings()), Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()),
-            Options.Create(new AppleDownloadSettings()), Options.Create(new MusicBrainzSettings()), null!, status,
-            new ProviderAccountOptions(), matches)
+            status, new ProviderAccountOptions(), matches)
         { ControllerContext = new() { HttpContext = new DefaultHttpContext { RequestServices = services } } };
         overview.HttpContext.Items[AdminAuthSessionService.HttpContextSessionItemKey] = new AdminAuthSession
         {

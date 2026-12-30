@@ -5,7 +5,6 @@ using allstarr.Core.Operations;
 using allstarr.Core.Protocols;
 using allstarr.Core.Settings;
 using allstarr.Core.Storage;
-using allstarr.Models.Admin;
 using allstarr.Services.Admin;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -55,8 +54,7 @@ public sealed class PublicListenerAddressTests
     [Fact]
     public void SchemaHasOneHotFieldAndStartupRecognizesTheAlias()
     {
-        var method = typeof(AdminUiController).GetMethod("BuildConfigSections", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var sections = Assert.IsType<List<AdminUiConfigSection>>(method.Invoke(null, null));
+        var sections = AdminUiConfigSections.Build();
         var section = Assert.Single(sections, item => item.Id == "client-address");
         var field = Assert.Single(section.Fields);
         Assert.Equal("Music-client address", section.Label);

@@ -614,9 +614,9 @@ public sealed class HostCompositionTests
             Health = allstarr.Core.Providers.ProviderHealthState.Degraded
         };
 
-        Assert.Equal("needs_config", AdminUiController.AggregateProviderStatus(
+        Assert.Equal("needs_config", AdminUiProviders.AggregateStatus(
             [Status(ProviderConfigurationState.NeedsConfiguration)]));
-        Assert.Equal("degraded", AdminUiController.AggregateProviderStatus(
+        Assert.Equal("degraded", AdminUiProviders.AggregateStatus(
             [Status(ProviderConfigurationState.Configured)]));
     }
 

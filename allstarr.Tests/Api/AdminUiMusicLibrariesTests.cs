@@ -157,8 +157,7 @@ public sealed class AdminUiMusicLibrariesTests
                 ExpiresAtUtc = DateTime.UtcNow.AddHours(1)
             };
             Controller = new AdminUiController(configuration, Options.Create(new SpotifyApiSettings()),
-                Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()), Options.Create(new AppleDownloadSettings()),
-                Options.Create(new MusicBrainzSettings()), null!, null!, new ProviderAccountOptions(), null!)
+                Options.Create(new DeezerSettings()), Options.Create(new QobuzSettings()), null!, new ProviderAccountOptions(), null!)
             {
                 ControllerContext = new ControllerContext { HttpContext = httpContext }
             };
