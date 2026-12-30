@@ -61,111 +61,16 @@ public sealed class CrossProviderLinkResolver(
         if (string.IsNullOrWhiteSpace(recording.Isrc) && order.Any(id => !known.Contains(id)) &&
             await LinkedIsrcAsync(verifiedIdentities, actor, correlationId, order, timeout.Token) is { } borrowed)
             recording = recording with { Isrc = borrowed };
-        IReadOnlyDictionary<string, string>? optionalLinks = null;
+        var lookup = new Lookup(recording, verifiedIdentities, actor, userId, correlationId, order, allowMusicBrainz, timeout.Token);
         foreach (var providerId in order.Where(id => !known.Contains(id)))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (timeout.IsCancellationRequested) break;
-            var descriptor = registry.Providers.FirstOrDefault(item => item.Id == providerId)?.Capabilities
-                .FirstOrDefault(item => item.Capability == ProviderCapabilityKind.Metadata);
-            if (descriptor == null || !descriptor.HasUsableImplementation || descriptor.AccountRequirement == ProviderAccountRequirement.Required && accounts == null) continue;
-            if (!registry.TryGetCapability<IProviderMetadataCapability>(providerId, ProviderCapabilityKind.Metadata, out var metadata) || metadata == null) continue;
+            if (MetadataSource(providerId) is not var (descriptor, metadata) ||
+                descriptor.AccountRequirement == ProviderAccountRequirement.Required && accounts == null) continue;
             try
             {
-                var account = descriptor.AccountRequirement == ProviderAccountRequirement.None ? null
-                    : await AccountAsync(providerId, descriptor, actor, userId, timeout.Token);
-                if (descriptor.AccountRequirement == ProviderAccountRequirement.Required && account == null) continue;
-                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-                deadline.CancelAfter(TimeSpan.FromSeconds(10));
-                var context = new ProviderExecutionContext(actor, providerId, account,
-                    new(new(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true),
-                        ProviderExplicitContentPolicy.Allow, false, true, false, order),
-                    "cross-provider-evidence", correlationId, clock.UtcNow.AddSeconds(10), deadline.Token);
-                var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
-                {
-                    recording.Title,
-                    recording.Artist,
-                    recording.Album,
-                    recording.AlbumArtist,
-                    recording.DurationMilliseconds,
-                    recording.Isrc,
-                    recording.IsExplicit,
-                    userId,
-                    allowMusicBrainz,
-                    account = account?.AccountId,
-                    revision = account?.Revision,
-                    version = TrackMatchDecisionEngine.AlgorithmVersion
-                }))));
-                var key = $"cross-links:v2:{providerId}:{digest}";
-                var cached = await cache.GetAsync<List<CrossProviderLinkCandidate>>(key);
-                if (cached != null) { results.AddRange(cached); continue; }
-                var found = await _coalescer.RunAsync(key, async () =>
-                {
-                    var tracks = new List<ProviderTrackMetadata>();
-                    var transient = false;
-                    if (!string.IsNullOrWhiteSpace(recording.Isrc))
-                    {
-                        var exact = await metadata.LookupByIsrcAsync(context, new(recording.Isrc)).WaitAsync(deadline.Token);
-                        transient |= IsTransient(exact.Error);
-                        if (exact.IsSuccess) tracks.Add(exact.RequireValue());
-                        else if (exact.Error?.Kind is ProviderErrorKind.NotSupported or ProviderErrorKind.CapabilityUnavailable)
-                        {
-                            var search = await metadata.SearchTracksAsync(context, new(recording.Isrc, new(10))).WaitAsync(deadline.Token);
-                            transient |= IsTransient(search.Error);
-                            if (search.IsSuccess) tracks.AddRange(search.RequireValue().Items);
-                        }
-                    }
-                    var exactMatch = tracks.FirstOrDefault(track => track.Id.ProviderId == providerId &&
-                        FuzzyMatcher.IdentifiersEqual(recording.Isrc, track.Isrc));
-                    if (exactMatch != null)
-                    {
-                        var exactResult = new List<CrossProviderLinkCandidate> { new(providerId, exactMatch.Id.Value, true, 0.99, "isrc-lookup") };
-                        await cache.SetAsync(key, exactResult, TimeSpan.FromDays(7));
-                        return exactResult;
-                    }
-                    if (!string.IsNullOrWhiteSpace(recording.Title) && !string.IsNullOrWhiteSpace(recording.Artist))
-                    {
-                        var query = (recording.Title + " " + recording.Artist);
-                        if (query.Length > 500) query = query[..500];
-                        var search = await metadata.SearchTracksAsync(context, new(query, new(10))).WaitAsync(deadline.Token);
-                        transient |= IsTransient(search.Error);
-                        if (search.IsSuccess) tracks.AddRange(search.RequireValue().Items);
-                    }
-                    List<CrossProviderLinkCandidate> Scored() => Score(recording, tracks.Where(track => track.Id.ProviderId == providerId)
-                        .DistinctBy(track => track.Id).Take(20).ToArray(), userId);
-                    var found = Scored();
-                    // When the searches found no sure copy, a link service may know it; its target must pass the same match rules.
-                    if (!found.Any(item => item.Verified) && odesli != null && settings.Value.Enabled)
-                    {
-                        var url = verifiedIdentities.Select(id => OdesliService.BuildTrackUrl(id.ProviderId, id.Value)).FirstOrDefault(url => url != null);
-                        if (url != null)
-                        {
-                            try
-                            {
-                                optionalLinks ??= await odesli.GetTrackLinksAsync(url, timeout.Token, recording.Isrc,
-                                recording.Title, recording.Artist, allowMusicBrainz);
-                            }
-                            catch (OdesliLookupException) { transient = true; }
-                            if (optionalLinks?.TryGetValue(OdesliService.NormalizeProviderId(providerId), out var id) == true)
-                            {
-                                using var linkDeadline = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
-                                linkDeadline.CancelAfter(TimeSpan.FromSeconds(10));
-                                var linkContext = new ProviderExecutionContext(actor, providerId, account, context.Policy,
-                                    context.OperationId, correlationId, clock.UtcNow.AddSeconds(10), linkDeadline.Token);
-                                var lookup = await metadata.GetTrackAsync(linkContext, new(new(providerId, ProviderResourceKind.Track, id))).WaitAsync(linkDeadline.Token);
-                                transient |= IsTransient(lookup.Error);
-                                if (lookup.IsSuccess)
-                                {
-                                    tracks.Insert(0, lookup.RequireValue());
-                                    found = Scored();
-                                }
-                            }
-                        }
-                    }
-                    if (!transient) await cache.SetAsync(key, found, found.Count == 0 ? TimeSpan.FromMinutes(15) : TimeSpan.FromDays(1));
-                    return found;
-                }, timeout.Token);
-                results.AddRange(found);
+                results.AddRange(await FindAsync(lookup, providerId, descriptor, metadata));
             }
             catch (Exception error) when (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
@@ -174,6 +79,139 @@ public sealed class CrossProviderLinkResolver(
         }
         cancellationToken.ThrowIfCancellationRequested();
         return results;
+    }
+
+    // One recording's lookup at every service without a link; the link service is asked once for all of them.
+    private sealed class Lookup(ExternalTrackMatchSnapshot recording, IReadOnlyList<ProviderExternalResourceId> verifiedIdentities,
+        ProviderActorContext actor, Guid userId, string correlationId, string[] order, bool allowMusicBrainz, CancellationToken token)
+    {
+        public ExternalTrackMatchSnapshot Recording => recording;
+        public IReadOnlyList<ProviderExternalResourceId> VerifiedIdentities => verifiedIdentities;
+        public ProviderActorContext Actor => actor;
+        public Guid UserId => userId;
+        public string CorrelationId => correlationId;
+        public string[] Order => order;
+        public bool AllowMusicBrainz => allowMusicBrainz;
+        public CancellationToken Token => token;
+        public IReadOnlyDictionary<string, string>? OptionalLinks { get; set; }
+    }
+
+    private (ProviderCapabilityDescriptor Descriptor, IProviderMetadataCapability Metadata)? MetadataSource(string providerId)
+    {
+        var descriptor = registry.Providers.FirstOrDefault(item => item.Id == providerId)?.Capabilities
+            .FirstOrDefault(item => item.Capability == ProviderCapabilityKind.Metadata);
+        return descriptor is { HasUsableImplementation: true } &&
+            registry.TryGetCapability<IProviderMetadataCapability>(providerId, ProviderCapabilityKind.Metadata, out var metadata) && metadata != null
+            ? (descriptor, metadata) : null;
+    }
+
+    private async Task<IReadOnlyList<CrossProviderLinkCandidate>> FindAsync(Lookup lookup, string providerId,
+        ProviderCapabilityDescriptor descriptor, IProviderMetadataCapability metadata)
+    {
+        var recording = lookup.Recording;
+        var account = descriptor.AccountRequirement == ProviderAccountRequirement.None ? null
+            : await AccountAsync(providerId, descriptor, lookup.Actor, lookup.UserId, lookup.Token);
+        if (descriptor.AccountRequirement == ProviderAccountRequirement.Required && account == null) return [];
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lookup.Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        var context = new ProviderExecutionContext(lookup.Actor, providerId, account,
+            new(new(ProviderAudioQuality.Any, ProviderAudioQuality.HighResolution, true),
+                ProviderExplicitContentPolicy.Allow, false, true, false, lookup.Order),
+            "cross-provider-evidence", lookup.CorrelationId, clock.UtcNow.AddSeconds(10), deadline.Token);
+        // The names are part of the key: another one would read every recording's links again.
+        var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new
+        {
+            recording.Title,
+            recording.Artist,
+            recording.Album,
+            recording.AlbumArtist,
+            recording.DurationMilliseconds,
+            recording.Isrc,
+            recording.IsExplicit,
+            userId = lookup.UserId,
+            allowMusicBrainz = lookup.AllowMusicBrainz,
+            account = account?.AccountId,
+            revision = account?.Revision,
+            version = TrackMatchDecisionEngine.AlgorithmVersion
+        }))));
+        var key = $"cross-links:v2:{providerId}:{digest}";
+        return await cache.GetAsync<List<CrossProviderLinkCandidate>>(key) ??
+            await _coalescer.RunAsync(key, () => SearchAsync(lookup, key, metadata, context), lookup.Token);
+    }
+
+    private async Task<List<CrossProviderLinkCandidate>> SearchAsync(Lookup lookup, string key, IProviderMetadataCapability metadata,
+        ProviderExecutionContext context)
+    {
+        var (recording, providerId, token) = (lookup.Recording, context.ProviderId, context.CancellationToken);
+        var tracks = new List<ProviderTrackMetadata>();
+        var transient = false;
+        if (!string.IsNullOrWhiteSpace(recording.Isrc))
+        {
+            var exact = await metadata.LookupByIsrcAsync(context, new(recording.Isrc)).WaitAsync(token);
+            transient |= IsTransient(exact.Error);
+            if (exact.IsSuccess) tracks.Add(exact.RequireValue());
+            else if (exact.Error?.Kind is ProviderErrorKind.NotSupported or ProviderErrorKind.CapabilityUnavailable)
+            {
+                var search = await metadata.SearchTracksAsync(context, new(recording.Isrc, new(10))).WaitAsync(token);
+                transient |= IsTransient(search.Error);
+                if (search.IsSuccess) tracks.AddRange(search.RequireValue().Items);
+            }
+        }
+        var exactMatch = tracks.FirstOrDefault(track => track.Id.ProviderId == providerId &&
+            FuzzyMatcher.IdentifiersEqual(recording.Isrc, track.Isrc));
+        if (exactMatch != null)
+        {
+            var exactResult = new List<CrossProviderLinkCandidate> { new(providerId, exactMatch.Id.Value, true, 0.99, "isrc-lookup") };
+            await cache.SetAsync(key, exactResult, TimeSpan.FromDays(7));
+            return exactResult;
+        }
+        if (!string.IsNullOrWhiteSpace(recording.Title) && !string.IsNullOrWhiteSpace(recording.Artist))
+        {
+            var query = (recording.Title + " " + recording.Artist);
+            if (query.Length > 500) query = query[..500];
+            var search = await metadata.SearchTracksAsync(context, new(query, new(10))).WaitAsync(token);
+            transient |= IsTransient(search.Error);
+            if (search.IsSuccess) tracks.AddRange(search.RequireValue().Items);
+        }
+        List<CrossProviderLinkCandidate> Scored() => Score(recording, tracks.Where(track => track.Id.ProviderId == providerId)
+            .DistinctBy(track => track.Id).Take(20).ToArray(), lookup.UserId);
+        var found = Scored();
+        if (!found.Any(item => item.Verified))
+        {
+            var linked = await LinkedTrackAsync(lookup, metadata, context);
+            transient |= linked.Transient;
+            if (linked.Track != null)
+            {
+                tracks.Insert(0, linked.Track);
+                found = Scored();
+            }
+        }
+        if (!transient) await cache.SetAsync(key, found, found.Count == 0 ? TimeSpan.FromMinutes(15) : TimeSpan.FromDays(1));
+        return found;
+    }
+
+    // When the searches found no sure copy, a link service may know it; its target must pass the same match rules.
+    private async Task<(ProviderTrackMetadata? Track, bool Transient)> LinkedTrackAsync(Lookup lookup, IProviderMetadataCapability metadata,
+        ProviderExecutionContext context)
+    {
+        if (odesli == null || !settings.Value.Enabled) return default;
+        var recording = lookup.Recording;
+        var url = lookup.VerifiedIdentities.Select(id => OdesliService.BuildTrackUrl(id.ProviderId, id.Value)).FirstOrDefault(url => url != null);
+        if (url == null) return default;
+        var transient = false;
+        try
+        {
+            lookup.OptionalLinks ??= await odesli.GetTrackLinksAsync(url, lookup.Token, recording.Isrc,
+                recording.Title, recording.Artist, lookup.AllowMusicBrainz);
+        }
+        catch (OdesliLookupException) { transient = true; }
+        if (lookup.OptionalLinks?.TryGetValue(OdesliService.NormalizeProviderId(context.ProviderId), out var id) != true) return (null, transient);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lookup.Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        var linkContext = new ProviderExecutionContext(lookup.Actor, context.ProviderId, context.Account, context.Policy,
+            context.OperationId, lookup.CorrelationId, clock.UtcNow.AddSeconds(10), deadline.Token);
+        var track = await metadata.GetTrackAsync(linkContext, new(new(context.ProviderId, ProviderResourceKind.Track, id!))).WaitAsync(deadline.Token);
+        return (track.IsSuccess ? track.RequireValue() : null, transient || IsTransient(track.Error));
     }
 
     private async Task<ProviderAccountContext?> AccountAsync(string providerId, ProviderCapabilityDescriptor descriptor, ProviderActorContext actor,
@@ -214,10 +252,7 @@ public sealed class CrossProviderLinkResolver(
         foreach (var identity in identities.Take(3))
         {
             var providerId = AppleMusicClient.NormalizeProviderId(identity.ProviderId);
-            var descriptor = registry.Providers.FirstOrDefault(item => item.Id == providerId)?.Capabilities
-                .FirstOrDefault(item => item.Capability == ProviderCapabilityKind.Metadata);
-            if (descriptor is not { HasUsableImplementation: true } || descriptor.AccountRequirement != ProviderAccountRequirement.None ||
-                !registry.TryGetCapability<IProviderMetadataCapability>(providerId, ProviderCapabilityKind.Metadata, out var metadata) || metadata == null)
+            if (MetadataSource(providerId) is not var (descriptor, metadata) || descriptor.AccountRequirement != ProviderAccountRequirement.None)
                 continue;
             try
             {
