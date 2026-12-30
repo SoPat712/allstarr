@@ -7,7 +7,7 @@ internal static class JellyfinItemArtwork
     // ArtistGrid's songs showed the service's mark until its covers were read, and apps keep a picture for as long as its
     // tag stays the same.
     internal static string PrimaryImageTag(string itemId, bool isLocal) => isLocal ? itemId :
-        itemId.StartsWith("ext-artistgrid-", StringComparison.Ordinal) ? $"{itemId}-art-v4" : $"{itemId}-art-v3";
+        itemId.StartsWith("ext-artistgrid-", StringComparison.Ordinal) ? $"{itemId}-art-v5" : $"{itemId}-art-v3";
 
     // v4: an album whose source has no art shows one of its saved songs' covers instead of the source logo.
     internal const string AlbumArtRevision = "art-v4";

@@ -469,10 +469,11 @@ public sealed partial class ProtocolProviderGateway(
         }
         if (!IsPublicMetadataProvider(providerId) ||
             !ResolveProviderOrder(ProviderCapabilityKind.Metadata).Contains(providerId)) return null;
+        // The id names the source, so one that is only used when it is chosen, as ArtistGrid is, answers too.
         var plan = await router.PlanAsync<IProviderMetadataCapability>(Request(
             new(ProviderActorKind.PublicRead, null), ProviderCapabilityKind.Metadata,
             operation, [providerId], null, deadline: DateTimeOffset.UtcNow.AddSeconds(30),
-            cancellationToken: cancellationToken));
+            cancellationToken: cancellationToken, purpose: ProviderRoutePurpose.ManualSelection));
         return plan.Candidates.SingleOrDefault();
     }
 

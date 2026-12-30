@@ -1,8 +1,14 @@
+using System.Collections.Immutable;
 using System.Net;
 using allstarr.Core.Capabilities;
 using allstarr.Core.ClientApiV2;
+using allstarr.Core.Matching;
+using allstarr.Core.Protocols;
 using allstarr.Core.Providers.ArtistGrid;
+using allstarr.Core.Routing;
+using allstarr.Core.Settings;
 using allstarr.Services.Jellyfin;
+using Moq;
 
 namespace allstarr.Tests.Providers;
 
@@ -81,6 +87,46 @@ public sealed partial class ArtistGridProviderTests
         var cover = await FileCoverAsync(new CountedStream(file), 500_000);
 
         Assert.Equal(ProviderErrorKind.NotFound, cover.Error!.Kind);
+    }
+
+    /// <summary>ArtistGrid is only used when it is chosen, and a song's id chooses it. Switched off, it isn't asked.</summary>
+    [Theory]
+    [InlineData(ProviderUseMode.ManualOnly, 1)]
+    [InlineData(ProviderUseMode.Off, 0)]
+    public async Task FileCover_IsReadFromASourceThatIsOnlyUsedWhenItIsChosen(ProviderUseMode mode, int reads)
+    {
+        const string url = "https://pillows.su/f/song";
+        var picture = Picture(50_000);
+        var opened = 0;
+        using var client = SourceClient(url, _ =>
+        {
+            opened++;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([.. Mp3Tag(picture), .. new byte[1_000]]) };
+        });
+        var catalog = new ArtistGridCatalog(client);
+        var streaming = new ArtistGridStreamingCapabilityAdapter(catalog, client);
+        var registry = new ProviderRegistry([ArtistGridProviderRegistration.CreateRegistration(
+            new ArtistGridMetadataCapabilityAdapter(catalog, streaming), streaming)]);
+        var policies = new Mock<IEffectiveProviderPolicyResolver>(MockBehavior.Strict);
+        policies.Setup(item => item.ResolveAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new EffectiveProviderPolicySnapshot(
+            ImmutableDictionary<ProviderCapabilityKind, ImmutableArray<string>>.Empty.Add(ProviderCapabilityKind.Metadata, ["artistgrid"]),
+            ImmutableHashSet<string>.Empty, AudioQualityPolicy.DefaultStep, 0.07)
+        {
+            ProviderModes = ImmutableDictionary<string, ProviderUseMode>.Empty.Add("artistgrid", mode)
+        });
+        var health = new Mock<IProviderRouteHealthSource>(MockBehavior.Strict);
+        health.Setup(item => item.Get(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<ProviderCapabilityKind>()))
+            .Returns(new ProviderRouteHealthSnapshot(ProviderRouteHealthState.Healthy, false));
+        var router = new ProviderRouter(registry, Mock.Of<IProviderRouteAccountResolver>(MockBehavior.Strict), health.Object,
+            Mock.Of<IProviderRouteSidecarSource>(MockBehavior.Strict), Mock.Of<ITrackIdentityService>(MockBehavior.Strict),
+            effectivePolicies: policies.Object);
+        var gateway = new ProtocolProviderGateway(router, registry, Mock.Of<IHttpClientFactory>(MockBehavior.Strict),
+            audioVerifier: FixtureAudioVerifier.Instance);
+
+        var cover = await gateway.ReadSongFileCoverAsync("artistgrid", SourceId(url).Value, 500_000);
+
+        Assert.Equal(reads, opened);
+        Assert.Equal(reads == 0 ? null : picture, cover?.Bytes);
     }
 
     /// <summary>ArtistGrid's song ids are far longer than other services', and the picture's address names one twice.</summary>
