@@ -7,8 +7,7 @@ public class AdminHelperService
     public static string MaskValue(string? value, int showLast = 0)
     {
         if (string.IsNullOrEmpty(value)) return "(not set)";
-        if (value.Length <= showLast) return "***";
-        return showLast > 0 ? "***" + value[^showLast..] : value[..8] + "...";
+        return value.Length <= showLast ? "***" : "***" + value[^showLast..];
     }
 
     public static string SanitizeFileName(string name)
