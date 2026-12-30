@@ -7,6 +7,7 @@ using Jint;
 using Jint.Native;
 using Microsoft.AspNetCore.DataProtection;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -369,17 +370,25 @@ public partial class ExtensionHostBridge
         try
         {
             using var client = _httpClientFactory.CreateClient("ExtensionSdkV1");
-            using var response = SendHttpRequest(client, "GET", safeUri, null, HeaderObject(options),
-                HttpCompletionOption.ResponseHeadersRead, scope.CancellationToken);
+            var headers = Option(options, "headers");
+            HttpResponseMessage Get(RangeHeaderValue? range, EntityTagHeaderValue? entityTag) => SendHttpRequest(client, "GET",
+                safeUri, null, headers, HttpCompletionOption.ResponseHeadersRead, scope.CancellationToken, range, entityTag);
+            var rangeSize = RangeSize(options);
+            using var response = Get(rangeSize is { } size ? new(0, size - 1) : null, null);
             if (response.RequestMessage?.RequestUri is not { } finalUri || !IsNetworkAllowed(finalUri))
                 throw new UnauthorizedAccessException("Extension download redirect left its approved origin.");
             response.EnsureSuccessStatusCode();
-            if (response.Content.Headers.ContentLength > scope.MaximumBytes)
+            var ranged = rangeSize is { } each && response.StatusCode == HttpStatusCode.PartialContent
+                ? new ExtensionRangedDownload(response, each, Get)
+                : null;
+            var length = ranged?.TotalLength ?? response.Content.Headers.ContentLength;
+            if (length > scope.MaximumBytes)
                 throw new InvalidDataException("Extension download exceeds the managed artifact size limit.");
             ExtensionInvocationBudget.Current?.AcceptMediaResponse(response, target);
-            AttachDownloadResumeAsync(response, client, safeUri, HeaderObject(options), scope.CancellationToken).GetAwaiter().GetResult();
-            using var source = response.Content.ReadAsStream(scope.CancellationToken);
-            using var decrypted = scope.Progressive?.StartDeezerDownload(safeUri, finalUri, target, response.Content.Headers.ContentLength);
+            if (ranged == null)
+                AttachDownloadResumeAsync(response, client, safeUri, headers, scope.CancellationToken).GetAwaiter().GetResult();
+            using var source = ranged ?? response.Content.ReadAsStream(scope.CancellationToken);
+            using var decrypted = scope.Progressive?.StartDeezerDownload(safeUri, finalUri, target, length);
             var mimeType = response.Content.Headers.ContentType?.MediaType;
             using var capture = decrypted == null && scope.Progressive?.CanCaptureImmutableFlac == true &&
                 Path.GetExtension(target).Equals(".flac", StringComparison.OrdinalIgnoreCase) &&
@@ -388,8 +397,8 @@ public partial class ExtensionHostBridge
                 : null;
             if (decrypted == null)
             {
-                if (capture != null) scope.Progressive!.BeginImmutableFlac(capture, target, response.Content.Headers.ContentLength);
-                else scope.Progressive?.Begin(target, target, response.Content.Headers.ContentLength, mimeType);
+                if (capture != null) scope.Progressive!.BeginImmutableFlac(capture, target, length);
+                else scope.Progressive?.Begin(target, target, length, mimeType);
             }
             using var destination = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.Read);
             var buffer = new byte[128 * 1024];
@@ -406,7 +415,7 @@ public partial class ExtensionHostBridge
                 else scope.Progressive?.Append(buffer.AsSpan(0, read));
             }
             scope.CancellationToken.ThrowIfCancellationRequested();
-            if (response.Content.Headers.ContentLength is { } expected && written != expected)
+            if (length is { } expected && written != expected)
                 throw new InvalidDataException("The download length does not match its response contract.");
             decrypted?.Complete();
             return new { success = true, path = outputPath, size = written };
@@ -421,7 +430,9 @@ public partial class ExtensionHostBridge
                 path = "",
                 error = exception is UnauthorizedAccessException ? "permission_denied" :
                 exception is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } ? "rate_limited" :
-                exception is HttpRequestException { StatusCode: >= HttpStatusCode.InternalServerError } ? "service_unavailable" : "download_failed"
+                exception is HttpRequestException { StatusCode: >= HttpStatusCode.InternalServerError } ? "service_unavailable" :
+                // Scripts read the number: a refused link is one they can get anew.
+                exception is HttpRequestException { StatusCode: { } status } ? $"HTTP error: {(int)status}" : "download_failed"
             };
         }
     }

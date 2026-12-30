@@ -33,6 +33,59 @@ public sealed partial class ExtensionCapabilityAdapterTests
         finally { Directory.Delete(root, true); }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FileDownloadReadsRangesWhenTheScriptAsksForThem(bool refused)
+    {
+        var root = Directory.CreateTempSubdirectory("allstarr-ranges-").FullName;
+        try
+        {
+            var resolver = new ProviderDownloadArtifactResolver(new MemoryArtifactStore(),
+                new ProviderDownloadWorkspaceOptions { RootPath = root, MaximumArtifactBytes = 1 << 20 }, audioVerifier: FixtureAudioVerifier.Instance);
+            var job = Guid.CreateVersion7();
+            var workspace = await resolver.CreateWorkspaceAsync(new(Guid.CreateVersion7(), job, "fixture-extension", null, "download"));
+            using var scope = ExtensionArtifactInvocationScope.Open(resolver, workspace.Reference, job, "fixture-extension", 1 << 20, default);
+            var handler = new RangedDownloadHandler(refused);
+            using var result = ProbeHost("return file.download('https://api.example.test/audio','song',{headers:{'User-Agent':'Fixture/1.0'},chunked:65536});", handler);
+
+            Assert.Equal(!refused, result.RootElement.GetProperty("success").GetBoolean());
+            if (refused)
+            {
+                Assert.Equal("HTTP error: 403", result.RootElement.GetProperty("error").GetString());
+                Assert.False(File.Exists(scope.ResolveTemporaryPath("song")));
+                return;
+            }
+            // The second range breaks off after 256 bytes and goes on from there.
+            Assert.Equal(["bytes=0-65535", "bytes=65536-131071", "bytes=65792-131327", "bytes=131328-149999"], handler.Ranges);
+            Assert.Equal(RangedDownloadHandler.Song, await File.ReadAllBytesAsync(scope.ResolveTemporaryPath("song")));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    private sealed class RangedDownloadHandler(bool refused) : HttpMessageHandler
+    {
+        public static readonly byte[] Song = Enumerable.Range(0, 150_000).Select(value => (byte)(value / 7)).ToArray();
+        public List<string> Ranges { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal("Fixture/1.0", request.Headers.UserAgent.ToString());
+            Ranges.Add(request.Headers.Range!.ToString());
+            if (refused) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden) { RequestMessage = request });
+            var range = request.Headers.Range.Ranges.Single();
+            var bytes = Song[(int)range.From!..(int)(range.To! + 1)];
+            var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                RequestMessage = request,
+                Content = new StreamContent(Ranges.Count == 2 ? new InterruptedDownload(bytes) : new MemoryStream(bytes))
+            };
+            response.Content.Headers.ContentLength = bytes.Length;
+            response.Content.Headers.ContentRange = new(range.From.Value, range.To!.Value, Song.Length);
+            return Task.FromResult(response);
+        }
+    }
+
     private sealed class ResumingDownloadHandler(bool changedEntity) : HttpMessageHandler
     {
         public int Requests { get; private set; }

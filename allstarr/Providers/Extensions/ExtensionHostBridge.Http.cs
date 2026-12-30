@@ -1,6 +1,5 @@
 using allstarr.Core.Extensions;
 using allstarr.Core.Operations;
-using Jint;
 using System.Globalization;
 using System.Net;
 using System.Text;
@@ -520,12 +519,17 @@ public partial class ExtensionHostBridge
         }
     }
 
-    private static object? HeaderObject(object? options)
+    /// <summary>The <c>chunked</c> option: true for ranges of 1 MB, or their size in bytes.</summary>
+    private static long? RangeSize(object? options) => Option(options, "chunked") switch
     {
-        if (options is not Jint.Native.Object.ObjectInstance value) return options;
-        var headers = value.Get("headers");
-        return headers.IsObject() ? headers.AsObject() : options;
-    }
+        true => 1 << 20,
+        double size when size > 0 => (long)Math.Clamp(size, 64 << 10, 64 << 20),
+        _ => null
+    };
+
+    /// <summary>One entry of an options object, which the script engine hands over as a dictionary.</summary>
+    private static object? Option(object? options, string name) =>
+        options is IDictionary<string, object?> values && values.TryGetValue(name, out var value) ? value : null;
 
     internal bool IsNetworkAllowed(Uri uri)
     {

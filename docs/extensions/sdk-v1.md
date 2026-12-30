@@ -205,6 +205,9 @@ Download hooks have a five-minute cancellation budget; other hooks have twelve s
 
 `file.transformPatternedBlocks` supports Blowfish or AES with CBC or CTR, no padding, and
 hex, base64 or UTF-8 keys and IVs. Each selected segment starts with the supplied IV.
+`file.download` accepts `chunked` in its options: `true` fetches the file in ranges of 1 MB, a number in ranges of
+that many bytes (64 KB to 64 MB). A server that ignores the range sends the whole file, as without the option. When the
+server refuses a download, `error` holds its status, such as `HTTP error: 403`.
 `file.downloadSegments` downloads approved HTTPS URLs with up to eight parallel requests,
 preserves segment order, and reports progress on the script thread. Common headers may be
 overridden per segment. Downloads and transforms use invocation-owned temporary files,
